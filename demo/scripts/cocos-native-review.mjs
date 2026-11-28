@@ -227,10 +227,16 @@ if (process.argv[1]?.endsWith('/cocos-native-review.mjs')) {
         await clickNativeId(client, 'native-game-menu-settings')
         await delay(800)
         const initialSettings = await inspectNative(client)
-        const skipControl = s => s.nodes.find(n => n.name === 'settings-field--quajs-plugin-settings-skipMode-select')?.metadata.quiControl.selectedIndex
-        await clickNativeId(client, 'settings-field--quajs-plugin-settings-skipMode-select')
+        const selectId = 'settings-field--quajs-plugin-settings-skipMode-select'
+        const control = state => state.nodes.find(node => node.name === selectId).metadata.quiControl
+        const initial = control(initialSettings)
+        assert(initial.options.length > 1)
+        const next = (initial.selectedIndex + 1) % initial.options.length
+        await clickNativeId(client, selectId)
+        assert.equal(control(await inspectNative(client)).selectedIndex, initial.selectedIndex)
+        await clickNativeId(client, `${selectId}:option:${next}`)
         await snapshot('settings')
-        assert.notEqual(skipControl(report.screens.settings), skipControl(initialSettings), 'Actual settings control changes the preference')
+        assert.equal(control(report.screens.settings).selectedIndex, next, 'The selected option changes the preference')
         assert(report.screens.settings.nodes.some(n => n.name === 'settings-panel'))
         await clickNativeId(client, 'settings-close')
         assert(!client.logs.some(log => log.type === 'error'), 'Native runtime errors')

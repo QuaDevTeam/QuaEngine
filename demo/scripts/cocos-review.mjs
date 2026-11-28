@@ -99,18 +99,22 @@ try {
   report.screens.settings = await inspect(page)
   await page.screenshot({ path: resolve(output, 'cocos-settings.png') })
   assert(report.screens.settings.nodes.some(n => n.name === 'settings-panel'))
-  const preference = s => s.nodes.find(n => n.name === 'settings-field--quajs-plugin-settings-skipMode-select')?.metadata.quiControl.selectedIndex
-  const initialPreference = preference(report.screens.settings)
-  await clickId(page, 'settings-field--quajs-plugin-settings-skipMode-select')
+  const selectId = 'settings-field--quajs-plugin-settings-skipMode-select'
+  const control = snapshot => snapshot.nodes.find(node => node.name === selectId).metadata.quiControl
+  const initial = control(report.screens.settings)
+  assert(initial.options.length > 1)
+  const next = (initial.selectedIndex + 1) % initial.options.length
+  await clickId(page, selectId)
+  assert.equal(control(await inspect(page)).selectedIndex, initial.selectedIndex)
+  await clickId(page, `${selectId}:option:${next}`)
   await page.waitForTimeout(600)
-  const changedPreference = preference(await inspect(page))
-  assert.notEqual(changedPreference, initialPreference, 'Preview settings control changes the preference')
+  assert.equal(control(await inspect(page)).selectedIndex, next, 'The selected option changes the preference')
   await page.reload()
   await page.waitForFunction(() => globalThis.__QUA_COCOS__?.diagnostics().screen === 'title')
   await clickId(page, 'native-main-menu-config')
   await page.waitForTimeout(700)
   report.screens.settingsRestarted = await inspect(page)
-  assert.equal(preference(report.screens.settingsRestarted), changedPreference, 'Preview settings persist after reload')
+  assert.equal(control(report.screens.settingsRestarted).selectedIndex, next, 'Preview settings persist after reload')
   await clickId(page, 'settings-close')
   await clickId(page, 'native-main-menu-load')
   await clickId(page, 'slot-9')
