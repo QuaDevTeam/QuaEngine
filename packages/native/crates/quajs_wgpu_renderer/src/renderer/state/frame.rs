@@ -5,6 +5,7 @@ use crate::fonts::plan_font_backend_commands;
 use crate::frame::builder::prepare_native_frame_with_measurement;
 use crate::projection::audio::AudioProjection;
 use crate::projection::fonts::FontsProjection;
+use crate::projection::ui::media::SurfaceMedia;
 use crate::projection::view::ViewProjection;
 use crate::renderer::resource_update::{
     apply_audio_resource_sync, apply_font_resource_sync, apply_resource_sync,
@@ -17,7 +18,7 @@ use crate::resources::{
     plan_frame_resource_sync, plan_texture_upload_requests,
 };
 use crate::stage_layout::ResolvedStageLayout;
-use crate::video::plan_video_backend_commands;
+use crate::video::plan_video_with_ui;
 
 use super::NativeRendererState;
 
@@ -44,7 +45,21 @@ impl NativeRendererState {
         );
         let resource_sync = plan_frame_resource_sync(&self.resources, &frame.resources);
         let texture_uploads = plan_texture_upload_requests(&frame.assets);
-        let audio_resource_sync = plan_audio_resource_sync(&self.resources, view.audio.as_ref());
+        let surface_media = SurfaceMedia::collect(view.ui.as_ref());
+        let combined;
+        let audio = if surface_media.audio.is_empty() {
+            view.audio.as_ref()
+        } else {
+            combined = AudioProjection::new(
+                view.audio
+                    .iter()
+                    .flat_map(|a| a.tracks.iter().cloned())
+                    .chain(surface_media.audio)
+                    .collect(),
+            );
+            Some(&combined)
+        };
+        let audio_resource_sync = plan_audio_resource_sync(&self.resources, audio);
         let audio_assets = plan_audio_asset_requests(&self.resources, &audio_resource_sync);
         let fonts = view
             .plugins
@@ -52,17 +67,15 @@ impl NativeRendererState {
             .and_then(|plugins| plugins.fonts.as_ref());
         let font_resource_sync = plan_font_resource_sync(&self.resources, fonts);
         let font_assets = plan_font_asset_requests(&self.resources, &font_resource_sync);
-        let audio_backend_commands = plan_audio_backend_commands(
-            &self.audio_backend_tracks,
-            view.audio.as_ref(),
-            &audio_assets,
-        );
+        let audio_backend_commands =
+            plan_audio_backend_commands(&self.audio_backend_tracks, audio, &audio_assets);
         let font_backend_commands =
             plan_font_backend_commands(&self.font_backend_faces, fonts, &font_assets);
-        let video_backend_commands = plan_video_backend_commands(
+        let video_backend_commands = plan_video_with_ui(
             &self.video_backend_streams,
             view.background.as_ref(),
             &frame.assets,
+            surface_media.video,
         );
         let mut released_resources = apply_resource_sync(&mut self.resources, &resource_sync);
         let audio_released_resources =
@@ -80,7 +93,7 @@ impl NativeRendererState {
         released_resources.extend(font_released_resources);
 
         self.revision = self.revision.saturating_add(1);
-        self.active_audio_resource_ids = active_audio_resource_ids(view.audio.as_ref());
+        self.active_audio_resource_ids = active_audio_resource_ids(audio);
         self.active_font_resource_ids = active_font_resource_ids(fonts);
         self.audio_backend_tracks = audio_backend_commands.next_tracks.clone();
         self.font_backend_faces = font_backend_commands.next_faces.clone();
@@ -118,9 +131,11 @@ impl NativeRendererState {
         let frame = prepare_native_frame_with_measurement(
             current.graph.layout,
             view,
-            &self.frame_video_resources,
+            &self.video_backend_frame_resources,
             measure,
         );
+        self.frame_video_resources
+            .clone_from(&self.video_backend_frame_resources);
         if current == &frame {
             return false;
         }

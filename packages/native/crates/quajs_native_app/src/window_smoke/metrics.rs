@@ -1,7 +1,7 @@
 #[cfg(feature = "native-audio-rodio")]
 use crate::audio_backend::RodioNativeAudioBackend;
 #[cfg(feature = "native-video-gif")]
-use crate::video_backend::GifNativeVideoBackend;
+use crate::video_backend::PackageVideoBackend;
 #[cfg(any(test, not(feature = "native-audio-rodio")))]
 use quajs_wgpu_renderer::audio::NullNativeAudioBackend;
 #[cfg(any(test, not(feature = "native-video-gif")))]
@@ -199,7 +199,7 @@ impl NativeWindowSmokeVideoMetrics {
     }
 
     #[cfg(feature = "native-video-gif")]
-    pub(super) fn from_product_backend(backend: Option<&GifNativeVideoBackend>) -> Self {
+    pub(super) fn from_product_backend(backend: Option<&PackageVideoBackend>) -> Self {
         let Some(backend) = backend else {
             return Self::default();
         };

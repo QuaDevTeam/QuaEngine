@@ -369,6 +369,16 @@ fn video_asset_loading_backend_uploads_drained_frame_texture_and_resubmits_frame
     assert_eq!(renderer.backend().submissions.len(), 2);
     assert_eq!(renderer.backend().decoded_uploads.len(), 1);
     let upload = &renderer.backend().decoded_uploads[0];
+    assert_eq!(
+        result
+            .frame
+            .frame
+            .submission
+            .fallback_summary
+            .video_fallback_count,
+        0
+    );
+    assert!(!renderer.state().video_frame_bindings_changed());
     assert_eq!(upload.resource_id, frame_resource_id);
     assert_eq!(upload.width, 2);
     assert_eq!(upload.height, 2);

@@ -431,6 +431,7 @@ fn track<const N: usize>(
         load_mode: AudioTrackLoadMode::Buffered,
         playback_state: AudioTrackPlaybackState::Playing,
         looped: true,
+        playback_rate: 1.0,
         volume: 0.75,
         duration_ms: None,
         fade_in_ms: None,

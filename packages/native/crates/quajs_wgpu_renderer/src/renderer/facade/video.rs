@@ -13,6 +13,13 @@ where
     B: NativeRenderBackend,
     V: NativeVideoBackend,
 {
+    pub fn refresh_video_frame_resources(&mut self) {
+        if let Some(backend) = &self.video_backend {
+            self.state
+                .replace_video_backend_frame_resources(backend.video_frame_resources());
+        }
+    }
+
     pub fn apply_video_update(
         &mut self,
         update: &NativeRendererFrameUpdate,

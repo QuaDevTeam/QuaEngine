@@ -657,3 +657,9 @@ Android arm64 uses the pinned Bun WebKit JSConly archives, linked with ICU by `p
 ### Native GPU texture variants
 
 Use the renderer's sampled-image lookup for visible images and preloads. It chooses the mounted source package's advertised ASTC or BC7 data using negotiated wgpu device features. Ordinary reads and unsupported devices use the authored image. QNT1 stores logical canvas dimensions, a crop origin and block-aligned storage dimensions, followed by the complete premultiplied mip chain. Preserve the canvas UV transform for images, masks and sprite subrectangles. Count compressed mip bytes in the renderer's residency budget. Verify a real Quack QPK with the ignored `capture_native_texture_qpk_frame` test using `QUA_TEXTURE_QPK` and `QUA_TEXTURE_FRAME`; `QUA_TEXTURE_CAPTURE` writes a PNG, `QUA_TEXTURE_ASYNC=1` runs the interactive upload worker and `QUA_TEXTURE_RGBA=1` exercises device fallback.
+
+## QuaUI authored surfaces
+
+Compile TSX and QSS with `@quajs/quaui/runtime`, or build a typed `quaui::author::Element` in Rust. Both produce one surface. Pass the tree to `quaui::renderer::paint_surface`. Its traversal supplies CSS paint ranks, parent clips, scroll offsets and inherited package metadata. QuaEngine translates those placements into its GPU commands and routes input through the pipeline. Keep game actions in engine adapters. Image, audio and video sources resolve through the active package. Keep player handles stable by overlay and node ID and release them when removed.
+
+Exercise `pnpm --dir packages/quaui test:chromium`, the Rust authoring tests, the `identical_native_frames_hits_and_media_lifetimes_from_both_authors` native test, and `pnpm native:ui:compare` when changing these boundaries. Run `pnpm native:ui:authors` on a desktop GPU to compare full frames from both authors with packaged image, audio, and video assets.

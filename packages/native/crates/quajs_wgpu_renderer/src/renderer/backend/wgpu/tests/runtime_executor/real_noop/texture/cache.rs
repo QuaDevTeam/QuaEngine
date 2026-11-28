@@ -36,6 +36,22 @@ fn real_noop_backend_rebuilds_texture_bind_group_after_decoded_texture_changes()
         1
     );
 
+    // Change package candidates while the only resident GPU resource is a
+    // fallback bind group. The next submission must safely recreate that group.
+    for package in ["first", "second"] {
+        renderer
+            .backend_mut()
+            .runtime_executor_mut()
+            .device_mut()
+            .prepare_image_scope(
+                "images:bg/school.png",
+                [package.to_string()].into_iter().collect(),
+                false,
+            );
+    }
+    renderer.backend_mut().sync_image_cache_bindings();
+    renderer.prepare_and_render(layout, &view).unwrap();
+
     renderer
         .backend_mut()
         .upload_decoded_texture_rgba8(

@@ -12,15 +12,14 @@ use super::super::types::{UiOverlayProjection, UiSurfaceNodeKind, UiSurfaceNodeP
 use super::helpers::{
     apply_provenance, node_rect, renderer_control, renderer_intent, SurfaceNodeOffset,
 };
-use nodes::{
-    button_node_command, image_node_command, surface_panel_node_command, text_node_command,
-};
+use nodes::{button_node_command, image_node_command, text_node_command};
 
 pub(super) use background::{
     surface_background_gradient_command, surface_background_image_command,
 };
 pub(super) use border::surface_border_edge_commands;
 pub(super) use clip::scroll_clip_command;
+pub(super) use nodes::surface_panel_node_command;
 
 const MAX_NATIVE_SHADOW_BLUR_RADIUS: f64 = 256.0;
 
@@ -36,6 +35,14 @@ pub(super) fn surface_box_shadow_commands(
     if !matches!(
         node.kind,
         UiSurfaceNodeKind::Backdrop
+            | UiSurfaceNodeKind::Row
+            | UiSurfaceNodeKind::Column
+            | UiSurfaceNodeKind::Grid
+            | UiSurfaceNodeKind::Stack
+            | UiSurfaceNodeKind::Layer
+            | UiSurfaceNodeKind::SafeArea
+            | UiSurfaceNodeKind::Video
+            | UiSurfaceNodeKind::Image
             | UiSurfaceNodeKind::Box
             | UiSurfaceNodeKind::Button
             | UiSurfaceNodeKind::Panel
@@ -83,7 +90,7 @@ pub(super) fn surface_box_shadow_commands(
     )
     // Keep the shadow in the node's paint layer; RenderGraph's stable sort
     // preserves outer-shadow -> fill -> inset-shadow insertion order.
-    .z_index(z_base.saturating_add(node.z_index))
+    .z_index(z_base)
     .opacity(effective_opacity)
     .clip_bounds(clip_bounds.iter().copied())
     .params(DrawCommandParams::Shadow(ShadowDrawParams {
@@ -153,7 +160,7 @@ pub(super) fn surface_text_shadow_commands(
         params.padding.left += blur_extent;
     }
     command = command
-        .z_index(z_base.saturating_add(node.z_index))
+        .z_index(z_base)
         .opacity(effective_opacity)
         .clip_bounds(clip_bounds.iter().copied());
     command = apply_provenance(command, &overlay.provenance);
@@ -170,7 +177,13 @@ pub(super) fn surface_node_command(
 ) -> Option<DrawCommand> {
     let bounds = node_rect(node.bounds, offset);
     let command_id = format!("ui:{}:{}", overlay.element_id, node.id);
-    let mut command = match node.kind {
+    let kind = if node.video.is_some() && node.kind == UiSurfaceNodeKind::Box {
+        UiSurfaceNodeKind::Video
+    } else {
+        node.kind
+    };
+    let content = node_rect(node.content_box(), offset);
+    let mut command = match kind {
         UiSurfaceNodeKind::Box => surface_panel_node_command(
             node,
             command_id,
@@ -200,15 +213,13 @@ pub(super) fn surface_node_command(
         | UiSurfaceNodeKind::Fragment
         | UiSurfaceNodeKind::Grid
         | UiSurfaceNodeKind::Row
-        | UiSurfaceNodeKind::Stack => {
-            unreachable!("structural group nodes are expanded before command build")
+        | UiSurfaceNodeKind::Stack
+        | UiSurfaceNodeKind::Layer
+        | UiSurfaceNodeKind::SafeArea => {
+            surface_panel_node_command(node, command_id, bounds, "ui-group", "transparent", None)
         }
-        UiSurfaceNodeKind::Layer => {
-            unreachable!("layer nodes are expanded before command build")
-        }
-        UiSurfaceNodeKind::SafeArea => {
-            unreachable!("safe-area nodes are expanded before command build")
-        }
+        UiSurfaceNodeKind::Audio => return None,
+        UiSurfaceNodeKind::Video => nodes::video_node_command(node, command_id, content)?,
         UiSurfaceNodeKind::Spacer => {
             unreachable!("spacer nodes are skipped before command build")
         }
@@ -226,7 +237,7 @@ pub(super) fn surface_node_command(
             crate::render_graph::DrawCommandKind::RichText,
             "ui-rich-text",
         )?,
-        UiSurfaceNodeKind::Image => image_node_command(node, command_id, bounds)?,
+        UiSurfaceNodeKind::Image => image_node_command(node, command_id, content)?,
         UiSurfaceNodeKind::Panel => surface_panel_node_command(
             node,
             command_id,
@@ -243,7 +254,7 @@ pub(super) fn surface_node_command(
     }
 
     command = command
-        .z_index(z_base.saturating_add(node.z_index))
+        .z_index(z_base)
         .opacity(effective_opacity)
         .clip_bounds(clip_bounds.iter().copied());
     command = apply_provenance(command, &overlay.provenance);
@@ -267,7 +278,7 @@ pub(super) fn surface_scroll_panel_command(
         "rgba(0,0,0,0.0)",
         None,
     )
-    .z_index(z_base.saturating_add(node.z_index))
+    .z_index(z_base)
     .opacity(effective_opacity)
     .clip_bounds(clip_bounds.iter().copied());
 

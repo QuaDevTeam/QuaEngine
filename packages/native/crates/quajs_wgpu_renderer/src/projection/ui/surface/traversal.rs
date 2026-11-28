@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::projection::common::is_safe_native_dispatch_identifier;
 use crate::projection::safety::{
@@ -22,29 +22,108 @@ use super::command::{
     surface_scroll_panel_command, surface_text_shadow_commands,
 };
 use super::helpers::{node_rect, SurfaceNodeOffset};
-use super::{SCROLL_CHILD_Z_OFFSET, SCROLL_CLIP_END_Z_OFFSET};
+use quaui::renderer::{NativePaintHost, PaintNode};
 
-pub(super) fn append_surface_node_commands(
-    commands: &mut Vec<DrawCommand>,
-    seen_node_ids: &mut BTreeSet<String>,
+pub(super) struct EngineSurfacePainter<'a> {
+    pub commands: &'a mut Vec<DrawCommand>,
+    pub overlay: &'a UiOverlayProjection,
+    pub base: i32,
+    pub opacity: f32,
+}
+
+impl EngineSurfacePainter<'_> {
+    fn depth(&self, rank: usize) -> i32 {
+        self.base
+            .saturating_add(i32::try_from(rank).unwrap_or(i32::MAX).saturating_mul(3))
+    }
+}
+
+impl NativePaintHost for EngineSurfacePainter<'_> {
+    type Clip = LogicalRect;
+    type Mark = usize;
+
+    fn accepts(&self, node: &UiSurfaceNodeProjection, offset: SurfaceNodeOffset) -> bool {
+        is_safe_native_dispatch_identifier(&node.id)
+            && is_safe_native_ui_surface_node_numbers(node)
+            && is_safe_native_ui_surface_offset(offset.x, offset.y)
+    }
+
+    fn clip(&self, rect: quaui::UiSurfaceNodeRect) -> LogicalRect {
+        node_rect(rect, SurfaceNodeOffset::default())
+    }
+
+    fn paint(&mut self, entry: &PaintNode<'_, LogicalRect>) -> usize {
+        let start = self.commands.len();
+        let z = self.depth(entry.span.start);
+        if entry.node.kind == UiSurfaceNodeKind::Scroll {
+            append_scroll_paint(
+                self.commands,
+                self.overlay,
+                entry.node,
+                z,
+                entry.clips,
+                entry.offset,
+                self.opacity,
+            );
+        } else if entry.paints_box() {
+            append_painted_surface_node_commands(
+                self.commands,
+                self.overlay,
+                entry.node,
+                z,
+                entry.clips,
+                entry.offset,
+                self.opacity,
+            );
+        }
+        if entry.node.provenance.is_empty() && !entry.provenance.is_empty() {
+            for command in &mut self.commands[start..] {
+                if let Some(id) = entry.provenance.safe_content_package_id() {
+                    command.owner_package_id = Some(id.to_string());
+                }
+                command.required_package_ids.extend(
+                    entry
+                        .provenance
+                        .safe_required_runtime_packages()
+                        .map(str::to_owned),
+                );
+            }
+        }
+        start
+    }
+
+    fn finish(&mut self, entry: &PaintNode<'_, LogicalRect>, start: usize) {
+        if entry.node.kind == UiSurfaceNodeKind::Scroll {
+            self.commands.push(scroll_clip_command(
+                self.overlay,
+                entry.node,
+                self.depth(entry.span.last).saturating_add(2),
+                entry.clips,
+                &format!("ui:{}:{}:clip-end", self.overlay.element_id, entry.node.id),
+                DrawCommandKind::ClipEnd,
+                node_rect(entry.node.bounds, entry.offset),
+            ));
+        }
+        let z = self.depth(entry.span.start);
+        finish_group(
+            self.commands,
+            start,
+            self.overlay,
+            entry.node,
+            entry.offset,
+            z,
+        );
+    }
+}
+
+fn finish_group(
+    commands: &mut [DrawCommand],
+    start: usize,
     overlay: &UiOverlayProjection,
     node: &UiSurfaceNodeProjection,
-    z_base: i32,
-    clip_bounds: &[LogicalRect],
     offset: SurfaceNodeOffset,
-    inherited_opacity: f32,
+    z_base: i32,
 ) {
-    let start = commands.len();
-    append_surface_node_commands_inner(
-        commands,
-        seen_node_ids,
-        overlay,
-        node,
-        z_base,
-        clip_bounds,
-        offset,
-        inherited_opacity,
-    );
     let opacity = node.opacity * resolve_opacity(&node.style, 1.0);
     let blur_radius = node.style.filter.map_or(0.0, |f| f.blur);
     if opacity < 1.0
@@ -57,7 +136,7 @@ pub(super) fn append_surface_node_commands(
             id: format!("ui:{}:{}", overlay.element_id, node.id),
             opacity,
             blur_radius,
-            z_index: z_base.saturating_add(node.z_index),
+            z_index: z_base,
             ..Default::default()
         };
         for command in &mut commands[start..] {
@@ -109,7 +188,9 @@ pub(super) fn append_surface_node_commands(
         let own_media = own
             && (matches!(
                 command.params,
-                DrawCommandParams::Image(_) | DrawCommandParams::BackdropBlur(_)
+                DrawCommandParams::Image(_)
+                    | DrawCommandParams::Video(_)
+                    | DrawCommandParams::BackdropBlur(_)
             ) || command.id.contains(":border-"));
         let asymmetric = |r: [f64; 4]| r.iter().any(|value| *value != r[0]);
         let own_asymmetric = own
@@ -178,127 +259,6 @@ pub(super) fn append_surface_node_commands(
     }
 }
 
-fn append_surface_node_commands_inner(
-    commands: &mut Vec<DrawCommand>,
-    seen_node_ids: &mut BTreeSet<String>,
-    overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
-    z_base: i32,
-    clip_bounds: &[LogicalRect],
-    offset: SurfaceNodeOffset,
-    inherited_opacity: f32,
-) {
-    if !node.visible
-        || !is_safe_native_dispatch_identifier(&node.id)
-        || !is_safe_native_ui_surface_node_numbers(node)
-        || !is_safe_native_ui_surface_offset(offset.x, offset.y)
-        || !seen_node_ids.insert(node.id.clone())
-    {
-        return;
-    }
-
-    // Node opacity belongs to its subtree composite, never to each child draw.
-    // Keeping primitive alpha independent also allows a zero-opacity group to
-    // become visible through a pseudo-state without losing its child colors.
-    let effective_opacity = inherited_opacity;
-    if is_surface_group_node(node.kind) {
-        let child_clip_bounds = node_child_clip_bounds(node, clip_bounds, offset);
-        let child_clip_bounds = child_clip_bounds.as_deref().unwrap_or(clip_bounds);
-        for child in &node.children {
-            append_surface_node_commands(
-                commands,
-                seen_node_ids,
-                overlay,
-                child,
-                z_base,
-                child_clip_bounds,
-                offset,
-                effective_opacity,
-            );
-        }
-        return;
-    }
-
-    if node.kind == UiSurfaceNodeKind::Spacer {
-        return;
-    }
-
-    if node.kind == UiSurfaceNodeKind::Layer {
-        let child_z_base = z_base.saturating_add(node.z_index);
-        let child_clip_bounds = node_child_clip_bounds(node, clip_bounds, offset);
-        let child_clip_bounds = child_clip_bounds.as_deref().unwrap_or(clip_bounds);
-        for child in &node.children {
-            append_surface_node_commands(
-                commands,
-                seen_node_ids,
-                overlay,
-                child,
-                child_z_base,
-                child_clip_bounds,
-                offset,
-                effective_opacity,
-            );
-        }
-        return;
-    }
-
-    if node.kind == UiSurfaceNodeKind::SafeArea {
-        let mut child_clip_bounds = clip_bounds.to_vec();
-        child_clip_bounds.push(node_rect(node.bounds, offset));
-        for child in &node.children {
-            append_surface_node_commands(
-                commands,
-                seen_node_ids,
-                overlay,
-                child,
-                z_base,
-                &child_clip_bounds,
-                offset,
-                effective_opacity,
-            );
-        }
-        return;
-    }
-
-    if node.kind == UiSurfaceNodeKind::Scroll {
-        append_scroll_node_commands(
-            commands,
-            seen_node_ids,
-            overlay,
-            node,
-            z_base,
-            clip_bounds,
-            offset,
-            effective_opacity,
-        );
-        return;
-    }
-
-    append_painted_surface_node_commands(
-        commands,
-        overlay,
-        node,
-        z_base,
-        clip_bounds,
-        offset,
-        inherited_opacity,
-    );
-    let child_clip_bounds = node_child_clip_bounds(node, clip_bounds, offset);
-    let child_clip_bounds = child_clip_bounds.as_deref().unwrap_or(clip_bounds);
-    for child in &node.children {
-        append_surface_node_commands(
-            commands,
-            seen_node_ids,
-            overlay,
-            child,
-            z_base,
-            child_clip_bounds,
-            offset,
-            effective_opacity,
-        );
-    }
-}
-
 fn append_backdrop_blur(
     commands: &mut Vec<DrawCommand>,
     overlay: &UiOverlayProjection,
@@ -324,7 +284,7 @@ fn append_backdrop_blur(
                 DrawCommandKind::BackdropBlur,
                 bounds,
             )
-            .z_index(z_base.saturating_add(node.z_index))
+            .z_index(z_base)
             .opacity(effective_opacity)
             .clip_bounds(clip_bounds.iter().copied())
             .params(DrawCommandParams::BackdropBlur(BackdropBlurDrawParams {
@@ -334,9 +294,8 @@ fn append_backdrop_blur(
     }
 }
 
-fn append_scroll_node_commands(
+fn append_scroll_paint(
     commands: &mut Vec<DrawCommand>,
-    seen_node_ids: &mut BTreeSet<String>,
     overlay: &UiOverlayProjection,
     node: &UiSurfaceNodeProjection,
     z_base: i32,
@@ -426,37 +385,10 @@ fn append_scroll_node_commands(
     commands.push(scroll_clip_command(
         overlay,
         node,
-        z_base.saturating_add(SCROLL_CHILD_Z_OFFSET),
+        z_base.saturating_add(1),
         clip_bounds,
         &format!("{command_id}:clip-start"),
         DrawCommandKind::ClipStart,
-        bounds,
-    ));
-
-    let mut child_clip_bounds = clip_bounds.to_vec();
-    child_clip_bounds.push(bounds);
-    let child_z_base = z_base.saturating_add(SCROLL_CHILD_Z_OFFSET * 2);
-    let child_offset = offset.scrolled_by(node.scroll_offset_x, node.scroll_offset_y);
-    for child in &node.children {
-        append_surface_node_commands(
-            commands,
-            seen_node_ids,
-            overlay,
-            child,
-            child_z_base,
-            &child_clip_bounds,
-            child_offset,
-            effective_opacity,
-        );
-    }
-
-    commands.push(scroll_clip_command(
-        overlay,
-        node,
-        z_base.saturating_add(SCROLL_CLIP_END_Z_OFFSET),
-        clip_bounds,
-        &format!("{command_id}:clip-end"),
-        DrawCommandKind::ClipEnd,
         bounds,
     ));
 }
@@ -546,6 +478,27 @@ fn painted_surface_node_commands(
         effective_opacity,
     ) {
         commands.push(command);
+    }
+
+    if (matches!(
+        node.kind,
+        UiSurfaceNodeKind::Image | UiSurfaceNodeKind::Video
+    ) || node.video.is_some())
+        && (node.style.background_color.is_some() || node.style.border_width.is_some())
+    {
+        let fill = super::command::surface_panel_node_command(
+            node,
+            format!("{command_id}:background-fill"),
+            bounds,
+            "ui-media-box",
+            "transparent",
+            None,
+        )
+        .z_index(z_base)
+        .opacity(effective_opacity)
+        .clip_bounds(clip_bounds.iter().copied());
+        let fill = super::helpers::apply_provenance(fill, &overlay.provenance);
+        commands.push(super::helpers::apply_provenance(fill, &node.provenance));
     }
 
     if let Some(command) = surface_node_command(
@@ -771,29 +724,4 @@ fn interaction_state(state: UiSurfacePseudoStateProjection) -> DrawInteractionSt
         UiSurfacePseudoStateProjection::FocusVisible => DrawInteractionState::FocusVisible,
         UiSurfacePseudoStateProjection::Hover => DrawInteractionState::Hover,
     }
-}
-
-fn node_child_clip_bounds(
-    node: &UiSurfaceNodeProjection,
-    clip_bounds: &[LogicalRect],
-    offset: SurfaceNodeOffset,
-) -> Option<Vec<LogicalRect>> {
-    if !node.clip_children {
-        return None;
-    }
-
-    let mut child_clip_bounds = clip_bounds.to_vec();
-    child_clip_bounds.push(node_rect(node.bounds, offset));
-    Some(child_clip_bounds)
-}
-
-fn is_surface_group_node(kind: UiSurfaceNodeKind) -> bool {
-    matches!(
-        kind,
-        UiSurfaceNodeKind::Column
-            | UiSurfaceNodeKind::Fragment
-            | UiSurfaceNodeKind::Grid
-            | UiSurfaceNodeKind::Row
-            | UiSurfaceNodeKind::Stack
-    )
 }

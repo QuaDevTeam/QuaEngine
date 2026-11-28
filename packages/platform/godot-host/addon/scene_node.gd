@@ -91,6 +91,7 @@ func apply_sprite(resource: Resource, options: Dictionary) -> void:
 		video_node.volume = 0 if video.get("muted", true) else float(video.get("volume", 1))
 		video_node.speed_scale = float(video.get("playbackRate", 1))
 		if changed: video_node.play()
+		video_node.paused = bool(video.get("paused", false))
 		if video.has("seekMs") or (changed and video.has("offsetMs")):
 			video_node.stream_position = float(video.get("seekMs", video.get("offsetMs", 0))) / 1000.0
 		return

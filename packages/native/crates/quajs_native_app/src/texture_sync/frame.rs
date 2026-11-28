@@ -315,13 +315,13 @@ where
         return Err(error.into());
     }
     let font_atlas_report = sync_font_atlas_textures_for_backend(renderer);
-    let text_reflowed = renderer.reflow_text(view);
+    let bindings_or_layout_changed = renderer.reflow_after_uploads(view);
 
     // Media backends run after the first successful submission. Only new media
     // pixels or a changed glyph layout need another draw of the scene.
     if video_frame_texture_report.uploaded_count > 0
         || font_atlas_report.uploaded_count > 0
-        || text_reflowed
+        || bindings_or_layout_changed
     {
         frame.frame.submission = renderer.render_frame()?;
         frame.frame.texture_upload_sync = renderer.texture_upload_sync_for_update(update);
@@ -427,7 +427,15 @@ where
             .map(|request| request.resource_id.as_str().to_string())
             .collect(),
     );
+    if let Some(backend) = renderer.video_backend_mut() {
+        backend.tick_video_streams(&update.video_backend_commands.next_streams);
+    }
     let video_frame_texture_report = sync_video_frame_textures_for_backend(renderer);
+    if video_frame_texture_report.uploaded_count > 0
+        || video_frame_texture_report.release_candidate_count > 0
+    {
+        renderer.refresh_video_frame_resources();
+    }
     let font_atlas_report = sync_font_atlas_textures_for_backend(renderer);
     let submission = renderer.render_frame()?;
     let texture_upload_sync = renderer.texture_upload_sync_for_update(&update);

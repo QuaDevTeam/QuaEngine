@@ -280,6 +280,7 @@ impl RodioAudioTrackSchedule {
 
     fn apply_player_controls(&mut self, player: &Player, now_ms: f64) {
         player.set_volume(self.effective_volume(now_ms));
+        player.set_speed(self.track.playback_rate);
         match self.track.playback_state {
             AudioTrackPlaybackState::Playing => {
                 if now_ms >= self.scheduled_start_ms {
@@ -427,6 +428,7 @@ mod tests {
             load_mode: AudioTrackLoadMode::Buffered,
             playback_state: AudioTrackPlaybackState::Playing,
             looped: true,
+            playback_rate: 1.0,
             volume: 1.0,
             duration_ms: None,
             fade_in_ms: None,

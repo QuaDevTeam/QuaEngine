@@ -12,3 +12,5 @@ pub use commands::{
     VideoBackendCommandKind, VideoBackendCommandPlan, VideoBackendStreamState,
     VideoBackendStreamStateMap, BACKGROUND_VIDEO_STREAM_ID,
 };
+
+pub(crate) use commands::{plan_video_with_ui, ui_video_stream};

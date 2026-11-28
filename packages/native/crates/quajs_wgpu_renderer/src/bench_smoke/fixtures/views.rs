@@ -108,13 +108,13 @@ fn audio_track_for_index(index: usize) -> AudioTrackProjection {
         AudioTrackKind::Bgm => "runtime.audio.bgm",
         AudioTrackKind::Voice => "runtime.audio.voice",
         AudioTrackKind::Sfx => "runtime.audio.sfx",
-        AudioTrackKind::Ambient => "runtime.audio.ambient",
+        AudioTrackKind::Ui | AudioTrackKind::Ambient => "runtime.audio.ambient",
     };
     let asset_name = match kind {
         AudioTrackKind::Bgm => format!("music/bench-{index}.ogg"),
         AudioTrackKind::Voice => format!("voice/bench-{index}.ogg"),
         AudioTrackKind::Sfx => format!("sfx/bench-{index}.ogg"),
-        AudioTrackKind::Ambient => format!("ambient/bench-{index}.ogg"),
+        AudioTrackKind::Ui | AudioTrackKind::Ambient => format!("ambient/bench-{index}.ogg"),
     };
     let mut track = AudioTrackProjection::new(format!("track-{index}"), kind, asset_name)
         .memory(AudioTrackMemoryEstimate {

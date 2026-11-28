@@ -15,7 +15,7 @@ pub(crate) fn set_muted(muted: bool) {
     MUTED.store(muted, Ordering::Relaxed);
 }
 
-pub(super) struct OutputSource<S> {
+pub(crate) struct OutputSource<S> {
     source: S,
     muted: Arc<AtomicBool>,
 }

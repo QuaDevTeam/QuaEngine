@@ -90,6 +90,21 @@ pub(crate) fn append_view_commands_with_measurement(
 
     if let Some(ui) = &view.ui {
         append_ui_commands(graph, ui);
+        for command in graph
+            .commands_mut()
+            .iter_mut()
+            .filter(|c| c.id.starts_with("ui:"))
+        {
+            if let crate::render_graph::DrawCommandParams::Video(video) = &mut command.params {
+                if let Some(frame) = video_frame_resources.get(&command.id) {
+                    video.frame_resource_id = Some(frame.resource_id.clone());
+                    video.fallback_reason = None;
+                    if !command.resource_ids.contains(&frame.resource_id) {
+                        command.resource_ids.push(frame.resource_id.clone());
+                    }
+                }
+            }
+        }
     }
 
     append_effect_commands(graph, &view.effects);

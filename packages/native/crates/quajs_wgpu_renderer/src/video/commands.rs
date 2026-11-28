@@ -49,6 +49,7 @@ pub struct VideoBackendStreamState {
     pub id: String,
     pub asset_type: String,
     pub asset_name: String,
+    pub paused: bool,
     pub looped: bool,
     pub muted: bool,
     pub volume: f32,
@@ -66,7 +67,16 @@ pub fn plan_video_backend_commands(
     background: Option<&BackgroundProjection>,
     assets: &NativeAssetRequestPlan,
 ) -> VideoBackendCommandPlan {
-    let next_streams = video_backend_stream_states(background, assets);
+    plan_video_with_ui(previous_streams, background, assets, BTreeMap::new())
+}
+
+pub(crate) fn plan_video_with_ui(
+    previous_streams: &VideoBackendStreamStateMap,
+    background: Option<&BackgroundProjection>,
+    assets: &NativeAssetRequestPlan,
+    mut next_streams: VideoBackendStreamStateMap,
+) -> VideoBackendCommandPlan {
+    next_streams.extend(video_backend_stream_states(background, assets));
     let mut commands = Vec::new();
 
     for (stream_id, next) in &next_streams {
@@ -184,6 +194,7 @@ fn video_backend_stream_state(
         id: BACKGROUND_VIDEO_STREAM_ID.to_string(),
         asset_type: NATIVE_VIDEO_ASSET_TYPE.to_string(),
         asset_name: video.asset_name.clone(),
+        paused: false,
         looped: video.looped.unwrap_or(false),
         muted: video.muted.unwrap_or(false),
         volume: video.volume.unwrap_or(1.0),
@@ -195,6 +206,42 @@ fn video_backend_stream_state(
         frame_queue_resource_id: video_frame_queue_resource_id(&video.asset_name),
         texture_ring_resource_id: video_texture_ring_resource_id(&video.asset_name),
     }
+}
+
+pub(crate) fn ui_video_stream(
+    id: String,
+    media: &quaui::UiSurfaceMedia,
+    provenance: &PackageProvenance,
+) -> VideoBackendStreamState {
+    let mut stream = video_backend_stream_state(
+        &BackgroundVideoProjection::new(&media.asset_name),
+        &NativeAssetRequestPlan::default(),
+    );
+    stream.asset_type = media.asset_type.clone();
+    stream.paused = !media.autoplay;
+    stream.looped = media.looped;
+    stream.muted = media.muted;
+    stream.volume = media.volume.unwrap_or(1.0);
+    stream.playback_rate = media.playback_rate.unwrap_or(1.0);
+    stream.package_candidates = provenance.package_ids();
+    [
+        stream.decoder_resource_id,
+        stream.frame_queue_resource_id,
+        stream.texture_ring_resource_id,
+    ] = ui_video_resources(&id, media);
+    stream.id = id;
+    stream
+}
+
+pub(crate) fn ui_video_resources(id: &str, media: &quaui::UiSurfaceMedia) -> [ResourceId; 3] {
+    let source = format!(
+        "{}:{id}:{}:{}",
+        id.len(),
+        media.asset_type,
+        media.asset_name
+    );
+    ["decoder", "frame-queue", "texture-ring"]
+        .map(|kind| ResourceId::new(format!("video:{kind}:{source}")))
 }
 
 fn safe_package_ids(provenance: &PackageProvenance) -> BTreeSet<String> {
@@ -249,7 +296,8 @@ fn stream_playback_changed(
     previous: &VideoBackendStreamState,
     next: &VideoBackendStreamState,
 ) -> bool {
-    previous.looped != next.looped
+    previous.paused != next.paused
+        || previous.looped != next.looped
         || previous.muted != next.muted
         || (previous.volume - next.volume).abs() > f32::EPSILON
         || (previous.playback_rate - next.playback_rate).abs() > f32::EPSILON

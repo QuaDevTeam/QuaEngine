@@ -69,7 +69,8 @@ bool project(se::State &s) {
     v->loop = s.args()[1].toBoolean();
     v->player.muted = s.args()[2].toBoolean();
     v->player.volume = std::clamp(s.args()[3].toDouble(), 0.0, 1.0);
-    v->rate = std::clamp(s.args()[4].toDouble(), 0.25, 4.0);
+    const double rate = s.args()[4].toDouble();
+    v->rate = rate == 0 ? 0 : std::clamp(rate, 0.25, 4.0);
     double seek = s.args()[5].toDouble();
     if (!std::isfinite(seek) || seek < 0) return false;
     if (v->seek != seek) {

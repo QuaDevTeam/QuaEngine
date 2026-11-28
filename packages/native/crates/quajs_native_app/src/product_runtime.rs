@@ -160,6 +160,8 @@ where
         let events = audio_backend.drain_audio_events()?;
         let mut emitted_count = 0;
         for event in events {
+            let NativeAudioBackendEvent::TrackEnded { track, .. } = &event;
+            if track.kind == AudioTrackKind::Ui { continue; }
             let intent = native_audio_backend_event_to_renderer_intent(event)?;
             self.host.emit_renderer_intent(intent)?;
             emitted_count += 1;
@@ -246,6 +248,7 @@ fn audio_track_kind_label(kind: AudioTrackKind) -> &'static str {
         AudioTrackKind::Voice => "voice",
         AudioTrackKind::Sfx => "sfx",
         AudioTrackKind::Ambient => "ambient",
+        AudioTrackKind::Ui => "ui",
     }
 }
 
@@ -643,6 +646,7 @@ mod tests {
             load_mode: AudioTrackLoadMode::Buffered,
             playback_state: AudioTrackPlaybackState::Playing,
             looped: false,
+            playback_rate: 1.0,
             volume: 1.0,
             duration_ms: None,
             fade_in_ms: None,

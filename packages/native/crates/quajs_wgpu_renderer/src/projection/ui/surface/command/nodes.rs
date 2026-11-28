@@ -142,7 +142,7 @@ pub(super) fn image_node_command(
         sampling: Default::default(),
         asset_type: image.asset_type.clone(),
         asset_name: image.asset_name.clone(),
-        fit: resolve_object_fit(&node.style, MediaFit::Contain),
+        fit: resolve_object_fit(&node.style, MediaFit::Fill),
         origin: resolve_object_position(&node.style, MediaOrigin::default()),
         source: bounds,
         rotation_degrees: resolve_rotate_deg(&node.style),
@@ -158,7 +158,43 @@ pub(super) fn image_node_command(
     Some(command)
 }
 
-pub(super) fn surface_panel_node_command(
+pub(super) fn video_node_command(
+    node: &UiSurfaceNodeProjection,
+    id: String,
+    bounds: LogicalRect,
+) -> Option<DrawCommand> {
+    let video = node
+        .video
+        .as_ref()
+        .filter(|m| is_safe_native_asset_ref(&m.asset_type, &m.asset_name))?;
+    let mut paint = node.style.clone();
+    paint.object_fit = paint.object_fit.or(video.object_fit);
+    let resources = crate::video::commands::ui_video_resources(&id, video);
+    Some(
+        DrawCommand::new(id, RenderPlane::Screen, DrawCommandKind::VideoFrame, bounds)
+            .resources(resources)
+            .params(DrawCommandParams::Video(
+                crate::render_graph::VideoDrawParams {
+                    asset_type: video.asset_type.clone(),
+                    asset_name: video.asset_name.clone(),
+                    frame_resource_id: None,
+                    poster_asset_name: None,
+                    looped: Some(video.looped),
+                    muted: Some(video.muted),
+                    volume: video.volume,
+                    playback_rate: video.playback_rate,
+                    seek_ms: None,
+                    offset_ms: None,
+                    fit: resolve_object_fit(&paint, MediaFit::Fill),
+                    origin: resolve_object_position(&paint, MediaOrigin::default()),
+                    source: bounds,
+                    fallback_reason: Some("UI video is awaiting its first frame".into()),
+                },
+            )),
+    )
+}
+
+pub(in crate::projection::ui::surface) fn surface_panel_node_command(
     node: &UiSurfaceNodeProjection,
     command_id: String,
     bounds: LogicalRect,

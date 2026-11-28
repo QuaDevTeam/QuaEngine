@@ -41,6 +41,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@quajs/pipeline": "workspace:*"
+    "@quajs/pipeline": "workspace:*",
+    "@quajs/quaui": "workspace:*"
   }
 }

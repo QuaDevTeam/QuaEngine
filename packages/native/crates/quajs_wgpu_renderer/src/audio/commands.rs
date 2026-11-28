@@ -52,6 +52,7 @@ pub struct AudioBackendTrackState {
     pub playback_state: AudioTrackPlaybackState,
     pub looped: bool,
     pub volume: f32,
+    pub playback_rate: f32,
     pub duration_ms: Option<f64>,
     pub fade_in_ms: Option<f64>,
     pub fade_out_ms: Option<f64>,
@@ -184,6 +185,7 @@ fn audio_backend_track_state(
         playback_state: track.playback_state,
         looped: track.looped,
         volume: track.volume,
+        playback_rate: track.playback_rate,
         duration_ms: track.duration_ms,
         fade_in_ms: track.fade_in_ms,
         fade_out_ms: track.fade_out_ms,
@@ -254,6 +256,7 @@ fn track_playback_changed(
     next: &AudioBackendTrackState,
 ) -> bool {
     previous.playback_state != next.playback_state
+        || previous.playback_rate != next.playback_rate
         || previous.looped != next.looped
         || (previous.volume - next.volume).abs() > f32::EPSILON
         || previous.duration_ms != next.duration_ms

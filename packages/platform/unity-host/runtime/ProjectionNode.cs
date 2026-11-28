@@ -136,6 +136,9 @@ namespace QuaEngine.Unity
                 }
                 else image.texture = videoTexture;
                 var intent = options["video"] as JObject ?? new JObject();
+                bool pause = intent.Value<bool?>("paused") ?? false;
+                if (video.isPrepared && pause != videoPaused) { if (pause) video.Pause(); else video.Play(); }
+                videoPaused = pause;
                 video.isLooping = intent.Value<bool?>("loop") ?? true;
                 video.playbackSpeed = Number(intent, "playbackRate", 1);
                 videoMuted = intent.Value<bool?>("muted") ?? false;
@@ -156,10 +159,11 @@ namespace QuaEngine.Unity
             video.SetDirectAudioVolume(0, Mathf.Clamp01(videoVolume * Host.MasterVolume));
         }
 
+        bool videoPaused;
         void PreparedVideo(VideoPlayer player)
         {
             if (player != video) return;
-            ApplyMasterVolume(); ApplyVideoSeek(); player.Play();
+            ApplyMasterVolume(); ApplyVideoSeek(); if (!videoPaused) player.Play();
         }
 
         void ApplyVideoSeek()

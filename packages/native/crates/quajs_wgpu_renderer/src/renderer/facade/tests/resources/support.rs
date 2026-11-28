@@ -11,6 +11,7 @@ pub(super) fn audio_track_state(package_id: &str) -> AudioBackendTrackState {
         load_mode: AudioTrackLoadMode::Buffered,
         playback_state: AudioTrackPlaybackState::Playing,
         looped: false,
+        playback_rate: 1.0,
         volume: 1.0,
         duration_ms: None,
         fade_in_ms: None,

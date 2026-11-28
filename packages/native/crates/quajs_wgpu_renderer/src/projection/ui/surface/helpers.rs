@@ -8,20 +8,7 @@ use super::super::types::{
     UiIntentProjection, UiOverlayProjection, UiSurfaceControlProjection, UiSurfaceNodeProjection,
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct SurfaceNodeOffset {
-    pub x: f64,
-    pub y: f64,
-}
-
-impl SurfaceNodeOffset {
-    pub fn scrolled_by(self, x: f64, y: f64) -> Self {
-        Self {
-            x: self.x - x,
-            y: self.y - y,
-        }
-    }
-}
+pub(super) use quaui::renderer::Offset as SurfaceNodeOffset;
 
 pub(super) fn renderer_intent(
     overlay: &UiOverlayProjection,

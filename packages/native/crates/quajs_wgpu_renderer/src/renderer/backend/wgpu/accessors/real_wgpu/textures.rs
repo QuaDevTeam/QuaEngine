@@ -23,6 +23,11 @@ impl
             .device_mut()
             .take_image_cache_changes();
         for id in changed {
+            // A pending image can already have a fallback binding. Scope changes
+            // and eviction must remove that binding even when no texture was resident.
+            self.runtime_executor_mut()
+                .device_mut()
+                .invalidate_texture_sampler_bind_groups_for_resource(&id);
             self.invalidate_texture_sampler_cache_entries_for_resource(&id);
         }
     }

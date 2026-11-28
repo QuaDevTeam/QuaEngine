@@ -46,6 +46,7 @@
     "native:verify": "node --experimental-strip-types scripts/verify-native-core.ts",
     "native:box-shadow:test": "node scripts/native-box-shadow-smoke.mjs",
     "native:ui:test": "node scripts/native-box-shadow-smoke.mjs --ui",
+    "native:ui:authors": "node demo/scripts/quaui-native-smoke.mjs",
     "native:ui:compare": "node scripts/native-box-shadow-smoke.mjs --ui --web",
     "native:ui:dev": "node scripts/native-box-shadow-smoke.mjs --ui --dev",
     "native:box-shadow:dev": "node scripts/native-box-shadow-smoke.mjs --dev",

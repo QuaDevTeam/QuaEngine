@@ -37,7 +37,7 @@ pub(super) fn is_native_ui_intent_surface_kind(kind: &str) -> bool {
 fn is_native_ui_surface_kind(kind: &str) -> bool {
     matches!(
         kind,
-        "Backdrop"
+        "Audio" | "Video" | "Backdrop"
             | "Box"
             | "Button"
             | "Column"
@@ -58,5 +58,5 @@ fn is_native_ui_surface_kind(kind: &str) -> bool {
 }
 
 pub(super) fn is_native_ui_leaf_surface_kind(kind: &str) -> bool {
-    matches!(kind, "Divider" | "Image" | "RichText" | "Spacer" | "Text")
+    matches!(kind, "Audio" | "Video" | "Divider" | "Image" | "RichText" | "Spacer" | "Text")
 }

@@ -226,7 +226,7 @@ impl JsonProjectionValidator {
         }
     }
 
-    fn validate_video_volume(&mut self, path: &str, value: Option<f32>) {
+    pub(super) fn validate_video_volume(&mut self, path: &str, value: Option<f32>) {
         if let Some(reason) = invalid_native_json_video_volume_reason(value) {
             self.errors.push(NativeRendererJsonValidationError {
                 path: path.to_string(),
@@ -236,7 +236,7 @@ impl JsonProjectionValidator {
         }
     }
 
-    fn validate_video_playback_rate(&mut self, path: &str, value: Option<f32>) {
+    pub(super) fn validate_video_playback_rate(&mut self, path: &str, value: Option<f32>) {
         if let Some(reason) = invalid_native_json_video_playback_rate_reason(value) {
             self.errors.push(NativeRendererJsonValidationError {
                 path: path.to_string(),

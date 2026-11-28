@@ -7,6 +7,7 @@ use crate::stage_layout::{
     ViewLayoutOrientation,
 };
 
+mod authors;
 mod overlay;
 mod surface;
 

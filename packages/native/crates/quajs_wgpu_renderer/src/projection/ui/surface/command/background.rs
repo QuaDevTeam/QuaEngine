@@ -38,7 +38,7 @@ pub(in crate::projection::ui::surface) fn surface_background_image_command(
     )
     // Background layers share the node z so earlier sibling surfaces cannot
     // overpaint them merely because their local layer is painted first.
-    .z_index(z_base.saturating_add(node.z_index))
+    .z_index(z_base)
     .opacity(effective_opacity)
     .clip_bounds(clip_bounds.iter().copied())
     .resource(ResourceId::new(format!(
@@ -136,7 +136,7 @@ pub(in crate::projection::ui::surface) fn surface_background_gradient_command(
                     DrawCommandKind::RoundedRect,
                     bounds,
                 )
-                .z_index(z_base.saturating_add(node.z_index))
+                .z_index(z_base)
                 .opacity(effective_opacity)
                 .clip_bounds(clip_bounds.iter().copied())
                 .params(DrawCommandParams::Gradient(GradientDrawParams {
@@ -165,7 +165,15 @@ pub(in crate::projection::ui::surface) fn surface_background_gradient_command(
 fn supports_background_image(kind: UiSurfaceNodeKind) -> bool {
     matches!(
         kind,
-        UiSurfaceNodeKind::Box
+        UiSurfaceNodeKind::Row
+            | UiSurfaceNodeKind::Column
+            | UiSurfaceNodeKind::Grid
+            | UiSurfaceNodeKind::Stack
+            | UiSurfaceNodeKind::Layer
+            | UiSurfaceNodeKind::Video
+            | UiSurfaceNodeKind::Image
+            | UiSurfaceNodeKind::SafeArea
+            | UiSurfaceNodeKind::Box
             | UiSurfaceNodeKind::Backdrop
             | UiSurfaceNodeKind::Button
             | UiSurfaceNodeKind::Panel

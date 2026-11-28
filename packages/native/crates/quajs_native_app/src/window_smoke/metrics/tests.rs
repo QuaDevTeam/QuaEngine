@@ -265,6 +265,7 @@ fn video_stream_state() -> VideoBackendStreamState {
         id: "background:video".to_string(),
         asset_type: "video".to_string(),
         asset_name: "movies/opening.gif".to_string(),
+        paused: false,
         looped: true,
         muted: true,
         volume: 1.0,

@@ -1,3 +1,5 @@
+#[cfg(feature = "native-video-mp4")]
+mod movie;
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::time::{Duration, Instant};
@@ -37,10 +39,10 @@ impl NativeVideoClock for SystemNativeVideoClock {
 }
 
 #[derive(Debug)]
-pub(crate) struct GifNativeVideoBackend<C = SystemNativeVideoClock> {
+pub(crate) struct PackageVideoBackend<C = SystemNativeVideoClock> {
     clock: C,
     loaded_assets: BTreeMap<ResourceId, VideoBackendAssetLoad>,
-    active_streams: BTreeMap<String, ActiveGifStream>,
+    active_streams: BTreeMap<String, ActiveVideoStream>,
     pending_frames: Vec<VideoBackendFrameTexture>,
     pending_releases: Vec<ResourceId>,
     applied_asset_load_count: usize,
@@ -53,19 +55,19 @@ pub(crate) struct GifNativeVideoBackend<C = SystemNativeVideoClock> {
     released_texture_count: usize,
 }
 
-impl GifNativeVideoBackend<SystemNativeVideoClock> {
+impl PackageVideoBackend<SystemNativeVideoClock> {
     pub(crate) fn new() -> Self {
         Self::with_clock(SystemNativeVideoClock::default())
     }
 }
 
-impl Default for GifNativeVideoBackend<SystemNativeVideoClock> {
+impl Default for PackageVideoBackend<SystemNativeVideoClock> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<C> GifNativeVideoBackend<C>
+impl<C> PackageVideoBackend<C>
 where
     C: NativeVideoClock,
 {
@@ -87,8 +89,8 @@ where
         }
     }
 
-    pub(crate) fn diagnostics(&self) -> GifNativeVideoBackendDiagnostics {
-        GifNativeVideoBackendDiagnostics {
+    pub(crate) fn diagnostics(&self) -> PackageVideoBackendDiagnostics {
+        PackageVideoBackendDiagnostics {
             loaded_asset_count: self.applied_asset_load_count,
             resident_asset_count: self.loaded_assets.len(),
             applied_plan_count: self.applied_plan_count,
@@ -106,7 +108,7 @@ where
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct GifNativeVideoBackendDiagnostics {
+pub(crate) struct PackageVideoBackendDiagnostics {
     pub(crate) loaded_asset_count: usize,
     pub(crate) resident_asset_count: usize,
     pub(crate) applied_plan_count: usize,
@@ -121,10 +123,17 @@ pub(crate) struct GifNativeVideoBackendDiagnostics {
     pub(crate) pending_release_count: usize,
 }
 
-impl<C> NativeVideoBackend for GifNativeVideoBackend<C>
+impl<C> NativeVideoBackend for PackageVideoBackend<C>
 where
     C: NativeVideoClock,
 {
+    fn tick_video_streams(
+        &mut self,
+        streams: &quajs_wgpu_renderer::video::VideoBackendStreamStateMap,
+    ) {
+        self.tick_streams(streams);
+    }
+
     fn wants_video_asset_loads(&self) -> bool {
         true
     }
@@ -155,7 +164,18 @@ where
                 VideoBackendCommandKind::StartStream => self.start_stream(stream),
                 VideoBackendCommandKind::UpdateStream => self.update_stream(stream),
                 VideoBackendCommandKind::StopStream => {}
-                VideoBackendCommandKind::ReleaseDecoder => self.release_stream(stream),
+                VideoBackendCommandKind::ReleaseDecoder => {
+                    let reused = plan.commands.iter().any(|next| {
+                        next.kind == VideoBackendCommandKind::StartStream
+                            && next.stream.as_ref().is_some_and(|next| {
+                                next.decoder_resource_id == stream.decoder_resource_id
+                            })
+                    }) || plan.next_streams.values().any(|next| {
+                        next.id != stream.id
+                            && next.decoder_resource_id == stream.decoder_resource_id
+                    });
+                    self.release_stream(stream, reused);
+                }
             }
         }
         self.tick_streams(&plan.next_streams);
@@ -186,13 +206,14 @@ where
     }
 }
 
-impl<C> GifNativeVideoBackend<C>
+impl<C> PackageVideoBackend<C>
 where
     C: NativeVideoClock,
 {
     fn start_stream(&mut self, stream: &VideoBackendStreamState) {
         let now = self.clock.now();
         let Some(active) = self.decode_stream(stream, now) else {
+            log::warn!("Cannot open packaged video {}", stream.asset_name);
             return;
         };
         let initial_frame_index = active.frame_index_at(now).unwrap_or(0);
@@ -204,10 +225,28 @@ where
     }
 
     fn update_stream(&mut self, stream: &VideoBackendStreamState) {
+        #[cfg(feature = "native-video-mp4")]
+        if self
+            .active_streams
+            .get(&stream.id)
+            .is_some_and(|active| active.movie.is_some() && stream.looped != active.stream.looped)
+        {
+            self.start_stream(stream);
+            return;
+        }
         if let Some(active) = self.active_streams.get_mut(&stream.id) {
             let now = self.clock.now();
             let current_position_ms = active.position_ms_at(now);
             let previous_seek_ms = active.stream.seek_ms;
+            #[cfg(feature = "native-video-mp4")]
+            if let Some(movie) = &mut active.movie {
+                movie.project_audio(
+                    stream,
+                    stream
+                        .seek_ms
+                        .filter(|_| previous_seek_ms != stream.seek_ms),
+                );
+            }
             active.stream = stream.clone();
             active.anchor_at(now, current_position_ms);
             if previous_seek_ms != stream.seek_ms {
@@ -220,8 +259,10 @@ where
         self.start_stream(stream);
     }
 
-    fn release_stream(&mut self, stream: &VideoBackendStreamState) {
-        self.loaded_assets.remove(&stream.decoder_resource_id);
+    fn release_stream(&mut self, stream: &VideoBackendStreamState, keep_decoder: bool) {
+        if !keep_decoder {
+            self.loaded_assets.remove(&stream.decoder_resource_id);
+        }
         let Some(active) = self.active_streams.remove(&stream.id) else {
             return;
         };
@@ -234,7 +275,7 @@ where
         }
         let now = self.clock.now();
         for stream in streams.values() {
-            let Some(active) = self.active_streams.get(&stream.id) else {
+            let Some(active) = self.active_streams.get_mut(&stream.id) else {
                 continue;
             };
             let Some(frame_index) = active.frame_index_at(now) else {
@@ -251,18 +292,37 @@ where
         &mut self,
         stream: &VideoBackendStreamState,
         started_at: Duration,
-    ) -> Option<ActiveGifStream> {
+    ) -> Option<ActiveVideoStream> {
         let Some(load) = self.loaded_assets.get(&stream.decoder_resource_id) else {
             self.missing_asset_count = self.missing_asset_count.saturating_add(1);
             return None;
         };
+        #[cfg(feature = "native-video-mp4")]
+        if load.bytes.get(4..8) == Some(b"ftyp") {
+            let movie = movie::Movie::open(&load.bytes, stream)?;
+            log::debug!(
+                "Opened AVC video {} ({} ms)",
+                stream.asset_name,
+                movie.duration_ms
+            );
+            let mut active = ActiveVideoStream::new(
+                stream.clone(),
+                Vec::new(),
+                started_at,
+                package_metadata_for_stream(stream, load),
+            );
+            active.total_duration_ms = movie.duration_ms;
+            active.movie = Some(movie);
+            self.decoded_stream_count += 1;
+            return Some(active);
+        }
         let Some(frames) = decode_gif_frames(load) else {
             self.decode_failure_count = self.decode_failure_count.saturating_add(1);
             return None;
         };
         let package_metadata = package_metadata_for_stream(stream, load);
         self.decoded_stream_count = self.decoded_stream_count.saturating_add(1);
-        Some(ActiveGifStream::new(
+        Some(ActiveVideoStream::new(
             stream.clone(),
             frames,
             started_at,
@@ -274,7 +334,28 @@ where
         let Some(active) = self.active_streams.get_mut(stream_id) else {
             return;
         };
-        let Some(decoded) = active.frames.get(frame_index) else {
+        #[cfg(feature = "native-video-mp4")]
+        let movie_frame = if let Some(movie) = &mut active.movie {
+            match movie.frame(frame_index) {
+                Ok(frame) => frame,
+                Err(()) => {
+                    log::warn!(
+                        "Cannot decode frame {frame_index} of {}",
+                        active.stream.asset_name
+                    );
+                    self.decode_failure_count += 1;
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        #[cfg(not(feature = "native-video-mp4"))]
+        let movie_frame: Option<DecodedVideoFrame> = None;
+        let Some(decoded) = movie_frame
+            .as_ref()
+            .or_else(|| active.frames.get(frame_index))
+        else {
             return;
         };
 
@@ -314,10 +395,12 @@ where
     }
 }
 
-#[derive(Clone, Debug)]
-struct ActiveGifStream {
+#[derive(Debug)]
+struct ActiveVideoStream {
     stream: VideoBackendStreamState,
-    frames: Vec<DecodedGifFrame>,
+    frames: Vec<DecodedVideoFrame>,
+    #[cfg(feature = "native-video-mp4")]
+    movie: Option<movie::Movie>,
     total_duration_ms: f64,
     anchor_time: Duration,
     anchor_position_ms: f64,
@@ -325,10 +408,10 @@ struct ActiveGifStream {
     package_metadata: VideoFramePackageMetadata,
 }
 
-impl ActiveGifStream {
+impl ActiveVideoStream {
     fn new(
         stream: VideoBackendStreamState,
-        frames: Vec<DecodedGifFrame>,
+        frames: Vec<DecodedVideoFrame>,
         started_at: Duration,
         package_metadata: VideoFramePackageMetadata,
     ) -> Self {
@@ -338,6 +421,8 @@ impl ActiveGifStream {
             stream,
             frames,
             total_duration_ms,
+            #[cfg(feature = "native-video-mp4")]
+            movie: None,
             anchor_time: started_at,
             anchor_position_ms,
             last_published_index: None,
@@ -356,6 +441,10 @@ impl ActiveGifStream {
     }
 
     fn frame_index_at(&self, now: Duration) -> Option<usize> {
+        #[cfg(feature = "native-video-mp4")]
+        if let Some(movie) = &self.movie {
+            return Some(movie.index_at(self.position_ms_at(now)));
+        }
         if self.frames.is_empty() {
             return None;
         }
@@ -379,6 +468,14 @@ impl ActiveGifStream {
         if self.total_duration_ms <= 0.0 {
             return 0.0;
         }
+        #[cfg(feature = "native-video-mp4")]
+        if let Some(position) = self.movie.as_ref().and_then(movie::Movie::position) {
+            return if self.stream.looped {
+                position.rem_euclid(self.total_duration_ms)
+            } else {
+                position.min(self.total_duration_ms)
+            };
+        }
         let elapsed_ms = now
             .saturating_sub(self.anchor_time)
             .as_secs_f64()
@@ -393,6 +490,9 @@ impl ActiveGifStream {
     }
 
     fn playback_rate(&self) -> f64 {
+        if self.stream.paused {
+            return 0.0;
+        }
         if self.stream.playback_rate.is_finite() && self.stream.playback_rate > f32::EPSILON {
             self.stream.playback_rate as f64
         } else {
@@ -410,7 +510,7 @@ fn safe_video_position_ms(position_ms: f64) -> f64 {
 }
 
 #[derive(Clone, Debug)]
-struct DecodedGifFrame {
+struct DecodedVideoFrame {
     width: u32,
     height: u32,
     rgba: Vec<u8>,
@@ -423,7 +523,7 @@ struct VideoFramePackageMetadata {
     required_package_ids: std::collections::BTreeSet<String>,
 }
 
-fn decode_gif_frames(load: &VideoBackendAssetLoad) -> Option<Vec<DecodedGifFrame>> {
+fn decode_gif_frames(load: &VideoBackendAssetLoad) -> Option<Vec<DecodedVideoFrame>> {
     let decoder = GifDecoder::new(Cursor::new(load.bytes.clone())).ok()?;
     let frames = decoder.into_frames().collect_frames().ok()?;
     if frames.is_empty() {
@@ -438,7 +538,7 @@ fn decode_gif_frames(load: &VideoBackendAssetLoad) -> Option<Vec<DecodedGifFrame
             duration.as_secs_f64() * 1000.0
         };
         let buffer = frame.into_buffer();
-        decoded.push(DecodedGifFrame {
+        decoded.push(DecodedVideoFrame {
             width: buffer.width(),
             height: buffer.height(),
             rgba: buffer.into_raw(),
@@ -492,7 +592,7 @@ mod tests {
 
     #[test]
     fn decodes_package_loaded_gif_frame_texture() {
-        let mut backend = GifNativeVideoBackend::new();
+        let mut backend = PackageVideoBackend::new();
         let stream = stream_state(["runtime-pack", "base-pack"]);
         backend
             .apply_video_asset_loads(&[VideoBackendAssetLoad {
@@ -542,7 +642,7 @@ mod tests {
 
     #[test]
     fn repeated_video_start_stop_cancels_undrained_frames() {
-        let mut backend = GifNativeVideoBackend::new();
+        let mut backend = PackageVideoBackend::new();
         let stream = stream_state(["runtime-pack"]);
         for _ in 0..128 {
             backend
@@ -560,7 +660,7 @@ mod tests {
                 backend.publish_frame(&stream.id, 0);
             }
             assert_eq!(backend.pending_frames.len(), 1);
-            backend.release_stream(&stream);
+            backend.release_stream(&stream, false);
             assert!(backend.pending_frames.is_empty());
             assert!(backend.active_streams.is_empty());
             assert!(backend.loaded_assets.is_empty());
@@ -574,7 +674,7 @@ mod tests {
 
     #[test]
     fn ignores_unsupported_video_bytes_without_failing_frame() {
-        let mut backend = GifNativeVideoBackend::new();
+        let mut backend = PackageVideoBackend::new();
         let stream = stream_state(["runtime-pack"]);
         backend
             .apply_video_asset_loads(&[VideoBackendAssetLoad {
@@ -607,7 +707,7 @@ mod tests {
 
     #[test]
     fn records_missing_video_asset_attempts_without_failing_frame() {
-        let mut backend = GifNativeVideoBackend::new();
+        let mut backend = PackageVideoBackend::new();
         let stream = stream_state(["runtime-pack"]);
 
         backend
@@ -630,7 +730,7 @@ mod tests {
 
     #[test]
     fn release_decoder_drains_texture_ring_release() {
-        let mut backend = GifNativeVideoBackend::new();
+        let mut backend = PackageVideoBackend::new();
         let stream = stream_state(["runtime-pack"]);
         backend
             .apply_video_asset_loads(&[VideoBackendAssetLoad {
@@ -663,10 +763,53 @@ mod tests {
         assert_eq!(diagnostics.pending_release_count, 0);
     }
 
+    #[cfg(feature = "native-video-mp4")]
+    #[test]
+    fn paused_ui_video_resumes_from_its_poster_on_cached_render_ticks() {
+        let clock = ManualClock::default();
+        let mut backend = PackageVideoBackend::with_clock(clock.clone());
+        let mut stream = stream_state(["media"]);
+        stream.id = "ui:surface:clip".into();
+        stream.asset_name = "media/movie.mp4".into();
+        stream.paused = true;
+        stream.muted = true;
+        backend
+            .apply_video_asset_loads(&[VideoBackendAssetLoad {
+                stream_id: stream.id.clone(),
+                resource_id: stream.decoder_resource_id.clone(),
+                asset_type: stream.asset_type.clone(),
+                asset_name: stream.asset_name.clone(),
+                package_id: Some("media".into()),
+                bytes: include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../quaui/test/fixtures/media/movie.mp4"
+                ))
+                .to_vec(),
+            }])
+            .unwrap();
+        backend
+            .apply_video_commands(&plan_for(&stream, VideoBackendCommandKind::StartStream))
+            .unwrap();
+        let poster = backend.drain_video_frame_textures().pop().unwrap();
+        assert_eq!((poster.width, poster.height), (32, 24));
+        clock.set_ms(500);
+        backend.tick_video_streams(&tick_plan_for(&stream).next_streams);
+        assert!(backend.drain_video_frame_textures().is_empty());
+        stream.paused = false;
+        backend
+            .apply_video_commands(&update_plan_for(&stream))
+            .unwrap();
+        clock.set_ms(875);
+        backend.tick_video_streams(&tick_plan_for(&stream).next_streams);
+        let played = backend.drain_video_frame_textures().pop().unwrap();
+        assert_eq!(poster.resource_id, played.resource_id);
+        assert_ne!(poster.rgba, played.rgba);
+    }
+
     #[test]
     fn advances_gif_frames_from_renderer_frame_ticks() {
         let clock = ManualClock::default();
-        let mut backend = GifNativeVideoBackend::with_clock(clock.clone());
+        let mut backend = PackageVideoBackend::with_clock(clock.clone());
         let stream = stream_state(["runtime-pack"]);
         backend
             .apply_video_asset_loads(&[VideoBackendAssetLoad {
@@ -711,7 +854,7 @@ mod tests {
     #[test]
     fn honors_projected_playback_rate_when_ticking_frames() {
         let clock = ManualClock::default();
-        let mut backend = GifNativeVideoBackend::with_clock(clock.clone());
+        let mut backend = PackageVideoBackend::with_clock(clock.clone());
         let mut stream = stream_state(["runtime-pack"]);
         stream.playback_rate = 2.0;
         backend
@@ -743,7 +886,7 @@ mod tests {
     #[test]
     fn starts_gif_stream_at_projected_offset_when_seek_is_absent() {
         let clock = ManualClock::default();
-        let mut backend = GifNativeVideoBackend::with_clock(clock);
+        let mut backend = PackageVideoBackend::with_clock(clock);
         let mut stream = stream_state(["runtime-pack"]);
         stream.offset_ms = Some(25.0);
         backend
@@ -769,7 +912,7 @@ mod tests {
     #[test]
     fn updates_gif_stream_to_projected_seek_position() {
         let clock = ManualClock::default();
-        let mut backend = GifNativeVideoBackend::with_clock(clock);
+        let mut backend = PackageVideoBackend::with_clock(clock);
         let mut stream = stream_state(["runtime-pack"]);
         backend
             .apply_video_asset_loads(&[VideoBackendAssetLoad {
@@ -841,6 +984,7 @@ mod tests {
             id: "background:video".to_string(),
             asset_type: "video".to_string(),
             asset_name: "movies/opening.gif".to_string(),
+            paused: false,
             looped: true,
             muted: true,
             volume: 1.0,

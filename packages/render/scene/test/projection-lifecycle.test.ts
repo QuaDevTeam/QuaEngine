@@ -1,3 +1,5 @@
+import type { NativeUiSurfaceNodeProjection as UiNode } from '@quajs/quaui/runtime'
+import { createQuiSceneRendererPlugin } from '../src/qui'
 import type { AssetData, AssetType, QuaAssets } from '@quajs/assets'
 import { createFakeCocosHost } from '@quajs/cocos-host/testing'
 import { Pipeline } from '@quajs/pipeline'
@@ -265,4 +267,38 @@ describe('scene projection lifecycle regressions', () => {
     await flush()
     expect(host.resourcesById.size).toBe(0)
   })
+})
+
+it('retains QuaUI players through surface updates and releases both media leases when hidden', async () => {
+  const host = createFakeCocosHost()
+  const view = emptySceneView()
+  const bounds = { x: 0, y: 0, width: 90, height: 60 }
+  const video = { assetType: 'video', assetName: 'preview.mp4', autoplay: true }
+  const root: UiNode = { id: 'panel', kind: 'Panel', visible: true, bounds, children: [
+    { id: 'clip', kind: 'Video', visible: true, bounds, video },
+    { id: 'tone', kind: 'Audio', visible: true, bounds, audio: { assetType: 'audio', assetName: 'tone.wav', autoplay: true } },
+  ] }
+  view.ui.overlays = { test: { visible: true, surface: { key: 'media', root } } }
+  const renderer = new QuaSceneRendererController({ host, pipeline: new Pipeline(), assets: assets('media'), initialView: view,
+    plugins: [createQuiSceneRendererPlugin({ surfaceKeys: ['media'] })] })
+  await renderer.start()
+  await flush()
+  const player = () => [...host.nodesById.values()].find(node => node.spriteOptions?.mode === 'video')
+  const first = player()
+  expect(first).toBeDefined()
+  const sound = [...host.audioHandlesById.values()][0]!
+  expect(sound.playing).toBe(true)
+  renderer.setView({ ...view, ui: { ...view.ui, overlays: { test: { visible: true, surface: { key: 'media', root: {
+    ...root, children: [{ ...root.children![0]!, video: { ...video, autoplay: false } }, root.children![1]!],
+  } } } } } })
+  await flush()
+  expect(player()).toBe(first)
+  expect(first?.spriteOptions?.video?.paused).toBe(true)
+  expect([...host.audioHandlesById.values()]).toEqual([sound])
+  renderer.setView(emptySceneView())
+  await flush()
+  expect(player()).toBeUndefined()
+  expect(sound.disposed).toBe(true)
+  expect(host.resourcesById.size).toBe(0)
+  await renderer.destroy()
 })

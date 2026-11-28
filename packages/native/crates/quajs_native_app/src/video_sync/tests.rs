@@ -285,6 +285,7 @@ fn stream<const N: usize>(asset_name: &str, packages: [&str; N]) -> VideoBackend
         id: "background:video".to_string(),
         asset_type: "video".to_string(),
         asset_name: asset_name.to_string(),
+        paused: false,
         looped: false,
         muted: false,
         volume: 1.0,

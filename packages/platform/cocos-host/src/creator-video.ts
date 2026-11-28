@@ -55,7 +55,7 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
           cc.director.on(cc.Director.EVENT_BEFORE_DRAW, updateFrame)
           handle = { resource: resource.native, update: (projection) => {
             const video = projection.video ?? {}
-            decoder.project(id, video.loop ?? true, video.muted ?? true, video.volume ?? 1, video.playbackRate ?? 1, video.seekMs ?? video.offsetMs ?? 0)
+            decoder.project(id, video.loop ?? true, video.muted ?? true, video.volume ?? 1, video.paused ? 0 : video.playbackRate ?? 1, video.seekMs ?? video.offsetMs ?? 0)
           }, dispose: () => {
             stopped = true
             cc.director.off(cc.Director.EVENT_BEFORE_DRAW, updateFrame)
@@ -74,15 +74,22 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
           player.stayOnBottom = true
           player.resourceType = cc.VideoPlayer.ResourceType.LOCAL
           let seekMs = -1
+          let paused = false
           let ready = false
           const started = () => {
             ready = true
             player.currentTime = Math.max(0, seekMs) / 1000
-            player.play()
+            if (!paused) player.play()
           }
           node.on(cc.VideoPlayer.EventType.READY_TO_PLAY, started)
           handle = { resource: resource.native, update: (projection) => {
             const video = projection.video ?? {}
+            const wasPaused = paused
+            paused = video.paused === true
+            if (ready && paused !== wasPaused) {
+              if (paused) player.pause()
+              else player.play()
+            }
             player.loop = video.loop ?? true
             player.mute = video.muted ?? true
             player.volume = video.volume ?? 1

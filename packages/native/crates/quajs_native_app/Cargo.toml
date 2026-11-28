@@ -22,12 +22,13 @@ image-decode = ["quajs_wgpu_renderer/image-decode"]
 native-log-strip-release = ["log/release_max_level_info"]
 native-font-ab-glyph = ["dep:ab_glyph", "dep:wuff"]
 native-video-gif = ["dep:image"]
+native-video-mp4 = ["native-video-gif", "dep:mp4", "dep:openh264"]
 native-audio-rodio = ["dep:rodio"]
 javascriptcore = ["quajs_native_runtime/javascriptcore"]
 native-gpu = [
   "image-decode",
   "native-font-ab-glyph",
-  "native-video-gif",
+  "native-video-mp4",
   "dep:pollster",
   "dep:wgpu",
   "quajs_wgpu_renderer/real-wgpu-native",
@@ -44,6 +45,8 @@ native-window = [
 ]
 
 [dependencies]
+mp4 = { version = "0.14", optional = true }
+openh264 = { version = "0.9.10", optional = true }
 ab_glyph = { version = "0.2", optional = true }
 base64 = { version = "0.22", optional = true }
 image = { version = "0.25", optional = true, default-features = false, features = ["gif"] }

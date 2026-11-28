@@ -92,7 +92,7 @@ pub fn native_wgpu_capabilities() -> Vec<RendererCapability> {
             "native-wgpu.ui.surface@1",
             &["view.ui.overlays"],
             &["ui/intent", "choice/select"],
-            &["data", "images", "fonts", "qui", "qss", "tokens"],
+            &["data", "images", "fonts", "video", "qui", "qss", "tokens"],
             &[
                 "align-items",
                 "background-color",
@@ -166,7 +166,7 @@ pub fn native_wgpu_capabilities() -> Vec<RendererCapability> {
             ],
             &[
                 "Box", "Backdrop", "Button", "Column", "Divider", "Fragment", "Grid", "Layer",
-                "Row", "Text", "RichText", "Image", "Panel", "SafeArea", "Scroll", "Spacer",
+                "Row", "Text", "RichText", "Image", "Audio", "Video", "Panel", "SafeArea", "Scroll", "Spacer",
                 "Stack",
             ],
             "reject-package",

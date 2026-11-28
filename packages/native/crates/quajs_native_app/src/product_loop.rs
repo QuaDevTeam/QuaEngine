@@ -91,6 +91,7 @@ impl NativeProductLoop {
         H: NativeHostApi,
     {
         if self.cached_projection_json.as_deref() == Some(input)
+            && !renderer.state().video_frame_bindings_changed()
             && self.cached_frame_update.as_ref().is_some_and(|update| {
                 renderer
                     .texture_upload_sync_for_update(update)

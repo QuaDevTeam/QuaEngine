@@ -92,6 +92,11 @@ impl NativeRendererState {
         &self.video_backend_frame_resources
     }
 
+    /// A decoder published or released a texture since the current graph was prepared.
+    pub fn video_frame_bindings_changed(&self) -> bool {
+        self.frame_video_resources != self.video_backend_frame_resources
+    }
+
     pub(crate) fn replace_video_backend_frame_resources(
         &mut self,
         resources: VideoBackendFrameResourceMap,

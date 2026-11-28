@@ -1925,3 +1925,5 @@ export * from './ui-feature-surfaces'
 export { createMenuActionPresentation, createSaveSlotGrid, isFilledSaveSlot, previewStatusLabel, saveSlotDisplayName, saveSlotMeta } from './ui-presentation'
 
 export type { MenuActionId, SaveSlotGridOptions, SaveSlotProjection } from './ui-presentation'
+
+export { choice, save, settings } from './ui-intents'

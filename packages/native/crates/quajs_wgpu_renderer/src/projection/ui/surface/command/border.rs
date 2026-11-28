@@ -111,7 +111,7 @@ pub(in crate::projection::ui::surface) fn surface_border_edge_commands(
             )
             // Share the node z so the edge paints in the node's own layer,
             // directly above its fill by insertion order.
-            .z_index(z_base.saturating_add(node.z_index))
+            .z_index(z_base)
             .opacity(effective_opacity)
             .clip_bounds(clip_bounds.iter().copied())
             .params(DrawCommandParams::Panel(PanelDrawParams {

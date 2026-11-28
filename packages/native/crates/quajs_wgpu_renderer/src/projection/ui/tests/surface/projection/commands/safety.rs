@@ -154,7 +154,11 @@ fn drops_inline_surface_intents_with_unsafe_dispatch_ids() {
                         rect(24.0, 168.0, 200.0, 48.0),
                     )
                     .with_text("Choice")
-                    .with_intent(UiIntentProjection::choice_select("bad/choice")),
+                    .with_intent(UiIntentProjection {
+                            event: "choice/select".into(),
+                            choice_id: Some("bad/choice".into()),
+                            ..UiIntentProjection::new("select")
+                        }),
                 ]),
             ),
         ),

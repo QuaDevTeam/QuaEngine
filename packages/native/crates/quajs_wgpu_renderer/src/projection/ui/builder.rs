@@ -44,8 +44,18 @@ pub fn build_ui_commands(layout: &ResolvedStageLayout, ui: &UiProjection) -> Vec
     overlays.sort_by(|left, right| compare_ui_overlay_projection(left, right));
 
     let mut commands = Vec::new();
+    let mut next_level = i32::MIN;
     for overlay in overlays {
-        commands.extend(ui_overlay_commands(layout, ui, overlay));
+        let mut placement = resolve_ui_overlay_placement(overlay);
+        placement.effective_z_index = placement.effective_z_index.max(next_level);
+        let subtree = ui_overlay_commands(layout, ui, overlay, &placement);
+        next_level = subtree
+            .iter()
+            .map(|command| command.z_index)
+            .max()
+            .unwrap_or(placement.effective_z_index)
+            .saturating_add(1);
+        commands.extend(subtree);
     }
     commands
 }
@@ -54,10 +64,10 @@ fn ui_overlay_commands(
     layout: &ResolvedStageLayout,
     ui: &UiProjection,
     overlay: &UiOverlayProjection,
+    placement: &ResolvedUiOverlayPlacement,
 ) -> Vec<DrawCommand> {
-    let placement = resolve_ui_overlay_placement(overlay);
     let surface = ui_overlay_surface(overlay);
-    let mut commands = vec![ui_overlay_command(layout, ui, overlay, &placement, surface)];
+    let mut commands = vec![ui_overlay_command(layout, ui, overlay, placement, surface)];
 
     if let Some(surface) = surface {
         commands.extend(build_ui_surface_node_commands(

@@ -1,7 +1,7 @@
 import type { DemoAppView } from '../app'
 /** @jsxImportSource @quajs/quaui */
-import { Backdrop, Button, Panel, save, Stack, Text, ui } from '@quajs/quaui'
-import { isFilledSaveSlot } from '@quajs/render-core'
+import { Backdrop, Button, Panel, Stack, Text, ui } from '@quajs/quaui'
+import { isFilledSaveSlot, save } from '@quajs/render-core'
 import { STORY_TREE_NODES } from '../../content/story-tree'
 import { DEMO_UI_METRICS, demoPanelRect, demoSaveTimestamp } from '../../ui-presentation'
 

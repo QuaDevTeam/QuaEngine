@@ -67,6 +67,8 @@ pub enum AudioTrackKind {
     Voice,
     Sfx,
     Ambient,
+    #[serde(skip_deserializing)]
+    Ui,
 }
 
 impl AudioTrackKind {
@@ -76,6 +78,7 @@ impl AudioTrackKind {
             Self::Voice => "voice",
             Self::Sfx => "sfx",
             Self::Ambient => "ambient",
+            Self::Ui => "ui",
         }
     }
 }
@@ -135,6 +138,8 @@ pub struct AudioTrackProjection {
     pub looped: bool,
     #[serde(default = "default_one_f32")]
     pub volume: f32,
+    #[serde(default = "default_one_f32")]
+    pub playback_rate: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -170,6 +175,7 @@ impl AudioTrackProjection {
             playback_state: AudioTrackPlaybackState::Playing,
             looped: false,
             volume: 1.0,
+            playback_rate: 1.0,
             duration_ms: None,
             fade_in_ms: None,
             fade_out_ms: None,

@@ -311,6 +311,18 @@ where
         {
             return false;
         }
+        self.rebuild_current_frame(view)
+    }
+
+    /// Bind newly decoded video textures before presenting a retained view.
+    pub fn reflow_after_uploads(&mut self, view: &ViewProjection) -> bool {
+        if self.state.video_frame_bindings_changed() {
+            return self.rebuild_current_frame(view);
+        }
+        self.reflow_text(view)
+    }
+
+    fn rebuild_current_frame(&mut self, view: &ViewProjection) -> bool {
         let Some(frame) = self.state.frame() else {
             return false;
         };

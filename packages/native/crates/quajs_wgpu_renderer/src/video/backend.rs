@@ -105,6 +105,8 @@ impl std::error::Error for NativeVideoBackendError {}
 pub type NativeVideoBackendResult = Result<(), NativeVideoBackendError>;
 
 pub trait NativeVideoBackend {
+    fn tick_video_streams(&mut self, _streams: &VideoBackendStreamStateMap) {}
+
     fn wants_video_asset_loads(&self) -> bool {
         false
     }

@@ -7,6 +7,7 @@ import { paintSceneNode, renderSceneSurface } from '@quajs/quaui/scene'
 import { clientPointToStageLogical, createUiFeatureSurfaceOverlays, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { defineSceneRendererPlugin } from './plugins/core'
 import { createSceneProjectionTask } from './plugins/projection-task'
+import { createSceneSurfaceMedia } from './qui-media'
 import { createSceneSelectPopup } from './qui-select'
 import { runtimePackageCandidatesFromMetadata } from './utils'
 
@@ -32,6 +33,9 @@ interface QuiSceneEntry {
   x: number
   y: number
   parentId: string
+  z: number
+  lifted: boolean
+  logicalOrigin: { x: number, y: number }
 }
 
 /** Transient nodes for the resolved QUI product UI shared with Web and native. */
@@ -50,6 +54,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       const isFocused = (entry: QuiSceneEntry) => focus?.elementId === entry.elementId && focus.nodeId === entry.node.id
       const states = new WeakMap<QuiSceneEntry, string | undefined>()
       const select = createSceneSelectPopup(context)
+      const media = createSceneSurfaceMedia(context.scene)
       const setMetadata = (entry: QuiSceneEntry, style: NativeQssResolvedStyle) => {
         context.scene.host.nodes.setNodeMetadata?.(entry.hostNode, {
           quiId: entry.node.id,
@@ -67,7 +72,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         if (states.has(entry) && states.get(entry) === state)
           return
         states.set(entry, state)
-        const style = paintSceneNode(context.scene.host.nodes, entry.node, entry.hostNode, entry, state)
+        const style = paintSceneNode(context.scene.host.nodes, entry.node, entry.hostNode, entry, state, entry.z)
         setMetadata(entry, style)
       }
       const scrollTo = (entry: QuiSceneEntry, x: number, y: number) => {
@@ -80,10 +85,16 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         const dy = nextY - state.y.offset
         state.x.offset = nextX
         state.y.offset = nextY
+        if ([...entries.values()].some(child => child.elementId === entry.elementId && child.lifted)) {
+          void render()
+          return
+        }
         for (const child of entries.values()) {
           if (child.parentId === entry.hostNode.id) {
             child.x += dx
             child.y += dy
+            child.logicalOrigin.x += dx
+            child.logicalOrigin.y += dy
             states.delete(child)
             paint(child)
           }
@@ -102,6 +113,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       context.addDisposer(() => context.getPipeline().off('native-ui/scroll', scrollRequest))
       const render = createSceneProjectionTask(context, 'qui', async (scene) => {
         select.close()
+        media.begin()
         topSurface = undefined
         entries.clear()
         for (const dispose of backdropDisposers)
@@ -115,6 +127,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         const view = scene.getViewState()
         if (view.ui.visible === false) {
           scrollPositions.clear()
+          media.finish()
           return
         }
         const visibleScrollKeys = new Set<string>()
@@ -140,8 +153,8 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           await renderSceneSurface(overlay.surface.root as Node, parent, {
             nodes: scene.host.nodes,
             stateFor: node => focus?.elementId === overlay.elementId && focus.nodeId === node.id ? 'focus-visible' : undefined,
-            onNode(node, hostNode, parentNode, origin, style) {
-              const entry = { node, hostNode, elementId: overlay.elementId, ...origin, parentId: parentNode.id }
+            onNode(node, hostNode, parentNode, origin, style, placement) {
+              const entry = { node, hostNode, elementId: overlay.elementId, ...origin, ...placement, parentId: parentNode.id }
               entries.set(hostNode.id, entry)
               states.set(entry, isFocused(entry) ? 'focus-visible' : undefined)
               setMetadata(entry, style)
@@ -153,16 +166,17 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
               backdropDisposers.add(backdrop.dispose)
               return backdrop.resource
             }),
-            async resolveImage(image, node) {
+            presentMedia: (kind, playback, node, handle, provenance) => media.present(scene, id, kind, playback, node, handle, { ...overlay, ...provenance }),
+            async resolveImage(image, node, provenance) {
               let resource
-              for (const targetPackageId of runtimePackageCandidatesFromMetadata({ ...overlay, ...node.provenance }) || []) {
+              for (const targetPackageId of runtimePackageCandidatesFromMetadata({ ...overlay, ...provenance }) || []) {
                 resource = await scene.resolveAsset(image.assetType as AssetType, image.assetName, { targetPackageId })
                 if (resource)
                   break
               }
               resource ||= await scene.resolveAsset(image.assetType as AssetType, image.assetName)
               if (resource)
-                scene.setLayerResource(id, node.id, resource)
+                scene.setLayerResource(id, image === node.style?.backgroundImage && node.image ? `${node.id}:background` : node.id, resource)
               return resource
             },
             scrollOffset(node, extent) {
@@ -176,6 +190,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
             },
           }, anchored ? { x: -shift('x', 'width', anchor[0]), y: -shift('y', 'height', anchor[1]) } : undefined)
         }
+        media.finish()
         if (focus && ![...entries.values()].some(isFocused))
           focus = undefined
         for (const key of scrollPositions.keys()) {
@@ -190,8 +205,8 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       const displayedBounds = (entry: QuiSceneEntry) => {
         const bounds = { ...entry.node.bounds, x: 0, y: 0 }
         for (let current: QuiSceneEntry | undefined = entry; current; current = entries.get(current.parentId)) {
-          bounds.x += current.node.bounds.x - current.x
-          bounds.y += current.node.bounds.y - current.y
+          bounds.x += current.node.bounds.x - current.logicalOrigin.x
+          bounds.y += current.node.bounds.y - current.logicalOrigin.y
         }
         return bounds
       }
@@ -335,6 +350,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       }))
       context.addDisposer(() => {
         select.close()
+        media.dispose()
         entries.clear()
         scrollPositions.clear()
         for (const dispose of backdropDisposers)

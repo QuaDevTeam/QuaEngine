@@ -24,7 +24,7 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
       const payload = { ...intent.metadata, elementId, action: intent.action, choiceId: intent.choiceId }
       void pipeline.emit(intent.event === 'choice/select' ? RenderToLogicEvents.USER_CHOICE_SELECT : intent.event, payload).catch(report)
     },
-    acquireImage(image, provenance, revision, onChange) {
+    acquireAsset(image, provenance, revision, onChange) {
       const handle = new WebAssetUrlHandle({
         getAssets: () => assets,
         getType: () => image.assetType as AssetType,
