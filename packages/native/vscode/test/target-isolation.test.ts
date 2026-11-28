@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   collectForbiddenTargetCoreImportViolations,
   collectForbiddenTargetCoreManifestDependencyViolations,
-} from '../../ui-compiler/test/target-isolation-helpers'
+} from '../../test-fixtures/target-isolation-helpers'
 
 describe('qua-native-authoring VSCode extension target isolation', () => {
   it('does not import Web, Cocos, or native runtime bootstrap packages from extension tooling', () => {

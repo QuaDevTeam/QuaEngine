@@ -54,20 +54,20 @@
   },
   "peerDependencies": {
     "@quajs/engine": "workspace:*",
-    "@quajs/native-ui-compiler": "workspace:*",
     "@quajs/pipeline": "workspace:*",
     "@quajs/plugin-audio": "workspace:*",
     "@quajs/plugin-settings": "workspace:*",
+    "@quajs/quaui": "workspace:*",
     "@quajs/render-core": "workspace:*"
   },
   "peerDependenciesMeta": {
-    "@quajs/native-ui-compiler": {
-      "optional": true
-    },
     "@quajs/plugin-audio": {
       "optional": true
     },
     "@quajs/plugin-settings": {
+      "optional": true
+    },
+    "@quajs/quaui": {
       "optional": true
     }
   },
@@ -78,10 +78,10 @@
     "@quajs/assets": "workspace:*",
     "@quajs/engine": "workspace:*",
     "@quajs/engine-native": "workspace:*",
-    "@quajs/native-ui-compiler": "workspace:*",
     "@quajs/pipeline": "workspace:*",
     "@quajs/plugin-audio": "workspace:*",
     "@quajs/plugin-settings": "workspace:*",
+    "@quajs/quaui": "workspace:*",
     "@quajs/render-core": "workspace:*",
     "@quajs/store": "workspace:*"
   },

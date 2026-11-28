@@ -227,8 +227,9 @@ function bumpPackages(cli: CliOptions): void {
   const dryRun = getFlag(cli, 'dry-run')
   const filters = getList(cli, 'filter')
   const excludes = getList(cli, 'exclude')
-  const allPackages = discoverWorkspacePackages()
-  const packages = selectPackages(allPackages, cli, { includePrivate: false })
+  // QuaUI is built in this workspace and versioned in its own Git repository.
+  const enginePackages = discoverWorkspacePackages().filter(pkg => pkg.relativePath !== 'packages/quaui')
+  const packages = selectPackages(enginePackages, cli, { includePrivate: false })
   const rootPackageJson = readJsonFile<PackageJson>(rootPackageJsonPath)
   const currentVersion = rootPackageJson.version ?? packages[0]?.version
 

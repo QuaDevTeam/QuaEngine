@@ -7,7 +7,7 @@ order: 2
 ## 从源码工作
 
 ```bash
-git clone https://github.com/QuaDevTeam/QuaEngine.git
+git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
 pnpm install
 pnpm run build

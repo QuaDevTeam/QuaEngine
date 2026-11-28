@@ -4,14 +4,14 @@ import type {
   NativeUiHover,
   NativeUiLanguageOptions,
   NativeUiRange,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'
 import { fileURLToPath } from 'node:url'
 import {
   analyzeNativeUiDocument,
   formatNativeUiDocument,
   getNativeUiCompletions,
   getNativeUiHover,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'
 import { createNativeUiAssetCodeActions } from '../lsp/code-actions'
 import { toLspDiagnostic } from '../lsp/conversion'
 import { offsetAtPosition } from '../shared/source-ranges'

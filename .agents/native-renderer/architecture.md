@@ -122,6 +122,7 @@ native 包装必须始终通过：
 ## 建议的 `packages/native` 结构
 
 ```text
+packages/quaui/             # TSX, QSS, layout and surface rendering
 packages/native/
   Cargo.toml
   crates/
@@ -132,14 +133,13 @@ packages/native/
   engine-native/
   assets-native/
   store-native/
-  ui-compiler/
   language-server/
   vscode/
   benchmarks/
   test-fixtures/
 ```
 
-当前仓库里已有 native contracts / adapters、QUI/QSS compiler、native LSP、VSCode extension、authoring benchmark、共享 `test-fixtures` 和三个 Rust crate。后续跨 TS/Rust 的 renderer fixture 继续放在 `packages/native/test-fixtures/*`，不要塞进 `packages/build/*` 或现有 QuaScript 工具链。
+当前仓库里已有 native contracts / adapters、native LSP、VSCode extension、authoring benchmark、共享 `test-fixtures` 和三个 Rust crate。后续跨 TS/Rust 的 renderer fixture 继续放在 `packages/native/test-fixtures/*`，不要塞进 `packages/build/*` 或现有 QuaScript 工具链。
 
 ## Runtime 分层
 
@@ -188,7 +188,7 @@ packages/native/
 - JSON facade 还要要求已解析 choices projection 显式携带 `view.choices.visible`、`view.choices.choices` 和每个 choice 的 `enabled`。Rust DTO builder 可以继续为了内部测试默认 visible / enabled，但 native app / QuickJS bridge JSON 不能把缺失的选择集可见性、选项数组或可点击状态静默解释成可见且可点击。
 - JSON facade 还要要求已解析 character projection 显式携带每个角色的 `visible`。Rust DTO builder 可以继续为了内部测试默认 visible，但 native app / QuickJS bridge JSON 不能把缺失的角色可见性静默解释成显示角色。
 - JSON facade 还要要求已解析 UI projection 显式携带 `view.ui.visible`。Rust DTO builder 可以继续为了内部测试默认 UI visible，但 native app / QuickJS bridge JSON 不能把缺失的 UI 可见性静默解释成显示 overlays。
-- JSON facade 还要要求每个已解析 `UiSurfaceNodeProjection.visible` 显式存在。`@quajs/native-ui-compiler` 在没有 QUI `show` 或 QSS `display` / `visibility` 覆盖时必须输出 `visible: true`；native app / QuickJS bridge JSON 不能让 Rust serde 默认把 malformed QUI/QSS surface node 静默解释成可见 UI。
+- JSON facade 还要要求每个已解析 `UiSurfaceNodeProjection.visible` 显式存在。`@quajs/quaui/compiler` 在没有 QUI `show` 或 QSS `display` / `visibility` 覆盖时必须输出 `visible: true`；native app / QuickJS bridge JSON 不能让 Rust serde 默认把 malformed QUI/QSS surface node 静默解释成可见 UI。
 - JSON facade 还要拒绝已解析 UI text 中的不安全 payload，例如超过 native text payload 上限或包含不支持的控制字符。`UiSurfaceNodeProjection.text` 会进入 button / text draw params 和后续 glyph layout，因此必须在 frame preparation 前失败；这不是 QUI content model、文本插值、本地化或 rich text authoring 语义校验，那些仍然属于 TS compiler / LSP。
 - JSON facade 还要拒绝已解析 dialogue / rich-text 中的不安全文本 payload，包括 plain text、speaker text、span text 以及 `rich_text_to_plain_text` 合并后的总字节数。它们会进入 `TextDrawParams` 和后续 glyph layout，因此必须在 frame preparation 前失败；dialogue authoring policy、本地化、插值和 rich-text syntax 仍然属于 engine/compiler/tooling。
 - JSON facade 还要拒绝已解析 UI intent metadata 中的不安全 key 和超限 payload。metadata key 复用 native dispatch identifier 规则，metadata payload 需要限制 entry 数、字符串大小、总估算字节、array/object fanout 和嵌套深度，因为它会进入 `NativeRendererIntent.payloadJson` 并交给 native host / `@quajs/engine-native` 桥接；这只是 resolved payload guard，不能变成 Rust 侧业务 action parser。
@@ -254,7 +254,7 @@ native 兼容性要分三层：
 
 动态 UI 小包、native menu / overlay package 和第三方插件的 native renderer entry 应优先用 `createNativeUiSurfaceCompatibility` 生成 compatibility block。这个 helper 从实际 `native-wgpu.ui.surface@1` capability metadata 派生基础 UI surface 能力，并固定补齐 `qui`、`qss`、`tokens` 和 `nativeCode: false`，避免手写 metadata 漏掉声明或误声明尚未实现的 `native-wgpu.audio@1`。
 
-当输入已经是 analyzed QUI / QSS 文档时，包构建器应使用 `@quajs/native-ui-compiler` 的 `createNativeUiSurfaceCompatibilityFromDocuments`：
+当输入已经是 analyzed QUI / QSS 文档时，包构建器应使用 `@quajs/native-contracts/ui` 的 `createNativeUiSurfaceCompatibilityFromDocuments`：
 
 - 从 QUI component tree 收集 `quiComponents`。
 - 从 QSS declaration 收集 `qssFeatures`。

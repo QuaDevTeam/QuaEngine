@@ -13,6 +13,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6.0.2
+        with:
+          submodules: true
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6.0.7
@@ -48,7 +50,7 @@ jobs:
           --filter=@quajs/godot-host --filter=@quajs/renderer-godot
           --filter=@quajs/unity-host --filter=@quajs/renderer-unity
           --filter=@quajs/scene-runtime --filter=@quajs/plugin-embedded
-          --filter=@quajs/renderer-scene --filter=@quajs/native-contracts
+          --filter=@quajs/quaui --filter=@quajs/renderer-scene --filter=@quajs/native-contracts
           --filter=@quajs/renderer-web --filter=@quajs/renderer-vue
           --filter=@quajs/plugin-audio --filter=@quajs/plugin-background
           --filter=@quajs/quack --filter=@quajs/script-compiler
@@ -63,6 +65,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6.0.2
+        with:
+          submodules: true
       - uses: pnpm/action-setup@v6.0.7
         with:
           version: 12.3.4

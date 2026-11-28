@@ -19,6 +19,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./ui": {
+      "types": "./dist/ui.d.ts",
+      "import": "./dist/ui.js"
     }
   },
   "main": "./dist/index.js",
@@ -40,6 +44,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@quajs/utils": "workspace:*"
+    "@quajs/quaui": "workspace:*"
   }
 }

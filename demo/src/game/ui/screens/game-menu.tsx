@@ -1,6 +1,6 @@
 import type { DemoAppView } from '../app'
-/** @jsxImportSource @quajs/native-ui */
-import { Backdrop, Button, Column, Panel, Stack, Text, ui } from '@quajs/native-ui'
+/** @jsxImportSource @quajs/quaui */
+import { Backdrop, Button, Column, Panel, Stack, Text, ui } from '@quajs/quaui'
 import { DEMO_GAME_ACTIONS, DEMO_UI_METRICS, demoPanelRect } from '../../ui-presentation'
 
 export function GameMenuOverlay({ view }: { view: DemoAppView }) {

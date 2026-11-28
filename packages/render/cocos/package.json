@@ -154,7 +154,6 @@
   "devDependencies": {
     "@quajs/assets": "workspace:*",
     "@quajs/cocos-host": "workspace:*",
-    "@quajs/native-ui-compiler": "workspace:*",
     "@quajs/pipeline": "workspace:*",
     "@quajs/plugin-achievement": "workspace:*",
     "@quajs/plugin-audio": "workspace:*",
@@ -163,6 +162,7 @@
     "@quajs/plugin-gallery": "workspace:*",
     "@quajs/plugin-settings": "workspace:*",
     "@quajs/plugin-sprite": "workspace:*",
+    "@quajs/quaui": "workspace:*",
     "@quajs/render-core": "workspace:*",
     "vitest": "catalog:"
   }

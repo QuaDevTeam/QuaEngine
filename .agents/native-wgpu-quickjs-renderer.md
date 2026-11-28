@@ -59,6 +59,7 @@ The target is "Web-renderer-comparable QuaEngine projection rendering," not brow
 All native-specific code goes under `packages/native`.
 
 ```text
+packages/quaui/             # TSX, QSS, layout and surface rendering
 packages/native/
   Cargo.toml
   crates/
@@ -141,7 +142,6 @@ packages/native/
       persistence.ts
       migrations.ts
 
-  ui-compiler/
     package.json
     src/
       parser/
@@ -210,7 +210,7 @@ Recommended package names:
 - `@quajs/engine-native`
 - `@quajs/assets-native`
 - `@quajs/store-native`
-- `@quajs/native-ui-compiler`
+- `@quajs/quaui/compiler`
 - `@quajs/native-language-server`
 - `@quajs/vscode-native-authoring`
 
@@ -218,7 +218,7 @@ Recommended package names:
 
 ```mermaid
 flowchart LR
-  Source[".qui + .qss + assets"] --> UICompiler["@quajs/native-ui-compiler"]
+  Source[".qui + .qss + assets"] --> UICompiler["@quajs/quaui/compiler"]
   UICompiler --> QPK["QPK UI AST/style/token assets"]
   QPK --> Assets["QuaAssets native adapter"]
   Assets --> Loader["QuickJS runtimeModuleLoader"]
@@ -519,7 +519,7 @@ Current contracts-layer implementation status:
 - Rust `quajs_wgpu_renderer` video support is currently poster/fallback only. Prepared frame metrics and backend submissions report total fallback count, video fallback count, fallback counts by pipeline, and fallback counts by reason so tests and benchmarks can assert deterministic degradation before a real decode backend exists.
 - Rust `quajs_wgpu_renderer` capability manifest tests are split under `src/capabilities/tests.rs` and explicitly guard current media boundaries: `native-wgpu.video@1` remains poster/fallback only, `native-wgpu.audio@1` is omitted until real playback exists, and UI/QSS/pointer capability sets stay aligned with the implemented foundational projection surface.
 - Rust `quajs_native_app` now has a small startup gate for native `target-bundle-manifest.json` contract data. It can load an emitted manifest from `QUA_NATIVE_TARGET_BUNDLE_MANIFEST`, validates the native target, `native-core-resolver`, `native-core` family, required native core adapters, app `bundleId`/version/build/profile/platform identity, native renderer package/version/backend/capability metadata, foreign Web/Cocos core roots, renderer entry target metadata, and Runtime QPK executable/renderer entries before building `NativeHostInfo`; tests prove foreign Web/Cocos package roots, resolver mismatches, app identity mismatches, missing native renderer metadata, and invalid manifest JSON fail before host-info construction. After host info is built from signed Rust app metadata, startup also compares the emitted renderer package/version/backend/capability ids and capability manifest hash against actual host info before QuickJS/engine startup. Native shell/bootstrap work still must pass the already validated emitted manifest into `NativeHostPlugin` before engine initialization, and `@quajs/engine-native` repeats the emitted renderer package/version/backend/capability ids/hash comparison before keeping the plugin initialized. `quajs_native_runtime::capability_manifest_hash` computes the host-side `sha256:` hash from the serialized renderer capability manifest so release metadata is not a loose fixture string.
-- `@quajs/native-ui-compiler` now supports compiler-only expansion of project/package `.qui` composites through explicit `compileNativeUiSurfaceProjection({ components })` document maps supplied by tooling or packagers. Composite templates can use `props.*` bindings and named slot placeholders, invocation slot content is inserted before projection, loop/composite keys scope expanded child ids, and resolved projections still contain only foundational native-wgpu node kinds. The compiler does not load component files, QPKs, URLs, or native host APIs by itself.
+- `@quajs/quaui/compiler` now supports compiler-only expansion of project/package `.qui` composites through explicit `compileNativeUiSurfaceProjection({ components })` document maps supplied by tooling or packagers. Composite templates can use `props.*` bindings and named slot placeholders, invocation slot content is inserted before projection, loop/composite keys scope expanded child ids, and resolved projections still contain only foundational native-wgpu node kinds. The compiler does not load component files, QPKs, URLs, or native host APIs by itself.
 
 ## Native Engine Bridge, Assets, And Store Adapters
 
@@ -1381,7 +1381,7 @@ Allowed:
 - Operators: `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`, `??`.
 - Ternary for prop/text/class/style binding.
 
-Current compiler status: `@quajs/native-ui-compiler` evaluates this P0 subset with a restricted evaluator during projection compile, including conditionals, loop sources, text/prop bindings, composite `props.*`, array/object literals, and action descriptor arguments. It must not use `eval`, `Function`, QuickJS, Rust-side parsing, or arbitrary helper calls for this path.
+Current compiler status: `@quajs/quaui/compiler` evaluates this P0 subset with a restricted evaluator during projection compile, including conditionals, loop sources, text/prop bindings, composite `props.*`, array/object literals, and action descriptor arguments. It must not use `eval`, `Function`, QuickJS, Rust-side parsing, or arbitrary helper calls for this path.
 
 Rejected:
 
@@ -1979,7 +1979,7 @@ Default CI should avoid requiring a physical GPU. Use render-graph snapshots and
 Suggested validation commands:
 
 ```bash
-pnpm --filter @quajs/native-ui-compiler test -- --run
+pnpm --filter @quajs/quaui test
 pnpm --filter @quajs/native-language-server test -- --run
 pnpm --filter @quajs/vscode-native-authoring typecheck
 cargo test --manifest-path packages/native/Cargo.toml --workspace
@@ -2196,7 +2196,7 @@ Performance regressions should fail CI only for stable smoke benchmarks. Large/G
 
 ## Native UI Compiler Architecture
 
-`@quajs/native-ui-compiler` owns QUI/QSS parsing, analysis, formatting, and manifest generation.
+`@quajs/quaui/compiler` owns QUI/QSS parsing, analysis, formatting, and manifest generation.
 
 Public APIs:
 
@@ -2396,7 +2396,7 @@ assetTargets: [
 Native target validation must:
 
 - Collect `.qui`, `.qss`, tokens, fonts, images, audio, and video through Quack.
-- Compile QUI AST and QSS IR through `@quajs/native-ui-compiler`.
+- Compile QUI AST and QSS IR through `@quajs/quaui/compiler`.
 - Include only native target core adapters: `@quajs/engine-native`, `@quajs/assets-native`, `@quajs/store-native`, native contracts, and Rust native runtime/renderer metadata.
 - Reject Web/Cocos target core packages in native bundles, including `@quajs/assets-web`, `@quajs/renderer-web`, Web framework adapters, `@quajs/cocos-host`, and `@quajs/renderer-cocos`.
 - Reuse the shared exclusive target bootstrap and active-target validators so Web and Cocos packaging also reject native core adapters and each other's renderer/host adapters.
@@ -2475,7 +2475,7 @@ Required tests:
 
 Release checklist:
 
-- `pnpm --filter @quajs/native-ui-compiler test -- --run`
+- `pnpm --filter @quajs/quaui test`
 - `pnpm --filter @quajs/native-language-server test -- --run`
 - `pnpm --filter @quajs/native-benchmarks bench:smoke`
 - `cargo test --manifest-path packages/native/Cargo.toml --workspace`
@@ -2489,7 +2489,7 @@ Native authoring gets independent tooling:
 - `packages/native/language-server`
 - `packages/native/vscode`
 
-Do not refactor `packages/build/language-server` or `packages/build/vscode-quascript` to host native UI support. The native language server can reuse shared libraries such as `@quajs/native-ui-compiler`, `@quajs/project-inspector`, and Quack manifest readers, but it is a separate LSP process and package.
+Do not refactor `packages/build/language-server` or `packages/build/vscode-quascript` to host native UI support. The native language server can reuse shared libraries such as `@quajs/quaui/compiler`, `@quajs/project-inspector`, and Quack manifest readers, but it is a separate LSP process and package.
 
 ### VS Code Extension
 
@@ -2639,7 +2639,7 @@ QUI code actions:
 - Convert repeated literal children to `for`.
 - Replace unsupported action with closest supported action.
 
-QSS diagnostics/completions/hover/definition/code actions should all call the same validator used by `@quajs/native-ui-compiler`.
+QSS diagnostics/completions/hover/definition/code actions should all call the same validator used by `@quajs/quaui/compiler`.
 
 ## Milestones
 
@@ -2648,7 +2648,7 @@ QSS diagnostics/completions/hover/definition/code actions should all call the sa
 - Add `packages/native` Rust workspace and PNPM workspace packages.
 - Add `@quajs/native-contracts`.
 - Add `@quajs/engine-native`, `@quajs/assets-native`, and `@quajs/store-native` package scaffolds.
-- Add empty `@quajs/native-ui-compiler`, `@quajs/native-language-server`, and `@quajs/vscode-native-authoring` package scaffolds.
+- Add empty `@quajs/quaui/compiler`, `@quajs/native-language-server`, and `@quajs/vscode-native-authoring` package scaffolds.
 - Add `@quajs/native-benchmarks` scaffold and shared benchmark fixture/output conventions.
 - Add `.codex/skills/qua-native-renderer/SKILL.md` before implementation work begins.
 - Draft AGENTS/development-guardrail updates for Web/Cocos/Native three-target feature review.
@@ -2676,9 +2676,9 @@ Exit: default VN chrome, product panels, media controls, and one project-authore
 - Implement QSS parser adapter.
 - Implement selector/property/value/at-rule compatibility tables.
 - Implement validation pipeline and stable diagnostic codes.
-- Add valid/invalid fixture matrix. Current status: `packages/native/ui-compiler/test/qss-acceptance.test.ts` gates every `nativeQssProperties` native-wgpu property with a valid declaration, invalid `QSS_INVALID_VALUE` declaration, and resolved output assertion.
+- Add valid/invalid fixture matrix. Current status: `packages/quaui/test/qss-acceptance.test.ts` gates every `nativeQssProperties` native-wgpu property with a valid declaration, invalid `QSS_INVALID_VALUE` declaration, and resolved output assertion.
 - Add style IR snapshots.
-- Add formatter and "format preserves IR" tests. Current status: `packages/native/ui-compiler/test/qss-format.test.ts` verifies QSS format idempotence, final-newline handling, diagnostics/selector preservation, and resolved style IR stability.
+- Add formatter and "format preserves IR" tests. Current status: `packages/quaui/test/qss-format.test.ts` verifies QSS format idempotence, final-newline handling, diagnostics/selector preservation, and resolved style IR stability.
 - Add QSS validation benchmark fixtures and initial parser/validator throughput report.
 
 Exit: QSS acceptance criteria pass in automated tests.
@@ -2813,8 +2813,8 @@ Default tests:
 - `@quajs/assets-native`: host-backed byte reads, QPK mount/unmount, hash/signature hooks, ranking, locale fallback, provider change events.
 - `@quajs/store-native`: host-backed persistence, profile scoping, debug/release storage isolation, migration integration.
 - Target bootstrap isolation: Web, Cocos, and native bootstrap manifests include only their allowed target core adapter packages.
-- `@quajs/native-ui-compiler`: QUI parser, QSS validator, AST/IR snapshots, formatter, diagnostics, QPK manifest output.
-- `@quajs/native-ui-compiler`: base/composite/project component registry validation, composite expansion, slot/action/style-part validation, and native capability gating.
+- `@quajs/quaui/compiler`: QUI parser, QSS validator, AST/IR snapshots, formatter, diagnostics, QPK manifest output.
+- `@quajs/quaui/compiler`: base/composite/project component registry validation, composite expansion, slot/action/style-part validation, and native capability gating.
 - `@quajs/native-language-server`: LSP completion, hover, definition, references, diagnostics, formatting, rename, code actions.
 - `@quajs/vscode-native-authoring`: package/typecheck smoke tests and grammar snapshot tests.
 - `@quajs/native-benchmarks`: stable smoke benchmarks for compiler/LSP and report generation.
@@ -2870,7 +2870,7 @@ Benchmark tests:
 Validation commands once packages exist:
 
 ```bash
-pnpm --filter @quajs/native-ui-compiler test -- --run
+pnpm --filter @quajs/quaui test
 pnpm --filter @quajs/native-language-server test -- --run
 pnpm --filter @quajs/vscode-native-authoring typecheck
 pnpm --filter @quajs/native-benchmarks bench:smoke
@@ -2882,7 +2882,7 @@ cargo test --manifest-path packages/native/Cargo.toml --workspace
 
 - Browser CSS parity is not realistic; QSS must stay an explicit subset.
 - QUI base component creep is likely; keep renderer primitives small and require upper-layer UI such as dialog/drawer/product panels to be composites unless benchmarks prove otherwise.
-- LSP/compiler semantic drift is a real risk; language server must consume `@quajs/native-ui-compiler`, not reimplement validation.
+- LSP/compiler semantic drift is a real risk; language server must consume `@quajs/quaui/compiler`, not reimplement validation.
 - Plugin parity can drift from Web/Cocos unless every existing plugin has an explicit native compatibility fixture.
 - Future engine features can accidentally become Web-first again; require Web/Cocos/Native design notes and fallback policy before stabilizing new renderer-facing contracts.
 - Third-party plugins can overclaim native support; validate declared native renderer version/capabilities in package metadata, QPK manifests, Quack, LSP, and runtime activation.
@@ -2927,7 +2927,7 @@ Start with the native workspace and authoring foundation:
 5. Scaffold `@quajs/engine-native`, `@quajs/assets-native`, and `@quajs/store-native`.
 6. Define `QuaNativeHostApi` fixture and Rust host info/version/capability contract.
 7. Define target bootstrap manifests and forbidden core-adapter dependency lists for Web/Cocos/native packaging isolation.
-8. Scaffold `@quajs/native-ui-compiler`.
+8. Scaffold `@quajs/quaui/compiler`.
 9. Implement QUI parser for components, conditionals, loops, keys, classes, and actions.
 10. Add component registry/schema fixtures for base components, official composites, media, focus, virtualization, slots, style parts, and project-authored component imports.
 11. Add negative fixtures proving dialog/drawer/product panels are composites, not native primitives.

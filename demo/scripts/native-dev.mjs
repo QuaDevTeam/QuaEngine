@@ -210,7 +210,8 @@ function installWatchers() {
     resolve(DEMO_ROOT, 'src'),
     resolve(DEMO_ROOT, 'assets'),
     resolve(REPO_ROOT, 'packages/native/engine-native/src'),
-    resolve(REPO_ROOT, 'packages/native/ui-compiler/src'),
+    resolve(REPO_ROOT, 'packages/quaui/src'),
+    resolve(REPO_ROOT, 'packages/quaui/native/src'),
     resolve(REPO_ROOT, 'packages/native/crates/quajs_wgpu_renderer/src'),
     resolve(REPO_ROOT, 'packages/native/crates/quajs_native_app/src'),
     resolve(REPO_ROOT, 'packages/plugins/achievement/src'),
@@ -339,8 +340,7 @@ function resolveBin(name) {
 
 async function buildNativeTypeScriptPackages() {
   for (const packageName of [
-    '@quajs/native-ui',
-    '@quajs/native-ui-compiler',
+    '@quajs/quaui',
     '@quajs/plugin-achievement',
     '@quajs/plugin-asset-loading',
     '@quajs/plugin-backlog',

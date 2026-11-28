@@ -29,7 +29,9 @@ pub(crate) const MAX_NATIVE_AUDIO_VOLUME: f32 = 16.0;
 pub(crate) const MAX_NATIVE_UI_LOGICAL_COORDINATE: f64 = 1_000_000.0;
 pub(crate) const MAX_NATIVE_UI_LOGICAL_DIMENSION: f64 = 1_000_000.0;
 pub(crate) const MAX_NATIVE_UI_SCROLL_OFFSET: f64 = 1_000_000.0;
-pub(crate) const MAX_NATIVE_UI_STYLE_LOGICAL_VALUE: f64 = 1_000_000.0;
+pub(crate) use quaui::paint::{
+    is_safe_native_ui_style_logical_value, MAX_NATIVE_UI_STYLE_LOGICAL_VALUE,
+};
 pub(crate) const MAX_NATIVE_UI_TRANSITION_DURATION_MS: f64 = 5_000.0;
 pub(crate) const MAX_NATIVE_RICH_TEXT_LOGICAL_VALUE: f64 = 1_000_000.0;
 pub(crate) const MAX_NATIVE_TEXT_PAYLOAD_BYTES: usize = 64 * 1024;
@@ -295,10 +297,6 @@ pub(crate) fn is_safe_native_font_family_name(font_family: &str) -> bool {
     !normalized.split('/').any(|segment| segment == "..")
         && !font_family.contains("..")
         && !font_family.contains(['/', '\\'])
-}
-
-pub(crate) fn is_safe_native_ui_style_logical_value(value: f64) -> bool {
-    is_safe_logical_value(value, MAX_NATIVE_UI_STYLE_LOGICAL_VALUE)
 }
 
 pub(crate) fn is_safe_native_rich_text_logical_value(value: f64) -> bool {

@@ -3,12 +3,12 @@ import type {
   NativeQuiAstNode,
   NativeQuiProp,
   NativeUiRange,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'
 import {
   isSafeNativeAssetType,
   isSafePackageAssetName,
   literalStringValue,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'
 import {
   offsetAtPosition,
   rangeFromRelativeOffsets,

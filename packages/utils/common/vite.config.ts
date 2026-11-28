@@ -20,7 +20,7 @@ export default defineConfig({
       formats: ['es'],
     },
     rollupOptions: {
-      external: [],
+      external: ['@quajs/quaui/asset-references'],
       output: {
         globals: {},
       },

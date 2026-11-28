@@ -1,6 +1,6 @@
-/** @jsxImportSource @quajs/native-ui */
+/** @jsxImportSource @quajs/quaui */
 import type { DemoAppView } from '../app'
-import { Button, Column, Panel, Stack, Text, ui } from '@quajs/native-ui'
+import { Button, Column, Panel, Stack, Text, ui } from '@quajs/quaui'
 
 export function TitleScreen({ view }: { view: DemoAppView }) {
   return (

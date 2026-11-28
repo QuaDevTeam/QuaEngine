@@ -15,6 +15,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6.0.2
+        with:
+          submodules: true
       - name: Install JavaScriptCoreGTK
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libjavascriptcoregtk-4.1-dev

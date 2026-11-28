@@ -2,7 +2,7 @@ import type { SaveSlotProjection, ViewLayoutProjection } from '@quajs/render-cor
 import {
   analyzeQssSource,
   compileQuiTsxProjection,
-} from '@quajs/native-ui-compiler/runtime'
+} from '@quajs/quaui/runtime'
 import { DemoApp } from './app'
 import appQssSource from './app.scss?raw'
 

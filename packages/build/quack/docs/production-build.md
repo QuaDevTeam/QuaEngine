@@ -52,7 +52,7 @@ targets:
           enabled: false
 ```
 
-Build paths are relative to the project root. `cargoManifest` points to a Rust workspace containing the Qua native app; Demo uses `../packages/native/Cargo.toml`. Vite must produce the resident application module inside a Quack workspace bundle. `appAsset` is its exact QPK asset path. Quack builds the workspace bundles in dependency order as uncompressed, unencrypted QPKs, preserving bundle identities. It validates the emitted import graph against the selected target core before packaging. Web-safe QUI/QSS runtime code imports `@quajs/native-ui-compiler/runtime`; Sass and native compatibility generators belong to build tooling.
+Build paths are relative to the project root. `cargoManifest` points to a Rust workspace containing the Qua native app; Demo uses `../packages/native/Cargo.toml`. Vite must produce the resident application module inside a Quack workspace bundle. `appAsset` is its exact QPK asset path. Quack builds the workspace bundles in dependency order as uncompressed, unencrypted QPKs, preserving bundle identities. It validates the emitted import graph against the selected target core before packaging. Web-safe QUI/QSS runtime code imports `@quajs/quaui/runtime`; Sass and native compatibility generators belong to build tooling.
 
 An existing `outputDir/release/version-buildNumber/<platform>` is never overwritten. Increment `app.buildNumber` for the next release. Temporary staging and an exclusive lock protect concurrent builds. A machine/process crash can leave a `.lock` directory; remove it only after confirming no build owns it.
 

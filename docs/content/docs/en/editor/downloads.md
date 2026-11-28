@@ -11,7 +11,7 @@ QuaEngine Editor ships on its own release cycle, separate from the engine packag
 You need Node.js 22.12+ and pnpm 12.3.4. On macOS, building from source also requires Xcode Command Line Tools and Node-API headers; Native game preview additionally requires Rust and Cargo.
 
 ```bash
-git clone https://github.com/QuaDevTeam/QuaEngine.git
+git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
 pnpm install --frozen-lockfile
 pnpm dev:editor

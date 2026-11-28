@@ -18,7 +18,7 @@ pnpm --version
 截至 2026-10-27，`create-qua-game` 尚未发布到 npm，编辑器也暂未提供公开的成品安装包。目前需要从源码启动编辑器；它内置了项目模板和本地 SDK 压缩包，可以直接创建新项目，不需要从 npm 拉取未发布的 QuaEngine 包。
 
 ```bash
-git clone https://github.com/QuaDevTeam/QuaEngine.git
+git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
 pnpm install --frozen-lockfile
 pnpm dev:editor

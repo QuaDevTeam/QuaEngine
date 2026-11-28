@@ -30,8 +30,6 @@ export * from './id'
 // Object utilities
 export * from './object'
 
-export { DEFAULT_FORBIDDEN_CODE_ASSET_EXTENSIONS, isForbiddenCodeAsset, isUnsafePackageAssetReference } from './package-assets'
-
 // String utilities
 export * from './string'
 
@@ -63,3 +61,5 @@ export * from './validation'
 
 // Version utilities
 export * from './version'
+
+export { DEFAULT_FORBIDDEN_CODE_ASSET_EXTENSIONS, isForbiddenCodeAsset, isUnsafePackageAssetReference } from '@quajs/quaui/asset-references'

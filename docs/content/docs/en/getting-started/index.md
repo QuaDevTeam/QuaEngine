@@ -13,7 +13,7 @@ Use **Node.js 22.12+** and **pnpm 12.3.4**. On macOS, building the editor also r
 As of **October 27, 2026**, `create-qua-game` is not published on npm and there are no public Editor releases. Start from a source checkout:
 
 ```bash
-git clone https://github.com/QuaDevTeam/QuaEngine.git
+git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
 pnpm install --frozen-lockfile
 pnpm dev:editor

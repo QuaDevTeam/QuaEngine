@@ -29,6 +29,11 @@ QuaEngine is a modern, TypeScript-based visual novel (Galgame) engine designed w
 - **Renderer remains a projection**: Renderer plugins loaded from runtime packages may manage transient DOM/audio/object URL resources only. They must be loaded and destroyed through renderer runtime hooks and pipeline events, never by becoming authoritative state owners.
 - **Design reference**: See `docs/design/dynamic-runtime-qpk.md` for manifest shape, package flow, plugin responsibilities, same-scene continuation rules, and required test coverage.
 
+### QuaUI
+
+- The `packages/quaui` Git submodule owns the shared TSX runtime, QSS subset, logical layout, DOM and scene drawing, and Rust surface types. Follow its `AGENTS.md` when editing the library.
+- Keep engine pipeline, overlay registration, QPK asset lookup, native draw command translation and game state in QuaEngine. Use QuaUI package exports and the native Cargo path dependency from adapters.
+
 ### Renderer State Boundary
 - **Renderer has no game state**: Renderers must not own, cache, derive, or mutate authoritative game-related state. This includes scene identity, current step, background, characters, dialogue, choices, audio intent, UI visibility, save/load state, inventory, variables, flags, or any state that affects replay, save/load, branching, or game progression.
 - **Engine/store owns state**: All game, narrative, and render-relevant state belongs to the logic layer through engine/store APIs.

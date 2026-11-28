@@ -18,6 +18,7 @@ packages:
   - '!packages/editor/release'
   - packages/game/*
   - packages/native/*
+  - packages/quaui
   - packages/platform/*
   - packages/plugins/*
   - packages/render/*

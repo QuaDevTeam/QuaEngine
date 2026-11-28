@@ -94,6 +94,7 @@ native compatibility block 必须显式声明 `nativeCode: false`。缺失也按
 native 相关实现全部放在 `packages/native`：
 
 ```text
+packages/quaui/             # TSX, QSS, layout and surface rendering
 packages/native/
   Cargo.toml
   crates/
@@ -104,7 +105,6 @@ packages/native/
   engine-native/
   assets-native/
   store-native/
-  ui-compiler/
   language-server/
   vscode/
   benchmarks/
@@ -117,7 +117,7 @@ packages/native/
 - `@quajs/engine-native`：QuaEngine 与 Rust native host 的插件适配层，读取 `QuaNativeHostInfo`，安装 native assets/store/runtime module loader/trust policy，桥接 Rust renderer intent 到 pipeline。
 - `@quajs/assets-native`：QuaAssets native host byte/storage/crypto adapter。
 - `@quajs/store-native`：QuaStore native host persistence adapter。
-- `@quajs/native-ui-compiler`：QUI/QSS parse、validate、format、registry、QSS style resolution、QUI surface projection compile、compatibility metadata derivation。
+- `@quajs/quaui/compiler`：QUI/QSS parse、validate、format、registry、QSS style resolution、QUI surface projection compile。原生兼容性元数据由 `@quajs/native-contracts/ui` 生成。
 - `@quajs/native-language-server`：独立 `.qui/.qss` LSP，不依赖 Web/Cocos/native runtime bootstrap。
 - `packages/native/vscode`：独立 VSCode extension，贡献 `qua-ui` / `qua-style` 语言、语法、snippets、commands，并启动 native LSP。
 - `@quajs/native-benchmarks`：native authoring/tooling/runtime smoke benchmark。
@@ -129,7 +129,7 @@ packages/native/
 
 ```mermaid
 flowchart LR
-  QuiQss[".qui / .qss / tokens"] --> Compiler["@quajs/native-ui-compiler"]
+  QuiQss[".qui / .qss / tokens"] --> Compiler["@quajs/quaui/compiler"]
   Compiler --> Qpk["QPK: QS/JS/resources/QUI/QSS/projection"]
   Qpk --> Assets["@quajs/assets-native"]
   Assets --> Loader["restricted runtimeModuleLoader"]
@@ -190,7 +190,7 @@ QUI 是 native declarative template language，不是 HTML、不是 TSX、不是
 - `== != < <= > >= && || ! ??`。
 - ternary。
 
-当前 native-ui-compiler 已用受限 evaluator 覆盖这些 P0 表达式，应用在条件/显示、loop source、文本/prop binding、composite props、数组/object literal 和 action descriptor 参数上；不使用 `eval`、`Function`、QuickJS 或 Rust 侧解析。
+当前 QuaUI 已用受限 evaluator 覆盖这些 P0 表达式，应用在条件/显示、loop source、文本/prop binding、composite props、数组/object literal 和 action descriptor 参数上；不使用 `eval`、`Function`、QuickJS 或 Rust 侧解析。
 
 禁止：
 
@@ -326,7 +326,7 @@ P1：
 - invalid input -> stable diagnostic code，如 `QSS_INVALID_VALUE`。
 - projection output -> Rust JSON facade 可接受的 resolved JSON。
 
-当前 `packages/native/ui-compiler/test/qss-acceptance.test.ts` 已把 `nativeQssProperties` 的 native-wgpu 属性做成全量 registry coverage gate：新增 native-wgpu QSS property 时必须补 valid / invalid / resolved output acceptance case，否则测试失败。
+当前 `packages/quaui/test/qss-acceptance.test.ts` 已把 `nativeQssProperties` 的 native-wgpu 属性做成全量 registry coverage gate：新增 native-wgpu QSS property 时必须补 valid / invalid / resolved output acceptance case，否则测试失败。
 
 每个 selector 也要有：
 

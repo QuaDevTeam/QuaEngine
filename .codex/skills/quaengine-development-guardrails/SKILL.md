@@ -228,11 +228,11 @@ Validate engine projection/flow tests, Web/Vue/Cocos rendering and exit input te
 
 ## Production packaging graph boundaries
 
-Post-bundle dependency graphs must describe modules retained in emitted chunks, excluding tree-shaken input modules. Do not hide retained inactive target adapters. Shared Web/native UI uses `@quajs/native-ui-compiler/runtime`; the root compiler's Sass and native compatibility tooling must stay outside Web runtime output. Platform-neutral package resource-path and forbidden-code-asset predicates live in `@quajs/utils`, with native contract aliases preserving one shared implementation.
+Post-bundle dependency graphs must describe modules retained in emitted chunks, excluding tree-shaken input modules. Do not hide retained inactive target adapters. Shared Web/native UI uses `@quajs/quaui/runtime`; build-time Sass and QuaEngine native compatibility tooling must stay outside Web runtime output. Platform-neutral package resource-path and forbidden-code-asset predicates live in `@quajs/utils`, with native contract aliases preserving one shared implementation.
 
 ## Optional shared product UI
 
-Shared Web/native product pages may use pure TSX/QSS compiled with `@quajs/native-ui-compiler/runtime` into logical-stage QUI projections. Contracts and pure feature registration belong to `@quajs/render-core` (`UiFeatureSurfaceEntry`); official feature factories use plugin `/surface` subentries. Shared code must not import target bootstrap/host adapters. Web consumes these roots with optional `@quajs/renderer-web/qui`; native consumes the same roots through frame serialization. The default Web preset remains independent, so Web-only framework surfaces remain supported.
+Shared Web/native product pages may use pure TSX/QSS compiled with `@quajs/quaui/runtime` into logical-stage QUI projections. Contracts and pure feature registration belong to `@quajs/render-core` (`UiFeatureSurfaceEntry`); official feature factories use plugin `/surface` subentries. Shared code must not import target bootstrap/host adapters. Web consumes these roots with optional `@quajs/renderer-web/qui`; native consumes the same roots through frame serialization. The default Web preset remains independent, so Web-only framework surfaces remain supported.
 
 The demo is the mandatory shared implementation: `demo/src/game/ui/{screens,app.scss,session.ts}` is the single source for custom product UI and navigation. Do not recreate a Vue page beside a native TSX page. Renderer-owned DOM identity, focus, hover, scrolling and asset URLs are transient; all actions use pipeline intents and engine/plugin state. Build SCSS only at build time, preserving the browser-safe compiler runtime subentry and target isolation.
 

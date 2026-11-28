@@ -7,9 +7,7 @@
     "moduleResolution": "bundler",
     "paths": {
       "@/*": ["./src/*"],
-      "@quajs/native-contracts": ["../contracts/src/index.ts"],
-      "@quajs/native-ui-compiler": ["../ui-compiler/src/index.ts"],
-      "@quajs/native-ui": ["../ui-jsx/src/index.ts"]
+      "@quajs/native-contracts": ["../contracts/src/index.ts"]
     },
     "types": ["node"],
     "outDir": "./dist"

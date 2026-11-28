@@ -31,7 +31,7 @@ export default defineConfig({
       external: [
         '@quajs/engine',
         '@quajs/render-core',
-        '@quajs/native-ui-compiler',
+        '@quajs/quaui/runtime',
         '@quajs/pipeline',
       ],
       output: {

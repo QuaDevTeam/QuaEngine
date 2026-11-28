@@ -1,4 +1,4 @@
-import type { NativeUiSurfaceNodeProjection as Node } from '@quajs/native-ui-compiler/runtime'
+import type { NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
 import type { SceneHostInputEvent, SceneHostNode } from '@quajs/scene-host'
 import type { SceneRendererPluginContext } from './types'
 import { clientPointToStageLogical } from '@quajs/render-core'

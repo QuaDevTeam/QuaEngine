@@ -79,12 +79,11 @@ export interface WorkspaceEditLike {
 }
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
-const nativeRoot = resolve(packageRoot, '..')
-const uiCompilerRoot = resolve(nativeRoot, 'ui-compiler')
+const quaUiRoot = resolve(packageRoot, '../../quaui')
 const serverPath = resolve(packageRoot, 'bin/qua-native-language-server.cjs')
 
 export async function runLspProcessBuilds(): Promise<void> {
-  await runPackageBuild(uiCompilerRoot)
+  await runPackageBuild(quaUiRoot)
   await runPackageBuild(packageRoot)
 }
 

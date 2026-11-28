@@ -6,7 +6,7 @@ import type {
   NativeUiDocument,
   NativeUiLanguageOptions,
   NativeUiRange,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'
 import type {
   NativeUiProjectClassReference,
   NativeUiProjectComponentReference,
@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 import {
   analyzeNativeUiDocument,
   detectNativeUiDocumentKind,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'
 import {
   offsetAtPosition,
   rangeFromRelativeOffsets,

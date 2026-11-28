@@ -66,12 +66,12 @@
   },
   "peerDependencies": {
     "@quajs/engine": "workspace:*",
-    "@quajs/native-ui-compiler": "workspace:*",
     "@quajs/pipeline": "workspace:*",
+    "@quajs/quaui": "workspace:*",
     "@quajs/render-core": "workspace:*"
   },
   "peerDependenciesMeta": {
-    "@quajs/native-ui-compiler": {
+    "@quajs/quaui": {
       "optional": true
     }
   },
@@ -79,8 +79,8 @@
     "@quajs/assets": "workspace:*",
     "@quajs/engine": "workspace:*",
     "@quajs/engine-native": "workspace:*",
-    "@quajs/native-ui-compiler": "workspace:*",
     "@quajs/pipeline": "workspace:*",
+    "@quajs/quaui": "workspace:*",
     "@quajs/render-core": "workspace:*",
     "@quajs/store": "workspace:*"
   },

@@ -8,12 +8,12 @@ import {
   collectForbiddenTargetCoreManifestDependencyViolations,
   importSpecifiers,
   sourceFiles,
-} from './target-isolation-helpers'
+} from '../../test-fixtures/target-isolation-helpers'
 
-describe('@quajs/native-ui-compiler target isolation', () => {
+describe('@quajs/quaui target isolation', () => {
   it('does not import Web, Cocos, or native bootstrap core packages from compiler tooling', () => {
     const roots = [
-      fileURLToPath(new URL('..', import.meta.url)),
+      fileURLToPath(new URL('../../../quaui/src', import.meta.url)),
     ]
 
     expect(collectForbiddenTargetCoreImportViolations(roots)).toEqual([])
@@ -21,7 +21,7 @@ describe('@quajs/native-ui-compiler target isolation', () => {
 
   it('does not depend on Web, Cocos, or native bootstrap core packages from compiler tooling', () => {
     expect(collectForbiddenTargetCoreManifestDependencyViolations([
-      fileURLToPath(new URL('../package.json', import.meta.url)),
+      fileURLToPath(new URL('../../../quaui/package.json', import.meta.url)),
     ])).toEqual([])
   })
 
@@ -32,7 +32,7 @@ describe('@quajs/native-ui-compiler target isolation', () => {
       writeFileSync(manifestPath, JSON.stringify({
         dependencies: {
           '@quajs/renderer-web': 'workspace:*',
-          '@quajs/native-ui-compiler': 'workspace:*',
+          '@quajs/quaui': 'workspace:*',
         },
         devDependencies: {
           '@quajs/engine-native': 'workspace:*',

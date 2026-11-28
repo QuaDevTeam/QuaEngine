@@ -1,5 +1,5 @@
-/** @jsxImportSource @quajs/native-ui */
-import { Backdrop, Button, Panel, Row, Stack, Text, ui } from '@quajs/native-ui'
+/** @jsxImportSource @quajs/quaui */
+import { Backdrop, Button, Panel, Row, Stack, Text, ui } from '@quajs/quaui'
 import { DEMO_QUIT_CONFIRM, DEMO_UI_METRICS, demoPanelRect } from '../../ui-presentation'
 
 export function QuitConfirmDialog() {

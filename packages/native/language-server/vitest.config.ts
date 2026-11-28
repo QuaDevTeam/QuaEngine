@@ -9,7 +9,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@quajs/native-contracts': resolve(import.meta.dirname, '../contracts/src/index.ts'),
-      '@quajs/native-ui-compiler': resolve(import.meta.dirname, '../ui-compiler/src/index.ts'),
     },
   },
 })

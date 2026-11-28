@@ -161,7 +161,7 @@ Author the profile with `@quajs/plugin-background` options. Do not infer it from
 
 ## Optional shared QUI surfaces
 
-Install `@quajs/native-ui-compiler` when using the optional QUI entry (it supplies the public projection types). `@quajs/renderer-web/qui` projects the same resolved logical-stage TSX/QSS trees consumed by native WGPU. It is an explicit opt-in; default Web plugins and custom Vue/React/Svelte components remain available.
+Install `@quajs/quaui` when using the optional QUI entry. It supplies the DOM renderer and surface types. `@quajs/renderer-web/qui` projects the same resolved logical-stage TSX/QSS trees consumed by native WGPU. It is an explicit opt-in; default Web plugins and custom Vue/React/Svelte components remain available.
 
 ```ts
 import { createQuiWebOverlayHost } from '@quajs/renderer-web/qui'
@@ -177,6 +177,6 @@ ui.update(engine.getViewState())
 // Subscribe updates through the renderer/pipeline, then call ui.dispose() on unmount.
 ```
 
-Author pure components with `@quajs/native-ui`; compile using the browser-safe `@quajs/native-ui-compiler/runtime` and build-time QSS. Publish resolved roots through engine-owned UI overlays. Pure settings/backlog/gallery/achievement factories are exported from their plugin `/surface` entries; allowlisted intent resolution belongs in the logic session. See `demo/src/game/ui` for a complete application.
+Author pure components with `@quajs/quaui`; compile using the browser-safe `@quajs/quaui/runtime` and build-time QSS. Publish resolved roots through engine-owned UI overlays. Pure settings/backlog/gallery/achievement factories are exported from their plugin `/surface` entries; allowlisted intent resolution belongs in the logic session. See `demo/src/game/ui` for a complete application.
 
 The DOM adapter supports panels, text, buttons, package-backed images, clipping, scroll regions, range/select/switch controls and resolved QSS paint/state styles. It preserves node/focus identity, transient scroll offsets, canonical pipeline payload fields and package-aware asset leases. Use stable unique ids. This is the supported shared UI subset, not full arbitrary CSS/HTML or every native media primitive: video, canvas/custom drawing, nine-slice borders and custom shader surfaces need their target-specific plugins. Browser select popups use OS/browser chrome. No native host or target bootstrap is bundled by this entry.

@@ -6,7 +6,7 @@ import {
   analyzeNativeUiDocument,
   isNativeQssDocument,
   isNativeQuiDocument,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'
 import { byteLength } from '../measurement/runner'
 import { createNativeAuthoringBenchmarkFixtures } from './fixtures'
 import { createInvalidAssetSourceFixture } from './utils'

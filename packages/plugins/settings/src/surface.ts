@@ -3,7 +3,7 @@ import type {
   NativeUiSurfaceControlOptionProjection,
   NativeUiSurfaceNodeProjection,
   NativeUiSurfaceRect,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/runtime'
 import type { UiFeatureSurfaceContext, UiFeatureSurfaceEntry } from '@quajs/render-core'
 import type { SettingsProjection } from './contracts'
 import type { SettingsFieldFormProjection, SettingsScopeFormProjection } from './form'

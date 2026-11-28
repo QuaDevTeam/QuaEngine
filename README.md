@@ -53,8 +53,10 @@ QuaEngine brings dialogue, branching stories, characters, and audiovisual stagin
 
 Use **Node.js 22.12+** and **pnpm 12.3.4**, then start the editor from source:
 
+The workspace uses the QuaUI submodule at `packages/quaui` for TSX and QSS rendering. In an existing clone, run `git submodule update --init` before installing dependencies.
+
 ```bash
-git clone https://github.com/QuaDevTeam/QuaEngine.git
+git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
 pnpm install --frozen-lockfile
 pnpm dev:editor

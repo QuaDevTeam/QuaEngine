@@ -2344,6 +2344,7 @@ dependencies = [
  "png",
  "pollster",
  "quajs_native_runtime",
+ "quaui",
  "rustybuzz",
  "serde",
  "serde_json",
@@ -2351,6 +2352,14 @@ dependencies = [
  "unicode-linebreak",
  "unicode-segmentation",
  "wgpu",
+]
+
+[[package]]
+name = "quaui"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

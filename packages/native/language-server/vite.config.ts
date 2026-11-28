@@ -22,7 +22,7 @@ export default defineConfig({
     },
     rollupOptions: {
       external: [
-        '@quajs/native-ui-compiler',
+        '@quajs/quaui/compiler',
         'node:fs',
         'node:url',
         'vscode-languageserver/node.js',

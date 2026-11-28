@@ -30,7 +30,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@quajs/native-contracts": "workspace:*",
     "@quajs/native-language-server": "workspace:*",
-    "@quajs/native-ui-compiler": "workspace:*"
+    "@quajs/quaui": "workspace:*"
   }
 }

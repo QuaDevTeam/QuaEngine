@@ -1,4 +1,4 @@
-import type { NativeUiDiagnostic, NativeUiLanguageOptions } from '@quajs/native-ui-compiler'
+import type { NativeUiDiagnostic, NativeUiLanguageOptions } from '@quajs/quaui/compiler'
 import type { NativeUiPosition } from '../language/document'
 import type { NativeUiProjectDocumentLink, NativeUiProjectIndex, NativeUiProjectReference } from '../project/types'
 import type { NativeLanguageServerSettings } from './settings'

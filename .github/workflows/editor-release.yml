@@ -64,6 +64,8 @@ jobs:
           - {runner: windows-2025, platform: windows, arch: x64}
     steps:
       - uses: actions/checkout@v6.0.2
+        with:
+          submodules: true
       - uses: pnpm/action-setup@v6.0.7
         with: {version: 12.3.4, standalone: true}
       - uses: actions/setup-node@v6.4.0

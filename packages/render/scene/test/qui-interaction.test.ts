@@ -1,4 +1,4 @@
-import type { NativeUiSurfaceNodeProjection } from '@quajs/native-ui-compiler/runtime'
+import type { NativeUiSurfaceNodeProjection } from '@quajs/quaui/runtime'
 import { createFakeCocosHost } from '@quajs/cocos-host/testing'
 import { Pipeline } from '@quajs/pipeline'
 import { RenderToLogicEvents } from '@quajs/render-core'

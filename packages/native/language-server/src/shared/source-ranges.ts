@@ -1,4 +1,4 @@
-import type { NativeUiRange } from '@quajs/native-ui-compiler'
+import type { NativeUiRange } from '@quajs/quaui/compiler'
 
 export function offsetAtPosition(source: string, position: NativeUiRange['start']): number {
   const lineStarts = createLineStartOffsets(source)

@@ -1,7 +1,7 @@
 import type { Plugin } from 'vite'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { compileQssScss } from '@quajs/native-ui-compiler'
+import { compileQssScss } from '@quajs/quaui/compiler'
 
 export interface QssScssPluginOptions {
   /**

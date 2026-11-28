@@ -1,5 +1,6 @@
 import type { BenchmarkDefinition } from '../types'
 import type { NativeAuthoringSmokeContext } from './context'
+import { createNativeUiSurfaceCompatibilityFromProjection } from '@quajs/native-contracts/ui'
 import {
   buildNativeUiProjectIndex,
   updateNativeUiProjectIndex,
@@ -7,8 +8,7 @@ import {
 import {
   collectNativeUiSurfaceProjectionRequirements,
   compileNativeUiSurfaceProjection,
-  createNativeUiSurfaceCompatibilityFromProjection,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'
 import { byteLength } from '../measurement/runner'
 import { createUpdatedQuiProjectSource } from './fixtures'
 import { countSurfaceProjection } from './utils'

@@ -15,6 +15,7 @@ real-wgpu-native = ["dep:objc2-core-graphics", "dep:objc2-quartz-core", "dep:obj
 image-decode = ["real-wgpu", "dep:image", "dep:moxcms", "dep:png"]
 
 [dependencies]
+quaui = { path = "../../../quaui/native" }
 pollster = { version = "0.4.0", optional = true }
 log.workspace = true
 quajs_native_runtime = { path = "../quajs_native_runtime" }

@@ -20,9 +20,4 @@ export default defineConfig({
     minify: false,
     sourcemap: true,
   },
-  resolve: {
-    alias: {
-      '@quajs/native-ui-compiler': resolve(import.meta.dirname, '../ui-compiler/src/index.ts'),
-    },
-  },
 })

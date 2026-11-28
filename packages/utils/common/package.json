@@ -35,5 +35,7 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {},
-  "devDependencies": {}
+  "dependencies": {
+    "@quajs/quaui": "workspace:*"
+  }
 }

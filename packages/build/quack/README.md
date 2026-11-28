@@ -704,7 +704,7 @@ See the [contribution guide](../../../docs/content/docs/project/contributing.md)
 ### Development Setup
 
 ```bash
-git clone https://github.com/QuaDevTeam/QuaEngine.git
+git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
 pnpm install
 pnpm exec turbo run build --filter=@quajs/quack...

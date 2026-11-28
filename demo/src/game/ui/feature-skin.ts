@@ -1,5 +1,5 @@
-import type { NativeUiSurfaceNodeProjection, NativeUiSurfaceRect } from '@quajs/native-ui-compiler'
 import type { BacklogEntry } from '@quajs/plugin-backlog'
+import type { NativeUiSurfaceNodeProjection, NativeUiSurfaceRect } from '@quajs/quaui/runtime'
 import type { UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
 import { layoutDemoBacklog } from './backlog-skin'
 import { layoutDemoSettings } from './settings-skin'

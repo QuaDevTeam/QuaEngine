@@ -1,7 +1,7 @@
 import type {
   NativeQuiAstNode,
   NativeUiSurfaceNodeProjection,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'
 
 export interface QuiAstCounts {
   components: number

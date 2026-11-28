@@ -45,7 +45,7 @@ export type {
   NativeUiHover,
   NativeUiLanguageOptions,
   NativeUiRange,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'
 
 export {
   analyzeNativeUiDocument,
@@ -62,4 +62,4 @@ export {
   QUA_STYLE_LANGUAGE_ID,
   QUA_UI_FILE_EXTENSIONS,
   QUA_UI_LANGUAGE_ID,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'

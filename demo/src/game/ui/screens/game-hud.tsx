@@ -1,6 +1,6 @@
 import type { DemoAppView } from '../app'
-/** @jsxImportSource @quajs/native-ui */
-import { Button, Panel, Stack, ui } from '@quajs/native-ui'
+/** @jsxImportSource @quajs/quaui */
+import { Button, Panel, Stack, ui } from '@quajs/quaui'
 import { DEMO_HUD_ACTIONS, DEMO_UI_METRICS, demoHudRect } from '../../ui-presentation'
 
 export function GameHud({ view }: { view: DemoAppView }) {

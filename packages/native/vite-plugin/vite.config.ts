@@ -20,7 +20,7 @@ export default defineConfig({
       formats: ['es'],
     },
     rollupOptions: {
-      external: ['vite', '@quajs/native-ui-compiler', 'sass-embedded', /^node:/],
+      external: ['vite', '@quajs/quaui/compiler', 'sass-embedded', /^node:/],
     },
     target: 'node20',
   },

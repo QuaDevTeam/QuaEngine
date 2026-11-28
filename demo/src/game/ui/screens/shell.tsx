@@ -1,6 +1,6 @@
-/** @jsxImportSource @quajs/native-ui */
+/** @jsxImportSource @quajs/quaui */
 import type { DemoAppView } from '../app'
-import { Backdrop, Box, Image, Stack, ui } from '@quajs/native-ui'
+import { Backdrop, Box, Image, Stack, ui } from '@quajs/quaui'
 
 export function TitleSurface({ view }: { view: DemoAppView }) {
   return (

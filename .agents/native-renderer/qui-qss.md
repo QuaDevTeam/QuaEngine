@@ -85,7 +85,7 @@ import component "./shared/Panel.qui";
 - `== != < <= > >= && || ! ??`
 - ternary
 
-当前 `@quajs/native-ui-compiler` 已在 projection compile path 中用受限 evaluator 支持这些 P0 表达式，覆盖条件分支、`show`、loop source、文本/prop binding、composite `props.*`、数组/object literal 和 action descriptor 参数解析。实现不得使用 `eval`、`Function`、QuickJS 或 Rust 侧解析；无法求值的表达式保持 undefined / fallback 行为并由 diagnostics 约束 unsafe 语法。
+当前 `@quajs/quaui/compiler` 已在 projection compile path 中用受限 evaluator 支持这些 P0 表达式，覆盖条件分支、`show`、loop source、文本/prop binding、composite `props.*`、数组/object literal 和 action descriptor 参数解析。实现不得使用 `eval`、`Function`、QuickJS 或 Rust 侧解析；无法求值的表达式保持 undefined / fallback 行为并由 diagnostics 约束 unsafe 语法。
 
 拒绝：
 
@@ -141,7 +141,7 @@ native component registry 需要声明 content model：`children`、`text` 或 `
 
 `Image` 是 package-backed leaf。`src` / `image` 缺失、非字面量或不安全时应由 compiler / LSP 诊断并避免生成有效 `image` projection；Rust/wgpu 只消费 resolved asset type/name，遇到空 resolved image asset 时跳过该 leaf 的空 draw command，而不是替作者猜测 fallback 资源。
 
-`@quajs/native-ui-compiler` 需要把 `NativeQuiDocument.tree` / `parseQuiStructureTree` 作为 projection compiler 与 native LSP 共用的 authoring AST 入口；Rust/wgpu renderer 不能直接解析 QUI/QSS 源文本。
+`@quajs/quaui/compiler` 需要把 `NativeQuiDocument.tree` / `parseQuiStructureTree` 作为 projection compiler 与 native LSP 共用的 authoring AST 入口；Rust/wgpu renderer 不能直接解析 QUI/QSS 源文本。
 
 LSP hover 应从同一 registry 暴露组件 `content`、`slots` 和 style parts，避免 VSCode 插件维护第二份组件说明。
 
@@ -171,7 +171,7 @@ LSP hover 应从同一 registry 暴露组件 `content`、`slots` 和 style parts
 
 Rust renderer 只消费 resolved style IR。selector matching、cascade、inheritance、diagnostics 都应留在 TS 工具链层。
 
-`@quajs/native-ui-compiler` 需要通过 `resolveNativeQssDeclarations` 这类 TS 工具链 API，把已解析和校验过的 QSS declaration 归一化成 native surface style IR；`z-index` 输出为 node metadata，其他已支持字段输出为 `NativeQssResolvedStyle`，Rust/wgpu renderer 只消费该投影形状。动态包 surface 编译时还必须显式传入 `contentPackageId` / `requiredRuntimePackages`，由 compiler 写入 node-level `provenance`，让 Rust draw command、资源账本、内存指标和 unload blocker 都能追踪 QUI/QSS surface 来源。
+`@quajs/quaui/compiler` 需要通过 `resolveNativeQssDeclarations` 这类 TS 工具链 API，把已解析和校验过的 QSS declaration 归一化成 native surface style IR；`z-index` 输出为 node metadata，其他已支持字段输出为 `NativeQssResolvedStyle`，Rust/wgpu renderer 只消费该投影形状。动态包 surface 编译时还必须显式传入 `contentPackageId` / `requiredRuntimePackages`，由 compiler 写入 node-level `provenance`，让 Rust draw command、资源账本、内存指标和 unload blocker 都能追踪 QUI/QSS surface 来源。
 
 native-wgpu 已支持属性的值诊断必须复用 resolved style parser 语义。`analyzeQssSource` / LSP 应在 authoring 阶段给出 `QSS_INVALID_VALUE`，例如拒绝 `object-fit: stretch`、`background-size: repeat`、不安全的 `background-image: asset("../escape.png")`、不安全的 `background-color: url("native.dll")` / `border-color: ../native.dll` / `color: rgb(300, 0, 0)`，以及不符合 native origin 子集的 `background-position` / `object-position`。Rust renderer 不负责兜底解析或猜测这些无效值，只对 resolved JSON 再做防御性拒绝。
 

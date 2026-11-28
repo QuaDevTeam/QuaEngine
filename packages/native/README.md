@@ -1,14 +1,12 @@
 # Native packages
 
-This directory contains the JavaScriptCore/wgpu target, its platform-neutral UI
-authoring tools, and the native host adapters. Package roots remain stable;
+This directory contains the JavaScriptCore/wgpu target, the engine-side UI
+authoring tools, and the native host adapters. Within each package,
 implementation files are grouped by responsibility inside each `src` directory.
 Consumers should use package exports rather than internal source paths.
 
 | Package | Source organization |
 | --- | --- |
-| `ui-compiler` | `model/` defines document and surface types; `shared/` contains source-range, asset and intent helpers; `registry/` describes components, directives and QSS properties; `qss/` parses and formats styles, with `validation/` and `style/` for validation and resolved values; `projection/` compiles templates and TSX into logical-stage surfaces; `language/` adapts document operations. |
-| `ui-jsx` | A small, flat module set for JSX types, components, intent constructors and the two JSX runtime entries. |
 | `contracts` | `host/` defines host capabilities and wire protocols; `target/` selects and isolates target cores; `target-bundle/` validates artifact manifests; `compatibility/` checks renderer requirements; `package-guard/` rejects unsafe runtime package content. |
 | `engine-native` | `bootstrap/` validates startup manifests and installs adapters; `runtime/` checks compatibility and loads restricted JSC modules; `bridge/` forwards JSC pipeline and renderer messages; `renderer/` serializes frames, forwards intents and handles preload/save-preview projections. |
 | `assets-native` | `storage/` owns cache records, paths, index persistence and the host storage adapter. The root entry creates the QuaAssets adapter. |
@@ -34,11 +32,7 @@ share a responsibility; avoid creating a folder for every file. Tests stay in
 their package's `test/` tree, or beside Rust modules using Rust's existing test
 layout. Shared resolved-frame fixtures live in `test-fixtures/renderer/`.
 
-`ui-compiler/src/runtime.ts` is the platform-neutral runtime entry. Its dependency
-graph must remain free of Sass, native host compatibility and target bootstrap
-code. Build-time SCSS compilation lives in `qss/scss.ts`; host compatibility stays
-in `compatibility.ts`. Engine/store/plugins retain game-state authority, and
-renderer intents continue through the pipeline.
+The [QuaUI submodule](../quaui) owns TSX, the QSS subset and logical layout, DOM and scene-node painting, and Rust UI surface types. Import `@quajs/quaui/runtime` in game code and `@quajs/quaui/compiler` for build-time Sass and authoring tools. Native package compatibility helpers are available from `@quajs/native-contracts/ui`. The wgpu host consumes the `quaui` path dependency and converts the resolved surface into draw commands. Engine/store/plugins retain game-state authority, and renderer intents continue through the pipeline.
 
 ## Window color and refresh rate
 

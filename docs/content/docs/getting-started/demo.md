@@ -7,7 +7,7 @@ order: 4
 ## 运行 Web 版本
 
 ```bash
-git clone https://github.com/QuaDevTeam/QuaEngine.git
+git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
 pnpm install
 pnpm exec turbo run build --filter=demo^...

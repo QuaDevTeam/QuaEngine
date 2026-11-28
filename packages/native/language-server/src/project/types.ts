@@ -4,7 +4,7 @@ import type {
   NativeUiDocumentKind,
   NativeUiLanguageOptions,
   NativeUiRange,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'
 import type { NativeUiProjectAssetReference } from './assets'
 
 export interface NativeUiProjectFile {

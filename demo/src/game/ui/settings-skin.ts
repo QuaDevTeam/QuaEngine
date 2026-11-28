@@ -1,4 +1,4 @@
-import type { NativeUiSurfaceNodeProjection as Node, NativeUiSurfaceRect as Rect } from '@quajs/native-ui-compiler'
+import type { NativeUiSurfaceNodeProjection as Node, NativeUiSurfaceRect as Rect } from '@quajs/quaui/runtime'
 
 const paper = '#f5f3eb'
 const sheet = '#fffdf7'

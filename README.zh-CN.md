@@ -37,8 +37,10 @@ QuaEngine 将对白、分支、角色和音画演出组织在同一个项目里�
 
 准备 **Node.js 22.12+** 和 **pnpm 12.3.4**，从源码启动编辑器：
 
+工作区通过 `packages/quaui` 子模块使用 QuaUI 的 TSX 和 QSS 渲染器。已有克隆请先执行 `git submodule update --init`，再安装依赖。
+
 ```bash
-git clone https://github.com/QuaDevTeam/QuaEngine.git
+git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
 pnpm install --frozen-lockfile
 pnpm dev:editor

@@ -14,13 +14,12 @@ export default defineConfig({
   ],
   build: {
     lib: {
-      entry: resolve(import.meta.dirname, 'src/index.ts'),
+      entry: { index: resolve(import.meta.dirname, 'src/index.ts'), ui: resolve(import.meta.dirname, 'src/ui.ts') },
       name: 'nativeContracts',
-      fileName: 'index',
       formats: ['es'],
     },
     target: 'node20',
-    rollupOptions: { external: ['@quajs/utils'] },
+    rollupOptions: { external: ['@quajs/quaui/asset-references', '@quajs/quaui/compiler'] },
   },
   resolve: {
     alias: {

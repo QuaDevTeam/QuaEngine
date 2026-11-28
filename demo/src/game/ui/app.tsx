@@ -1,8 +1,8 @@
-import type { QuiNode } from '@quajs/native-ui'
+import type { QuiNode } from '@quajs/quaui'
 import type { ViewLayoutProjection } from '@quajs/render-core'
 import type { DemoAppScreen, DemoAppSurfaceState } from './surface'
-/** @jsxImportSource @quajs/native-ui */
-import { Stack } from '@quajs/native-ui'
+/** @jsxImportSource @quajs/quaui */
+import { Stack } from '@quajs/quaui'
 import { GameHud } from './screens/game-hud'
 import { GameMenuOverlay } from './screens/game-menu'
 import { GameOverDialog } from './screens/game-over'

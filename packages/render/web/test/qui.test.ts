@@ -1,4 +1,4 @@
-import type { NativeUiSurfaceNodeProjection as Node } from '@quajs/native-ui-compiler'
+import type { NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
 import { Pipeline } from '@quajs/pipeline'
 import { describe, expect, it, vi } from 'vitest'
 import { createQuiWebSurface } from '../src/qui'

@@ -1,6 +1,6 @@
 import type { QuaAssets } from '@quajs/assets'
-import type { NativeUiSurfaceNodeProjection } from '@quajs/native-ui-compiler'
 import type { Pipeline } from '@quajs/pipeline'
+import type { NativeUiSurfaceNodeProjection } from '@quajs/quaui/runtime'
 import type { QuaViewProjection, UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
 import { createUiFeatureSurfaceOverlays, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { registerQuiGamepadHost } from './gamepad'

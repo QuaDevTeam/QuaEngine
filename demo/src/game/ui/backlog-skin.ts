@@ -1,5 +1,5 @@
-import type { NativeUiSurfaceNodeProjection as Node } from '@quajs/native-ui-compiler'
 import type { BacklogEntry } from '@quajs/plugin-backlog'
+import type { NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
 
 const paper = '#f5f3eb'
 const ink = '#29453f'

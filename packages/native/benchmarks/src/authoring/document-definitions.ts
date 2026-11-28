@@ -14,7 +14,7 @@ import {
   getNativeUiCompletions,
   getNativeUiHover,
   resolveNativeQssDeclarations,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/compiler'
 import { byteLength } from '../measurement/runner'
 import { countQuiAst, positionAtOffset } from './utils'
 

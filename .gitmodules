@@ -1,0 +1,3 @@
+[submodule "QuaUI"]
+	path = packages/quaui
+	url = https://github.com/QuaDevTeam/QuaUI.git

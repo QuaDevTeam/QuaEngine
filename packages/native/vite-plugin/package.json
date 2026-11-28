@@ -34,7 +34,7 @@
     "vite": "catalog:"
   },
   "dependencies": {
-    "@quajs/native-ui-compiler": "workspace:*"
+    "@quajs/quaui": "workspace:*"
   },
   "devDependencies": {
     "sass-embedded": "catalog:",

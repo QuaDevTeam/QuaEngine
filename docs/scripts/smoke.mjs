@@ -44,7 +44,7 @@ try {
   await noOverflow();
   await page.getByRole('button', { name: '复制源码命令', exact: true }).click();
   await page.getByRole('button', { name: '已复制源码命令', exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'git clone https://github.com/QuaDevTeam/QuaEngine.git');
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git');
   await page.getByRole('button', { name: '做出选择', exact: true }).click();
   assert.match(await page.locator('.example-code').innerText(), /seaside/);
   await page.getByRole('button', { name: '编排演出', exact: true }).click();
@@ -226,7 +226,7 @@ try {
   await noOverflow();
   await page.getByRole('button', { name: '复制源码命令', exact: true }).click();
   await page.getByRole('button', { name: '已复制源码命令', exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'git clone https://github.com/QuaDevTeam/QuaEngine.git');
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git');
   await open('/docs/getting-started/first-story/');
   await noOverflow();
   const mobileQs = page.locator('pre.sd-code[data-language="qs"]').first();

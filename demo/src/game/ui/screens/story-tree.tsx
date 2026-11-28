@@ -1,6 +1,6 @@
 import type { DemoAppView } from '../app'
-/** @jsxImportSource @quajs/native-ui */
-import { Backdrop, Button, Panel, Stack, Text, ui } from '@quajs/native-ui'
+/** @jsxImportSource @quajs/quaui */
+import { Backdrop, Button, Panel, Stack, Text, ui } from '@quajs/quaui'
 import { demoChapterLabel } from '../../ui-presentation'
 
 export function StoryTreeOverlay({ view }: { view: DemoAppView }) {

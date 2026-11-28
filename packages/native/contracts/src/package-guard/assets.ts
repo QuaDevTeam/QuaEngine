@@ -4,7 +4,7 @@ import type {
   NativeGuardRuntimePackageModuleVariantManifest,
 } from './index'
 
-export { DEFAULT_FORBIDDEN_CODE_ASSET_EXTENSIONS as DEFAULT_FORBIDDEN_NATIVE_PAYLOAD_EXTENSIONS, isUnsafePackageAssetReference as isForbiddenNativeAssetReference, isForbiddenCodeAsset as isForbiddenNativePayload } from '@quajs/utils'
+export { DEFAULT_FORBIDDEN_CODE_ASSET_EXTENSIONS as DEFAULT_FORBIDDEN_NATIVE_PAYLOAD_EXTENSIONS, isUnsafePackageAssetReference as isForbiddenNativeAssetReference, isForbiddenCodeAsset as isForbiddenNativePayload } from '@quajs/quaui/asset-references'
 
 const RESOURCE_REFERENCE_FIELDS = new Set([
   'asset',

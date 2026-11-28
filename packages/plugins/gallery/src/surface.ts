@@ -2,7 +2,7 @@ import type {
   NativePackageProvenance,
   NativeUiSurfaceNodeProjection,
   NativeUiSurfaceRect,
-} from '@quajs/native-ui-compiler'
+} from '@quajs/quaui/runtime'
 import type { UiFeatureSurfaceContext, UiFeatureSurfaceEntry } from '@quajs/render-core'
 import type {
   GalleryContentBlock,

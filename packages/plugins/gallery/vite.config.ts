@@ -29,7 +29,7 @@ export default defineConfig({
         '@babel/types',
         '@quajs/engine',
         '@quajs/render-core',
-        '@quajs/native-ui-compiler',
+        '@quajs/quaui/runtime',
         '@quajs/pipeline',
         '@quajs/store',
       ],

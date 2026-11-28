@@ -6,7 +6,7 @@
   let example = $state(0);
   let copied = $state(false);
   let copyError = $state(false);
-  const sourceCommand = 'git clone https://github.com/QuaDevTeam/QuaEngine.git';
+  const sourceCommand = 'git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git';
   const examples = [
     { label: '写下对白', title: '故事，始于一次相遇。', lines: ['// opening.qs', '', '午后的风，翻过还没写完的一页。', '小葵: 终于等到你啦。', '小葵: 今天，我们来写一个怎样的故事？'], dialogue: '今天，我们来写一个怎样的故事？' },
     { label: '做出选择', title: '每个选择，都有回声。', lines: ['// choices.qs', '', '小葵: 接下来，要去哪里呢？', '', '- 去海边听风 -> seaside', '- 在书店停留 -> bookshop'], dialogue: '接下来，要去哪里呢？' },

@@ -1,4 +1,4 @@
-import type { NativeUiSurfaceNodeProjection as Node } from '@quajs/native-ui-compiler'
+import type { NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
 import { createBacklogUiSurfaceFeature } from '@quajs/plugin-backlog/surface'
 import { describe, expect, it } from 'vitest'
 import { withDemoFeatureSkin } from '../src/game/ui/feature-skin'

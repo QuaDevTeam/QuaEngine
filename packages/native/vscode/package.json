@@ -145,7 +145,7 @@
   },
   "devDependencies": {
     "@quajs/native-language-server": "workspace:*",
-    "@quajs/native-ui-compiler": "workspace:*",
+    "@quajs/quaui": "workspace:*",
     "@types/vscode": "catalog:",
     "@vscode/vsce": "catalog:",
     "vscode-languageclient": "catalog:"

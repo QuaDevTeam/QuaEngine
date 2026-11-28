@@ -494,12 +494,6 @@ importers:
       '@quajs/native-contracts':
         specifier: workspace:*
         version: link:../packages/native/contracts
-      '@quajs/native-ui':
-        specifier: workspace:*
-        version: link:../packages/native/ui-jsx
-      '@quajs/native-ui-compiler':
-        specifier: workspace:*
-        version: link:../packages/native/ui-compiler
       '@quajs/pipeline':
         specifier: workspace:*
         version: link:../packages/core/pipeline
@@ -539,6 +533,9 @@ importers:
       '@quajs/plugin-story-graph':
         specifier: workspace:*
         version: link:../packages/plugins/story-graph
+      '@quajs/quaui':
+        specifier: workspace:*
+        version: link:../packages/quaui
       '@quajs/render-core':
         specifier: workspace:*
         version: link:../packages/render/core
@@ -1267,18 +1264,21 @@ importers:
 
   packages/native/benchmarks:
     dependencies:
+      '@quajs/native-contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@quajs/native-language-server':
         specifier: workspace:*
         version: link:../language-server
-      '@quajs/native-ui-compiler':
+      '@quajs/quaui':
         specifier: workspace:*
-        version: link:../ui-compiler
+        version: link:../../quaui
 
   packages/native/contracts:
     dependencies:
-      '@quajs/utils':
+      '@quajs/quaui':
         specifier: workspace:*
-        version: link:../../utils/common
+        version: link:../../quaui
 
   packages/native/engine-native:
     dependencies:
@@ -1298,9 +1298,9 @@ importers:
 
   packages/native/language-server:
     dependencies:
-      '@quajs/native-ui-compiler':
+      '@quajs/quaui':
         specifier: workspace:*
-        version: link:../ui-compiler
+        version: link:../../quaui
       vscode-languageserver:
         specifier: 'catalog:'
         version: 9.0.1
@@ -1356,32 +1356,11 @@ importers:
         specifier: workspace:*
         version: link:../../core/store
 
-  packages/native/ui-compiler:
-    dependencies:
-      '@quajs/native-contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@quajs/native-ui':
-        specifier: workspace:*
-        version: link:../ui-jsx
-      '@quajs/utils':
-        specifier: workspace:*
-        version: link:../../utils/common
-      sass-embedded:
-        specifier: '>=1.70.0'
-        version: 1.100.0
-
-  packages/native/ui-jsx:
-    devDependencies:
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.3
-
   packages/native/vite-plugin:
     dependencies:
-      '@quajs/native-ui-compiler':
+      '@quajs/quaui':
         specifier: workspace:*
-        version: link:../ui-compiler
+        version: link:../../quaui
       vite:
         specifier: 'catalog:'
         version: 8.3.8(@types/node@25.6.2)(jiti@2.7.0)(sass-embedded@1.100.0)(sass@1.100.0)(yaml@2.8.4)
@@ -1398,9 +1377,9 @@ importers:
       '@quajs/native-language-server':
         specifier: workspace:*
         version: link:../language-server
-      '@quajs/native-ui-compiler':
+      '@quajs/quaui':
         specifier: workspace:*
-        version: link:../ui-compiler
+        version: link:../../quaui
       '@types/vscode':
         specifier: 'catalog:'
         version: 1.118.0
@@ -1577,9 +1556,6 @@ importers:
       '@quajs/engine-native':
         specifier: workspace:*
         version: link:../../native/engine-native
-      '@quajs/native-ui-compiler':
-        specifier: workspace:*
-        version: link:../../native/ui-compiler
       '@quajs/pipeline':
         specifier: workspace:*
         version: link:../../core/pipeline
@@ -1592,6 +1568,9 @@ importers:
       '@quajs/plugin-story-graph':
         specifier: workspace:*
         version: link:../story-graph
+      '@quajs/quaui':
+        specifier: workspace:*
+        version: link:../../quaui
       '@quajs/render-core':
         specifier: workspace:*
         version: link:../../render/core
@@ -1686,9 +1665,6 @@ importers:
       '@quajs/engine-native':
         specifier: workspace:*
         version: link:../../native/engine-native
-      '@quajs/native-ui-compiler':
-        specifier: workspace:*
-        version: link:../../native/ui-compiler
       '@quajs/pipeline':
         specifier: workspace:*
         version: link:../../core/pipeline
@@ -1698,6 +1674,9 @@ importers:
       '@quajs/plugin-settings':
         specifier: workspace:*
         version: link:../settings
+      '@quajs/quaui':
+        specifier: workspace:*
+        version: link:../../quaui
       '@quajs/render-core':
         specifier: workspace:*
         version: link:../../render/core
@@ -1747,9 +1726,6 @@ importers:
       '@quajs/engine-native':
         specifier: workspace:*
         version: link:../../native/engine-native
-      '@quajs/native-ui-compiler':
-        specifier: workspace:*
-        version: link:../../native/ui-compiler
       '@quajs/pipeline':
         specifier: workspace:*
         version: link:../../core/pipeline
@@ -1759,6 +1735,9 @@ importers:
       '@quajs/plugin-story-graph':
         specifier: workspace:*
         version: link:../story-graph
+      '@quajs/quaui':
+        specifier: workspace:*
+        version: link:../../quaui
       '@quajs/render-core':
         specifier: workspace:*
         version: link:../../render/core
@@ -1799,12 +1778,12 @@ importers:
       '@quajs/engine-native':
         specifier: workspace:*
         version: link:../../native/engine-native
-      '@quajs/native-ui-compiler':
-        specifier: workspace:*
-        version: link:../../native/ui-compiler
       '@quajs/pipeline':
         specifier: workspace:*
         version: link:../../core/pipeline
+      '@quajs/quaui':
+        specifier: workspace:*
+        version: link:../../quaui
       '@quajs/render-core':
         specifier: workspace:*
         version: link:../../render/core
@@ -1847,6 +1826,21 @@ importers:
         specifier: workspace:*
         version: link:../../core/store
 
+  packages/quaui:
+    devDependencies:
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
+      sass-embedded:
+        specifier: 1.100.0
+        version: 1.100.0
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 4.1.8
+        version: 4.1.8(@types/node@25.6.2)(@vitest/coverage-v8@4.1.8)(@vitest/ui@4.1.8)(happy-dom@21.0.4)(vite@8.3.8(@types/node@25.6.2)(jiti@2.7.0)(sass-embedded@1.100.0)(sass@1.100.0)(yaml@2.8.4))
+
   packages/render/cocos:
     dependencies:
       '@quajs/renderer-scene':
@@ -1859,9 +1853,6 @@ importers:
       '@quajs/cocos-host':
         specifier: workspace:*
         version: link:../../platform/cocos-host
-      '@quajs/native-ui-compiler':
-        specifier: workspace:*
-        version: link:../../native/ui-compiler
       '@quajs/pipeline':
         specifier: workspace:*
         version: link:../../core/pipeline
@@ -1886,6 +1877,9 @@ importers:
       '@quajs/plugin-sprite':
         specifier: workspace:*
         version: link:../../plugins/sprite
+      '@quajs/quaui':
+        specifier: workspace:*
+        version: link:../../quaui
       '@quajs/render-core':
         specifier: workspace:*
         version: link:../core
@@ -1982,6 +1976,9 @@ importers:
       '@quajs/pipeline':
         specifier: workspace:*
         version: link:../../core/pipeline
+      '@quajs/quaui':
+        specifier: workspace:*
+        version: link:../../quaui
       '@quajs/render-core':
         specifier: workspace:*
         version: link:../core
@@ -1992,9 +1989,6 @@ importers:
       '@quajs/cocos-host':
         specifier: workspace:*
         version: link:../../platform/cocos-host
-      '@quajs/native-ui-compiler':
-        specifier: workspace:*
-        version: link:../../native/ui-compiler
       '@quajs/plugin-achievement':
         specifier: workspace:*
         version: link:../../plugins/achievement
@@ -2136,9 +2130,6 @@ importers:
       '@quajs/assets-web':
         specifier: workspace:*
         version: link:../../platform/assets-web
-      '@quajs/native-ui-compiler':
-        specifier: workspace:*
-        version: link:../../native/ui-compiler
       '@quajs/pipeline':
         specifier: workspace:*
         version: link:../../core/pipeline
@@ -2166,6 +2157,9 @@ importers:
       '@quajs/plugin-sprite':
         specifier: workspace:*
         version: link:../../plugins/sprite
+      '@quajs/quaui':
+        specifier: workspace:*
+        version: link:../../quaui
       '@quajs/render-core':
         specifier: workspace:*
         version: link:../core
@@ -2188,7 +2182,11 @@ importers:
 
   packages/utils: {}
 
-  packages/utils/common: {}
+  packages/utils/common:
+    dependencies:
+      '@quajs/quaui':
+        specifier: workspace:*
+        version: link:../../quaui
 
 packages:
 

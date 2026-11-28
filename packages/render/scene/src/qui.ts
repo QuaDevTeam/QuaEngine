@@ -1,7 +1,9 @@
 import type { AssetType } from '@quajs/assets'
-import type { NativeUiSurfaceIntentProjection as Intent, NativeUiSurfaceNodeProjection as Node } from '@quajs/native-ui-compiler/runtime'
+import type { NativeUiSurfaceIntentProjection as Intent, NativeQssResolvedStyle, NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
+import type { ScenePaintState } from '@quajs/quaui/scene'
 import type { UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
 import type { SceneHostNode } from '@quajs/scene-host'
+import { paintSceneNode, renderSceneSurface } from '@quajs/quaui/scene'
 import { clientPointToStageLogical, createUiFeatureSurfaceOverlays, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { defineSceneRendererPlugin } from './plugins/core'
 import { createSceneProjectionTask } from './plugins/projection-task'
@@ -48,38 +50,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       const isFocused = (entry: QuiSceneEntry) => focus?.elementId === entry.elementId && focus.nodeId === entry.node.id
       const states = new WeakMap<QuiSceneEntry, string | undefined>()
       const select = createSceneSelectPopup(context)
-      const paint = (entry: QuiSceneEntry, state?: 'hover' | 'active' | 'focus-visible') => {
-        if (!state && isFocused(entry))
-          state = 'focus-visible'
-        if (states.has(entry) && states.get(entry) === state)
-          return
-        states.set(entry, state)
-        const variants = entry.node.stateStyles
-        const variant = state === 'focus-visible' ? variants?.['focus-visible'] || variants?.focus || variants?.hover : state ? variants?.[state] : undefined
-        const style = { ...entry.node.style, ...variant?.style }
-        if (state === 'focus-visible' && !variant) {
-          style.borderColor = style.color || '#ffffff'
-          style.borderWidth = Math.max(2, style.borderWidth || 0)
-        }
-        const bounds = variant?.bounds || entry.node.bounds
-        context.scene.host.nodes.setNodeTransform(entry.hostNode, { x: bounds.x - entry.x, y: bounds.y - entry.y, width: bounds.width, height: bounds.height, zIndex: entry.node.zIndex ?? 0, opacity: (entry.node.opacity ?? 1) * (style.opacity ?? 1) })
-        if (context.scene.host.nodes.setNodeBoxStyle)
-          context.scene.host.nodes.setNodeBoxStyle(entry.hostNode, { ...style, ...(entry.node.role === 'ui-select-chevron-down' ? { shape: 'chevron-down' as const } : {}) })
-        else
-          context.scene.host.nodes.setNodeColor?.(entry.hostNode, style.backgroundColor)
-        if (entry.node.text) {
-          context.scene.host.nodes.setNodeText(entry.hostNode, entry.node.text, {
-            fontSize: style.fontSize ?? 24,
-            fontFamily: style.fontFamily?.join(',') ?? 'Noto Sans',
-            color: style.color ?? '#ffffff',
-            lineHeight: style.lineHeight ?? (style.fontSize ?? 24) * 1.2,
-            align: style.textAlign ?? 'left',
-            letterSpacing: style.letterSpacing,
-            fontWeight: style.fontWeight,
-            padding: style.padding,
-            verticalAlign: entry.node.kind === 'Button' || (bounds.height <= (style.lineHeight ?? 0) * 1.1 && !entry.node.text.includes('\n')) ? 'center' : 'top',
-          })
-        }
+      const setMetadata = (entry: QuiSceneEntry, style: NativeQssResolvedStyle) => {
         context.scene.host.nodes.setNodeMetadata?.(entry.hostNode, {
           quiId: entry.node.id,
           ...(entry.node.intent || entry.node.control || ['Panel', 'Backdrop', 'Scroll'].includes(entry.node.kind) ? { elementId: entry.elementId } : {}),
@@ -89,6 +60,15 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           disabled: entry.node.accessibility?.disabled,
           quiKind: entry.node.kind,
         })
+      }
+      const paint = (entry: QuiSceneEntry, state?: ScenePaintState) => {
+        if (!state && isFocused(entry))
+          state = 'focus-visible'
+        if (states.has(entry) && states.get(entry) === state)
+          return
+        states.set(entry, state)
+        const style = paintSceneNode(context.scene.host.nodes, entry.node, entry.hostNode, entry, state)
+        setMetadata(entry, style)
       }
       const scrollTo = (entry: QuiSceneEntry, x: number, y: number) => {
         const state = scrollPositions.get(`${entry.elementId}/${entry.node.id}`)
@@ -152,33 +132,28 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           if (!topSurface || order >= topSurface.order)
             topSurface = { elementId: overlay.elementId, order, modal: overlay.interactive === true || !viewAllowsHudChrome(view) }
           const parent = scene.getLayerNode(id, 'qui-layer', order)
-          const renderNode = async (node: Node, parent: SceneHostNode, parentX = 0, parentY = 0) => {
-            if (!node.visible)
-              return
-            const hostNode = scene.host.nodes.createNode(node.kind, { parent, name: node.id })
-            const entry = { node, hostNode, elementId: overlay.elementId, x: parentX, y: parentY, parentId: parent.id }
-            entries.set(hostNode.id, entry)
-            paint(entry)
-            if (node.style?.backdropFilter?.blurRadius && scene.host.capture?.captureBackdrop) {
-              // Capture the underlying scene after clearing previous QUI layers.
+          const anchor = overlay.surface.safeAreaAnchor
+          const { aspectSafeArea: authored, safeArea: safe } = scene.getStageLayout()
+          const shift = (axis: 'x' | 'y', extent: 'width' | 'height', factor: number) =>
+            safe[axis] - authored[axis] + (safe[extent] - authored[extent]) * Math.max(0, Math.min(1, factor))
+          const anchored = anchor && anchor.length === 2 && anchor.every(Number.isFinite)
+          await renderSceneSurface(overlay.surface.root as Node, parent, {
+            nodes: scene.host.nodes,
+            stateFor: node => focus?.elementId === overlay.elementId && focus.nodeId === node.id ? 'focus-visible' : undefined,
+            onNode(node, hostNode, parentNode, origin, style) {
+              const entry = { node, hostNode, elementId: overlay.elementId, ...origin, parentId: parentNode.id }
+              entries.set(hostNode.id, entry)
+              states.set(entry, isFocused(entry) ? 'focus-visible' : undefined)
+              setMetadata(entry, style)
+            },
+            captureBackdrop: scene.host.capture?.captureBackdrop && (async () => {
               const layout = scene.getStageLayout()
-              scene.host.nodes.setNodeBoxStyle?.(hostNode, { ...node.style, backgroundColor: 'transparent' })
               await scene.waitForAssets?.()
-              // Hosts prefilter and blur their captures. A single large resize
-              // here aliases fine detail before the Gaussian can remove it.
-              const backdrop = await scene.host.capture.captureBackdrop({ x: layout.viewportX, y: layout.viewportY, width: layout.viewportWidth, height: layout.viewportHeight })
+              const backdrop = await scene.host.capture!.captureBackdrop!({ x: layout.viewportX, y: layout.viewportY, width: layout.viewportWidth, height: layout.viewportHeight })
               backdropDisposers.add(backdrop.dispose)
-              const image = scene.host.nodes.createNode('backdrop-image', { parent: hostNode })
-              scene.host.nodes.setNodeTransform(image, { width: node.bounds.width, height: node.bounds.height })
-              scene.host.nodes.setNodeSprite(image, backdrop.resource, { mode: 'sprite', filter: { blur: node.style.backdropFilter.blurRadius } })
-              const tint = scene.host.nodes.createNode('backdrop-tint', { parent: hostNode })
-              scene.host.nodes.setNodeTransform(tint, { width: node.bounds.width, height: node.bounds.height })
-              scene.host.nodes.setNodeColor?.(tint, node.style.backgroundColor)
-            }
-            if (node.clipChildren || node.kind === 'Scroll')
-              scene.host.nodes.setNodeTransform(hostNode, { clip: { x: 0, y: 0, width: node.bounds.width, height: node.bounds.height } })
-            const image = node.image || node.style?.backgroundImage
-            if (image) {
+              return backdrop.resource
+            }),
+            async resolveImage(image, node) {
               let resource
               for (const targetPackageId of runtimePackageCandidatesFromMetadata({ ...overlay, ...node.provenance }) || []) {
                 resource = await scene.resolveAsset(image.assetType as AssetType, image.assetName, { targetPackageId })
@@ -186,56 +161,20 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
                   break
               }
               resource ||= await scene.resolveAsset(image.assetType as AssetType, image.assetName)
-              if (resource) {
-                const fit = node.style?.objectFit ?? node.style?.backgroundSize ?? 'fill'
-                if (fit === 'cover' || fit === 'contain' || fit === 'none') {
-                  const width = resource.width ?? node.bounds.width
-                  const height = resource.height ?? node.bounds.height
-                  const scale = fit === 'none' ? 1 : (fit === 'cover' ? Math.max : Math.min)(node.bounds.width / width, node.bounds.height / height)
-                  const position = node.style?.objectPosition ?? node.style?.backgroundPosition ?? { x: 0.5, y: 0.5 }
-                  const px = position.x
-                  const py = position.y
-                  const imageNode = scene.host.nodes.createNode('image', { parent: hostNode, name: `${node.id}:image` })
-                  const tiled = !!node.style?.backgroundImage && fit === 'none'
-                  scene.host.nodes.setNodeTransform(imageNode, { x: tiled ? 0 : (node.bounds.width - width * scale) * px, y: tiled ? 0 : (node.bounds.height - height * scale) * py, width: tiled ? node.bounds.width : width * scale, height: tiled ? node.bounds.height : height * scale })
-                  scene.host.nodes.setNodeSprite(imageNode, resource, { mode: tiled ? 'tiled' : 'sprite' })
-                  scene.host.nodes.setNodeTransform(hostNode, { clip: { x: 0, y: 0, width: node.bounds.width, height: node.bounds.height } })
-                }
-                else {
-                  scene.host.nodes.setNodeSprite(hostNode, resource, { mode: 'sprite' })
-                }
+              if (resource)
                 scene.setLayerResource(id, node.id, resource)
-              }
-            }
-            let scrollX = 0
-            let scrollY = 0
-            if (node.kind === 'Scroll') {
+              return resource
+            },
+            scrollOffset(node, extent) {
               const key = `${overlay.elementId}/${node.id}`
               visibleScrollKeys.add(key)
               const previous = scrollPositions.get(key)
-              let maxX = 0
-              let maxY = 0
-              for (const child of node.children || []) {
-                if (child.visible) {
-                  maxX = Math.max(maxX, child.bounds.x + child.bounds.width - node.bounds.x - node.bounds.width)
-                  maxY = Math.max(maxY, child.bounds.y + child.bounds.height - node.bounds.y - node.bounds.height)
-                }
-              }
-              const x = scrollAxis(node.scrollOffsetX ?? 0, maxX, previous?.x)
-              const y = scrollAxis(node.scrollOffsetY ?? 0, maxY, previous?.y)
+              const x = scrollAxis(node.scrollOffsetX ?? 0, extent.x, previous?.x)
+              const y = scrollAxis(node.scrollOffsetY ?? 0, extent.y, previous?.y)
               scrollPositions.set(key, { x, y })
-              scrollX = x.offset
-              scrollY = y.offset
-            }
-            for (const child of node.children || [])
-              await renderNode(child, hostNode, node.bounds.x + scrollX, node.bounds.y + scrollY)
-          }
-          const anchor = overlay.surface.safeAreaAnchor
-          const { aspectSafeArea: authored, safeArea: safe } = scene.getStageLayout()
-          const shift = (axis: 'x' | 'y', extent: 'width' | 'height', factor: number) =>
-            safe[axis] - authored[axis] + (safe[extent] - authored[extent]) * Math.max(0, Math.min(1, factor))
-          const anchored = anchor && anchor.length === 2 && anchor.every(Number.isFinite)
-          await renderNode(overlay.surface.root as Node, parent, anchored ? -shift('x', 'width', anchor[0]) : 0, anchored ? -shift('y', 'height', anchor[1]) : 0)
+              return { x: x.offset, y: y.offset }
+            },
+          }, anchored ? { x: -shift('x', 'width', anchor[0]), y: -shift('y', 'height', anchor[1]) } : undefined)
         }
         if (focus && ![...entries.values()].some(isFocused))
           focus = undefined

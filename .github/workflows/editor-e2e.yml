@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6.0.2
+        with:
+          submodules: true
       - uses: pnpm/action-setup@v6.0.7
         with:
           version: 12.3.4

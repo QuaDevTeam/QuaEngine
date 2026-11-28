@@ -60,6 +60,7 @@ QuickJS + wgpu 可以作为 QuaEngine native renderer 的基础，但实现口�
 Native 独立产品线固定在 `packages/native`：
 
 ```text
+packages/quaui/             # TSX, QSS, layout and surface rendering
 packages/native/
   Cargo.toml
   crates/
@@ -70,7 +71,6 @@ packages/native/
   engine-native/
   assets-native/
   store-native/
-  ui-compiler/
   language-server/
   vscode/
   benchmarks/
@@ -83,7 +83,7 @@ packages/native/
 - `@quajs/engine-native`: QuaEngine 与 Rust host 的 native plugin，读取 host info，安装 native assets/store/module loader/trust policy，并把 Rust renderer intent 翻译回 pipeline。
 - `@quajs/assets-native`: QuaAssets native bytes/storage/crypto adapter。
 - `@quajs/store-native`: QuaStore native persistence adapter。
-- `@quajs/native-ui-compiler`: QUI/QSS parse、validate、format、registry、QSS resolve、surface projection compile、compatibility metadata derivation。
+- `@quajs/quaui/compiler`: QUI/QSS parse、validate、format、registry、QSS resolve、surface projection compile、compatibility metadata derivation。
 - `@quajs/native-language-server`: `.qui/.qss` 独立 LSP。
 - `packages/native/vscode`: `qua-ui` / `qua-style` VSCode extension。
 - `@quajs/native-benchmarks`: deterministic authoring/tooling/runtime smoke benchmarks。
@@ -580,7 +580,7 @@ rtk pnpm --filter @quajs/native-contracts test -- --run
 rtk pnpm --filter @quajs/engine-native test -- --run
 rtk pnpm --filter @quajs/assets-native test -- --run
 rtk pnpm --filter @quajs/store-native test -- --run
-rtk pnpm --filter @quajs/native-ui-compiler test -- --run
+rtk pnpm --filter @quajs/quaui test
 rtk pnpm --filter @quajs/native-language-server test -- --run
 rtk pnpm -C packages/native/vscode typecheck
 rtk pnpm -C packages/native/vscode build

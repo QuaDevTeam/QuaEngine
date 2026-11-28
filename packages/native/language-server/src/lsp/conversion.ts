@@ -1,4 +1,4 @@
-import type { NativeUiDiagnostic, NativeUiRange } from '@quajs/native-ui-compiler'
+import type { NativeUiDiagnostic, NativeUiRange } from '@quajs/quaui/compiler'
 import type {
   DocumentLink,
   Location,

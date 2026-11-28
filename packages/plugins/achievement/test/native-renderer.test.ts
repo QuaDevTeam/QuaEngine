@@ -1,4 +1,4 @@
-import type { NativeUiSurfaceNodeProjection } from '@quajs/native-ui-compiler'
+import type { NativeUiSurfaceNodeProjection } from '@quajs/quaui/runtime'
 import { createNativeRendererJsonFrameInput } from '@quajs/engine-native'
 import { resolveUiFeatureIntent } from '@quajs/render-core'
 import { describe, expect, it } from 'vitest'

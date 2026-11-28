@@ -65,6 +65,7 @@ export default defineConfig({
         '@quajs/plugin-fonts/contracts',
         '@quajs/plugin-settings/contracts',
         '@quajs/plugin-sprite/contracts',
+        '@quajs/quaui/web',
         '@quajs/render-core',
       ],
       output: {

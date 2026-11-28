@@ -4,7 +4,7 @@ import {
   collectForbiddenTargetCoreImportViolations,
   collectForbiddenTargetCoreManifestDependencyViolations,
   importSpecifiers,
-} from '../../ui-compiler/test/target-isolation-helpers'
+} from '../../test-fixtures/target-isolation-helpers'
 
 describe('@quajs/native-benchmarks target isolation', () => {
   it('does not import Web, Cocos, or native bootstrap core packages from benchmark tooling', () => {

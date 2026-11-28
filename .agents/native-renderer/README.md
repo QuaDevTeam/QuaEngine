@@ -38,7 +38,7 @@
 - `packages/native/engine-native`
 - `packages/native/assets-native`
 - `packages/native/store-native`
-- `packages/native/ui-compiler`
+- `packages/quaui`
 - `packages/native/language-server`
 - `packages/native/vscode`
 - Rust crate:
