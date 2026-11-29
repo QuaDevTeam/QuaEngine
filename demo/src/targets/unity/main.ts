@@ -1,1 +1,1 @@
-export { bootstrap } from '../scene/main'
+export { bootstrap, deferStartupAssets } from '../scene/main'

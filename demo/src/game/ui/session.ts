@@ -5,13 +5,16 @@ import type { StoryLibrary } from '../story/prologue-state'
 import type { HudPatch } from '../types'
 import type { DemoAppScreen, DemoAppSurfaceState } from './surface'
 import { LogicToRenderEvents, onLogicToRender, RenderToLogicEvents } from '@quajs/engine'
+import { defineBootstrap } from '@quajs/plugin-asset-loading'
+import { setVideoBackgroundWithEngine } from '@quajs/plugin-background'
 import { BASE_SETTINGS_SCOPE, getSettingsPlayerValues } from '@quajs/plugin-settings'
 import { createSaveSlotGrid, resolveUiFeatureIntent } from '@quajs/render-core'
-import { GAME_TITLE, SAVE_LOAD_SLOT_COUNT } from '../config'
+import { DEMO_OPENING_ENABLED, GAME_TITLE, SAVE_LOAD_SLOT_COUNT } from '../config'
 import { DEMO_GALLERY_CATALOG_ID } from '../content/gallery'
 import { STORY_TREE_NODES } from '../content/story-tree'
 import { DEMO_LIBRARY_PLUGIN_ID, DEMO_STORY_REQUEST } from '../story/prologue-state'
 import { DEMO_TITLE_CONFIRM, demoChapterLabel, toggleDemoFlowControl } from '../ui-presentation'
+import afterOpening from './after-opening.qs'
 import { DEMO_UI_FEATURE_SURFACES } from './features'
 import { createUiScene, DEMO_OVERLAY_PLACEMENTS, parseChapterIndex } from './scene'
 import { createDemoAppSurface, DEMO_APP_ELEMENT_ID } from './surface'
@@ -27,7 +30,9 @@ interface InteractionDiagnostics {
 }
 
 /** Application navigation lives beside the engine, shared by both renderers. */
-export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof createDemoEngineRuntime>>) {
+export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof createDemoEngineRuntime>>, deferOpening = false) {
+  const previewLaunch = runtime.editorPreview ? import.meta.env.VITE_QUA_EDITOR_LAUNCH : undefined
+  const openingEnabled = previewLaunch === 'startup' || (previewLaunch !== 'script' && DEMO_OPENING_ENABLED)
   const diagnostics: InteractionDiagnostics = {
     intentCount: 0,
     lastIntentType: null,
@@ -93,6 +98,7 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
     }
     await runtime.engine.showUI(DEMO_APP_ELEMENT_ID, {
       ...createDemoAppSurface(appState, runtime.engine.getViewState().layout),
+      ...(openingEnabled && { renderMode: 'render-only' }),
       screen: appState.screen,
       titleSurface: appState.titleSurface,
       scene: createUiScene(`demo:${appState.screen}`, appState.titleSurface ? 'scene' : 'overlay', appState.titleSurface ? 'main-menu' : 'game-modal', {
@@ -192,8 +198,58 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
     })
   }
 
+  const sceneDisposers: (() => void)[] = []
+  let finishOpening: (() => Promise<void>) | undefined
+  let playSequence = 0
+  const opening = defineBootstrap({ entry: { kind: 'scene', sceneId: 'demo-opening' } })
+  const engine = runtime.engine
+  const asset = 'opening/title-motion.mp4'
+  sceneDisposers.push(engine.registerScene('demo-opening', () => {
+    const playbackId = `demo-opening-${++playSequence}`
+    let active = true
+    const finish = async () => {
+      if (!active)
+        return
+      active = false
+      await engine.dialogue(await afterOpening())
+    }
+    const onResult = ({ event }: { event: { payload: unknown } }) => {
+      if ((event.payload as { id?: string })?.id === playbackId)
+        void finish().catch(error => recordError(error, 'opening'))
+    }
+    return {
+      name: 'demo-opening',
+      async init() {
+        finishOpening = finish
+        engine.getPipeline().on(RenderToLogicEvents.VIDEO_RESULT, onResult)
+        await refreshAppSurface({ screen: 'opening', titleSurface: false })
+        await setVideoBackgroundWithEngine(engine, asset, { playbackId, loop: false, muted: true, transition: { type: 'instant' } })
+      },
+      run() {},
+      destroy() {
+        active = false
+        finishOpening = undefined
+        engine.getPipeline().off(RenderToLogicEvents.VIDEO_RESULT, onResult)
+      },
+    }
+  }), engine.registerScene('demo-main-menu', () => ({
+    name: 'demo-main-menu',
+    async init() {
+      await setVideoBackgroundWithEngine(engine, asset, { loop: true, muted: true, transition: { type: 'instant' }, poster: 'ui/title-menu-background.webp' })
+      await refreshAppSurface({ screen: 'title', titleSurface: true, videoTitle: true })
+    },
+    run() {},
+  })))
+  const leaveTitle = async () => {
+    if (runtime.engine.sceneManager.getCurrentScene()?.name === 'demo-main-menu') {
+      await runtime.engine.sceneManager.destroyCurrentScene()
+      await runtime.engine.setBackgroundProjection(undefined)
+    }
+  }
+
   const startStory = async (action: 'start' | 'continue' = 'start') => {
     await closeFeaturePanels()
+    await leaveTitle()
     await refreshAppSurface({ screen: 'game', titleSurface: false })
     await runtime.engine.getPipeline().emit(DEMO_STORY_REQUEST, { action })
     await refreshAppSurface({ screen: 'game', titleSurface: false })
@@ -203,6 +259,10 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
     phase('title:return')
     await closeFeaturePanels()
     await runtime.engine.getPipeline().emit(DEMO_STORY_REQUEST, { action: 'pause' })
+    if (openingEnabled) {
+      await runtime.engine.resetTo({ kind: 'scene', sceneId: 'demo-main-menu' })
+      return
+    }
     await refreshAppSurface({ screen: 'title', titleSurface: true })
   }
 
@@ -284,6 +344,9 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
       return true
     if (action === 'open' && target) {
       switch (target) {
+        case 'skip-opening':
+          await finishOpening?.()
+          return true
         case 'quit-confirm':
           if (appState.screen !== 'title')
             return true
@@ -361,6 +424,7 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
       return true
     }
     if (action === 'open' && target?.startsWith('chapter:')) {
+      await leaveTitle()
       await runtime.engine.getPipeline().emit(DEMO_STORY_REQUEST, { action: 'chapter', nodeId: target.slice(8) })
       await refreshAppSurface({ screen: 'game', titleSurface: false })
       return true
@@ -379,7 +443,9 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
   }
 
   const pipeline = runtime.engine.getPipeline()
+  let enteredFromEditor = false
   const previewEnter = async () => {
+    enteredFromEditor = true
     await closeFeaturePanels()
     await refreshAppSurface({ screen: 'game', titleSurface: false })
   }
@@ -391,7 +457,8 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
   })
 
   await refreshStoryTree()
-  await refreshAppSurface({ storyTreeItems: appState.storyTreeItems })
+  if (!openingEnabled)
+    await refreshAppSurface({ storyTreeItems: appState.storyTreeItems })
 
   const handleInput = async (record: Record<string, unknown>) => {
     if (record.pressed === false)
@@ -460,10 +527,18 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
     if (canContinue !== appState.canContinue || (view.flowControl.mode === 'auto') !== appState.autoActive || (view.flowControl.mode === 'skip') !== appState.skipActive)
       void refreshAppSurface().catch(error => recordError(error, 'projection'))
   })
+  const startOpening = async () => {
+    if (openingEnabled && !enteredFromEditor)
+      await opening.start(runtime.engine)
+  }
+  if (!deferOpening)
+    await startOpening()
   return {
+    startOpening,
     getInteractionDiagnostics: () => ({ ...diagnostics, phases: [...diagnostics.phases], screen: appState.screen }),
     dispose() {
       destroyed = true
+      sceneDisposers.forEach(dispose => dispose())
       sync()
       pipeline.removeMiddleware(middleware)
       pipeline.off('editor/preview/enter', previewEnter)

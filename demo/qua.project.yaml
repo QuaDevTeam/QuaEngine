@@ -110,6 +110,9 @@ targets:
       cargoManifest: ../packages/native/Cargo.toml
       viteConfig: vite.native-jsc.config.ts
       appAsset: assets/scripts/native-app.mjs
+      startupAssets:
+        - assets/fonts/NotoSans-Regular.ttf
+        - assets/fonts/NotoSansCJKsc-Regular.otf
       cargoFeatures:
         - native-window
         - native-audio-rodio

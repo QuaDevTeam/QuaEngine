@@ -19,6 +19,7 @@ export async function createDemoNativeSession() {
   const loading = new AssetLoadingPlugin()
   const storage = resolveNativeProductStorage('call-me-tomorrow-saves')
   const runtime = await createDemoEngineRuntime({
+    deferFonts: true,
     plugins: [loading],
     engine: {
       project: {
@@ -40,14 +41,17 @@ export async function createDemoNativeSession() {
   configureCharacterRuntime({ engine: runtime.engine, waitForAdvance: true })
   const openingAssetHints = collectUpcomingAssetHints(await arrival())
 
-  const ui = await createDemoUiSession(runtime)
+  const ui = await createDemoUiSession(runtime, true)
   let destroyed = false
   let startupError: string | undefined
   // Do not await GPU work in bootstrap: the host must return to its frame loop
   // to render the loading scene and service the preparation request.
   const startup = loading.prepareRenderer('明天，请再一次呼唤我', [
     { assetType: 'images', assetName: 'ui/title-menu-background.webp' },
-  ]).catch((error) => {
+  ], async () => {
+    await runtime.registerFonts()
+    await ui.startOpening()
+  }).catch((error) => {
     if (!destroyed)
       startupError = String(error)
   })

@@ -16,20 +16,25 @@ const userRoot = process.platform === 'darwin' ? join(homedir(), 'Library/Applic
 const godot = process.env.GODOT_BIN || (process.platform === 'darwin' ? '/Applications/Godot.app/Contents/MacOS/Godot' : 'godot')
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 
-async function run() {
+async function run(scene) {
   return new Promise((resolve, reject) => {
-    const child = spawn(godot, ['--headless', '--path', fixture, '--quit-after', '180'], { cwd: fixture, stdio: ['ignore', 'pipe', 'pipe'] })
+    // This headless integrity test has no controller input. SDL's macOS HID
+    // enumeration can block before the VM starts in unattended sessions.
+    const env = process.platform === 'darwin'
+      ? { ...process.env, SDL_JOYSTICK_HIDAPI: '0', SDL_JOYSTICK_IOKIT: '0', SDL_HIDAPI_LIBUSB: '0' }
+      : process.env
+    const child = spawn(godot, ['--headless', '--path', fixture, `res://${scene}`], { cwd: fixture, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let log = ''
     for (const stream of [child.stdout, child.stderr]) stream.on('data', bytes => log += bytes.toString())
     const timer = setTimeout(() => {
       child.kill()
-      reject(new Error('Godot package smoke timed out'))
+      reject(new Error(`Godot package smoke timed out in ${scene}\n${log}`))
     }, 30000)
     child.once('error', (error) => {
       clearTimeout(timer)
       reject(error)
     })
-    child.once('exit', (code) => {
+    child.once('close', (code) => {
       clearTimeout(timer)
       resolve({ code, log })
     })
@@ -49,7 +54,15 @@ try {
   const configPath = join(fixture, 'project.godot')
   const config = await readFile(configPath, 'utf8')
   await writeFile(configPath, config.replace(/config\/custom_user_dir_name\s*=.*\n/, `config/custom_user_dir_name="${identity}"\n`))
-  const relocated = await run()
+  const probeScene = script => `[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://${script}.gd" id="1"]\n[node name="Verify" type="Control"]\nscript=ExtResource("1")\n`
+  await writeFile(join(fixture, 'accept.gd'), `extends Control
+func _ready() -> void:
+    var app = preload("res://main.tscn").instantiate()
+    app.module_ready.connect(func(): get_tree().call_deferred("quit"))
+    add_child(app)
+`)
+  await writeFile(join(fixture, 'accept.tscn'), probeScene('accept'))
+  const relocated = await run('accept.tscn')
   await writeFile(join(output, 'relocated.log'), relocated.log)
   assert.equal(relocated.code, 0, relocated.log)
   assert(relocated.log.includes('QUA_GODOT_READY'), relocated.log)
@@ -60,9 +73,28 @@ try {
   const qpkHash = hash(bytes)
   bytes[bytes.length - 1] ^= 1
   await writeFile(qpkPath, bytes)
-  const tampered = await run()
+  // Deferred mounts keep the fixed loading scene visible and allow a retry.
+  await writeFile(join(fixture, 'reject.gd'), `extends Control
+var app: Control
+func _ready() -> void:
+    app = preload("res://main.tscn").instantiate()
+    add_child(app)
+func _process(_delta: float) -> void:
+    if not app.vm: return
+    var inspected = JSON.parse_string(app.vm.inspect())
+    if not inspected is Dictionary: return
+    var loading = inspected.get("view", {}).get("plugins", {}).get("asset-loading", {})
+    if loading.get("state") != "error" or not "hash" in str(loading.get("error", "")).to_lower(): return
+    for node in app.nodes.values():
+        if is_instance_valid(node) and node.is_visible_in_tree() and String(node.name).contains("asset-loading-retry"):
+            print("QUA_GODOT_REJECTED_QPK ", loading.error)
+            get_tree().quit()
+            return
+`)
+  await writeFile(join(fixture, 'reject.tscn'), probeScene('reject'))
+  const tampered = await run('reject.tscn')
   await writeFile(join(output, 'tampered.log'), tampered.log)
-  assert.notEqual(tampered.code, 0, 'Modified QPK must fail startup')
+  assert(/QUA_GODOT_REJECTED_QPK|ERROR:.*(?:hash|integrity)/i.test(tampered.log), tampered.log)
   assert(!tampered.log.includes('QUA_GODOT_READY'), tampered.log)
   assert(/hash|integrity/i.test(tampered.log), tampered.log)
   await writeFile(join(output, 'report.json'), `${JSON.stringify({ platform: `${process.platform}-${process.arch}`, runtimeSha256: hash(runtime), qpkSha256: qpkHash, relocated: { exitCode: relocated.code, ready: true }, tampered: { exitCode: tampered.code, rejected: true }, retainedModules: graph.modules.length }, null, 2)}\n`)

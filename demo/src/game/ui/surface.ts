@@ -8,6 +8,7 @@ import appQssSource from './app.scss?raw'
 
 export type DemoAppScreen
   = | 'backlog'
+    | 'opening'
     | 'gallery'
     | 'game'
     | 'game-over'
@@ -51,6 +52,7 @@ export interface DemoAppSurfaceState {
   skipActive: boolean
   storyTreeItems: readonly DemoChapterItem[]
   title: string
+  videoTitle?: boolean
   titleSurface: boolean
 
 }

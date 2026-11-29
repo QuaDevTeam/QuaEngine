@@ -22,6 +22,7 @@ import { DemoStoryPlugin } from './story/prologue-state'
 export interface DemoEngineRuntimeOptions {
   editorResources?: EditorPreviewRuntimeOptions['getResources']
   engine: EngineConfig
+  deferFonts?: boolean
   plugins?: EnginePlugin[]
   prepareAssets?: (engine: QuaEngine) => Promise<void>
   systemLocale?: string
@@ -92,22 +93,26 @@ export async function createDemoEngineRuntime(options: DemoEngineRuntimeOptions)
   for (const plugin of options.plugins || []) engine.use(plugin)
   await engine.init()
   await options.prepareAssets?.(engine)
-  await fonts.registerFont('Noto Sans', 'NotoSansCJKsc-Regular.otf', {
-    id: 'demo-noto-sans-regular',
-    weight: 400,
-    style: 'normal',
-    display: 'swap',
-  })
-  // The title plate is set in a serif face. Registering it explicitly keeps Web
-  // and native on the same glyphs: the Web font stack would otherwise fall
-  // through to whatever serif the host OS happens to ship, and native has no
-  // system font fallback at all.
-  await fonts.registerFont('Noto Serif', 'NotoSerifSC-Regular.otf', {
-    id: 'demo-noto-serif-regular',
-    weight: 400,
-    style: 'normal',
-    display: 'swap',
-  })
+  const registerFonts = async () => {
+    await fonts.registerFont('Noto Sans', 'NotoSansCJKsc-Regular.otf', {
+      id: 'demo-noto-sans-regular',
+      weight: 400,
+      style: 'normal',
+      display: 'swap',
+    })
+    // The title plate is set in a serif face. Registering it explicitly keeps Web
+    // and native on the same glyphs: the Web font stack would otherwise fall
+    // through to whatever serif the host OS happens to ship, and native has no
+    // system font fallback at all.
+    await fonts.registerFont('Noto Serif', 'NotoSerifSC-Regular.otf', {
+      id: 'demo-noto-serif-regular',
+      weight: 400,
+      style: 'normal',
+      display: 'swap',
+    })
+  }
+  if (!options.deferFonts)
+    await registerFonts()
   await registerDemoGallery(gallery)
   await registerDemoStoryGraph(storyGraph)
   await engine.getPluginById<DemoStoryPlugin>('demo-story')?.refreshLibrary()
@@ -117,6 +122,7 @@ export async function createDemoEngineRuntime(options: DemoEngineRuntimeOptions)
     : undefined
 
   return {
+    registerFonts,
     editorPreview,
     achievement,
     animation,

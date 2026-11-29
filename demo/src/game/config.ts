@@ -1,4 +1,6 @@
 export const GAME_TITLE = '明天，请再一次呼唤我'
+// Set this in the project source for all five targets, or in the Vite build environment.
+export const DEMO_OPENING_ENABLED = import.meta.env?.VITE_QUA_OPENING === '1'
 export const GAME_SUBTITLE = '青叶 · 2019'
 export const SAVE_LOAD_SLOT_COUNT = 9
 export const DEMO_TITLE_REQUEST_EVENT = 'ui/title_request'

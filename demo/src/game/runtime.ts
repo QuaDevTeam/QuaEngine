@@ -1,4 +1,5 @@
 import type { BundleIdentity } from '@quajs/assets'
+import type { PreviewCommand, PreviewCommandResult } from '@quajs/editor-core'
 import type { QuaEngine } from '@quajs/engine'
 import { MemoryAssetStorage } from '@quajs/assets'
 import { createViteDevAssetRuntime, createWebAssets, createWebAssetsAdapter, createWebAssetStorage } from '@quajs/assets-web'
@@ -49,11 +50,24 @@ export async function createDemoRuntime(options: { onEngineReady?: (engine: QuaE
     moduleUrlMode: 'same-origin-with-blob-fallback',
   })
 
-  const runtime = await createDemoEngineRuntime({
+  const initializing: ReturnType<typeof createDemoEngineRuntime> = createDemoEngineRuntime({
     editorResources: () => getWebAssetMemoryEntries(assets),
     plugins: [loading],
     prepareAssets: async (engine) => {
       options.onEngineReady?.(engine)
+      if (import.meta.env.DEV && import.meta.env.VITE_QUA_EDITOR_PREVIEW === '1') {
+        const { readPreviewScene } = await import('@quajs/editor-core/runtime')
+        const request = async (command: PreviewCommand): Promise<PreviewCommandResult | undefined> => {
+          if (command.action === 'status' || (command.action === 'debug' && command.request.kind === 'read'))
+            return { message: '正在准备资源', scene: readPreviewScene(engine) }
+          return (await initializing).editorPreview?.request(command)
+        }
+        Object.assign(globalThis, { __QUA_EDITOR_PREVIEW__: request })
+        import.meta.hot?.dispose(() => {
+          if (Reflect.get(globalThis, '__QUA_EDITOR_PREVIEW__') === request)
+            Reflect.deleteProperty(globalThis, '__QUA_EDITOR_PREVIEW__')
+        })
+      }
       await loading.run('明天，请再一次呼唤我', async (report) => {
         if (import.meta.env.PROD) {
           const bundle = await loadProductionBundle()
@@ -97,6 +111,7 @@ export async function createDemoRuntime(options: { onEngineReady?: (engine: QuaE
     systemLocale: typeof navigator !== 'undefined' ? navigator.language : undefined,
   })
 
+  const runtime = await initializing
   const { engine, editorPreview } = runtime
   if (editorPreview) {
     Object.assign(globalThis, { __QUA_EDITOR_PREVIEW__: editorPreview.request })
@@ -111,7 +126,8 @@ export async function createDemoRuntime(options: { onEngineReady?: (engine: QuaE
     import.meta.hot?.dispose(() => {
       editorPreview.dispose()
       engine.getPipeline().off('editor/preview/error', report)
-      Reflect.deleteProperty(globalThis, '__QUA_EDITOR_PREVIEW__')
+      if (Reflect.get(globalThis, '__QUA_EDITOR_PREVIEW__') === editorPreview.request)
+        Reflect.deleteProperty(globalThis, '__QUA_EDITOR_PREVIEW__')
     })
   }
 

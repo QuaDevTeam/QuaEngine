@@ -1,8 +1,10 @@
 import type { AssetRuntimeAdapter, QuaAssets } from '@quajs/assets'
+import type { AssetLoadingUpdate } from '@quajs/plugin-asset-loading'
 import type { EngineConfig } from '@quajs/engine'
 import type { renderSceneChoices, renderSceneDialogue } from '@quajs/renderer-scene'
 import type { SceneHost } from '@quajs/scene-host'
 import { clearCharacterRuntime, configureCharacterRuntime } from '@quajs/character'
+import { AssetLoadingPlugin } from '@quajs/plugin-asset-loading'
 import { projectChoices, projectDialogue, richTextToPlainText, viewAllowsDialogueChrome } from '@quajs/render-core'
 import { createDemoMediaReview } from '../../game/media-review'
 import { createDemoEngineRuntime } from '../../game/runtime-shared'
@@ -69,6 +71,8 @@ const renderChoices: typeof renderSceneChoices = async (context) => {
   })
 }
 
+export const deferStartupAssets = true
+
 /** Business entry receives the active target services from Quack's resolver. */
 export async function bootstrap(services: {
   host: SceneHost
@@ -79,10 +83,14 @@ export async function bootstrap(services: {
   layout?: EngineConfig['layout']
   runtimeModuleLoader: EngineConfig['runtimeModuleLoader']
   trustPolicy: EngineConfig['trustPolicy']
+  prepareStartupAssets?: (report: (update: AssetLoadingUpdate) => void) => Promise<void>
   review?: boolean
 }) {
   const { host, assets } = services
+  const loading = new AssetLoadingPlugin()
   const runtime = await createDemoEngineRuntime({
+    plugins: [loading],
+    deferFonts: Boolean(services.prepareStartupAssets),
     systemLocale: 'zh-cn',
     settingsStorage: {
       async loadProfile(id) {
@@ -107,7 +115,19 @@ export async function bootstrap(services: {
     },
   })
   configureCharacterRuntime({ engine: runtime.engine, waitForAdvance: true })
-  const ui = await createDemoUiSession(runtime)
+  let ui: Awaited<ReturnType<typeof createDemoUiSession>> | undefined
+  const prepare = services.prepareStartupAssets
+  let rendererReady!: () => void
+  const ready = new Promise<void>((resolve) => { rendererReady = resolve })
+  const startup = prepare ? loading.run('明天，请再一次呼唤我', async (report) => {
+    await ready
+    await prepare(report)
+    await runtime.registerFonts()
+  }, async () => { ui = await createDemoUiSession(runtime) }) : undefined
+  // Teardown may arrive before the host reaches its first rendered frame.
+  void startup?.catch(() => {})
+  if (!prepare)
+    ui = await createDemoUiSession(runtime)
   const mediaReview = services.review ? createDemoMediaReview(runtime) : undefined
   return {
     mediaReview,
@@ -117,10 +137,14 @@ export async function bootstrap(services: {
     surfaceKeys: [DEMO_APP_SURFACE_KEY],
     renderDialogue,
     renderChoices,
-    getDiagnostics: ui.getInteractionDiagnostics,
+    getDiagnostics: () => ui?.getInteractionDiagnostics() ?? { screen: 'loading' },
+    async onRendererReady() {
+      rendererReady()
+      await startup
+    },
     async destroy() {
       mediaReview?.dispose()
-      ui.dispose()
+      ui?.dispose()
       clearCharacterRuntime()
       await runtime.engine.destroy()
     },
