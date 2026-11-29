@@ -188,6 +188,12 @@ namespace QuaEngine.Unity
 
         void OnDisable() { StopModule(); }
         void OnDestroy() { StopModule(); }
+        internal void VideoResult(ProjectionNode node, string playbackId, string outcome)
+        {
+            if (!string.IsNullOrEmpty(playbackId))
+                pendingInput.Add(new JObject { ["type"] = "video-result", ["id"] = node.Id, ["playbackId"] = playbackId, ["outcome"] = outcome });
+        }
+
         void Update()
         {
             if (vm == null) return;

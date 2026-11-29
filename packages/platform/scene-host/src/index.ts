@@ -122,7 +122,7 @@ export interface SceneHostSpriteStateOptions {
 
 export interface SceneHostSpriteOptions {
   /** Video transport intent; native hosts may implement a subset. */
-  video?: { paused?: boolean, loop?: boolean, muted?: boolean, volume?: number, playbackRate?: number, seekMs?: number, offsetMs?: number }
+  video?: { paused?: boolean, playbackId?: string, onResult?: (outcome: 'ended' | 'error') => void, loop?: boolean, muted?: boolean, volume?: number, playbackRate?: number, seekMs?: number, offsetMs?: number }
   lighting?: { ambient?: readonly number[], shade?: { color: readonly number[], from: readonly number[], to: readonly number[] } }
   mode?: SceneHostSpriteMode
   slice?: Partial<SceneHostInsets>

@@ -15,6 +15,7 @@ struct Video {
     AVPlayer *player = nil;
     AVPlayerItemVideoOutput *output = nil;
     id ended = nil;
+    bool completed = false;
     bool loop = false;
     double rate = 1;
     double seek = -1;
@@ -52,6 +53,7 @@ bool create(se::State &s) {
         std::weak_ptr<Video> weak = v;
         v->ended = [[[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:item queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *) {
             auto held = weak.lock();
+            if (held && !held->disposed) held->completed = !held->loop;
             if (held && !held->disposed && held->loop) {
                 [held->player seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL done) { if (done && !held->disposed) held->player.rate = held->rate; }];
             }
@@ -74,6 +76,7 @@ bool project(se::State &s) {
     double seek = s.args()[5].toDouble();
     if (!std::isfinite(seek) || seek < 0) return false;
     if (v->seek != seek) {
+        v->completed = false;
         v->seek = seek;
         v->seeking = true;
         auto held = v;
@@ -98,6 +101,7 @@ bool frame(se::State &s) {
         field(result, "loop", v->loop ? 1 : 0);
         field(result, "muted", v->player.muted ? 1 : 0);
         field(result, "volume", v->player.volume);
+        field(result, "ended", v->completed ? 1 : 0);
         field(result, "ready", v->player.currentItem.status == AVPlayerItemStatusReadyToPlay ? 1 : 0);
         field(result, "error", v->player.currentItem.status == AVPlayerItemStatusFailed ? 1 : 0);
         CMTime pts;

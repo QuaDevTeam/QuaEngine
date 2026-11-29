@@ -115,6 +115,7 @@ export async function renderSceneBackground(context: SceneRendererHostContext): 
   if (background.mode === 'video' && background.video) {
     const video = background.video
     if (context.host.capabilities?.video === false) {
+      videoTransport(context, video)?.onResult?.('error')
       warnUnsupportedVideo(context, video.assetName, video.poster)
       if (video.poster) {
         const node = context.host.nodes.createNode('video-poster', { parent: layer })
@@ -126,13 +127,18 @@ export async function renderSceneBackground(context: SceneRendererHostContext): 
       return
     }
     const node = context.host.nodes.createNode('video-background', { parent: layer })
-    const resource = await resolveAssetWithTargetPackages(
-      context,
-      'video',
-      background.video.assetName,
-      runtimePackageCandidatesFromMetadata(background.video.metadata || background.metadata),
-    )
-    context.host.nodes.setNodeSprite(node, resource, await backgroundSpriteOptions(context, background, 'main', { mode: 'video', video: videoTransport(video) }))
+    const transport = videoTransport(context, video)
+    let resource
+    try {
+      resource = await resolveAssetWithTargetPackages(context, 'video', video.assetName, runtimePackageCandidatesFromMetadata(video.metadata || background.metadata))
+      if (!resource)
+        transport?.onResult?.('error')
+      context.host.nodes.setNodeSprite(node, resource, await backgroundSpriteOptions(context, background, 'main', { mode: 'video', video: transport }))
+    }
+    catch (error) {
+      transport?.onResult?.('error')
+      throw error
+    }
     context.setLayerResource('background', 'video:main', resource)
     applyBackgroundTransform(context, node, background)
     return
@@ -153,8 +159,11 @@ export async function renderSceneBackground(context: SceneRendererHostContext): 
   applyBackgroundTransform(context, node, background)
 }
 
-function videoTransport(video?: Readonly<ViewVideoBackgroundProjection>): SceneHostSpriteOptions['video'] {
-  return video && { loop: video.loop, muted: video.muted, volume: video.volume, playbackRate: video.playbackRate, seekMs: video.seekMs, offsetMs: video.offsetMs }
+function videoTransport(context: SceneRendererHostContext, video?: Readonly<ViewVideoBackgroundProjection>): SceneHostSpriteOptions['video'] {
+  const playbackId = video?.playbackId
+  return video && { ...(playbackId && { playbackId, onResult: (outcome: 'ended' | 'error') => {
+    void context.emitRenderToLogic(RenderToLogicEvents.VIDEO_RESULT, { id: playbackId, outcome })
+  } }), loop: video.loop, muted: video.muted, volume: video.volume, playbackRate: video.playbackRate, seekMs: video.seekMs, offsetMs: video.offsetMs }
 }
 
 /** Frame-only motion updates retain native nodes and their loaded resources. */
@@ -653,7 +662,7 @@ async function renderLayeredBackground(
     }
     const assetType = unsupported ? 'images' : normalizeBackgroundAssetType(item.assetType)
     const resource = await resolveAssetWithTargetPackages(context, assetType, unsupported ? video!.poster! : item.assetName, runtimePackageCandidatesFromMetadata(video?.metadata || item.metadata))
-    context.host.nodes.setNodeSprite(node, resource, await backgroundSpriteOptions(context, item, `layer:${item.id}`, isVideo && !unsupported ? { mode: 'video', video: videoTransport(video) } : {}))
+    context.host.nodes.setNodeSprite(node, resource, await backgroundSpriteOptions(context, item, `layer:${item.id}`, isVideo && !unsupported ? { mode: 'video', video: videoTransport(context, video) } : {}))
     context.setLayerResource('background', `layer:${item.id}`, resource)
     applyBackgroundLayerTransform(context, node, item)
   }

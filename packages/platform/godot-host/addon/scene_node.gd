@@ -8,6 +8,7 @@ var projection_metadata: Dictionary = {}
 var projection_transform: Dictionary = {}
 var text_node: Label
 var image_node: Control
+var video_playback_id := ""
 var video_node: VideoStreamPlayer
 var box_style: Dictionary = {}
 var gradient_texture: GradientTexture2D
@@ -82,9 +83,13 @@ func apply_sprite(resource: Resource, options: Dictionary) -> void:
 			video_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			video_node.expand = true
 			add_child(video_node)
+			video_node.finished.connect(func():
+				if not video_playback_id.is_empty() and not video_node.loop:
+					host.events.append({"type": "video-result", "id": projection_id, "playbackId": video_playback_id, "outcome": "ended"}))
 		var video: Dictionary = options.get("video", {})
 		video_node.show()
-		var changed := video_node.stream != resource
+		var changed := video_node.stream != resource or video_playback_id != str(video.get("playbackId", ""))
+		video_playback_id = str(video.get("playbackId", ""))
 		if changed: video_node.stream = resource
 		video_node.size = size
 		video_node.loop = video.get("loop", true)

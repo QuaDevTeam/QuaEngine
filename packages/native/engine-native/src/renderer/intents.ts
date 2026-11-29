@@ -73,6 +73,14 @@ export async function emitNativeRendererIntentToPipeline(
       await pipeline.emit(event.type, payload)
       return { handled: true, emittedEvents: [{ type: event.type, payload }] }
     }
+    case RenderToLogicEvents.VIDEO_RESULT: {
+      const result = parseNativeRendererIntentPayload(event) as { id?: string, outcome?: string } | undefined
+      if (typeof result?.id !== 'string' || (result.outcome !== 'ended' && result.outcome !== 'error'))
+        return { handled: false, emittedEvents: [] }
+      const payload = { id: result.id, outcome: result.outcome as 'ended' | 'error' }
+      await emitRenderToLogic(pipeline, RenderToLogicEvents.VIDEO_RESULT, payload)
+      return { handled: true, emittedEvents: [{ type: RenderToLogicEvents.VIDEO_RESULT, payload }] }
+    }
     case RenderToLogicEvents.BACKGROUND_READY: {
       const payload = parseNativeRendererIntentPayload(event)
       if (!payload || typeof payload !== 'object' || typeof (payload as Record<string, unknown>).id !== 'string')

@@ -11,10 +11,12 @@ import {
   clearBackgroundWithEngine,
   clearRuntimePackageBackgroundWithEngine,
   defineBackgroundTransition,
+  hideCgOverlayWithEngine,
   removeBackgroundLayerWithEngine,
   setBackgroundWithEngine,
   setLayeredBackgroundWithEngine,
   setVideoBackgroundWithEngine,
+  showCgOverlayWithEngine,
   transitionBackgroundLayerWithEngine,
   transitionBackgroundWithEngine,
   updateBackgroundLayerWithEngine,
@@ -70,6 +72,103 @@ describe('@quajs/plugin-background', () => {
     expect(engine.getViewState().background?.assetName).toBe('new.png')
     expect(pipeline.getListenerCount(RenderToLogicEvents.BACKGROUND_READY)).toBe(0)
     dispose()
+  })
+
+  it('holds the last frame through the clock boundary and every teardown publication', async () => {
+    vi.useFakeTimers()
+    const engine = createEngine()
+    await setBackgroundWithEngine(engine, 'old.png')
+    const pending = setBackgroundWithEngine(engine, 'new.png', { transition: { type: 'crossfade', duration: 100 } })
+    await vi.advanceTimersByTimeAsync(0)
+    const sample = (now: number) => {
+      const view = engine.getViewState()
+      const bg = projectBackground(view.background, view.animations, now)!
+      return bg.layers?.filter(layer => (layer.opacity ?? 1) > 0).map(layer => layer.assetName) ?? [bg.assetName]
+    }
+    for (const elapsed of [100, 101, 1000])
+      expect(sample(Date.now() + elapsed)).toEqual(['new.png'])
+    const publications: Array<ReturnType<typeof sample>> = []
+    const remove = engine.removeAnimationProjection.bind(engine)
+    engine.removeAnimationProjection = async (id) => {
+      await remove(id)
+      publications.push(sample(Date.now()))
+    }
+    await vi.advanceTimersByTimeAsync(100)
+    await pending
+    expect(publications).toEqual([['new.png']])
+    expect(engine.getViewState().animations).toHaveLength(0)
+  })
+
+  it('keeps a reused CG slot when its previous hide completes and supports immediate show', async () => {
+    vi.useFakeTimers()
+    const engine = createEngine()
+    await showCgOverlayWithEngine(engine, 'first.png', { duration: 0 })
+    expect(engine.getViewState().background?.layers?.[0]?.opacity).toBe(1)
+    const hide = hideCgOverlayWithEngine(engine, { duration: 100 })
+    await vi.advanceTimersByTimeAsync(50)
+    const show = showCgOverlayWithEngine({ ...engine }, 'second.png', { duration: 80 })
+    await vi.advanceTimersByTimeAsync(200)
+    await Promise.all([show, hide])
+    expect(engine.getViewState().background?.layers).toMatchObject([{ assetName: 'second.png', opacity: 1 }])
+  })
+
+  it('installs a CG on the destination of a simultaneous background replacement', async () => {
+    vi.useFakeTimers()
+    const engine = createEngine()
+    await setBackgroundWithEngine(engine, 'room.png')
+    const changing = setBackgroundWithEngine(engine, 'street.png', { transition: { type: 'crossfade', duration: 100 } })
+    const showing = showCgOverlayWithEngine(engine, 'photo.png', { duration: 20 })
+    await vi.advanceTimersByTimeAsync(160)
+    await Promise.all([changing, showing])
+    expect(resolveBackgroundLayers(engine.getViewState().background!).map(layer => layer.assetName)).toEqual(['street.png', 'photo.png'])
+    expect(engine.getViewState().animations).toHaveLength(0)
+  })
+
+  it('reverses the same CG from its current opacity', async () => {
+    vi.useFakeTimers()
+    const engine = createEngine()
+    await showCgOverlayWithEngine(engine, 'photo.png', { duration: 0 })
+    const hiding = hideCgOverlayWithEngine(engine, { duration: 100, easing: 'linear' })
+    await vi.advanceTimersByTimeAsync(50)
+    const showing = showCgOverlayWithEngine(engine, 'photo.png', { duration: 100, easing: 'linear' })
+    await vi.advanceTimersByTimeAsync(0)
+    const view = engine.getViewState()
+    expect(projectBackground(view.background, view.animations, Date.now())?.layers?.[0]?.opacity).toBe(0.5)
+    await vi.advanceTimersByTimeAsync(100)
+    await Promise.all([hiding, showing])
+    expect(engine.getViewState().background?.layers?.[0]?.opacity).toBe(1)
+  })
+
+  it('prepares C from B when interrupting A to B and isolates arbitrary authored z levels', async () => {
+    vi.useFakeTimers()
+    const engine = createEngine()
+    await setLayeredBackgroundWithEngine(engine, [
+      { id: 'top', assetName: 'top.png', zIndex: 900000 },
+      { id: 'base', assetName: 'a.png', zIndex: -10000 },
+    ])
+    const b = setLayeredBackgroundWithEngine(engine, [{ id: 'under', assetName: 'b.png', zIndex: -999999 }])
+    await vi.advanceTimersByTimeAsync(200)
+    const before = engine.getViewState().background!
+    expect(before.layers?.map(layer => layer.assetName)).toEqual(['a.png', 'top.png', 'b.png'])
+    const c = setBackgroundWithEngine(engine, 'c.png')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(engine.getViewState().background?.layers?.map(l => l.assetName)).toEqual(['b.png', 'c.png'])
+    await vi.advanceTimersByTimeAsync(400)
+    await Promise.all([b, c])
+    expect(engine.getViewState().background?.assetName).toBe('c.png')
+    expect(engine.getViewState().animations).toHaveLength(0)
+  })
+
+  it('cancels an old CG hide before the next scene reuses its slot', async () => {
+    vi.useFakeTimers()
+    const engine = createEngine()
+    await showCgOverlayWithEngine(engine, 'a.png', { duration: 0 })
+    const hide = hideCgOverlayWithEngine(engine, { duration: 100 })
+    await vi.advanceTimersByTimeAsync(20)
+    await setLayeredBackgroundWithEngine(engine, [{ id: 'cg-overlay', assetName: 'b.png' }], { transition: { type: 'instant' } })
+    await vi.advanceTimersByTimeAsync(150)
+    await hide
+    expect(engine.getViewState().background?.layers).toMatchObject([{ assetName: 'b.png' }])
   })
 
   it('rolls back preparation failures and does not start an animation', async () => {
@@ -168,6 +267,27 @@ describe('@quajs/plugin-background', () => {
     expect(engine.getViewState().background?.assetName).toBe('saved-destination.png')
     expect(engine.getViewState().background?.preparationId).toBeUndefined()
     expect(engine.getViewState().background?.transitionTarget).toBeUndefined()
+  })
+
+  it('settles a saved CG hide and background fade without their original callers', async () => {
+    vi.useFakeTimers()
+    const source = createEngine()
+    await setBackgroundWithEngine(source, 'room.png')
+    await showCgOverlayWithEngine(source, 'cg.png', { duration: 0 })
+    const hiding = hideCgOverlayWithEngine(source, { duration: 100 })
+    const fading = transitionBackgroundWithEngine(source, { type: 'fade-out', duration: 100 })
+    await vi.advanceTimersByTimeAsync(50)
+    const saved = source.getViewState()
+    expect(saved.animations).toHaveLength(2)
+    const restored = createEngine()
+    await restored.setBackgroundProjection(saved.background)
+    for (const animation of saved.animations)
+      await restored.setAnimationProjection(animation)
+    await new BackgroundPlugin().onAfterJump({ engine: restored } as EngineContext)
+    expect(restored.getViewState().background).toMatchObject({ assetName: 'room.png', opacity: 0, layers: [] })
+    expect(restored.getViewState().animations).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(100)
+    await Promise.all([hiding, fading])
   })
 
   it('registers APIs and QuaScript decorators', () => {
@@ -508,6 +628,25 @@ describe('@quajs/plugin-background', () => {
       assetName: 'room.png',
       opacity: 0,
     }))
+  })
+
+  it('keeps a previous whole-background fade from hiding a newly installed picture', async () => {
+    vi.useFakeTimers()
+    const engine = createEngine()
+    await setBackgroundWithEngine(engine, 'old.png')
+    const fading = transitionBackgroundWithEngine(engine, { type: 'fade-out', duration: 100 })
+    await vi.advanceTimersByTimeAsync(30)
+    await setBackgroundWithEngine({ ...engine }, 'new.png', { transition: { type: 'instant' } })
+    await vi.advanceTimersByTimeAsync(120)
+    await fading
+    const view = engine.getViewState()
+    expect(view.background?.assetName).toBe('new.png')
+    expect(view.background?.opacity ?? 1).toBe(1)
+    expect(view.animations).toHaveLength(0)
+    await transitionBackgroundWithEngine(engine, { type: 'fade-out', duration: 0 })
+    expect(engine.getViewState().background?.opacity).toBe(0)
+    await transitionBackgroundWithEngine(engine, { type: 'fade-in', duration: 0 })
+    expect(engine.getViewState().background?.opacity).toBe(1)
   })
 
   it('keeps destination lighting during crossfade and removes it for an unlit destination', async () => {

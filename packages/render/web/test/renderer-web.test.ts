@@ -2,6 +2,7 @@ import type { AchievementProjection } from '@quajs/plugin-achievement/contracts'
 import type { AudioViewProjection } from '@quajs/plugin-audio/contracts'
 import type { GalleryProjection } from '@quajs/plugin-gallery/contracts'
 import type { QuaViewProjection, RendererPlugin } from '@quajs/render-core'
+import type { QuaWebDomLayerContext } from '../src/dom'
 import { MemoryAssetStorage, QuaAssets } from '@quajs/assets'
 import { Pipeline } from '@quajs/pipeline'
 import { ACHIEVEMENT_PLUGIN_ID, AchievementRenderToLogicEvents } from '@quajs/plugin-achievement/contracts'
@@ -51,6 +52,7 @@ import {
 } from '../src'
 import { getWebAudioPlaybackEntries, WebAudioRendererController } from '../src/audio'
 import { WebAudioAudioRuntime } from '../src/audio-runtime'
+import { createBackgroundWebRendererPlugin } from '../src/plugins/background'
 import { WebFontFaceRegistry } from '../src/plugins/fonts'
 import { createGalleryProjectionModel, getGalleryProjectionFromView } from '../src/plugins/gallery'
 import { createVisualNovelWebRendererPlugins } from '../src/plugins/preset'
@@ -3140,6 +3142,40 @@ describe('@quajs/renderer-web', () => {
     expect(root.querySelector('.qua-background')?.getAttribute('style')).toContain('--qua-background-x: 50')
 
     await renderer.unmount()
+  })
+
+  it('keeps nested video and poster ownership separate from a same-name mask changing package', () => {
+    const picture = (artPackage: string) => view({ background: {
+      mode: 'layered',
+      layers: [{
+        id: 'clip',
+        assetName: 'shared.mp4',
+        assetType: 'video',
+        metadata: { contentPackageId: artPackage },
+        video: { assetName: 'shared.mp4', poster: 'poster.png', metadata: { contentPackageId: 'movies' } },
+        composition: { mask: { assetName: 'shared.png' } },
+      }],
+    } })
+    const renderer = createQuaWebDomRenderer({ container: document.createElement('div'), pipeline: new Pipeline() })
+    const snapshot = renderer.controller.getSnapshot()
+    const bindAssetUrl = vi.fn<QuaWebDomLayerContext['bindAssetUrl']>()
+    const dispose = vi.fn()
+    const watchAssetUrl = vi.fn<QuaWebDomLayerContext['watchAssetUrl']>((_type, _name, onChange, packages) => {
+      onChange({ loading: false, url: `blob:${packages?.[0]}` })
+      return dispose
+    })
+    const context = { renderer, controller: renderer.controller, snapshot, document, actions: snapshot.actions, view: picture('old-art'), bindAssetUrl, watchAssetUrl }
+    const layer = createBackgroundWebRendererPlugin().layers![0]!
+    const node = layer.render(context) as HTMLElement
+    const video = node.querySelector('video')!
+    expect(watchAssetUrl).toHaveBeenCalledWith('video', 'shared.mp4', expect.any(Function), ['movies', 'old-art'])
+    expect(watchAssetUrl).toHaveBeenCalledWith('images', 'poster.png', expect.any(Function), ['movies', 'old-art'])
+    expect(video.style.maskImage).toContain('blob:old-art')
+    layer.update!({ ...context, view: picture('new-art') }, node)
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(video.style.maskImage).toContain('blob:new-art')
+    layer.update!({ ...context, view: picture('new-art') }, node)
+    expect(watchAssetUrl).toHaveBeenCalledTimes(4)
   })
 
   it('updates animated background mask URLs without churning unchanged asset URLs', async () => {

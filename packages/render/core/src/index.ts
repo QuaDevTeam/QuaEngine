@@ -154,6 +154,7 @@ export enum RenderToLogicEvents {
   RENDER_READY = 'render/ready',
   RENDER_DESTROYED = 'render/destroyed',
   SCENE_READY = 'scene/ready',
+  VIDEO_RESULT = 'video/result',
   BACKGROUND_READY = 'background/ready',
 }
 
@@ -283,6 +284,8 @@ export interface BackgroundCompositionProjection {
 }
 
 export interface ViewVideoBackgroundProjection {
+  /** Correlation token for one playback, including repeated plays of the same asset. */
+  playbackId?: string
   assetName: string
   loop?: boolean
   muted?: boolean
@@ -299,6 +302,8 @@ export interface ViewBackgroundLayerProjection {
   id: string
   assetName: string
   assetType?: BackgroundLayerAssetType
+  /** Original playback slot while a transition assigns temporary paint IDs. */
+  videoSlot?: string
   video?: Readonly<ViewVideoBackgroundProjection>
   visible?: boolean
   fit?: BackgroundFit
@@ -329,6 +334,7 @@ export function resolveBackgroundLayers(background: Readonly<ViewBackgroundProje
     id: baseId,
     assetName,
     assetType: background.video ? 'video' : 'images',
+    ...(background.video && { videoSlot: 'base' }),
     video: background.video,
     fit: background.fit,
     origin: background.origin,
@@ -377,7 +383,13 @@ export interface BackgroundTransitionIntent extends TransitionIntent {
   outgoing?: BackgroundTransitionTracks
   shader?: BackgroundTransitionShader
 }
+export interface BackgroundTransitionPictures {
+  from: Readonly<ViewBackgroundProjection>
+  to: Readonly<ViewBackgroundProjection>
+}
+
 export interface BackgroundShaderProjection {
+  pictures?: BackgroundTransitionPictures
   shader: BackgroundTransitionShader
   progress: number
   incomingLayerIds: readonly string[]
@@ -388,6 +400,8 @@ export interface ViewBackgroundProjection {
   preparationId?: string
   /** Engine-owned destination used to settle interrupted save/load transitions. */
   transitionTarget?: Readonly<ViewBackgroundProjection>
+  /** Complete pictures for premultiplied crossfade on compositing backends. */
+  crossfade?: BackgroundTransitionPictures & { progress: number }
   shaderTransition?: BackgroundShaderProjection
   mode: BackgroundMode
   /** Scene-authored character material; absent means the original sprite colors. */
@@ -1418,6 +1432,7 @@ export interface RenderToLogicEventPayloadMap {
   [RenderToLogicEvents.RENDER_ERROR]: RenderErrorPayload
   [RenderToLogicEvents.RENDER_READY]: RendererLifecyclePayload
   [RenderToLogicEvents.RENDER_DESTROYED]: RendererLifecyclePayload
+  [RenderToLogicEvents.VIDEO_RESULT]: { id: string, outcome: 'ended' | 'error' }
   [RenderToLogicEvents.BACKGROUND_READY]: { id: string, error?: string }
   [RenderToLogicEvents.SCENE_READY]: RendererLifecyclePayload & { sceneId?: string }
 }
@@ -1935,8 +1950,8 @@ function createFlowControlControls(policy: ResolvedFlowControlPolicy): FlowContr
 }
 
 export * from './ui-feature-surfaces'
+export { choice, save, settings } from './ui-intents'
+
 export { createMenuActionPresentation, createSaveSlotGrid, isFilledSaveSlot, previewStatusLabel, saveSlotDisplayName, saveSlotMeta } from './ui-presentation'
 
 export type { MenuActionId, SaveSlotGridOptions, SaveSlotProjection } from './ui-presentation'
-
-export { choice, save, settings } from './ui-intents'

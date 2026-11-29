@@ -11,44 +11,17 @@ import type {
   RichTextDocumentProjection,
   RichTextSpanProjection,
   ViewBackgroundLayerProjection,
-  ViewBackgroundProjection,
   ViewCharacterProjection,
   ViewChoiceProjection,
   ViewDialogueProjection,
   ViewEffectProjection,
 } from '@quajs/render-core'
 import { isRichTextDocument } from '@quajs/render-core'
-import { applyTrackValues, cloneBackground, cloneBackgroundLayer, cloneCharacter, cloneUnknownRecord, collectTrackValues } from './animation'
+import { applyTrackValues, cloneCharacter, cloneUnknownRecord, collectTrackValues } from './animation'
 
 export type MotionProjection = Readonly<Record<string, unknown>>
 
-export function projectBackground(
-  background: Readonly<ViewBackgroundProjection> | undefined,
-  animations: readonly Readonly<ActiveAnimationProjection>[],
-  now: number,
-): ViewBackgroundProjection | undefined {
-  if (!background)
-    return undefined
-
-  const mainTracks = collectTrackValues(animations, 'background:main', now)
-  const next = cloneBackground(background)
-  if (mainTracks.length > 0) {
-    applyTrackValues(next as unknown as Record<string, unknown>, mainTracks)
-  }
-
-  if (next.layers?.length) {
-    next.layers = next.layers.map((layer) => {
-      const layerTracks = collectTrackValues(animations, `backgroundLayer:${layer.id}`, now)
-      if (layerTracks.length === 0)
-        return layer
-      const projected = cloneBackgroundLayer(layer)
-      applyTrackValues(projected as unknown as Record<string, unknown>, layerTracks)
-      return projected
-    })
-  }
-
-  return next
-}
+export { projectBackground } from '@quajs/render-core'
 
 export function projectCharacter(
   character: Readonly<ViewCharacterProjection>,
@@ -592,7 +565,7 @@ function toCssLength(value: unknown, fallback: string): string {
   return fallback
 }
 
-function backgroundFilterValue(filter: Readonly<BackgroundFilterProjection> | undefined): string {
+export function backgroundFilterValue(filter: Readonly<BackgroundFilterProjection> | undefined): string {
   if (!filter) {
     return 'none'
   }

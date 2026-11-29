@@ -31,7 +31,9 @@ export interface QuaWebDomRendererLayer {
   id: string
   order?: number
   plane?: StageRenderPlane
-  render: (context: QuaWebDomLayerContext) => Node | null | undefined
+  render: (context: QuaWebDomLayerContext, previous?: Node) => Node | null | undefined
+  /** Release resources still owned by the retired node after its replacement was rendered. */
+  dispose?: (node: Node) => void
   update?: (context: QuaWebDomLayerContext, node: Node) => void
 }
 
@@ -51,7 +53,7 @@ export class QuaWebDomRenderer {
   private readonly root: HTMLElement
   private readonly layers: readonly QuaWebDomRendererLayer[]
   private readonly assetHandles: WebAssetUrlHandle[] = []
-  private readonly layerNodes = new Map<string, Node>()
+  private layerNodes = new Map<string, Node>()
   private scenePlaneNode?: HTMLElement
   private animationFrame?: number
   private animationTimeout?: ReturnType<typeof setTimeout>
@@ -104,6 +106,7 @@ export class QuaWebDomRenderer {
     this.viewportEnvironmentDisposer = undefined
     this.scenePlaneNode = undefined
     this.disposeAssetHandles()
+    this.disposeRetiredLayers(this.layerNodes)
     this.layerNodes.clear()
     this.root.replaceChildren()
     this.root.remove()
@@ -115,8 +118,9 @@ export class QuaWebDomRenderer {
       return
     }
 
+    const previous = this.layerNodes
+    this.layerNodes = new Map()
     this.disposeAssetHandles()
-    this.layerNodes.clear()
     this.scenePlaneNode = undefined
     this.root.textContent = ''
     const document = this.getDocument()
@@ -193,7 +197,7 @@ export class QuaWebDomRenderer {
       if (!snapshot.view.ui.visible && ['safe', 'overlay', 'screen'].includes(layer.plane || 'scene'))
         continue
       try {
-        const node = layer.render(context)
+        const node = layer.render(context, previous.get(layer.id))
         if (node) {
           this.layerNodes.set(layer.id, node)
           const targetPlane = this.resolveLayerPlane(layer, {
@@ -219,12 +223,31 @@ export class QuaWebDomRenderer {
       }
     }
 
+    this.disposeRetiredLayers(previous, this.layerNodes)
     scenePlane.append(sceneContentPlane, subjectPlane)
     stage.append(scenePlane, stagePlane, safePlane, overlayPlane)
     viewport.append(stage)
     frame.append(viewport, screenPlane)
     this.root.append(frame)
     this.scheduleAnimationTick(snapshot)
+  }
+
+  private disposeRetiredLayers(previous: ReadonlyMap<string, Node>, current?: ReadonlyMap<string, Node>): void {
+    for (const layer of this.layers) {
+      const old = previous.get(layer.id)
+      if (!layer.dispose || !old || old === current?.get(layer.id))
+        continue
+      try {
+        layer.dispose(old)
+      }
+      catch (error) {
+        void this.controller.reportError(error, {
+          message: `DOM renderer layer "${layer.id}" failed during disposal.`,
+          phase: 'dom-layer:dispose',
+          metadata: { layerId: layer.id },
+        })
+      }
+    }
   }
 
   private observeContainer(): void {
@@ -269,6 +292,8 @@ export class QuaWebDomRenderer {
       }
       else {
         element.removeAttribute(attribute)
+        if (state.error && type === 'video' && attribute === 'src')
+          element.dispatchEvent(new Event('error'))
       }
     }, targetPackageId)
   }

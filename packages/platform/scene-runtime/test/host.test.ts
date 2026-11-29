@@ -128,3 +128,27 @@ describe('scene native host', () => {
     host.destroy()
   })
 })
+
+it('dispatches a video result only to the matching live playback instance', () => {
+  const { host } = fixture()
+  const node = host.nodes.createNode('video-background')
+  const old = vi.fn()
+  const current = vi.fn()
+  const options = (playbackId: string, onResult: typeof old) => ({ mode: 'video' as const, video: { playbackId, onResult } })
+  const deliver = (playbackId: string) => {
+    for (const listener of tick.listeners)
+      listener(0, [{ type: 'video-result', id: node.id, playbackId, outcome: 'ended' }])
+  }
+  host.nodes.setNodeSprite(node, undefined, options('first', old))
+  host.nodes.setNodeSprite(node, undefined, options('next', current))
+  deliver('first')
+  deliver('next')
+  deliver('next')
+  expect(old).not.toHaveBeenCalled()
+  expect(current).toHaveBeenCalledExactlyOnceWith('ended')
+  host.nodes.setNodeSprite(node, undefined, options('released', old))
+  host.nodes.destroyNode(node)
+  deliver('released')
+  expect(old).not.toHaveBeenCalled()
+  host.destroy()
+})

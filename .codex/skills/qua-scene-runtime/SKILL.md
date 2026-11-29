@@ -15,6 +15,8 @@ Run package test/typecheck/build plus Godot/Unity host regressions. Fake bridges
 
 Host-specific module adapters forward only embedded_open/embedded_event and embedded-command cancel envelopes. Session authority is in @quajs/plugin-embedded, not scene-runtime, renderer or native projection maps. Preserve ordered ticks and cleanup; no eval or arbitrary host command bus.
 
+Video background hosts report `video-result` with node and playback IDs. Route matching callbacks through `video/result` and unregister them on node release. Generated Cocos, Godot and Unity hosts accept optional deferred startup asset loading and a post-renderer-start business hook.
+
 ## QuaUI media and stacking
 
 The scene renderer consumes the QuaUI surface and resolves each image, video or audio asset using its nearest package metadata. Reconcile video players and audio handles by stable overlay and node IDs, carry the playback projection through the host, and release handles at unmount. Preserve QuaUI paint rank, inherited clips, and logical parents when positioning host nodes for hit testing.

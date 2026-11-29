@@ -4,7 +4,7 @@ import type { CocosHostSpriteOptions } from './index'
 export interface CreatorNativeVideoDecoder {
   create: (path: string) => number
   project: (id: number, loop: boolean, muted: boolean, volume: number, rate: number, seekMs: number) => void
-  frame: (id: number) => { positionMs: number, durationMs: number, rate: number, ready: number, error: number, pixels?: ArrayBuffer, width?: number, height?: number, frameMs?: number }
+  frame: (id: number) => { positionMs: number, durationMs: number, rate: number, ready: number, ended?: number, error: number, pixels?: ArrayBuffer, width?: number, height?: number, frameMs?: number }
   dispose: (id: number) => void
 }
 
@@ -12,16 +12,23 @@ export interface CreatorNativeVideoDecoder {
 export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: CreatorNativeVideoDecoder): CocosCreatorVideoBridge | undefined {
   if (!decoder && (cc.sys.isNative || !cc.VideoPlayer))
     return undefined
-  const handles = new Map<any, { resource: unknown, signature?: string, update: (options: CocosHostSpriteOptions) => void, dispose: () => void }>()
+  const handles = new Map<any, { resource: unknown, playbackId?: string, signature?: string, update: (options: CocosHostSpriteOptions) => void, dispose: () => void }>()
   return {
     project(node, resource, options) {
       let handle = handles.get(node)
-      if (handle && handle.resource !== resource.native) {
+      if (handle && (handle.resource !== resource.native || handle.playbackId !== options.video?.playbackId)) {
         handle.dispose()
         handles.delete(node)
         handle = undefined
       }
       if (!handle) {
+        let completed = false
+        const finish = (outcome: 'ended' | 'error') => {
+          if (completed || !options.video?.onResult)
+            return
+          completed = true
+          options.video.onResult(outcome)
+        }
         if (decoder) {
           const id = decoder.create((resource.native as any).nativeUrl)
           if (!id)
@@ -37,6 +44,10 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
               return
             const frame = decoder.frame(id)
             node.__quaVideo = { ...frame, frameMs: frame.frameMs ?? node.__quaVideo?.frameMs, pixels: undefined, backend: 'avfoundation', decodedFrames: (node.__quaVideo?.decodedFrames ?? 0) + (frame.pixels ? 1 : 0) }
+            if (frame.ended)
+              finish('ended')
+            if (frame.error)
+              finish('error')
             if (frame.error) {
               stopped = true
               throw new Error('Creator AVFoundation video decoding failed.')
@@ -79,15 +90,24 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
           const started = () => {
             ready = true
             player.currentTime = Math.max(0, seekMs) / 1000
-            if (!paused) player.play()
+            if (!paused)
+              player.play()
           }
+          const ended = () => {
+            if (!player.loop)
+              finish('ended')
+          }
+          const failed = () => finish('error')
+          node.on(cc.VideoPlayer.EventType.COMPLETED, ended)
+          node.on(cc.VideoPlayer.EventType.ERROR, failed)
           node.on(cc.VideoPlayer.EventType.READY_TO_PLAY, started)
           handle = { resource: resource.native, update: (projection) => {
             const video = projection.video ?? {}
             const wasPaused = paused
             paused = video.paused === true
             if (ready && paused !== wasPaused) {
-              if (paused) player.pause()
+              if (paused)
+                player.pause()
               else player.play()
             }
             player.loop = video.loop ?? true
@@ -101,6 +121,8 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
                 player.currentTime = seek / 1000
             }
           }, dispose: () => {
+            node.off(cc.VideoPlayer.EventType.COMPLETED, ended)
+            node.off(cc.VideoPlayer.EventType.ERROR, failed)
             node.off(cc.VideoPlayer.EventType.READY_TO_PLAY, started)
             player.stop()
             player.destroy()
@@ -109,6 +131,7 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
           handle.update(options)
           player.clip = resource.native
         }
+        handle.playbackId = options.video?.playbackId
         handles.set(node, handle)
       }
       const signature = JSON.stringify(options.video ?? {})

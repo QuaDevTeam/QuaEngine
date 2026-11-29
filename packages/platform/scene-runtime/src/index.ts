@@ -32,6 +32,7 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
   const inputs = new Set<SceneHostInputListener>()
   const layouts = new Set<() => void>()
   const ended = new Map<string, Set<() => void>>()
+  const videoResults = new Map<string, { playbackId: string, apply: (outcome: 'ended' | 'error') => void }>()
   const frames = new Map<number, (time: number) => void>()
   const captures = new Map<string, { resolve: (capture: SceneHostCaptureResult) => void, reject: (error: Error) => void }>()
   let destroyed = false
@@ -45,6 +46,7 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
       children.set(parent, (children.get(parent) || []).filter(child => child.id !== node.id))
     parents.delete(node.id)
     children.delete(node.id)
+    videoResults.delete(node.id)
     nodes.delete(node.id)
     metadata.delete(node.id)
   }
@@ -64,6 +66,14 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
       if (event.type === 'layout') {
         for (const listener of layouts)
           listener()
+      }
+      else if (event.type === 'video-result') {
+        const result = entry as { id: string, playbackId: string, outcome: 'ended' | 'error' }
+        const current = videoResults.get(result.id)
+        if (current && current.playbackId === result.playbackId && (result.outcome === 'ended' || result.outcome === 'error')) {
+          videoResults.delete(result.id)
+          current.apply(result.outcome)
+        }
       }
       else if (event.type === 'audio-ended') {
         for (const listener of ended.get(event.id || '') || [])
@@ -171,7 +181,14 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
       measureText: (text, style, maxWidth) => call('measure_text', { text, style, maxWidth }),
       setNodeText: (node, text, style) => call('node_text', { id: node.id, text, style }),
       setNodeRichText: (node, text, style) => call('node_text', { id: node.id, text, style, rich: true }),
-      setNodeSprite: (node, resource, options) => call('node_sprite', { id: node.id, resource: resource?.id, options }),
+      setNodeSprite(node, resource, options) {
+        const video = options?.video
+        if (video?.playbackId && video.onResult)
+          videoResults.set(node.id, { playbackId: video.playbackId, apply: video.onResult })
+        else
+          videoResults.delete(node.id)
+        call('node_sprite', { id: node.id, resource: resource?.id, options })
+      },
       setNodeControl: (node, control) => call('node_control', { id: node.id, control }),
       setNodeColor: (node, color) => call('node_box', { id: node.id, style: { backgroundColor: color } }),
       setNodeBoxStyle: (node, style) => call('node_box', { id: node.id, style }),

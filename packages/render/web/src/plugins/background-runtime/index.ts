@@ -1,8 +1,11 @@
 import type { Pipeline } from '@quajs/pipeline'
 import type { RendererPluginContext, ViewBackgroundLayerProjection, ViewBackgroundProjection } from '@quajs/render-core'
+import type { WebAssetTargetPackageId } from '../../assets'
 import type { QuaWebRendererPluginContext } from '../../controller'
 import { LogicToRenderEvents, RenderToLogicEvents, resolveBackgroundLayers } from '@quajs/render-core'
 import { runtimePackageCandidatesFromMetadata, WebAssetUrlHandle } from '../../assets'
+import { normalizeBackgroundLayerAssetType } from '../../projection'
+import { preparePicture } from './picture'
 import { BackgroundShaderCanvas } from './shader'
 
 interface PreparedBackground {
@@ -12,12 +15,31 @@ interface PreparedBackground {
   shader?: BackgroundShaderCanvas
   shaderReady?: boolean
   updateVideo?: () => void
+  cancel: AbortController
   disposed: boolean
 }
 const prepared = new WeakMap<Pipeline, PreparedBackground>()
+const livePictures = new WeakMap<Pipeline, { id: string, root: HTMLElement, videos: Map<string, HTMLVideoElement> }>()
+
+export function backgroundVideoKey(slot: string, name: string, playbackId: string | undefined, packages: WebAssetTargetPackageId | undefined): string {
+  return JSON.stringify([slot, name, playbackId, packages])
+}
+
+export function backgroundLayerVideoKey(layer: Readonly<ViewBackgroundLayerProjection>): string {
+  return backgroundVideoKey(layer.videoSlot ?? `layer:${layer.id}`, layer.assetName, layer.video?.playbackId, runtimePackageCandidatesFromMetadata(layer.video?.metadata, layer.metadata))
+}
+
+function liveVideo(pipeline: Pipeline, id: string, key: string): HTMLVideoElement | undefined {
+  const picture = livePictures.get(pipeline)
+  const video = picture?.id === id ? picture.videos.get(key) : undefined
+  return video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !video.seeking ? video : undefined
+}
 
 function release(entry: PreparedBackground): void {
+  if (entry.disposed)
+    return
   entry.disposed = true
+  entry.cancel.abort()
   entry.shader?.dispose()
   for (const media of entry.media) {
     if (media instanceof HTMLVideoElement) {
@@ -36,12 +58,12 @@ export function setupBackgroundPreparation(context: RendererPluginContext): void
     const previous = prepared.get(pipeline)
     if (previous)
       release(previous)
-    const entry: PreparedBackground = { id, handles: [], media: [], disposed: false }
+    const entry: PreparedBackground = { id, handles: [], media: [], cancel: new AbortController(), disposed: false }
     prepared.set(pipeline, entry)
     try {
       const layers = resolveBackgroundLayers(background)
-      const load = async (type: 'images' | 'video', name: string, metadata?: Readonly<Record<string, unknown>>) => {
-        const handle = new WebAssetUrlHandle({ getAssets: web.getAssets, getType: () => type, getName: () => name, getTargetPackageId: () => runtimePackageCandidatesFromMetadata(metadata) })
+      const load = async (type: ReturnType<typeof normalizeBackgroundLayerAssetType>, name: string, packageIds?: WebAssetTargetPackageId, videoStyle?: ViewBackgroundLayerProjection['video']) => {
+        const handle = new WebAssetUrlHandle({ getAssets: web.getAssets, getType: () => type, getName: () => name, getTargetPackageId: () => packageIds })
         entry.handles.push(handle)
         await handle.load()
         if (entry.disposed)
@@ -55,9 +77,35 @@ export function setupBackgroundPreparation(context: RendererPluginContext): void
           video.muted = true
           video.playsInline = true
           video.preload = 'auto'
+          video.loop = videoStyle?.loop !== false
+          video.playbackRate = videoStyle?.playbackRate ?? 1
           await new Promise<void>((resolve, reject) => {
-            video.onloadeddata = () => resolve()
-            video.onerror = () => reject(new Error(`Background video failed: ${name}`))
+            const signal = entry.cancel.signal
+            const clearHandlers = () => {
+              video.onloadeddata = video.onseeked = video.onloadedmetadata = video.onerror = null
+            }
+            const aborted = () => {
+              clearHandlers()
+              reject(new Error('Background preparation cancelled'))
+            }
+            const done = (error?: Error) => {
+              clearHandlers()
+              signal.removeEventListener('abort', aborted)
+              if (error)
+                reject(error)
+              else resolve()
+            }
+            signal.addEventListener('abort', aborted, { once: true })
+            video.onloadedmetadata = () => {
+              const at = Math.max(0, videoStyle?.seekMs ?? videoStyle?.offsetMs ?? 0) / 1000
+              if (at > 0 && video.duration > 0)
+                video.currentTime = video.loop ? at % video.duration : Math.min(at, video.duration)
+            }
+            video.onloadeddata = video.onseeked = () => {
+              if (!video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
+                done()
+            }
+            video.onerror = () => done(new Error(`Background video failed: ${name}`))
             video.src = state.url!
           })
           return video
@@ -68,39 +116,43 @@ export function setupBackgroundPreparation(context: RendererPluginContext): void
         await image.decode()
         return image
       }
-      const images = await Promise.all(layers.map(layer => load(layer.assetType === 'video' ? 'video' : 'images', layer.assetName, layer.metadata)))
-      const masks = await Promise.all(layers.map(layer => layer.composition?.mask?.assetName ? load('images', layer.composition.mask.assetName, layer.metadata) : undefined))
+      const videoKeys = layers.map(layer => layer.assetType === 'video' ? backgroundLayerVideoKey(layer) : undefined)
+      const images = await Promise.all(layers.map((layer, i) => (videoKeys[i] && liveVideo(pipeline, id, videoKeys[i]!))
+        || load(normalizeBackgroundLayerAssetType(layer.assetType), layer.assetName, runtimePackageCandidatesFromMetadata(layer.video?.metadata, layer.metadata), layer.video)))
+      const pictures = background.shaderTransition?.pictures ?? background.crossfade
+      const roots = [pictures?.from, pictures?.to]
+      const loadMask = (layer?: Readonly<ViewBackgroundProjection | ViewBackgroundLayerProjection>) =>
+        layer?.composition?.mask?.assetName ? load(normalizeBackgroundLayerAssetType(layer.composition.mask.assetType), layer.composition.mask.assetName, runtimePackageCandidatesFromMetadata(layer.metadata)) : undefined
+      const [masks, rootMasks] = await Promise.all([Promise.all(layers.map(loadMask)), Promise.all(roots.map(loadMask))])
       if (entry.disposed)
         return
       if (background.shaderTransition) {
         const layout = context.getViewState().layout
         const height = layout?.height ?? 1080
-        const width = layout?.width ?? 1920
+        const width = layout?.aspectRatio ? height * layout.aspectRatio : layout?.width ?? 1920
         const shader = new BackgroundShaderCanvas(document, background.shaderTransition.shader, width, height)
         entry.shader = shader
         await shader.ready
         if (entry.disposed)
           return
-        const sides = [document.createElement('canvas'), document.createElement('canvas')]
         const incoming = new Set(background.shaderTransition.incomingLayerIds)
-        const paint = () => {
-          for (const [side, canvas] of sides.entries()) {
-            canvas.width = width
-            canvas.height = height
-            const ctx = canvas.getContext('2d')!
-            const sorted = layers.map((layer, index) => ({ layer, index })).sort((a, b) => (a.layer.zIndex ?? 0) - (b.layer.zIndex ?? 0))
-            for (const { layer, index } of sorted) {
-              if (incoming.has(layer.id) !== Boolean(side) || layer.visible === false)
-                continue
-              paintLayer(ctx, images[index]!, masks[index], layer, width, height)
-            }
-          }
-          shader.upload(sides[0]!, sides[1]!)
-        }
+        const sources = layers.map((layer, i) => {
+          const key = videoKeys[i]
+          return { layer, image: images[i]!, mask: masks[i], video: key ? () => liveVideo(pipeline, id, key) : undefined }
+        })
+        const sides = roots.map((root, side) => {
+          const inputs = sources.filter(({ layer }) => incoming.has(layer.id) === Boolean(side))
+          const paint = preparePicture(root, inputs, rootMasks[side], width, height)
+          if (inputs.some(({ image }) => image instanceof HTMLVideoElement))
+            return paint
+          const cached = paint()
+          return () => cached
+        })
+        const paint = () => shader.upload(sides[0]!(), sides[1]!())
         paint()
         if (images.some(image => image instanceof HTMLVideoElement)) {
           entry.updateVideo = paint
-          for (const image of images) {
+          for (const image of entry.media) {
             if (image instanceof HTMLVideoElement)
               void image.play().catch(() => {})
           }
@@ -119,12 +171,16 @@ export function setupBackgroundPreparation(context: RendererPluginContext): void
   }))
   context.addDisposer(context.onLogicToRender(LogicToRenderEvents.VIEW_UPDATE, () => {
     const entry = prepared.get(pipeline)
-    if (entry && context.getViewState().background?.preparationId !== entry.id) {
+    const currentId = context.getViewState().background?.preparationId
+    if (livePictures.get(pipeline)?.id !== currentId)
+      livePictures.delete(pipeline)
+    if (entry && currentId !== entry.id) {
       prepared.delete(pipeline)
       release(entry)
     }
   }))
   context.addDisposer(() => {
+    livePictures.delete(pipeline)
     const entry = prepared.get(pipeline)
     if (entry)
       release(entry)
@@ -132,44 +188,18 @@ export function setupBackgroundPreparation(context: RendererPluginContext): void
   })
 }
 
-export function projectBackgroundShaderCanvas(pipeline: Pipeline, background: Readonly<ViewBackgroundProjection>): HTMLCanvasElement | undefined {
+export function projectBackgroundShaderCanvas(pipeline: Pipeline, background: Readonly<ViewBackgroundProjection>, videoRoot?: HTMLElement): HTMLCanvasElement | undefined {
+  const id = background.preparationId
+  if (videoRoot && id && (livePictures.get(pipeline)?.root !== videoRoot || livePictures.get(pipeline)?.id !== id)) {
+    const videos = new Map<string, HTMLVideoElement>()
+    for (const video of videoRoot.querySelectorAll<HTMLVideoElement>('video[data-background-video-key]'))
+      videos.set(video.dataset.backgroundVideoKey!, video)
+    livePictures.set(pipeline, { id, root: videoRoot, videos })
+  }
   const entry = prepared.get(pipeline)
   if (!entry || entry.id !== background.preparationId || entry.disposed || !entry.shaderReady || !background.shaderTransition)
     return
   entry.updateVideo?.()
   entry.shader?.draw(background.shaderTransition.progress)
   return entry.shader?.canvas
-}
-
-function paintLayer(ctx: CanvasRenderingContext2D, image: HTMLImageElement | HTMLVideoElement, mask: HTMLImageElement | HTMLVideoElement | undefined, layer: Readonly<ViewBackgroundLayerProjection>, width: number, height: number): void {
-  const w = typeof layer.width === 'number' ? layer.width : width
-  const h = typeof layer.height === 'number' ? layer.height : height
-  const iw = image instanceof HTMLVideoElement ? image.videoWidth : image.naturalWidth
-  const ih = image instanceof HTMLVideoElement ? image.videoHeight : image.naturalHeight
-  const fit = layer.fit ?? 'cover'
-  const ratio = fit === 'contain' || fit === 'scale-down' ? Math.min(w / iw, h / ih, fit === 'scale-down' ? 1 : Infinity) : fit === 'none' ? 1 : Math.max(w / iw, h / ih)
-  const dw = fit === 'fill' ? w : iw * ratio
-  const dh = fit === 'fill' ? h : ih * ratio
-  // Render each layer in isolation so masks and filters affect that layer only.
-  const canvas = ctx.canvas.ownerDocument.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
-  const local = canvas.getContext('2d')!
-  local.drawImage(image, (w - dw) / 2, (h - dh) / 2, dw, dh)
-  if (mask) {
-    local.globalCompositeOperation = 'destination-in'
-    local.drawImage(mask, 0, 0, w, h)
-  }
-  ctx.save()
-  ctx.translate((layer.x ?? 0) + w / 2, (layer.y ?? 0) + h / 2)
-  ctx.rotate((layer.rotation ?? 0) * Math.PI / 180)
-  ctx.scale(layer.scale ?? 1, layer.scale ?? 1)
-  ctx.globalAlpha = layer.opacity ?? 1
-  const filter = layer.composition?.filter
-  if (filter)
-    ctx.filter = `blur(${filter.blur ?? 0}px) brightness(${filter.brightness ?? 1}) contrast(${filter.contrast ?? 1}) saturate(${filter.saturate ?? 1}) hue-rotate(${filter.hueRotate ?? 0}deg) grayscale(${filter.grayscale ?? 0}) sepia(${filter.sepia ?? 0}) invert(${filter.invert ?? 0})`
-  if (layer.composition?.blendMode && layer.composition.blendMode !== 'normal')
-    ctx.globalCompositeOperation = layer.composition.blendMode as GlobalCompositeOperation
-  ctx.drawImage(canvas, -w / 2, -h / 2)
-  ctx.restore()
 }

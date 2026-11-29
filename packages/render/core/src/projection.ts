@@ -42,6 +42,17 @@ export function projectBackground(
     applyTrackValues(next as unknown as Record<string, unknown>, mainTracks)
   }
 
+  const mix = next.shaderTransition ?? next.crossfade
+  if (next.preparationId && mix) {
+    const progress = collectTrackValues(animations, `backgroundTransition:${next.preparationId}`, now).find(t => t.property === 'progress')?.value
+    if (typeof progress === 'number') {
+      if (next.crossfade)
+        next.crossfade = { ...next.crossfade, progress }
+      else if (next.shaderTransition)
+        next.shaderTransition.progress = progress
+    }
+  }
+
   if (next.layers?.length) {
     next.layers = next.layers.map((layer) => {
       const layerTracks = collectTrackValues(animations, `backgroundLayer:${layer.id}`, now)

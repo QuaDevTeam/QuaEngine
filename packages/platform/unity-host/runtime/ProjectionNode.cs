@@ -115,6 +115,9 @@ namespace QuaEngine.Unity
         internal void ApplySprite(QuaEngineHost.Resource resource, JObject options)
         {
             if (!image) { image = GraphicRect("Media").gameObject.AddComponent<RawImage>(); image.raycastTarget = false; image.transform.SetAsFirstSibling(); }
+            string playbackId = (options["video"] as JObject)?.Value<string>("playbackId");
+            if (playbackId != videoPlaybackId) StopVideo();
+            videoPlaybackId = playbackId;
             StopVideo(resource?.id);
             image.texture = resource?.texture;
             image.color = ColorValue(options["tint"], Color.white) * new Color(1, 1, 1, Number(options, "opacity", 1));
@@ -131,6 +134,7 @@ namespace QuaEngine.Unity
                     video.playOnAwake = false; video.clip = resource.video; video.renderMode = VideoRenderMode.RenderTexture;
                     videoTexture = new RenderTexture((int)Math.Max(1, resource.video.width), (int)Math.Max(1, resource.video.height), 0);
                     video.targetTexture = videoTexture; image.texture = videoTexture;
+                    video.loopPointReached += VideoEnded; video.errorReceived += VideoFailed;
                     video.prepareCompleted += PreparedVideo;
                     video.Prepare();
                 }
@@ -159,6 +163,10 @@ namespace QuaEngine.Unity
             video.SetDirectAudioVolume(0, Mathf.Clamp01(videoVolume * Host.MasterVolume));
         }
 
+        string videoPlaybackId;
+        void VideoEnded(VideoPlayer player) { if (player == video && !player.isLooping) Host.VideoResult(this, videoPlaybackId, "ended"); }
+        void VideoFailed(VideoPlayer player, string error) { if (player == video) Host.VideoResult(this, videoPlaybackId, "error"); }
+
         bool videoPaused;
         void PreparedVideo(VideoPlayer player)
         {
@@ -175,7 +183,7 @@ namespace QuaEngine.Unity
         void StopVideo(string keep = null)
         {
             if (video && videoResource == keep) return;
-            if (video) { video.prepareCompleted -= PreparedVideo; video.Stop(); Destroy(video); video = null; }
+            if (video) { video.loopPointReached -= VideoEnded; video.errorReceived -= VideoFailed; video.prepareCompleted -= PreparedVideo; video.Stop(); Destroy(video); video = null; }
             if (videoTexture) { videoTexture.Release(); Destroy(videoTexture); videoTexture = null; }
             videoResource = null;
             lastVideoSeek = null;

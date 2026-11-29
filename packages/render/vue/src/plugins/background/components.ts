@@ -1,3 +1,4 @@
+import type { ViewBackgroundProjection } from '@quajs/render-core'
 import type { WebAssetTargetPackageId } from '@quajs/renderer-web'
 import { resolveBackgroundLayers } from '@quajs/render-core'
 import {
@@ -9,7 +10,7 @@ import {
   projectBackground,
   runtimePackageCandidatesFromMetadata,
 } from '@quajs/renderer-web'
-import { projectBackgroundShaderCanvas, projectBackgroundVideoTransport } from '@quajs/renderer-web/plugins/background'
+import { backgroundLayerVideoKey, crossfadeRootStyle, crossfadeSideStyle, projectBackgroundShaderCanvas, projectBackgroundVideoTransport, releaseBackgroundVideo } from '@quajs/renderer-web/plugins/background'
 import { computed, defineComponent, h, onMounted, ref, watchEffect } from 'vue'
 import { useProjectionProps } from '../../components/projection'
 import { useAnimationClock, useAnimations, useAssetUrl, useBackground, useRendererActions } from '../../composables'
@@ -47,11 +48,19 @@ export const QuaVideoBackground = defineComponent({
     background: Object,
   },
   setup(props: any) {
-    const targetPackageIds = () => runtimePackageCandidatesFromMetadata(props.video.metadata || props.background?.metadata)
+    const targetPackageIds = () => runtimePackageCandidatesFromMetadata(props.video.metadata, props.background?.metadata)
+    const { pipeline } = useQuaRenderer()
+    const element = ref<HTMLVideoElement>()
     const videoAsset = useAssetUrl('video', () => props.video.assetName, targetPackageIds)
+    watchEffect(() => {
+      if (videoAsset.error.value)
+        element.value?.dispatchEvent(new Event('error'))
+    }, { flush: 'post' })
     const posterAsset = useAssetUrl('images', () => props.video.poster, targetPackageIds)
-    const maskStyle = useBackgroundMaskStyle(() => props.background?.composition?.mask, targetPackageIds)
+    const maskStyle = useBackgroundMaskStyle(() => props.background?.composition?.mask, () => runtimePackageCandidatesFromMetadata(props.background?.metadata, props.video.metadata))
     return () => h('video', {
+      'key': props.video.playbackId,
+      'ref': element,
       'class': 'qua-background qua-background--video',
       'src': videoAsset.url.value,
       'poster': posterAsset.url.value,
@@ -61,8 +70,9 @@ export const QuaVideoBackground = defineComponent({
       'muted': props.video.muted !== false,
       'volume': props.video.volume,
       'playbackRate': props.video.playbackRate,
-      'onVnodeMounted': (vnode: any) => projectBackgroundVideoTransport(vnode.el, props.video),
-      'onVnodeUpdated': (vnode: any) => projectBackgroundVideoTransport(vnode.el, props.video),
+      'onVnodeMounted': (vnode: any) => projectBackgroundVideoTransport(vnode.el, props.video, pipeline.value),
+      'onVnodeBeforeUnmount': (vnode: any) => releaseBackgroundVideo(vnode.el),
+      'onVnodeUpdated': (vnode: any) => projectBackgroundVideoTransport(vnode.el, props.video, pipeline.value),
       'style': mergeStyles(backgroundProjectionVars(props.background), maskStyle.value),
       'aria-hidden': 'true',
     })
@@ -78,14 +88,15 @@ export const QuaBackgroundLayerItem = defineComponent({
     },
   },
   setup(props: any) {
+    const { pipeline } = useQuaRenderer()
     const assetType = computed(() => normalizeBackgroundLayerAssetType(props.layer.assetType))
-    const targetPackageIds = () => runtimePackageCandidatesFromMetadata(props.layer.metadata)
-    const asset = useAssetUrl(assetType, () => props.layer.assetName, targetPackageIds)
-    const poster = useAssetUrl('images', () => props.layer.video?.poster, targetPackageIds)
-    const maskStyle = useBackgroundMaskStyle(() => props.layer.composition?.mask, targetPackageIds)
+    const mediaPackages = () => runtimePackageCandidatesFromMetadata(props.layer.video?.metadata, props.layer.metadata)
+    const asset = useAssetUrl(assetType, () => props.layer.assetName, mediaPackages)
+    const poster = useAssetUrl('images', () => props.layer.video?.poster, mediaPackages)
+    const maskStyle = useBackgroundMaskStyle(() => props.layer.composition?.mask, () => runtimePackageCandidatesFromMetadata(props.layer.metadata))
     return () => props.layer.assetType === 'video'
       ? h('video', {
-          'class': ['qua-background-layer-item', 'qua-background-layer-item--video', props.layer.visible === false ? 'is-hidden' : undefined],
+          'class': ['qua-background-layer-item', 'qua-background-layer-item--video', props.layer.videoSlot === 'base' && 'qua-background qua-background--video', props.layer.visible === false ? 'is-hidden' : undefined],
           'src': asset.url.value,
           'autoplay': true,
           'playsinline': true,
@@ -93,9 +104,11 @@ export const QuaBackgroundLayerItem = defineComponent({
           'muted': props.layer.video?.muted !== false,
           'volume': props.layer.video?.volume,
           'playbackRate': props.layer.video?.playbackRate,
-          'onVnodeMounted': (vnode: any) => projectBackgroundVideoTransport(vnode.el, props.layer.video),
-          'onVnodeUpdated': (vnode: any) => projectBackgroundVideoTransport(vnode.el, props.layer.video),
+          'onVnodeMounted': (vnode: any) => projectBackgroundVideoTransport(vnode.el, props.layer.video, pipeline.value),
+          'onVnodeBeforeUnmount': (vnode: any) => releaseBackgroundVideo(vnode.el),
+          'onVnodeUpdated': (vnode: any) => projectBackgroundVideoTransport(vnode.el, props.layer.video, pipeline.value),
           'poster': poster.url.value,
+          'data-background-video-key': backgroundLayerVideoKey(props.layer),
           'data-background-layer-id': props.layer.id,
           'data-background-layer-type': props.layer.assetType || 'images',
           'style': mergeStyles(backgroundLayerProjectionVars(props.layer), maskStyle.value),
@@ -128,7 +141,7 @@ export const QuaLayeredBackground = defineComponent({
       () => runtimePackageCandidatesFromMetadata(props.background?.metadata),
     )
     return () => h('div', { class: 'qua-layered-background', style: mergeStyles(backgroundProjectionVars(props.background), maskStyle.value) }, props.layers.map((layer: any) =>
-      slots.layer?.({ layer }) || h(QuaBackgroundLayerItem, { key: layer.id, layer }),
+      slots.layer?.({ layer }) || h(QuaBackgroundLayerItem, { key: layer.assetType === 'video' ? backgroundLayerVideoKey(layer) : layer.id, layer }),
     ))
   },
 })
@@ -150,9 +163,11 @@ const QuaBackgroundShader = defineComponent({
     watchEffect(sync, { flush: 'post' })
     return () => {
       const background = props.background as any
+      const from = background.shaderTransition?.pictures?.from
       const incoming = new Set(background.shaderTransition?.incomingLayerIds)
+      const layers = from ? resolveBackgroundLayers(from) : background.layers?.filter((layer: any) => !incoming.has(layer.id)) ?? []
       return h('div', { class: 'qua-background-transition' }, [
-        ready.value ? null : h(QuaLayeredBackground, { layers: background.layers?.filter((layer: any) => !incoming.has(layer.id)) ?? [], background }),
+        ready.value ? null : h(QuaLayeredBackground, { layers, background: from ?? background }),
         h('div', { ref: root, class: 'qua-background-shader' }),
       ])
     }
@@ -168,8 +183,59 @@ export const QuaBackgroundProjection = defineComponent({
     },
   },
   setup(props: any) {
+    const { pipeline, view } = useQuaRenderer()
+    const videoRoot = ref<HTMLElement>()
+    const shaderSlot = ref<HTMLElement>()
+    const shaderReady = ref(false)
+    let previousScopes = new Map<string, number>()
+    let nextScope = 0
+    watchEffect(() => {
+      void view.value
+      const root = videoRoot.value
+      const slot = shaderSlot.value
+      const background: ViewBackgroundProjection = props.background
+      const canvas = root && slot && background.shaderTransition ? projectBackgroundShaderCanvas(pipeline.value, background, root) : undefined
+      if (canvas && slot?.firstChild !== canvas)
+        slot?.replaceChildren(canvas)
+      shaderReady.value = Boolean(canvas)
+    }, { flush: 'post' })
     return () => {
-      const background = props.background
+      const background: ViewBackgroundProjection = props.background
+      const fade = background.crossfade
+      const shader = background.shaderTransition?.pictures
+      const replacement = fade ?? shader
+      const sides = replacement ? [replacement.from, replacement.to] : [background]
+      if (sides.some(side => side.video || side.layers?.some(layer => layer.assetType === 'video'))) {
+        const used = new Set<number>()
+        const scopes = new Map<string, number>()
+        const children = sides.map((side, i) => {
+          const layers = [...resolveBackgroundLayers(side)]
+          const media = layers.filter(layer => layer.assetType === 'video').map(backgroundLayerVideoKey)
+          if (!media.length)
+            media.push(`image-side:${i}`)
+          const existing = media.map(id => previousScopes.get(id)).find(key => key !== undefined && !used.has(key))
+          const key = existing ?? nextScope++
+          used.add(key)
+          for (const id of media)
+            scopes.set(id, key)
+          const style = fade
+            ? crossfadeSideStyle(fade.progress, i === 1)
+            : shader ? { position: 'absolute', inset: '0', visibility: i || shaderReady.value ? 'hidden' : 'visible' } : { display: 'contents' }
+          return h('div', { key, style }, [h(QuaLayeredBackground, { layers, background: side })])
+        })
+        previousScopes = scopes
+        if (shader)
+          children.push(h('div', { key: 'shader', ref: shaderSlot, class: 'qua-background-shader' }))
+        // Retain the same video instances when their pixels become inputs to a dissolve or shader.
+        return h('div', { ref: videoRoot, class: fade ? 'qua-background-crossfade' : shader ? 'qua-background-video-transition' : undefined, style: replacement ? crossfadeRootStyle : { display: 'contents' } }, children)
+      }
+      previousScopes.clear()
+      if (background.crossfade) {
+        const { from, to, progress } = background.crossfade
+        return h('div', { key: background.preparationId, class: 'qua-background-crossfade', style: crossfadeRootStyle }, [from, to].map((side, i) => h('div', { key: i, style: crossfadeSideStyle(progress, i === 1) }, [
+          h(QuaLayeredBackground, { layers: [...resolveBackgroundLayers(side)], background: side }),
+        ])))
+      }
       if (background.shaderTransition) {
         return h(QuaBackgroundShader, { key: background.preparationId, background })
       }

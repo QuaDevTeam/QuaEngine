@@ -55,6 +55,7 @@ const assetUrlCache = new WeakMap<QuaAssets, Map<string, CachedAssetUrl>>()
 
 export function runtimePackageCandidatesFromMetadata(
   metadata: Readonly<Record<string, unknown>> | undefined,
+  fallback?: Readonly<Record<string, unknown>>,
 ): readonly string[] | undefined {
   const contentPackageId = typeof metadata?.contentPackageId === 'string' && metadata.contentPackageId.length > 0
     ? metadata.contentPackageId
@@ -65,6 +66,12 @@ export function runtimePackageCandidatesFromMetadata(
   const candidates = [...requiredRuntimePackages].reverse()
   if (contentPackageId && !candidates.includes(contentPackageId)) {
     candidates.push(contentPackageId)
+  }
+  if (fallback) {
+    for (const candidate of runtimePackageCandidatesFromMetadata(fallback) ?? []) {
+      if (!candidates.includes(candidate))
+        candidates.push(candidate)
+    }
   }
   return candidates.length > 0 ? candidates : undefined
 }
