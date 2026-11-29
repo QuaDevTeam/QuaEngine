@@ -660,6 +660,10 @@ Use the renderer's sampled-image lookup for visible images and preloads. It choo
 
 ## QuaUI authored surfaces
 
+For pure Rust authoring, start with `quaui::prelude::*`, compose named elements with `child` or `children`, then call `compile` when inputs change and `Surface::paint` to draw at the stage origin. The constructors configure the existing `author::Element` and resolved surface types. Use `Element.layout` and `Element.node` for advanced properties. The standalone bilingual examples and host guide are maintained in `packages/quaui/docs` and published at https://ui.quaengine.com.
+
+Bind a Rust callback with `on_click_with(&mut actions, callback)` and let the input host call `actions.dispatch(intent)`. Use named actions or `action("save").param("slot", 2)` when several controls or hosts share an intent. Compose reusable styling with `.style(primary)` and apply sparse paint overrides with `.hover`, `.active` or `.focus_visible`. In TSX use `onClick="save"`, a typed `style` object and application-owned DOM `actions`. Compare the resolved state paints and exercise pointer and keyboard activation in the bilingual docs smoke test.
+
 Compile TSX and QSS with `@quajs/quaui/runtime`, or build a typed `quaui::author::Element` in Rust. Both produce one surface. Pass the tree to `quaui::renderer::paint_surface`. Its traversal supplies CSS paint ranks, parent clips, scroll offsets and inherited package metadata. QuaEngine translates those placements into its GPU commands and routes input through the pipeline. Keep game actions in engine adapters. Image, audio and video sources resolve through the active package. Keep player handles stable by overlay and node ID and release them when removed.
 
 Exercise `pnpm --dir packages/quaui test:chromium`, the Rust authoring tests, the `identical_native_frames_hits_and_media_lifetimes_from_both_authors` native test, and `pnpm native:ui:compare` when changing these boundaries. Run `pnpm native:ui:authors` on a desktop GPU to compare full frames from both authors with packaged image, audio, and video assets.
