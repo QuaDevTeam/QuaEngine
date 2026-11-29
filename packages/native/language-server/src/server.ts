@@ -15,6 +15,7 @@ import {
 } from 'vscode-languageserver/node.js'
 import {
   createNativeUiProjectRenameEdits,
+  detectNativeUiDocumentKind,
   findNativeUiProjectDefinitions,
   findNativeUiProjectReferences,
   formatNativeUiDocumentEdits,
@@ -124,15 +125,18 @@ connection.onDocumentLinks((params) => {
 
 connection.onCodeAction((params) => {
   const document = documents.get(params.textDocument.uri)
-  if (!document)
+  if (!document || detectNativeUiDocumentKind(documentOptions(document)) !== 'qss')
     return []
 
+  // Clients may send just the diagnostics at the cursor, even for a document-wide fix.
+  const diagnostics = session.diagnosticsForDocument(currentProjectIndex(), document.uri)
   return createNativeUiAssetCodeActions({
-    diagnostics: params.context.diagnostics,
+    diagnostics: diagnostics.map(toLspDiagnostic),
     range: params.range,
     source: document.getText(),
     uri: document.uri,
-  })
+  }).filter(action => !params.context.only || params.context.only.some(kind =>
+    action.kind === kind || action.kind?.startsWith(`${kind}.`)))
 })
 
 connection.onReferences((params) => {

@@ -4,6 +4,7 @@ import { execFile, spawn } from 'node:child_process'
 import { resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { TextDocument } from 'vscode-languageserver-textdocument'
 
 interface JsonRpcMessage {
   error?: {
@@ -282,13 +283,8 @@ export function rangeAtOffset(source: string, offset: number, length: number): T
 }
 
 export function applyTextEdits(source: string, edits: readonly TextEditLike[]): string {
-  return [...edits]
-    .sort((left, right) => offsetAtPosition(source, right.range.start) - offsetAtPosition(source, left.range.start))
-    .reduce((current, edit) => {
-      const start = offsetAtPosition(current, edit.range.start)
-      const end = offsetAtPosition(current, edit.range.end)
-      return `${current.slice(0, start)}${edit.newText}${current.slice(end)}`
-    }, source)
+  const document = TextDocument.create('untitled:test', 'qua-style', 1, source)
+  return TextDocument.applyEdits(document, [...edits])
 }
 
 async function runPackageBuild(cwd: string): Promise<void> {
@@ -309,13 +305,4 @@ async function runPackageBuild(cwd: string): Promise<void> {
       resolveBuild()
     })
   })
-}
-
-function offsetAtPosition(source: string, position: { character: number, line: number }): number {
-  const lines = source.split(/\r?\n/)
-  let offset = 0
-  for (let line = 0; line < Math.min(position.line, lines.length); line += 1) {
-    offset += lines[line].length + 1
-  }
-  return Math.min(source.length, offset + position.character)
 }

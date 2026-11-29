@@ -17,16 +17,16 @@ describe('@quajs/native-language-server process asset links', () => {
       await writeFile(join(tempDir, 'ui/assets/poster.png'), Buffer.from([0x89, 0x50, 0x4E, 0x47]))
       await writeFile(join(tempDir, 'ui/assets/bg.png'), Buffer.from([0x89, 0x50, 0x4E, 0x47]))
 
-      const quiPath = join(tempDir, 'ui/menu.qui')
+      const borderPath = join(tempDir, 'ui/borders.qss')
       const qssPath = join(tempDir, 'ui/menu.qss')
       const assetUri = pathToFileURL(join(tempDir, 'ui/assets/poster.png')).href
       const qssAssetUri = pathToFileURL(join(tempDir, 'ui/assets/bg.png')).href
-      const quiUri = pathToFileURL(quiPath).href
+      const borderUri = pathToFileURL(borderPath).href
       const qssUri = pathToFileURL(qssPath).href
       const rootUri = pathToFileURL(tempDir).href
-      const qui = [
-        'Image(src: "assets/poster.png")',
-        'Image(src: "assets/missing.png")',
+      const borders = [
+        'Panel { border-image-source: asset("assets/poster.png"); }',
+        'Panel { border-image-source: asset("assets/missing.png"); }',
       ].join('\n')
       const qss = [
         'Panel.hero { background-image: asset("assets/bg.png"); }',
@@ -58,9 +58,9 @@ describe('@quajs/native-language-server process asset links', () => {
       })
       client.notify('textDocument/didOpen', {
         textDocument: {
-          languageId: 'qua-ui',
-          text: qui,
-          uri: quiUri,
+          languageId: 'qua-style',
+          text: borders,
+          uri: borderUri,
           version: 1,
         },
       })
@@ -73,8 +73,8 @@ describe('@quajs/native-language-server process asset links', () => {
           severity: 2,
         }),
       ])
-      const quiDiagnostics = await client.waitForDiagnostics(quiUri)
-      expect(quiDiagnostics).toEqual([
+      const borderDiagnostics = await client.waitForDiagnostics(borderUri)
+      expect(borderDiagnostics).toEqual([
         expect.objectContaining({
           code: 'NATIVE_UI_ASSET_MISSING',
           message: 'Native UI asset "assets/missing.png" could not be resolved.',
@@ -82,18 +82,18 @@ describe('@quajs/native-language-server process asset links', () => {
         }),
       ])
 
-      const quiLinks = await client.request<DocumentLinkLike[]>('textDocument/documentLink', {
+      const borderLinks = await client.request<DocumentLinkLike[]>('textDocument/documentLink', {
         textDocument: {
-          uri: quiUri,
+          uri: borderUri,
         },
       })
 
-      expect(quiLinks).toHaveLength(2)
-      expect(quiLinks[0]).toEqual(expect.objectContaining({
+      expect(borderLinks).toHaveLength(2)
+      expect(borderLinks[0]).toEqual(expect.objectContaining({
         tooltip: 'Missing assets/missing.png',
       }))
-      expect(quiLinks[0]?.target).toBeUndefined()
-      expect(quiLinks[1]).toEqual(expect.objectContaining({
+      expect(borderLinks[0]?.target).toBeUndefined()
+      expect(borderLinks[1]).toEqual(expect.objectContaining({
         target: assetUri,
         tooltip: 'Open assets/poster.png',
       }))
@@ -114,22 +114,22 @@ describe('@quajs/native-language-server process asset links', () => {
       }))
       expect(qssLinks[1]?.target).toBeUndefined()
 
-      const quiActions = await client.request<CodeActionLike[]>('textDocument/codeAction', {
+      const borderActions = await client.request<CodeActionLike[]>('textDocument/codeAction', {
         context: {
-          diagnostics: quiDiagnostics,
+          diagnostics: borderDiagnostics,
         },
-        range: rangeAtOffset(qui, qui.indexOf('assets/missing.png'), 'assets/missing.png'.length),
+        range: rangeAtOffset(borders, borders.indexOf('assets/missing.png'), 'assets/missing.png'.length),
         textDocument: {
-          uri: quiUri,
+          uri: borderUri,
         },
       })
-      const quiQuickFix = quiActions.find(action => action.kind === 'quickfix')
-      const quiFixAll = quiActions.find(action => action.kind === 'source.fixAll.quaNativeAssets')
-      expect(quiQuickFix).toEqual(expect.objectContaining({
+      const borderQuickFix = borderActions.find(action => action.kind === 'quickfix')
+      const borderFixAll = borderActions.find(action => action.kind === 'source.fixAll.quaNativeAssets')
+      expect(borderQuickFix).toEqual(expect.objectContaining({
         title: 'Remove missing native UI asset reference',
       }))
-      expect(applyTextEdits(qui, quiQuickFix?.edit?.changes?.[quiUri] ?? [])).toBe('Image(src: "assets/poster.png")\nImage()')
-      expect(applyTextEdits(qui, quiFixAll?.edit?.changes?.[quiUri] ?? [])).toBe('Image(src: "assets/poster.png")\nImage()')
+      expect(applyTextEdits(borders, borderQuickFix?.edit?.changes?.[borderUri] ?? [])).toBe('Panel { border-image-source: asset("assets/poster.png"); }\nPanel { }')
+      expect(applyTextEdits(borders, borderFixAll?.edit?.changes?.[borderUri] ?? [])).toBe('Panel { border-image-source: asset("assets/poster.png"); }\nPanel { }')
 
       const qssActions = await client.request<CodeActionLike[]>('textDocument/codeAction', {
         context: {
@@ -145,7 +145,7 @@ describe('@quajs/native-language-server process asset links', () => {
         title: 'Remove missing native UI asset reference',
       }))
       expect(applyTextEdits(qss, qssQuickFix?.edit?.changes?.[qssUri] ?? []))
-        .toBe('Panel.hero { background-image: asset("assets/bg.png"); }\nPanel.missing {}')
+        .toBe('Panel.hero { background-image: asset("assets/bg.png"); }\nPanel.missing { }')
     }
     finally {
       await rm(tempDir, { force: true, recursive: true })

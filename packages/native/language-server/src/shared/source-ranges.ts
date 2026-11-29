@@ -42,30 +42,6 @@ export function positionAtOffset(source: string, offset: number): NativeUiRange[
   }
 }
 
-export function stringLiteralContentRange(
-  source: string,
-  value: string | undefined,
-  range: NativeUiRange,
-): NativeUiRange {
-  if (!value || value.length < 2)
-    return range
-
-  const quote = value[0]
-  if ((quote !== '"' && quote !== '\'') || value[value.length - 1] !== quote)
-    return range
-
-  const rangeStart = offsetAtPosition(source, range.start)
-  const rangeEnd = offsetAtPosition(source, range.end)
-  const raw = source.slice(rangeStart, rangeEnd)
-  const leadingWhitespace = raw.search(/\S/)
-  if (leadingWhitespace < 0)
-    return range
-
-  const start = rangeStart + leadingWhitespace + 1
-  const end = start + value.length - 2
-  return rangeFromRelativeOffsets({ line: 0, character: 0 }, source, start, end)
-}
-
 function createLineStartOffsets(source: string): number[] {
   const starts = [0]
   for (let index = 0; index < source.length; index += 1) {

@@ -48,15 +48,16 @@ export function updateNativeUiProjectIndex(
     if (change.source === undefined)
       continue
 
+    const previousDocument = documents.get(change.uri)
     documents.delete(change.uri)
     skippedDocuments.delete(change.uri)
 
     const indexed = indexNativeUiProjectFile({
-      filePath: change.filePath,
-      languageId: change.languageId,
+      filePath: change.filePath ?? previousDocument?.filePath,
+      languageId: change.languageId ?? previousDocument?.languageId,
       source: change.source,
       uri: change.uri,
-      version: change.version,
+      version: change.version ?? previousDocument?.version,
     }, options)
 
     if (indexed.document)

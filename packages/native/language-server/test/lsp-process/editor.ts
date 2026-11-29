@@ -1,195 +1,62 @@
-import type {
-  CompletionItemLike,
-  CompletionListLike,
-  DocumentLinkLike,
-  HoverLike,
-  LocationLike,
-  WorkspaceEditLike,
-} from '../lsp-process-harness'
+import type { CompletionItemLike, CompletionListLike, HoverLike, LocationLike, TextEditLike, WorkspaceEditLike } from '../lsp-process-harness'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import {
-  completionItems,
-  hoverText,
-  positionAtOffset,
-  rangeAtOffset,
-} from '../lsp-process-harness'
+import { applyTextEdits, completionItems, hoverText, positionAtOffset, rangeAtOffset } from '../lsp-process-harness'
 import { createClient } from './setup'
 
 describe('@quajs/native-language-server process editor features', () => {
-  it('serves editor requests over stdio without target runtime adapters', async () => {
-    const quiUri = 'file:///project/ui/menu.qui'
-    const qssUri = 'file:///project/ui/menu.qss'
-    const qui = 'import style "./menu.qss";\nPanel.dialog(id: "main-panel") { Button.primary { Text { "Open" } } }'
-    const qss = 'Panel.dialog, Button.primary, #main-panel { color: #fff; }'
-
+  it('negotiates stylesheet features and serves QSS completion, hover and formatting over stdio', async () => {
+    const uri = 'file:///project/ui/menu.qss'
+    const source = 'Panel.primary{background-position:right bottom;}'
     const client = createClient()
-
     const initialize = await client.request<{ capabilities: Record<string, unknown> }>('initialize', {
       capabilities: {},
-      initializationOptions: {
-        quaNative: {
-          lint: {
-            strictComponents: true,
-          },
-        },
-      },
       processId: process.pid,
       rootUri: 'file:///project',
+      initializationOptions: { quaNative: { format: { indentSize: 4 } } },
     })
-
-    expect(initialize.capabilities).toEqual(expect.objectContaining({
-      completionProvider: expect.any(Object),
-      codeActionProvider: expect.any(Object),
-      definitionProvider: true,
+    expect(initialize.capabilities).toMatchObject({
+      completionProvider: { triggerCharacters: expect.arrayContaining(['.', '#', ':']) },
+      codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll.quaNativeAssets'] },
       documentLinkProvider: expect.any(Object),
       hoverProvider: true,
-      referencesProvider: true,
-      renameProvider: true,
-    }))
-
+      documentFormattingProvider: true,
+    })
     client.notify('initialized', {})
-    client.notify('textDocument/didOpen', {
-      textDocument: {
-        languageId: 'qua-style',
-        text: qss,
-        uri: qssUri,
-        version: 1,
-      },
-    })
-    client.notify('textDocument/didOpen', {
-      textDocument: {
-        languageId: 'qua-ui',
-        text: qui,
-        uri: quiUri,
-        version: 1,
-      },
-    })
+    client.notify('textDocument/didOpen', { textDocument: { languageId: 'qua-style', text: source, uri, version: 1 } })
+    expect(await client.waitForDiagnostics(uri)).toEqual([])
+    const position = positionAtOffset(source, source.indexOf('right') + 1)
+    const params = { position, textDocument: { uri } }
+    const items = await client.request<CompletionItemLike[] | CompletionListLike>('textDocument/completion', params)
+    expect(completionItems(items).map(item => item.label)).toContain('right bottom')
+    expect(hoverText(await client.request<HoverLike>('textDocument/hover', params))).toContain('background-position')
+    const edits = await client.request<TextEditLike[]>('textDocument/formatting', { textDocument: { uri }, options: { tabSize: 4, insertSpaces: true } })
+    expect(applyTextEdits(source, edits)).toBe('Panel.primary {\n    background-position: right bottom;\n}\n')
 
-    await expect(client.waitForDiagnostics(qssUri)).resolves.toEqual([])
-    await expect(client.waitForDiagnostics(quiUri)).resolves.toEqual([])
+    const tsx = 'file:///project/ui/menu.tsx'
+    client.notify('textDocument/didOpen', { textDocument: { languageId: 'typescriptreact', text: '<Button onClick="resume">Open</Button>', uri: tsx, version: 1 } })
+    expect(await client.waitForDiagnostics(tsx)).toEqual([])
+    expect(await client.request('textDocument/formatting', { textDocument: { uri: tsx }, options: { tabSize: 2, insertSpaces: true } })).toEqual([])
+  }, 30_000)
 
-    const completion = await client.request<CompletionItemLike[] | CompletionListLike>('textDocument/completion', {
-      position: {
-        character: 0,
-        line: 0,
-      },
-      textDocument: {
-        uri: quiUri,
-      },
-    })
-    expect(completionItems(completion).some(item => item.label === 'Button')).toBe(true)
-
-    const buttonPosition = positionAtOffset(qui, qui.indexOf('Button'))
-    const hover = await client.request<HoverLike>('textDocument/hover', {
-      position: buttonPosition,
-      textDocument: {
-        uri: quiUri,
-      },
-    })
-    expect(hoverText(hover)).toContain('Button')
-
-    const links = await client.request<DocumentLinkLike[]>('textDocument/documentLink', {
-      textDocument: {
-        uri: quiUri,
-      },
-    })
-    expect(links).toEqual([
-      expect.objectContaining({
-        target: qssUri,
-      }),
-    ])
-
-    const references = await client.request<LocationLike[]>('textDocument/references', {
-      context: {
-        includeDeclaration: true,
-      },
-      position: buttonPosition,
-      textDocument: {
-        uri: quiUri,
-      },
-    })
-    expect(references).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        uri: quiUri,
-      }),
-      expect.objectContaining({
-        uri: qssUri,
-      }),
-    ]))
-
-    const idReferences = await client.request<LocationLike[]>('textDocument/references', {
-      context: {
-        includeDeclaration: true,
-      },
-      position: positionAtOffset(qui, qui.indexOf('main-panel')),
-      textDocument: {
-        uri: quiUri,
-      },
-    })
-    expect(idReferences).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        uri: quiUri,
-      }),
-      expect.objectContaining({
-        uri: qssUri,
-      }),
-    ]))
-
-    const idDefinition = await client.request<LocationLike[]>('textDocument/definition', {
-      position: positionAtOffset(qss, qss.indexOf('main-panel')),
-      textDocument: {
-        uri: qssUri,
-      },
-    })
-    expect(idDefinition).toEqual([
-      expect.objectContaining({
-        uri: quiUri,
-      }),
-    ])
-
-    const idRename = await client.request<WorkspaceEditLike>('textDocument/rename', {
-      newName: 'settings-panel',
-      position: positionAtOffset(qss, qss.indexOf('main-panel')),
-      textDocument: {
-        uri: qssUri,
-      },
-    })
-    expect(idRename.changes).toEqual({
-      [qssUri]: [
-        {
-          newText: 'settings-panel',
-          range: rangeAtOffset(qss, qss.indexOf('main-panel'), 'main-panel'.length),
-        },
-      ],
-      [quiUri]: [
-        {
-          newText: 'settings-panel',
-          range: rangeAtOffset(qui, qui.indexOf('main-panel'), 'main-panel'.length),
-        },
-      ],
-    })
-
-    const classRename = await client.request<WorkspaceEditLike>('textDocument/rename', {
-      newName: 'secondary',
-      position: positionAtOffset(qui, qui.indexOf('primary')),
-      textDocument: {
-        uri: quiUri,
-      },
-    })
-    expect(classRename.changes).toEqual({
-      [qssUri]: [
-        {
-          newText: 'secondary',
-          range: rangeAtOffset(qss, qss.indexOf('primary'), 'primary'.length),
-        },
-      ],
-      [quiUri]: [
-        {
-          newText: 'secondary',
-          range: rangeAtOffset(qui, qui.indexOf('primary'), 'primary'.length),
-        },
-      ],
-    })
+  it('resolves and renames matching selectors across open QSS documents over stdio', async () => {
+    const client = createClient()
+    await client.request('initialize', { capabilities: {}, processId: process.pid, rootUri: 'file:///project' })
+    client.notify('initialized', {})
+    const files = [
+      { uri: 'file:///project/menu.qss', text: 'Panel.primary { color: red; }' },
+      { uri: 'file:///project/theme.qss', text: 'Button.primary:hover { color: blue; }' },
+    ]
+    for (const file of files) {
+      client.notify('textDocument/didOpen', { textDocument: { ...file, languageId: 'qua-style', version: 1 } })
+      expect(await client.waitForDiagnostics(file.uri)).toEqual([])
+    }
+    const params = { textDocument: { uri: files[0].uri }, position: positionAtOffset(files[0].text, files[0].text.indexOf('primary')) }
+    const expected = files.map(({ text, uri }) => ({ uri, range: rangeAtOffset(text, text.indexOf('primary'), 'primary'.length) }))
+    expect(await client.request<LocationLike[]>('textDocument/references', { ...params, context: { includeDeclaration: true } })).toEqual(expected)
+    expect(await client.request<LocationLike[]>('textDocument/definition', params)).toEqual(expected)
+    const rename = await client.request<WorkspaceEditLike>('textDocument/rename', { ...params, newName: 'accent' })
+    for (const { text, uri } of files)
+      expect(applyTextEdits(text, rename.changes?.[uri] ?? [])).toBe(text.replace('.primary', '.accent'))
   }, 30_000)
 })

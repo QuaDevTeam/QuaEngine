@@ -6,16 +6,13 @@ import {
 import { rangeOf } from './language-server-test-utils'
 
 describe('@quajs/native-language-server project assets', () => {
-  it('indexes package-relative asset links from QUI props and QSS asset calls', () => {
-    const qui = [
-      'Image(src: "assets/poster.png")',
-      'Panel(image: "assets/panel.png", asset-type: "images") {}',
-      'Image(src: "../outside.png")',
-      'Image(src: "https://cdn.example/poster.png")',
-      'Image(src: "assets//poster.png")',
-      'Image(src: "assets/./poster.png")',
-      'Image(src: "assets/native.dll")',
-      'Image(src: "assets/invalid-type.png", asset-type: "../bad")',
+  it('indexes package-relative asset links from QSS backgrounds and border images', () => {
+    const borders = [
+      'Image { border-image-source: asset("assets/poster.png"); }',
+      'Panel { border-image-source: asset("assets/panel.png", "images"); }',
+      'Image { border-image-source: asset("../outside.png"); }',
+      'Image { border-image-source: asset("https://cdn.example/poster.png"); }',
+      'Image { border-image-source: asset("assets/invalid-type.png", "../bad"); }',
     ].join('\n')
     const qss = [
       'Panel.hero { background-image: asset("assets/hero.png", "images"); }',
@@ -28,8 +25,8 @@ describe('@quajs/native-language-server project assets', () => {
     ].join('\n')
     const index = buildNativeUiProjectIndex([
       {
-        uri: 'file:///project/ui/menu.qui',
-        source: qui,
+        uri: 'file:///project/ui/borders.qss',
+        source: borders,
       },
       {
         uri: 'file:///project/ui/menu.qss',
@@ -46,19 +43,19 @@ describe('@quajs/native-language-server project assets', () => {
     ])
 
     expect(index.summary.assetReferences).toBe(3)
-    expect(index.documents.find(document => document.uri.endsWith('menu.qui'))?.assetReferences)
+    expect(index.documents.find(document => document.uri.endsWith('borders.qss'))?.assetReferences)
       .toEqual([
         expect.objectContaining({
           assetName: 'assets/panel.png',
           assetType: 'images',
-          pathRange: rangeOf(qui, 'assets/panel.png'),
-          source: 'qui-prop',
+          pathRange: rangeOf(borders, 'assets/panel.png'),
+          source: 'qss-asset',
         }),
         expect.objectContaining({
           assetName: 'assets/poster.png',
           assetType: 'images',
-          pathRange: rangeOf(qui, 'assets/poster.png'),
-          source: 'qui-prop',
+          pathRange: rangeOf(borders, 'assets/poster.png'),
+          source: 'qss-asset',
         }),
       ])
     expect(index.documents.find(document => document.uri.endsWith('menu.qss'))?.assetReferences)
@@ -71,7 +68,7 @@ describe('@quajs/native-language-server project assets', () => {
         }),
       ])
 
-    expect(getNativeUiProjectDocumentLinks(index, 'file:///project/ui/menu.qui'))
+    expect(getNativeUiProjectDocumentLinks(index, 'file:///project/ui/borders.qss'))
       .toEqual([
         expect.objectContaining({
           candidateUri: 'file:///project/ui/assets/panel.png',

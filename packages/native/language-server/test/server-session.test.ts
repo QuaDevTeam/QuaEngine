@@ -1,10 +1,13 @@
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { NativeLanguageServerSession } from '../src/lsp/session'
 
 describe('@quajs/native-language-server session', () => {
   it('normalizes initialization and workspace settings for document options', () => {
     const session = new NativeLanguageServerSession()
-    const document = nativeDocument('file:///project/ui/menu.qui', 'Panel {}')
+    const filePath = resolve('project/ui/menu.qss')
+    const document = nativeDocument(pathToFileURL(filePath).href, 'Panel {}')
 
     session.setInitializationOptions({
       settings: {
@@ -18,7 +21,7 @@ describe('@quajs/native-language-server session', () => {
     })
 
     expect(session.documentOptions(document)).toEqual(expect.objectContaining({
-      filePath: '/project/ui/menu.qui',
+      filePath,
       format: {
         indentSize: 4,
       },
@@ -53,12 +56,12 @@ describe('@quajs/native-language-server session', () => {
         : link,
     })
     const source = [
-      'Text(if: ready = true) { "Ready" }',
-      'Image(src: "assets/missing.png")',
-      'Image(src: "assets/present.png")',
-      'Image(src: "assets/external.png")',
+      'Text { width: 2em; }',
+      'Image { background-image: asset("assets/missing.png"); }',
+      'Image { background-image: asset("assets/present.png"); }',
+      'Image { background-image: asset("assets/external.png"); }',
     ].join('\n')
-    const document = nativeDocument('file:///project/ui/menu.qui', source)
+    const document = nativeDocument('file:///project/ui/menu.qss', source)
     const index = session.projectIndex([
       document,
       nativeDocument('file:///project/ui/assets/present.png', '', 'plaintext'),
@@ -67,8 +70,8 @@ describe('@quajs/native-language-server session', () => {
     expect(session.diagnosticsForDocument(index, document.uri))
       .toEqual(expect.arrayContaining([
         expect.objectContaining({
-          code: 'QUI_UNSAFE_EXPRESSION',
-          source: 'qui',
+          code: 'QSS_UNSUPPORTED_UNIT',
+          source: 'qss',
         }),
         expect.objectContaining({
           code: 'NATIVE_UI_ASSET_MISSING',
@@ -83,8 +86,8 @@ describe('@quajs/native-language-server session', () => {
 
   it('finds the indexed reference under an LSP position', () => {
     const session = new NativeLanguageServerSession()
-    const source = 'Panel.dialog { Button.primary { Text { "Open" } } }'
-    const document = nativeDocument('file:///project/ui/menu.qui', source)
+    const source = 'Panel.dialog Button.primary { color: red; }'
+    const document = nativeDocument('file:///project/ui/menu.qss', source)
     const index = session.projectIndex([document])
 
     expect(session.findReferenceAtPosition(index, {
@@ -100,10 +103,14 @@ describe('@quajs/native-language-server session', () => {
       name: 'primary',
       uri: document.uri,
     }))
+    expect(session.findReferenceAtPosition(index, {
+      position: { line: 0, character: source.indexOf('primary') + 'primary'.length },
+      textDocument: { uri: document.uri },
+    })).toBeUndefined()
   })
 })
 
-function nativeDocument(uri: string, source: string, languageId = 'qua-ui') {
+function nativeDocument(uri: string, source: string, languageId = 'qua-style') {
   return {
     getText: () => source,
     languageId,

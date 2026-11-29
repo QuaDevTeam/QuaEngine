@@ -63,6 +63,7 @@ export interface NativeUiProjectIndexedDocument {
   ids: string[]
   imports: NativeUiProjectImport[]
   kind: NativeUiDocumentKind
+  languageId?: string
   qssDeclarations: number
   qssRules: number
   styleImports: string[]

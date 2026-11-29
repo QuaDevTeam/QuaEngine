@@ -123,7 +123,7 @@ function readWorkspaceSettings(settings: unknown): unknown {
 }
 
 function containsPosition(range: NativeUiProjectReference['range'], position: NativeUiPosition): boolean {
-  return comparePosition(position, range.start) >= 0 && comparePosition(position, range.end) <= 0
+  return comparePosition(position, range.start) >= 0 && comparePosition(position, range.end) < 0
 }
 
 function comparePosition(left: NativeUiPosition, right: NativeUiPosition): number {

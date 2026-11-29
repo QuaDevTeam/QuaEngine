@@ -9,359 +9,106 @@ import {
 } from '../src'
 import { rangeOf } from './language-server-test-utils'
 
-describe('@quajs/native-language-server project index', () => {
-  it('builds an in-memory project index for QUI and QSS authoring files', () => {
-    const index = buildNativeUiProjectIndex([
-      {
-        uri: 'file:///project/menu.qui',
-        source: 'import style "./menu.qss";\nPanel.dialog { slot body { Button(action: ui.close()) { Text { "Close" } } } }',
-      },
-      {
-        uri: 'file:///project/menu.qss',
-        source: 'Panel.dialog { color: #fff; opacity: 0.8; }',
-      },
-      {
-        uri: 'file:///project/readme.md',
-        source: '# ignored',
-      },
-    ], {
-      language: {
-        lint: {
-          strictComponents: true,
-        },
-      },
-    })
+const menuUri = 'file:///project/menu.qss'
+const themeUri = 'file:///project/theme.qss'
+const menu = 'Panel.dialog#main-panel > Button.primary { color: red; }'
+const theme = '#main-panel .primary:hover { color: blue; }'
+const styles = [{ uri: menuUri, source: menu }, { uri: themeUri, source: theme }]
 
+describe('@quajs/native-language-server project index', () => {
+  it('counts distinct QSS selectors across files and leaves component sources to their language services', () => {
+    const index = buildNativeUiProjectIndex([...styles, { uri: 'file:///project/menu.tsx', source: '<Panel class="dialog" />' }, { uri: 'file:///project/menu.rs', source: 'fn main() {}' }, { uri: 'file:///project/old.qui', source: 'Panel.dialog {}' }])
     expect(index.summary).toEqual({
       assetReferences: 0,
-      classes: 1,
-      componentImports: 0,
-      components: 3,
+      classes: 2,
+      components: 2,
+      ids: 1,
       diagnostics: 0,
-      documentBytes: expect.any(Number),
+      documentBytes: Buffer.byteLength(menu + theme),
       documentCount: 2,
       qssDeclarations: 2,
-      qssDocumentCount: 1,
-      qssRules: 1,
-      ids: 0,
-      quiDocumentCount: 1,
-      skippedDocumentCount: 1,
-      styleImports: 1,
+      qssDocumentCount: 2,
+      qssRules: 2,
+      skippedDocumentCount: 3,
+      componentImports: 0,
+      quiDocumentCount: 0,
+      styleImports: 0,
       tokenImports: 0,
     })
-    expect(index.documents.map(document => document.uri)).toEqual([
-      'file:///project/menu.qss',
-      'file:///project/menu.qui',
-    ])
-    expect(index.skippedDocuments).toEqual(['file:///project/readme.md'])
+    expect(index.skippedDocuments).toEqual(['file:///project/menu.rs', 'file:///project/menu.tsx', 'file:///project/old.qui'])
   })
 
-  it('indexes QUI references from the structured AST without treating slots as components', () => {
-    const index = buildNativeUiProjectIndex([
-      {
-        uri: 'file:///project/menu.qui',
-        source: 'Panel.dialog { slot Header { Button.primary { Text { "Open" } } } }',
-      },
-    ])
-
-    expect(index.summary.components).toBe(3)
-    expect(findNativeUiProjectReferences(index, { kind: 'component' }).map(reference => reference.name))
-      .toEqual(['Button', 'Panel', 'Text'])
-    expect(findNativeUiProjectReferences(index, { kind: 'component', name: 'Header' }))
-      .toEqual([])
-    expect(findNativeUiProjectReferences(index, { kind: 'class' }).map(reference => reference.name))
-      .toEqual(['dialog', 'primary'])
+  it('indexes selector tokens without treating attribute values, pseudo arguments or comments as references', () => {
+    const source = 'Panel.dialog[role=".phantom"]::part(header) /* #ghost Button */ > Text.primary { color: red; }'
+    const document = buildNativeUiProjectIndex([{ uri: menuUri, source }]).documents[0]
+    expect(document.components).toEqual(['Panel', 'Text'])
+    expect(document.classes).toEqual(['dialog', 'primary'])
+    expect(document.ids).toEqual([])
   })
 
-  it('indexes precise QUI class reference ranges for chained component classes', () => {
-    const source = 'Panel.dialog.primary { Button.cta { Text { "Open" } } }'
-    const index = buildNativeUiProjectIndex([
-      {
-        uri: 'file:///project/menu.qui',
-        source,
-      },
-    ])
-    const document = index.documents.find(document => document.uri.endsWith('menu.qui'))
-
-    expect(document?.classReferences).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        name: 'dialog',
-        range: rangeOf(source, 'dialog'),
-      }),
-      expect.objectContaining({
-        name: 'primary',
-        range: rangeOf(source, 'primary'),
-      }),
-      expect.objectContaining({
-        name: 'cta',
-        range: rangeOf(source, 'cta'),
-      }),
-    ]))
-    expect(findNativeUiProjectDefinitions(index, { kind: 'class', name: 'primary' }))
-      .toEqual([
-        expect.objectContaining({
-          kind: 'class',
-          name: 'primary',
-          range: rangeOf(source, 'primary'),
-          source: 'qui-node',
-          uri: 'file:///project/menu.qui',
-        }),
-      ])
+  it('retains exact multiline and UTF-16 source ranges for chained class selectors', () => {
+    const source = '/* 🌿 */ Panel.dialog.primary,\r\nButton.cta { color: red; }'
+    const index = buildNativeUiProjectIndex([{ uri: menuUri, source }])
+    expect(index.documents[0].classReferences).toEqual(['dialog', 'primary', 'cta'].map(name => ({
+      name,
+      range: rangeOf(source, name),
+      source: 'qss-selector',
+    })))
   })
 
-  it('indexes id references across QUI ids and QSS selectors', () => {
-    const index = buildNativeUiProjectIndex([
-      {
-        uri: 'file:///project/menu.qui',
-        source: 'Panel(id: "main-panel") { Button.primary { Text { "Open" } } }',
-      },
-      {
-        uri: 'file:///project/menu.qss',
-        source: '#main-panel { background-color: #10141f; }\nPanel#main-panel Button.primary { color: #fff; }',
-      },
-    ])
-
-    expect(index.summary.ids).toBe(1)
-    expect(index.documents.find(document => document.uri.endsWith('menu.qui'))?.ids).toEqual(['main-panel'])
-    expect(index.documents.find(document => document.uri.endsWith('menu.qui'))?.idReferences[0]?.range).toEqual({
-      start: {
-        character: 11,
-        line: 0,
-      },
-      end: {
-        character: 21,
-        line: 0,
-      },
-    })
-    expect(index.documents.find(document => document.uri.endsWith('menu.qss'))?.idReferences[0]?.range).toEqual({
-      start: {
-        character: 1,
-        line: 0,
-      },
-      end: {
-        character: 11,
-        line: 0,
-      },
-    })
-    expect(findNativeUiProjectReferences(index, { kind: 'id', name: 'main-panel' }))
-      .toEqual(expect.arrayContaining([
-        expect.objectContaining({
-          kind: 'id',
-          name: 'main-panel',
-          source: 'qui-node',
-          uri: 'file:///project/menu.qui',
-        }),
-        expect.objectContaining({
-          kind: 'id',
-          name: 'main-panel',
-          source: 'qss-selector',
-          uri: 'file:///project/menu.qss',
-        }),
-      ]))
-    expect(findNativeUiProjectDefinitions(index, { kind: 'id', name: 'main-panel' }))
-      .toEqual([
-        expect.objectContaining({
-          kind: 'id',
-          name: 'main-panel',
-          source: 'qui-node',
-          uri: 'file:///project/menu.qui',
-        }),
-      ])
+  it('finds ID and class references by kind across stylesheet boundaries', () => {
+    const index = buildNativeUiProjectIndex(styles)
+    const references = findNativeUiProjectReferences(index, { kind: 'id', name: 'main-panel' })
+    expect(references.map(({ uri, range }) => ({ uri, range }))).toEqual(styles.map(({ uri, source }) => ({ uri, range: rangeOf(source, 'main-panel') })))
+    expect(findNativeUiProjectReferences(index, { kind: 'class', name: 'main-panel' })).toEqual([])
+    expect(findNativeUiProjectReferences(index, { kind: 'class', uri: themeUri }).map(ref => ref.name)).toEqual(['primary'])
   })
 
-  it('creates cross-document rename edits for indexed QUI and QSS symbols', () => {
-    const qui = 'Panel.dialog(id: "main-panel") { Button.primary { Text { "Open" } } }'
-    const qss = '#main-panel { background-color: #10141f; }\nPanel.dialog Button.primary { color: #fff; }'
-    const index = buildNativeUiProjectIndex([
-      {
-        uri: 'file:///project/menu.qui',
-        source: qui,
-      },
-      {
-        uri: 'file:///project/menu.qss',
-        source: qss,
-      },
-    ])
-
-    expect(createNativeUiProjectRenameEdits(index, {
-      kind: 'id',
-      name: 'main-panel',
-      newName: 'settings-panel',
-    })).toEqual([
-      {
-        newText: 'settings-panel',
-        range: rangeOf(qss, 'main-panel'),
-        uri: 'file:///project/menu.qss',
-      },
-      {
-        newText: 'settings-panel',
-        range: rangeOf(qui, 'main-panel'),
-        uri: 'file:///project/menu.qui',
-      },
-    ])
-
-    expect(createNativeUiProjectRenameEdits(index, {
-      kind: 'class',
-      name: 'primary',
-      newName: 'secondary',
-    })).toEqual([
-      {
-        newText: 'secondary',
-        range: rangeOf(qss, 'primary'),
-        uri: 'file:///project/menu.qss',
-      },
-      {
-        newText: 'secondary',
-        range: rangeOf(qui, 'primary'),
-        uri: 'file:///project/menu.qui',
-      },
-    ])
-
-    expect(createNativeUiProjectRenameEdits(index, {
-      kind: 'component',
-      name: 'Button',
-      newName: 'cta-button',
-    })).toEqual([])
+  it('renames only matching selector ranges and validates the replacement identifier', () => {
+    const index = buildNativeUiProjectIndex(styles)
+    for (const [kind, name, newName] of [['class', 'primary', 'secondary'], ['id', 'main-panel', 'settings-panel']] as const) {
+      expect(createNativeUiProjectRenameEdits(index, { kind, name, newName })).toEqual(styles.map(file => ({
+        newText: newName,
+        range: rangeOf(file.source, name),
+        uri: file.uri,
+      })))
+      expect(createNativeUiProjectRenameEdits(index, { kind, name, newName: 'two words' })).toEqual([])
+    }
   })
 
-  it('returns definition candidates using QUI declarations before QSS references', () => {
-    const index = buildNativeUiProjectIndex([
-      {
-        uri: 'file:///project/ui/menu.qui',
-        source: 'Panel.dialog { Button.primary { Text { "Open" } } }',
-      },
-      {
-        uri: 'file:///project/ui/menu.qss',
-        source: 'Panel.dialog, Button.primary { color: #fff; }',
-      },
-    ])
-
-    expect(findNativeUiProjectDefinitions(index, { kind: 'component', name: 'Button' }))
-      .toEqual([
-        expect.objectContaining({
-          kind: 'component',
-          name: 'Button',
-          source: 'qui-node',
-          uri: 'file:///project/ui/menu.qui',
-        }),
-      ])
-    expect(findNativeUiProjectDefinitions(index, { kind: 'class', name: 'primary' }))
-      .toEqual([
-        expect.objectContaining({
-          kind: 'class',
-          name: 'primary',
-          source: 'qui-node',
-          uri: 'file:///project/ui/menu.qui',
-        }),
-      ])
-    expect(findNativeUiProjectDefinitions(index, { kind: 'class', name: 'only-qss' }))
-      .toEqual([])
+  it('returns stylesheet locations for selector queries without a component declaration', () => {
+    const index = buildNativeUiProjectIndex(styles)
+    const definitions = findNativeUiProjectDefinitions(index, { kind: 'class', name: 'primary' })
+    expect(definitions.map(({ uri, range }) => ({ uri, range }))).toEqual(styles.map(file => ({
+      range: rangeOf(file.source, 'primary'),
+      uri: file.uri,
+    })))
   })
 
-  it('updates a native UI project index incrementally', () => {
-    const initial = buildNativeUiProjectIndex([
-      {
-        uri: 'file:///project/menu.qui',
-        source: 'Panel { slot body { Text { "Ready" } } }',
-      },
-      {
-        uri: 'file:///project/menu.qss',
-        source: 'Panel { color: #fff; }',
-      },
-    ])
-    const unchangedQss = initial.documents.find(document => document.uri.endsWith('menu.qss'))
-    const updated = updateNativeUiProjectIndex(initial, [
-      {
-        uri: 'file:///project/menu.qui',
-        source: 'Panel { slot body { Text(if: ready = true) { "Ready" } } }',
-        version: 2,
-      },
-    ])
-
-    expect(updated.summary.diagnostics).toBe(1)
-    expect(updated.documents.find(document => document.uri.endsWith('menu.qui'))?.version).toBe(2)
-    expect(updated.documents.find(document => document.uri.endsWith('menu.qss'))).toBe(unchangedQss)
-
-    const noOp = updateNativeUiProjectIndex(initial, [
-      {
-        uri: 'file:///project/menu.qss',
-      },
-    ])
-    expect(noOp.documents.find(document => document.uri.endsWith('menu.qss'))).toBe(unchangedQss)
-
-    const deleted = updateNativeUiProjectIndex(updated, [
-      {
-        deleted: true,
-        uri: 'file:///project/menu.qss',
-      },
-    ])
-    expect(deleted.summary.qssDocumentCount).toBe(0)
+  it('updates one virtual stylesheet while preserving its identity and removing deleted references', () => {
+    const virtual = 'untitled:menu'
+    const original = buildNativeUiProjectIndex([{ uri: virtual, source: menu, version: 1 }, styles[1]], { language: { languageId: 'qua-style' } })
+    const next = updateNativeUiProjectIndex(original, [{ uri: virtual, source: 'Row.fresh { opacity: 1; }', version: 2 }])
+    expect(next.documents.find(doc => doc.uri === themeUri)).toBe(original.documents.find(doc => doc.uri === themeUri))
+    expect(next.documents.find(doc => doc.uri === virtual)).toMatchObject({ classes: ['fresh'], components: ['Row'], version: 2 })
+    expect(findNativeUiProjectReferences(original, { name: 'dialog' })).toHaveLength(1)
+    expect(findNativeUiProjectReferences(next, { name: 'dialog' })).toEqual([])
+    const removed = updateNativeUiProjectIndex(next, [{ uri: virtual, deleted: true }])
+    expect(removed.summary.documentCount).toBe(1)
+    expect(findNativeUiProjectReferences(removed, { name: 'fresh' })).toEqual([])
   })
 
-  it('resolves project document links and searchable references', () => {
-    const index = buildNativeUiProjectIndex([
-      {
-        uri: 'file:///project/ui/menu.qui',
-        source: 'import style "./menu.qss";\nPanel.dialog { Button.primary { Text { "Open" } } }',
-      },
-      {
-        uri: 'file:///project/ui/menu.qss',
-        source: 'Panel.dialog, Button.primary { color: #fff; }',
-      },
-      {
-        uri: 'file:///project/ui/sidebar.qui',
-        source: 'import style "./missing.qss";\nPanel.sidebar {}',
-      },
-    ])
-
-    expect(getNativeUiProjectDocumentLinks(index, 'file:///project/ui/menu.qui')).toEqual([
-      expect.objectContaining({
-        candidateUri: 'file:///project/ui/menu.qss',
-        kind: 'style',
-        path: './menu.qss',
-        resolved: true,
-        sourceUri: 'file:///project/ui/menu.qui',
-        targetUri: 'file:///project/ui/menu.qss',
-      }),
-    ])
-    expect(getNativeUiProjectDocumentLinks(index, 'file:///project/ui/sidebar.qui')).toEqual([
-      expect.objectContaining({
-        candidateUri: 'file:///project/ui/missing.qss',
-        path: './missing.qss',
-        resolved: false,
-        targetUri: undefined,
-      }),
-    ])
-    expect(findNativeUiProjectReferences(index, { kind: 'class', name: 'dialog' }))
-      .toEqual(expect.arrayContaining([
-        expect.objectContaining({
-          kind: 'class',
-          name: 'dialog',
-          source: 'qui-node',
-          uri: 'file:///project/ui/menu.qui',
-        }),
-        expect.objectContaining({
-          kind: 'class',
-          name: 'dialog',
-          source: 'qss-selector',
-          uri: 'file:///project/ui/menu.qss',
-        }),
-      ]))
-    expect(findNativeUiProjectReferences(index, { kind: 'component', name: 'Button' }))
-      .toEqual(expect.arrayContaining([
-        expect.objectContaining({
-          kind: 'component',
-          name: 'Button',
-          source: 'qui-node',
-          uri: 'file:///project/ui/menu.qui',
-        }),
-        expect.objectContaining({
-          kind: 'component',
-          name: 'Button',
-          source: 'qss-selector',
-          uri: 'file:///project/ui/menu.qss',
-        }),
-      ]))
-    expect(findNativeUiProjectReferences(index, { kind: 'id' })).toEqual([])
+  it('updates package-relative asset links as their target enters and leaves the index', () => {
+    const asset = 'file:///project/ui/frame.png'
+    const source = 'Panel { background-image: asset("ui/frame.png"); }'
+    const index = buildNativeUiProjectIndex([{ uri: menuUri, source }])
+    expect(getNativeUiProjectDocumentLinks(index, menuUri)).toEqual([expect.objectContaining({
+      candidateUri: asset,
+      pathRange: rangeOf(source, 'ui/frame.png'),
+      resolved: false,
+    })])
+    const mounted = updateNativeUiProjectIndex(index, [{ uri: asset, source: '' }])
+    expect(getNativeUiProjectDocumentLinks(mounted, menuUri)[0]).toMatchObject({ resolved: true, targetUri: asset })
+    expect(getNativeUiProjectDocumentLinks(updateNativeUiProjectIndex(mounted, [{ uri: asset, deleted: true }]))[0].resolved).toBe(false)
   })
 })

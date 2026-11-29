@@ -8,6 +8,7 @@ import type {
 import { fileURLToPath } from 'node:url'
 import {
   analyzeNativeUiDocument,
+  detectNativeUiDocumentKind,
   formatNativeUiDocument,
   getNativeUiCompletions,
   getNativeUiHover,
@@ -39,9 +40,15 @@ export interface NativeUiAssetCodeAction {
 
 export interface NativeUiAssetCodeActionOptions {
   diagnostics: readonly NativeUiDiagnostic[]
+  languageId?: string
   range: NativeUiRange
   source: string
   uri?: string
+}
+
+// Calls without a document identity operate on a standalone QSS snippet.
+function acceptsStyleDocument(options: NativeUiLanguageOptions): boolean {
+  return (!options.filePath && !options.languageId) || detectNativeUiDocumentKind(options) === 'qss'
 }
 
 export function lintNativeUiDocument(
@@ -49,7 +56,7 @@ export function lintNativeUiDocument(
   options: NativeUiLanguageOptions = {},
 ): NativeUiLintResult {
   return {
-    diagnostics: analyzeNativeUiDocument(source, options).diagnostics,
+    diagnostics: acceptsStyleDocument(options) ? analyzeNativeUiDocument(source, options).diagnostics : [],
   }
 }
 
@@ -57,6 +64,8 @@ export function formatNativeUiDocumentEdits(
   source: string,
   options: NativeUiLanguageOptions = {},
 ): NativeUiTextEdit[] {
+  if (!acceptsStyleDocument(options))
+    return []
   const formatted = formatNativeUiDocument(source, options)
   if (formatted === source)
     return []
@@ -72,6 +81,8 @@ export function getNativeUiLanguageCompletions(
   position: NativeUiPosition,
   options: NativeUiLanguageOptions = {},
 ): NativeUiCompletionItem[] {
+  if (!acceptsStyleDocument(options))
+    return []
   return getNativeUiCompletions(source, offsetAtPosition(source, position), options)
 }
 
@@ -80,12 +91,17 @@ export function getNativeUiLanguageHover(
   position: NativeUiPosition,
   options: NativeUiLanguageOptions = {},
 ): NativeUiHover | undefined {
+  if (!acceptsStyleDocument(options))
+    return undefined
   return getNativeUiHover(source, offsetAtPosition(source, position), options)
 }
 
 export function getNativeUiAssetCodeActions(
   options: NativeUiAssetCodeActionOptions,
 ): NativeUiAssetCodeAction[] {
+  const filePath = options.uri ? uriToFilePath(options.uri) : undefined
+  if (!acceptsStyleDocument({ filePath, languageId: options.languageId }))
+    return []
   const uri = options.uri ?? 'file:///native-ui-document'
   return createNativeUiAssetCodeActions({
     diagnostics: options.diagnostics.map(toLspDiagnostic),

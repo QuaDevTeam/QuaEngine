@@ -2,7 +2,7 @@
   "name": "@quajs/native-language-server",
   "type": "module",
   "version": "0.1.0",
-  "description": "Language server for QuaEngine native QUI and QSS authoring",
+  "description": "Language server for QuaEngine QSS stylesheet authoring",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",
   "repository": {
@@ -13,7 +13,6 @@
   "keywords": [
     "quaengine",
     "native",
-    "qui",
     "qss",
     "language-server"
   ],
