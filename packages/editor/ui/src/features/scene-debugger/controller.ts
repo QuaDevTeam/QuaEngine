@@ -1,4 +1,4 @@
-import type { EditorBridge, PreviewCommand, PreviewDebugClip, PreviewDebugRequest, PreviewDebugSnapshot, PreviewSourceRequest, PreviewState } from '@quajs/editor-core'
+import type { EditorBridge, PreviewCommand, PreviewDebugClip, PreviewDebugRequest, PreviewDebugSnapshot, PreviewSceneState, PreviewSourceRequest, PreviewState } from '@quajs/editor-core'
 import { element, html, nothing, render, repeat, styleMap } from '@quajs/editor-controls'
 import { workbenchEmpty } from '../../shared/empty-state'
 import './styles.scss'
@@ -19,6 +19,8 @@ export class SceneDebugger {
   private selected?: number
   private zoom = 40
   private readonly message = element(html`<span class="scene-debug-message"></span>`)
+  private scene?: PreviewSceneState
+  private readonly sceneDetails = element(html`<div class="scene-debug-runtime" aria-label="运行中的场景"></div>`)
   private readonly timeline = element(html`<div class="scene-timeline"></div>`)
   private readonly details = element(html`<div class="scene-debug-details"></div>`)
   private readonly pick: HTMLButtonElement
@@ -52,7 +54,7 @@ export class SceneDebugger {
           this.zoom = Number((event.currentTarget as HTMLInputElement).value)
           this.draw()
         }}>
-      ${this.message}</div>${this.viewport}${this.details}${this.empty.element}`, root)
+      ${this.message}</div>${this.sceneDetails}${this.viewport}${this.details}${this.empty.element}`, root)
     document.addEventListener('visibilitychange', () => this.update())
     window.addEventListener('pagehide', () => this.stop())
     this.draw()
@@ -68,7 +70,8 @@ export class SceneDebugger {
 
   setState(state: PreviewState): void {
     const changed = state.identity?.sessionId !== this.state.identity?.sessionId || state.phase !== this.state.phase || state.reloading !== this.state.reloading
-    if (state.identity?.sessionId !== this.state.identity?.sessionId || (state.reloading && !this.state.reloading)) {
+    if (state.identity?.sessionId !== this.state.identity?.sessionId || (state.reloading && !this.state.reloading) || (state.phase !== 'running' && this.state.phase === 'running')) {
+      this.scene = undefined
       this.snapshot = undefined
       this.after = 0
       this.selected = undefined
@@ -91,8 +94,9 @@ export class SceneDebugger {
 
   private update(): void {
     this.stop()
-    const active = this.state.phase === 'running' && this.state.identity?.target === 'web' && !this.state.reloading
-    for (const control of this.controls) control.disabled = !active
+    const active = this.state.phase === 'running' && Boolean(this.state.identity) && !this.state.reloading
+    const native = this.state.identity?.target === 'native'
+    for (const control of this.controls) control.disabled = !active || native
     if (!active) {
       this.message.textContent = this.state.reloading ? '正在热重载…' : ''
       return
@@ -105,11 +109,25 @@ export class SceneDebugger {
       try {
         if (this.busy)
           return
+        if (native) {
+          const result = await this.bridge.previewCommand(session, { action: 'status' })
+          if (generation === this.generation) {
+            this.scene = result.scene
+            this.draw()
+          }
+          return
+        }
         const response = await this.bridge.previewCommand(session, { action: 'debug', request: { kind: 'read', after: this.after } })
         if (generation !== this.generation)
           return
+        if (!response?.debug && response?.scene) {
+          this.scene = response.scene
+          this.draw()
+          return
+        }
         if (!response?.debug)
           throw new Error('项目尚未接入场景调试。')
+        this.scene = response.debug.scene
         this.snapshot = response.debug
         for (const request of response.debug.requests) {
           if (generation !== this.generation)
@@ -181,7 +199,18 @@ export class SceneDebugger {
 
   private draw(): void {
     const data = this.snapshot
-    this.empty.element.hidden = Boolean(data)
+    const scene = this.scene
+    this.sceneDetails.hidden = !scene
+    if (this.visible && scene) {
+      const loading = scene.loading
+      render(html`<dl>
+        <dt>当前场景</dt><dd>${scene.current ?? '尚未进入场景'}</dd>
+        ${scene.depth ? html`<dt>返回栈（${scene.depth}）</dt><dd>${scene.suspended.join(' → ')}</dd>` : nothing}
+        ${loading ? html`<dt>资源加载</dt><dd>${loading.title}（${loading.phase}） <progress aria-label="资源加载进度" max="1" value=${loading.progress ?? nothing}></progress> ${loading.progress === null ? '' : `${Math.round(loading.progress * 100)}%`} ${loading.error ?? ''}</dd>` : nothing}
+        ${scene.video ? html`<dt>视频背景</dt><dd>${scene.video.asset}（${scene.video.loop ? '循环' : '播放一次'}，${scene.video.muted ? '静音' : '有声'}）</dd>` : nothing}
+      </dl>`, this.sceneDetails)
+    }
+    this.empty.element.hidden = Boolean(data || scene)
     this.viewport.hidden = !data
     this.details.hidden = !data
     this.empty.heading.textContent = this.state.phase === 'running' && this.state.identity?.target === 'web' ? '等待场景调试数据…' : '尚无场景调试数据'

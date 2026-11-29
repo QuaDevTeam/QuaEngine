@@ -60,6 +60,8 @@ it('samples during playback commands and keeps source position across debug comm
   const pending = f.workbench.command('1', { action: 'step' })
   f.command.mockResolvedValueOnce({ message: 'sample' })
   await expect(f.workbench.command('1', { action: 'debug', request: { kind: 'read', after: 0 } })).resolves.toEqual({ message: 'sample' })
+  f.command.mockResolvedValueOnce({ message: 'loading', scene: { depth: 0, suspended: [] } })
+  await expect(f.workbench.command('1', { action: 'status' })).resolves.toHaveProperty('message', 'loading')
   finish({ path: 'story.qs', stepIndex: 2, message: 'step' })
   await pending
   f.command.mockResolvedValueOnce({ message: 'pick' })

@@ -18,6 +18,12 @@ Use the form to edit dialogue text, speakers, literal strings, numbers, booleans
 
 Omitting a background command inherits the previous state; clearing requires an explicit clear-background command. Keep in mind that the form describes only the current statement rather than simulating the accumulated scene state up to that line. Drop back into source editing for complex expressions, arrays, and choices. If the file has syntax errors, the form pauses until you fix them.
 
+## Author scenes and video
+
+Expand **启动与场景** in the Story Outline to open the source for the bootstrap, preparation task, loading UI, entry or registered scene. The outline indexes `defineBootstrap`, loading surface factories and literal `registerScene` IDs in project JS/TS. Inspect dynamically chosen destinations in the running preview.
+
+Open Statement Properties in an empty or existing `.qs` file. Add a scene switch, push or return as a standalone step. A push can open a scene or present an overlay. The video background command supports one-shot and looping playback alongside the project's own menu UI. Type a scene ID or choose a project suggestion. Each change edits the undoable source draft.
+
 ## Undo and save
 
 Every edit in the form updates the same undoable Monaco draft, and code edits flow back into the form automatically. `Ctrl/Cmd+Z` undoes changes, while disk files and project indexes update only after normal saving. Tabs keep their drafts across switches; handle external disk edits through [saving and conflicts](/docs/en/editor/projects#save-and-resolve-conflicts).

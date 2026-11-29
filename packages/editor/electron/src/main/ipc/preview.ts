@@ -1,6 +1,7 @@
 import type {
   EditorBounds,
   PreviewCommand,
+  PreviewLaunch,
   PreviewPointer,
   PreviewTarget,
 } from '@quajs/editor-core'
@@ -11,7 +12,9 @@ import { validateAnimationSample, validateDebugRequest, validateStorageRequest }
 import { inspectNode, inspectTree } from '../../preview-host/inspector.js'
 
 export function registerPreviewIpc(context: Pick<MainServices, 'handle' | 'currentProject' | 'projectOpening' | 'pluginOperation' | 'ensureRuntime' | 'closing' | 'closePending' | 'previews' | 'presentation' | 'storageSession' | 'window' | 'bounds'>): void {
-  context.handle('editor:preview-start', async (target: PreviewTarget) => {
+  context.handle('editor:preview-start', async (target: PreviewTarget, launch: PreviewLaunch = 'project') => {
+    if (!['project', 'startup', 'script'].includes(launch))
+      throw new Error('未知的预览起点。')
     if (target !== 'web' && target !== 'native')
       throw new Error('Unknown preview target.')
     if (!context.currentProject)
@@ -27,6 +30,7 @@ export function registerPreviewIpc(context: Pick<MainServices, 'handle' | 'curre
       throw new Error(options.reason || '预览目标不可用。')
     await context.previews.start({
       target,
+      launch,
       projectRoot: context.currentProject.root,
       script: options.script,
       buildRevision: randomUUID(),

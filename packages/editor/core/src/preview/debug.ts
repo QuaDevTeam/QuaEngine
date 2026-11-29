@@ -41,7 +41,15 @@ export interface PreviewDebugClip {
   track?: PreviewAudioIntent
   playback?: PreviewAudioPlayback
 }
+export interface PreviewSceneState {
+  current?: string
+  suspended: string[]
+  depth: number
+  loading?: { title: string, phase: string, progress: number | null, error?: string }
+  video?: { asset: string, loop: boolean, muted: boolean }
+}
 export interface PreviewDebugSnapshot {
+  scene?: PreviewSceneState
   picking: boolean
   timeMs: number
   clips: PreviewDebugClip[]

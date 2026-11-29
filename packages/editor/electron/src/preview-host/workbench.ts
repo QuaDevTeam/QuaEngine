@@ -80,7 +80,7 @@ export class PreviewWorkbench {
 
   async command(id: string, command: PreviewCommand): Promise<PreviewCommandResult> {
     // Sampling and edit acknowledgements must not contend with playback commands.
-    if (command.action === 'debug' && (command.request.kind === 'read' || command.request.kind === 'reply')) {
+    if (command.action === 'status' || (command.action === 'debug' && (command.request.kind === 'read' || command.request.kind === 'reply'))) {
       if (this.activity.reloading)
         throw new Error('正在更新预览，请稍候。')
       const handle = this.getHandle(id)

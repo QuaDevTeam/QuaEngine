@@ -1,7 +1,22 @@
 import type { QuaEngine } from '@quajs/engine'
-import type { PreviewAudioIntent, PreviewAudioPlayback, PreviewDebugClip, PreviewDebugRequest, PreviewDebugSnapshot, PreviewSource, PreviewSourceRequest } from './debug.js'
+import type { PreviewAudioIntent, PreviewAudioPlayback, PreviewDebugClip, PreviewDebugRequest, PreviewDebugSnapshot, PreviewSceneState, PreviewSource, PreviewSourceRequest } from './debug.js'
 import { LogicToRenderEvents, onLogicToRender, RenderToLogicEvents, richTextToPlainText } from '@quajs/engine'
 import { validateDebugRequest } from './debug.js'
+
+export function readPreviewScene(engine: QuaEngine): PreviewSceneState {
+  const runtime: ReturnType<QuaEngine['getRuntimeStateSnapshot']> = engine.getStore().state.engine.runtime
+  const stack = runtime.sceneStack ?? []
+  const view: ReturnType<QuaEngine['getViewState']> = engine.getStore().state.engine.view
+  const video = view.background?.mode === 'video' && view.background.video
+  const loading = engine.getPluginProjection<{ visible: boolean, title: string, phase: string, progress: number | null, error?: string }>('asset-loading')
+  return {
+    current: (runtime.sceneRoute?.sceneId ?? engine.getCurrentSceneName())?.slice(0, 512),
+    depth: stack.length,
+    suspended: stack.slice(-32).map(frame => frame.target.sceneId.slice(0, 512)),
+    loading: loading?.visible ? { title: loading.title.slice(0, 512), phase: loading.phase.slice(0, 128), progress: loading.progress, error: loading.error?.slice(0, 2000) } : undefined,
+    video: video ? { asset: video.assetName.slice(0, 1024), loop: video.loop !== false, muted: video.muted !== false } : undefined,
+  }
+}
 
 export interface PreviewDebugOptions {
   getAudio?: () => readonly PreviewAudioIntent[]
@@ -196,7 +211,7 @@ export function createPreviewDebugger(engine: QuaEngine, options: PreviewDebugOp
         await pipeline.emit('editor/preview/edit-result', request)
       captureAudio()
       await pipeline.emit('editor/preview/sample', {})
-      return { picking, timeMs: now(), clips: clips.map(clip => ({ ...clip })), requests: request.kind === 'read' ? requests.filter(item => item.id > request.after) : [], current, flow: engine.getViewState().flowControl.mode, audioControl: Boolean(options.controlAudio), renderer, truncated }
+      return { scene: readPreviewScene(engine), picking, timeMs: now(), clips: clips.map(clip => ({ ...clip })), requests: request.kind === 'read' ? requests.filter(item => item.id > request.after) : [], current, flow: engine.getViewState().flowControl.mode, audioControl: Boolean(options.controlAudio), renderer, truncated }
     },
     dispose() {
       pipeline.removeMiddleware(guard)

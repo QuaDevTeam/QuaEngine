@@ -11,8 +11,8 @@ const groups = {
   workbench: ['empty-states', 'window', 'settings-dock', 'controls', 'theme', 'context-menu', 'workbench', 'explorer', 'tabs', 'workspace', 'navigation', 'workbench-keyboard'],
   authoring: ['authoring', 'outline', 'decorator-shortcuts', 'languages-console', 'source-panels', 'visual-authoring', 'character-plugin', 'animation-plugin', 'animation-scene', 'novel-writer', 'writing-project'],
   tools: ['console-output', 'terminal', 'git', 'marketplace', 'publishing', 'network', 'update', 'project-setup', 'build-project'],
-  preview: ['smoke', 'preview-tools', 'scene-debugger', 'storage', 'inspector', 'performance'],
-  native: ['smoke', 'preview-tools', 'storage', 'inspector', 'performance', 'native-embedding'],
+  preview: ['smoke', 'startup-preview', 'preview-tools', 'scene-debugger', 'storage', 'inspector', 'performance'],
+  native: ['smoke', 'startup-preview', 'preview-tools', 'storage', 'inspector', 'performance', 'native-embedding'],
 }
 const filename = name => name === 'smoke' ? 'smoke.mjs' : `${name}-smoke.mjs`
 const accounted = new Set([...Object.values(groups).flat().map(filename), 'packaged-smoke.mjs', 'packaged-update-smoke.mjs'])

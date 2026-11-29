@@ -5,14 +5,20 @@ export interface VisualPreset {
   label: string
   module: string
   binding: string
-  fields: { label: string, value: string, kind: 'string' | 'number', source?: 'image' | 'audio' | 'character' | 'expression' }[]
+  fields: { label: string, value: string, kind: 'string' | 'number', optional?: boolean, source?: 'image' | 'audio' | 'video' | 'scene' | 'character' | 'expression', choices?: { value: string, title: string }[] }[]
+  standalone?: boolean
   args: (values: string[]) => string
 }
 const quoted = (value: string) => JSON.stringify(value)
-const asset = (source: 'image' | 'audio') => ({ label: '资源', value: '', kind: 'string' as const, source })
+const asset = (source: 'image' | 'audio' | 'video') => ({ label: '资源', value: '', kind: 'string' as const, source })
 const character = { label: '角色', value: '', kind: 'string' as const, source: 'character' as const }
 const number = (label: string, value: string) => ({ label, value, kind: 'number' as const })
+const sceneId = { label: '目标场景', value: '', kind: 'string' as const, source: 'scene' as const }
 const presets: VisualPreset[] = [
+  { name: 'GotoScene', label: '切换场景', module: '@quajs/engine', binding: 'gotoScene', standalone: true, fields: [sceneId], args: ([id]) => `scene(${quoted(id)})` },
+  { name: 'PushScene', label: '压入场景', module: '@quajs/engine', binding: 'pushScene', standalone: true, fields: [sceneId, { label: '显示方式', value: 'scene', kind: 'string', choices: [{ value: 'scene', title: '独立场景' }, { value: 'overlay', title: '叠加显示' }] }], args: ([id, mode]) => `scene(${quoted(id)}), { presentation: ${quoted(mode)} }` },
+  { name: 'PopScene', label: '返回上层场景', module: '@quajs/engine', binding: 'popScene', standalone: true, fields: [], args: () => '' },
+  { name: 'VideoBackground', label: '视频背景', module: '@quajs/plugin-background', binding: 'setVideoBackgroundWithEngine', fields: [asset('video'), { label: '播放方式', kind: 'string', value: 'false', choices: [{ value: 'false', title: '播放一次' }, { value: 'true', title: '循环播放' }] }, { label: '播放标识', value: '', kind: 'string', optional: true }], args: ([path, loop, playbackId]) => `${quoted(path)}, { loop: ${loop === 'true'}, muted: true${playbackId ? `, playbackId: ${quoted(playbackId)}` : ''} }` },
   { name: 'SetBackground', label: '背景图片', module: '@quajs/plugin-background', binding: 'setBackgroundWithEngine', fields: [asset('image')], args: values => quoted(values[0]) },
   { name: 'ClearBackground', label: '清除背景', module: '@quajs/plugin-background', binding: 'clearBackgroundWithEngine', fields: [], args: () => '' },
   { name: 'PlayVoice', label: '本句语音', module: '@quajs/plugin-audio', binding: 'playVoiceWithEngine', fields: [asset('audio')], args: values => quoted(values[0]) },
@@ -30,7 +36,7 @@ export function visualPresets(authoring: EditorAuthoring): VisualPreset[] {
 }
 
 export function visualFieldLabel(label: string): string {
-  return label.split('.').map(part => ({ asset: '资源', character: '角色', expression: '表情', options: '选项', position: '位置', transition: '转场', type: '类型', duration: '时长（ms）', opacity: '不透明度', scale: '缩放', rotation: '旋转', visible: '显示', loop: '循环', volume: '音量', x: 'X（逻辑坐标）', y: 'Y（逻辑坐标）' } as Record<string, string>)[part] || part).join(' / ')
+  return label.split('.').map(part => ({ sceneId: '目标场景', presentation: '显示方式', playbackId: '播放标识', muted: '静音', asset: '资源', character: '角色', expression: '表情', options: '选项', position: '位置', transition: '转场', type: '类型', duration: '时长（ms）', opacity: '不透明度', scale: '缩放', rotation: '旋转', visible: '显示', loop: '循环', volume: '音量', x: 'X（逻辑坐标）', y: 'Y（逻辑坐标）' } as Record<string, string>)[part] || part).join(' / ')
 }
 export function visualDecoratorLabel(name: string): string {
   return presets.find(item => item.name === name)?.label || name

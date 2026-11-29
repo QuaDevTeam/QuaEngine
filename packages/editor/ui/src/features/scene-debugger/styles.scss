@@ -154,3 +154,19 @@
   font-size: 10px;
   margin: 4px 10px 8px;
 }
+
+.scene-debug-runtime dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 0;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--editor-divider);
+}
+.scene-debug-runtime dt {
+  color: var(--editor-muted);
+}
+.scene-debug-runtime dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

@@ -7,7 +7,7 @@ import { VirtualList } from '../../shared/virtual-list'
 import { fuzzyScore } from '../explorer/model'
 
 interface OutlineRow { node: EditorStoryNode, depth: number, parent?: string, position: number, siblings: number }
-const kindLabels = { chapter: '章节', file: '文件', scene: '场景', entry: '入口', node: '节点', label: '标签', choice: '选项' }
+const kindLabels = { group: '分组', bootstrap: '启动编排', loading: '加载界面', chapter: '章节', file: '文件', scene: '场景', entry: '入口', node: '节点', label: '标签', choice: '选项' }
 
 export class StoryOutline {
   private roots: EditorStoryNode[] = []
@@ -61,12 +61,14 @@ export class StoryOutline {
       this.activePath = ''
     }
     const errors = project.diagnostics.filter(item => item.code === 'story.source_parse_failed').length
-    const fingerprint = JSON.stringify([project.story, errors])
+    const fingerprint = JSON.stringify([project.story, project.startupSources, errors])
     if (fingerprint === this.fingerprint)
       return
     this.fingerprint = fingerprint
     this.errors = errors
-    this.roots = project.story
+    this.roots = project.startupSources?.length
+      ? [...project.story, { key: 'startup:sources', id: 'startup', kind: 'group', title: '启动与场景', children: project.startupSources }]
+      : project.story
     const known = new Set<string>()
     const visit = (nodes: EditorStoryNode[]): void => {
       for (const node of nodes) {
@@ -162,7 +164,7 @@ export class StoryOutline {
         aria-expanded=${node.children.length ? String(expanded) : nothing} style=${styleMap({ '--tree-depth': String(depth) })}
         title=${`${kindLabels[node.kind]}，${node.title}\n${node.id}\n${node.filePath || ''}:${node.line || 1}:${node.column || 1}`}>
         <span class=${`tree-chevron${expanded ? ' expanded' : ''}`}>${unsafeHTML(node.children.length ? icon('chevron') : '')}</span>
-        <span class=${`file-icon outline-${node.kind}`}>${unsafeHTML(icon(node.kind === 'chapter' ? 'folder' : node.kind === 'file' ? 'code' : node.kind === 'choice' ? 'branch' : 'story'))}</span>
+        <span class=${`file-icon outline-${node.kind}`}>${unsafeHTML(icon(node.kind === 'chapter' || node.kind === 'group' ? 'folder' : node.kind === 'file' ? 'code' : node.kind === 'choice' ? 'branch' : 'story'))}</span>
         <span class="tree-label">${node.title}</span>${node.kind === 'chapter' ? html`<span class="outline-detail">${node.id}</span>` : nothing}
       </button>`)
     const scene = this.compactScene(node)
@@ -170,7 +172,7 @@ export class StoryOutline {
       button.title += `\n场景，${scene.title} (${scene.id})`
     button.onclick = (event) => {
       this.selected = node.key
-      if (node.children.length && (event.target as Element).closest('.tree-chevron')) {
+      if (node.children.length && (!node.filePath || (event.target as Element).closest('.tree-chevron'))) {
         this.toggle(node)
         this.host.focus()
       }
@@ -229,7 +231,10 @@ export class StoryOutline {
         index = this.rows.findIndex(item => item.node.key === row.parent)
     }
     else if (event.key === 'Enter') {
-      this.navigate(row.node)
+      if (row.node.kind === 'group')
+        this.toggle(row.node)
+      else
+        this.navigate(row.node)
     }
     else if (event.key === ' ') {
       this.toggle(row.node)

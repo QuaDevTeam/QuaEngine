@@ -1,14 +1,14 @@
-import type { PreviewCommand, PreviewState, PreviewTarget } from '@quajs/editor-core'
+import type { PreviewCommand, PreviewLaunch, PreviewState, PreviewTarget } from '@quajs/editor-core'
 import type { AppContext } from '../bootstrap'
 import { setIconButton } from '../../shared/icons'
 
 export function createPreviewController(context: Pick<AppContext, 'bridge' | 'documentModel' | 'editor' | 'element' | 'nativePreview' | 'previewCommandBusy' | 'previewEmpty' | 'previewNeedsRestart' | 'previewRun' | 'previewState' | 'project' | 'projectRelativePath' | 'saveAll' | 'saving' | 'settings' | 'showError' | 'status' | 'tabs' | 'visualEditor' | 'workbench' | 'workspaceBusy'>) {
   let seeking = false
-  async function run(): Promise<void> {
+  async function run(launch: PreviewLaunch = context.element<HTMLSelectElement>('preview-launch').value as PreviewLaunch): Promise<void> {
     if (context.workspaceBusy || context.saving)
       return
     await context.saveAll()
-    await context.bridge.startPreview(context.element<HTMLSelectElement>('target').value as PreviewTarget)
+    await context.bridge.startPreview(context.element<HTMLSelectElement>('target').value as PreviewTarget, launch)
     context.previewNeedsRestart = false
   }
 
@@ -41,7 +41,7 @@ export function createPreviewController(context: Pick<AppContext, 'bridge' | 'do
     const model = context.editor.getModel()
     if (!model || !Number.isInteger(line) || line < 1 || line > model.getLineCount() || !root || context.project?.pluginProject)
       return
-    const needsRestart = context.tabs.some(tab => tab.dirty) || context.previewNeedsRestart || context.previewState.phase !== 'running'
+    const needsRestart = context.previewState.identity?.launch === 'startup' || context.tabs.some(tab => tab.dirty) || context.previewNeedsRestart || context.previewState.phase !== 'running'
     seeking = true
     try {
       await context.saveAll()
@@ -58,7 +58,7 @@ export function createPreviewController(context: Pick<AppContext, 'bridge' | 'do
       if (!target)
         throw new Error('此文件没有可预览的对话或选择步骤。')
       if (needsRestart)
-        await run()
+        await run('script')
       if (current() && model.getVersionId() === version)
         await controlPreview({ action: 'seek', path: context.projectRelativePath(path), stepIndex: target.index })
     }

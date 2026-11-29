@@ -4,8 +4,10 @@ import type { PreviewDebugOptions } from './runtime-debug.js'
 import type { PreviewMemoryResource } from './storage.js'
 import { LogicToRenderEvents, onLogicToRender, RenderToLogicEvents } from '@quajs/engine'
 import { createAnimationSceneRuntime } from './runtime-animation.js'
-import { createPreviewDebugger } from './runtime-debug.js'
+import { createPreviewDebugger, readPreviewScene } from './runtime-debug.js'
 import { readEngineStorage } from './runtime-storage.js'
+
+export { readPreviewScene } from './runtime-debug.js'
 
 /** Development-only controller. All narrative writes stay inside engine/story APIs. */
 export interface EditorPreviewRuntimeOptions extends PreviewDebugOptions {
@@ -60,7 +62,7 @@ export async function createEditorPreviewRuntime(engine: QuaEngine, options: Edi
     if (command.action === 'status' && runningError)
       throw runningError
     if (command.action === 'status')
-      return result('支持单步与剧本定位')
+      return { ...result('支持单步与剧本定位'), scene: readPreviewScene(engine) }
     if (busy)
       throw new Error('正在执行预览命令。')
     busy = true
@@ -86,6 +88,9 @@ export async function createEditorPreviewRuntime(engine: QuaEngine, options: Edi
         const createSteps = options.resolveFile(command.path)
         if (typeof createSteps !== 'function')
           throw new Error('此文件不是已注册的剧本模块。')
+        // A live intro may still have an ended listener that could navigate during the seek.
+        if (engine.getStore().state.engine.runtime.sceneRoute)
+          await engine.sceneManager.destroy()
         await engine.jumpTo(baseline, { mode: 'restore', reason: 'editor', force: true })
         await options.enter?.()
         await pipeline.emit('editor/preview/enter', {})

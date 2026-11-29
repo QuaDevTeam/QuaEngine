@@ -11,7 +11,7 @@ export function createWebPreview(window: BrowserWindow, setView: (view?: WebCont
     async start(request) {
       const port = await freePort()
       const url = `http://127.0.0.1:${port}`
-      const process = await startProjectProcess(request, ['--host', '127.0.0.1', '--port', String(port), '--strictPort'], { ...environment(), VITE_QUA_EDITOR_PREVIEW: '1' })
+      const process = await startProjectProcess(request, ['--host', '127.0.0.1', '--port', String(port), '--strictPort'], { ...environment(), VITE_QUA_EDITOR_LAUNCH: request.launch ?? 'project', VITE_QUA_EDITOR_PREVIEW: '1' })
       let view: WebContentsView | undefined
       let session: Electron.Session | undefined
       let stopping: Promise<void> | undefined

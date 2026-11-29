@@ -4,6 +4,7 @@ import { monaco } from '../../features/source/monaco'
 
 export function createProjectLifecycle(context: Pick<AppContext, 'activeTab' | 'analysisGeneration' | 'analysisTimer' | 'analyzedPath' | 'app' | 'bridge' | 'checkTimer' | 'checkedDiagnostics' | 'clearDiskChange' | 'dialogueColors' | 'diskUnavailable' | 'documentDiagnostics' | 'documentModel' | 'editor' | 'element' | 'explorerEmpty' | 'flushProjectChange' | 'gitTabs' | 'hideGitDiff' | 'languageService' | 'mayDiscard' | 'peekModels' | 'problems' | 'project' | 'projectRelativePath' | 'renderDiagnostics' | 'renderPreviewEmpty' | 'saving' | 'setCheckIndicator' | 'setDirty' | 'setup' | 'showError' | 'status' | 'tabs' | 'updatePreviewBounds' | 'visualEditor' | 'welcome' | 'welcomeFind' | 'workbench' | 'workspaceBusy'>) {
   function setProject(next: EditorProject): void {
+    context.element<HTMLSelectElement>('preview-launch').value = 'project'
     context.peekModels.clear()
     context.hideGitDiff()
     context.gitTabs.length = 0

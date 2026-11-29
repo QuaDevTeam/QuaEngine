@@ -78,7 +78,7 @@ export interface EditorStoryNode {
   key: string
   id: string
   title: string
-  kind: 'chapter' | 'file' | 'scene' | 'entry' | 'node' | 'label' | 'choice'
+  kind: 'chapter' | 'file' | 'scene' | 'entry' | 'node' | 'label' | 'choice' | 'bootstrap' | 'loading' | 'group'
   filePath?: string
   line?: number
   column?: number
@@ -95,6 +95,7 @@ export interface EditorProject {
   files: string[]
   entries: EditorFileEntry[]
   directories: string[]
+  startupSources?: EditorStoryNode[]
   story: EditorStoryNode[]
   diagnostics: EditorDiagnostic[]
   targets: Record<PreviewTarget, {

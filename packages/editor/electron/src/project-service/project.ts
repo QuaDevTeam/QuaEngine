@@ -16,6 +16,7 @@ import { operateFiles, operationSource } from './file-operations.js'
 import { listSourceFiles, MAX_DOCUMENT_BYTES } from './files.js'
 import { SourceLanguages } from './languages/index.js'
 import { inspectEditorPlugins } from './plugins.js'
+import { StartupSourceIndex } from './startup-sources.js'
 import { createStoryOutline } from './story-outline.js'
 
 export class ProjectService {
@@ -41,6 +42,7 @@ export class ProjectService {
   private readonly typescriptSession = new QuaScriptTypeScriptSession()
   private readonly analyses = new Map<string, EditorAnalysis>()
   private sourceLanguages?: SourceLanguages
+  private readonly startup = new StartupSourceIndex()
   private fingerprint = ''
   watchDirectories: string[] = []
   configure(project: EditorProject): void {
@@ -105,6 +107,7 @@ export class ProjectService {
       entries: sources.entries,
       directories: sources.directories.map(path => relative(canonicalRoot, path).replaceAll('\\', '/')),
       targets: { web: target(config.targets.web.enabled, webScript), native: target(Boolean(config.targets.native?.enabled), nativeScript) },
+      startupSources: plugin ? [] : await this.startup.read(canonicalRoot, sources.entries),
       story: createStoryOutline(inspection?.storyTree.outline ?? [], canonicalRoot),
       diagnostics: plugin?.error
         ? [{ code: 'EDITOR_PLUGIN_METADATA', message: plugin.error, severity: 'error' }]

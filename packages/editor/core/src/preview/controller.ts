@@ -55,6 +55,7 @@ export class PreviewController {
     projectRoot: string
     script: string
     buildRevision: string
+    launch?: PreviewIdentity['launch']
     reloading?: boolean
   }): Promise<void> {
     const generation = ++this.generation
@@ -63,6 +64,7 @@ export class PreviewController {
     this.abort = abort
     const identity: PreviewIdentity = {
       target: request.target,
+      ...(request.launch && { launch: request.launch }),
       sessionId: this.options.createId(),
       buildRevision: request.buildRevision,
     }

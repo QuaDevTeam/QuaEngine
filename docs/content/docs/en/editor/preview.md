@@ -10,7 +10,13 @@ Select Web or Native in the preview toolbar. Press `F5` to launch or restart, an
 
 Native layer embedding currently supports macOS only and requires Rust, system build tools, and the project's Editor preview protocol. Interaction currently focuses on pointer input; keyboard/IME, scroll wheel, and independent viewport resizing are not yet fully wired. Windows and Linux report unsupported embedding rather than falling back to screenshot transport.
 
-Cocos and Godot use independent project generation and CLI workflows—see the [platform guides (Chinese)](/docs/platforms).
+Cocos, Godot and Unity use generated projects and their own host toolchains. See the [platform guides (Chinese)](/docs/platforms).
+
+## Rehearse loading, the intro and the menu
+
+Select **预演启动流程** in the preview toolbar's launch selector, press `F5`, and open Scene Debugging (**场景调试**). In the Demo you can follow resource preparation, the opening scene and the main menu with its looping video background. The panel shows the engine's current scene, return stack and video asset. A loading task that reports a fraction gets a percentage, while a task with only a phase gets an indeterminate indicator.
+
+**项目默认** follows the game's existing entry. During an editor preview (`VITE_QUA_EDITOR_PREVIEW=1`), a project can read `import.meta.env.VITE_QUA_EDITOR_LAUNCH`. The value `startup` requests the project's optional bootstrap and `script` requests direct story debugging. The project chooses the destination after loading. Use Run to Cursor to switch from the opening sequence to a line of dialogue.
 
 ## Seek, step, and reload
 

@@ -53,10 +53,14 @@ export class VisualScriptEditor {
     this.previous.setAttribute('aria-label', '上一语句')
     this.next.setAttribute('aria-label', '下一语句')
     renderView(html`<div class="visual-toolbar">${this.previous}${this.navigation}${this.next}</div>${this.message}${this.body}`, this.pane)
-    this.pane.addEventListener('focusout', () => queueMicrotask(() => {
-      if (!this.pane.contains(document.activeElement) && this.snapshotText === this.editor.getValue())
-        this.render()
-    }))
+    this.pane.addEventListener('focusout', (event) => {
+      if (event.relatedTarget instanceof Node && this.pane.contains(event.relatedTarget))
+        return
+      queueMicrotask(() => {
+        if (!this.pane.contains(document.activeElement) && this.snapshotText === this.editor.getValue())
+          this.render()
+      })
+    })
     this.pane.addEventListener('keydown', (event) => {
       if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z') {
         event.preventDefault()
@@ -178,6 +182,10 @@ export class VisualScriptEditor {
     this.message.textContent = this.stale ? '正在同步代码…' : data?.error || ''
     const step = data?.steps[this.selected]
     if (!step || this.stale || data?.error) {
+      if (data && !data.steps.length && !this.stale && !data.error && this.writable()) {
+        renderView(this.addForm(), this.body)
+        return
+      }
       if (!this.stale && !data?.error)
         renderView(workbenchEmpty('document', '选择语句以编辑属性', '打开 QuaScript，将光标放到对话或指令上。').element, this.body)
       return
@@ -281,6 +289,8 @@ export class VisualScriptEditor {
 
   private choices(field: Pick<EditorAuthoringField, 'choices' | 'characterNames' | 'assetRoots' | 'assetExtensions' | 'label'>): string[] {
     const values = [...field.choices || []]
+    if (field.label === 'sceneId')
+      values.push(...(this.project()?.startupSources ?? []).filter(item => item.kind === 'scene').map(item => item.id))
     if (field.characterNames) {
       values.push(...this.snapshot?.characters || [])
       for (const character of this.catalog()?.characters || []) values.push(character.id.value, character.displayName.value, ...character.aliases)
@@ -306,7 +316,7 @@ export class VisualScriptEditor {
     return html`<datalist id=${id}>${values.map(value => html`<option value=${value}></option>`)}</datalist>`
   }
 
-  private addForm(step: EditorAuthoringStep) {
+  private addForm(step?: EditorAuthoringStep) {
     const presets = visualPresets(this.snapshot!)
     if (!presets.length)
       return nothing
@@ -319,21 +329,21 @@ export class VisualScriptEditor {
         renderView(nothing, fields)
         return
       }
-      const inputs = preset.fields.map(field => editorInput(field.value, undefined, { type: field.kind === 'number' ? 'number' : 'text' }))
+      const inputs = preset.fields.map(field => field.choices ? editorSelect(field.choices, field.value) : editorInput(field.value, undefined, { type: field.kind === 'number' ? 'number' : 'text' }))
       const rows = preset.fields.map((field, index) => {
         const input = inputs[index]
         input.setAttribute('aria-label', `新增${field.label}`)
-        const roots = field.source === 'image' ? ['assets/images', 'assets/backgrounds', 'assets/characters'] : field.source === 'audio' ? ['assets/audio', 'assets/voice', 'assets/bgm'] : []
-        const suggestions = this.suggest(input, this.choices({ label: field.source === 'expression' ? 'expression' : '', characterNames: field.source === 'character', assetRoots: roots, assetExtensions: field.source === 'image' ? ['.png', '.jpg', '.jpeg', '.webp', '.avif'] : ['.ogg', '.mp3', '.wav', '.flac', '.m4a', '.aac'] }))
+        const roots = field.source === 'video' ? ['assets/video', 'assets/videos'] : field.source === 'image' ? ['assets/images', 'assets/backgrounds', 'assets/characters'] : field.source === 'audio' ? ['assets/audio', 'assets/voice', 'assets/bgm'] : []
+        const suggestions = input instanceof HTMLSelectElement ? nothing : this.suggest(input, this.choices({ label: field.source === 'scene' ? 'sceneId' : field.source === 'expression' ? 'expression' : '', characterNames: field.source === 'character', assetRoots: roots, assetExtensions: field.source === 'video' ? ['.mp4', '.webm', '.mov', '.m4v', '.ogv'] : field.source === 'image' ? ['.png', '.jpg', '.jpeg', '.webp', '.avif'] : ['.ogg', '.mp3', '.wav', '.flac', '.m4a', '.aac'] }))
         const row = editorField(field.label, input, { layout: 'stack' })
         row.classList.add('visual-field')
         return html`${row}${suggestions}`
       })
-      const lineStart = this.editor.getModel()!.getOffsetAt({ lineNumber: step.line, column: 1 })
+      const lineStart = step ? this.editor.getModel()!.getOffsetAt({ lineNumber: step.line, column: 1 }) : this.snapshotText.length
       const insert = this.target(lineStart, lineStart)
-      renderView(html`${rows}${button('添加到当前语句', () => {
-        for (const input of inputs) {
-          if (!input.value.trim() || (input.type === 'number' && !Number.isFinite(Number(input.value)))) {
+      renderView(html`${rows}${button(preset.standalone ? '插入独立步骤' : '添加到当前语句', () => {
+        for (const [index, input] of inputs.entries()) {
+          if ((!preset.fields[index].optional && !input.value.trim()) || (input.type === 'number' && !Number.isFinite(Number(input.value)))) {
             input.focus()
             input.setCustomValidity('请填写有效参数。')
             input.reportValidity()
@@ -343,11 +353,12 @@ export class VisualScriptEditor {
         }
         const model = this.editor.getModel()!
         const eol = model.getEOL()
-        const position = model.getPositionAt(step.start)
+        const position = model.getPositionAt(step?.start ?? lineStart)
         const indent = model.getLineContent(position.lineNumber).match(/^[\t ]*/u)![0]
-        const call = `${indent}@${preset.name}(${preset.args(inputs.map(input => input.type === 'number' ? String(Number(input.value)) : input.value))})${eol}`
+        const prefix = !step && lineStart && !/[\r\n]$/u.test(this.snapshotText) ? eol : ''
+        const call = `${prefix}${indent}@${preset.name}(${preset.args(inputs.map(input => input.type === 'number' ? String(Number(input.value)) : input.value))})${eol}`
         if (insert(call))
-          this.waitForStructure(step.index)
+          this.waitForStructure(step?.index ?? 0)
       })}`, fields)
     }
     return html`<section class="visual-section visual-add">${select}${fields}</section>`

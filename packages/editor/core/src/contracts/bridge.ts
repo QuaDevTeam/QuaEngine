@@ -105,7 +105,7 @@ export interface EditorBridge {
   defineDocument: (request: EditorLanguageRequest) => Promise<EditorDefinition[]>
   formatDocument: (path: string, text: string, options?: import('./language.js').EditorFormatOptions) => Promise<EditorTextEdit[]>
   syncDocuments: (root: string, documents: { path: string, text: string }[]) => Promise<void>
-  startPreview: (target: PreviewTarget) => Promise<void>
+  startPreview: (target: PreviewTarget, launch?: import('../preview/contracts.js').PreviewLaunch) => Promise<void>
   reloadPreview: () => Promise<void>
   setPreviewMuted: (muted: boolean) => Promise<void>
   presentPreview: (mode: 'embedded' | 'window' | 'fullscreen') => Promise<void>

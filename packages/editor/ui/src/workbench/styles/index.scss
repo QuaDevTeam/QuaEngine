@@ -825,6 +825,17 @@ mark {
   border-color: var(--editor-accent);
   background-color: var(--editor-accent-bg);
 }
+@container (max-width: 400px) {
+  .preview-pane .panel-toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 38px;
+    padding-block: 4px;
+  }
+  .preview-pane .panel-toolbar > span:first-child {
+    display: none;
+  }
+}
 @container (max-width: 340px) {
   .preview-actions {
     gap: 0;
@@ -835,9 +846,6 @@ mark {
   #target {
     width: 64px;
     font-size: 11px;
-  }
-  .preview-pane .panel-toolbar > span:first-child {
-    display: none;
   }
 }
 

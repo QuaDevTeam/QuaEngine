@@ -23,6 +23,7 @@ export function createNativePreview(environment: () => NodeJS.ProcessEnv = () =>
         progress.append(message)
     } }, [], {
       ...environment(),
+      VITE_QUA_EDITOR_LAUNCH: request.launch ?? 'project',
       VITE_QUA_EDITOR_PREVIEW: '1',
       QUA_NATIVE_RENDERER_CONTROL: `127.0.0.1:${port}`,
       QUA_NATIVE_EDITOR_PREVIEW: '1',

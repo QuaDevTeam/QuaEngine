@@ -61,8 +61,11 @@ export async function collectQuaScriptAuthoring(source: string, parsed: ParsedQu
     const decorators = content.type === 'choice'
       ? []
       : content.decorators.map((decorator) => {
-          const metadata = catalog.find(item => item.name === decorator.name)?.language?.args
-          return describeDecorator(source, decorator, metadata)
+          const entry = catalog.find(item => item.name === decorator.name)
+          const metadata = entry?.language?.args
+          const mapping = entry?.mapping
+          const navigation = mapping?.module === '@quajs/engine' && ['gotoScene', 'pushScene'].includes(mapping.function)
+          return describeDecorator(source, decorator, metadata, navigation)
         }).filter((item): item is QuaScriptAuthoringDecorator => Boolean(item))
     const start = Math.min(step.range.start.offset, ...decorators.map(item => item.start))
     const end = Math.max(step.range.end.offset, ...decorators.map(item => item.end))
@@ -95,7 +98,7 @@ function textField(label: string, range: SourceRange, source: string): QuaScript
   return { label, start: range.start.offset, end: range.end.offset, kind: 'text', value: source.slice(range.start.offset, range.end.offset) }
 }
 
-function describeDecorator(source: string, decorator: QuaScriptDecorator, metadata?: DecoratorArgumentLanguageContribution[]): QuaScriptAuthoringDecorator | undefined {
+function describeDecorator(source: string, decorator: QuaScriptDecorator, metadata?: DecoratorArgumentLanguageContribution[], navigation = false): QuaScriptAuthoringDecorator | undefined {
   if (!decorator.range)
     return undefined
   const { start, end } = decorator.range
@@ -155,6 +158,15 @@ function describeDecorator(source: string, decorator: QuaScriptDecorator, metada
       characterNames: meta?.characterNames,
     })
   }
-  statement.expression.arguments.forEach((arg, index) => visit(arg, metadata?.[index]?.name || `参数 ${index + 1}`, 0, metadata?.[index]))
+  statement.expression.arguments.forEach((arg, index) => {
+    if (navigation && index === 0 && ts.isCallExpression(arg) && ts.isIdentifier(arg.expression) && arg.expression.text === 'scene' && arg.arguments[0] && ts.isStringLiteralLike(arg.arguments[0])) {
+      visit(arg.arguments[0], 'sceneId', 0)
+      if (arg.arguments[1])
+        visit(arg.arguments[1], 'target', 0)
+    }
+    else {
+      visit(arg, metadata?.[index]?.name || `参数 ${index + 1}`, 0, metadata?.[index])
+    }
+  })
   return result
 }
