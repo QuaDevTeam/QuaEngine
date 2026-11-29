@@ -10,7 +10,7 @@ import { QuackBundler } from '../core/bundler'
 import { loadQuaProjectConfig } from '../project'
 import { createQuaProjectNativeArtifactPlans, emitQuaProjectNativeTargetBundleManifest } from '../project-native'
 import { emitQuaTargetBundleManifest } from '../project-target-bundle'
-import { readQpkSummary } from '../qpk-reader'
+import { readQpkEntries, readQpkSummary } from '../qpk-reader'
 import { WorkspaceManager } from '../workspace/workspace'
 import { exportIosDeviceIpa } from './ios-export'
 import { macosIcon, macosInfoPlist, signMacos } from './macos'
@@ -139,9 +139,14 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
     progress('bundle', 'running')
     const workspace = new WorkspaceManager(root)
     await workspace.loadConfig(build.workspaceConfig ? resolve(root, build.workspaceConfig) : undefined, { projectConfig: options.configPath })
-    const bundles: { file: string, sha256: string }[] = []
+    const startAssets = build.startupAssets && new Set([build.appAsset, ...build.startupAssets])
+    const startSource = join(stage, 'startup-source')
+    const startupHashes = new Map<string, string>()
+    const bundles: { file: string, sha256: string, deferred?: { name: string, paths: string[], texture?: string, version?: number, hash?: string, packageId?: string } }[] = []
     let hasApp = false
     const buildOrder = workspace.getBundlesBuildOrder()
+    if (buildOrder.length + Number(Boolean(startAssets)) > 128)
+      throw new Error('Native applications support up to 128 mounted QPKs including the startup QPK.')
     for (const [index, bundle] of buildOrder.entries()) {
       options.signal?.throwIfAborted()
       progress('bundle', 'running', bundle.displayName || bundle.name, { completed: index, total: buildOrder.length })
@@ -160,12 +165,55 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
       hasApp ||= summary.assets.some(asset => asset.path === build.appAsset)
       const file = `content-${index}.qpk`
       await copyFile(source, join(resources, file))
-      bundles.push({ file, sha256: sha256(await readFile(join(resources, file))) })
+      const deferred = startAssets && {
+        name: bundle.name,
+        paths: summary.assets.map(asset => asset.path),
+        texture: summary.manifest?.assetTarget?.nativeTextureFormat,
+        version: summary.manifest?.bundleVersion,
+        hash: summary.manifest?.merkleRoot,
+        packageId: summary.manifest?.runtimePackage?.id,
+      }
+      if (startAssets) {
+        const entries = summary.assets.filter(asset => startAssets.has(asset.path))
+        for (const [path, bytes] of await readQpkEntries(source, entries)) {
+          const destination = join(startSource, path.slice('assets/'.length))
+          await mkdir(dirname(destination), { recursive: true })
+          await writeFile(destination, bytes)
+          startupHashes.set(path, sha256(bytes))
+        }
+      }
+      bundles.push({ file, sha256: sha256(await readFile(join(resources, file))), deferred })
       await rm(directory, { recursive: true })
       progress('bundle', 'running', bundle.displayName || bundle.name, { completed: index + 1, total: buildOrder.length })
     }
     if (!hasApp)
       throw new Error(`Native appAsset ${build.appAsset} was not emitted into any QPK.`)
+    if (startAssets) {
+      for (const path of startAssets) {
+        if (!startupHashes.has(path))
+          throw new Error(`Missing startup QPK member: ${path}`)
+      }
+      let startupName = 'qua-startup'
+      while (buildOrder.some(bundle => bundle.name === startupName))
+        startupName += '-startup'
+      const directory = join(stage, 'startup-bundle')
+      await new QuackBundler({ source: startSource, projectConfig: false, output: join(directory, 'startup.qpk'), format: 'qpk', compression: { algorithm: 'none' }, versioning: { bundleVersion: 1, incrementVersion: false, versionFile: join(stage, 'startup-version.json') } }).bundle(startupName)
+      const files = (await readdir(directory)).filter(path => path.endsWith('.qpk'))
+      if (files.length !== 1)
+        throw new Error('Expected one startup QPK.')
+      const archive = join(directory, files[0])
+      const actual = await readQpkSummary(archive)
+      if (actual.errors.length || actual.assets.length !== startupHashes.size)
+        throw new Error('Invalid startup QPK members.')
+      for (const [path, bytes] of await readQpkEntries(archive, actual.assets)) {
+        if (sha256(bytes) !== startupHashes.get(path))
+          throw new Error(`Startup QPK member differs from its source: ${path}`)
+      }
+      await copyFile(archive, join(resources, 'startup.qpk'))
+      bundles.push({ file: 'startup.qpk', sha256: sha256(await readFile(archive)) })
+      await rm(startSource, { recursive: true })
+      await rm(directory, { recursive: true })
+    }
     progress('bundle', 'completed')
     const compileEnv = { ...env, QUA_NATIVE_APP_NAME: project.name, QUA_NATIVE_BUNDLE_ID: native.app.bundleId, QUA_NATIVE_APP_VERSION: native.app.version, QUA_NATIVE_BUILD_NUMBER: native.app.buildNumber, ...(hostDesktop === 'macos' && { MACOSX_DEPLOYMENT_TARGET: native.distribution.macos?.minimumSystemVersion ?? '11.0' }) }
     const cargoArgs = ['build', '--release', '--manifest-path', resolve(root, build.cargoManifest), '-p', build.cargoPackage ?? 'quajs_native_app', '--features', [...new Set([...build.cargoFeatures, 'native-log-strip-release'])].join(','), '--message-format=json-render-diagnostics']

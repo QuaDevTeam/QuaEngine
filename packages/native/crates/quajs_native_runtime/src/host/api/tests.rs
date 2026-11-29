@@ -237,3 +237,42 @@ fn texture_variant_follows_the_winning_source_and_explicit_package_scope() {
         &[1]
     );
 }
+
+#[test]
+fn deferred_mount_verifies_on_first_read_and_retries_failed_reads() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = Arc::new(AtomicUsize::new(0));
+    let probe = calls.clone();
+    let path = "assets/images/bg.png".to_string();
+    let host = InMemoryNativeHostApi::new(host_info()).with_deferred_bundle(
+        NativeMountedBundleInfo {
+            name: "main".into(),
+            logical_name: None,
+            version: None,
+            hash: None,
+            runtime_package_id: None,
+        },
+        std::slice::from_ref(&path),
+        None,
+        move || {
+            if probe.fetch_add(1, Ordering::Relaxed) == 0 {
+                return Err(NativeHostApiError::InvalidRequest("hash mismatch".into()));
+            }
+            Ok(vec![("assets/images/bg.png".into(), vec![1, 2])])
+        },
+    );
+    let request = NativeAssetReadRequest {
+        url: path,
+        bundle_name: Some("main".into()),
+        asset_id: None,
+    };
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    assert!(host.read_asset_bytes(&request).is_err());
+    let bytes = host.read_shared_asset_bytes(&request).unwrap();
+    assert_eq!(bytes.as_ref(), &[1, 2]);
+    assert!(Arc::ptr_eq(
+        &bytes,
+        &host.clone().read_shared_asset_bytes(&request).unwrap()
+    ));
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
+}

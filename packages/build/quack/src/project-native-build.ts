@@ -18,6 +18,8 @@ export interface QuaProjectNativeBuildConfig extends Record<string, unknown> {
   cargoPackage?: string
   viteConfig?: string
   appAsset?: string
+  /** Exact QPK member paths needed before the first project frame. The app script is included automatically. */
+  startupAssets?: string[]
   /** Library business factory exporting bootstrap(services); independent of the application entry. */
   embeddedEntry?: string
   embeddedViteConfig?: string
@@ -30,6 +32,10 @@ export function normalizeQuaProjectNativeBuildConfig(value: unknown): QuaProject
     const entry = record[key]
     if (entry !== undefined && (typeof entry !== 'string' || !entry.trim() || [...entry].some(character => character.charCodeAt(0) < 32)))
       throw new Error(`targets.native.build.${key} must be a nonempty string without control characters.`)
+  }
+  if (record.startupAssets !== undefined && (!Array.isArray(record.startupAssets) || record.startupAssets.some(path =>
+    typeof path !== 'string' || !path.startsWith('assets/') || path.includes('\\') || path.includes(':') || path.split('/').some(part => !part || part === '.' || part === '..')))) {
+    throw new Error('targets.native.build.startupAssets must contain package-relative assets/ member paths.')
   }
   const cargoFeatures = normalizeQuaProjectNativeCargoFeatures([
     ...readCargoFeatureInput(record.cargoFeatures),

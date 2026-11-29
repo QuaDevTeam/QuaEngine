@@ -208,7 +208,7 @@ import { QuaCocosRendererController, createVisualNovelCocosRendererPlugins } fro
 import { createQuiCocosRendererPlugin } from '@quajs/renderer-cocos/qui';
 import { createDialogueCocosRendererPlugin } from '@quajs/renderer-cocos/plugins/dialogue';
 import { createChoicesCocosRendererPlugin } from '@quajs/renderer-cocos/plugins/choices';
-import { bootstrap } from ${JSON.stringify(resolve(root, project.targets.cocos!.build!.entry))};
+import * as business from ${JSON.stringify(resolve(root, project.targets.cocos!.build!.entry))};
 let activeSession=false;
 export async function start(rootNode,options={}){
  if(activeSession)throw new Error('Close the previous Creator session before opening another.');
@@ -240,13 +240,16 @@ async function startSession(rootNode, options = {}) {
   let app, renderer, session;
   try {
   await assets.initialize();
-  for (const bundle of ${JSON.stringify(bundles)}) await assets.loadBundle('assets/resources/' + bundle.resource + '.binary', { expected: bundle.identity });
-  app = await bootstrap({ embedding: embeddedSession?.context, host, assets, adapter, review: ${JSON.stringify(project.targets.cocos!.buildOptions.debug === true)}, store: createCocosStoreStorage({ host }), project: ${JSON.stringify({ name: project.name, bundleId: project.bundleId, version: project.version })}, trustPolicy: createCocosStaticOnlyTrustPolicy(), runtimeModuleLoader: createUnsupportedCocosRuntimeModuleLoader() });
+  const prepareStartupAssets=async (onState)=>{ for(const bundle of ${JSON.stringify(bundles)}) await assets.loadBundle('assets/resources/' + bundle.resource + '.binary', { expected: bundle.identity, onState }); };
+  const deferred=Reflect.get(business,'deferStartupAssets')===true;
+  if(!deferred)await prepareStartupAssets();
+  app = await business.bootstrap({prepareStartupAssets:deferred?prepareStartupAssets:undefined, embedding: embeddedSession?.context, host, assets, adapter, review: ${JSON.stringify(project.targets.cocos!.buildOptions.debug === true)}, store: createCocosStoreStorage({ host }), project: ${JSON.stringify({ name: project.name, bundleId: project.bundleId, version: project.version })}, trustPolicy: createCocosStaticOnlyTrustPolicy(), runtimeModuleLoader: createUnsupportedCocosRuntimeModuleLoader() });
   if(embeddedSession)await embeddedSession.attach(app.engine,{beforeResult:outcome=>app.beforeEmbeddedResult?.(outcome),onResult:()=>{void Promise.resolve().then(()=>session?.destroy()).then(()=>options.onClose?.());}});
   const plugins = createVisualNovelCocosRendererPlugins({ ui: app.surfaceKeys ? false : undefined, character: { boxSize: app.characterBoxSize } }).filter(plugin => !app.surfaceKeys || !['settings','backlog','gallery','achievement','dialogue','choices'].some(name => plugin.name.endsWith('/' + name)));
   if (app.surfaceKeys) plugins.push(createDialogueCocosRendererPlugin({ render: app.renderDialogue }), createChoicesCocosRendererPlugin({ render: app.renderChoices }), createQuiCocosRendererPlugin({ features: app.features, surfaceKeys: app.surfaceKeys }));
   renderer = new QuaCocosRendererController({ host, assets, pipeline: app.engine.getPipeline(), initialView: app.engine.getViewState(), plugins });
   await renderer.start();
+  await app.onRendererReady?.();
   } catch (error) {
     const errors = [error];
     if(embeddedSession)await embeddedSession.failStartup(error);

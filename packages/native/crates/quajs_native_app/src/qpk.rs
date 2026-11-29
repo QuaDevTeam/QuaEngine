@@ -73,6 +73,11 @@ pub(crate) fn mount_qpk_bytes(
     Ok(host.with_bundle_assets(qpk.bundle, qpk.assets, qpk.texture_suffix))
 }
 
+#[cfg(feature = "native-window")]
+pub(crate) fn deferred_entries(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, NativeQpkError> {
+    Ok(parse_native_dev_qpk(bytes)?.assets)
+}
+
 fn parse_native_dev_qpk(bytes: &[u8]) -> Result<NativeDevQpk, NativeQpkError> {
     if bytes.len() < QPK_HEADER_SIZE || &bytes[0..4] != QPK_MAGIC {
         return Err(dev_qpk_error(

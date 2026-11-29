@@ -76,9 +76,9 @@ export async function buildQuaProjectGodotWorkspace(options: QuaGodotWorkspaceBu
   const buildNumber = `godot-${randomUUID()}`
   try {
     options.signal?.throwIfAborted()
-    const hostPackage = dirname(require.resolve('@quajs/godot-host/package.json'))
     const workspace = new WorkspaceManager(root)
     await workspace.loadConfig(options.workspaceConfig, { projectConfig: options.configPath })
+    const hostPackage = dirname(require.resolve('@quajs/godot-host/package.json'))
     const assetTarget = createQuaProjectAssetTargets(project).find(value => value.platform === 'godot')!
     const bundles: GodotBundle[] = []
     for (const definition of workspace.getBundlesBuildOrder()) {

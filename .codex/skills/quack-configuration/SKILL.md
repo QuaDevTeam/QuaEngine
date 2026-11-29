@@ -377,3 +377,5 @@ Vite 8.3/Rolldown emits source-path comments in simple debug mode; disable exper
 ### Native texture encoding
 
 `targets.native.distribution.desktopTextures` applies the same encoder options specifically to desktop release artifact plans. `assetTarget.nativeTextures` opts native QPKs into GPU-ready variants. Standalone targets select `astc` or `bc7`. Project targets can select `auto`, resolved from the artifact platform. `paths` selects source-relative files/directories and `ktx` selects the KTX-Software executable on the builder. Keep fallback images and generate private data entries before hashing and signing. See `packages/build/quack/docs/production-build.md` for defaults and package-size implications.
+
+For native production, `targets.native.build.startupAssets` lists exact assets/ member paths. An empty array builds an app-script-only startup QPK. Omit it to use the regular eager bundle path. Keep all content in versioned QPKs. Check both modes using the relocatable desktop production fixture.

@@ -11,7 +11,7 @@ import { Qua${name}RendererController, createVisualNovel${name}RendererPlugins }
 import { createQui${name}RendererPlugin } from '@quajs/renderer-${target}/qui';
 import { createDialogue${name}RendererPlugin } from '@quajs/renderer-${target}/plugins/dialogue';
 import { createChoices${name}RendererPlugin } from '@quajs/renderer-${target}/plugins/choices';
-import { bootstrap } from ${JSON.stringify(businessEntry)};
+import * as business from ${JSON.stringify(businessEntry)};
 install${name}Globals();
 let host, assets, app, renderer, starting, closing=false, closeTask, embeddedSession, disposeEmbeddedTick;
 ${embedded
@@ -31,20 +31,23 @@ globalThis.__quaShutdown=()=>closeTask ||= (async()=>{
 async function start(){
   host=create${name}Host(); const adapter=create${name}AssetsAdapter(); assets=create${name}Assets({adapter,cacheSize:256*1024*1024});
   await assets.initialize();
-  for(const bundle of ${JSON.stringify(bundles)}) { if(closing)return; await assets.loadBundle(bundle.path,{expected:bundle.identity}); }
+  const prepareStartupAssets=async (onState)=>{ for(const bundle of ${JSON.stringify(bundles)}) { if(closing)return; await assets.loadBundle(bundle.path,{expected:bundle.identity,onState}); } };
+  const deferred=Reflect.get(business,'deferStartupAssets')===true;
+  if(!deferred)await prepareStartupAssets();
   if(closing)return;
-  app=await bootstrap({embedding:embeddedSession?.context,host,assets,adapter,store:create${name}StoreStorage({host}),project:${JSON.stringify(project)},layout:${JSON.stringify(layout)},trustPolicy:create${name}StaticOnlyTrustPolicy(),runtimeModuleLoader:createUnsupported${name}RuntimeModuleLoader()});
+  app=await business.bootstrap({prepareStartupAssets:deferred?prepareStartupAssets:undefined,embedding:embeddedSession?.context,host,assets,adapter,store:create${name}StoreStorage({host}),project:${JSON.stringify(project)},layout:${JSON.stringify(layout)},trustPolicy:create${name}StaticOnlyTrustPolicy(),runtimeModuleLoader:createUnsupported${name}RuntimeModuleLoader()});
+  ${debug ? 'globalThis.__quaInspect=()=>({view:app.engine.getViewState(),point:app.engine.getStoryPoint()});' : ''}
   if(embeddedSession)await embeddedSession.attach(app.engine,{beforeResult:outcome=>app.beforeEmbeddedResult?.(outcome),onResult:()=>{void Promise.resolve().then(()=>globalThis.__quaShutdown()).then(()=>globalThis.__quaCall('quit','{}'));}});
   if(closing)return;
   const plugins=createVisualNovel${name}RendererPlugins({ui:app.surfaceKeys?false:undefined,character:{boxSize:app.characterBoxSize}}).filter(plugin=>!app.surfaceKeys||!['settings','backlog','gallery','achievement','dialogue','choices'].some(name=>plugin.name.endsWith('/'+name)));
   if(app.surfaceKeys)plugins.push(createDialogue${name}RendererPlugin({render:app.renderDialogue}),createChoices${name}RendererPlugin({render:app.renderChoices}),createQui${name}RendererPlugin({features:app.features,surfaceKeys:app.surfaceKeys}));
   renderer=new Qua${name}RendererController({host,assets,pipeline:app.engine.getPipeline(),initialView:app.engine.getViewState(),plugins});
   await renderer.start();
+  await app.onRendererReady?.();
   app.engine.getPipeline().on('app/quit',()=>embeddedSession?embeddedSession.context.cancel():globalThis.__quaCall('quit','{}'));
   await embeddedSession?.ready();
   if(embeddedSession && app.onEmbeddedOpen)void Promise.resolve().then(()=>app.onEmbeddedOpen(embeddedSession.context)).catch(error=>embeddedSession.context.fail(error));
   globalThis.__quaCall('ready','{}');
-  ${debug ? 'globalThis.__quaInspect=()=>({view:app.engine.getViewState(),point:app.engine.getStoryPoint()});' : ''}
   console.info('QUA_${target.toUpperCase()}_READY');
 }
 starting=start();starting.catch(async error=>{if(embeddedSession){await embeddedSession.failStartup(error);void globalThis.__quaShutdown().then(()=>globalThis.__quaCall('quit','{}'));}else globalThis.__quaCall('startup_error',JSON.stringify({message:String(error)+(error?.stack?'\\n'+error.stack:'')}));});

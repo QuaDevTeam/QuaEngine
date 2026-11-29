@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
@@ -160,8 +160,48 @@ pub trait NativeHostApi {
     fn drain_renderer_intents(&mut self) -> NativeHostApiResult<Vec<NativeRendererIntent>>;
 }
 
+type SharedEntries = BTreeMap<String, Arc<[u8]>>;
+type BundleReader = dyn Fn() -> NativeHostApiResult<Vec<(String, Vec<u8>)>> + Send + Sync;
+
+struct DeferredBundle {
+    load: Box<BundleReader>,
+    entries: Mutex<Option<SharedEntries>>,
+}
+
+impl std::fmt::Debug for DeferredBundle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DeferredBundle")
+    }
+}
+
+impl MountedAssets {
+    fn lookup(&self, path: &str) -> NativeHostApiResult<Option<Arc<[u8]>>> {
+        if let Some(bundle) = &self.deferred {
+            let mut guard = bundle
+                .entries
+                .lock()
+                .map_err(|_| NativeHostApiError::InvalidRequest("QPK cache lock failed".into()))?;
+            if guard.is_none() {
+                let loaded = (bundle.load)()?;
+                *guard = Some(
+                    loaded
+                        .into_iter()
+                        .map(|(path, bytes)| (path, Arc::from(bytes)))
+                        .collect(),
+                );
+            }
+            return Ok(guard
+                .as_ref()
+                .and_then(|entries| entries.get(path))
+                .cloned());
+        }
+        Ok(self.entries.get(path).cloned())
+    }
+}
+
 #[derive(Debug, Clone)]
 struct MountedAssets {
+    deferred: Option<Arc<DeferredBundle>>,
     entries: BTreeMap<String, Arc<[u8]>>,
     texture_suffix: Option<&'static str>,
 }
@@ -214,7 +254,34 @@ impl InMemoryNativeHostApi {
             bundle.name.clone(),
             MountedAssets {
                 entries: scoped,
+                deferred: None,
                 texture_suffix,
+            },
+        );
+        self.with_mounted_bundle(bundle)
+    }
+
+    /// Only the pinned member index is resident at launch. The application
+    /// reader verifies the entire archive before publishing any of its bytes.
+    pub fn with_deferred_bundle(
+        mut self,
+        bundle: NativeMountedBundleInfo,
+        paths: &[String],
+        texture_suffix: Option<&'static str>,
+        load: impl Fn() -> NativeHostApiResult<Vec<(String, Vec<u8>)>> + Send + Sync + 'static,
+    ) -> Self {
+        for path in paths {
+            self.asset_owners.insert(path.clone(), bundle.name.clone());
+        }
+        self.bundle_assets.insert(
+            bundle.name.clone(),
+            MountedAssets {
+                entries: BTreeMap::new(),
+                texture_suffix,
+                deferred: Some(Arc::new(DeferredBundle {
+                    load: Box::new(load),
+                    entries: Mutex::new(None),
+                })),
             },
         );
         self.with_mounted_bundle(bundle)
@@ -249,16 +316,23 @@ impl NativeHostApi for InMemoryNativeHostApi {
     }
 
     fn read_asset_bytes(&self, request: &NativeAssetReadRequest) -> NativeHostApiResult<Vec<u8>> {
-        self.assets
-            .get(&request.url)
+        self.read_shared_asset_bytes(request)
             .map(|bytes| bytes.to_vec())
-            .ok_or_else(|| NativeHostApiError::AssetNotFound(request.url.clone()))
     }
 
     fn read_shared_asset_bytes(
         &self,
         request: &NativeAssetReadRequest,
     ) -> NativeHostApiResult<Arc<[u8]>> {
+        let owner = request
+            .bundle_name
+            .as_ref()
+            .or_else(|| self.asset_owners.get(&request.url));
+        if let Some(assets) = owner.and_then(|name| self.bundle_assets.get(name)) {
+            return assets
+                .lookup(&request.url)?
+                .ok_or_else(|| NativeHostApiError::AssetNotFound(request.url.clone()));
+        }
         self.assets
             .get(&request.url)
             .cloned()
@@ -277,8 +351,7 @@ impl NativeHostApi for InMemoryNativeHostApi {
         if let Some(assets) = owner.and_then(|name| self.bundle_assets.get(name)) {
             // Resolve the source first. A replacement without variants must use its own pixels.
             let source = assets
-                .entries
-                .get(&request.url)
+                .lookup(&request.url)?
                 .ok_or_else(|| NativeHostApiError::AssetNotFound(request.url.clone()))?;
             if let (Some(path), Some(suffix)) = (
                 request.url.strip_prefix("assets/"),
@@ -286,9 +359,8 @@ impl NativeHostApi for InMemoryNativeHostApi {
                     .texture_suffix
                     .filter(|suffix| suffixes.contains(suffix)),
             ) {
-                if let Some(bytes) = assets
-                    .entries
-                    .get(&format!("assets/data/qua-native-textures/{path}{suffix}"))
+                if let Some(bytes) =
+                    assets.lookup(&format!("assets/data/qua-native-textures/{path}{suffix}"))?
                 {
                     return Ok(bytes.clone());
                 }

@@ -20,6 +20,19 @@ pub(crate) struct PackagedApp {
 pub(crate) struct PackagedResource {
     pub file: String,
     pub sha256: String,
+    #[serde(default)]
+    pub deferred: Option<DeferredResource>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct DeferredResource {
+    pub name: String,
+    pub paths: Vec<String>,
+    pub version: Option<u32>,
+    pub hash: Option<String>,
+    pub package_id: Option<String>,
+    pub texture: Option<String>,
 }
 
 static APP: OnceLock<PackagedApp> = OnceLock::new();

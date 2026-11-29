@@ -49,6 +49,33 @@ pub(super) fn create_window_smoke_texture_host_from_env(
             .map_err(|error| NativeWindowSmokeError::new(format!("{error}")))?;
         let mut host = InMemoryNativeHostApi::new(host_info);
         for bundle in &app.bundles {
+            if let Some(index) = &bundle.deferred {
+                let path = app.resources.join(&bundle.file);
+                let sha = bundle.sha256.clone();
+                host = host.with_deferred_bundle(
+                    NativeMountedBundleInfo {
+                        name: format!("{}-native-dev", index.name),
+                        logical_name: Some(index.name.clone()),
+                        version: index.version,
+                        hash: index.hash.clone(),
+                        runtime_package_id: index.package_id.clone(),
+                    },
+                    &index.paths,
+                    match index.texture.as_deref() {
+                        Some("astc") => Some(".qua-astc"),
+                        Some("bc7") => Some(".qua-bc7"),
+                        _ => None,
+                    },
+                    move || {
+                        use quajs_native_runtime::NativeHostApiError;
+                        let bytes = crate::packaged_app::read_verified(&path, &sha)
+                            .map_err(|err| NativeHostApiError::InvalidRequest(err.to_string()))?;
+                        crate::qpk::deferred_entries(&bytes)
+                            .map_err(|err| NativeHostApiError::InvalidRequest(err.to_string()))
+                    },
+                );
+                continue;
+            }
             let bytes = crate::packaged_app::read_verified(
                 &app.resources.join(&bundle.file),
                 &bundle.sha256,

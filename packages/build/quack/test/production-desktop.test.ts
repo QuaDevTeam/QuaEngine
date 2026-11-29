@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { buildQuaProjectProduction } from '../src/production/build'
 import * as processTools from '../src/production/process'
 import * as vite from '../src/production/vite'
+import { readQpkBundle } from '../src/qpk-reader'
 
 vi.mock('node:os', async importOriginal => ({ ...await importOriginal<typeof import('node:os')>(), platform: vi.fn() }))
 afterEach(() => vi.restoreAllMocks())
@@ -28,7 +29,7 @@ it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)
       version: '1.0.0',
       bundleId: 'dev.qua.demo',
       icons: { source: 'icon.png' },
-      targets: { native: { platforms: [target], profiles: ['release'], build: { cargoManifest: 'Cargo.toml', viteConfig: 'vite.ts', appAsset: 'assets/scripts/main.mjs', cargoFeatures: ['native-window', 'javascriptcore'] } } },
+      targets: { native: { platforms: [target], profiles: ['release'], build: { cargoManifest: 'Cargo.toml', viteConfig: 'vite.ts', appAsset: 'assets/scripts/main.mjs', ...(target === 'linux' && { startupAssets: [] }), cargoFeatures: ['native-window', 'javascriptcore'] } } },
     }))
     vi.spyOn(vite, 'buildProductionVite').mockImplementation(async (_root, _config, _out, graph) => {
       await writeFile(graph, JSON.stringify(NATIVE_TARGET_BOOTSTRAP.coreAdapters))
@@ -62,6 +63,16 @@ it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)
     const startup = await readFile(join(resources, 'native-app.json'))
     const launch = JSON.parse(startup.toString())
     expect(await readFile(join(moved, executable), 'utf8')).toBe(digest(startup))
+    if (target === 'linux') {
+      expect(launch.bundles[0].deferred.paths).toContain('assets/scripts/main.mjs')
+      const eager = await readQpkBundle(join(resources, 'startup.qpk'))
+      expect(eager.assets.get('assets/scripts/main.mjs')).toEqual(Buffer.from('export default 1'))
+      expect(launch.bundles[1]).toEqual({ file: 'startup.qpk', sha256: digest(await readFile(join(resources, 'startup.qpk'))) })
+    }
+    else {
+      expect(launch.bundles).toHaveLength(1)
+      expect(launch.bundles[0].deferred).toBeUndefined()
+    }
     const manifest = await readFile(join(resources, 'target-bundle-manifest.json'))
     expect(launch.targetManifestSha256).toBe(digest(manifest))
     expect(launch.bundles[0].sha256).toBe(digest(await readFile(join(resources, launch.bundles[0].file))))
