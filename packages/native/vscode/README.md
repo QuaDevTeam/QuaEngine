@@ -1,12 +1,10 @@
 # Qua Native Authoring
 
-VSCode language support for QuaEngine native `.qui` and `.qss` files.
-
-This extension starts the native QUI/QSS language server only. It does not load Web, Cocos, or native runtime bootstrap plugins and does not participate in target packaging.
+The extension provides language support for QuaUI stylesheets in `.qss` files. It uses the shared QSS compiler for diagnostics, completion, hover and formatting. TypeScript handles `.tsx` components, rust-analyzer handles Rust, and VS Code uses its SCSS language mode for `.qss.scss` files.
 
 ## Commands
 
 - `Qua Native: Format Document` runs the active editor formatter.
-- `Qua Native: Validate Open QUI/QSS Documents` syncs current settings and opens the Problems view.
-- `Qua Native: Fix All Asset References` applies the native LSP `source.fixAll.quaNativeAssets` action for the active `.qui` or `.qss` document. It only removes invalid or missing resource references returned by LSP diagnostics; it does not create asset files, scan the workspace, or load any Web/Cocos/native target runtime.
-- `Qua Native: Restart Language Server` restarts the standalone native authoring language server.
+- `Qua Native: Validate Open QSS Documents` syncs the compiler settings and opens the Problems view.
+- `Qua Native: Fix All Asset References` removes QSS image declarations whose package asset is invalid or missing from the active stylesheet. A quick fix is also available at each diagnostic.
+- `Qua Native: Restart Language Server` restarts the QSS language server.

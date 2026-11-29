@@ -16,11 +16,10 @@ interface QuaNativeClientSettings {
 
 let client: LanguageClient | undefined
 
-const nativeDocumentLanguages = new Set(['qua-ui', 'qua-style'])
 const nativeAssetFixAllKind = 'source.fixAll.quaNativeAssets'
 
 export function activate(context: ExtensionContext): void {
-  const serverModule = context.asAbsolutePath('server/server.js')
+  const serverModule = context.asAbsolutePath('dist/server.cjs')
   const projectRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
 
   client = startQuaNativeLanguageClient(serverModule, projectRoot)
@@ -80,10 +79,6 @@ function startQuaNativeLanguageClient(serverModule: string, projectRoot: string 
     {
       documentSelector: [
         {
-          language: 'qua-ui',
-          scheme: 'file',
-        },
-        {
           language: 'qua-style',
           scheme: 'file',
         },
@@ -93,7 +88,7 @@ function startQuaNativeLanguageClient(serverModule: string, projectRoot: string 
         quaNative: getQuaNativeSettings(),
       },
       synchronize: {
-        fileEvents: vscode.workspace.createFileSystemWatcher('**/*.{qui,qss,json}'),
+        fileEvents: vscode.workspace.createFileSystemWatcher('**/*.{qss,json}'),
       },
     },
   )
@@ -119,15 +114,23 @@ async function sendQuaNativeConfiguration(): Promise<void> {
 
 async function fixAllNativeAssetReferences(): Promise<void> {
   const editor = vscode.window.activeTextEditor
-  if (!editor || !nativeDocumentLanguages.has(editor.document.languageId)) {
-    vscode.window.showInformationMessage('Open a QUI or QSS document before running Qua Native asset fixes.')
+  if (!editor || editor.document.languageId !== 'qua-style') {
+    vscode.window.showInformationMessage('Open a QSS document before running Qua Native asset fixes.')
     return
   }
 
-  await vscode.commands.executeCommand('editor.action.codeAction', {
-    apply: 'first',
-    kind: nativeAssetFixAllKind,
-  })
+  const document = editor.document
+  const version = document.version
+  const range = new vscode.Range(new vscode.Position(0, 0), document.lineAt(document.lineCount - 1).range.end)
+  const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+    'vscode.executeCodeActionProvider',
+    document.uri,
+    range,
+    nativeAssetFixAllKind,
+  )
+  const action = actions?.find(item => item.kind?.value === nativeAssetFixAllKind)
+  if (action?.edit && document.version === version)
+    await vscode.workspace.applyEdit(action.edit)
 }
 
 function getQuaNativeSettings(): QuaNativeClientSettings {
