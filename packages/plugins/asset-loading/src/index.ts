@@ -155,14 +155,16 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
           continue
         }
         // Navigation is outside the retry boundary. Retry only idempotent preparation.
-        let release: (() => void) | void
+        let release: (() => void) | undefined
         try {
           const handoff = Promise.resolve(beforeReveal?.(result)).then((done) => {
-            if (cancelled)
+            if (cancelled) {
               done?.()
-            return done
+              return
+            }
+            release = done ?? undefined
           })
-          release = await Promise.race([handoff, cancellation])
+          await Promise.race([handoff, cancellation])
         }
         finally {
           try {

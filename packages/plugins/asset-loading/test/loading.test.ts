@@ -90,6 +90,25 @@ describe('asset loading scene lifecycle', () => {
     await rejected
     await engine.destroy()
   })
+
+  it('releases a scene that finishes initializing after loading is disposed', async () => {
+    const { engine, loading } = await setup()
+    let complete!: (release: () => void) => void
+    const handoff = new Promise<() => void>((resolve) => {
+      complete = resolve
+    })
+    const beforeReveal = vi.fn(() => handoff)
+    const release = vi.fn()
+    const run = loading.run('Startup', async () => 1, beforeReveal)
+    const rejected = expect(run).rejects.toThrow('disposed')
+    await vi.waitFor(() => expect(beforeReveal).toHaveBeenCalledOnce())
+    await engine.destroy()
+    await rejected
+    expect(release).not.toHaveBeenCalled()
+    complete(release)
+    await handoff
+    expect(release).toHaveBeenCalledOnce()
+  })
 })
 
 describe('optional project bootstrap', () => {
