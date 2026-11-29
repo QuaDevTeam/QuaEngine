@@ -46,6 +46,7 @@ pub enum VideoBackendCommandKind {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct VideoBackendStreamState {
+    pub playback_id: Option<String>,
     pub id: String,
     pub asset_type: String,
     pub asset_name: String,
@@ -76,7 +77,12 @@ pub(crate) fn plan_video_with_ui(
     assets: &NativeAssetRequestPlan,
     mut next_streams: VideoBackendStreamStateMap,
 ) -> VideoBackendCommandPlan {
-    next_streams.extend(video_backend_stream_states(background, assets));
+    next_streams.extend(video_backend_stream_states(
+        background,
+        assets,
+        previous_streams,
+        false,
+    ));
     let mut commands = Vec::new();
 
     for (stream_id, next) in &next_streams {
@@ -156,42 +162,88 @@ pub fn plan_video_backend_package_teardown_commands(
 fn video_backend_stream_states(
     background: Option<&BackgroundProjection>,
     assets: &NativeAssetRequestPlan,
+    previous: &VideoBackendStreamStateMap,
+    incoming: bool,
 ) -> VideoBackendStreamStateMap {
     let Some(background) = background else {
         return BTreeMap::new();
     };
-    if background.mode != BackgroundMode::Video {
-        return BTreeMap::new();
-    }
-    let Some(video) = background.video.as_ref() else {
-        return BTreeMap::new();
+    let mut streams = BTreeMap::new();
+    let mut add = |video: &BackgroundVideoProjection| {
+        if is_safe_native_asset_ref(NATIVE_VIDEO_ASSET_TYPE, &video.asset_name)
+            && is_safe_native_opacity(video.opacity)
+            && is_safe_native_background_origin(video.origin.as_deref())
+            && is_safe_native_video_volume(video.volume)
+            && is_safe_native_video_playback_rate(video.playback_rate)
+            && is_safe_optional_native_video_position_ms(video.seek_ms)
+            && is_safe_optional_native_video_position_ms(video.offset_ms)
+        {
+            let state = video_backend_stream_state(video, assets);
+            streams.insert(state.id.clone(), state);
+        }
     };
-    if !is_safe_native_asset_ref(NATIVE_VIDEO_ASSET_TYPE, &video.asset_name)
-        || !is_safe_native_opacity(video.opacity)
-        || !is_safe_native_background_origin(video.origin.as_deref())
-        || !is_safe_native_video_volume(video.volume)
-        || !is_safe_native_video_playback_rate(video.playback_rate)
-        || !is_safe_optional_native_video_position_ms(video.seek_ms)
-        || !is_safe_optional_native_video_position_ms(video.offset_ms)
+    if let Some(pictures) = background
+        .crossfade
+        .as_ref()
+        .map(|f| &f.pictures)
+        .or_else(|| background.shader_transition.as_ref()?.pictures.as_deref())
     {
-        return BTreeMap::new();
+        streams = video_backend_stream_states(Some(&pictures.from), assets, previous, false);
+        streams.extend(video_backend_stream_states(
+            Some(&pictures.to),
+            assets,
+            previous,
+            true,
+        ));
+    } else if background.mode == BackgroundMode::Layered {
+        for layer in background.layers.iter().filter(|layer| layer.visible) {
+            if let Some(video) = layer.video_projection() {
+                add(&video);
+            }
+        }
+    } else if background.mode == BackgroundMode::Video {
+        if let Some(video) = &background.video {
+            if video.slot.is_none() {
+                let scoped = video.in_base_slot();
+                // Preserve a direct caller's original primary player, then retain the
+                // incoming player's clock when its picture becomes the main background.
+                if incoming || previous.contains_key(&scoped.stream_id()) {
+                    add(&scoped);
+                    return streams;
+                }
+            }
+            add(video);
+        }
     }
-
-    let state = video_backend_stream_state(video, assets);
-    BTreeMap::from([(state.id.clone(), state)])
+    streams
 }
 
 fn video_backend_stream_state(
     video: &BackgroundVideoProjection,
     assets: &NativeAssetRequestPlan,
 ) -> VideoBackendStreamState {
-    let package_candidates = assets
-        .request(NATIVE_VIDEO_ASSET_TYPE, &video.asset_name)
-        .map(|request| request.package_candidates.clone())
-        .unwrap_or_else(|| safe_package_ids(&video.provenance));
+    let mut package_candidates = safe_package_ids(&video.provenance);
+    if package_candidates.is_empty() {
+        if let Some(request) = assets.request(NATIVE_VIDEO_ASSET_TYPE, &video.asset_name) {
+            package_candidates.clone_from(&request.package_candidates);
+        }
+    }
 
+    let id = video.stream_id();
+    let [decoder_resource_id, frame_queue_resource_id, texture_ring_resource_id] =
+        if video.slot.is_some() {
+            ["decoder", "frame-queue", "texture-ring"]
+                .map(|kind| ResourceId::new(format!("video:{kind}:{id}")))
+        } else {
+            [
+                video_decoder_resource_id(&video.asset_name),
+                video_frame_queue_resource_id(&video.asset_name),
+                video_texture_ring_resource_id(&video.asset_name),
+            ]
+        };
     VideoBackendStreamState {
-        id: BACKGROUND_VIDEO_STREAM_ID.to_string(),
+        playback_id: video.playback_id.clone(),
+        id,
         asset_type: NATIVE_VIDEO_ASSET_TYPE.to_string(),
         asset_name: video.asset_name.clone(),
         paused: false,
@@ -202,9 +254,9 @@ fn video_backend_stream_state(
         seek_ms: video.seek_ms,
         offset_ms: video.offset_ms,
         package_candidates,
-        decoder_resource_id: video_decoder_resource_id(&video.asset_name),
-        frame_queue_resource_id: video_frame_queue_resource_id(&video.asset_name),
-        texture_ring_resource_id: video_texture_ring_resource_id(&video.asset_name),
+        decoder_resource_id,
+        frame_queue_resource_id,
+        texture_ring_resource_id,
     }
 }
 
@@ -234,12 +286,11 @@ pub(crate) fn ui_video_stream(
 }
 
 pub(crate) fn ui_video_resources(id: &str, media: &quaui::UiSurfaceMedia) -> [ResourceId; 3] {
-    let source = format!(
-        "{}:{id}:{}:{}",
-        id.len(),
-        media.asset_type,
-        media.asset_name
-    );
+    scoped_video_resources(id, &media.asset_type, &media.asset_name)
+}
+
+fn scoped_video_resources(id: &str, asset_type: &str, asset_name: &str) -> [ResourceId; 3] {
+    let source = format!("{}:{id}:{asset_type}:{asset_name}", id.len());
     ["decoder", "frame-queue", "texture-ring"]
         .map(|kind| ResourceId::new(format!("video:{kind}:{source}")))
 }
@@ -285,7 +336,9 @@ fn stream_identity_changed(
     previous: &VideoBackendStreamState,
     next: &VideoBackendStreamState,
 ) -> bool {
-    previous.asset_type != next.asset_type
+    previous.playback_id != next.playback_id
+        || previous.package_candidates != next.package_candidates
+        || previous.asset_type != next.asset_type
         || previous.asset_name != next.asset_name
         || previous.decoder_resource_id != next.decoder_resource_id
         || previous.frame_queue_resource_id != next.frame_queue_resource_id

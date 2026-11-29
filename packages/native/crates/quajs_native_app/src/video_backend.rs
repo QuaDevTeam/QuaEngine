@@ -1,6 +1,7 @@
 #[cfg(feature = "native-video-mp4")]
 mod movie;
-use std::collections::BTreeMap;
+use quajs_wgpu_renderer::video::backend::VideoPlaybackOutcome;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::time::{Duration, Instant};
 
@@ -42,9 +43,11 @@ impl NativeVideoClock for SystemNativeVideoClock {
 pub(crate) struct PackageVideoBackend<C = SystemNativeVideoClock> {
     clock: C,
     loaded_assets: BTreeMap<ResourceId, VideoBackendAssetLoad>,
+    failed_streams: BTreeSet<String>,
     active_streams: BTreeMap<String, ActiveVideoStream>,
     pending_frames: Vec<VideoBackendFrameTexture>,
     pending_releases: Vec<ResourceId>,
+    results: Vec<(String, VideoPlaybackOutcome)>,
     applied_asset_load_count: usize,
     applied_plan_count: usize,
     applied_command_count: usize,
@@ -75,9 +78,11 @@ where
         Self {
             clock,
             loaded_assets: BTreeMap::new(),
+            failed_streams: BTreeSet::new(),
             active_streams: BTreeMap::new(),
             pending_frames: Vec::new(),
             pending_releases: Vec::new(),
+            results: Vec::new(),
             applied_asset_load_count: 0,
             applied_plan_count: 0,
             applied_command_count: 0,
@@ -127,11 +132,19 @@ impl<C> NativeVideoBackend for PackageVideoBackend<C>
 where
     C: NativeVideoClock,
 {
+    fn video_stream_failed(&self, stream_id: &str) -> bool {
+        self.failed_streams.contains(stream_id)
+    }
+
     fn tick_video_streams(
         &mut self,
         streams: &quajs_wgpu_renderer::video::VideoBackendStreamStateMap,
     ) {
         self.tick_streams(streams);
+    }
+
+    fn drain_playback_results(&mut self) -> Vec<(String, VideoPlaybackOutcome)> {
+        std::mem::take(&mut self.results)
     }
 
     fn wants_video_asset_loads(&self) -> bool {
@@ -185,6 +198,7 @@ where
     fn video_frame_resources(&self) -> VideoBackendFrameResourceMap {
         self.active_streams
             .iter()
+            .filter(|(_, active)| active.last_published_index.is_some())
             .map(|(stream_id, active)| {
                 (
                     stream_id.clone(),
@@ -211,9 +225,14 @@ where
     C: NativeVideoClock,
 {
     fn start_stream(&mut self, stream: &VideoBackendStreamState) {
+        self.failed_streams.remove(&stream.id);
         let now = self.clock.now();
         let Some(active) = self.decode_stream(stream, now) else {
+            self.failed_streams.insert(stream.id.clone());
             log::warn!("Cannot open packaged video {}", stream.asset_name);
+            if let Some(id) = &stream.playback_id {
+                self.results.push((id.clone(), VideoPlaybackOutcome::Error));
+            }
             return;
         };
         let initial_frame_index = active.frame_index_at(now).unwrap_or(0);
@@ -260,6 +279,7 @@ where
     }
 
     fn release_stream(&mut self, stream: &VideoBackendStreamState, keep_decoder: bool) {
+        self.failed_streams.remove(&stream.id);
         if !keep_decoder {
             self.loaded_assets.remove(&stream.decoder_resource_id);
         }
@@ -278,6 +298,15 @@ where
             let Some(active) = self.active_streams.get_mut(&stream.id) else {
                 continue;
             };
+            if !stream.looped
+                && !active.terminal
+                && active.position_ms_at(now) >= active.total_duration_ms
+            {
+                active.terminal = true;
+                if let Some(id) = &stream.playback_id {
+                    self.results.push((id.clone(), VideoPlaybackOutcome::Ended));
+                }
+            }
             let Some(frame_index) = active.frame_index_at(now) else {
                 continue;
             };
@@ -343,7 +372,13 @@ where
                         "Cannot decode frame {frame_index} of {}",
                         active.stream.asset_name
                     );
-                    self.decode_failure_count += 1;
+                    self.failed_streams.insert(stream_id.to_string());
+                    if !active.terminal {
+                        active.terminal = true;
+                        if let Some(id) = &active.stream.playback_id {
+                            self.results.push((id.clone(), VideoPlaybackOutcome::Error));
+                        }
+                    }
                     return;
                 }
             }
@@ -401,6 +436,7 @@ struct ActiveVideoStream {
     frames: Vec<DecodedVideoFrame>,
     #[cfg(feature = "native-video-mp4")]
     movie: Option<movie::Movie>,
+    terminal: bool,
     total_duration_ms: f64,
     anchor_time: Duration,
     anchor_position_ms: f64,
@@ -421,6 +457,7 @@ impl ActiveVideoStream {
             stream,
             frames,
             total_duration_ms,
+            terminal: false,
             #[cfg(feature = "native-video-mp4")]
             movie: None,
             anchor_time: started_at,
@@ -589,6 +626,115 @@ mod tests {
         0x00, 0xff, 0xff, 0xff, 0x21, 0xf9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00,
         0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00, 0x3b,
     ];
+
+    #[cfg(feature = "native-video-mp4")]
+    #[test]
+    fn decodes_movie_frames_and_reports_completion_once() {
+        let clock = ManualClock::default();
+        let mut backend = PackageVideoBackend::with_clock(clock.clone());
+        let mut stream = stream_state(["runtime-pack"]);
+        stream.asset_name = "opening.mp4".into();
+        stream.playback_id = Some("intro".into());
+        stream.looped = false;
+        backend
+            .apply_video_asset_loads(&[VideoBackendAssetLoad {
+                stream_id: stream.id.clone(),
+                resource_id: stream.decoder_resource_id.clone(),
+                asset_type: stream.asset_type.clone(),
+                asset_name: stream.asset_name.clone(),
+                package_id: Some("runtime-pack".into()),
+                bytes: include_bytes!("video_backend/test-avc.mp4").to_vec(),
+            }])
+            .unwrap();
+        backend
+            .apply_video_commands(&plan_for(&stream, VideoBackendCommandKind::StartStream))
+            .unwrap();
+        let first = backend
+            .drain_video_frame_textures()
+            .pop()
+            .expect("first decoded texture");
+        clock.set_ms(250);
+        backend
+            .apply_video_commands(&tick_plan_for(&stream))
+            .unwrap();
+        let second = backend
+            .drain_video_frame_textures()
+            .pop()
+            .expect("second decoded texture");
+        assert_eq!((first.width, first.height), (64, 48));
+        assert!(
+            first.rgba != second.rgba,
+            "different presentation times must display different pixels"
+        );
+        clock.set_ms(1500);
+        for _ in 0..2 {
+            backend
+                .apply_video_commands(&tick_plan_for(&stream))
+                .unwrap();
+        }
+        assert_eq!(
+            backend.drain_playback_results(),
+            vec![("intro".into(), VideoPlaybackOutcome::Ended)]
+        );
+    }
+
+    #[test]
+    fn layered_players_keep_their_frames_and_clocks_across_a_cg_replacement() {
+        use quajs_wgpu_renderer::projection::background::BackgroundProjection;
+        use quajs_wgpu_renderer::video::plan_video_backend_commands;
+        use serde_json::json;
+        let projection = |layers: Vec<(&str, &str, u64)>| {
+            serde_json::from_value::<BackgroundProjection>(json!({"mode":"layered","layers":
+                layers.into_iter().map(|(id, slot, seek)| json!({"id":id,"assetName":"clip.gif","assetType":"video",
+                "video":{"assetName":"clip.gif","slot":slot,"seekMs":seek,"loop":true}})).collect::<Vec<_>>() })).unwrap()
+        };
+        let background = projection(vec![
+            ("temporary-a", "rear", 0),
+            ("temporary-b", "front", 25),
+        ]);
+        let clock = ManualClock::default();
+        let mut backend = PackageVideoBackend::with_clock(clock.clone());
+        let plan = plan_video_backend_commands(
+            &Default::default(),
+            Some(&background),
+            &Default::default(),
+        );
+        for stream in plan.next_streams.values() {
+            backend
+                .apply_video_asset_loads(&[VideoBackendAssetLoad {
+                    stream_id: stream.id.clone(),
+                    resource_id: stream.decoder_resource_id.clone(),
+                    asset_type: "video".into(),
+                    asset_name: stream.asset_name.clone(),
+                    package_id: None,
+                    bytes: two_frame_gif_bytes(),
+                }])
+                .unwrap();
+        }
+        backend.apply_video_commands(&plan).unwrap();
+        let frames = backend.drain_video_frame_textures();
+        assert_eq!(frames.len(), 2);
+        for frame in frames {
+            let expected = if plan.next_streams[&frame.stream_id].seek_ms == Some(0.0) {
+                [255, 0, 0, 255]
+            } else {
+                [0, 0, 255, 255]
+            };
+            assert_eq!(frame.rgba, expected);
+        }
+        clock.set_ms(25);
+        let settled = projection(vec![("cg", "rear", 0)]);
+        let plan =
+            plan_video_backend_commands(&plan.next_streams, Some(&settled), &Default::default());
+        backend.apply_video_commands(&plan).unwrap();
+        assert_eq!(backend.diagnostics().decoded_stream_count, 2);
+        assert_eq!(backend.video_frame_resources().len(), 1);
+        assert_eq!(
+            backend.drain_video_frame_textures()[0].rgba,
+            [0, 0, 255, 255]
+        );
+        assert_eq!(backend.drain_video_frame_texture_releases().len(), 1);
+    }
 
     #[test]
     fn decodes_package_loaded_gif_frame_texture() {
@@ -981,6 +1127,7 @@ mod tests {
 
     fn stream_state<const N: usize>(packages: [&str; N]) -> VideoBackendStreamState {
         VideoBackendStreamState {
+            playback_id: None,
             id: "background:video".to_string(),
             asset_type: "video".to_string(),
             asset_name: "movies/opening.gif".to_string(),

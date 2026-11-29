@@ -86,3 +86,17 @@ fn preserves_projection_order_for_commands_in_the_same_paint_layer() {
         ]
     );
 }
+
+#[test]
+fn a_high_scene_z_does_not_outrank_a_negative_screen_z() {
+    let mut graph = RenderGraph::new(test_layout());
+    let mut scene = command("scene", RenderPlane::Scene, DrawCommandKind::Rect).z_index(i32::MAX);
+    let mut screen =
+        command("screen", RenderPlane::Screen, DrawCommandKind::Rect).z_index(i32::MIN);
+    scene.interactive = true;
+    screen.interactive = true;
+    let (x, y) = (screen.bounds.x + 1.0, screen.bounds.y + 1.0);
+    graph.extend([screen, scene]);
+    assert_eq!(graph.commands()[1].id, "screen");
+    assert_eq!(graph.hit_test(x, y).unwrap().id, "screen");
+}

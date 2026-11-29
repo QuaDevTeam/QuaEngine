@@ -580,16 +580,6 @@ impl NativeWindowSmokeApp {
             self.clear_window_input()?;
         }
         self.frame_resources_pending = preparing;
-        #[cfg(feature = "javascriptcore")]
-        if let (Some(product), Some(progress)) = (
-            &self.jsc_product,
-            &loop_frame.product_frame.asset_preparation_update,
-        ) {
-            product.dispatch_renderer_intent(quajs_native_runtime::NativeRendererIntent {
-                r#type: "asset-loading/renderer-progress".into(),
-                payload_json: Some(progress.to_string()),
-            })?;
-        }
         let presented_e2e_final_frame = should_shutdown_after_next_frame
             && self.demo_e2e.is_complete()
             && loop_frame.shutdown.is_some();

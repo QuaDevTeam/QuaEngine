@@ -262,6 +262,7 @@ fn lifecycle_report(
 
 fn video_stream_state() -> VideoBackendStreamState {
     VideoBackendStreamState {
+        playback_id: None,
         id: "background:video".to_string(),
         asset_type: "video".to_string(),
         asset_name: "movies/opening.gif".to_string(),

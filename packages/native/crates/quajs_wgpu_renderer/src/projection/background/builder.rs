@@ -9,12 +9,12 @@ use crate::projection::safety::{
 };
 use crate::render_graph::{
     CompositeBlendMode, CompositeColorFilter, CompositeMaskMode, DrawCommand, DrawCommandKind,
-    DrawCommandParams, DrawCompositeGroup, ImageDrawParams, RenderGraph, RenderPlane,
+    DrawCommandParams, DrawCompositeGroup, ImageDrawParams, LogicalRect, RenderGraph, RenderPlane,
     VideoDrawParams,
 };
 use crate::resources::ResourceId;
 use crate::stage_layout::ResolvedStageLayout;
-use crate::video::{VideoBackendFrameResourceMap, BACKGROUND_VIDEO_STREAM_ID};
+use crate::video::VideoBackendFrameResourceMap;
 
 use super::layout::{full_stage_rect, media_fit, media_origin, resolve_background_bounds};
 use super::types::{
@@ -58,9 +58,56 @@ pub fn build_background_commands_with_video_frame_resources(
     background: &BackgroundProjection,
     video_frame_resources: &VideoBackendFrameResourceMap,
 ) -> Vec<DrawCommand> {
-    if !is_safe_native_opacity(background.opacity) {
+    if !is_safe_native_opacity(background.opacity)
+        || !is_safe_native_background_geometry(
+            background.x,
+            background.y,
+            background.width,
+            background.height,
+            background.scale,
+        )
+        || !is_safe_native_background_rotation(background.rotation)
+        || !is_safe_native_background_origin(background.origin.as_deref())
+    {
         return Vec::new();
     }
+    if let Some(fade) = &background.crossfade {
+        return mix_background_pictures(
+            layout,
+            &fade.pictures,
+            fade.progress,
+            None,
+            video_frame_resources,
+        );
+    }
+    if let Some(shader) = &background.shader_transition {
+        if let Some(pictures) = &shader.pictures {
+            return mix_background_pictures(
+                layout,
+                pictures,
+                shader.progress,
+                Some(&shader.shader),
+                video_frame_resources,
+            );
+        }
+    }
+    let mut content_layout;
+    let layer_layout = if background.mode == BackgroundMode::Layered {
+        content_layout = layout.clone();
+        content_layout.logical_width = background.width.unwrap_or(layout.logical_width);
+        content_layout.logical_height = background.height.unwrap_or(layout.logical_height);
+        &content_layout
+    } else {
+        layout
+    };
+    let parent_transform = box_transform(
+        full_stage_rect(layer_layout),
+        background.origin.as_deref(),
+        background.x,
+        background.y,
+        background.scale,
+        background.rotation,
+    );
     let mut commands: Vec<DrawCommand> = match background.mode {
         BackgroundMode::Image => background
             .asset_name
@@ -83,7 +130,13 @@ pub fn build_background_commands_with_video_frame_resources(
                     {
                         return None;
                     }
-                    let command = background_layer_command(layout, layer)?;
+                    let command = background_layer_command(
+                        layer_layout,
+                        layer,
+                        background,
+                        parent_transform,
+                        video_frame_resources,
+                    )?;
                     insert_unique_safe_native_dispatch_identifier(&mut seen_layer_ids, &layer.id)
                         .then_some(command)
                 }
@@ -110,8 +163,26 @@ pub fn build_background_commands_with_video_frame_resources(
             background.opacity,
             background.composition.as_ref(),
         );
+        // Input layers are placed before rasterization, so panning can reveal
+        // pixels authored outside the stage. Apply group effects once in that space.
+        let [a, b, c, d, tx, ty] = parent_transform;
         if group.mask_resource_id.is_some() {
-            group.mask_bounds = Some(full_stage_rect(layout));
+            let w = layer_layout.logical_width;
+            let h = layer_layout.logical_height;
+            group.mask_bounds = Some(LogicalRect {
+                x: tx + (a * w + c * h - w * background.scale) * 0.5,
+                y: ty + (b * w + d * h - h * background.scale) * 0.5,
+                width: w * background.scale,
+                height: h * background.scale,
+            });
+            group.mask_rotation = background.rotation;
+            group.mask_scale = background.scale;
+        }
+        group.blur_radius *= background.scale;
+        if let Some(shadow) = &mut group.drop_shadow {
+            let [dx, dy] = shadow.offset;
+            shadow.offset = [a * dx + c * dy, b * dx + d * dy];
+            shadow.sigma *= background.scale;
         }
         for command in &mut commands {
             command.composite_groups.insert(0, group.clone());
@@ -145,13 +216,13 @@ pub fn build_background_commands_with_video_frame_resources(
                     }
                     .into(),
                     z_index: if incoming { 1000 } else { 0 },
-                    transition_shader: incoming.then(|| {
-                        crate::render_graph::CompositeTransitionShader {
-                            bounds: full_stage_rect(layout),
-                            source: transition.shader.wgsl.clone(),
-                            progress: transition.progress,
-                            params: transition.shader.params,
-                        }
+                    transition_shader: incoming.then(|| crate::render_graph::CompositeShader {
+                        bounds: full_stage_rect(layout),
+                        clip: None,
+                        rounded_clips: Vec::new(),
+                        source: transition.shader.wgsl.as_str().into(),
+                        progress: transition.progress,
+                        params: transition.shader.params,
                     }),
                     ..Default::default()
                 },
@@ -159,6 +230,95 @@ pub fn build_background_commands_with_video_frame_resources(
         }
     }
     commands
+}
+
+fn mix_background_pictures(
+    layout: &ResolvedStageLayout,
+    pictures: &super::types::BackgroundTransitionPictures,
+    progress: f32,
+    shader: Option<&super::types::BackgroundShaderDefinition>,
+    videos: &VideoBackendFrameResourceMap,
+) -> Vec<DrawCommand> {
+    let progress = progress.clamp(0.0, 1.0);
+    let mut old =
+        build_background_commands_with_video_frame_resources(layout, &pictures.from, videos);
+    let mut incoming = std::borrow::Cow::Borrowed(&pictures.to);
+    if incoming.mode == BackgroundMode::Video
+        && incoming.video.as_ref().is_some_and(|v| v.slot.is_none())
+    {
+        let video = incoming.to_mut().video.as_mut().unwrap();
+        video.slot = Some("base".into());
+    }
+    let mut new = build_background_commands_with_video_frame_resources(layout, &incoming, videos);
+    // Runtime draw operations and texture bindings are keyed by command ID.
+    // A direct pair of pictures can legitimately use the same main image or layer ID.
+    let incoming_ids: std::collections::BTreeSet<_> = new.iter().map(|c| c.id.as_str()).collect();
+    for command in &mut old {
+        if incoming_ids.contains(command.id.as_str()) {
+            command.id = format!("background:dissolve:from:{}", command.id);
+        }
+    }
+    // An author program can generate pixels even from two empty pictures.
+    // Give its incoming pass a transparent input when there is no drawable.
+    if shader.is_some() && new.is_empty() {
+        new.push(DrawCommand::transparent_input(
+            "background:dissolve:empty".into(),
+            RenderPlane::Scene,
+            full_stage_rect(layout),
+        ));
+    }
+    // A built-in dissolve to or from transparent only needs group opacity.
+    let mix = shader.is_some() || (!old.is_empty() && !new.is_empty());
+    // Keep the public group address on the result of the entire dissolve.
+    let root = DrawCompositeGroup {
+        id: "background:root".into(),
+        ..Default::default()
+    };
+    for (incoming, commands) in [(false, &mut old), (true, &mut new)] {
+        let group = DrawCompositeGroup {
+            id: if incoming {
+                "background:dissolve:to"
+            } else {
+                "background:dissolve:from"
+            }
+            .into(),
+            z_index: i32::from(incoming),
+            opacity: if mix {
+                1.0
+            } else if incoming {
+                progress
+            } else {
+                1.0 - progress
+            },
+            transition_shader: (mix && incoming).then(|| crate::render_graph::CompositeShader {
+                bounds: full_stage_rect(layout),
+                clip: None,
+                rounded_clips: Vec::new(),
+                source: shader
+                    .map_or(crate::render_graph::composite::CROSSFADE_WGSL, |s| {
+                        s.wgsl.as_str()
+                    })
+                    .into(),
+                progress,
+                params: shader.map_or([0.0; 4], |s| s.params),
+            }),
+            ..Default::default()
+        };
+        for command in commands {
+            if command.composite_groups.first() == Some(&root) {
+                command.composite_groups.remove(0);
+            } else if let Some(style) = command.composite_groups.first_mut() {
+                if style.id == root.id {
+                    style.id = format!("{}:style", group.id);
+                }
+            }
+            command
+                .composite_groups
+                .splice(0..0, [root.clone(), group.clone()]);
+        }
+    }
+    old.extend(new);
+    old
 }
 
 fn background_image_command(
@@ -180,14 +340,7 @@ fn background_image_command(
         return None;
     }
 
-    let bounds = resolve_background_bounds(
-        layout,
-        background.x,
-        background.y,
-        background.width,
-        background.height,
-        background.scale,
-    );
+    let bounds = paint_bounds(layout, background);
     let asset_type = resolve_background_asset_type(background.asset_type.as_deref())?;
     let command = DrawCommand::new(id, RenderPlane::Scene, DrawCommandKind::Image, bounds)
         .opacity(background.opacity)
@@ -197,9 +350,9 @@ fn background_image_command(
             asset_type,
             asset_name: asset_name.to_string(),
             fit: media_fit(background.fit),
-            origin: media_origin(background.origin.as_deref()),
+            origin: Default::default(),
             source: full_stage_rect(layout),
-            rotation_degrees: background.rotation,
+            rotation_degrees: 0.0,
             brightness: 1.0,
             saturation: 1.0,
             contrast: 1.0,
@@ -209,19 +362,18 @@ fn background_image_command(
             invert: 0.0,
         }));
 
-    Some(apply_mask_resource(
-        apply_composition(
-            apply_provenance(command, &background.provenance),
-            background.composition.as_ref(),
-            background.scale,
-        ),
-        background.composition.as_ref(),
+    Some(finish_picture(
+        apply_provenance(command, &background.provenance),
+        background,
     ))
 }
 
 fn background_layer_command(
     layout: &ResolvedStageLayout,
     layer: &BackgroundLayerProjection,
+    parent: &BackgroundProjection,
+    parent_transform: [f64; 6],
+    frames: &VideoBackendFrameResourceMap,
 ) -> Option<DrawCommand> {
     if !is_safe_native_background_geometry(layer.x, layer.y, layer.width, layer.height, layer.scale)
         || !is_safe_native_opacity(layer.opacity)
@@ -232,49 +384,39 @@ fn background_layer_command(
         return None;
     }
 
-    let bounds = resolve_background_bounds(
-        layout,
-        layer.x,
-        layer.y,
-        layer.width,
-        layer.height,
-        layer.scale,
-    );
-    let asset_type = resolve_background_asset_type(layer.asset_type.as_deref())?;
-    let command = DrawCommand::new(
-        format!("background:layer:{}", layer.id),
-        RenderPlane::Scene,
-        DrawCommandKind::Image,
-        bounds,
-    )
-    .z_index(layer.z_index)
-    .opacity(layer.opacity)
-    .resource(background_resource_id(&asset_type, &layer.asset_name))
-    .params(DrawCommandParams::Image(ImageDrawParams {
-        sampling: Default::default(),
-        asset_type,
-        asset_name: layer.asset_name.clone(),
-        fit: media_fit(layer.fit),
-        origin: media_origin(layer.origin.as_deref()),
-        source: full_stage_rect(layout),
-        rotation_degrees: layer.rotation,
-        brightness: 1.0,
-        saturation: 1.0,
-        contrast: 1.0,
-        grayscale: 0.0,
-        sepia: 0.0,
-        hue_rotate_radians: 0.0,
-        invert: 0.0,
-    }));
-
-    Some(apply_mask_resource(
-        apply_composition(
-            apply_provenance(command, &layer.provenance),
-            layer.composition.as_ref(),
-            layer.scale,
-        ),
-        layer.composition.as_ref(),
-    ))
+    let origin = media_origin(layer.origin.as_deref());
+    let ox = layer.width.unwrap_or(layout.logical_width) * origin.x;
+    let oy = layer.height.unwrap_or(layout.logical_height) * origin.y;
+    let [a, b, c, d, tx, ty] = parent_transform;
+    let (px, py) = (layer.x + ox, layer.y + oy);
+    let id = format!("background:layer:{}", layer.id);
+    let picture = BackgroundProjection {
+        x: a * px + c * py + tx - ox,
+        y: b * px + d * py + ty - oy,
+        width: layer.width,
+        height: layer.height,
+        scale: layer.scale * parent.scale,
+        rotation: layer.rotation + parent.rotation,
+        opacity: layer.opacity,
+        asset_type: layer.asset_type.clone(),
+        origin: layer.origin.clone(),
+        fit: layer.fit,
+        composition: layer.composition.clone(),
+        provenance: layer.provenance.clone(),
+        ..Default::default()
+    };
+    let mut command = if let Some(video) = layer.video_projection() {
+        background_video_command(layout, &picture, &video, frames)?
+    } else {
+        background_image_command(layout, &id, &layer.asset_name, &picture)?
+    };
+    command.id.clone_from(&id);
+    command.z_index = layer.z_index;
+    for group in &mut command.composite_groups {
+        group.id.clone_from(&id);
+        group.z_index = layer.z_index;
+    }
+    Some(command)
 }
 
 fn background_video_command(
@@ -292,9 +434,14 @@ fn background_video_command(
     }
 
     let asset_type = "video".to_string();
-    let frame_resource_id = video_frame_resources
-        .get(BACKGROUND_VIDEO_STREAM_ID)
-        .map(|frame| frame.resource_id.clone());
+    let frame = if video.slot.is_none() && !video_frame_resources.is_empty() {
+        video_frame_resources
+            .get(&video.in_base_slot().stream_id())
+            .or_else(|| video_frame_resources.get(crate::video::BACKGROUND_VIDEO_STREAM_ID))
+    } else {
+        video_frame_resources.get(&video.stream_id())
+    };
+    let frame_resource_id = frame.map(|frame| frame.resource_id.clone());
     let poster_asset_name = video
         .poster
         .as_deref()
@@ -304,7 +451,7 @@ fn background_video_command(
         "background:video",
         RenderPlane::Scene,
         DrawCommandKind::VideoFrame,
-        full_stage_rect(layout),
+        paint_bounds(layout, background),
     )
     .opacity(background.opacity)
     .params(DrawCommandParams::Video(VideoDrawParams {
@@ -319,7 +466,7 @@ fn background_video_command(
         seek_ms: video.seek_ms,
         offset_ms: video.offset_ms,
         fit: media_fit(background.fit),
-        origin: media_origin(background.origin.as_deref()),
+        origin: Default::default(),
         source: full_stage_rect(layout),
         fallback_reason: frame_resource_id
             .is_none()
@@ -332,11 +479,73 @@ fn background_video_command(
         command = command.resource(background_resource_id("images", poster));
     }
 
-    let command = apply_provenance(command, &video.provenance);
-    Some(apply_mask_resource(
-        apply_composition(command, background.composition.as_ref(), 1.0),
-        background.composition.as_ref(),
+    let mut command = apply_provenance(command, &background.provenance);
+    if let Some(owner) = &command.owner_package_id {
+        command.required_package_ids.insert(owner.clone());
+    }
+    Some(finish_picture(
+        apply_provenance(command, &video.provenance),
+        background,
     ))
+}
+
+fn paint_bounds(layout: &ResolvedStageLayout, bg: &BackgroundProjection) -> LogicalRect {
+    let translated = bg.scale == 1.0 && bg.rotation == 0.0;
+    resolve_background_bounds(
+        layout,
+        if translated { bg.x } else { 0.0 },
+        if translated { bg.y } else { 0.0 },
+        bg.width,
+        bg.height,
+        1.0,
+    )
+}
+
+fn box_transform(
+    bounds: LogicalRect,
+    origin: Option<&str>,
+    x: f64,
+    y: f64,
+    scale: f64,
+    degrees: f64,
+) -> [f64; 6] {
+    let origin = media_origin(origin);
+    let (px, py) = (bounds.width * origin.x, bounds.height * origin.y);
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (a, b) = (scale * cos, scale * sin);
+    [
+        a,
+        b,
+        -b,
+        a,
+        x + px - a * px + b * py,
+        y + py - b * px - a * py,
+    ]
+}
+
+fn finish_picture(command: DrawCommand, bg: &BackgroundProjection) -> DrawCommand {
+    let mut command = apply_mask_resource(
+        apply_composition(command, bg.composition.as_ref()),
+        bg.composition.as_ref(),
+    );
+    if bg.scale != 1.0 || bg.rotation != 0.0 {
+        if command.composite_groups.is_empty() {
+            command.composite_groups.push(DrawCompositeGroup {
+                id: command.id.clone(),
+                z_index: command.z_index,
+                ..Default::default()
+            });
+        }
+        command.composite_groups[0].transform = box_transform(
+            command.bounds,
+            bg.origin.as_deref(),
+            bg.x,
+            bg.y,
+            bg.scale,
+            bg.rotation,
+        );
+    }
+    command
 }
 
 fn apply_provenance(mut command: DrawCommand, provenance: &PackageProvenance) -> DrawCommand {
@@ -366,7 +575,6 @@ fn resolve_background_asset_type(asset_type: Option<&str>) -> Option<String> {
 fn apply_composition(
     mut command: DrawCommand,
     composition: Option<&BackgroundCompositionProjection>,
-    scale: f64,
 ) -> DrawCommand {
     if let Some(composition) = composition {
         let mut group = composition_group(
@@ -375,21 +583,8 @@ fn apply_composition(
             command.opacity,
             Some(composition),
         );
-        if let Some(shadow) = &mut group.drop_shadow {
-            shadow.sigma *= scale;
-            shadow.offset = shadow.offset.map(|n| n * scale);
-            if let DrawCommandParams::Image(image) = &command.params {
-                let (sin, cos) = image.rotation_degrees.to_radians().sin_cos();
-                let [x, y] = shadow.offset;
-                shadow.offset = [x * cos - y * sin, x * sin + y * cos];
-            }
-        }
         if group.mask_resource_id.is_some() {
             group.mask_bounds = Some(command.bounds);
-            group.mask_scale = scale;
-            if let DrawCommandParams::Image(image) = &command.params {
-                group.mask_rotation = image.rotation_degrees;
-            }
         }
         if composition.isolation
             || group.blend_mode != CompositeBlendMode::Normal
@@ -441,6 +636,7 @@ fn composition_group(
         .unwrap_or_default();
     DrawCompositeGroup {
         transition_shader: None,
+        layer_shader: None,
         character_lighting: None,
         transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
         id: id.to_string(),

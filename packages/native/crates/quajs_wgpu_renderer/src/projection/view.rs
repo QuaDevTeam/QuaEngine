@@ -1,4 +1,5 @@
 pub mod builder;
+mod shaders;
 pub mod types;
 
 pub use builder::{

@@ -46,6 +46,7 @@ fn null_video_backend_does_not_request_assets_by_default() {
 
 fn stream_state(asset_name: &str) -> VideoBackendStreamState {
     VideoBackendStreamState {
+        playback_id: None,
         id: "background:video".to_string(),
         asset_type: "video".to_string(),
         asset_name: asset_name.to_string(),

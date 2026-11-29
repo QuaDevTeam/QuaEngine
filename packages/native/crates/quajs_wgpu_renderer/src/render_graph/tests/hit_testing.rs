@@ -73,3 +73,30 @@ fn hit_test_respects_command_clip_bounds() {
     assert_eq!(graph.hit_test(80.0, 80.0).unwrap().id, "button");
     assert!(graph.hit_test(80.0, 130.0).is_none());
 }
+
+#[test]
+fn transparent_transformed_buttons_receive_hits_inside_their_css_border_box() {
+    let mut graph = RenderGraph::new(test_layout());
+    let mut button = DrawCommand::new(
+        "button",
+        RenderPlane::Safe,
+        DrawCommandKind::UiSurface,
+        LogicalRect {
+            x: 0.0,
+            y: 0.0,
+            width: 20.0,
+            height: 10.0,
+        },
+    )
+    .interactive(true);
+    button.composite_groups.push(DrawCompositeGroup {
+        id: "fading".into(),
+        opacity: 0.0,
+        transform: [1.0, 0.0, 0.0, 1.0, 8.0, 4.0],
+        ..Default::default()
+    });
+    graph.push(button);
+    assert_eq!(graph.hit_test(8.0, 4.0).unwrap().id, "button");
+    assert!(graph.hit_test(28.0, 6.0).is_none());
+    assert!(graph.hit_test(16.0, 14.0).is_none());
+}

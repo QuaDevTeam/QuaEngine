@@ -28,7 +28,6 @@ pub(super) struct EngineSurfacePainter<'a> {
     pub commands: &'a mut Vec<DrawCommand>,
     pub overlay: &'a UiOverlayProjection,
     pub base: i32,
-    pub opacity: f32,
 }
 
 impl EngineSurfacePainter<'_> {
@@ -63,7 +62,7 @@ impl NativePaintHost for EngineSurfacePainter<'_> {
                 z,
                 entry.clips,
                 entry.offset,
-                self.opacity,
+                1.0,
             );
         } else if entry.paints_box() {
             append_painted_surface_node_commands(
@@ -73,7 +72,7 @@ impl NativePaintHost for EngineSurfacePainter<'_> {
                 z,
                 entry.clips,
                 entry.offset,
-                self.opacity,
+                1.0,
             );
         }
         if entry.node.provenance.is_empty() && !entry.provenance.is_empty() {
@@ -105,12 +104,26 @@ impl NativePaintHost for EngineSurfacePainter<'_> {
             ));
         }
         let z = self.depth(entry.span.start);
+        if start == self.commands.len() && !entry.node.shaders.is_empty() {
+            let id = format!("ui:{}:{}", self.overlay.element_id, entry.node.id);
+            let input = DrawCommand::transparent_input(
+                id,
+                crate::render_graph::RenderPlane::Screen,
+                node_rect(entry.node.bounds, entry.offset),
+            )
+            .z_index(z)
+            .clip_bounds(entry.clips.iter().copied());
+            let input = super::helpers::apply_provenance(input, &self.overlay.provenance);
+            self.commands
+                .push(super::helpers::apply_provenance(input, entry.provenance));
+        }
         finish_group(
             self.commands,
             start,
             self.overlay,
             entry.node,
             entry.offset,
+            entry.clips,
             z,
         );
     }
@@ -122,8 +135,24 @@ fn finish_group(
     overlay: &UiOverlayProjection,
     node: &UiSurfaceNodeProjection,
     offset: SurfaceNodeOffset,
+    clips: &[LogicalRect],
     z_base: i32,
 ) {
+    for (index, shader) in node.shaders.iter().enumerate() {
+        let group = crate::render_graph::DrawCompositeGroup::shader(
+            format!("shader:ui:{}:{}:{index}", overlay.element_id, node.id),
+            z_base,
+            node_rect(node.bounds, offset),
+            shader,
+        )
+        .with_shader_clips(clips, &[]);
+        for command in &mut commands[start..] {
+            command.composite_groups.insert(0, group.clone());
+            for variant in command.interaction_variants.values_mut() {
+                variant.composite_groups.insert(0, group.clone());
+            }
+        }
+    }
     let opacity = node.opacity * resolve_opacity(&node.style, 1.0);
     let blur_radius = node.style.filter.map_or(0.0, |f| f.blur);
     if opacity < 1.0
@@ -181,6 +210,20 @@ fn finish_group(
     let mut descendants = Vec::new();
     descendant_ids(node, &overlay.element_id, &mut descendants);
     for command in &mut commands[start..] {
+        // Child shaders can create opaque pixels from transparent input. Apply
+        // the ancestor's overflow shape again to their output.
+        if node.clip_children || node.kind == UiSurfaceNodeKind::Scroll {
+            for group in command.composite_groups.iter_mut().chain(
+                command
+                    .interaction_variants
+                    .values_mut()
+                    .flat_map(|variant| &mut variant.composite_groups),
+            ) {
+                if let Some(shader) = &mut group.layer_shader {
+                    shader.rounded_clips.push(clip);
+                }
+            }
+        }
         let own = (command.id == id || command.id.starts_with(&format!("{id}:")))
             && !descendants.iter().any(|child_id| {
                 command.id == *child_id || command.id.starts_with(&format!("{child_id}:"))

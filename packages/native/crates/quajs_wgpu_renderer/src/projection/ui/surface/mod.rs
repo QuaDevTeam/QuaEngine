@@ -30,7 +30,6 @@ pub fn build_ui_surface_node_commands(
         commands: &mut commands,
         overlay,
         base: base_z_index.saturating_add(SURFACE_NODE_Z_OFFSET),
-        opacity: overlay.presence_opacity,
     };
     quaui::renderer::paint_surface(root, SurfaceNodeOffset { x, y }, &mut painter);
     commands

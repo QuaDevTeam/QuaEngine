@@ -15,6 +15,30 @@ use super::JsonProjectionValidator;
 
 impl JsonProjectionValidator {
     pub(super) fn validate_background(&mut self, background: &BackgroundProjection) {
+        let mix = background
+            .crossfade
+            .as_ref()
+            .map(|f| (&f.pictures, f.progress))
+            .or_else(|| {
+                let shader = background.shader_transition.as_ref()?;
+                Some((shader.pictures.as_deref()?, shader.progress))
+            });
+        if let Some((pictures, progress)) = mix {
+            if !(0.0..=1.0).contains(&progress)
+                || [&pictures.from, &pictures.to]
+                    .into_iter()
+                    .any(|side| side.crossfade.is_some() || side.shader_transition.is_some())
+            {
+                self.errors.push(NativeRendererJsonValidationError {
+                    path: "view.background".into(),
+                    asset_name: String::new(),
+                    reason: "requires normalized progress and two settled pictures".into(),
+                });
+                return;
+            }
+            self.validate_background(&pictures.from);
+            self.validate_background(&pictures.to);
+        }
         self.validate_provenance("view.background.provenance", &background.provenance);
         if background
             .character_lighting
@@ -81,6 +105,9 @@ impl JsonProjectionValidator {
                 &format!("{layer_path}.composition"),
                 layer.composition.as_ref(),
             );
+            if let Some(video) = &layer.video {
+                self.validate_background_video(&format!("{layer_path}.video"), video);
+            }
             self.validate_z_index(
                 &format!("{layer_path}.zIndex"),
                 layer.z_index,
@@ -89,31 +116,24 @@ impl JsonProjectionValidator {
             self.validate_provenance(&format!("{layer_path}.provenance"), &layer.provenance);
         }
         if let Some(video) = &background.video {
-            self.validate_background_video(video);
+            self.validate_background_video("view.background.video", video);
         }
     }
 
-    fn validate_background_video(&mut self, video: &BackgroundVideoProjection) {
-        self.validate_asset_reference("view.background.video.assetName", &video.asset_name);
+    fn validate_background_video(&mut self, path: &str, video: &BackgroundVideoProjection) {
+        self.validate_asset_reference(&format!("{path}.assetName"), &video.asset_name);
         if let Some(poster) = &video.poster {
-            self.validate_asset_reference("view.background.video.poster", poster);
+            self.validate_asset_reference(&format!("{path}.poster"), poster);
         }
         if let Some(origin) = &video.origin {
-            self.validate_background_origin("view.background.video.origin", origin);
+            self.validate_background_origin(&format!("{path}.origin"), origin);
         }
-        self.validate_background_opacity("view.background.video.opacity", video.opacity);
-        self.validate_video_volume("view.background.video.volume", video.volume);
-        self.validate_video_playback_rate(
-            "view.background.video.playbackRate",
-            video.playback_rate,
-        );
-        self.validate_video_position("view.background.video.seekMs", "seekMs", video.seek_ms);
-        self.validate_video_position(
-            "view.background.video.offsetMs",
-            "offsetMs",
-            video.offset_ms,
-        );
-        self.validate_provenance("view.background.video.provenance", &video.provenance);
+        self.validate_background_opacity(&format!("{path}.opacity"), video.opacity);
+        self.validate_video_volume(&format!("{path}.volume"), video.volume);
+        self.validate_video_playback_rate(&format!("{path}.playbackRate"), video.playback_rate);
+        self.validate_video_position(&format!("{path}.seekMs"), "seekMs", video.seek_ms);
+        self.validate_video_position(&format!("{path}.offsetMs"), "offsetMs", video.offset_ms);
+        self.validate_provenance(&format!("{path}.provenance"), &video.provenance);
     }
 
     fn validate_background_composition(

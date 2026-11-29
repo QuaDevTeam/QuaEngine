@@ -128,6 +128,10 @@ impl NativeTextureUploadSink
             .retain_pending_texture_uploads(ids);
     }
 
+    fn needs_shader_redraw(&self) -> bool {
+        self.runtime_executor().device().needs_shader_redraw()
+    }
+
     fn background_shader_status(&self, source: &str) -> Result<bool, String> {
         self.runtime_executor()
             .device()

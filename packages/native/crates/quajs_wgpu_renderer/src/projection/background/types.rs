@@ -99,6 +99,8 @@ pub enum BackgroundFit {
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundProjection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crossfade: Option<Box<BackgroundCrossfade>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preparation_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shader_transition: Option<BackgroundShaderProjection>,
@@ -141,6 +143,7 @@ pub struct BackgroundProjection {
 impl Default for BackgroundProjection {
     fn default() -> Self {
         Self {
+            crossfade: None,
             preparation_id: None,
             shader_transition: None,
             mode: BackgroundMode::Image,
@@ -167,6 +170,8 @@ impl Default for BackgroundProjection {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundLayerProjection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<BackgroundVideoProjection>,
     pub id: String,
     pub asset_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -200,9 +205,28 @@ pub struct BackgroundLayerProjection {
 }
 
 impl BackgroundLayerProjection {
+    pub(crate) fn video_projection(&self) -> Option<BackgroundVideoProjection> {
+        if self.asset_type.as_deref() != Some("video") {
+            return None;
+        }
+        let mut video = self
+            .video
+            .clone()
+            .unwrap_or_else(|| BackgroundVideoProjection::new(&self.asset_name));
+        video.asset_name.clone_from(&self.asset_name);
+        video
+            .slot
+            .get_or_insert_with(|| format!("layer:{}", self.id));
+        if video.provenance.is_empty() {
+            video.provenance = self.provenance.clone();
+        }
+        Some(video)
+    }
+
     pub fn new(id: impl Into<String>, asset_name: impl Into<String>) -> Self {
         Self {
             id: id.into(),
+            video: None,
             asset_name: asset_name.into(),
             asset_type: None,
             visible: true,
@@ -225,6 +249,10 @@ impl BackgroundLayerProjection {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundVideoProjection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playback_id: Option<String>,
     pub asset_name: String,
     #[serde(default, rename = "loop", skip_serializing_if = "Option::is_none")]
     pub looped: Option<bool>,
@@ -251,8 +279,41 @@ pub struct BackgroundVideoProjection {
 }
 
 impl BackgroundVideoProjection {
+    pub(crate) fn in_base_slot(&self) -> Self {
+        let mut scoped = self.clone();
+        scoped.slot = Some("base".into());
+        scoped
+    }
+
+    /// Identifies a player across temporary paint IDs and separates simultaneous plays.
+    pub(crate) fn stream_id(&self) -> String {
+        let Some(slot) = &self.slot else {
+            return crate::video::BACKGROUND_VIDEO_STREAM_ID.into();
+        };
+        use std::fmt::Write;
+        let mut id = String::from(crate::video::BACKGROUND_VIDEO_STREAM_ID);
+        for part in [
+            slot.as_str(),
+            &self.asset_name,
+            self.playback_id.as_deref().unwrap_or(""),
+            self.provenance.safe_content_package_id().unwrap_or(""),
+        ] {
+            id.push(':');
+            for byte in part.bytes() {
+                if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_') {
+                    id.push(char::from(byte));
+                } else {
+                    write!(id, "%{byte:02x}").unwrap();
+                }
+            }
+        }
+        id
+    }
+
     pub fn new(asset_name: impl Into<String>) -> Self {
         Self {
+            slot: None,
+            playback_id: None,
             asset_name: asset_name.into(),
             looped: None,
             muted: None,
@@ -276,6 +337,8 @@ fn default_background_fit() -> BackgroundFit {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundShaderProjection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pictures: Option<Box<BackgroundTransitionPictures>>,
     pub shader: BackgroundShaderDefinition,
     pub progress: f32,
     pub incoming_layer_ids: Vec<String>,
@@ -285,4 +348,17 @@ pub struct BackgroundShaderDefinition {
     pub wgsl: String,
     #[serde(default)]
     pub params: [f32; 4],
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct BackgroundCrossfade {
+    pub progress: f32,
+    #[serde(flatten)]
+    pub pictures: BackgroundTransitionPictures,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct BackgroundTransitionPictures {
+    pub from: BackgroundProjection,
+    pub to: BackgroundProjection,
 }

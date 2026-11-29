@@ -89,7 +89,8 @@ pub(crate) fn append_view_commands_with_measurement(
     }
 
     if let Some(ui) = &view.ui {
-        append_ui_commands(graph, ui);
+        let ui = super::shaders::ui_with_shaders(ui, &view.layer_shaders);
+        append_ui_commands(graph, &ui);
         for command in graph
             .commands_mut()
             .iter_mut()
@@ -112,7 +113,9 @@ pub(crate) fn append_view_commands_with_measurement(
     if let Some(scene_transition) = &view.scene_transition {
         append_scene_transition_commands(graph, scene_transition);
     }
+    super::shaders::apply(graph, &view.layer_shaders);
     apply_motion(graph, view);
+    super::shaders::apply_groups(graph, &view.layer_shaders);
 }
 
 fn apply_motion(graph: &mut RenderGraph, view: &ViewProjection) {
@@ -203,7 +206,7 @@ fn apply_motion(graph: &mut RenderGraph, view: &ViewProjection) {
         }
         if command.id.starts_with("dialogue:") {
             if let Some(group) = &dialogue {
-                prepend_motion_group(command, group);
+                command.prepend_group(group);
             }
         }
         if command.id.starts_with("choice:") || command.id.starts_with("choices:") {
@@ -217,28 +220,18 @@ fn apply_motion(graph: &mut RenderGraph, view: &ViewProjection) {
                     command.bounds,
                     false,
                 ) {
-                    prepend_motion_group(command, &group);
+                    command.prepend_group(&group);
                 }
             }
             if let Some(group) = &choices {
-                prepend_motion_group(command, group);
+                command.prepend_group(group);
             }
         }
         if let Some((_, group)) = overlays.iter().find(|(id, _)| {
             command.id == format!("ui:{id}") || command.id.starts_with(&format!("ui:{id}:"))
         }) {
-            prepend_motion_group(command, group);
+            command.prepend_group(group);
         }
     }
     graph.sort_commands();
-}
-
-fn prepend_motion_group(
-    command: &mut crate::render_graph::DrawCommand,
-    group: &crate::render_graph::DrawCompositeGroup,
-) {
-    command.composite_groups.insert(0, group.clone());
-    for variant in command.interaction_variants.values_mut() {
-        variant.composite_groups.insert(0, group.clone());
-    }
 }

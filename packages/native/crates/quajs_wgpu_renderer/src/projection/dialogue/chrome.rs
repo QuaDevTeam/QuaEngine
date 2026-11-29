@@ -233,8 +233,5 @@ pub(super) fn build(
             commands.push(command);
         }
     }
-    for command in &mut commands {
-        command.opacity *= dialogue.presence_opacity;
-    }
     commands
 }

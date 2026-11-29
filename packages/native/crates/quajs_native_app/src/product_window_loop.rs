@@ -14,6 +14,7 @@ use crate::product_window::{
 };
 use crate::texture_sync::{
     NativeTextureBundleLifecycleSyncReport, NativeTextureCleanedClearResult,
+    NativeTextureUploadSink,
 };
 
 pub(crate) type NativeProductWindowInMemoryLoop = NativeProductWindowLoop<InMemoryNativeHostApi>;
@@ -294,7 +295,9 @@ where
     }
 
     pub(crate) fn needs_more_frames(&self) -> bool {
-        self.state.needs_more_frames() || self.has_active_interaction_transition()
+        self.state.needs_more_frames()
+            || self.has_active_interaction_transition()
+            || self.runtime.renderer().backend().needs_shader_redraw()
     }
 
     pub(crate) fn has_active_interaction_transition(&self) -> bool {

@@ -282,6 +282,7 @@ impl NativeHostApi for RecordingVideoHost {
 
 fn stream<const N: usize>(asset_name: &str, packages: [&str; N]) -> VideoBackendStreamState {
     VideoBackendStreamState {
+        playback_id: None,
         id: "background:video".to_string(),
         asset_type: "video".to_string(),
         asset_name: asset_name.to_string(),

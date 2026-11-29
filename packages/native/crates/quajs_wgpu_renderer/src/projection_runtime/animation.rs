@@ -16,6 +16,7 @@ pub fn apply_animations(view: &mut Map<String, Value>, animations: &Value, now_m
             character.remove("spriteLayerAnimationValues");
         }
     }
+    let mut shaders = Vec::new();
     let mut active = 0usize;
     for animation in animations {
         let Some(animation) = animation.as_object() else {
@@ -50,6 +51,18 @@ pub fn apply_animations(view: &mut Map<String, Value>, animations: &Value, now_m
             ) else {
                 continue;
             };
+            if target == "shader:layer" && property == "progress" {
+                if let (Some(program), Some(id)) = (
+                    animation.get("layerShader").and_then(Value::as_object),
+                    animation.get("id"),
+                ) {
+                    let mut shader = program.clone();
+                    shader.insert("id".into(), id.clone());
+                    shader.insert("progress".into(), value);
+                    shaders.push(Value::Object(shader));
+                }
+                continue;
+            }
             if target.starts_with("spriteLayer:") {
                 crate::projection::character::animation::collect_sample(
                     view, target, property, &value,
@@ -86,6 +99,11 @@ pub fn apply_animations(view: &mut Map<String, Value>, animations: &Value, now_m
             }
         }
     }
+    if shaders.is_empty() {
+        view.remove("layerShaders");
+    } else {
+        view.insert("layerShaders".into(), Value::Array(shaders));
+    }
     active
 }
 
@@ -120,6 +138,22 @@ fn target_objects<'a>(
     } else if target == "background:main" {
         if let Some(object) = view.get_mut("background").and_then(Value::as_object_mut) {
             result.push(object);
+        }
+    } else if let Some(id) = target.strip_prefix("backgroundTransition:") {
+        if let Some(shader) = view
+            .get_mut("background")
+            .filter(|bg| bg.get("preparationId").and_then(Value::as_str) == Some(id))
+            .and_then(|bg| {
+                let key = if bg.get("crossfade").is_some() {
+                    "crossfade"
+                } else {
+                    "shaderTransition"
+                };
+                bg.get_mut(key)
+            })
+            .and_then(Value::as_object_mut)
+        {
+            result.push(shader);
         }
     } else if let Some(id) = target.strip_prefix("backgroundLayer:") {
         if let Some(layers) = view

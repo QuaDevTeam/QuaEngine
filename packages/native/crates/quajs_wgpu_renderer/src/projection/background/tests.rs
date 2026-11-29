@@ -45,7 +45,9 @@ fn builds_main_image_background_command() {
             assert_eq!(params.asset_type, "images");
             assert_eq!(params.asset_name, "bg/school.png");
             assert_eq!(params.fit, MediaFit::Cover);
-            assert_eq!(params.rotation_degrees, 12.5);
+            assert_eq!(params.rotation_degrees, 0.0);
+            let [a, b, _, _, _, _] = command.composite_groups[0].transform;
+            assert!((b.atan2(a).to_degrees() - 12.5).abs() < 1e-8);
         }
         _ => panic!("expected image draw params"),
     }
@@ -187,18 +189,19 @@ fn builds_visible_layered_background_commands_in_scene_plane() {
             "background:layer:light"
         ]
     );
-    assert_eq!(graph.commands()[0].bounds.x, 50.0);
+    let [a, b, _, _, tx, ty] = graph.commands()[0].composite_groups[1].transform;
+    assert_eq!((tx, ty), (50.0, 60.0));
+    assert!((b.atan2(a).to_degrees() + 8.0).abs() < 1e-8);
     assert_eq!(graph.commands()[0].bounds.width, 640.0);
     match &graph.commands()[0].params {
         DrawCommandParams::Image(params) => {
-            assert_eq!(params.rotation_degrees, -8.0);
+            assert_eq!(params.rotation_degrees, 0.0);
         }
         _ => panic!("expected layer image params"),
     }
     match &graph.commands()[1].params {
         DrawCommandParams::Image(params) => {
-            assert_eq!(params.origin.x, 0.25);
-            assert_eq!(params.origin.y, 0.75);
+            assert_eq!(params.origin, MediaOrigin::default());
         }
         _ => panic!("expected layer image params"),
     }
@@ -854,7 +857,7 @@ fn video_uses_outer_background_appearance_for_frames_and_posters() {
         panic!("video")
     };
     assert_eq!(params.fit, MediaFit::Contain);
-    assert_eq!(params.origin, MediaOrigin { x: 0.0, y: 0.0 });
+    assert_eq!(params.origin, MediaOrigin::default());
     assert_eq!(
         command.resource_ids,
         vec![ResourceId::from("images:poster.png")]

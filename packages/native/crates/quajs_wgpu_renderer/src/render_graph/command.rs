@@ -6,7 +6,10 @@ use crate::stage_layout::StageSafeArea;
 use super::style::{DrawCommandParams, DrawTransition, UiControlDrawParam};
 use super::DrawCompositeGroup;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Deserialize, serde::Serialize,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum RenderPlane {
     Scene,
     Subject,
@@ -82,7 +85,7 @@ pub struct RoundedClip {
 impl RoundedClip {
     pub fn contains(self, x: f64, y: f64) -> bool {
         let b = self.bounds;
-        if b.is_empty() || x < b.x || y < b.y || x > b.x + b.width || y > b.y + b.height {
+        if b.is_empty() || x < b.x || y < b.y || x >= b.x + b.width || y >= b.y + b.height {
             return false;
         }
         let radii = self.resolved_radii();
@@ -198,6 +201,29 @@ impl DrawCommandVariant {
 }
 
 impl LogicalRect {
+    pub(crate) fn corners(self) -> [[f64; 2]; 4] {
+        let (x, y) = (self.x, self.y);
+        [
+            [x, y],
+            [x + self.width, y],
+            [x, y + self.height],
+            [x + self.width, y + self.height],
+        ]
+    }
+
+    pub(crate) fn from_corners(points: [[f64; 2]; 4]) -> Self {
+        let xs = points.map(|p| p[0]);
+        let ys = points.map(|p| p[1]);
+        let x = xs.into_iter().fold(f64::INFINITY, f64::min);
+        let y = ys.into_iter().fold(f64::INFINITY, f64::min);
+        Self {
+            x,
+            y,
+            width: xs.into_iter().fold(f64::NEG_INFINITY, f64::max) - x,
+            height: ys.into_iter().fold(f64::NEG_INFINITY, f64::max) - y,
+        }
+    }
+
     pub fn from_safe_area(safe_area: StageSafeArea) -> Self {
         Self {
             x: safe_area.x,
@@ -262,6 +288,27 @@ impl DrawCommand {
             interaction_group_id: None,
             interaction_variants: BTreeMap::new(),
             interaction_transitions: Vec::new(),
+        }
+    }
+
+    /// A fragment shader may generate pixels even when its input picture is empty.
+    pub(crate) fn transparent_input(id: String, plane: RenderPlane, bounds: LogicalRect) -> Self {
+        let params = super::style::PanelDrawParams {
+            role: "shader-input".into(),
+            corner_radius: 0.0,
+            fill_color: "transparent".into(),
+            border: Default::default(),
+            padding: Default::default(),
+            intent: None,
+            rotation_degrees: 0.0,
+        };
+        Self::new(id, plane, DrawCommandKind::Rect, bounds).params(DrawCommandParams::Panel(params))
+    }
+
+    pub(crate) fn prepend_group(&mut self, group: &DrawCompositeGroup) {
+        self.composite_groups.insert(0, group.clone());
+        for variant in self.interaction_variants.values_mut() {
+            variant.composite_groups.insert(0, group.clone());
         }
     }
 

@@ -111,6 +111,10 @@ impl RealWgpuNativeRenderRuntimeDevice {
             .map_or(Ok(false), |compositor| compositor.transition_status(source))
     }
 
+    pub fn needs_shader_redraw(&self) -> bool {
+        self.compositor.as_ref().is_some_and(|c| c.shader_retry)
+    }
+
     pub fn last_draw_calls(&self) -> u64 {
         self.last_draw_calls
     }

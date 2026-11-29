@@ -250,8 +250,7 @@ fn renders_video_background_json_as_poster_fallback_projection() {
             assert_eq!(params.seek_ms, Some(1_200.0));
             assert_eq!(params.offset_ms, Some(50.0));
             assert_eq!(params.fit, MediaFit::Contain);
-            assert_eq!(params.origin.x, 1.0);
-            assert_eq!(params.origin.y, 0.75);
+            assert_eq!(params.origin, Default::default());
             assert_eq!(
                 params.fallback_reason.as_deref(),
                 Some("native video decode backend is not active")

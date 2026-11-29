@@ -14,6 +14,7 @@ pub mod video;
 pub use capabilities::{
     native_product_input_capabilities, native_wgpu_audio_playback_capability,
     native_wgpu_capabilities, native_wgpu_capabilities_with_audio_playback,
+    native_wgpu_mp4_playback_capability,
 };
 
 #[cfg(all(test, feature = "bench-smoke"))]

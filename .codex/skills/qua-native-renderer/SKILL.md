@@ -18,6 +18,9 @@ The shared TSX/QSS renderer lives in the `packages/quaui` submodule. Read its `A
 
 ## JavaScriptCore integration
 
+For background and HUD composition, compare real adapter readback with Chromium. `node scripts/native-render-audit/background.mjs --offscreen` checks complete frames and overlap regions. Exercise a child entering the stage from outside its parent's box, nested pivots, two simultaneous video slots, and a dissolve whose sides reuse a draw ID. Apply presence opacity once to the completed overlay or dialogue. A fully transparent, interactive CSS box still receives pointer hits inside its border and ancestor clips.
+
+
 Native test fixtures must use process/thread IDs or another portable unique suffix
 in temporary filenames. Rust test thread names contain `::`, which Windows rejects.
 Keep host unit and CLI fixture coverage enabled on every matrix platform.
@@ -567,7 +570,7 @@ Projects may make that first complete frame a loading scene. Demo uses the share
 
 Validate delayed demanded uploads, speculative preloads not blocking, missing assets, real cold startup, title/story navigation and editor embedding/popout/redock. Check the complete Native E2E separately; first-frame resource readiness does not make `OccludedAfterRetry` a successful OS presentation. See `docs/reviews/native-startup-presentation-2026-09-22.md`.
 
-Background replacements keep the outgoing picture visible until `background/ready` returns over the native renderer-intent pipeline. Serialize `preparationId` and `shaderTransition`; the engine starts an ordinary timeline after readiness. `NativeProductRuntime` acknowledges successful texture upload plus shader compilation, or returns a preparation error. Cached frames must continue polling queued uploads; the window keeps drawing while preparation is pending.
+Background replacements keep the outgoing picture visible until `background/ready` returns over the native renderer-intent pipeline. Serialize `preparationId`, `crossfade` and `shaderTransition`; the engine starts an ordinary timeline after readiness. `NativeProductRuntime` acknowledges successful texture upload plus shader compilation, or returns a preparation error. Cached frames must continue polling queued uploads; the window keeps drawing while preparation is pending.
 
 Interactive `RealWgpuNativeRenderRuntimeDevice` image preparation uses a bounded worker for decode, alpha premultiplication, mipmaps and GPU writes. Cancel jobs on resource/package release and discard stale generations before adopting GPU handles. Fixed-frame capture fixtures use synchronous preparation. Custom WGSL defines `transition(uv)` with `sampleFrom`, `sampleTo`, `progress`, and vec4 `params`; incoming groups sample an isolated outgoing backdrop. Shader UVs map the logical stage through the final viewport/DPR conversion. Compilation errors remain readiness errors, never uncaptured wgpu panics. Keep source/pipeline caches bounded and compile outside the interactive frame thread.
 
@@ -658,6 +661,8 @@ Android arm64 uses the pinned Bun WebKit JSConly archives, linked with ICU by `p
 
 Use the renderer's sampled-image lookup for visible images and preloads. It chooses the mounted source package's advertised ASTC or BC7 data using negotiated wgpu device features. Ordinary reads and unsupported devices use the authored image. QNT1 stores logical canvas dimensions, a crop origin and block-aligned storage dimensions, followed by the complete premultiplied mip chain. Preserve the canvas UV transform for images, masks and sprite subrectangles. Count compressed mip bytes in the renderer's residency budget. Verify a real Quack QPK with the ignored `capture_native_texture_qpk_frame` test using `QUA_TEXTURE_QPK` and `QUA_TEXTURE_FRAME`; `QUA_TEXTURE_CAPTURE` writes a PNG, `QUA_TEXTURE_ASYNC=1` runs the interactive upload worker and `QUA_TEXTURE_RGBA=1` exercises device fallback.
 
+Native startup can opt into an eager QPK containing the app module and configured `startupAssets`. Deferred bundle members retain package identity and undergo pinned SHA-256 verification on first access. Test GPU readiness through the interactive window. MP4/AVC backgrounds use a bounded OpenH264 decode pass per frame. The media backend reports `video/result` using the projected playback ID.
+
 ## QuaUI authored surfaces
 
 For pure Rust authoring, start with `quaui::prelude::*`, compose named elements with `child` or `children`, then call `compile` when inputs change and `Surface::paint` to draw at the stage origin. The constructors configure the existing `author::Element` and resolved surface types. Use `Element.layout` and `Element.node` for advanced properties. The standalone bilingual examples and host guide are maintained in `packages/quaui/docs` and published at https://ui.quaengine.com.
@@ -667,3 +672,9 @@ Bind a Rust callback with `on_click_with(&mut actions, callback)` and let the in
 Compile TSX and QSS with `@quajs/quaui/runtime`, or build a typed `quaui::author::Element` in Rust. Both produce one surface. Pass the tree to `quaui::renderer::paint_surface`. Its traversal supplies CSS paint ranks, parent clips, scroll offsets and inherited package metadata. QuaEngine translates those placements into its GPU commands and routes input through the pipeline. Keep game actions in engine adapters. Image, audio and video sources resolve through the active package. Keep player handles stable by overlay and node ID and release them when removed.
 
 Exercise `pnpm --dir packages/quaui test:chromium`, the Rust authoring tests, the `identical_native_frames_hits_and_media_lifetimes_from_both_authors` native test, and `pnpm native:ui:compare` when changing these boundaries. Run `pnpm native:ui:authors` on a desktop GPU to compare full frames from both authors with packaged image, audio, and video assets.
+
+## Programmable composition
+
+QuaUI owns the optional wgpu shader module and pipeline construction for both authoring languages. The native host uses its existing device, encoder and pooled subtree targets for a render plane, group, element or QuaUI node. Single-input effects use premultiplied source-over. Two-input background transitions replace the isolated picture. Preserve per-device pipeline reuse across idle frames, keep pending work eligible for redraw, and present through the existing window loop. Paint order and input picking must follow the same render-plane order. Carry rectangular and rounded ancestor overflow through the shader pass so a shader that generates opaque pixels respects the original clip.
+
+Run `cargo test --manifest-path packages/native/Cargo.toml -p quajs_wgpu_renderer --features real-wgpu-native --test layer_shaders -- --ignored --nocapture` on a real GPU. The fixture checks alpha, nested/adjacent draws, layer and node scopes, invalid programs and the frames around CG completion. Run `node scripts/native-render-audit/background-transitions.mjs --web-only` for the Chromium crossfade pixel reference.

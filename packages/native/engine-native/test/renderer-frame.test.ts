@@ -634,3 +634,18 @@ it('preserves feature scene policy when generating a native surface from plugin 
   expect(result.ui).toMatchObject({ hideHudChrome: true })
   expect(view.dialogue.visible).toBe(true)
 })
+
+it('resolves nested background percentages in logical parent space and keeps video identity across CG layers', () => {
+  const video = { assetName: 'clip.gif', playbackId: 'opening', loop: false, seekMs: 900, metadata: { contentPackageId: 'movie' } }
+  const layout = { preset: 'portrait' }
+  const main = createNativeRendererJsonFrameInput({ background: { mode: 'video', video } }, { layout }).view.background
+  const root = { mode: 'layered', width: '50%', height: '60px', video, layers: [
+    { id: 'inset', assetName: 'other.gif', assetType: 'video', width: '25%', height: '50%' },
+  ] }
+  const layered = createNativeRendererJsonFrameInput({ background: root }, { layout }).view.background
+  expect(main).toMatchObject({ video: { slot: 'base', playbackId: 'opening', loop: false } })
+  expect(layered).toMatchObject({ width: 540, height: 60, layers: [
+    { video: { slot: 'base', playbackId: 'opening', seekMs: 900, provenance: { contentPackageId: 'movie' } } },
+    { width: 135, height: 30, video: { slot: 'layer:inset', assetName: 'other.gif' } },
+  ] })
+})

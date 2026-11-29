@@ -20,7 +20,7 @@ pub enum FocusResult {
 // Use the clipped, transformed graph that was actually presented. A covered
 // button must never be reachable through a controller behind the pointer target.
 fn focus_center(graph: &RenderGraph, command: &DrawCommand) -> Option<(f64, f64)> {
-    if !command.interactive || command.opacity <= 0.0 {
+    if !command.interactive {
         return None;
     }
     let bounds = command.bounds;

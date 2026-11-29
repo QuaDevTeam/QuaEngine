@@ -588,3 +588,27 @@ fn sprite_tracks_share_the_frame_clock_and_disappear_when_the_engine_removes_the
         .unwrap();
     assert!(sampled.json.contains("spriteLayerAnimationValues"));
 }
+
+#[test]
+fn wgsl_progress_uses_the_native_clock_and_clears_stale_samples() {
+    use serde_json::json;
+    let mut view = json!({"layerShaders":[{"id":"stale"}]});
+    let mut tracks = json!([{"id":"color","state":"paused","startedAt":1000,"pausedAt":1070,"duration":200,
+        "delay":40,"playbackRate":2,"loop":2,"direction":"alternate","fill":"forwards",
+        "layerShader":{"target":{"kind":"node","id":"card","overlay":"menu"},"wgsl":"example"},
+        "resolvedTracks":[{"target":"shader:layer","property":"progress","interpolation":"number",
+            "keyframes":[{"at":0,"value":0},{"at":200,"value":1}]}]}]);
+    let sample = |view: &mut serde_json::Value, tracks: &serde_json::Value, now| {
+        super::animation::apply_animations(view.as_object_mut().unwrap(), tracks, now)
+    };
+    assert_eq!(sample(&mut view, &tracks, 1700.), 0);
+    assert_eq!(view["layerShaders"][0]["id"], "color");
+    assert_eq!(view["layerShaders"][0]["progress"], 0.5);
+    tracks[0]["state"] = json!("running");
+    assert_eq!(sample(&mut view, &tracks, 1170.), 1);
+    assert_eq!(view["layerShaders"][0]["progress"], 0.5);
+    assert_eq!(sample(&mut view, &tracks, 1220.), 0);
+    assert_eq!(view["layerShaders"][0]["progress"], 0.0);
+    sample(&mut view, &json!([]), 1230.);
+    assert!(view.get("layerShaders").is_none());
+}

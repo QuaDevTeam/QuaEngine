@@ -7,16 +7,19 @@ import type {
   ViewChoiceProjection,
   ViewDialogueProjection,
   ViewEffectProjection,
+  ViewLayoutInput,
   ViewUiProjection,
 } from '@quajs/render-core'
 import {
   createUiFeatureSurfaceOverlays,
+  createViewLayoutProjection,
   projectAudioProjection,
   projectBackground,
   projectCharacters,
   projectChoices,
   projectDialogue,
   projectEffect,
+  projectLayerShaders,
   projectStageMotion,
   projectUiOverlay,
   resolveBackgroundLayers,
@@ -77,6 +80,7 @@ export function createNativeRendererJsonFrameInput(
 ): NativeRendererJsonFrameInput {
   const frame: NativeRendererJsonFrameInput = {
     view: createNativeRendererViewProjection(view, {
+      layout: options.layout,
       projectAnimations: options.projectAnimations,
       featureSurfaces: options.featureSurfaces,
       now: options.now,
@@ -94,6 +98,7 @@ export function createNativeRendererJsonFrameInput(
 }
 
 export interface CreateNativeRendererViewProjectionOptions {
+  layout?: unknown
   featureSurfaces?: readonly UiFeatureSurfaceEntry[]
   projectAnimations?: boolean
   now?: number
@@ -131,11 +136,15 @@ export function createNativeRendererViewProjection(
     ? projectAudioProjection<Record<string, unknown>>({ ...view, plugins: plugins ?? {} } as unknown as Readonly<QuaViewProjection>, now)
     : plugins?.audio
 
+  const layout = createViewLayoutProjection((options.layout ?? view.layout ?? undefined) as ViewLayoutInput | undefined)
+  const stage = { width: layout.height * layout.aspectRatio, height: layout.height }
+  const layerShaders = projectLayerShaders(animations, now)
   const projected = omitUndefined({
+    layerShaders: layerShaders.length ? layerShaders : undefined,
     sceneTransition: cloneJsonValue(view.sceneTransition),
     stage: createNativeMotionProjection(motion.stage),
     camera: createNativeMotionProjection(motion.camera),
-    background: createNativeBackgroundProjection(background),
+    background: createNativeBackgroundProjection(background, stage),
     characters: Array.isArray(characters)
       ? characters.map(character => createNativeCharacterProjection(character, animations, now)).filter(isJsonRecord)
       : undefined,
@@ -154,7 +163,7 @@ export function createNativeRendererViewProjection(
     renderer: createNativeRendererOptionsProjection(view.renderer),
   })
   if (loadingOverlay) {
-    for (const key of ['background', 'characters', 'dialogue', 'choices', 'effects', 'animations', 'sceneTransition'])
+    for (const key of ['background', 'characters', 'dialogue', 'choices', 'effects', 'animations', 'layerShaders', 'sceneTransition'])
       delete projected[key]
     projected.ui = mergeNativeUiProjection(undefined, [loadingOverlay])
   }
@@ -720,7 +729,16 @@ function createNativeUiSurfaceProjection(surface: unknown): JsonRecord | undefin
   })
 }
 
-function createNativeBackgroundProjection(background: unknown): JsonRecord | undefined {
+interface BackgroundBox { width: number, height: number }
+
+function backgroundDimension(value: unknown, extent: number): number | undefined {
+  if (typeof value !== 'string')
+    return finiteNumber(value)
+  const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(%|px)$/.exec(value.trim())
+  return match ? Number(match[1]) * (match[2] === '%' ? extent / 100 : 1) : undefined
+}
+
+function createNativeBackgroundProjection(background: unknown, parent: BackgroundBox): JsonRecord | undefined {
   const record = asRecord(background)
   if (!record) {
     return undefined
@@ -729,16 +747,30 @@ function createNativeBackgroundProjection(background: unknown): JsonRecord | und
   if (!mode) {
     return undefined
   }
+  const crossfade = asRecord(record.crossfade)
+  const shader = asRecord(record.shaderTransition)
+  const pictures = asRecord(shader?.pictures)
+  const width = backgroundDimension(record.width, parent.width)
+  const height = backgroundDimension(record.height, parent.height)
+  const box = { width: width ?? parent.width, height: height ?? parent.height }
   return omitUndefined({
     mode,
+    crossfade: crossfade ? { progress: crossfade.progress, from: createNativeBackgroundProjection(crossfade.from, parent), to: createNativeBackgroundProjection(crossfade.to, parent) } : undefined,
     preparationId: stringValue(record.preparationId),
-    shaderTransition: cloneJsonValue(record.shaderTransition),
+    shaderTransition: shader
+      ? omitUndefined({
+          shader: cloneJsonValue(shader.shader),
+          progress: finiteNumber(shader.progress),
+          incomingLayerIds: cloneJsonValue(shader.incomingLayerIds),
+          pictures: pictures ? { from: createNativeBackgroundProjection(pictures.from, parent), to: createNativeBackgroundProjection(pictures.to, parent) } : undefined,
+        })
+      : undefined,
     assetName: stringValue(record.assetName),
     assetType: stringValue(record.assetType),
     fit: stringValue(record.fit),
     origin: stringValue(record.origin),
-    width: finiteNumber(record.width),
-    height: finiteNumber(record.height),
+    width,
+    height,
     x: finiteNumber(record.x),
     y: finiteNumber(record.y),
     scale: finiteNumber(record.scale),
@@ -747,11 +779,11 @@ function createNativeBackgroundProjection(background: unknown): JsonRecord | und
     composition: createNativeBackgroundCompositionProjection(record.composition),
     characterLighting: createNativeCharacterLightingProjection(record.characterLighting),
     layers: mode === 'layered'
-      ? resolveBackgroundLayers(record as unknown as ViewBackgroundProjection).map(createNativeBackgroundLayerProjection).filter(isJsonRecord)
+      ? resolveBackgroundLayers(record as unknown as ViewBackgroundProjection).map(layer => createNativeBackgroundLayerProjection(layer, box)).filter(isJsonRecord)
       : Array.isArray(record.layers)
-        ? record.layers.map(createNativeBackgroundLayerProjection).filter(isJsonRecord)
+        ? record.layers.map(layer => createNativeBackgroundLayerProjection(layer, box)).filter(isJsonRecord)
         : [],
-    video: createNativeBackgroundVideoProjection(record.video),
+    video: createNativeBackgroundVideoProjection(record.video, 'base', record),
     provenance: createPackageProvenance(record),
   })
 }
@@ -777,7 +809,7 @@ function createNativeCharacterLightingProjection(value: unknown): JsonRecord | u
   })
 }
 
-function createNativeBackgroundLayerProjection(layer: unknown): JsonRecord | undefined {
+function createNativeBackgroundLayerProjection(layer: unknown, parent: BackgroundBox): JsonRecord | undefined {
   const record = asRecord(layer)
   if (!record) {
     return undefined
@@ -791,11 +823,14 @@ function createNativeBackgroundLayerProjection(layer: unknown): JsonRecord | und
     id,
     assetName,
     assetType: stringValue(record.assetType),
+    video: record.assetType === 'video'
+      ? createNativeBackgroundVideoProjection({ ...asRecord(record.video), assetName }, stringValue(record.videoSlot) ?? `layer:${id}`, record)
+      : undefined,
     visible: record.visible !== false,
     fit: stringValue(record.fit),
     origin: stringValue(record.origin),
-    width: finiteNumber(record.width),
-    height: finiteNumber(record.height),
+    width: backgroundDimension(record.width, parent.width),
+    height: backgroundDimension(record.height, parent.height),
     x: finiteNumber(record.x),
     y: finiteNumber(record.y),
     scale: finiteNumber(record.scale),
@@ -842,7 +877,7 @@ function createNativeBackgroundCompositionProjection(composition: unknown): Json
   })
 }
 
-function createNativeBackgroundVideoProjection(video: unknown): JsonRecord | undefined {
+function createNativeBackgroundVideoProjection(video: unknown, slot: string, owner: JsonRecord): JsonRecord | undefined {
   const record = asRecord(video)
   if (!record) {
     return undefined
@@ -853,8 +888,10 @@ function createNativeBackgroundVideoProjection(video: unknown): JsonRecord | und
   }
   return omitUndefined({
     assetName,
-    loop: booleanValue(record.loop),
-    muted: booleanValue(record.muted),
+    slot,
+    playbackId: stringValue(record.playbackId),
+    loop: record.loop !== false,
+    muted: record.muted !== false,
     volume: finiteNumber(record.volume),
     playbackRate: finiteNumber(record.playbackRate),
     seekMs: finiteNumber(record.seekMs),
@@ -863,7 +900,7 @@ function createNativeBackgroundVideoProjection(video: unknown): JsonRecord | und
     fit: stringValue(record.fit),
     origin: stringValue(record.origin),
     opacity: finiteNumber(record.opacity),
-    provenance: createPackageProvenance(record),
+    provenance: mergePackageProvenance([createPackageProvenance(record), createPackageProvenance(owner)]),
   })
 }
 

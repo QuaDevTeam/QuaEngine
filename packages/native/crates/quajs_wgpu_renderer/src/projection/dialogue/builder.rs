@@ -43,10 +43,26 @@ pub fn build_dialogue_commands_with_measurement(
         return Vec::new();
     }
 
-    if let Some(chrome) = &dialogue.chrome {
-        return super::chrome::build(layout, dialogue, chrome, measure);
+    let mut commands = if let Some(chrome) = &dialogue.chrome {
+        super::chrome::build(layout, dialogue, chrome, measure)
+    } else {
+        build_default_dialogue(layout, dialogue, measure)
+    };
+    if dialogue.presence_opacity < 1.0 {
+        crate::render_graph::DrawCompositeGroup::apply_presence(
+            &mut commands,
+            "presence:dialogue".into(),
+            dialogue.presence_opacity,
+        );
     }
+    commands
+}
 
+fn build_default_dialogue(
+    layout: &ResolvedStageLayout,
+    dialogue: &DialogueProjection,
+    measure: &TextHeightMeasurer<'_>,
+) -> Vec<DrawCommand> {
     let fallback_speaker = dialogue
         .character_name
         .as_ref()
@@ -387,13 +403,6 @@ pub fn build_dialogue_commands_with_measurement(
     if let Some(avatar) = &dialogue.avatar {
         if let Some(command) = avatar_command(panel, avatar_size, avatar) {
             commands.push(command);
-        }
-    }
-
-    // Apply presence fade (enter/exit transition driven by the runtime).
-    if dialogue.presence_opacity < 1.0 {
-        for command in &mut commands {
-            command.opacity = (command.opacity * dialogue.presence_opacity).clamp(0.0, 1.0);
         }
     }
 

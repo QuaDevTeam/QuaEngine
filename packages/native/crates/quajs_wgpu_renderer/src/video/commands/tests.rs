@@ -328,3 +328,119 @@ fn set<const N: usize>(items: [&str; N]) -> BTreeSet<String> {
 fn set_resources<const N: usize>(items: [&str; N]) -> BTreeSet<ResourceId> {
     items.into_iter().map(ResourceId::from).collect()
 }
+
+#[test]
+fn layered_video_streams_survive_transition_layer_renames_and_bind_their_own_frames() {
+    use crate::projection::background::build_background_commands_with_video_frame_resources;
+    use crate::render_graph::DrawCommandParams;
+    use crate::stage_layout::{resolve_stage_layout, StageContainerInput, ViewLayoutInput};
+    use crate::video::{VideoBackendFrameResource, VideoBackendFrameResourceMap};
+    use serde_json::json;
+
+    let projection = |ids: [&str; 2]| {
+        serde_json::from_value::<BackgroundProjection>(json!({
+        "mode":"layered","layers": ids.iter().enumerate().map(|(i, id)| json!({
+            "id":id,"assetType":"video","assetName":"clip.gif","video":{
+                "assetName":"clip.gif","slot":format!("layer:{i}"),"playbackId":format!("clip-{i}"),
+                "loop":true,"seekMs": i * 100,
+            }
+        })).collect::<Vec<_>>()
+    })).unwrap()
+    };
+    let temp = projection(["old", "new"]);
+    let active = plan_video_backend_commands(&Default::default(), Some(&temp), &assets([]));
+    assert_eq!(active.next_streams.len(), 2);
+    let settled = projection(["rear", "front"]);
+    assert!(
+        plan_video_backend_commands(&active.next_streams, Some(&settled), &assets([])).is_empty()
+    );
+    let frames: VideoBackendFrameResourceMap = active
+        .next_streams
+        .values()
+        .map(|stream| {
+            (
+                stream.id.clone(),
+                VideoBackendFrameResource {
+                    stream_id: stream.id.clone(),
+                    resource_id: stream.texture_ring_resource_id.clone(),
+                },
+            )
+        })
+        .collect();
+    let layout = resolve_stage_layout(
+        Some(ViewLayoutInput::default()),
+        StageContainerInput {
+            width: Some(96.0),
+            height: Some(54.0),
+            ..Default::default()
+        },
+    );
+    let drawn = build_background_commands_with_video_frame_resources(&layout, &settled, &frames);
+    assert_eq!(drawn.len(), 2);
+    let ids: BTreeSet<_> = drawn
+        .iter()
+        .map(|c| match &c.params {
+            DrawCommandParams::Video(v) => {
+                assert!(v.fallback_reason.is_none());
+                v.frame_resource_id.clone().unwrap()
+            }
+            _ => panic!("video layer needs a decoded frame"),
+        })
+        .collect();
+    assert_eq!(ids.len(), 2);
+}
+
+#[test]
+fn direct_video_dissolve_retains_the_incoming_decoder_when_settled() {
+    use crate::projection::background::build_background_commands_with_video_frame_resources;
+    use crate::render_graph::DrawCommandParams;
+    use crate::stage_layout::resolve_stage_layout;
+    use crate::video::{VideoBackendFrameResource, VideoBackendFrameResourceMap};
+    use serde_json::json;
+    let a = background(video("old.gif"));
+    let b = background(video("new.gif"));
+    let transition: BackgroundProjection = serde_json::from_value(json!({
+        "mode":"layered","layers":[],"crossfade":{"progress":0.5,"from":a,"to":b}
+    }))
+    .unwrap();
+    let original = plan_video_backend_commands(&Default::default(), Some(&a), &assets([]));
+    let mixed = plan_video_backend_commands(&original.next_streams, Some(&transition), &assets([]));
+    assert_eq!(mixed.next_streams.len(), 2);
+    assert_eq!(mixed.commands.len(), 2);
+    let frames: VideoBackendFrameResourceMap = mixed
+        .next_streams
+        .values()
+        .map(|s| {
+            (
+                s.id.clone(),
+                VideoBackendFrameResource {
+                    stream_id: s.id.clone(),
+                    resource_id: s.texture_ring_resource_id.clone(),
+                },
+            )
+        })
+        .collect();
+    let layout = resolve_stage_layout(None, Default::default());
+    for command in
+        build_background_commands_with_video_frame_resources(&layout, &transition, &frames)
+    {
+        let DrawCommandParams::Video(v) = command.params else {
+            panic!("video")
+        };
+        let player = mixed
+            .next_streams
+            .values()
+            .find(|s| s.asset_name == v.asset_name)
+            .unwrap();
+        assert_eq!(
+            v.frame_resource_id,
+            Some(player.texture_ring_resource_id.clone())
+        );
+    }
+    let settled = plan_video_backend_commands(&mixed.next_streams, Some(&b), &assets([]));
+    assert_eq!(settled.next_streams.len(), 1);
+    assert!(settled.commands.iter().all(|c| matches!(
+        c.kind,
+        VideoBackendCommandKind::StopStream | VideoBackendCommandKind::ReleaseDecoder
+    )));
+}

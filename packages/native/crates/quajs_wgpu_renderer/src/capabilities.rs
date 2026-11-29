@@ -21,8 +21,21 @@ pub fn native_wgpu_capabilities() -> Vec<RendererCapability> {
             "reject-package",
         ),
         capability(
+            "native-wgpu.layer-shader@1",
+            &["view.layerShaders", "ui.surface.root.shaders", "shaders"],
+            &[],
+            &[],
+            &[],
+            &[],
+            "reject-package",
+        ),
+        capability(
             "native-wgpu.background-transition@1",
-            &["background.preparationId", "background.shaderTransition"],
+            &[
+                "background.preparationId",
+                "background.shaderTransition",
+                "background.crossfade",
+            ],
             &["background/ready"],
             &["images"],
             &[],
@@ -166,8 +179,8 @@ pub fn native_wgpu_capabilities() -> Vec<RendererCapability> {
             ],
             &[
                 "Box", "Backdrop", "Button", "Column", "Divider", "Fragment", "Grid", "Layer",
-                "Row", "Text", "RichText", "Image", "Audio", "Video", "Panel", "SafeArea", "Scroll", "Spacer",
-                "Stack",
+                "Row", "Text", "RichText", "Image", "Audio", "Video", "Panel", "SafeArea",
+                "Scroll", "Spacer", "Stack",
             ],
             "reject-package",
         ),
@@ -211,6 +224,18 @@ pub fn native_product_input_capabilities() -> [RendererCapability; 2] {
             "reject-package",
         )
     })
+}
+
+pub fn native_wgpu_mp4_playback_capability() -> RendererCapability {
+    capability(
+        "native-wgpu.video.mp4@1",
+        &["background.video"],
+        &["video/result"],
+        &["video"],
+        &[],
+        &[],
+        "warn-once",
+    )
 }
 
 pub fn native_wgpu_audio_playback_capability() -> RendererCapability {

@@ -80,14 +80,22 @@ pub(crate) fn native_startup_renderer_capabilities() -> Vec<RendererCapability> 
     let capabilities = native_wgpu_capabilities();
     // A parent can forward pointer, touch and digital gamepad input through ABI 1.
     #[cfg(feature = "embedded-sdk")]
-    let capabilities = capabilities
+    let capabilities: Vec<_> = capabilities
         .into_iter()
         .filter(|capability| capability.id != "native-wgpu.input.text@1")
         .collect::<Vec<_>>();
     #[cfg(any(feature = "embedded-sdk", feature = "native-window"))]
-    let capabilities = capabilities
+    let capabilities: Vec<_> = capabilities
         .into_iter()
         .chain(quajs_wgpu_renderer::native_product_input_capabilities())
+        .collect();
+    #[cfg(all(
+        feature = "native-video-mp4",
+        any(feature = "native-window", feature = "embedded-sdk")
+    ))]
+    let capabilities: Vec<_> = capabilities
+        .into_iter()
+        .chain([quajs_wgpu_renderer::native_wgpu_mp4_playback_capability()])
         .collect();
     append_native_startup_feature_capabilities(capabilities)
 }

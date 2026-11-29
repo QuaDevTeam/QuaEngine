@@ -104,8 +104,28 @@ impl std::error::Error for NativeVideoBackendError {}
 
 pub type NativeVideoBackendResult = Result<(), NativeVideoBackendError>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoPlaybackOutcome {
+    Ended,
+    Error,
+}
+
 pub trait NativeVideoBackend {
+    /// Whether this backend can supply decoded textures instead of poster-only rendering.
+    fn can_publish_video_frames(&self) -> bool {
+        true
+    }
+
+    /// Distinguish a failed first frame from a decoder that is still preparing it.
+    fn video_stream_failed(&self, _stream_id: &str) -> bool {
+        false
+    }
+
     fn tick_video_streams(&mut self, _streams: &VideoBackendStreamStateMap) {}
+
+    fn drain_playback_results(&mut self) -> Vec<(String, VideoPlaybackOutcome)> {
+        Vec::new()
+    }
 
     fn wants_video_asset_loads(&self) -> bool {
         false
@@ -134,6 +154,10 @@ pub trait NativeVideoBackend {
 }
 
 impl NativeVideoBackend for () {
+    fn can_publish_video_frames(&self) -> bool {
+        false
+    }
+
     fn apply_video_commands(
         &mut self,
         _plan: &VideoBackendCommandPlan,
@@ -182,6 +206,10 @@ impl NullNativeVideoBackend {
 }
 
 impl NativeVideoBackend for NullNativeVideoBackend {
+    fn can_publish_video_frames(&self) -> bool {
+        false
+    }
+
     fn apply_video_asset_loads(
         &mut self,
         loads: &[VideoBackendAssetLoad],

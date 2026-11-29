@@ -64,7 +64,9 @@ impl WgpuNativeRenderRuntimeDevice for RealWgpuNativeRenderRuntimeDevice {
             );
         }
         if self.composite_groups.is_empty() {
-            self.compositor = None;
+            if let Some(compositor) = &mut self.compositor {
+                compositor.retire_targets();
+            }
         }
         if plan.render_pass_count > 0 {
             if !self.composite_groups.is_empty() && self.compositor.is_none() {
@@ -76,6 +78,9 @@ impl WgpuNativeRenderRuntimeDevice for RealWgpuNativeRenderRuntimeDevice {
                     &self.target,
                     asynchronous,
                 ));
+            }
+            if let Some(compositor) = &mut self.compositor {
+                compositor.begin_frame();
             }
             self.frame_target.begin_frame(&self.target);
         }

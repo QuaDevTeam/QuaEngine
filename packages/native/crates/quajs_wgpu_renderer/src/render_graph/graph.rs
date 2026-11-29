@@ -56,7 +56,8 @@ impl RenderGraph {
             for group in &command.composite_groups {
                 let [a, b, c, d, tx, ty] = group.transform;
                 let det = a * d - b * c;
-                if group.opacity <= 0.0 || det.abs() < 1e-12 {
+                // Opacity affects paint only; an invertible transparent box still receives input.
+                if det.abs() < 1e-12 {
                     visible = false;
                     break;
                 }
@@ -182,15 +183,13 @@ impl RenderGraph {
                 .map(|g| (g.z_index, order[&g.id]))
                 .collect::<Vec<_>>();
             path.push((command.z_index, order[&command.id]));
-            (
-                command.plane.z_base().saturating_add(path[0].0),
-                command.plane,
-                path,
-            )
+            // Render passes present planes in this order. Pointer picking must
+            // observe the same order even for extreme authored z indices.
+            (command.plane, path)
         });
     }
 }
 
 fn rect_contains(rect: super::command::LogicalRect, x: f64, y: f64) -> bool {
-    x >= rect.x && y >= rect.y && x <= rect.x + rect.width && y <= rect.y + rect.height
+    x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height
 }

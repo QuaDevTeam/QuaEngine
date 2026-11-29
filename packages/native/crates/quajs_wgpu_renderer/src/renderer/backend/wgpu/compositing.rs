@@ -72,11 +72,26 @@ impl WgpuNativeRenderRuntimePlan {
                                     tx * scale + ox - a * ox - c * oy,
                                     ty * scale + oy - b * ox - d * oy,
                                 ];
-                                if let Some(shader) = &mut g.transition_shader {
-                                    shader.bounds.x = shader.bounds.x * scale + ox;
-                                    shader.bounds.y = shader.bounds.y * scale + oy;
-                                    shader.bounds.width *= scale;
-                                    shader.bounds.height *= scale;
+                                for shader in
+                                    g.transition_shader.iter_mut().chain(&mut g.layer_shader)
+                                {
+                                    for bounds in
+                                        std::iter::once(&mut shader.bounds).chain(&mut shader.clip)
+                                    {
+                                        bounds.x = bounds.x * scale + ox;
+                                        bounds.y = bounds.y * scale + oy;
+                                        bounds.width *= scale;
+                                        bounds.height *= scale;
+                                    }
+                                    for clip in &mut shader.rounded_clips {
+                                        clip.bounds.x = clip.bounds.x * scale + ox;
+                                        clip.bounds.y = clip.bounds.y * scale + oy;
+                                        clip.bounds.width *= scale;
+                                        clip.bounds.height *= scale;
+                                        clip.radius *= scale;
+                                        clip.corner_radii =
+                                            clip.corner_radii.map(|radii| radii.map(|r| r * scale));
+                                    }
                                 }
                                 g.blur_radius *= scale;
                                 if let Some(lighting) = &mut g.character_lighting {

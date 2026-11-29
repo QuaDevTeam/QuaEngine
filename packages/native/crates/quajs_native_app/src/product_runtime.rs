@@ -72,7 +72,16 @@ where
         let result = self
             .product_loop
             .render_projection_json_with_media_teardown(&mut self.renderer, &self.host, input)?;
-        self.emit_audio_backend_renderer_intents()
+        if let Some(progress) = &result.asset_preparation_update {
+            log::debug!("GPU preparation progress: {progress}");
+            self.host
+                .emit_renderer_intent(NativeRendererIntent {
+                    r#type: "asset-loading/renderer-progress".into(),
+                    payload_json: Some(progress.to_string()),
+                })
+                .map_err(NativeTextureJsonLifecycleFrameError::Host)?;
+        }
+        self.emit_media_backend_renderer_intents()
             .map_err(native_audio_intent_error_to_json_frame_error)?;
         self.emit_background_ready(input, &result)?;
         Ok(result)
@@ -96,11 +105,92 @@ where
             return Ok(());
         }
         let synced = &result.synced_frame.frame;
+        let background_resource =
+            |request: &quajs_wgpu_renderer::resources::NativeTextureUploadRequest| {
+                request
+                    .command_ids
+                    .iter()
+                    .any(|id| id.starts_with("background:"))
+            };
         let mut error = synced
             .texture_upload_report
             .failures
-            .first()
+            .iter()
+            .find(|f| {
+                synced
+                    .frame
+                    .update
+                    .texture_uploads
+                    .requests
+                    .iter()
+                    .any(|r| r.resource_id == f.resource_id && background_resource(r))
+            })
             .map(|failure| failure.message.clone());
+        let is_background = |id: &str| id.starts_with("background:video");
+        if let Some(failure) = synced
+            .video_asset_report
+            .iter()
+            .flat_map(|r| &r.failures)
+            .find(|f| f.stream_id.as_deref().is_some_and(is_background))
+        {
+            error = Some(failure.message.clone());
+        }
+        if let Some(failure) = synced
+            .video_frame_texture_report
+            .iter()
+            .flat_map(|r| &r.failures)
+            .find(|f| is_background(&f.stream_id))
+        {
+            error = Some(failure.message.clone());
+        }
+        let state = self.renderer.state();
+        let mut videos_ready = true;
+        if let Some(decoder) = self
+            .renderer
+            .video_backend()
+            .filter(|v| v.can_publish_video_frames())
+        {
+            for stream in synced
+                .frame
+                .update
+                .video_backend_commands
+                .next_streams
+                .values()
+            {
+                if is_background(&stream.id)
+                    && !state
+                        .video_backend_frame_resources()
+                        .contains_key(&stream.id)
+                {
+                    videos_ready = false;
+                    if decoder.video_stream_failed(&stream.id) {
+                        error.get_or_insert_with(|| {
+                            format!(
+                                "Background video has no decoded frame: {}",
+                                stream.asset_name
+                            )
+                        });
+                    }
+                }
+            }
+        } else if let Some(asset) = state
+            .frame()
+            .into_iter()
+            .flat_map(|f| f.graph.commands())
+            .find_map(|c| match &c.params {
+                quajs_wgpu_renderer::render_graph::DrawCommandParams::Video(video)
+                    if c.id.starts_with("background:") && video.poster_asset_name.is_none() =>
+                {
+                    Some(&video.asset_name)
+                }
+                _ => None,
+            })
+        {
+            // A poster-only host can acknowledge the same texture uploads as a still image.
+            error.get_or_insert_with(|| {
+                format!("Background video needs a poster on this host: {asset}")
+            });
+        }
         let shader_ready =
             if let Some(source) = background["shaderTransition"]["shader"]["wgsl"].as_str() {
                 match self.renderer.backend().background_shader_status(source) {
@@ -114,7 +204,14 @@ where
                 true
             };
         if error.is_some()
-            || (shader_ready && synced.frame.texture_upload_sync.pending_requests.is_empty())
+            || (videos_ready
+                && shader_ready
+                && !synced
+                    .frame
+                    .texture_upload_sync
+                    .pending_requests
+                    .iter()
+                    .any(background_resource))
         {
             self.host
                 .emit_renderer_intent(NativeRendererIntent {
@@ -134,7 +231,7 @@ where
         let report = self
             .product_loop
             .tick_host_lifecycle_with_media_teardown(&mut self.renderer, &self.host)?;
-        self.emit_audio_backend_renderer_intents()
+        self.emit_media_backend_renderer_intents()
             .map_err(native_audio_intent_error_to_lifecycle_error)?;
         Ok(report)
     }
@@ -151,17 +248,35 @@ where
         (self.renderer, self.host, self.product_loop)
     }
 
-    fn emit_audio_backend_renderer_intents(
+    fn emit_media_backend_renderer_intents(
         &mut self,
     ) -> Result<usize, NativeProductAudioIntentError> {
+        let mut emitted_count = 0;
+        if let Some(video) = self.renderer.video_backend_mut() {
+            for (id, result) in video.drain_playback_results() {
+                use quajs_wgpu_renderer::video::backend::VideoPlaybackOutcome;
+                let outcome = match result {
+                    VideoPlaybackOutcome::Ended => "ended",
+                    VideoPlaybackOutcome::Error => "error",
+                };
+                self.host.emit_renderer_intent(NativeRendererIntent {
+                    r#type: "video/result".into(),
+                    payload_json: Some(
+                        serde_json::json!({ "id":id, "outcome":outcome }).to_string(),
+                    ),
+                })?;
+                emitted_count += 1;
+            }
+        }
         let Some(audio_backend) = self.renderer.audio_backend_mut() else {
-            return Ok(0);
+            return Ok(emitted_count);
         };
         let events = audio_backend.drain_audio_events()?;
-        let mut emitted_count = 0;
         for event in events {
             let NativeAudioBackendEvent::TrackEnded { track, .. } = &event;
-            if track.kind == AudioTrackKind::Ui { continue; }
+            if track.kind == AudioTrackKind::Ui {
+                continue;
+            }
             let intent = native_audio_backend_event_to_renderer_intent(event)?;
             self.host.emit_renderer_intent(intent)?;
             emitted_count += 1;
@@ -310,6 +425,52 @@ mod tests {
         assert_eq!(runtime.rendered_frame_count(), 2);
         assert_eq!(runtime.renderer().backend().submissions.len(), 2);
         assert_eq!(runtime.host().list_calls.get(), 1);
+    }
+
+    #[test]
+    fn poster_only_background_preparation_acknowledges_resident_poster_and_reports_missing_picture()
+    {
+        let backend = RuntimeBackend {
+            resident_resource_ids: vec!["images:poster.png".into()],
+            ..Default::default()
+        };
+        let mut runtime = NativeProductRuntime::new(
+            NativeRenderer::with_null_media_backend(backend),
+            RuntimeHost::default(),
+        );
+        let mut frame: serde_json::Value = serde_json::from_str(EMPTY_FRAME_JSON).unwrap();
+        let mut background = serde_json::json!({
+            "mode": "video", "layers": [], "preparationId": "with-poster",
+            "video": { "assetName": "movie.mp4", "poster": "poster.png" }
+        });
+        for (id, needs_poster) in [("with-poster", false), ("missing-poster", true)] {
+            background["preparationId"] = id.into();
+            if needs_poster {
+                background["video"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("poster");
+            }
+            frame["view"]["background"] = background.clone();
+            runtime
+                .render_projection_json_with_media_teardown(&frame.to_string())
+                .unwrap();
+            let intent = runtime.host().renderer_intents.last().unwrap();
+            assert_eq!(intent.r#type, "background/ready");
+            let payload: serde_json::Value =
+                serde_json::from_str(intent.payload_json.as_deref().unwrap()).unwrap();
+            assert_eq!(payload["id"], id);
+            assert_eq!(
+                payload["error"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("needs a poster")),
+                needs_poster,
+                "{payload}"
+            );
+            if !needs_poster {
+                assert!(payload["error"].is_null(), "{payload}");
+            }
+        }
     }
 
     #[test]

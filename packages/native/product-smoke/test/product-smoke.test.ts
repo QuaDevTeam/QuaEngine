@@ -22,6 +22,7 @@ import { NATIVE_TARGET_BOOTSTRAP } from '@quajs/native-contracts'
 import {
   AnimationPlugin,
   playAnimationWithEngine,
+  playLayerShaderWithEngine,
   registerAnimationWithEngine,
 } from '@quajs/plugin-animation'
 import { playBGMWithEngine } from '@quajs/plugin-audio'
@@ -189,6 +190,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
       import { playCharacterFadeWithEngine } from '@quajs/character/animation';
       import {
         playAnimationWithEngine,
+        playLayerShaderWithEngine,
         registerAnimationWithEngine
       } from '@quajs/plugin-animation';
 
@@ -232,6 +234,10 @@ describe('@quajs/engine-native runtime product smoke', () => {
             await playAnimationWithEngine(ctx.engine, 'mira-base-motion', {
               id: 'mira-base-motion-playback'
             });
+            await playLayerShaderWithEngine(ctx.engine, {
+              target: { kind: 'element', id: 'character:mira' },
+              wgsl: 'fn effect(uv:vec2<f32>)->vec4<f32>{let c=sampleLayer(uv);return vec4(mix(c.rgb,c.bgr,progress),c.a);}'
+            }, { duration: 1000, fill: 'both' }, { id: 'mira-shader-playback' });
           }
         }];
       }
@@ -268,6 +274,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
           '@quajs/character/animation': { playCharacterFadeWithEngine },
           '@quajs/plugin-animation': {
             playAnimationWithEngine,
+            playLayerShaderWithEngine,
             registerAnimationWithEngine,
           },
         },
@@ -309,6 +316,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
         'mira-base-motion-playback',
         'mira-cross-stage-playback',
         'mira-fade-playback',
+        'mira-shader-playback',
       ])
 
       const deterministicStartedAt = 10_000
@@ -335,7 +343,15 @@ describe('@quajs/engine-native runtime product smoke', () => {
         }),
       ])
 
+      expect(frame.view.layerShaders).toMatchObject([{
+        id: 'mira-shader-playback',
+        progress: 0.5,
+        target: { kind: 'element', id: 'character:mira' },
+      }])
+      const shaded = await runNativeRendererSmokeFrame(frame)
+      delete frame.view.layerShaders
       const rendererSummary = await runNativeRendererSmokeFrame(frame)
+      expect(shaded.commandGraphSignature).not.toBe(rendererSummary.commandGraphSignature)
       expect(rendererSummary).toEqual(expect.objectContaining({
         revision: 1,
         missingResourceCount: 0,

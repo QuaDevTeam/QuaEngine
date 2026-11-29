@@ -50,6 +50,9 @@ pub trait NativeTextureUploadSink {
         self.release_texture_resource(id)
     }
     fn retain_pending_texture_uploads(&mut self, _ids: &std::collections::BTreeSet<String>) {}
+    fn needs_shader_redraw(&self) -> bool {
+        false
+    }
     fn background_shader_status(&self, _source: &str) -> Result<bool, String> {
         Ok(true)
     }

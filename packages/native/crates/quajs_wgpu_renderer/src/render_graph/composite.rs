@@ -1,4 +1,6 @@
-use super::command::LogicalRect;
+use super::command::{LogicalRect, RoundedClip};
+
+pub(crate) const CROSSFADE_WGSL: &str = "fn transition(uv: vec2<f32>) -> vec4<f32> { return mix(sampleFrom(uv), sampleTo(uv), progress); }";
 
 /// CSS blend modes evaluated on straight sRGB colors, then source-over
 /// composited using the source and backdrop alpha.
@@ -96,7 +98,8 @@ pub struct CompositeDropShadow {
 /// its complete subtree. Blend is evaluated against its parent's backdrop.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawCompositeGroup {
-    pub transition_shader: Option<CompositeTransitionShader>,
+    pub transition_shader: Option<CompositeShader>,
+    pub layer_shader: Option<CompositeShader>,
     pub character_lighting: Option<CompositeCharacterLighting>,
     /// Local logical affine transform [a,b,c,d,tx,ty], applied after compositing.
     pub transform: [f64; 6],
@@ -119,6 +122,7 @@ impl Default for DrawCompositeGroup {
     fn default() -> Self {
         Self {
             transition_shader: None,
+            layer_shader: None,
             character_lighting: None,
             transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
             blur_radius: 0.0,
@@ -151,9 +155,73 @@ pub struct CompositeCharacterLighting {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct CompositeTransitionShader {
+pub struct CompositeShader {
+    /// Ancestor overflow clip in the same coordinate space as bounds.
+    pub clip: Option<LogicalRect>,
+    pub rounded_clips: Vec<RoundedClip>,
     pub bounds: LogicalRect,
-    pub source: String,
+    pub source: std::sync::Arc<str>,
     pub progress: f32,
     pub params: [f32; 4],
+}
+
+impl DrawCompositeGroup {
+    pub(crate) fn apply_presence(commands: &mut [super::DrawCommand], id: String, opacity: f32) {
+        if opacity >= 1.0 || commands.is_empty() {
+            return;
+        }
+        let group = Self {
+            id,
+            opacity: opacity.clamp(0.0, 1.0),
+            z_index: commands.iter().map(|c| c.z_index).min().unwrap(),
+            ..Default::default()
+        };
+        for command in commands {
+            command.prepend_group(&group);
+        }
+    }
+
+    pub(crate) fn shader(
+        id: String,
+        z_index: i32,
+        bounds: LogicalRect,
+        fx: &quaui::LayerShader,
+    ) -> Self {
+        Self {
+            id,
+            z_index,
+            layer_shader: Some(CompositeShader {
+                source: std::sync::Arc::from(fx.wgsl.as_str()),
+                clip: None,
+                rounded_clips: Vec::new(),
+                bounds,
+                progress: fx.progress,
+                params: fx.params,
+            }),
+            ..Default::default()
+        }
+    }
+}
+
+impl DrawCompositeGroup {
+    pub(crate) fn with_shader_clips(
+        mut self,
+        clips: &[LogicalRect],
+        rounded: &[RoundedClip],
+    ) -> Self {
+        if let Some(shader) = &mut self.layer_shader {
+            shader.rounded_clips = rounded.to_vec();
+            shader.clip = clips.iter().copied().reduce(|a, b| {
+                let x = a.x.max(b.x);
+                let y = a.y.max(b.y);
+                LogicalRect {
+                    x,
+                    y,
+                    width: ((a.x + a.width).min(b.x + b.width) - x).max(0.0),
+                    height: ((a.y + a.height).min(b.y + b.height) - y).max(0.0),
+                }
+            });
+        }
+        self
+    }
 }

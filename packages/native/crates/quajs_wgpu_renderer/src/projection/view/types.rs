@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewProjection {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layer_shaders: Vec<RenderLayerShader>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<crate::projection::motion::MotionProjection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -31,4 +33,30 @@ pub struct ViewProjection {
     pub audio: Option<AudioProjection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugins: Option<PluginProjection>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct RenderLayerShader {
+    pub id: String,
+    pub target: ShaderTarget,
+    #[serde(flatten)]
+    pub shader: quaui::LayerShader,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ShaderTarget {
+    Plane {
+        id: crate::render_graph::RenderPlane,
+    },
+    Element {
+        id: String,
+    },
+    Group {
+        id: String,
+    },
+    Node {
+        overlay: String,
+        id: String,
+    },
 }

@@ -9,7 +9,7 @@ version.workspace = true
 default = []
 bench-smoke = []
 wgpu-backend = []
-real-wgpu = ["wgpu-backend", "dep:wgpu", "dep:pollster"]
+real-wgpu = ["quaui/wgpu", "wgpu-backend", "dep:wgpu", "dep:pollster"]
 real-wgpu-noop = ["real-wgpu", "wgpu/noop"]
 real-wgpu-native = ["dep:objc2-core-graphics", "dep:objc2-quartz-core", "dep:objc2-metal", "real-wgpu", "wgpu/dx12", "wgpu/metal", "wgpu/vulkan"]
 image-decode = ["real-wgpu", "dep:image", "dep:moxcms", "dep:png"]
@@ -41,3 +41,7 @@ objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["
 [[example]]
 name = "native_render_perf"
 required-features = ["real-wgpu-native"]
+
+[[example]]
+name = "capture_projection"
+required-features = ["real-wgpu-native", "image-decode"]
