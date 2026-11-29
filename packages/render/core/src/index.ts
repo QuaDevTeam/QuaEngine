@@ -51,6 +51,7 @@ export {
   projectChoices,
   projectDialogue,
   projectEffect,
+  projectLayerShaders,
   projectMotionTarget,
   projectRichText,
   projectStageMotion,
@@ -990,7 +991,19 @@ export interface ResolvedAnimationTrackProjection {
   interpolation?: AnimationInterpolation
 }
 
+export type RenderShaderTarget
+  = | { kind: 'plane', id: 'scene' | 'subject' | 'stage' | 'safe' | 'overlay' | 'screen' }
+    | { kind: 'element' | 'group', id: string }
+    | { kind: 'node', overlay: string, id: string }
+
+export interface RenderLayerShader {
+  target: RenderShaderTarget
+  wgsl: string
+  params?: readonly [number, number, number, number]
+}
+
 export interface ActiveAnimationProjection {
+  layerShader?: Readonly<RenderLayerShader>
   id: string
   definitionId?: string
   contentPackageId?: string

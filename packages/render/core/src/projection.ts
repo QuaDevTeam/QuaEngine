@@ -16,6 +16,18 @@ import { isRichTextDocument } from './index'
 
 export type MotionProjection = Readonly<Record<string, unknown>>
 
+/** Uses the same clock, fill, direction and easing as numeric tracks. */
+export function projectLayerShaders(animations: readonly Readonly<ActiveAnimationProjection>[], now: number) {
+  return animations.flatMap((animation) => {
+    if (!animation.layerShader)
+      return []
+    const progress = collectTrackValues([animation], 'shader:layer', now).find(track => track.property === 'progress')?.value
+    return typeof progress === 'number'
+      ? [{ ...animation.layerShader, progress, id: animation.id }]
+      : []
+  })
+}
+
 export function projectBackground(
   background: Readonly<ViewBackgroundProjection> | undefined,
   animations: readonly Readonly<ActiveAnimationProjection>[],

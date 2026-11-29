@@ -694,6 +694,7 @@ fn native_jsc_bridge_helper_exports(name: &str) -> Option<&'static [&'static str
         "@quajs/plugin-animation" => Some(&[
             "registerAnimationWithEngine",
             "playTimelineWithEngine",
+            "playLayerShaderWithEngine",
             "playAnimationWithEngine",
         ]),
         "@quajs/plugin-audio" => Some(&[
@@ -3641,6 +3642,7 @@ mod tests {
                 &[
                     "registerAnimationWithEngine",
                     "playTimelineWithEngine",
+                    "playLayerShaderWithEngine",
                     "playAnimationWithEngine",
                 ][..],
             ),

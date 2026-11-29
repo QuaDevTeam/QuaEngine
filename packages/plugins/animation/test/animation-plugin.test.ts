@@ -1,7 +1,7 @@
 import type { QuaEngineInterface } from '@quajs/engine'
 import type { QuaViewProjection } from '@quajs/render-core'
 import { getSettingsDeveloperValues, getSettingsProjection, SettingsPlugin } from '@quajs/plugin-settings'
-import { createFlowControlProjection, createViewLayoutProjection, projectBackground } from '@quajs/render-core'
+import { createFlowControlProjection, createViewLayoutProjection, projectBackground, projectLayerShaders } from '@quajs/render-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ANIMATION_SETTINGS_SCOPE,
@@ -9,6 +9,7 @@ import {
   AnimationPlugin,
   characterEnter,
   choicesStagger,
+  defineLayerShaderAnimation,
   pauseAnimationWithEngine,
   playAnimationWithEngine,
   playTimelineWithEngine,
@@ -29,6 +30,27 @@ describe('@quajs/plugin-animation', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it('samples shader progress on the ordinary timeline and releases a retained effect on stop', async () => {
+    const engine = createEngine()
+    const target = { kind: 'node', id: 'card', overlay: 'menu' } as const
+    const timeline = defineLayerShaderAnimation({ target, wgsl: 'fn effect(uv: vec2<f32>)->vec4<f32>{return sampleLayer(uv);}' }, { duration: 200, delay: 40, playbackRate: 2, direction: 'alternate', loop: 2, fill: 'forwards' })
+    const playback = await playTimelineWithEngine(engine, timeline, { strictAdapters: true })
+    const sample = () => projectLayerShaders(engine.getViewState().animations, Date.now())
+    expect(sample()).toEqual([])
+    await vi.advanceTimersByTimeAsync(70)
+    expect(sample()).toMatchObject([{ id: playback.id, target, progress: 0.5 }])
+    await pauseAnimationWithEngine(engine, playback.id)
+    await vi.advanceTimersByTimeAsync(250)
+    expect(sample()[0]?.progress).toBe(0.5)
+    await seekAnimationWithEngine(engine, playback.id, 150)
+    expect(sample()[0]?.progress).toBe(0.75)
+    await resumeAnimationWithEngine(engine, playback.id)
+    await vi.advanceTimersByTimeAsync(125)
+    expect(sample()[0]?.progress).toBe(0)
+    expect(await stopAnimationWithEngine(engine, playback.id)).toBe(1)
+    expect(sample()).toEqual([])
   })
 
   it('registers APIs and QuaScript decorators', () => {

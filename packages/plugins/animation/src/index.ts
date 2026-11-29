@@ -7,6 +7,7 @@ import type {
   AnimationInterpolation,
   AnimationTime,
   AnimationTimingFunction,
+  RenderLayerShader,
   ResolvedAnimationTrackProjection,
   RichTextBlockProjection,
   RichTextDocumentProjection,
@@ -40,6 +41,7 @@ export interface AnimationTrack {
 }
 
 export interface AnimationTimeline {
+  layerShader?: RenderLayerShader
   id?: string
   contentPackageId?: string
   requiredRuntimePackages?: readonly string[]
@@ -53,6 +55,8 @@ export interface AnimationTimeline {
   commit?: AnimationCommitMode
   metadata?: Readonly<Record<string, unknown>>
 }
+
+export type LayerShaderTiming = Omit<AnimationTimeline, 'layerShader' | 'tracks' | 'commit'> & { easing?: AnimationTimingFunction }
 
 export interface PlayAnimationOptions {
   id?: string
@@ -142,6 +146,10 @@ export class AnimationPlugin extends BaseEnginePlugin {
     return playTimelineWithEngine(this.getEngine(), timeline, options)
   }
 
+  playLayerShader(shader: RenderLayerShader, timing: LayerShaderTiming, options?: PlayAnimationOptions): Promise<ActiveAnimationProjection> {
+    return playLayerShaderWithEngine(this.getEngine(), shader, timing, options)
+  }
+
   pause(playbackId: string): Promise<void> {
     return pauseAnimationWithEngine(this.getEngine(), playbackId)
   }
@@ -211,6 +219,7 @@ export class AnimationPlugin extends BaseEnginePlugin {
         { name: 'defineAnimation', fn: defineAnimation, module: this.name },
         { name: 'registerAnimation', fn: this.registerAnimation.bind(this), module: this.name },
         { name: 'playAnimation', fn: this.playAnimation.bind(this), module: this.name },
+        { name: 'playLayerShader', fn: this.playLayerShader.bind(this), module: this.name },
         { name: 'playTimeline', fn: this.playTimeline.bind(this), module: this.name },
         { name: 'pause', fn: this.pause.bind(this), module: this.name },
         { name: 'resume', fn: this.resume.bind(this), module: this.name },
@@ -242,6 +251,36 @@ export function defineAnimation(
     return normalizeTimeline({ id: idOrTimeline, duration, tracks })
   }
   return normalizeTimeline(idOrTimeline)
+}
+
+/** Animate an isolated wgpu render plane, draw element, or QuaUI subtree. */
+export function defineLayerShaderAnimation(
+  shader: RenderLayerShader,
+  options: LayerShaderTiming,
+): AnimationTimeline {
+  if (!shader.wgsl?.trim() || shader.wgsl.length > 65536)
+    throw new Error('Layer shaders require a WGSL effect function of at most 64 KiB')
+  if (!shader.target.id || (shader.target.kind === 'node' && !shader.target.overlay))
+    throw new Error('Layer shaders require a target id and node targets require an overlay id')
+  if (shader.params && (shader.params.length !== 4 || !shader.params.every(Number.isFinite)))
+    throw new Error('Layer shader params must contain four finite numbers')
+  const { easing, ...timing } = options
+  return defineAnimation({
+    fill: 'none',
+    ...timing,
+    commit: 'none',
+    layerShader: { target: { ...shader.target }, wgsl: shader.wgsl, ...(shader.params && { params: [...shader.params] }) },
+    tracks: [{ target: 'shader:layer', property: 'progress', interpolation: 'number', keyframes: [{ at: 0, value: 0 }, { at: options.duration, value: 1, easing }] }],
+  })
+}
+
+export function playLayerShaderWithEngine(
+  engine: QuaEngineInterface,
+  shader: RenderLayerShader,
+  timing: LayerShaderTiming,
+  options?: PlayAnimationOptions,
+): Promise<ActiveAnimationProjection> {
+  return playTimelineWithEngine(engine, defineLayerShaderAnimation(shader, timing), options)
 }
 
 export function defineAnimationKeyframe(
@@ -347,8 +386,14 @@ export async function stopAnimationWithEngine(
 ): Promise<number> {
   const runtime = getRuntime(engine)
   const matches = findPlaybacks(runtime, playbackIdOrTarget, definitionId)
-  await Promise.all(matches.map(playback => finishPlayback(engine, runtime, playback, false)))
-  return matches.length
+  const filled = engine.getViewState().animations.filter(animation => animation.state === 'stopped'
+    && (!definitionId || animation.definitionId === definitionId)
+    && (!playbackIdOrTarget || animation.id === playbackIdOrTarget || animation.resolvedTracks.some(t => t.target === playbackIdOrTarget)))
+  await Promise.all([
+    ...matches.map(playback => finishPlayback(engine, runtime, playback, false)),
+    ...filled.map(animation => engine.removeAnimationProjection(animation.id)),
+  ])
+  return matches.length + filled.length
 }
 
 export async function seekAnimationWithEngine(
@@ -439,6 +484,7 @@ async function playNormalizedTimeline(
     fill,
     direction,
     commit,
+    ...(definition.layerShader && { layerShader: definition.layerShader }),
     resolvedTracks: resolveTracks(engine, runtime, definition, {
       bindings,
       defaultTarget: options.defaultTarget,
@@ -460,13 +506,19 @@ async function playNormalizedTimeline(
     waiters: new Set(),
   }
 
+  const previous = runtime.playbacks.get(id)
+  if (previous) {
+    clearPlaybackTimer(previous)
+    previous.waiters.forEach(resolve => resolve())
+    previous.waiters.clear()
+  }
+  const completion = options.wait ? new Promise<void>(resolve => playback.waiters.add(resolve)) : undefined
   runtime.playbacks.set(id, playback)
   scheduleCompletion(engine, runtime, playback)
   await engine.setAnimationProjection(projection)
 
-  if (options.wait) {
-    await waitAnimationWithEngine(engine, id)
-  }
+  if (completion)
+    await completion
 
   return projection
 }
@@ -526,7 +578,7 @@ function scheduleCompletion(
     finishPlayback(engine, runtime, playback, true).catch((error) => {
       warn(runtime, `Animation "${playback.id}" failed to complete: ${String(error)}`, false)
     })
-  }, remaining)
+  }, Math.ceil(remaining))
 }
 
 async function finishPlayback(
@@ -535,13 +587,18 @@ async function finishPlayback(
   playback: RuntimePlayback,
   complete: boolean,
 ): Promise<void> {
-  if (!runtime.playbacks.has(playback.id))
+  if (runtime.playbacks.get(playback.id) !== playback)
     return
 
   clearPlaybackTimer(playback)
   runtime.playbacks.delete(playback.id)
-  if (complete) {
+  if (complete && playback.definition.commit !== 'none') {
     await commitFinalValues(engine, runtime, playback)
+  }
+  if (runtime.playbacks.has(playback.id)) {
+    playback.waiters.forEach(resolve => resolve())
+    playback.waiters.clear()
+    return
   }
   if (shouldKeepFilledProjection(playback, complete)) {
     playback.projection = {
@@ -893,6 +950,7 @@ function reconcileAnimationRuntime(engine: QuaEngineInterface): void {
 function timelineFromProjection(projection: Readonly<ActiveAnimationProjection>): NormalizedAnimationTimeline {
   return {
     id: projection.definitionId || projection.id,
+    layerShader: projection.layerShader,
     contentPackageId: projection.contentPackageId,
     requiredRuntimePackages: projection.requiredRuntimePackages,
     duration: projection.duration,
@@ -1155,6 +1213,13 @@ function registerBuiltInAdapters(): void {
       await engine.setBackgroundProjection(next)
       return true
     },
+  })
+
+  registerAnimationTargetAdapter('shader', { kind: 'shader', exists: (_engine, selector) => selector === 'shader:layer' })
+
+  registerAnimationTargetAdapter('backgroundTransition', {
+    kind: 'backgroundTransition',
+    exists: (engine, selector) => engine.getViewState().background?.preparationId === targetId(selector),
   })
 
   registerAnimationTargetAdapter('backgroundLayer', {

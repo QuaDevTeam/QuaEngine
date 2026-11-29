@@ -56,6 +56,33 @@ Common targets:
 
 Discrete fields such as `fit`, `origin`, and `composition.blendMode` should use `step` or `discrete` interpolation.
 
+## WGSL layer animation
+
+Call `animation.playLayerShader(shader, timing)` directly or pass a reusable shader timeline to the normal playback API. Bundled GameStep modules can import `playLayerShaderWithEngine` and pass `ctx.engine`. For an external QPK module, register the same function in the native host’s `jscHelperModules['@quajs/plugin-animation']`. The native wgpu renderer samples the selected pixels after their subtree paints. The timeline controls delay, easing, direction, repetition, seeking, pause and resume.
+
+```ts
+import { defineLayerShaderAnimation, playTimelineWithEngine } from '@quajs/plugin-animation'
+
+const desaturate = defineLayerShaderAnimation({
+  target: { kind: 'node', overlay: 'menu', id: 'card' },
+  wgsl: `fn effect(uv: vec2<f32>) -> vec4<f32> {
+    let c = sampleLayer(uv);
+    let gray = dot(c.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return vec4(mix(c.rgb, vec3<f32>(gray), progress), c.a);
+  }`,
+}, { duration: 600, easing: 'ease-in-out' })
+await playTimelineWithEngine(engine, desaturate, { wait: true })
+```
+
+| Target kind | Scope                                                                                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------ |
+| `plane`     | A complete `scene`, `subject`, `stage`, `safe`, `overlay` or `screen` render pass. QuaUI paints on `screen`. |
+| `group`     | An existing compositing group by ID, such as `background:root` for a layered background.                     |
+| `element`   | One draw element by ID, such as `background:layer:fog`.                                                      |
+| `node`      | A QuaUI element and all painted descendants, addressed by overlay and node ID.                               |
+
+The shader receives normalized top-left UVs, premultiplied RGBA from `sampleLayer(uv)`, a normalized `progress`, and four optional numeric `params`. Effects on the same target run in declaration order. The default fill releases the effect at completion. Set `fill: 'forwards'` to retain its endpoint and call `stopAnimationWithEngine(engine, playback.id)` to release it. QuaUI also accepts static `shaders` on TSX and Rust nodes. DOM renderers support their existing two-image GLSL background transitions. General WGSL effects require the native wgpu backend.
+
 ## Reusable Animations
 
 ```ts
