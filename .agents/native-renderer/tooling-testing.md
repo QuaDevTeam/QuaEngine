@@ -8,18 +8,18 @@ native authoring 工具要独立于现有 QuaScript 工具链：
 - 不改造 `packages/build/vscode-quascript`
 - native UI 另起独立 LSP 进程和独立 VSCode plugin
 
-建议新增：
+当前工具包分工如下。
 
-- `packages/quaui`：已落基础，负责 QUI/QSS parse、validate、format、completion、hover 和 registry。
-- `packages/native/language-server`：已落基础，负责 `.qui/.qss` 的独立 LSP 适配，包括 diagnostics、formatting、completion、hover、definition、document links、component/class/id references、QUI/QSS package-relative asset reference links 和 package bin 默认 stdio 启动。
-- `packages/native/vscode`：已落基础，负责 VSCode language contribution、grammar、snippets、format/validate/restart commands 和 native LSP 启动。
+- `packages/quaui`：提供 TSX 组件、QSS 编译器与 registry，将组件树和样式编译为 surface projection。
+- `packages/native/language-server`：通过 stdio 为 QSS 提供诊断、格式化、补全、悬停、资源链接和快速修复。项目索引支持跨 QSS 文件查询和重命名选择器。
+- `packages/native/vscode`：为 `.qss` 注册语法、片段、编辑命令和语言服务。`.qss.scss` 使用 SCSS 语言模式，TSX 和 Rust 分别使用 TypeScript 和 rust-analyzer。
 - `packages/native/benchmarks`：已落基础，负责 native authoring/tooling 的确定性 smoke benchmark，输出 JSON Lines baseline。
 
 这些工具只做 authoring，不加载 Web/Cocos/native target core bootstrap，也不解析普通 game plugin 列表。它们可以读取平台无关 contracts / registry / manifest schema，但不能把 Web、Cocos、Native 三套核心插件合并成一个编辑器运行时。source-level isolation 测试必须扫描包根下的源码、bin、scripts、config 和 VSCode server 入口，覆盖 import/export/dynamic import/CommonJS require，以及 `package.json` 的 `dependencies` / `devDependencies` / `peerDependencies` / `optionalDependencies`，确保 LSP、VSCode extension、benchmark、UI compiler 不会直接依赖 `@quajs/renderer-web`、`@quajs/renderer-cocos`、`@quajs/engine-native`、`@quajs/assets-native`、`@quajs/store-native` 或其他 target core adapter。
 
-LSP 的资源链接解析分两层：project-index 只建立包内相对资源候选，不扫描文件系统；LSP server 在响应 `textDocument/documentLink`、发布 diagnostics 和生成 code actions 时可以对 `file://` asset candidate 做只读存在性检查，让未打开的图片/音频/视频/字体资源也能跳转，并对确认缺失的 `Image(src|image)` / QSS `asset(...)` 资源发出 `NATIVE_UI_ASSET_MISSING` warning。对应 quick fix / `source.fixAll.quaNativeAssets` 只能移除缺失或无效资源引用，不能自动创建文件、扫描 workspace、加载资源、解析普通 plugin 或触发 target core bootstrap。
+LSP 的资源链接解析分两层：project-index 只建立包内相对资源候选，不扫描文件系统；LSP server 在响应 `textDocument/documentLink`、发布 diagnostics 和生成 code actions 时可以对 `file://` asset candidate 做只读存在性检查，让未打开的图片/音频/视频/字体资源也能跳转，并对 `background-image`、`border-image-source` 声明中的缺失资源发出 `NATIVE_UI_ASSET_MISSING` warning。对应 quick fix / `source.fixAll.quaNativeAssets` 只能移除缺失或无效资源引用，不能自动创建文件、扫描 workspace、加载资源、解析普通 plugin 或触发 target core bootstrap。
 
-## Language Server 设计
+## 初期 Language Server 设计草案
 
 LSP 的职责是同一套语义在不同入口下复用：
 
@@ -147,12 +147,12 @@ CI 可以把这个入口作为 native lane 的主命令；如果磁盘紧张，�
 - completion
 - hover
 - document links
-- QUI/QSS asset reference indexing: `Image(src|image)`、QSS `asset(...)`、resolved/missing asset document links、missing asset diagnostics、unsafe URL/absolute/traversal path ignored
+- QSS 资源索引覆盖背景图、边框图的包内引用、已解析和缺失的链接，以及无效资源路径。
 - LSP process documentLink: unopened `file://` asset candidates resolve only when the referenced file exists on disk, without importing target runtimes or scanning plugin graphs
 - definition
 - references
 - rename
-- code actions: `NATIVE_UI_ASSET_MISSING` / `QUI_INVALID_ASSET_REFERENCE` quick fix 和 `source.fixAll.quaNativeAssets`，仅移除问题资源引用，不创建资源文件
+- 对 `NATIVE_UI_ASSET_MISSING` 及 QSS 编译器报告的无效图片引用，验证光标处快速修复与全文件 `source.fixAll.quaNativeAssets` 的编辑范围。
 - incremental sync
 - process smoke: package bin 启动、initialize、didOpen diagnostics、completion、hover、documentLink、references
 
@@ -280,18 +280,17 @@ CI 里要把三目标核心插件隔离拆成两个必跑 test suite：
 
 当前第一版 `@quajs/native-benchmarks` 已覆盖：
 
-- `native.authoring.qui.parse_validate.smoke`
+- `native.authoring.tsx.create_tree.smoke`
 - `native.authoring.qss.parse_validate.smoke`
 - `native.authoring.qss.resolve_style.smoke`
 - `native.authoring.surface_projection.compile.smoke`
-- `native.authoring.qui.format.smoke`
 - `native.authoring.qss.format.smoke`
 - `native.authoring.completion_hover.smoke`
 - `native.authoring.asset_code_actions.smoke`
 - `native.authoring.project_index.build.smoke`
 - `native.authoring.project_index.incremental_update.smoke`
 
-这些 benchmark 通过 `@quajs/quaui/compiler` 和 `@quajs/native-language-server` 的公开 API 运行，包括 QSS declaration 到 resolved style 的归一化、已分析 QUI/QSS 到 Rust 可消费 surface projection JSON 的编译、从 resolved projection 反推 `assetKinds` / `intentEvents` / `projectionFields` / `qssFeatures` / `quiComponents` 需求、从 projection 派生 native UI surface compatibility、内存 project index build / incremental update，以及 document link / component-class reference 计数；不启动 renderer、不加载 Web/Cocos/Native target core bootstrap、不解析普通 game plugin 列表。fixture 固定在源码内，不能访问网络、不能随机生成。每条输出记录必须包含 `schemaVersion`、`suite`、`bench`、`profile`、`platform`、`backend`、`packageVersion`、`iterations`、`documentBytes`、`diagnostics`、`elapsedMs`、`memory` 和可比较的 `metrics`；`memory.heapUsedBytes` / `rssBytes` 记录非负压力指标，GC 或 allocator 抖动导致的负 delta 必须规整为 0，避免 benchmark baseline 出现无意义的负内存值。
+这些 benchmark 使用 QuaUI 的 TSX 组件、QSS 编译器和语言服务公开 API，覆盖 TSX 组件树构建、QSS 样式解析、组件树与样式到 Rust 可消费 surface projection JSON 的编译、从 resolved projection 反推 `assetKinds` / `intentEvents` / `projectionFields` / `qssFeatures` / `quiComponents` 需求、从 projection 派生 native UI surface compatibility、内存 project index build / incremental update，以及 document link / component-class reference 计数；不启动 renderer、不加载 Web/Cocos/Native target core bootstrap、不解析普通 game plugin 列表。fixture 固定在源码内，不能访问网络、不能随机生成。每条输出记录必须包含 `schemaVersion`、`suite`、`bench`、`profile`、`platform`、`backend`、`packageVersion`、`iterations`、`documentBytes`、`diagnostics`、`elapsedMs`、`memory` 和可比较的 `metrics`；`memory.heapUsedBytes` / `rssBytes` 记录非负压力指标，GC 或 allocator 抖动导致的负 delta 必须规整为 0，避免 benchmark baseline 出现无意义的负内存值。
 
 `native.authoring.qss.format.smoke` 的 metrics 必须覆盖 `declarations`、`formatIdempotentPasses`、`formattedBytes`、`resolvedRules` 和 `styleFields`，确保 formatter benchmark 不只是统计输出大小，也会证明格式化后的 QSS 仍能解析并生成稳定 resolved style IR。
 
