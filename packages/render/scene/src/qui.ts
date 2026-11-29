@@ -75,42 +75,6 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         const style = paintSceneNode(context.scene.host.nodes, entry.node, entry.hostNode, entry, state, entry.z)
         setMetadata(entry, style)
       }
-      const scrollTo = (entry: QuiSceneEntry, x: number, y: number) => {
-        const state = scrollPositions.get(`${entry.elementId}/${entry.node.id}`)
-        if (!state)
-          return
-        const nextX = Math.max(0, Math.min(state.x.max, x))
-        const nextY = Math.max(0, Math.min(state.y.max, y))
-        const dx = nextX - state.x.offset
-        const dy = nextY - state.y.offset
-        state.x.offset = nextX
-        state.y.offset = nextY
-        if ([...entries.values()].some(child => child.elementId === entry.elementId && child.lifted)) {
-          void render()
-          return
-        }
-        for (const child of entries.values()) {
-          if (child.parentId === entry.hostNode.id) {
-            child.x += dx
-            child.y += dy
-            child.logicalOrigin.x += dx
-            child.logicalOrigin.y += dy
-            states.delete(child)
-            paint(child)
-          }
-        }
-      }
-      const scrollRequest = (event: { event: { payload: unknown } }) => {
-        const payload = (event.event.payload ?? {}) as { elementId?: string, nodeId?: string, edge?: string }
-        const entry = [...entries.values()].find(entry => entry.elementId === payload.elementId && entry.node.id === payload.nodeId && entry.node.kind === 'Scroll')
-        if (entry && (payload.edge === 'start' || payload.edge === 'end')) {
-          const state = scrollPositions.get(`${entry.elementId}/${entry.node.id}`)
-          if (state)
-            scrollTo(entry, state.x.offset, payload.edge === 'start' ? 0 : state.y.max)
-        }
-      }
-      context.getPipeline().on('native-ui/scroll', scrollRequest)
-      context.addDisposer(() => context.getPipeline().off('native-ui/scroll', scrollRequest))
       const render = createSceneProjectionTask(context, 'qui', async (scene) => {
         select.close()
         media.begin()
@@ -210,6 +174,42 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }
         return bounds
       }
+      const scrollTo = (entry: QuiSceneEntry, x: number, y: number) => {
+        const state = scrollPositions.get(`${entry.elementId}/${entry.node.id}`)
+        if (!state)
+          return
+        const nextX = Math.max(0, Math.min(state.x.max, x))
+        const nextY = Math.max(0, Math.min(state.y.max, y))
+        const dx = nextX - state.x.offset
+        const dy = nextY - state.y.offset
+        state.x.offset = nextX
+        state.y.offset = nextY
+        if ([...entries.values()].some(child => child.elementId === entry.elementId && child.lifted)) {
+          void render()
+          return
+        }
+        for (const child of entries.values()) {
+          if (child.parentId === entry.hostNode.id) {
+            child.x += dx
+            child.y += dy
+            child.logicalOrigin.x += dx
+            child.logicalOrigin.y += dy
+            states.delete(child)
+            paint(child)
+          }
+        }
+      }
+      const scrollRequest = (event: { event: { payload: unknown } }) => {
+        const payload = (event.event.payload ?? {}) as { elementId?: string, nodeId?: string, edge?: string }
+        const entry = [...entries.values()].find(entry => entry.elementId === payload.elementId && entry.node.id === payload.nodeId && entry.node.kind === 'Scroll')
+        if (entry && (payload.edge === 'start' || payload.edge === 'end')) {
+          const state = scrollPositions.get(`${entry.elementId}/${entry.node.id}`)
+          if (state)
+            scrollTo(entry, state.x.offset, payload.edge === 'start' ? 0 : state.y.max)
+        }
+      }
+      context.getPipeline().on('native-ui/scroll', scrollRequest)
+      context.addDisposer(() => context.getPipeline().off('native-ui/scroll', scrollRequest))
       const setFocus = (next?: QuiSceneEntry) => {
         const previous = focus && [...entries.values()].find(isFocused)
         focus = next && { elementId: next.elementId, nodeId: next.node.id }

@@ -108,7 +108,7 @@ export class QuaScriptParser {
 
   private parseDecorators(): { decorators: QuaScriptDecorator[], shouldCreateSeparateAction: boolean } {
     const decorators: QuaScriptDecorator[] = []
-    const navigation = /^@(GotoScene|PushScene|PopScene)\b/u
+    const navigation = /^@(?:GotoScene|PushScene|PopScene)\b/u
     const decoratorStartPos = this.position
 
     while (this.position < this.lines.length) {

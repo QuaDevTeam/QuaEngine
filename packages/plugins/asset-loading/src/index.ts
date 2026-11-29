@@ -222,9 +222,13 @@ export function defineBootstrap(options: BootstrapOptions) {
       // init may publish the menu while its loading surface still owns input.
       // Release loading before run can await another navigation or user action.
       let initialized!: () => void
-      const ready = new Promise<void>((resolve) => { initialized = resolve })
+      const ready = new Promise<void>((resolve) => {
+        initialized = resolve
+      })
       let revealed!: () => void
-      const reveal = new Promise<void>((resolve) => { revealed = resolve })
+      const reveal = new Promise<void>((resolve) => {
+        revealed = resolve
+      })
       sceneRun = engine.gotoScene(target, async () => {
         initialized()
         await reveal

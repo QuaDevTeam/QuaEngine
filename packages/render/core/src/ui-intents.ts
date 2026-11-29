@@ -1,4 +1,5 @@
-import { makeIntent, type QuiIntent } from '@quajs/quaui'
+import type { QuiIntent } from '@quajs/quaui'
+import { makeIntent } from '@quajs/quaui'
 
 /**
  * Actions for the `choice` namespace (story-graph choices).

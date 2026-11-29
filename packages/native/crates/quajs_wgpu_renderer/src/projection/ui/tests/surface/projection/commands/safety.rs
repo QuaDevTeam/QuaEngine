@@ -155,10 +155,10 @@ fn drops_inline_surface_intents_with_unsafe_dispatch_ids() {
                     )
                     .with_text("Choice")
                     .with_intent(UiIntentProjection {
-                            event: "choice/select".into(),
-                            choice_id: Some("bad/choice".into()),
-                            ..UiIntentProjection::new("select")
-                        }),
+                        event: "choice/select".into(),
+                        choice_id: Some("bad/choice".into()),
+                        ..UiIntentProjection::new("select")
+                    }),
                 ]),
             ),
         ),

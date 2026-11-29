@@ -1,6 +1,5 @@
-import type { NativeUiSurfaceNodeProjection as UiNode } from '@quajs/quaui/runtime'
-import { createQuiSceneRendererPlugin } from '../src/qui'
 import type { AssetData, AssetType, QuaAssets } from '@quajs/assets'
+import type { NativeUiSurfaceNodeProjection as UiNode } from '@quajs/quaui/runtime'
 import { createFakeCocosHost } from '@quajs/cocos-host/testing'
 import { Pipeline } from '@quajs/pipeline'
 import { SettingsRenderToLogicEvents } from '@quajs/plugin-settings/contracts'
@@ -13,6 +12,7 @@ import { createBacklogSceneRendererPlugin } from '../src/plugins/backlog'
 import { createDialogueSceneRendererPlugin } from '../src/plugins/dialogue'
 import { createFontsSceneRendererPlugin } from '../src/plugins/fonts'
 import { createSettingsSceneRendererPlugin } from '../src/plugins/settings'
+import { createQuiSceneRendererPlugin } from '../src/qui'
 
 function deferred() {
   let resolve!: () => void
@@ -279,8 +279,7 @@ it('retains QuaUI players through surface updates and releases both media leases
     { id: 'tone', kind: 'Audio', visible: true, bounds, audio: { assetType: 'audio', assetName: 'tone.wav', autoplay: true } },
   ] }
   view.ui.overlays = { test: { visible: true, surface: { key: 'media', root } } }
-  const renderer = new QuaSceneRendererController({ host, pipeline: new Pipeline(), assets: assets('media'), initialView: view,
-    plugins: [createQuiSceneRendererPlugin({ surfaceKeys: ['media'] })] })
+  const renderer = new QuaSceneRendererController({ host, pipeline: new Pipeline(), assets: assets('media'), initialView: view, plugins: [createQuiSceneRendererPlugin({ surfaceKeys: ['media'] })] })
   await renderer.start()
   await flush()
   const player = () => [...host.nodesById.values()].find(node => node.spriteOptions?.mode === 'video')
@@ -289,7 +288,8 @@ it('retains QuaUI players through surface updates and releases both media leases
   const sound = [...host.audioHandlesById.values()][0]!
   expect(sound.playing).toBe(true)
   renderer.setView({ ...view, ui: { ...view.ui, overlays: { test: { visible: true, surface: { key: 'media', root: {
-    ...root, children: [{ ...root.children![0]!, video: { ...video, autoplay: false } }, root.children![1]!],
+    ...root,
+    children: [{ ...root.children![0]!, video: { ...video, autoplay: false } }, root.children![1]!],
   } } } } } })
   await flush()
   expect(player()).toBe(first)

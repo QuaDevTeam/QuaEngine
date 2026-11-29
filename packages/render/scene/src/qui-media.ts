@@ -1,8 +1,8 @@
-import { sceneMediaBox } from '@quajs/quaui/scene'
 import type { AssetType } from '@quajs/assets'
 import type { NativeUiSurfaceMediaProjection as Media, NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
 import type { SceneHostNode } from '@quajs/scene-host'
 import type { SceneRendererHostContext } from './types'
+import { sceneMediaBox } from '@quajs/quaui/scene'
 import { runtimePackageCandidatesFromMetadata } from './utils'
 
 /** Media players outlive reconstruction of the surrounding projected nodes. */
@@ -15,7 +15,8 @@ export function createSceneSurfaceMedia(host: SceneRendererHostContext) {
   function finish() {
     host.releaseAudioHandles(layer, [...audio])
     for (const [key, entry] of videos) {
-      if (seen.has(key)) continue
+      if (seen.has(key))
+        continue
       nodes.destroyNode(entry.node)
       host.setLayerResource(layer, key, undefined)
       videos.delete(key)
@@ -27,26 +28,30 @@ export function createSceneSurfaceMedia(host: SceneRendererHostContext) {
       audio.clear()
       // The UI plugin clears its transient hierarchy on an updated projection.
       for (const entry of videos.values()) {
-        if (entry.parent) nodes.removeChild(entry.parent, entry.node)
+        if (entry.parent)
+          nodes.removeChild(entry.parent, entry.node)
         entry.parent = undefined
       }
     },
-    async present(scene: SceneRendererHostContext, overlayId: string, kind: 'audio' | 'video', media: Media,
-      node: Node, parent: SceneHostNode, overlay: Parameters<typeof runtimePackageCandidatesFromMetadata>[0]) {
+    async present(scene: SceneRendererHostContext, overlayId: string, kind: 'audio' | 'video', media: Media, node: Node, parent: SceneHostNode, overlay: Parameters<typeof runtimePackageCandidatesFromMetadata>[0]) {
       const key = JSON.stringify([overlayId, node.id])
       const candidates = runtimePackageCandidatesFromMetadata(overlay)
       let resource
       for (const targetPackageId of candidates || []) {
         resource = await scene.resolveAsset(media.assetType as AssetType, media.assetName, { targetPackageId })
-        if (resource) break
+        if (resource)
+          break
       }
       resource ||= await scene.resolveAsset(media.assetType as AssetType, media.assetName)
-      if (!resource) return
+      if (!resource)
+        return
       if (kind === 'audio') {
         audio.add(key)
         await scene.syncAudioHandle(layer, key, resource, {
-          loop: media.looped, volume: media.muted ? 0 : media.volume ?? 1,
-          playbackRate: media.playbackRate, playing: !!media.autoplay,
+          loop: media.looped,
+          volume: media.muted ? 0 : media.volume ?? 1,
+          playbackRate: media.playbackRate,
+          playing: !!media.autoplay,
         })
         return
       }
@@ -58,16 +63,25 @@ export function createSceneSurfaceMedia(host: SceneRendererHostContext) {
       if (!player) {
         player = { node: nodes.createNode('video', { parent: mask }) }
         videos.set(key, player)
-      } else { nodes.appendChild(mask, player.node) }
+      }
+      else { nodes.appendChild(mask, player.node) }
       player.parent = mask
       nodes.setNodeTransform(player.node, { ...box.rect, x: box.rect.x - box.clip.x, y: box.rect.y - box.clip.y })
       nodes.setNodeSprite(player.node, resource, { mode: 'video', video: {
-        paused: !media.autoplay, loop: media.looped ?? false, muted: media.muted ?? false,
-        volume: media.volume, playbackRate: media.playbackRate,
+        paused: !media.autoplay,
+        loop: media.looped ?? false,
+        muted: media.muted ?? false,
+        volume: media.volume,
+        playbackRate: media.playbackRate,
       } })
       scene.setLayerResource(layer, key, resource)
     },
     finish,
-    dispose() { seen.clear(); audio.clear(); finish(); host.releaseLayerResources(layer) },
+    dispose() {
+      seen.clear()
+      audio.clear()
+      finish()
+      host.releaseLayerResources(layer)
+    },
   }
 }

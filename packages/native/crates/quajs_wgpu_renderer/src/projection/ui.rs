@@ -1,7 +1,7 @@
 pub mod builder;
 pub mod layout;
-pub mod style;
 pub(crate) mod media;
+pub mod style;
 pub mod surface;
 pub mod types;
 

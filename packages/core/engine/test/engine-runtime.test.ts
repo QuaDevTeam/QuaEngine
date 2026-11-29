@@ -977,7 +977,11 @@ describe('quaEngine runtime architecture', () => {
         { uuid: 'after', run: async () => { visits.push('after') } },
       ]),
     }))
-    engine.registerScene('phone', () => ({ name: 'phone', init() {}, run() { visits.push('phone') } }))
+    engine.registerScene('phone', () => ({
+      name: 'phone',
+      init() {},
+      run() { visits.push('phone') },
+    }))
     await engine.gotoScene({ kind: 'scene', sceneId: 'story' })
     expect(visits).toEqual(['before', 'phone'])
     await engine.showUI('phone-panel')

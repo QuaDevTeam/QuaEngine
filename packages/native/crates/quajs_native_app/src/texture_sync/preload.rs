@@ -32,16 +32,24 @@ impl NativeTexturePreloader {
         let Ok(frame) = serde_json::from_str::<Value>(frame) else {
             return;
         };
-        let preparation = frame.pointer("/view/plugins/asset-loading")
-            .filter(|state| state.get("visible").and_then(Value::as_bool) == Some(true)
-                && state.get("state").and_then(Value::as_str) == Some("loading"))
+        let preparation = frame
+            .pointer("/view/plugins/asset-loading")
+            .filter(|state| {
+                state.get("visible").and_then(Value::as_bool) == Some(true)
+                    && state.get("state").and_then(Value::as_str) == Some("loading")
+            })
             .and_then(|state| state.get("preparation"));
-        let hint = preparation.cloned().unwrap_or_else(|| frame.get("preload").cloned().unwrap_or(Value::Null));
+        let hint = preparation
+            .cloned()
+            .unwrap_or_else(|| frame.get("preload").cloned().unwrap_or(Value::Null));
         if hint == self.hint {
             return;
         }
         self.hint = hint;
-        self.required_id = preparation.and_then(|p| p.get("id")).and_then(Value::as_str).map(str::to_string);
+        self.required_id = preparation
+            .and_then(|p| p.get("id"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
         self.error = None;
         self.last_progress = None;
         self.progress = None;
@@ -177,8 +185,13 @@ impl NativeTexturePreloader {
     ) {
         self.needs_tick = false;
         sink.set_required_texture_preparations(if self.required_id.is_some() {
-            self.requests.iter().map(|r| r.resource_id.as_str().to_string()).collect()
-        } else { BTreeSet::new() });
+            self.requests
+                .iter()
+                .map(|r| r.resource_id.as_str().to_string())
+                .collect()
+        } else {
+            BTreeSet::new()
+        });
         let generation = sink.texture_preload_budget_generation();
         if self.budget_generation != generation {
             if self.required_id.is_none() {
@@ -246,28 +259,44 @@ impl NativeTexturePreloader {
         self.progress.take()
     }
 
-    fn tick_required(&mut self, host: &impl NativeHostApi, sink: &mut impl NativeTextureUploadSink) {
+    fn tick_required(
+        &mut self,
+        host: &impl NativeHostApi,
+        sink: &mut impl NativeTextureUploadSink,
+    ) {
         // Required loading-scene work is never silently dropped by the advisory
         // preload budget. One decode at a time bounds peak memory and QPK reads.
         if self.error.is_none() {
             for request in &self.requests {
                 let id = request.resource_id.as_str();
                 sink.prepare_texture_request(request);
-                if self.finished.contains(id) { continue; }
+                if self.finished.contains(id) {
+                    continue;
+                }
                 let result = if sink.texture_is_resident(&request.resource_id) {
                     Ok(true)
                 } else if let Some(result) = sink.poll_texture_upload(&request.resource_id) {
                     result.map_err(|e| e.to_string())
                 } else {
-                    read_texture_asset_bytes(host, request, sink).map_err(|e| e.message)
-                        .and_then(|read| sink.request_texture_upload(request, read.bytes,
-                            upload_metadata_from_request(request, read.package_id.as_deref()))
-                            .map_err(|e| e.to_string()))
+                    read_texture_asset_bytes(host, request, sink)
+                        .map_err(|e| e.message)
+                        .and_then(|read| {
+                            sink.request_texture_upload(
+                                request,
+                                read.bytes,
+                                upload_metadata_from_request(request, read.package_id.as_deref()),
+                            )
+                            .map_err(|e| e.to_string())
+                        })
                 };
                 match result {
-                    Ok(true) => { self.finished.insert(id.into()); }
+                    Ok(true) => {
+                        self.finished.insert(id.into());
+                    }
                     Ok(false) => {}
-                    Err(error) => { self.error = Some(format!("{id}: {error}")); }
+                    Err(error) => {
+                        self.error = Some(format!("{id}: {error}"));
+                    }
                 }
                 break;
             }
@@ -428,17 +457,29 @@ mod tests {
 
     #[test]
     fn loading_scene_preparation_bypasses_speculative_budget_and_reports_real_completion() {
-        let host = RecordingAssetHost::new().with_asset(None, "a.webp", [1]).with_asset(None, "b.webp", [2]);
-        let mut sink = Sink { blocked: true, ..Default::default() };
+        let host = RecordingAssetHost::new()
+            .with_asset(None, "a.webp", [1])
+            .with_asset(None, "b.webp", [2]);
+        let mut sink = Sink {
+            blocked: true,
+            ..Default::default()
+        };
         let mut preloader = NativeTexturePreloader::default();
-        preloader.update(&host, &json!({"view":{"plugins":{"asset-loading":{
-            "visible":true,"state":"loading","preparation":{"id":"startup", "images":[
-                {"assetType":"images","assetName":"a.webp"},
-                {"assetType":"images","assetName":"b.webp"}
-            ]}
-        }}}}).to_string());
+        preloader.update(
+            &host,
+            &json!({"view":{"plugins":{"asset-loading":{
+                "visible":true,"state":"loading","preparation":{"id":"startup", "images":[
+                    {"assetType":"images","assetName":"a.webp"},
+                    {"assetType":"images","assetName":"b.webp"}
+                ]}
+            }}}})
+            .to_string(),
+        );
         preloader.tick(&host, &mut sink);
-        assert_eq!(preloader.take_progress().unwrap(), json!({"id":"startup","completed":1,"total":2,"error":null}));
+        assert_eq!(
+            preloader.take_progress().unwrap(),
+            json!({"id":"startup","completed":1,"total":2,"error":null})
+        );
         assert!(preloader.needs_tick());
         preloader.tick(&host, &mut sink);
         assert_eq!(preloader.take_progress().unwrap()["completed"], 2);
@@ -453,11 +494,14 @@ mod tests {
         let host = RecordingAssetHost::new();
         let mut sink = Sink::default();
         let mut preloader = NativeTexturePreloader::default();
-        let request = |id| json!({"view":{"plugins":{"asset-loading":{
-            "visible":true,"state":"loading","preparation":{"id":id, "images":[
-                {"assetType":"images","assetName":"a.webp"}
-            ]}
-        }}}}).to_string();
+        let request = |id| {
+            json!({"view":{"plugins":{"asset-loading":{
+                "visible":true,"state":"loading","preparation":{"id":id, "images":[
+                    {"assetType":"images","assetName":"a.webp"}
+                ]}
+            }}}})
+            .to_string()
+        };
         preloader.update(&host, &request("first"));
         preloader.tick(&host, &mut sink);
         let failed = preloader.take_progress().unwrap();
@@ -467,7 +511,10 @@ mod tests {
         let host = host.with_asset(None, "a.webp", [1]);
         preloader.update(&host, &request("retry"));
         preloader.tick(&host, &mut sink);
-        assert_eq!(preloader.take_progress().unwrap(), json!({"id":"retry","completed":1,"total":1,"error":null}));
+        assert_eq!(
+            preloader.take_progress().unwrap(),
+            json!({"id":"retry","completed":1,"total":1,"error":null})
+        );
     }
 
     #[test]

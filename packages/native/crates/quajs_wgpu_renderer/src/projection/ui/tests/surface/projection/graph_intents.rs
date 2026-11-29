@@ -287,10 +287,10 @@ fn surface_choice_intent_payload_preserves_canonical_dispatch_fields() {
                             choice_id: Some("real-choice".into()),
                             ..UiIntentProjection::new("select")
                         }
-                            .with_metadata("choiceId", serde_json::json!("forged-choice"))
-                            .with_metadata("action", serde_json::json!("forged-action"))
-                            .with_metadata("elementId", serde_json::json!("forged-element"))
-                            .with_metadata("source", serde_json::json!("surface-test")),
+                        .with_metadata("choiceId", serde_json::json!("forged-choice"))
+                        .with_metadata("action", serde_json::json!("forged-action"))
+                        .with_metadata("elementId", serde_json::json!("forged-element"))
+                        .with_metadata("source", serde_json::json!("surface-test")),
                     )]),
                 ),
             ),

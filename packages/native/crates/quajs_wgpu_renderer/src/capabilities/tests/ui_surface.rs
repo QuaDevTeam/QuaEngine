@@ -97,8 +97,9 @@ fn ui_surface_capability_matches_foundational_qui_qss_subset() {
     assert_eq!(
         ui.qui_components.iter().cloned().collect::<BTreeSet<_>>(),
         string_set(&[
-            "Audio", "Backdrop", "Box", "Button", "Column", "Divider", "Fragment", "Grid", "Image", "Layer",
-            "Panel", "RichText", "Row", "SafeArea", "Scroll", "Spacer", "Stack", "Text", "Video",
+            "Audio", "Backdrop", "Box", "Button", "Column", "Divider", "Fragment", "Grid", "Image",
+            "Layer", "Panel", "RichText", "Row", "SafeArea", "Scroll", "Spacer", "Stack", "Text",
+            "Video",
         ])
     );
     assert!(!ui.intent_events.contains(&"save/select".to_string()));

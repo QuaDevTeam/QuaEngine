@@ -49,7 +49,8 @@ export function createNativeAuthoringProjectionBenchmarkDefinitions(
             qss: projectionQssDocument,
             rootId: 'bench-root',
             mapIntent: intent => intent.event === 'choice/select' && typeof intent.metadata?.arg0 === 'string'
-              ? { ...intent, choiceId: intent.metadata.arg0 } : intent,
+              ? { ...intent, choiceId: intent.metadata.arg0 }
+              : intent,
           })
           const metrics = countSurfaceProjection(projection.root)
           const requirements = collectNativeUiSurfaceProjectionRequirements(projection)

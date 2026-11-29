@@ -157,12 +157,21 @@ impl JsonProjectionValidator {
         if let Some(image) = &node.image {
             self.validate_ui_image(image, &format!("{path}.image"));
         }
-        for (field, media) in [("audio", node.audio.as_ref()), ("video", node.video.as_ref())] {
+        for (field, media) in [
+            ("audio", node.audio.as_ref()),
+            ("video", node.video.as_ref()),
+        ] {
             if let Some(media) = media {
                 self.validate_asset_type(&format!("{path}.{field}.assetType"), &media.asset_type);
-                self.validate_asset_reference(&format!("{path}.{field}.assetName"), &media.asset_name);
+                self.validate_asset_reference(
+                    &format!("{path}.{field}.assetName"),
+                    &media.asset_name,
+                );
                 self.validate_video_volume(&format!("{path}.{field}.volume"), media.volume);
-                self.validate_video_playback_rate(&format!("{path}.{field}.playbackRate"), media.playback_rate);
+                self.validate_video_playback_rate(
+                    &format!("{path}.{field}.playbackRate"),
+                    media.playback_rate,
+                );
             }
         }
         if let Some(background_image) = &node.style.background_image {
