@@ -262,3 +262,5 @@ Cocos demo media QA listeners are enabled only by the resolver debug/review flag
 ## Embedded module delivery
 
 Embedded modules use @quajs/plugin-embedded for engine-owned session projection and terminal outcomes, with only transport/lifecycle state in platform adapters. Await optional persistence hooks before result; reserve one terminal winner; teardown precedes closed. Quack --embedded produces a clean owned artifact and exactly one active core. Native host messages must dispatch outside VM callbacks; do not add a renderer-side business bus or arbitrary eval/store/asset command.
+
+Engine scene routes own their UI and navigation stack. Keep loading as a single feature projection. Bootstrap is opt-in, its post-prepare entry can be any registered scene. Save serializable return frames, restore the QS continuation and guard outstanding package dependencies.

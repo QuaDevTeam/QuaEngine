@@ -587,3 +587,5 @@ Decorator compilers may return `assetHints` alongside their runtime call. The ge
 
 
 Audio play options accept `playbackRate` in the range 0.25–4. `@SetAudioPlaybackRate('bgm', 1.5)` lowers through the audio package compiler to an engine-owned projection update, preserving track identity and paused state. Rate changes pitch as well as content speed; renderer device clocks must reflect the multiplier. See `quajs-plugin-audio` for actual Creator/Web/native processing validation.
+
+Use standalone `@GotoScene(scene('id'))`, `@PushScene(scene('id'), { presentation: 'overlay' })` and `@PopScene()` steps. Register returnable scene factories. Popping resumes after the push step, including across a slot reload. The demo opening routes through `demo/src/game/ui/after-opening.qs`.

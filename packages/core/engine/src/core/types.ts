@@ -315,6 +315,10 @@ export type StoryTargetResolver = (target: ChoiceTarget, ctx: StoryTargetResolve
 export interface QuaEngineInterface {
   getCurrentSceneName: () => string | undefined
   getCurrentStepId: () => string | undefined
+  gotoScene: (target: SceneChoiceTarget) => Promise<void>
+  pushScene: (target: SceneChoiceTarget, options?: ScenePushOptions) => Promise<void>
+  popScene: () => Promise<void>
+  resetTo: (target: SceneChoiceTarget) => Promise<void>
   registerScene: (sceneId: string, factory: SceneFactory) => () => void
   hasScene: (sceneId: string) => boolean
   getStoryPoint: () => StoryPoint | undefined
@@ -426,13 +430,32 @@ export type QuaEngineWaitFor = <T extends import('../events/events').LogicToRend
 export abstract class Scene {
   abstract readonly name: string
   abstract init(ctx?: SceneEnterContext): void | Promise<void>
+  captureState?(): JsonSerializableRecord
   abstract run(ctx?: SceneEnterContext): void | Promise<void>
   destroy?(): void | Promise<void>
 }
 
 export type SceneFactory = () => Scene | Promise<Scene>
 
+export interface ScenePushOptions {
+  presentation?: 'scene' | 'overlay'
+}
+
+/** Only scene-owned presentation is suspended. Profile and plugin stores stay live. */
+export type SuspendedSceneView = Pick<QuaViewProjection, 'background' | 'characters' | 'dialogue' | 'choices' | 'ui' | 'effects' | 'animations'>
+
+export interface SuspendedScene {
+  target: SceneChoiceTarget
+  point?: StoryPoint
+  afterStepId?: string
+  view: SuspendedSceneView
+  requiredRuntimePackages: readonly string[]
+}
+
 export interface SceneEnterContext {
+  /** Reconstructed scene-local data is available via initialState on re-entry. */
+  resumeAfterStepId?: string
+  presentation?: 'scene' | 'overlay'
   sceneId: string
   entry?: string
   initialState?: JsonSerializableRecord
@@ -957,6 +980,8 @@ export interface EngineRuntimeState {
   currentStoryPoint?: StoryPoint
   currentCheckpointId?: string
   gameOver?: EngineGameOverState
+  sceneRoute?: SceneChoiceTarget
+  sceneStack?: SuspendedScene[]
   sceneHistory: string[]
   stepHistory: string[]
   checkpointHistory: string[]

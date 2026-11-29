@@ -308,6 +308,8 @@ function wrapEngineUiMethods(engine: QuaEngineInterface, runtimeState: UiOverlay
 
   mutableEngine.showUI = async (elementId, config = {}) => {
     await runtimeState.originalShowUI!(elementId, config)
+    if (engine.getStore().state.engine.runtime.sceneRoute)
+      return
     await retainUiOverlayHostWithEngine(engine, uiOverlayElementSource(elementId), {
       reason: `ui:${elementId}:open`,
     })
@@ -315,6 +317,8 @@ function wrapEngineUiMethods(engine: QuaEngineInterface, runtimeState: UiOverlay
 
   mutableEngine.hideUI = async (elementId) => {
     await runtimeState.originalHideUI!(elementId)
+    if (engine.getStore().state.engine.runtime.sceneRoute)
+      return
     await releaseUiOverlayHostWithEngine(engine, uiOverlayElementSource(elementId), {
       reason: `ui:${elementId}:close`,
     })
@@ -322,6 +326,8 @@ function wrapEngineUiMethods(engine: QuaEngineInterface, runtimeState: UiOverlay
 
   mutableEngine.updateUI = async (elementId, config) => {
     await runtimeState.originalUpdateUI!(elementId, config)
+    if (engine.getStore().state.engine.runtime.sceneRoute)
+      return
     await retainUiOverlayHostWithEngine(engine, uiOverlayElementSource(elementId), {
       reason: `ui:${elementId}:update`,
     })

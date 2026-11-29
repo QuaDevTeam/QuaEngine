@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createPluginAwareTransformerAsync } from '../src'
+import { compileQuaScriptModuleToTs, createPluginAwareTransformerAsync } from '../src'
 
 describe('flow control decorator compilation', () => {
   it('compiles flow control policy decorators and disable shorthands', async () => {
@@ -64,4 +64,17 @@ Alice: This line blocks rollback across itself.
     expect(result).toContain('ctx.engine.fixRollback()')
     expect(result).toContain('ctx.engine.markRollbackBoundary("no-rollback")')
   })
+})
+
+it('compiles scene navigation as separate steps in an authored QS module', () => {
+  const output = compileQuaScriptModuleToTs([
+    '@PushScene(scene(\'phone\'), { presentation: \'overlay\' })',
+    '@PopScene()',
+    '@GotoScene(scene(\'menu\'))',
+  ].join('\n'))
+  expect(output).toMatch(/import.*scene.*from "@quajs\/engine"/)
+  expect(output).toContain('ctx.engine.pushScene(')
+  expect(output).toContain('ctx.engine.popScene()')
+  expect(output).toContain('ctx.engine.gotoScene(')
+  expect(output.match(/run: async ctx/g)).toHaveLength(3)
 })

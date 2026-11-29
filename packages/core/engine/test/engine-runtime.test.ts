@@ -963,6 +963,37 @@ describe('quaEngine runtime architecture', () => {
     await expect(engine.jumpToChoice('go-library')).rejects.toThrow('Required runtime package "runtime.library" is not active')
   })
 
+  it('returns after a pushed step, including a saved child, without reverting profile changes', async () => {
+    const engine = createEngine()
+    const visits: string[] = []
+    engine.use(new UiOverlayPlugin())
+    await engine.init()
+    engine.registerScene('story', () => ({
+      name: 'story',
+      init() {},
+      run: () => engine.dialogue([
+        { uuid: 'before', run: async () => { visits.push('before') } },
+        { uuid: 'call', run: async () => engine.pushScene({ kind: 'scene', sceneId: 'phone' }, { presentation: 'overlay' }) },
+        { uuid: 'after', run: async () => { visits.push('after') } },
+      ]),
+    }))
+    engine.registerScene('phone', () => ({ name: 'phone', init() {}, run() { visits.push('phone') } }))
+    await engine.gotoScene({ kind: 'scene', sceneId: 'story' })
+    expect(visits).toEqual(['before', 'phone'])
+    await engine.showUI('phone-panel')
+    expect(engine.getCurrentSceneName()).toBe('phone')
+    await engine.saveToSlot('phone', {}, { preview: { mode: 'disabled' } })
+    await engine.resetTo({ kind: 'scene', sceneId: 'phone' })
+    await expect(engine.popScene()).rejects.toThrow('root')
+    await engine.loadFromSlot('phone', { force: true })
+    await engine.setPluginProjection('profile', { collected: true })
+    await engine.popScene()
+    expect(engine.getPluginProjection('profile')).toEqual({ collected: true })
+    expect(visits).toEqual(['before', 'phone', 'phone', 'phone', 'after'])
+    expect(engine.getCurrentStepId()).toBe('after')
+    await engine.destroy()
+  })
+
   it('enters registered scenes from explicit scene choice targets with initial state', async () => {
     const engine = createEngine()
     await engine.init()

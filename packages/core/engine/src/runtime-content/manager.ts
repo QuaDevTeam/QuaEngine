@@ -732,6 +732,14 @@ export class RuntimeContentManager {
     }
   }
 
+  sceneOwner(sceneId: string): string[] {
+    for (const record of this.packages.values()) {
+      if (record.state.state === 'active' && record.manifest.scenes?.some(scene => scene.id === sceneId))
+        return [record.manifest.id]
+    }
+    return []
+  }
+
   private isSceneOwnedByAnotherActivePackage(sceneId: string, packageId: string): boolean {
     return Array.from(this.packages.values()).some(candidate =>
       candidate.manifest.id !== packageId
@@ -1080,7 +1088,11 @@ export class RuntimeContentManager {
       references.push('current story point')
     }
 
-    const currentCheckpointId = this.engine.getRuntimeStateSnapshot().currentCheckpointId
+    const runtime = this.engine.getRuntimeStateSnapshot()
+    if (runtime.sceneRoute?.requiredRuntimePackages?.includes(packageId) || runtime.sceneStack?.some(frame => frame.requiredRuntimePackages.includes(packageId)))
+      references.push('scene navigation')
+
+    const currentCheckpointId = runtime.currentCheckpointId
     const currentCheckpoint = currentCheckpointId ? this.engine.getCheckpoint(currentCheckpointId) : undefined
     if (
       storyPointRequiresPackage(currentCheckpoint?.point, packageId)

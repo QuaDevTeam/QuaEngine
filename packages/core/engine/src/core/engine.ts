@@ -74,8 +74,10 @@ import type {
   RuntimeScriptModuleRunOptions,
   SaveToSlotOptions,
   Scene,
+  SceneChoiceTarget,
   SceneEnterContext,
   SceneFactory,
+  ScenePushOptions,
   SetLocaleOptions,
   SlotMetadata,
   StepContext,
@@ -83,6 +85,7 @@ import type {
   StoryPoint,
   StoryTargetResolveContext,
   StoryTargetResolver,
+  SuspendedScene,
   TranslateInput,
   UiIntent,
   ViewLayoutInput,
@@ -157,6 +160,8 @@ export class QuaEngine {
   private flowControlAdvanceTimer?: ReturnType<typeof setTimeout>
   private checkpointCounter = 0
   private navigationVersion = 0
+  private sceneRequest = 0
+  private resumeCursor?: { stepId: string, after: boolean }
   private renderEventSuppressionDepth = 0
   private isInitialized = false
   private isDestroyed = false
@@ -558,9 +563,102 @@ export class QuaEngine {
     return this.sceneFactories.has(sceneId)
   }
 
+  async gotoScene(target: SceneChoiceTarget, onReady?: () => Promise<void>): Promise<void> {
+    await this.navigateScene(target, 'replace', {}, undefined, onReady)
+  }
+
+  async resetTo(target: SceneChoiceTarget): Promise<void> {
+    await this.navigateScene(target, 'reset')
+  }
+
+  async pushScene(target: SceneChoiceTarget, options: ScenePushOptions = {}): Promise<void> {
+    await this.navigateScene(target, 'push', options)
+  }
+
+  async popScene(): Promise<void> {
+    const stack = this.getRuntimeState().sceneStack
+    const frame = stack?.[stack.length - 1]
+    if (!frame)
+      throw new Error('Cannot pop the root scene.')
+    await this.navigateScene(frame.target, 'pop', {}, frame)
+  }
+
+  private async navigateScene(target: SceneChoiceTarget, operation: 'replace' | 'reset' | 'push' | 'pop', options: ScenePushOptions = {}, returning?: SuspendedScene, onReady?: () => Promise<void>, choice?: { resolved: ResolvedStoryJump, choiceId?: string, reason: string }): Promise<void> {
+    this.assertInitialized()
+    if (target?.kind !== 'scene')
+      throw new Error('Scene navigation requires a scene target.')
+    const request = ++this.sceneRequest
+    const resolved = choice?.resolved ?? await this.resolveStoryTarget(target, { source: operation })
+    const factory = resolved.scene && this.sceneFactories.get(resolved.scene.sceneId)
+    if (!factory)
+      throw new Error(`Unknown scene "${target.sceneId}".`)
+    const required = mergeRequiredRuntimePackages(target.requiredRuntimePackages, resolved.requiredRuntimePackages, returning?.requiredRuntimePackages)
+    await this.ensureRuntimePackages(required)
+    const next = await factory()
+    if (request !== this.sceneRequest || this.isDestroyed) {
+      await next.destroy?.()
+      return
+    }
+
+    const runtime = this.getRuntimeState()
+    let stack = [...(runtime.sceneStack ?? [])]
+    const fromPoint = this.getStoryPoint()
+    if (operation === 'push') {
+      const parent = runtime.sceneRoute ?? (runtime.currentScene ? { kind: 'scene' as const, sceneId: runtime.currentScene } : undefined)
+      if (!parent || !this.hasScene(parent.sceneId))
+        throw new Error('Pushing a scene needs a registered return scene.')
+      const state = this.sceneManager.getCurrentScene()?.captureState?.() ?? parent.state
+      assertSerializableSceneState(state)
+      const { background, characters, dialogue, choices, ui, effects, animations } = this.getViewState()
+      stack.push({
+        target: { ...parent, state },
+        point: fromPoint,
+        afterStepId: this.currentStepAbortController ? this.getCurrentStepId() : undefined,
+        view: { background, characters, dialogue, choices, ui, effects, animations },
+        requiredRuntimePackages: mergeRequiredRuntimePackages(parent.requiredRuntimePackages, this.getRequiredRuntimePackagesForPoint(fromPoint), this.getRequiredRuntimePackagesForCurrentView()),
+      })
+    }
+    else if (operation === 'pop') {
+      stack.pop()
+    }
+    else if (operation === 'reset') {
+      stack = []
+    }
+
+    const context: SceneEnterContext = {
+      ...resolved.scene!,
+      target: choice?.resolved.target ?? target,
+      reason: choice?.reason ?? operation,
+      choiceId: choice?.choiceId,
+      fromScene: runtime.currentScene ?? undefined,
+      fromPoint,
+      initialState: target.state,
+      requiredRuntimePackages: required,
+      presentation: options.presentation ?? 'scene',
+      resumeAfterStepId: returning?.afterStepId,
+    }
+    await this.sceneManager.loadScene(next, target.transition, context, () => {
+      this.currentStepAbortController?.abort()
+      this.navigationVersion++
+      this.resumeCursor = returning?.afterStepId ? { stepId: returning.afterStepId, after: true } : undefined
+      this.clearFlowControlAdvance()
+      this.store.commit('enterSceneRoute', {
+        target: { ...target, requiredRuntimePackages: required },
+        stack,
+        view: returning?.view,
+        overlay: options.presentation === 'overlay',
+        point: returning?.point ?? { ...resolved.point, sceneId: target.sceneId, stepId: resolved.point?.stepId ?? target.sceneId, requiredRuntimePackages: required },
+      })
+    }, async () => {
+      await onReady?.()
+      await this.emitViewUpdate()
+    })
+  }
+
   async loadScene(scene: Scene, transition?: SceneTransitionOptions, enterContext?: SceneEnterContext): Promise<void> {
     this.assertInitialized()
     try {
+      this.sceneRequest++
       await this.sceneManager.loadScene(scene, transition, enterContext)
     }
     catch (error) {
@@ -580,8 +678,18 @@ export class QuaEngine {
   async dialogue<TScope = GameStepScope>(steps: GameStepSource<TScope>, scope?: TScope): Promise<void> {
     this.assertInitialized()
     try {
-      const resolvedSteps = await resolveGameStepsAsync(steps, scope)
       const navigationVersion = this.navigationVersion
+      let resolvedSteps = await resolveGameStepsAsync(steps, scope)
+      if (navigationVersion !== this.navigationVersion)
+        return
+      if (this.resumeCursor) {
+        const cursor = this.resumeCursor
+        const index = resolvedSteps.findIndex(step => step.uuid === cursor.stepId)
+        if (index === -1)
+          throw new Error(`Cannot resume scene after missing QS step "${cursor.stepId}".`)
+        this.resumeCursor = undefined
+        resolvedSteps = resolvedSteps.slice(index + Number(cursor.after))
+      }
       let previousAssetHints = ''
       for (const [index, step] of resolvedSteps.entries()) {
         if (this.navigationVersion !== navigationVersion) {
@@ -1457,7 +1565,7 @@ export class QuaEngine {
         }
         return {
           target,
-          requiredRuntimePackages: mergeRequiredRuntimePackages(target.requiredRuntimePackages as string[] | undefined),
+          requiredRuntimePackages: mergeRequiredRuntimePackages(target.requiredRuntimePackages, this.runtimeContentManager.sceneOwner(target.sceneId)),
           scene: {
             sceneId: target.sceneId,
             entry: target.entry,
@@ -1527,39 +1635,22 @@ export class QuaEngine {
       throw new Error(`Scene target "${sceneTarget.sceneId}" resolved, but no scene factory is registered.`)
     }
 
-    const fromPoint = this.getStoryPoint()
+    const reason = options.reason || 'choice-scene-jump'
     await this.rollbackController.markBoundary('scene', {
-      reason: options.reason || 'choice-scene-jump',
+      reason,
       choiceId,
       target: resolved.target,
       requiredRuntimePackages: resolved.requiredRuntimePackages,
     })
-    const scene = await factory()
-    const enterContext: SceneEnterContext = {
+    const target: SceneChoiceTarget = {
+      kind: 'scene',
       sceneId: sceneTarget.sceneId,
       entry: sceneTarget.entry,
-      initialState: sceneTarget.initialState,
+      state: sceneTarget.initialState,
       transition: sceneTarget.transition,
-      reason: options.reason || 'choice-scene-jump',
-      choiceId,
-      target: resolved.target,
-      fromScene: this.getCurrentSceneName(),
-      fromPoint,
       requiredRuntimePackages: resolved.requiredRuntimePackages,
     }
-    await this.loadScene(scene, sceneTarget.transition, enterContext)
-    const point = resolved.point || {
-      ...(fromPoint || {}),
-      sceneId: sceneTarget.sceneId,
-      entryId: sceneTarget.entry,
-      stepId: sceneTarget.entry || sceneTarget.sceneId,
-    }
-    this.store.commit('setStoryPoint', point)
-    this.store.commit('setCurrentStep', {
-      stepId: point.stepId,
-      stepHistory: this.truncateStepHistory(point.stepId),
-    })
-    await this.emitViewUpdate()
+    await this.navigateScene(target, 'replace', {}, undefined, undefined, { resolved, choiceId, reason })
   }
 
   async jumpTo(target: JumpTarget, options: JumpOptions = {}): Promise<void> {
@@ -1667,7 +1758,15 @@ export class QuaEngine {
         : undefined
       const requiredRuntimePackages = this.getRequiredRuntimePackagesForCurrentState(this.getStoryPoint(), metadata)
       const storyPoint = this.getStoryPoint()
+      const sceneRoute = this.getRuntimeState().sceneRoute
+      const sceneState = sceneRoute && this.sceneManager.getCurrentScene()?.captureState?.()
+      assertSerializableSceneState(sceneState)
       const mergedMetadata = {
+        ...(sceneRoute && { sceneResume: {
+          sceneId: sceneRoute.sceneId,
+          state: sceneState ?? sceneRoute.state,
+          stepId: this.currentStepAbortController ? this.getCurrentStepId() : undefined,
+        } }),
         ...metadata,
         ...(rollbackJournal ? { rollbackJournal } : {}),
         ...(rollbackStoreData && Object.keys(rollbackStoreData).length > 0 ? { rollbackStoreData } : {}),
@@ -1771,7 +1870,14 @@ export class QuaEngine {
       }))
     }
 
+    const request = ++this.sceneRequest
+    const hadManagedScene = Boolean(this.getRuntimeState().sceneRoute)
+    this.resumeCursor = undefined
     await this.store.loadFromSlot(slotId, options)
+    if (request !== this.sceneRequest || this.isDestroyed)
+      return
+    if (hadManagedScene)
+      await this.sceneManager.destroy()
     this.normalizePlaytimeAfterRestore()
     await this.rollbackController.importStoreSaveData(rollbackStoreData, options)
     const restoredLocale = this.getRuntimeState().locale || slotLocale
@@ -1803,6 +1909,28 @@ export class QuaEngine {
       }))
     }
     await this.emitViewUpdate()
+    const route = this.getRuntimeState().sceneRoute
+    const resume = slotMetadata?.sceneResume as { sceneId?: string, state?: SceneEnterContext['initialState'], stepId?: string } | undefined
+    if (route && resume?.sceneId === route.sceneId) {
+      const factory = this.sceneFactories.get(route.sceneId)
+      if (!factory)
+        throw new Error(`Saved scene "${route.sceneId}" has no registered factory.`)
+      assertSerializableSceneState(resume.state)
+      const instance = await factory()
+      if (request !== this.sceneRequest || this.isDestroyed) {
+        await instance.destroy?.()
+        return
+      }
+      this.resumeCursor = resume.stepId ? { stepId: resume.stepId, after: false } : undefined
+      await this.sceneManager.restoreScene(instance, {
+        sceneId: route.sceneId,
+        entry: route.entry,
+        initialState: resume.state ?? route.state,
+        target: route,
+        reason: 'load',
+        requiredRuntimePackages: route.requiredRuntimePackages,
+      }, (error) => { void this.reportErrorOnce(error, { source: 'scene', phase: 'scene:restore' }) })
+    }
     await this.emitLogicToRender(L2R.GAME_LOAD, { slotId }).catch((error) => {
       void this.reportErrorOnce(error, {
         message: `Failed to emit game load event for slot "${slotId}".`,
@@ -1885,6 +2013,8 @@ export class QuaEngine {
       activeLocalePackIds: [...(runtime.activeLocalePackIds || [])],
       currentStoryPoint: runtime.currentStoryPoint ? cloneStoryPoint(runtime.currentStoryPoint) : undefined,
       gameOver: cloneGameOverState(runtime.gameOver),
+      sceneStack: runtime.sceneStack && cloneUnknownValue(runtime.sceneStack) as SuspendedScene[] | undefined,
+      sceneRoute: runtime.sceneRoute && cloneUnknownValue(runtime.sceneRoute) as SceneChoiceTarget | undefined,
       sceneHistory: [...(runtime.sceneHistory || [])],
       stepHistory: [...(runtime.stepHistory || [])],
       checkpointHistory: [...(runtime.checkpointHistory || [])],
@@ -1957,6 +2087,7 @@ export class QuaEngine {
     if (this.isDestroyed)
       return
 
+    this.sceneRequest++
     this.store.commit('pausePlaytime', { now: Date.now(), reason: 'engine:destroy' })
     this.currentStepAbortController?.abort()
     this.clearFlowControlAdvance()
@@ -2934,6 +3065,8 @@ export class QuaEngine {
       this.getRequiredRuntimePackagesForPoint(point),
       this.getCurrentCheckpointRequiredRuntimePackages(point),
       this.getActiveLocalePackIds(),
+      this.getRuntimeState().sceneRoute?.requiredRuntimePackages,
+      ...(this.getRuntimeState().sceneStack ?? []).map(frame => frame.requiredRuntimePackages),
       this.getRequiredRuntimePackagesForCurrentView(),
     )
   }
@@ -3138,6 +3271,27 @@ export class QuaEngine {
 
 function createEngineMutations() {
   return {
+    enterSceneRoute(state: any, payload: { target: SceneChoiceTarget, stack: SuspendedScene[], point: StoryPoint, view?: SuspendedScene['view'], overlay: boolean }) {
+      const { runtime, view } = state.engine
+      runtime.sceneRoute = payload.target
+      runtime.sceneStack = payload.stack
+      runtime.currentStoryPoint = payload.point
+      runtime.currentStepId = payload.point.stepId
+      runtime.currentCheckpointId = undefined
+      runtime.gameOver = undefined
+      const initial = createInitialEngineState().view
+      state.engine.view = {
+        ...view,
+        background: payload.overlay ? view.background : initial.background,
+        characters: payload.overlay ? view.characters : [],
+        dialogue: initial.dialogue,
+        choices: [],
+        ui: initial.ui,
+        effects: [],
+        animations: [],
+        ...payload.view,
+      }
+    },
     setCurrentScene(state: any, sceneName: string | null) {
       if (state.engine.runtime.currentScene && state.engine.runtime.currentScene !== sceneName) {
         state.engine.runtime.sceneHistory = [
@@ -3145,6 +3299,8 @@ function createEngineMutations() {
           state.engine.runtime.currentScene,
         ].slice(-50)
       }
+      state.engine.runtime.sceneRoute = undefined
+      state.engine.runtime.sceneStack = []
       state.engine.runtime.currentScene = sceneName
     },
     clearSceneHistory(state: any) {

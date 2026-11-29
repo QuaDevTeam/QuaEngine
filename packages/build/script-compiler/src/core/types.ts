@@ -200,6 +200,9 @@ export interface StoryDeclaration {
 }
 
 export const DEFAULT_DECORATOR_MAPPINGS: DecoratorMapping = {
+  GotoScene: { function: 'gotoScene', module: '@quajs/engine' },
+  PushScene: { function: 'pushScene', module: '@quajs/engine' },
+  PopScene: { function: 'popScene', module: '@quajs/engine' },
   SaveToSlot: {
     function: 'saveToSlot',
     module: '@quajs/engine',

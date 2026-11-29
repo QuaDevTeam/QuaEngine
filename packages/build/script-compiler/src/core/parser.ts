@@ -108,6 +108,7 @@ export class QuaScriptParser {
 
   private parseDecorators(): { decorators: QuaScriptDecorator[], shouldCreateSeparateAction: boolean } {
     const decorators: QuaScriptDecorator[] = []
+    const navigation = /^@(GotoScene|PushScene|PopScene)\b/u
     const decoratorStartPos = this.position
 
     while (this.position < this.lines.length) {
@@ -119,12 +120,16 @@ export class QuaScriptParser {
         break
       }
 
+      if (decorators.length && navigation.test(line.text))
+        break
       const { consumedLines, decorator } = this.parseDecoratorAtCurrentPosition()
       if (decorator) {
         decorators.push(decorator)
       }
 
       this.position += consumedLines
+      if (navigation.test(line.text))
+        return { decorators, shouldCreateSeparateAction: true }
     }
 
     let shouldCreateSeparateAction = false
@@ -157,6 +162,9 @@ export class QuaScriptParser {
 
   private parseStep(): QuaScriptStep | null {
     const { decorators, shouldCreateSeparateAction } = this.parseDecorators()
+    if (decorators.length === 1 && ['GotoScene', 'PushScene', 'PopScene'].includes(decorators[0].name)) {
+      return { uuid: uuidv4(), type: 'action', content: { type: 'action', decorators }, range: decorators[0].range }
+    }
     this.skipNonContentLines()
 
     const decoratorChoice = this.createChoiceBlockFromDecorators(decorators)

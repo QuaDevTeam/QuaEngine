@@ -3,6 +3,9 @@ import type { DecoratorLanguageContribution } from '@quajs/plugin-discovery'
 /** DSL signatures, deliberately separate from engine methods and injected runtime arguments. */
 const signatures: Record<string, [string, ...string[]]> = {
   Choice: ['Show a choice; an omitted target records the selection without jumping.', 'text', 'target?', 'options?'],
+  GotoScene: ['Replace the current scene.', 'target'],
+  PushScene: ['Open a scene with a return point.', 'target', 'options?'],
+  PopScene: ['Return to the suspended scene.'],
   SaveToSlot: ['Save the current game to a slot.', 'slotId', 'metadata?', 'options?'],
   LoadFromSlot: ['Restore a slot and end the current step.', 'slotId', 'options?'],
   QuickSave: ['Save to the quick-save slot.', 'metadata?', 'options?'],

@@ -14,19 +14,38 @@ export interface SceneTransitionOptions extends SceneTransitionIntent {}
 export class SceneManager {
   private currentScene?: Scene
 
+  private revision = 0
+  private releasing: Promise<void> = Promise.resolve()
+
+  private releaseCurrent(): Promise<void> {
+    const scene = this.currentScene
+    this.currentScene = undefined
+    if (!scene)
+      return this.releasing
+    const task = Promise.resolve().then(() => scene.destroy?.())
+    this.releasing = task.catch(() => {})
+    return task
+  }
+
   constructor(private engine: QuaEngine) {}
 
-  async loadScene(scene: Scene, transition?: SceneTransitionOptions, enterContext?: SceneEnterContext): Promise<void> {
+  async loadScene(scene: Scene, transition?: SceneTransitionOptions, enterContext?: SceneEnterContext, onEnter?: () => void, onReady?: () => Promise<void>): Promise<void> {
     const previousScene = this.currentScene
     logger.info(`Loading scene: ${scene.name}`)
 
-    if (this.currentScene) {
-      await this.currentScene.destroy?.()
+    const revision = ++this.revision
+    await this.releaseCurrent()
+    if (revision !== this.revision) {
+      await scene.destroy?.()
+      return
     }
 
     this.currentScene = scene
     this.engine.getStore().commit('setCurrentScene', scene.name)
+    onEnter?.()
     await scene.init(enterContext)
+    if (this.currentScene !== scene)
+      return
     const sceneReady = transition?.waitForRenderer
       ? waitForPipelineEvent(
           this.engine.getPipeline(),
@@ -43,7 +62,24 @@ export class SceneManager {
       transition,
     })
     await sceneReady
-    await scene.run(enterContext)
+    if (this.currentScene === scene)
+      await onReady?.()
+    if (this.currentScene === scene)
+      await scene.run(enterContext)
+  }
+
+  /** Reconnect a saved route to its host listeners without blocking slot load on player input. */
+  async restoreScene(scene: Scene, context: SceneEnterContext, onError: (error: unknown) => void): Promise<void> {
+    const revision = ++this.revision
+    await this.releaseCurrent()
+    if (revision !== this.revision) {
+      await scene.destroy?.()
+      return
+    }
+    this.currentScene = scene
+    await scene.init(context)
+    if (this.currentScene === scene)
+      void Promise.resolve().then(() => scene.run(context)).catch(onError)
   }
 
   async initializeScene(sceneId: string, config: Record<string, unknown> = {}): Promise<void> {
@@ -54,12 +90,11 @@ export class SceneManager {
   }
 
   async destroyCurrentScene(): Promise<void> {
-    if (!this.currentScene)
+    const revision = ++this.revision
+    const sceneName = this.currentScene?.name
+    await this.releaseCurrent()
+    if (revision !== this.revision || !sceneName)
       return
-
-    const sceneName = this.currentScene.name
-    await this.currentScene.destroy?.()
-    this.currentScene = undefined
     this.engine.getStore().commit('setCurrentScene', null)
     await emitLogicToRender(this.engine.getPipeline(), LogicToRenderEvents.SCENE_DESTROY, {
       sceneId: sceneName,
@@ -133,7 +168,7 @@ export class SceneManager {
   }
 
   async destroy(): Promise<void> {
-    await this.currentScene?.destroy?.()
-    this.currentScene = undefined
+    this.revision++
+    await this.releaseCurrent()
   }
 }
