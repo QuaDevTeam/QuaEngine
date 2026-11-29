@@ -11,12 +11,11 @@ import {
 import {
   analyzeNativeUiDocument,
   formatNativeUiDocument,
-  getNativeUiCompletions,
-  getNativeUiHover,
   resolveNativeQssDeclarations,
 } from '@quajs/quaui/compiler'
 import { byteLength } from '../measurement/runner'
-import { countQuiAst, positionAtOffset } from './utils'
+import { createBenchmarkMenu } from './menu'
+import { positionAtOffset } from './utils'
 
 export function createNativeAuthoringDocumentParseBenchmarkDefinitions(
   context: NativeAuthoringSmokeContext,
@@ -25,53 +24,19 @@ export function createNativeAuthoringDocumentParseBenchmarkDefinitions(
 
   return [
     {
-      bench: 'native.authoring.qui.parse_validate.smoke',
+      bench: 'native.authoring.tsx.create_tree.smoke',
       defaultIterations: 32,
-      documentBytes: byteLength(fixtures.qui),
+      documentBytes: byteLength(JSON.stringify(fixtures.sections)),
       run(iterations) {
-        let checksum = 0
-        let actions = 0
-        let astComponents = 0
-        let astNodes = 0
-        let astSlots = 0
-        let diagnostics = 0
-        let nodes = 0
-        let props = 0
-        for (let index = 0; index < iterations; index += 1) {
-          const document = analyzeNativeUiDocument(fixtures.qui, {
-            filePath: 'bench/menu.qui',
-            lint: {
-              strictComponents: true,
-            },
-          })
-          if (document.kind === 'qui') {
-            const ast = countQuiAst(document.tree)
-            actions += document.actions.length
-            astComponents += ast.components
-            astNodes += ast.nodes
-            astSlots += ast.slots
-            nodes += document.nodes.length
-            props += document.props.length
-            checksum += document.imports.length
-              + document.nodes.length
-              + document.props.length
-              + document.actions.length
-              + ast.nodes
-          }
-          diagnostics += document.diagnostics.length
+        let panels = 0
+        let children = 0
+        for (let index = 0; index < iterations; index++) {
+          const menu = createBenchmarkMenu(fixtures.sections)
+          const items = menu.children[0].children
+          panels += items.length
+          children += items.reduce((count, item) => count + item.children.length, 0)
         }
-        return {
-          checksum,
-          diagnostics,
-          metrics: {
-            actions,
-            astComponents,
-            astNodes,
-            astSlots,
-            nodes,
-            props,
-          },
-        }
+        return { checksum: panels + children, diagnostics: 0, metrics: { panels, children } }
       },
     },
     {
@@ -162,45 +127,9 @@ export function createNativeAuthoringDocumentToolingBenchmarkDefinitions(
     invalidAssetSource,
     qssCompletionOffset,
     qssHoverOffset,
-    quiCompletionOffset,
-    quiHoverOffset,
   } = context
 
   return [
-    {
-      bench: 'native.authoring.qui.format.smoke',
-      defaultIterations: 24,
-      documentBytes: byteLength(fixtures.qui),
-      run(iterations) {
-        let checksum = 0
-        let diagnostics = 0
-        let formattedBytes = 0
-        for (let index = 0; index < iterations; index += 1) {
-          const formatted = formatNativeUiDocument(fixtures.qui, {
-            filePath: 'bench/menu.qui',
-            format: {
-              indentSize: 2,
-              insertFinalNewline: true,
-            },
-          })
-          const edits = formatNativeUiDocumentEdits(fixtures.qui, {
-            filePath: 'bench/menu.qui',
-          })
-          formattedBytes += byteLength(formatted)
-          diagnostics += lintNativeUiDocument(formatted, {
-            filePath: 'bench/menu.qui',
-          }).diagnostics.length
-          checksum += formatted.length + edits.length
-        }
-        return {
-          checksum,
-          diagnostics,
-          metrics: {
-            formattedBytes,
-          },
-        }
-      },
-    },
     {
       bench: 'native.authoring.qss.format.smoke',
       defaultIterations: 24,
@@ -268,35 +197,17 @@ export function createNativeAuthoringDocumentToolingBenchmarkDefinitions(
     {
       bench: 'native.authoring.completion_hover.smoke',
       defaultIterations: 128,
-      documentBytes: byteLength(fixtures.qui) + byteLength(fixtures.qss),
+      documentBytes: byteLength(fixtures.qss),
       run(iterations) {
         let checksum = 0
         const diagnostics = 0
         let completionItems = 0
         let hoverHits = 0
         for (let index = 0; index < iterations; index += 1) {
-          const quiCompletions = getNativeUiLanguageCompletions(
-            fixtures.qui,
-            positionAtOffset(fixtures.qui, quiCompletionOffset),
-            { filePath: 'bench/menu.qui' },
-          )
-          const qssCompletions = getNativeUiCompletions(
-            fixtures.qss,
-            qssCompletionOffset,
-            { filePath: 'bench/menu.qss' },
-          )
-          const quiHover = getNativeUiLanguageHover(
-            fixtures.qui,
-            positionAtOffset(fixtures.qui, quiHoverOffset),
-            { filePath: 'bench/menu.qui' },
-          )
-          const qssHover = getNativeUiHover(
-            fixtures.qss,
-            qssHoverOffset,
-            { filePath: 'bench/menu.qss' },
-          )
-          completionItems += quiCompletions.length + qssCompletions.length
-          hoverHits += (quiHover ? 1 : 0) + (qssHover ? 1 : 0)
+          const completions = getNativeUiLanguageCompletions(fixtures.qss, positionAtOffset(fixtures.qss, qssCompletionOffset), { filePath: 'bench/menu.qss' })
+          const hover = getNativeUiLanguageHover(fixtures.qss, positionAtOffset(fixtures.qss, qssHoverOffset), { filePath: 'bench/menu.qss' })
+          completionItems += completions.length
+          hoverHits += hover ? 1 : 0
           checksum += completionItems + hoverHits
         }
         return {
@@ -315,7 +226,7 @@ export function createNativeAuthoringDocumentToolingBenchmarkDefinitions(
       documentBytes: byteLength(invalidAssetSource),
       run(iterations) {
         let checksum = 0
-        const diagnostics = 0
+        let diagnostics = 0
         let assetDiagnostics = 0
         let codeActions = 0
         let fixAllActions = 0
@@ -326,9 +237,10 @@ export function createNativeAuthoringDocumentToolingBenchmarkDefinitions(
             diagnostics: invalidAssetDiagnostics,
             range: fullDocumentRange(invalidAssetSource),
             source: invalidAssetSource,
-            uri: 'file:///bench/invalid-assets.qui',
+            uri: 'file:///bench/invalid-assets.qss',
           })
           const fixAll = actions.find(action => action.kind === 'source.fixAll.quaNativeAssets')
+          diagnostics += invalidAssetDiagnostics.length - (fixAll?.diagnostics.length ?? 0)
           assetDiagnostics += invalidAssetDiagnostics.length
           codeActions += actions.length
           fixAllActions += fixAll ? 1 : 0

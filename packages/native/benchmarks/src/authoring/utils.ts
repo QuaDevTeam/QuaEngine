@@ -1,39 +1,12 @@
 import type {
-  NativeQuiAstNode,
   NativeUiSurfaceNodeProjection,
 } from '@quajs/quaui/compiler'
-
-export interface QuiAstCounts {
-  components: number
-  nodes: number
-  slots: number
-}
 
 export interface SurfaceProjectionCounts {
   intents: number
   nodes: number
   styleFields: number
   textNodes: number
-}
-
-export function countQuiAst(nodes: readonly NativeQuiAstNode[]): QuiAstCounts {
-  const counts = {
-    components: 0,
-    nodes: 0,
-    slots: 0,
-  }
-  for (const node of nodes) {
-    counts.nodes += 1
-    if (node.kind === 'component')
-      counts.components += 1
-    else
-      counts.slots += 1
-    const childCounts = countQuiAst(node.children)
-    counts.components += childCounts.components
-    counts.nodes += childCounts.nodes
-    counts.slots += childCounts.slots
-  }
-  return counts
 }
 
 export function countSurfaceProjection(
@@ -60,7 +33,7 @@ export function countSurfaceProjection(
 
 export function createInvalidAssetSourceFixture(): string {
   return Array.from({ length: 16 }, (_, index) =>
-    `Image(src: "../escape-${index}.png", asset-type: "../bad-${index}")`).join('\n')
+    `.card${index} { background-image: asset("../escape-${index}.png"); }`).join('\n')
 }
 
 export function positionAtOffset(source: string, offset: number): { character: number, line: number } {

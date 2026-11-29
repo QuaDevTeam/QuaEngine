@@ -7,10 +7,9 @@ import {
 } from '@quajs/native-language-server'
 import {
   collectNativeUiSurfaceProjectionRequirements,
-  compileNativeUiSurfaceProjection,
+  compileQuiTsxProjection,
 } from '@quajs/quaui/compiler'
 import { byteLength } from '../measurement/runner'
-import { createUpdatedQuiProjectSource } from './fixtures'
 import { countSurfaceProjection } from './utils'
 
 export function createNativeAuthoringProjectionBenchmarkDefinitions(
@@ -19,17 +18,17 @@ export function createNativeAuthoringProjectionBenchmarkDefinitions(
   const {
     fixtures,
     projectionQssDocument,
-    projectionQuiDocument,
+    menu,
   } = context
 
   return [
     {
       bench: 'native.authoring.surface_projection.compile.smoke',
       defaultIterations: 16,
-      documentBytes: byteLength(fixtures.qui) + byteLength(fixtures.qss),
+      documentBytes: byteLength(JSON.stringify(menu)) + byteLength(fixtures.qss),
       run(iterations) {
         let checksum = 0
-        let diagnostics = projectionQuiDocument.diagnostics.length + projectionQssDocument.diagnostics.length
+        const diagnostics = projectionQssDocument.diagnostics.length * iterations
         let assetKinds = 0
         let compatibilityAssetKinds = 0
         let compatibilityCapabilities = 0
@@ -45,13 +44,7 @@ export function createNativeAuthoringProjectionBenchmarkDefinitions(
         let styleFields = 0
         let textNodes = 0
         for (let index = 0; index < iterations; index += 1) {
-          const projection = compileNativeUiSurfaceProjection(projectionQuiDocument, {
-            qss: projectionQssDocument,
-            rootId: 'bench-root',
-            mapIntent: intent => intent.event === 'choice/select' && typeof intent.metadata?.arg0 === 'string'
-              ? { ...intent, choiceId: intent.metadata.arg0 }
-              : intent,
-          })
+          const projection = compileQuiTsxProjection(menu, { qss: projectionQssDocument, rootId: 'bench-root' })
           const metrics = countSurfaceProjection(projection.root)
           const requirements = collectNativeUiSurfaceProjectionRequirements(projection)
           const compatibility = createNativeUiSurfaceCompatibilityFromProjection(projection)
@@ -84,7 +77,6 @@ export function createNativeAuthoringProjectionBenchmarkDefinitions(
             + (compatibility.quiComponents?.length ?? 0)
             + (compatibility.nativeCode === false ? 1 : 0)
         }
-        diagnostics *= iterations
         return {
           checksum,
           diagnostics,
@@ -191,7 +183,7 @@ export function createNativeAuthoringProjectIndexBenchmarkDefinitions(
           projectIndex = updateNativeUiProjectIndex(projectIndex, [
             {
               ...targetFile,
-              source: createUpdatedQuiProjectSource(targetFile.source, index),
+              source: targetFile.source.replace('.card0', `.revised-${index}`),
               version: index + 2,
             },
           ], projectIndexOptions)

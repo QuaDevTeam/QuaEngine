@@ -11,11 +11,10 @@ describe('@quajs/native-benchmarks', () => {
     const records = runNativeAuthoringSmokeBenchmarks({ iterations: 1 })
 
     expect(records.map(record => record.bench)).toEqual([
-      'native.authoring.qui.parse_validate.smoke',
+      'native.authoring.tsx.create_tree.smoke',
       'native.authoring.qss.parse_validate.smoke',
       'native.authoring.qss.resolve_style.smoke',
       'native.authoring.surface_projection.compile.smoke',
-      'native.authoring.qui.format.smoke',
       'native.authoring.qss.format.smoke',
       'native.authoring.completion_hover.smoke',
       'native.authoring.asset_code_actions.smoke',
@@ -34,12 +33,10 @@ describe('@quajs/native-benchmarks', () => {
       expect(record.checksum).toBeGreaterThan(0)
     }
 
-    expect(records.find(record => record.bench === 'native.authoring.qui.parse_validate.smoke')?.metrics)
+    expect(records.find(record => record.bench === 'native.authoring.tsx.create_tree.smoke')?.metrics)
       .toEqual(expect.objectContaining({
-        actions: expect.any(Number),
-        astComponents: expect.any(Number),
-        astNodes: expect.any(Number),
-        astSlots: expect.any(Number),
+        panels: 24,
+        children: 72,
       }))
     expect(records.find(record => record.bench === 'native.authoring.qss.resolve_style.smoke')?.metrics)
       .toEqual(expect.objectContaining({
@@ -78,11 +75,11 @@ describe('@quajs/native-benchmarks', () => {
     expect(projectionMetrics?.quiComponents).toBeGreaterThan(0)
     expect(records.find(record => record.bench === 'native.authoring.asset_code_actions.smoke')?.metrics)
       .toEqual(expect.objectContaining({
-        assetDiagnostics: expect.any(Number),
-        codeActions: expect.any(Number),
-        fixAllActions: expect.any(Number),
-        fixAllEdits: expect.any(Number),
-        quickFixes: expect.any(Number),
+        assetDiagnostics: 16,
+        codeActions: 17,
+        fixAllActions: 1,
+        fixAllEdits: 16,
+        quickFixes: 16,
       }))
     const qssFormatMetrics = records.find(record => record.bench === 'native.authoring.qss.format.smoke')?.metrics
     expect(qssFormatMetrics)
