@@ -1,7 +1,9 @@
-import type { EngineContext } from '@quajs/engine'
+import type { EngineContext, QuaEngine, SceneChoiceTarget } from '@quajs/engine'
 import type { AssetLoadingImage, AssetLoadingProjection, AssetLoadingUpdate } from './contracts'
+import type { AssetLoadingSurfaceOptions } from './surface'
 import { BaseEnginePlugin } from '@quajs/engine'
 import { ASSET_LOADING_PLUGIN_ID, ASSET_LOADING_RENDERER_PROGRESS, ASSET_LOADING_RETRY } from './contracts'
+import { createAssetLoadingUiSurfaceFeature } from './surface'
 
 export * from './contracts'
 
@@ -44,7 +46,7 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
    * Publish its initial view through the renderer bridge; never await it in a host's
    * synchronous bootstrap export, since rendering must service the request.
    */
-  async prepareRenderer(title: string, images: readonly AssetLoadingImage[]): Promise<void> {
+  async prepareRenderer(title: string, images: readonly AssetLoadingImage[], onPrepared?: () => Promise<void>): Promise<void> {
     if (images.length > 12 || new Set(images.map(image => `${image.assetType}:${image.assetName}`)).size !== images.length)
       throw new Error('Renderer preparation requires at most 12 unique images')
     const pipeline = this.getEngine().getPipeline()
@@ -79,10 +81,10 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
       this.disposePreparation = dispose
       pipeline.on(ASSET_LOADING_RENDERER_PROGRESS, listener)
       report({ phase: 'loading-local', preparation: { id, images }, progress: 0 })
-    }))
+    }), onPrepared)
   }
 
-  async run<T>(title: string, task: (report: (update: AssetLoadingUpdate) => void) => Promise<T>): Promise<T> {
+  async run<T>(title: string, task: (report: (update: AssetLoadingUpdate) => void) => Promise<T>, beforeReveal?: (result: T) => Promise<void | (() => void)>): Promise<T> {
     const engine = this.getEngine()
     if (this.running)
       throw new Error('An asset loading scene is already active')
@@ -124,14 +126,13 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
           // The awaited publication below propagates failure; don't emit an unhandled rejection.
           void publication.catch(() => {})
         }
+        let result: T
         try {
-          const result = await Promise.race([task(report), cancellation])
+          result = await Promise.race([task(report), cancellation])
           accepting = false
           await publication
           if (cancelled)
             throw new Error('Asset loading scene disposed')
-          await engine.setPluginProjection(this.id, { ...projection, preparation: undefined, visible: false, state: 'ready', phase: 'ready', progress: 1 })
-          return result
         }
         catch (error) {
           accepting = false
@@ -151,7 +152,28 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
             error: error instanceof Error ? error.message : String(error),
           })
           await Promise.race([retry, cancellation])
+          continue
         }
+        // Navigation is outside the retry boundary. Retry only idempotent preparation.
+        let release: (() => void) | void
+        try {
+          const handoff = Promise.resolve(beforeReveal?.(result)).then((done) => {
+            if (cancelled)
+              done?.()
+            return done
+          })
+          release = await Promise.race([handoff, cancellation])
+        }
+        finally {
+          try {
+            if (!cancelled)
+              await engine.setPluginProjection(this.id, { ...projection, preparation: undefined, visible: false, state: 'ready', phase: 'ready', progress: 1 })
+          }
+          finally {
+            release?.()
+          }
+        }
+        return result
       }
     }
     finally {
@@ -170,6 +192,61 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
     if (this.ctx)
       await this.ctx.engine.setPluginProjection(this.id, undefined)
     await super.destroy?.()
+  }
+}
+
+export interface BootstrapOptions {
+  entry: SceneChoiceTarget | ((engine: QuaEngine) => SceneChoiceTarget | Promise<SceneChoiceTarget>)
+  title?: string
+  loadingSurface?: AssetLoadingSurfaceOptions['render']
+  prepare?: (report: (update: AssetLoadingUpdate) => void, engine: QuaEngine) => Promise<void>
+}
+
+/** Projects opt in after registering scenes and connecting their renderer. */
+export function defineBootstrap(options: BootstrapOptions) {
+  const sessions = new WeakMap<QuaEngine, Promise<void>>()
+  const surface = createAssetLoadingUiSurfaceFeature({ render: options.loadingSurface })
+  async function launch(engine: QuaEngine) {
+    const resolveEntry = () => typeof options.entry === 'function' ? options.entry(engine) : options.entry
+    const prepare = options.prepare
+    if (!prepare) {
+      await engine.gotoScene(await resolveEntry())
+      return
+    }
+    const loading = engine.getPluginById<AssetLoadingPlugin>(ASSET_LOADING_PLUGIN_ID)
+    if (!loading)
+      throw new Error('Bootstrap preparation requires AssetLoadingPlugin.')
+    let sceneRun: Promise<void> | undefined
+    await loading.run(options.title ?? 'Loading', report => prepare(report, engine), async () => {
+      const target = await resolveEntry()
+      // init may publish the menu while its loading surface still owns input.
+      // Release loading before run can await another navigation or user action.
+      let initialized!: () => void
+      const ready = new Promise<void>((resolve) => { initialized = resolve })
+      let revealed!: () => void
+      const reveal = new Promise<void>((resolve) => { revealed = resolve })
+      sceneRun = engine.gotoScene(target, async () => {
+        initialized()
+        await reveal
+      })
+      await Promise.race([ready, sceneRun])
+      return revealed
+    })
+    await sceneRun
+  }
+  return {
+    surface,
+    start(engine: QuaEngine): Promise<void> {
+      const existing = sessions.get(engine)
+      if (existing)
+        return existing
+      const start = Promise.resolve().then(() => launch(engine)).catch((error) => {
+        sessions.delete(engine)
+        throw error
+      })
+      sessions.set(engine, start)
+      return start
+    },
   }
 }
 

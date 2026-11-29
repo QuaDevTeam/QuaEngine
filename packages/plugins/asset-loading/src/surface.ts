@@ -1,10 +1,11 @@
-import type { UiFeatureSurfaceEntry } from '@quajs/render-core'
+import type { UiFeatureSurfaceContext, UiFeatureSurfaceEntry } from '@quajs/render-core'
 import type { AssetLoadingProjection } from './contracts'
 import { ASSET_LOADING_PLUGIN_ID, ASSET_LOADING_RETRY } from './contracts'
 
 export const ASSET_LOADING_UI_SURFACE_ENTRY = '@quajs/plugin-asset-loading/surface'
 
 export interface AssetLoadingSurfaceOptions {
+  render?: (state: Readonly<AssetLoadingProjection>, context: UiFeatureSurfaceContext) => unknown
   labels?: Partial<Record<AssetLoadingProjection['phase'] | 'error' | 'retry', string>>
   fontFamily?: string[]
   backgroundColor?: string
@@ -51,7 +52,7 @@ export function createAssetLoadingUiSurfaceFeature(options: AssetLoadingSurfaceO
         scene: { id: ASSET_LOADING_PLUGIN_ID, presentation: 'scene', hideDialogue: true, defaultChrome: false },
         surface: {
           key: 'plugin-asset-loading/surface',
-          root: {
+          root: options.render?.(state, context) ?? {
             id: 'asset-loading-root',
             kind: 'Panel',
             visible: true,

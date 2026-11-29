@@ -2,7 +2,7 @@ import { MemoryAssetStorage } from '@quajs/assets'
 import { QuaEngine } from '@quajs/engine'
 import { MemoryBackend } from '@quajs/store'
 import { describe, expect, it, vi } from 'vitest'
-import { ASSET_LOADING_RENDERER_PROGRESS, ASSET_LOADING_RETRY, AssetLoadingPlugin } from '../src'
+import { ASSET_LOADING_RENDERER_PROGRESS, ASSET_LOADING_RETRY, AssetLoadingPlugin, defineBootstrap } from '../src'
 
 async function setup() {
   const engine = new QuaEngine({
@@ -88,6 +88,46 @@ describe('asset loading scene lifecycle', () => {
     await expect(loading.run('Other', async () => 1)).rejects.toThrow('already active')
     await loading.destroy()
     await rejected
+    await engine.destroy()
+  })
+})
+
+describe('optional project bootstrap', () => {
+  it('coalesces starts, retries preparation and reveals the initialized destination before run', async () => {
+    const { engine, loading } = await setup()
+    const visits: string[] = []
+    engine.registerScene('intro', () => ({
+      name: 'intro',
+      init() { visits.push(`init:${loading.getProjection()?.visible}`) },
+      run() { visits.push(`run:${loading.getProjection()?.visible}`) },
+    }))
+    let attempts = 0
+    const startup = defineBootstrap({
+      entry: () => ({ kind: 'scene', sceneId: 'intro' }),
+      async prepare(report) {
+        report({ progress: 0.5 })
+        if (++attempts === 1)
+          throw new Error('retry')
+      },
+    })
+    const first = startup.start(engine)
+    expect(startup.start(engine)).toBe(first)
+    await vi.waitFor(() => expect(loading.getProjection()?.state).toBe('error'))
+    expect(visits).toEqual([])
+    await engine.getPipeline().emit(ASSET_LOADING_RETRY, {})
+    await first
+    await startup.start(engine)
+    expect(visits).toEqual(['init:true', 'run:false'])
+    await engine.destroy()
+  })
+
+  it('enters the selected scene with no preparation or loading frame', async () => {
+    const { engine, loading } = await setup()
+    engine.registerScene('menu', () => ({ name: 'menu', init() {}, run() {} }))
+    expect(engine.getCurrentSceneName()).toBeFalsy()
+    await defineBootstrap({ entry: { kind: 'scene', sceneId: 'menu' } }).start(engine)
+    expect(loading.getProjection()).toBeUndefined()
+    expect(engine.getCurrentSceneName()).toBe('menu')
     await engine.destroy()
   })
 })
