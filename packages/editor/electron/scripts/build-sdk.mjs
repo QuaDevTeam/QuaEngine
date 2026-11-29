@@ -13,7 +13,7 @@ await rm(output, { recursive: true, force: true })
 await mkdir(staging, { recursive: true })
 const workspace = parse(await readFile(join(repository, 'pnpm-workspace.yaml'), 'utf8'))
 const packages = new Map()
-for await (const file of glob(['packages/{core,platform,render,build,plugins,game,native,utils}/*/package.json', 'packages/utils/package.json'], { cwd: repository })) {
+for await (const file of glob(['packages/{core,platform,render,build,plugins,game,native,utils}/*/package.json', 'packages/{quaui,utils}/package.json'], { cwd: repository })) {
   const path = join(repository, file)
   const pkg = JSON.parse(await readFile(path, 'utf8'))
   packages.set(pkg.name, { pkg, directory: dirname(path) })
