@@ -717,6 +717,18 @@ fn run_animated(
     })
 }
 
+fn with_layer_shader(scene: &str, target: Value) -> String {
+    let mut frame: Value = serde_json::from_str(scene).expect("dialogue fixture");
+    frame["view"]["animations"] = json!([{
+        "id": "tint", "state": "running", "startedAt": current_epoch_ms(),
+        "duration": 1000, "playbackRate": 1, "loop": true,
+        "layerShader": {"target": target, "wgsl": "fn effect(uv:vec2<f32>)->vec4<f32>{let c=sampleLayer(uv);return vec4(mix(c.rgb,c.bgr,progress),c.a);}"},
+        "resolvedTracks": [{"target":"shader:layer","property":"progress","interpolation":"number",
+            "keyframes":[{"at":0,"value":0},{"at":1000,"value":1}]}]
+    }]);
+    frame.to_string()
+}
+
 fn current_epoch_ms() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -793,32 +805,38 @@ fn main() {
                     }
                 }
             }
-            if !selected("dialogue-typewriter") {
-                continue;
-            }
-            match run_animated(
-                &gpu,
-                *resolution,
-                "dialogue-typewriter",
-                &dialogue,
-                args.frames,
-            ) {
-                Ok(result) => {
-                    println!("{}", result.summary);
-                    let mut report = result.report;
-                    report["profile"] = json!(profile.name());
-                    report_gpu_errors(&gpu, &mut report);
-                    reports.push(report);
-                }
-                Err(error) => {
-                    println!(
-                        "dialogue-typewriter {:<18} FAILED: {error}",
-                        resolution.name
-                    );
-                    reports.push(
-                        json!({ "profile": profile.name(), "scenario": "dialogue-typewriter",
-                        "resolution": resolution.name, "error": error }),
-                    );
+            let variants = [
+                ("dialogue-typewriter", None),
+                (
+                    "dialogue-typewriter:node-shader",
+                    Some(json!({"kind":"node","overlay":"scene","id":"panel"})),
+                ),
+                (
+                    "dialogue-typewriter:plane-shader",
+                    Some(json!({"kind":"plane","id":"screen"})),
+                ),
+            ];
+            for (name, target) in variants.into_iter().filter(|(name, _)| selected(name)) {
+                let shaded = target.map(|target| with_layer_shader(&dialogue, target));
+                match run_animated(
+                    &gpu,
+                    *resolution,
+                    name,
+                    shaded.as_deref().unwrap_or(&dialogue),
+                    args.frames,
+                ) {
+                    Ok(result) => {
+                        println!("{}", result.summary);
+                        let mut report = result.report;
+                        report["profile"] = json!(profile.name());
+                        report_gpu_errors(&gpu, &mut report);
+                        reports.push(report);
+                    }
+                    Err(error) => {
+                        println!("{name} {:<18} FAILED: {error}", resolution.name);
+                        reports.push(json!({ "profile": profile.name(), "scenario": name,
+                            "resolution": resolution.name, "error": error }));
+                    }
                 }
             }
         }

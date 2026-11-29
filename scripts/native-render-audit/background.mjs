@@ -3,17 +3,18 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { backgroundAuditAssets } from './background-assets.mjs'
+import { backgroundAuditAssets, backgroundPhoto, overlayPhoto } from './background-assets.mjs'
 import { createNativeRendererViewProjection } from '../../packages/native/engine-native/dist/index.js'
 import { backgroundProjectionVars, backgroundLayerProjectionVars, backgroundMaskImageVars } from '../../packages/render/web/dist/index.js'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
-const output = resolve(root, 'packages/native/target/render-audit/background')
+const offscreen = process.argv.includes('--offscreen')
+const output = resolve(root, 'packages/native/target/render-audit', offscreen ? 'background-offscreen' : 'background')
 mkdirSync(output, { recursive: true })
 const index = JSON.parse(readFileSync(resolve(root, 'demo/dist/assets/index.json')))
 const { qpk, urls } = await backgroundAuditAssets(resolve(root, 'demo/dist/assets', index.targets['native-macos'].filename), output)
-const back = { id: 'back', assetName: 'backgrounds/morning-city.jpg', assetType: 'images' }
-const front = { id: 'front', assetName: 'cg/title.webp', assetType: 'images', x: 320, y: 200, width: 1280, height: 720, opacity: 0.65 }
+const back = { id: 'back', assetName: backgroundPhoto, assetType: 'images' }
+const front = { id: 'front', assetName: overlayPhoto, assetType: 'images', x: 320, y: 200, width: 1280, height: 720, opacity: 0.65 }
 const layered = (composition, top = {}, base = {}) => ({ mode: 'layered', ...base,
   layers: [back, { ...front, ...top, composition }] })
 const modes = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge',
@@ -49,6 +50,12 @@ const cases = [
   { id: 'mask-filter-blend', background: layered({ blendMode: 'multiply', filter, mask: mask() }) },
   ...modes.map(blendMode => ({ id: `blend-${blendMode}`, background: layered({ blendMode }) })),
   { id: 'blur-opacity', background: { mode: 'image', ...back, opacity: 0.5, composition: { filter: { blur: 8 } } } },
+  { id: 'group-pan-in', background: { mode:'layered', x:-960, opacity:0.75, layers:[
+    { id:'rear', ...subject, x:1800, y:90 }, { id:'front', ...subject, x:2200, y:280 },
+  ] } },
+  { id: 'group-pivot', background: layered(undefined,
+    { width:'65%', height:'75%', x:500, y:200, origin:'right bottom', rotation:26 },
+    { width:'75%', height:'80%', x:440, y:0, scale:0.75, rotation:12, origin:'left top', composition:{ mask:mask({mode:'luminance'}), filter:{brightness:0.9} } }) },
   { id: 'layered-opacity', background: layered(undefined, {}, { opacity: 0.5 }) },
   { id: 'layered-filter', background: layered(undefined, {}, { composition: { filter } }) },
   { id: 'layered-isolation', background: layered({ blendMode: 'screen' }, {}, { opacity: 0.5, composition: { isolation: true } }) },
@@ -64,14 +71,25 @@ if (!selectedCases.length) throw new Error(`Unknown case: ${selected}`)
 // doubled opacity and reordered-filter regressions. Apply to both regions so
 // a passing interior cannot hide a broken boundary or an empty background.
 const limits = { mae: 4, fractionOver16: 0.08 }
-const binary = process.env.QUA_NATIVE_AUDIT_APP || resolve(root, 'packages/native/target/debug/quajs_native_app')
+const binary = offscreen ? resolve(root, 'packages/native/target/debug/examples/capture_projection')
+  : process.env.QUA_NATIVE_AUDIT_APP || resolve(root, 'packages/native/target/debug/quajs_native_app')
+const assetPaths = resolve(output, 'assets.json')
+if (offscreen) {
+  const entries = Object.entries(urls).map(([id, url]) => {
+    const file = resolve(output, 'assets', id)
+    writeFileSync(file, Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'))
+    return [`images:${id}`, file]
+  })
+  writeFileSync(assetPaths, JSON.stringify(Object.fromEntries(entries)))
+}
 if (!process.argv.includes('--skip-build')) {
   execFileSync('cargo', ['build', '--locked', '--manifest-path', 'packages/native/Cargo.toml',
-    '-p', 'quajs_native_app', '--features', 'native-window'], { cwd: root, stdio: 'inherit' })
+    ...(offscreen ? ['-p','quajs_wgpu_renderer','--example','capture_projection','--features','real-wgpu-native,image-decode']
+      : ['-p', 'quajs_native_app', '--features', 'native-window'])], { cwd: root, stdio: 'inherit' })
 }
 const env = { ...process.env }
 for (const key of Object.keys(env)) if (key.startsWith('QUA_NATIVE_')) delete env[key]
-const report = { date: new Date().toISOString(), revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
+const report = { capture: offscreen ? 'offscreen' : 'window', date: new Date().toISOString(), revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
   dirty: !!execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim(),
   method: 'Real Metal/WGPU vs Chrome, same QPK bytes; actual Web background style helpers and native TS frame serializer. Logical 1920x1080 with DPR/letterbox cases; RGB MAE over the interior overlap, both flattened onto black.',
   qpk, limits, cases: [] }
@@ -92,17 +110,24 @@ try {
     const nativePath = resolve(output, `${item.id}-native.png`)
     const webPath = resolve(output, `${item.id}-web.png`)
     writeFileSync(fixturePath, JSON.stringify(frame))
-    const result = spawnSync(binary, [], { cwd: root, encoding: 'utf8', timeout: 90000, maxBuffer: 16 * 1024 * 1024,
+    const result = spawnSync(binary, offscreen ? [fixturePath, assetPaths, nativePath] : [], { cwd: root, encoding: 'utf8', timeout: 90000, maxBuffer: 16 * 1024 * 1024,
       env: { ...env, QUA_NATIVE_LOG: 'warn', QUA_NATIVE_RENDERER_WINDOW_SMOKE: '1',
         QUA_NATIVE_RENDERER_WINDOW_SMOKE_FRAME: fixturePath, QUA_NATIVE_RENDERER_WINDOW_SMOKE_FRAMES: '2',
         QUA_NATIVE_RENDERER_WINDOW_CAPTURE_SIZE: `${width}x${height}`, QUA_NATIVE_RENDERER_WINDOW_CAPTURE_PATH: nativePath, QUA_NATIVE_RENDERER_WINDOW_DEV_QPK: qpk } })
     writeFileSync(resolve(output, `${item.id}.log`), `${result.stdout || ''}\n${result.stderr || ''}`)
     if (result.status !== 0) throw new Error(`Native ${item.id} failed: ${result.error || result.stderr}`)
-    const summaryLine = result.stdout.split('\n').find(line => line.startsWith('Qua native window smoke json: '))
-    if (!summaryLine) throw new Error(`Missing capture summary: ${item.id}`)
-    const summary = JSON.parse(summaryLine.slice('Qua native window smoke json: '.length))
-    if (summary.frameCaptureWidth !== width || summary.frameCaptureHeight !== height || (item.expectedTextureError ? summary.textureUploadErrorCount === 0 : summary.textureUploadErrorCount !== 0) || summary.fontAtlasErrorCount || summary.textureShutdownCleanupErrorCount || summary.textureShutdownReleasedCount !== summary.textureUploadUploadedCount)
-      throw new Error(`Invalid capture/resource sync: ${JSON.stringify(summary)}`)
+    let summary
+    if (offscreen) {
+      summary = JSON.parse(result.stdout.trim())
+      if (summary.width !== width || summary.height !== height) throw new Error(`Incorrect extent: ${item.id}`)
+    }
+    else {
+      const summaryLine = result.stdout.split('\n').find(line => line.startsWith('Qua native window smoke json: '))
+      if (!summaryLine) throw new Error(`Missing capture summary: ${item.id}`)
+      summary = JSON.parse(summaryLine.slice('Qua native window smoke json: '.length))
+      if (summary.frameCaptureWidth !== width || summary.frameCaptureHeight !== height || (item.expectedTextureError ? summary.textureUploadErrorCount === 0 : summary.textureUploadErrorCount !== 0) || summary.fontAtlasErrorCount || summary.textureShutdownCleanupErrorCount || summary.textureShutdownReleasedCount !== summary.textureUploadUploadedCount)
+        throw new Error(`Invalid capture/resource sync: ${JSON.stringify(summary)}`)
+    }
     const bg = item.background
     const rootStyle = { ...backgroundProjectionVars(bg), ...backgroundMaskImageVars(urls[bg.composition?.mask?.assetName]) }
     const layers = bg.mode === 'layered' ? bg.layers.map(layer => ({ ...layer, style: { ...backgroundLayerProjectionVars(layer), ...backgroundMaskImageVars(urls[layer.composition?.mask?.assetName]) } })) : undefined

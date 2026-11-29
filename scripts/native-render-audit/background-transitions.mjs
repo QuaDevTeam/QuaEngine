@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { backgroundAuditAssets, png } from './background-assets.mjs'
+import { checkBackgroundPictures, checkVideoContinuity } from './background-picture.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const output = resolve(root, 'packages/native/target/render-audit/background-transitions')
@@ -81,13 +82,17 @@ try {
         return { data: new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="${color}"/></svg>`), mimeType: 'image/svg+xml' }
       },
     }
+    let crossfadeSample
     let view = { layout: createViewLayoutProjection(), characters: [], dialogue: { visible: false, text: '' }, choices: [], ui: { visible: true }, effects: [], animations: [], plugins: {} }
     const store = {}
     const publish = () => pipeline.emit(LogicToRenderEvents.VIEW_UPDATE, { view })
     const engine = {
       getViewState: () => view, getPipeline: () => pipeline, getStore: () => store,
       async setBackgroundProjection(background) { view = { ...view, background }; await publish() },
-      async setAnimationProjection(animation) { view = { ...view, animations: [...view.animations.filter(a => a.id !== animation.id), animation] }; await publish() },
+      async setAnimationProjection(animation) {
+        if (view.background?.crossfade && animation.state === 'running')
+          crossfadeSample = { background: view.background, animation }
+        view = { ...view, animations: [...view.animations.filter(a => a.id !== animation.id), animation] }; await publish() },
       async removeAnimationProjection(id) { view = { ...view, animations: view.animations.filter(a => a.id !== id) }; await publish() },
     }
     const renderer = new QuaWebDomRenderer({ container, pipeline, assets, initialView: view, plugins: [createBackgroundWebRendererPlugin()] })
@@ -132,7 +137,42 @@ try {
     await vuePending
     app.unmount()
     await nextTick()
-    return { preparing, final, shaderSeen, rejected, rollback, vueShaderSeen, vueFallbackImages, remainingReadyListeners: pipeline.getListenerCount('background/ready') }
+    await import('/packages/render/vue/src/styles/base.scss')
+    const probe = new QuaWebDomRenderer({ container, pipeline, assets, initialView: view, plugins: [createBackgroundWebRendererPlugin()] })
+    await probe.mount()
+    await backgroundApi.setLayeredBackgroundWithEngine(engine, [{ id: 'old', assetName: 'red.png' }], { opacity: 0.5, transition: { type: 'instant' } })
+    const groupTransition = backgroundApi.setBackgroundWithEngine(engine, 'blue.png', {
+      transition: { type: 'shader', duration: 250, shader: { ...sources, glsl: 'vec4 transition(vec2 uv) { return mix(sampleFrom(uv),sampleTo(uv),progress); }' } },
+    })
+    const { projectBackgroundShaderCanvas } = await import('/packages/render/web/src/plugins/background.ts')
+    const groupDeadline = performance.now() + 5000
+    let shaderGroupPixels
+    while (performance.now() < groupDeadline && !shaderGroupPixels) {
+      const bg = view.background
+      if (bg?.shaderTransition && container.querySelector('.qua-background--shader')) {
+        shaderGroupPixels = [0, 0.5, 1].map(progress => {
+          const canvas = projectBackgroundShaderCanvas(pipeline, { ...bg, shaderTransition: { ...bg.shaderTransition, progress } })
+          const bytes = new Uint8Array(4)
+          const gl = canvas.getContext('webgl2')
+          gl.readPixels(10, 10, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
+          return [...bytes]
+        })
+      }
+      if (!shaderGroupPixels) await new Promise(resolve => setTimeout(resolve, 5))
+    }
+    await groupTransition
+    window.renderCrossfadeSample = async (elapsed) => {
+      const { background, animation } = crossfadeSample
+      view = elapsed === 'settled'
+        ? { ...view, background: background.transitionTarget, animations: [] }
+        : { ...view, background, animations: [{ ...animation, state: 'paused', pausedAt: animation.startedAt + elapsed }] }
+      await publish()
+      await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
+      await Promise.all([...container.querySelectorAll('img')].map(image => image.decode()))
+    }
+    window.endCrossfadeSamples = () => probe.unmount()
+    return { preparing, final, shaderSeen, rejected, rollback, vueShaderSeen, vueFallbackImages, shaderGroupPixels, remainingReadyListeners: pipeline.getListenerCount('background/ready') }
   }, sources)
   assert.deepEqual(report.lifecycle.preparing.layers, [1, 0])
   assert.equal(report.lifecycle.preparing.animations, 0)
@@ -144,6 +184,32 @@ try {
   assert.equal(report.lifecycle.vueShaderSeen, true)
   assert.equal(report.lifecycle.vueFallbackImages, 0)
   assert.equal(report.lifecycle.remainingReadyListeners, 0)
+  for (const [index, expected] of [[128,0,0,128], [64,0,128,192], [0,0,255,255]].entries()) {
+    assert.ok(report.lifecycle.shaderGroupPixels[index].every((value, channel) => Math.abs(value - expected[channel]) <= 1), JSON.stringify(report.lifecycle.shaderGroupPixels))
+  }
+
+  report.crossfadePixels = []
+  for (const elapsed of [0, 50, 99, 100, 101, 160, 'settled']) {
+    await page.evaluate(t => window.renderCrossfadeSample(t), elapsed)
+    const capture = await page.screenshot({ path: resolve(output, `dissolve-${elapsed}-web.png`) })
+    const pixel = await page.evaluate(async (data) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${data}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(image, 0, 0)
+      return [...ctx.getImageData(160, 90, 1, 1).data]
+    }, capture.toString('base64'))
+    report.crossfadePixels.push({ elapsed, pixel })
+    const progress = elapsed === 'settled' ? 1 : Math.min(elapsed / 100, 1)
+    assert.ok(pixel.every((value, i) => Math.abs(value - [255 * (1-progress), 0, 255 * progress, 255][i]) <= 1),
+      `crossfade at ${elapsed}: ${pixel}`)
+  }
+  await page.evaluate(() => window.endCrossfadeSamples())
+
+  report.pictures = await checkBackgroundPictures(page, output)
+  report.videoContinuity = await checkVideoContinuity(page)
 
   if (!process.argv.includes('--web-only')) {
     const { qpk } = await backgroundAuditAssets(undefined, output, 'images', new Map([['red.png', png(32, 18, () => [255, 0, 0, 255])], ['blue.png', png(32, 18, () => [0, 0, 255, 255])]]))
