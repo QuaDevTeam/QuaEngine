@@ -6,7 +6,7 @@ order: 4
 
 ## 固定版本与持续发现
 
-QuaEngine 包含三个独立的 pnpm 工作区：主仓库、`docs` 和 `packages/editor/release`；另外还有 `packages/native/Cargo.lock`、`packages/platform/godot-host/runtime/Cargo.lock` 与 `packages/platform/unity-host/runtime/Cargo.lock`。只更新根目录的锁文件无法覆盖全部工具。根目录下 `pnpm-workspace.yaml` 的 catalog 负责管理共享版本，升级时还需同步检查各包的 `peerDependencies`、脚手架模板、Demo、CI 与文档。
+QuaEngine 包含四个独立的 pnpm 工作区：主仓库、`packages/quaui`（独立 Git 子模块）、`docs` 和 `packages/editor/release`；另外还有 `packages/native/Cargo.lock`、`packages/platform/godot-host/runtime/Cargo.lock` 与 `packages/platform/unity-host/runtime/Cargo.lock`。只更新根目录的锁文件无法覆盖全部工具。根目录下 `pnpm-workspace.yaml` 的 catalog 负责管理共享版本，升级时还需同步检查各包的 `peerDependencies`、脚手架模板、Demo、CI 与文档。首次克隆仓库进行并行检查或 Native/Editor 构建前，请记得同步执行 `pnpm --dir packages/quaui install --frozen-lockfile`。
 
 在仓库根目录执行：
 
@@ -47,7 +47,7 @@ Rust 依赖更新请在对应的三个 Cargo 工作区里分别操作：先通�
 
 这一轮重点更新了资源与构建链路上的基础依赖：将资源核心链路升至 Dexie 4.4.7、fake-indexeddb 6.2.8、fflate 0.8.3，并将受影响的 Tinypool v2 约束到 2.1.2，以修复 [GHSA-85c8-ppgw-ccpr](https://github.com/advisories/GHSA-85c8-ppgw-ccpr) 等 worker 选项原型污染公告。破坏性较大的 TypeScript 7、Vitest 5、Electron 45 和 SvelteKit 3 暂未在本次升级中迁入。
 
-此外，在安全与弃用排查中也注意到 `lucide-svelte` 已标记弃用，以及 Vite、DOMPurify、Undici、sharp、SvelteKit 和 Vitest 传递路径上的若干公告，复核时已对当前版本分支做了针对性修补。其中，`lucide-svelte` 后续更换包名需要联动验证 Novel Writer UI 和全仓导入；文档站的 svedocs/svedocs-cli 0.3 与 SvelteKit 3 也将在单独的升级任务中评估，不直接靠刷新 lockfile 强行升级。需要注意，npm audit 报出的公告总数包含了开发期工具链，是否构成真实产品风险仍需结合实际调用路径判断。
+此外，在安全与弃用排查中也注意到 `lucide-svelte` 已标记弃用，以及 Vite、DOMPurify、Undici、sharp、SvelteKit 和 Vitest 传递路径上的若干公告，复核时已对当前版本分支做了针对性修补。其中，`lucide-svelte` 后续更换包名需要联动验证 Novel Writer UI 和全仓导入；文档站已于 **2026-11-30** 的专项升级中完成 `svedocs` / `svedocs-cli` **0.4.0** 与 `@sveltejs/kit` **3.4.1** 迁移（移除旧 `svelte.config.js` 并将配置迁入 `vite.config.ts` 的 `sveltekit(...)` 插件），并通过了全量检查与四套浏览器冒烟验证。需要注意，npm audit 报出的公告总数包含了开发期工具链，是否构成真实产品风险仍需结合实际调用路径判断。
 
 具体版本调整如下：Electron 固定在 44.9.1，在同主版本内修补了证书通告；Vite 8.3.8、Vue 3.5.45、markdown-it 15.0.3 与 Zod 4.6.7 同步升级以修复当前路径问题。`sharp` 升至 0.35.5，并依据[上游迁移说明](https://sharp.pixelplumbing.com/changelog/v0.35.0/)核对了 Node 20.9+ 要求、输入通道上限和 JP2 命名，Quack 已适配新的 default export 类型。PSD 导入器采用 `ag-psd` 31.0.3，保留其新增的[解码内存上限](https://github.com/Agamnentzar/ag-psd/blob/master/CHANGELOG.md)保护。测试环境升级至 Happy DOM 21.0.4，与当前 Node 基线兼容。
 

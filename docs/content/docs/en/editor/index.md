@@ -45,6 +45,6 @@ See [Get the editor](/docs/en/editor/downloads) for cloning instructions, prereq
 
 ## Current boundaries
 
-Embedded preview targets Web and Native. Native layer embedding is currently implemented on macOS only, while Windows and Linux report unsupported rather than falling back to screenshot streaming. Cocos and Godot generate standalone workspaces through the project toolchain instead of appearing in the embedded preview menu.
+Embedded preview targets Web and Native. Native layer embedding is currently implemented on macOS only, while Windows and Linux report unsupported rather than falling back to screenshot streaming. Cocos, Godot, and Unity generate standalone workspaces or embeddable packages through the project toolchain instead of appearing in the embedded preview menu.
 
 Engine/store remains the single source of truth for game state. Editor forms and AI writeback only produce source drafts, and preview debugging communicates through the project's development protocol. Keep in mind that preview session storage, source files on disk, and production player saves are separate layers—see [storage and resources](/docs/en/editor/preview#storage-and-resources).

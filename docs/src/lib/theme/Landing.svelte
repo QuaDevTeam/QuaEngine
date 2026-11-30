@@ -14,7 +14,7 @@
   ];
   const features = [
     { icon: PencilLine, number: '01', title: '像写故事一样写游戏', text: '对白、分支、演出指令，让 QuaScript 把创作的节奏留在纸面上。复杂逻辑交给 TypeScript。', href: '/docs/authoring/quascript', label: '认识 QuaScript', tone: 'pink' },
-    { icon: Layers, number: '02', title: '你的故事，不止一种舞台', text: 'Web、Cocos、Godot 与 Native 共享引擎状态。为不同平台选择渲染器，保持故事本身的完整。', href: '/docs/platforms', label: '探索渲染平台', tone: 'mint' },
+    { icon: Layers, number: '02', title: '你的故事，不止一种舞台', text: 'Web、Cocos、Godot、Unity 与 Native 共享引擎状态。为不同平台选择渲染器，保持故事本身的完整。', href: '/docs/platforms', label: '探索渲染平台', tone: 'mint' },
     { icon: Sparkles, number: '03', title: '把创作工具放在一起', text: '独立编辑器、角色与动画面板、即时预览，还有内置 AI 写作助手，陪你完成下一幕。', href: '/docs/editor', label: '打开创作工作区', tone: 'lilac' }
   ];
   const paths = [
@@ -45,7 +45,7 @@
     </div>
   </section>
 
-  <div class="platform-ribbon"><span>A LITTLE ENGINE. A WORLD OF STORIES.</span><div><span>TypeScript</span><span>QuaScript</span><span class="ribbon-star" aria-hidden="true">✦</span><span>Web</span><span>Cocos</span><span>Godot</span><span>Native</span></div></div>
+  <div class="platform-ribbon"><span>A LITTLE ENGINE. A WORLD OF STORIES.</span><div><span>TypeScript</span><span>QuaScript</span><span class="ribbon-star" aria-hidden="true">✦</span><span>Web</span><span>Cocos</span><span>Godot</span><span>Unity</span><span>Native</span></div></div>
 
   <section class="features-section" aria-labelledby="features-title">
     <div class="section-heading"><div><p class="eyebrow">MADE FOR YOUR IMAGINATION</p><h2 id="features-title">专注于故事，其余交给我们<span aria-hidden="true"> ✧</span></h2></div><a class="text-link" href={href('/docs/getting-started/concepts')}>看看它如何工作 <ArrowUpRight size={16} /></a></div>

@@ -44,7 +44,7 @@ const name = scope.playerName
 
 背景、音频和动画等装饰器分别来自对应功能包的 `./script-compiler` 入口。需要注意，往引擎里启用运行时插件，和在编译阶段开启装饰器识别，是两件独立的事情——只安装功能包并不代表编译器会自动接好装饰器。
 
-## 选择和目标
+## 选择、目标与场景导航
 
 ```qs
 - 把信寄出去 -> post-office
@@ -53,8 +53,18 @@ const name = scope.playerName
 
 第一个选项要求存在名为 `post-office` 的节点；第二个没有目标，会记录选择后继续。目标还可以指向标签、场景、脚本或运行期包。条件、禁用原因和缩略图可以使用 `@Choice(...)` 的结构化参数。
 
+如果需要在剧本中临时压入或切换已注册的独立场景（例如开场影片、标题画面或可返回的过场小游戏），可以直接使用内置的可恢复场景导航装饰器：
+
+```qs
+@PushScene(scene('mini-game'), { presentation: 'overlay' })
+@PopScene()
+@GotoScene(scene('title'))
+```
+
+这些导航装饰器与引擎的 `pushScene`、`popScene` 和 `gotoScene` 保持一致，在存读档与场景恢复时自动维护场景栈；配合启动与加载编排的完整写法见 [资源加载与启动场景](/docs/plugins/asset-loading)。
+
 ## 编辑与检查
 
 推荐在 QuaEngine Editor 或 VS Code 扩展中编辑，获得诊断、补全、悬浮提示与定义跳转。出现编译错误时先修复最早的语法问题，再检查装饰器目录与项目配置。
 
-完整语言、配置和 TypeScript 宿主示例见 [QuaScript 参考](/docs/reference/quascript)。
+完整语言、配置和 TypeScript 宿主示例见 [QuaScript 参考](/docs/reference/quascript) 与 [插件与装饰器 API](/docs/reference/api/plugins)。

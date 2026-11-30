@@ -57,7 +57,7 @@ Renderer-capable packages can also declare renderer entries:
 }
 ```
 
-React and Svelte renderer packages expose matching framework subentries for the Web feature plugin set. Shared DOM behavior should still live in `@quajs/renderer-web`.
+React and Svelte renderer packages expose matching framework subentries for the Web feature plugin set. Shared DOM behavior should still live in `@quajs/renderer-web`. For non-Web scene targets, `@quajs/renderer-scene` and target wrappers (`@quajs/renderer-cocos`, `@quajs/renderer-godot`, `@quajs/renderer-unity`) expose matching scene renderer plugin subentries.
 
 ## Engine Plugin Implementation
 
@@ -165,15 +165,19 @@ Feature plugins that own package-scoped definitions or projections should implem
 - `onRuntimePackageUnload`
 - `onRuntimePackageMigrate`
 
+`EnginePlugin` / `BaseEnginePlugin` also support execution and navigation lifecycle hooks when needed: `onStep`, `onStepStart`, `onStepComplete`, `onBeforeCheckpoint`, `onAfterCheckpoint`, `onBeforeJump`, `onAfterJump`, `onBeforeRollback`, `onAfterRollback`, and `destroy`.
+
 Unload must remove only state that belongs to or depends on the package. Long-lived profile records, such as gallery unlocks or inventory quantities, should remain and become unavailable in derived projections if their active definitions are removed.
 
 ## Current Workspace Plugins
 
 - `@quajs/plugin-achievement`
 - `@quajs/plugin-animation`
+- `@quajs/plugin-asset-loading`
 - `@quajs/plugin-audio`
 - `@quajs/plugin-background`
 - `@quajs/plugin-backlog`
+- `@quajs/plugin-embedded`
 - `@quajs/plugin-fonts`
 - `@quajs/plugin-gallery`
 - `@quajs/plugin-inventory`
@@ -181,4 +185,4 @@ Unload must remove only state that belongs to or depends on the package. Long-li
 - `@quajs/plugin-sprite`
 - `@quajs/plugin-story-graph`
 
-Engine core still includes only generic infrastructure such as `BaseEnginePlugin`, `PluginFramework`, API registration, and the generic `UiOverlayPlugin`. Product-level UI behavior should remain in feature packages or renderer plugin subentries.
+Engine core still includes only generic infrastructure such as `BaseEnginePlugin`, `PluginFramework`, API registration, `UiOverlayPlugin`, and `ScreenshotModePlugin`. Product-level UI behavior should remain in feature packages or renderer plugin subentries.

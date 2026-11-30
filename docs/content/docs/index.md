@@ -17,7 +17,7 @@ QuaEngine 是一套基于 TypeScript 的视觉小说引擎。你可以用 QuaScr
 | 选择平台或运行 Godot 项目 | [平台比较](/docs/platforms) · [Godot 指南](/docs/platforms/godot) |
 | 嵌入已有应用、确认宿主版本 | [嵌入接入](/docs/guides/embedding) · [兼容性](/docs/platforms/compatibility) |
 | 将剧情模块放入 Unity | [Unity 初始适配与嵌入](/docs/platforms/unity) |
-| 查具体函数、配置和包 | [参考手册](/docs/reference) |
+| 查具体函数、配置和包 | [API Reference](/docs/reference/api) · [参考手册](/docs/reference) |
 | 分发游戏或增量章节 | [构建与发布](/docs/guides/releasing) · [Runtime QPK](/docs/guides/runtime-packages) |
 
 ## 先了解三个基本原则

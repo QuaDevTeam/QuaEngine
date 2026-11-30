@@ -206,7 +206,7 @@ targets:
 
 正式打包时，把动态库放进父应用的 `Frameworks` 目录，配置好 runpath 并随主应用一起签名（导出产物自带的 ad-hoc 签名仅方便本机测试）。父应用还需要自行验证 sandbox 存储授权、JSC JIT entitlement、后台音频策略和系统中断处理。
 
-导出目录自带了 `examples/macos-parent.m`（独立 Cocoa / Metal 父窗口示例）和 `examples/protocol.c`（无窗口的纯 JSC 协议消费示例），Cocoa 编译命令写在源码注释里，可用于测试父窗口持续计时、缩放和接收结果。目前 C ABI 1 暂未提供 IME 输入法、滚轮和手柄支持，Windows、Linux、iOS、Android 与 universal 二进制导出也尚未实现；`macOS 11.0` 仅是构建时的 deployment target，不代表已在对应旧系统上实际跑过。
+导出目录自带了 `examples/macos-parent.m`（独立 Cocoa / Metal 父窗口示例）和 `examples/protocol.c`（无窗口的纯 JSC 协议消费示例），Cocoa 编译命令写在源码注释里，可用于测试父窗口持续计时、缩放和接收结果。C ABI 1 已支持指针、主触控、标准手柄按钮、推进与焦点输入，但 IME 输入法、滚轮与自定义键盘快捷键映射仍需由父应用自行处理；Windows、Linux、iOS、Android 与 universal 二进制导出也尚未实现。`macOS 11.0` 仅是构建时的 deployment target，不代表已在对应旧系统上实际跑过。详见 [Native C ABI 1 SDK](/docs/reference/native-sdk)。
 
 ## 协议和验收
 

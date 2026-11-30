@@ -65,3 +65,16 @@ test('English content keeps localized copy labels through the Markdown language 
   assert.equal(button.properties['aria-label'], 'Copy code');
   assert.equal(pre.properties['data-copy'], 'Aoi: Hello.\n');
 });
+
+test('svedocs 0.4 raw QuaScript blocks are re-highlighted and keep Svelte-safe braces', async () => {
+  const raw = {
+    type: 'raw',
+    value: '<pre class="shiki sd-code" data-language="qs" data-copy="小葵: 你好，&#123;name&#125;。\n- 出发 -&gt; next" data-enhanced="true"><div class="sd-code-header"><span class="sd-code-language" data-language="qs">QS</span><button type="button" class="sd-code-copy" aria-label="复制代码"></button></div><code><span class="line">plain</span></code></pre>'
+  };
+  await quaCodeBlocks()({ type: 'root', children: [raw] });
+  assert.match(raw.value, /data-qua-dsl="true"/);
+  assert.match(raw.value, />QuaScript<\/span>/);
+  assert.match(raw.value, /--shiki-light:.*--shiki-dark:/);
+  assert.ok(!raw.value.includes('{name}'), 'Curly braces remain escaped for Svelte');
+  assert.ok(raw.value.includes('&#123;') && raw.value.includes('&#125;'));
+});

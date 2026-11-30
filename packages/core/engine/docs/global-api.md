@@ -26,7 +26,7 @@ await initEngine({
 
 ## Scene Management
 
-### `loadScene(scene: Scene, transition?: SceneTransitionOptions): Promise<void>`
+### `loadScene(scene: Scene, transition?: SceneTransitionOptions, enterContext?: SceneEnterContext): Promise<void>`
 
 Loads and activates a new scene in the game.
 
@@ -34,6 +34,7 @@ Loads and activates a new scene in the game.
 
 - `scene`: Scene object containing scene data and configuration
 - `transition` (optional): Scene transition intent. Set `waitForRenderer: true` to wait for a renderer `scene/ready` acknowledgement before running the scene.
+- `enterContext` (optional): Entry metadata passed to `scene.init(ctx)` and `scene.run(ctx)`.
 
 **Returns:** Promise that resolves when the scene is loaded
 
@@ -88,7 +89,8 @@ await dialogue([
     uuid: 'step-1',
     run: async (ctx) => {
       await ctx.engine.showDialogue({
-        character: 'protagonist',
+        characterId: 'protagonist',
+        characterName: 'Protagonist',
         text: 'Hello world!',
       })
     },
@@ -215,20 +217,20 @@ await inventory.grantItem('old-key')
 
 ## Save System
 
-### `saveToSlot(slotId: string, metadata?: SaveMetadata, options?: SaveToSlotOptions): Promise<void>`
+### `saveToSlot(slotId: string, metadata?: SlotMetadata, options?: SaveToSlotOptions): Promise<void>`
 
 Saves the current game state to a specific save slot.
 
 **Parameters:**
 
 - `slotId`: Unique identifier for the save slot
-- `metadata` (optional): Save file metadata including:
+- `metadata` (optional): Save file metadata (`SlotMetadata`) including:
   - `name?: string` - Display name for the save
   - `sceneName?: string` - Current scene name
   - `stepId?: string` - Current step ID
   - `playtime?: number` - Total playtime in milliseconds
   - `[key: string]: unknown` - Additional custom metadata
-- `options` (optional): Save behavior overrides including:
+- `options` (optional): Save behavior overrides (`SaveToSlotOptions`) including:
   - `reason?: 'save' | 'quickSave' | 'autoSave'`
   - `preview?: { mode?: 'disabled' | 'provided' | 'renderer-capture'; transaction?: 'sync' | 'async-clone'; policy?: { uiMode?: 'full' | 'hide-overlays' | 'scene-only' | 'custom'; format?: 'image/webp' | 'image/png' | 'image/jpeg'; quality?: number; maxWidth?: number; maxHeight?: number; pixelRatio?: number; background?: string | null; timeoutMs?: number }; image?: { kind: 'bytes' | 'data-url'; ... } }`
 
@@ -256,15 +258,16 @@ await saveToSlot('slot1', {
 })
 ```
 
-### `loadFromSlot(slotId: string, options?: LoadOptions): Promise<void>`
+### `loadFromSlot(slotId: string, options?: LoadSlotOptions): Promise<void>`
 
 Loads a game state from a save slot.
 
 **Parameters:**
 
 - `slotId`: Unique identifier for the save slot to load
-- `options` (optional): Loading options
+- `options` (optional): Loading options (`LoadSlotOptions`)
   - `force?: boolean` - Force load even if validation fails
+  - `reason?: string` - Optional reason tag recorded for load lifecycle observers
 
 **Returns:** Promise that resolves when load is complete
 
@@ -275,6 +278,19 @@ import { loadFromSlot } from '@quajs/engine'
 
 await loadFromSlot('slot1', { force: false })
 ```
+
+Additional global save helpers exported by `@quajs/engine` include `quickSave`, `quickLoad`, `autoSave`, `listSaveSlots`, and `deleteSaveSlot`.
+
+## Additional Global API Groups
+
+`@quajs/engine` also exports global singleton shortcuts for:
+
+- **Scene & Script Modules**: `registerScene`, `registerScriptModule`, `runScriptModule`, `runScriptModuleFrom`
+- **Runtime QPK Packages**: `loadRuntimePackage`, `activateRuntimePackage`, `unloadRuntimePackage`, `getRuntimePackages`
+- **Story Points, Checkpoints & Jumping**: `getStoryPoint`, `setStoryPoint`, `createCheckpoint`, `getCheckpoint`, `jumpTo`, `jumpToChoice`, `resolveStoryTarget`, `registerStoryTargetResolver`, `resolveStoryAssetRef`
+- **Rollback**: `getRollbackConfig`, `setRollbackConfig`, `getRollbackTargets`, `canRollback`, `canRollForward`, `rollback`, `rollForward`, `createRollbackAnchor`, `fixRollback`, `registerRollbackStore`, `unregisterRollbackStore` (instance method `engine.markRollbackBoundary()` is also available on `QuaEngine`)
+- **Dialogue, Choices & Flow Control**: `showDialogue`, `hideDialogue`, `showChoices`, `clearChoices`, `setDialogueOptions`, `getFlowControlState`, `resetFlowControlPolicy`, `startAuto`/`stopAuto`, `startSkip`/`stopSkip`, `startFastForward`/`stopFastForward`
+- **Localization & Accessors**: `getLocale`, `setLocale`, `ensureLocalePacks`, `translate`, `t`, `getAssets`, `getPipeline`, `getViewState`, `setLayoutProjection`, `setRendererOptions`, `getPluginProjection`, `setPluginProjection`, `waitFor`, `reportError`
 
 ## Asset Management
 

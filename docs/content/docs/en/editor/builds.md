@@ -8,7 +8,7 @@ order: 11
 
 Save open files and stop any running preview, then select File → Production Build (**文件 → 生产打包…**) from the application menu or press `Ctrl/Cmd+Shift+B` (also available in the macOS system menu bar). Choose an enabled project target, review the listed stages, and click Start Build (**开始打包**).
 
-The editor currently supports production builds for Web output directories and macOS Native `.app` bundles. Cocos and Godot have separate CLI toolchains rather than entries in this dialog—see the [platform guides (Chinese)](/docs/platforms). Plugin packages also use their own build workflow.
+The editor currently supports production builds for Web output directories and macOS Native `.app` bundles. Cocos, Godot, and Unity use separate CLI toolchains rather than entries in this dialog—see the [platform guides (Chinese)](/docs/platforms). Plugin packages also use their own build workflow.
 
 ## Configuration belongs to the project
 

@@ -10,18 +10,18 @@ order: 5
 | 平台 | 实现方式 | 推荐起点 | 当前边界与注意 |
 | --- | --- | --- | --- |
 | Web | DOM / WebAudio + Vue、React、Svelte 薄适配器 | 默认 Vue 脚手架 | 需遵循浏览器安全策略与自动播放限制 |
-| Cocos | Cocos renderer + Creator Host + 共享 QUI | 从 Demo 生成独立 Creator 工作区 | 基于本机 Creator 3.8.8 的 Web 与 macOS 构建；通用 Host 可选能力按需降级 |
+| Cocos | Cocos renderer + Creator Host + 共享 QuaUI（QUI/TSX） | 从 Demo 生成独立 Creator 工作区 | 基于本机 Creator 3.8.8 的 Web 与 macOS 构建；通用 Host 可选能力按需降级 |
 | Godot | Godot 4.7 API + Rust GDExtension / QuickJS + 共享场景投影 | 从 Demo 生成独立 Godot 项目 | 首批已完成 macOS 验证；仅支持静态 QPK；Windows 与 Linux 需自行实测 |
 | Unity（初始适配） | Unity 6.3 LTS + Rust / QuickJS + 共享场景投影 | 生成工程或接入 UPM 包 | 仍待真实 Unity Editor、Player 与 IL2CPP 运行验收 |
-| Native | Rust + JavaScriptCore + wgpu | 仓库 Demo 或 Native 工具链 | 跨平台运行验证及与 Web 的视觉一致性仍在持续完善 |
+| Native | Rust + JavaScriptCore + wgpu + QuaUI | 仓库 Demo 或 Native 工具链 | 已支持 macOS 与移动目标构建；Windows/Linux 及真机验收持续完善中 |
 
 默认脚手架提供的是 Vue 模板；虽然仓库也提供了 React 和 Svelte 渲染器，但目前还没有为它们单独配齐同等数量的开箱模板。
 
-准确的宿主版本、最低加载要求与当前已验证范围见[宿主版本与兼容性](/docs/platforms/compatibility)。Unity 的 6.3 LTS 适配与 UPM 嵌入包详情见 [Unity 适配与嵌入](/docs/platforms/unity)。如果要把 QuaEngine 嵌入到现有应用里，请先看[嵌入已有应用](/docs/guides/embedding)。
+准确的宿主版本、最低加载要求与当前已验证范围见 [宿主版本与兼容性](/docs/platforms/compatibility)。Unity 的 6.3 LTS 适配与 UPM 嵌入包详情见 [Unity 适配与嵌入](/docs/platforms/unity)。如果要把 QuaEngine 嵌入到现有应用里，请先看 [嵌入已有应用](/docs/guides/embedding)。
 
 ## 平台之间共享什么
 
-QuaScript 剧本、场景流程、故事状态、资源身份、存档依赖和功能插件都可以跨平台复用。Cocos、Godot 和 Unity 还共同使用 `@quajs/renderer-scene` 与 `@quajs/scene-host`，把同一套 QUI/TSX 和 QSS 界面投影到各自宿主。至于 DOM、对象 URL、WebAudio 解锁、Cocos/Godot 节点和 wgpu 纹理，则属于各平台自己的实现细节，不会混进引擎核心。
+QuaScript 剧本、场景流程、故事状态、资源身份、存档依赖和功能插件都可以跨平台复用。Cocos、Godot 和 Unity 还共同使用 `@quajs/renderer-scene` 与 `@quajs/scene-host`，把由独立子模块 [QuaUI](https://ui.quaengine.com/)（`packages/quaui`，QUI/TSX 与 QSS）编写的同一套界面投影到各自宿主。至于 DOM、对象 URL、WebAudio 解锁、Cocos/Godot 节点和 wgpu 纹理，则属于各平台自己的实现细节，不会混进引擎核心。
 
 需要注意的是，Godot 使用独立的 QuickJS 宿主，而 Native 使用 JavaScriptCore。运行期能否动态加载 Runtime QPK 取决于目标宿主开放的能力——例如 Godot 目前明确拒绝动态包和可执行模块。
 

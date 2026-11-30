@@ -14,6 +14,7 @@ QuaEngine is a TypeScript visual novel engine with an Electron editor. Write dia
 | Write dialogue, interpolation, and choices | [Your first scene](/docs/en/getting-started/first-story) |
 | Compare rendering targets | [Platform guide (Chinese)](/docs/platforms) |
 | Explore authoring tools | [Editor guide](/docs/en/editor) |
+| Look up package exports, events, and decorators | [API Reference (Chinese)](/docs/reference/api) · [Reference index (Chinese)](/docs/reference) |
 | Check implementation and platform limits | [Project status (Chinese)](/docs/project/status) |
 
 ## Three contracts

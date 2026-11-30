@@ -22,7 +22,7 @@ order: 3
 | GameStep | 对话、动作、选择等可等待步骤 | QuaScript 编译结果 / TypeScript |
 | View projection | 当前应当被呈现的只读视图 | Engine / Store |
 | Pipeline | 逻辑通知与玩家意图的唯一管线 | `@quajs/pipeline` |
-| Renderer | 将投影变成图像、界面和声音 | Web / Cocos / Godot / Native |
+| Renderer | 将投影变成图像、界面和声音 | Web / Cocos / Godot / Unity / Native |
 | QPK | Quack 构建的资源或运行期内容包 | Quack / QuaAssets |
 | RuntimeContentManager | 动态包激活、依赖、卸载和保存检查 | Engine |
 
@@ -30,10 +30,10 @@ order: 3
 
 横屏预设使用 `1920 × 1080` 的逻辑分辨率，竖屏预设使用 `1080 × 2340`。角色位置、背景偏移和动画轨道都在这套逻辑坐标里创作。渲染器会根据实际容器大小等比缩放并居中显示，屏幕比例不一致时自动留出黑边，不会裁切画面或扭曲作者的构图。
 
-对白、选项等关键互动内容建议放在安全区域内。设备像素比（DPR）、窗口尺寸和系统安全区只影响画面如何投影到屏幕上，不应写回剧情状态。详见[逻辑舞台与屏幕适配](/docs/design/mobile-rendering-adaptation)。
+对白、选项等关键互动内容建议放在安全区域内。设备像素比（DPR）、窗口尺寸和系统安全区只影响画面如何投影到屏幕上，不应写回剧情状态。详见 [逻辑舞台与屏幕适配](/docs/design/mobile-rendering-adaptation)。
 
 ## 选择一个发布目标
 
 每次构建只会激活 Web、Cocos、Godot、Unity、Native 这五套目标核心中的一套。普通功能插件和 Runtime QPK 不能自行塞入其他平台的启动代码。打包后生成的 `target-bundle-manifest.json`，才是启动壳和平台打包器认准的唯一清单。
 
-理清这些基本概念后，再继续阅读[功能插件](/docs/plugins)和[追加章节与 Runtime QPK](/docs/guides/runtime-packages)会顺畅很多。
+理清这些基本概念后，再继续阅读 [功能插件](/docs/plugins)、[追加章节与 Runtime QPK](/docs/guides/runtime-packages) 与 [API Reference](/docs/reference/api) 会顺畅很多。

@@ -1,0 +1,143 @@
+---
+title: "编译、打包与工具链 API"
+description: "@quajs/script-compiler、@quajs/quack、@quajs/vite-plugin、@quajs/project-inspector、@quajs/language-server、create-qua-game 与工具库参考。"
+order: 5
+---
+
+本页覆盖 QuaEngine 的剧本编译、多目标资源与项目打包、Vite 开发集成、项目诊断、语言服务以及通用工具库 API。
+
+---
+
+## `@quajs/script-compiler`
+
+- **子路径导出**：`.`；**CLI 命令**：`qua-script`
+- **补充阅读**：[QuaScript 语法与编译器 README](/docs/reference/quascript)
+
+### 编译入口
+
+```ts
+import { compileQuaScriptModuleToTsAsync } from '@quajs/script-compiler';
+
+const tsCode = await compileQuaScriptModuleToTsAsync(source, {
+  projectRoot: process.cwd(),
+  autoCollectDecorators: true
+});
+```
+
+| 函数 / 类 | 签名与核心方法 | 说明 |
+| --- | --- | --- |
+| `compileQuaScript` / `compileQuaScriptAsync` | `(source, options?) => string \| Promise<string>` | 编译内联或脚本片段为可执行 JS/TS 代码；`options` 支持 `autoCollectDecorators`、`decoratorMappings`、`projectRoot`、`hotReload`、`decoratorCompilers`、`runtimeModule` |
+| `compileQuaScriptModuleToTs` / `compileQuaScriptModuleToTsAsync` | `(source, options?) => string \| Promise<string>` | 将独立 `.qs` 模块（含 `<script lang="ts">` 与 `Scope` 声明）编译为类型完整 TypeScript 模块 |
+| `QuaScriptParser` | `parse(source): ParsedQuaScript`、`static scanTemplateText(text)` | 词法与语法解析器 |
+| `QuaScriptTransformer` | `registerDecoratorCompilers`、`transformSource`、`transformSourceWithMap`、`transformModuleSource`、`transformModuleSourceWithMap`、`transformParsedModuleSource` | 将 AST 转换为带 Source Map 的运行时步骤代码 |
+| `PluginAwareQuaScriptTransformer` | `createPluginAwareTransformer`、`createPluginAwareTransformerAsync` | 自动整合 `@quajs/plugin-discovery` 发现的插件装饰器编译器 |
+| `HotReloadAwareTransformer` & `HotReloadManager` | `createHotReloadAwareTransformer`、`getHotReloadManager`、`resetHotReloadManager` | 开发期保留当前执行点的剧本热更新支持 |
+| `quaScriptPlugin(options?)` | Vite 插件工厂 | 单独集成 `.qs` 编译到 Vite（完整项目推荐使用 `@quajs/vite-plugin`） |
+
+### 格式化、Lint、大纲与本地化工具
+
+- **配置与文档解析**：`DEFAULT_QUASCRIPT_TOOLING_CONFIG`、`loadQuaScriptToolingConfig`、`mergeQuaScriptToolingConfig`、`resolveQuaScriptDecoratorCompileOptions`、`fileMatchesQuaScriptConfig`、`resolveQuaScriptFiles`、`parseQuaScriptDocument`、`extractQuaScriptStoryDeclaration`、`collectQuaScriptOutline`、`generateQuaScriptModuleDeclaration`、`createLineStarts`、`positionAt`、`rangeFromOffsets`。
+- **格式化与静态检查**：`formatQuaScript`、`formatQuaScriptDocument`、`formatQuaScriptWithEdits`、`lintQuaScriptSource`、`collectQuaScriptStyleDiagnostics`、`getQuaScriptFixAllEdits`、`QUASCRIPT_STYLE_RULES`、`applyQuaScriptLintRules`、`applyQuaScriptTextEdits`、`createFullDocumentEdit`、`createMinimalTextEdit`、`summarizeQuaScriptDiagnostics`。
+- **剧本多语言叠加**：`extractQuaScriptLocalizableUnits`、`createQuaScriptLocaleSkeleton`、`createQuaScriptLocaleSyncState`、`syncQuaScriptLocale`、`applyQuaScriptLocaleOverlay`、`compileLocalizedQuaScriptModuleToTs`、`compileLocalizedQuaScriptModuleToTsAsync`。
+- **装饰器映射解析**：`DEFAULT_DECORATOR_MAPPINGS`、`mergeDecoratorMappings`、`collectDecoratorImportSources`、`collectImportedDecoratorMappings`、`resolveBaseDecoratorMappings`、`resolveDecoratorMappingsForModuleSource`、`resolveDecoratorMappingsForProgram`、`loadPackageDecoratorMappingsSync`、`loadProjectDecoratorMappings`、`loadProjectDecoratorCompilers`。
+
+---
+
+## `@quajs/quack`
+
+- **子路径导出**：`.`、`./plugins`、`./project`、`./qpk-reader`；**CLI 命令**：`quack`
+- **补充阅读**：[Quack 打包参考 README](/docs/reference/quack) · [项目配置指南](/docs/guides/project-config)
+
+### 资源打包与补丁（`.`）
+
+| 符号 | 核心方法 / 职责 |
+| --- | --- |
+| `defineConfig(config: QuackConfig)` | 强类型 `quack.config.ts` 声明辅助 |
+| `QuackBundler` | `bundle(manifestName?)`、`bundleWorkspace()`、`bundleWorkspaceBundle(def, wsConfig)`、`getConfig()`、`addPlugin(plugin)`、`removePlugin(name)` |
+| `QPKBundler` / `ZipBundler` / `WorkspaceManager` / `PatchGenerator` / `VersionManager` | QPK 二进制封包、ZIP 封包、多包工作区管理、增量差分补丁生成与版本对比 |
+| `buildLocalePack(options)` | 构建独立语言包 Runtime QPK |
+| 媒体与分析工具 | `AssetDetector`、`MediaMetadataExtractor`、`MetadataGenerator`、`EncryptionManager`、`PluginManager` |
+| QPK 签名与校验 | `readQpkBundle`、`readQpkSummary`、`signQpkFile`、`verifyQpkFile`、`signRuntimePackageManifest`、`verifyRuntimePackageSignature`、`createRuntimePackageSignaturePayload`、`stripRuntimePackageSignature`、`canonicalJson`、`base64UrlEncode` / `base64UrlDecode`、`readKeyFile` |
+
+### 多目标项目构建与隔离校验（`./project` & `.`）
+
+- **项目配置加载与诊断**：`findQuaProjectConfigFile`、`loadQuaProjectConfig`、`tryLoadQuaProjectConfig`、`validateQuaProjectConfig`、`normalizeQuaProjectConfig`、`doctorQuaProjectConfig`、`createQuaHostCompatibility`。
+- **多目标生产构建**：`buildQuaProjectProduction`、`buildQuaProjectCocosWorkspace`、`buildQuaProjectGodotWorkspace`、`buildQuaProjectUnityWorkspace`、`buildQuaProjectEmbeddedModule`、`syncQuaProjectCocos`。
+- **目标清单与隔离断言**：`createQuaProjectWebRuntimeConfig`、`createQuaProjectWebManifest`、`createQuaProjectWebAssets`、`createQuaProjectAssetTargets`、`mergeQuaProjectAssetTargets`、`createQuaProjectNativeAssetTarget`、`createQuaProjectNativeArtifactPlans`、`createQuaProjectNativeTargetBundleManifest`、`emitQuaProjectNativeTargetBundleManifest`、`emitQuaTargetBundleManifest`、`normalizeQuaProjectNativeBuildConfig`、`normalizeQuaProjectNativeCargoFeatures`、`hasQuaProjectNativeCargoFeature`、`assertLoadedQuackPluginTargetIsolation`、`assertQuackPluginReferencesTargetIsolation`、`assertQuackPluginSpecifiersTargetIsolation`、`assertQuackTargetPluginManifestIsolation`、`targetFromAssetPlatform`。
+
+### 内置插件与 QPK 读取子路径
+
+- **`@quajs/quack/plugins`**：`QuackPlugin`、`EncryptionPlugin`、`AssetPipelinePlugin`、`BundleAnalyzerPlugin`、`ImageOptimizationPlugin`、`AESEncryptionPlugin`、`MultiLayerEncryptionPlugin`、`SimpleRotationPlugin`。
+- **`@quajs/quack/qpk-reader`**：`readQpkSummary`、`readQpkBundle`、`readQpkEntries`（供构建验证、检查器与工具无副作用读取 QPK 内容与头信息）。
+
+---
+
+## `@quajs/vite-plugin`
+
+- **子路径导出**：`.`
+- **补充阅读**：[Vite 集成 README](/docs/reference/vite)
+
+```ts
+import { defineConfig } from 'vite';
+import quaEngine from '@quajs/vite-plugin';
+
+export default defineConfig({
+  plugins: [
+    quaEngine({
+      projectConfig: { enabled: true },
+      scriptCompiler: { enabled: true },
+      pluginDiscovery: { enabled: true },
+      assetBundling: { enabled: true }
+    })
+  ]
+});
+```
+
+- **主入口**：`quaEngine(options?: QuaEngineVitePluginOptions): PluginOption[]`（同时作为默认导出）。
+- **可独立组合的子插件**：`projectConfigPlugin`、`quaScriptCompilerPlugin`、`quaEnginePlugin`、`quackPlugin`、`webSecurityPlugin`，以及辅助函数 `flattenPluginOptions`。
+- **配置项 `QuaEngineVitePluginOptions`**：`projectConfig`、`scriptCompiler`、`pluginDiscovery`、`assetBundling`、`vitePlugins`、`webSecurity`、`devServer`。
+
+---
+
+## `@quajs/project-inspector`
+
+- **子路径导出**：`.`
+- 面向编辑器、CI 与静态分析，一次性采集整个 QuaEngine 项目的故事树、Runtime QPK 依赖图、包健康度与资源血缘。
+- **核心导出**：
+  - `QuaProjectInspector` / `createQuaProjectInspector(options: QuaProjectInspectorOptions)`
+  - 剧本故事分析：`collectQuaScriptStoryDiagnostics`、`getQuaScriptStoryDefinitions`、`getQuaScriptStoryTargetCompletions`
+  - 快照类型：`QuaProjectInspectorSnapshot`、`QuaStoryTreeSnapshot`、`QuaRuntimePackageGraphSnapshot`、`QuaPackageHealthReportSnapshot`、`QuaAssetLineageSnapshot`、`QuaInspectorRisk`。
+
+---
+
+## `@quajs/language-server`
+
+- **子路径导出**：`.`、`./server`（stdio LSP 服务端）、`./editor`（Monaco / Shiki / TextMate 集成）；**CLI 命令**：`qua-language-server`
+- **补充阅读**：[QuaScript 语言服务 README](/docs/reference/language-server)
+- **核心分析与 LSP 能力（`.`）**：`analyzeQuaScript`、`lintQuaScript`、`formatQuaScriptDocumentEdits`、`getQuaScriptCompletions`、`getQuaScriptHover`、`getQuaScriptDefinitions`、`getQuaScriptCodeActions`、`getQuaScriptSignatureHelp`、`createQuaScriptVirtualTypeScript`、`createQuaScriptVirtualDocument`、`mapSourceOffsetToVirtualOffset`、`mapVirtualOffsetToSourceOffset`、`mapVirtualRangeToSourceRange`、`checkTypeScriptProject`、`QuaScriptTypeScriptSession`、`uriToFilePath`。
+- **编辑器高亮与补全（`./editor`）**：`QUASCRIPT_LANGUAGE_ID`、`QUASCRIPT_LANGUAGE_ALIASES`、`QUASCRIPT_FILE_EXTENSIONS`、`QUASCRIPT_MIME_TYPES`、`quascriptMonacoLanguageConfiguration`、`quascriptMonarchLanguage`、`quascriptTextMateGrammar`、`quascriptShikiLanguage`、`quascriptSnippetCompletions`、`createQuaScriptMonacoSnippetCompletionItems`、`registerQuaScriptMonacoLanguage`。
+
+---
+
+## `create-qua-game`
+
+- **子路径导出**：`.`；**CLI 命令**：`create-qua-game`
+- **补充阅读**：[项目脚手架 README](/docs/reference/create-qua-game)
+- **编程接口**：`createQuaGame`、`scaffoldProject`、`createTemplateVariables`、`inferProjectName`、`normalizeProjectName`、`detectPackageManager`、`getInstallCommand`、`getRunScriptCommand`、`isPackageManager`、`DEFAULT_TEMPLATE_NAME`、`getTemplate`、`listTemplates`。
+
+---
+
+## 通用工具与日志库
+
+### `@quajs/utils`（`packages/utils/common`）
+
+| 能力域 | 导出函数 |
+| --- | --- |
+| **集合与对象** | `chunk`、`compact`、`difference`、`findIndex`、`findLastIndex`、`flattenArray`、`groupBy`、`intersection`、`partition`、`sample`、`sampleSize`、`shuffle`、`sortBy`、`union`、`uniq`、`uniqBy`；`deepClone`、`deepMerge`、`isPlainObject`、`omit`、`pick`、`hasPath`、`getPath`、`setPath`、`flatten`、`unflatten` |
+| **函数与 ID** | `debounce`、`throttle`、`once`、`memoize`、`curry`、`pipe`、`compose`、`partial`、`negate`、`retry`；`generateId`、`generateUUID`、`generateNanoId`、`generateTimestampId`、`generateShortId`、`generateSecureId` |
+| **字符串与日期** | `capitalize`、`camelCase`、`kebabCase`、`snakeCase`、`pascalCase`、`truncate`、`slugify`、`escapeHtml`、`unescapeHtml`、`padStart`、`padEnd`；`formatDate`、`parseDate`、`addDays`/`addMonths`/`addYears`、`startOf*`/`endOf*`、`diffInDays`/`diffInHours`/`diffInMinutes`、`isAfter`/`isBefore`/`isSameDay`、`isWeekend`、`isLeapYear`、`getDaysInMonth` |
+| **类型、校验、版本与安全** | `assertType`、`coerce`、`getType`、`isArray`、`isEqual`、`isEmpty`、`isNil`、`isPromise` 等；`isEmail`、`isUrl`、`isUUID`、`isHexColor`、`isJSON`、`isBase64`、`validateRange`、`validateLength`；`isValidSemverVersion`、`parseSemverVersion`、`compareSemverVersions`、`isSemverAtLeast`；`DEFAULT_FORBIDDEN_CODE_ASSET_EXTENSIONS`、`isForbiddenCodeAsset`、`isUnsafePackageAssetReference` |
+
+### `@quajs/logger`（`packages/utils`）
+
+- **核心导出**：`createLogger`、`getPackageLogger`、`setGlobalLogLevel`、`clearLoggerCache`、`Logger`、`LogLevel`（及类型 `LogEntry`、`LoggerConfig`、`LoggerInstance`）。

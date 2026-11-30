@@ -10,16 +10,17 @@ Use **Node.js 22.12+** and **pnpm 12.3.4**. On macOS, building the editor also r
 
 ## Run the editor
 
-As of **October 27, 2026**, `create-qua-game` is not published on npm and there are no public Editor releases. Start from a source checkout:
+As of **November 30, 2026**, `create-qua-game` is not published on npm and there are no public Editor releases. Start from a source checkout:
 
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
 pnpm install --frozen-lockfile
+pnpm --dir packages/quaui install --frozen-lockfile
 pnpm dev:editor
 ```
 
-This builds the editor, preview dependencies, templates, and SDK before opening the workspace. Choose **File → New Project** (the current editor UI uses Chinese labels: **文件 → 新建项目**), select the Vue / QuaScript game template, and enter the parent directory and project name.
+Installing dependencies inside the `packages/quaui` Git submodule keeps the standalone QuaUI package ready for Editor SDK archives and Native previews. `dev:editor` builds the editor, preview dependencies, templates, and SDK before opening the workspace. Choose **File → New Project** (the current editor UI uses Chinese labels: **文件 → 新建项目**), select the Vue / QuaScript game template, and enter the parent directory and project name.
 
 The default `visual-novel-vue` template includes the engine, Vue renderer, script compiler, development assets, and build configuration. SDK archives are copied to `vendor/quajs` and used as local dependencies, so the project can move outside this repository. Installing third-party dependencies still needs registry access.
 

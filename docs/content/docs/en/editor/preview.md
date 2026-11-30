@@ -10,13 +10,13 @@ Select Web or Native in the preview toolbar. Press `F5` to launch or restart, an
 
 Native layer embedding currently supports macOS only and requires Rust, system build tools, and the project's Editor preview protocol. Interaction currently focuses on pointer input; keyboard/IME, scroll wheel, and independent viewport resizing are not yet fully wired. Windows and Linux report unsupported embedding rather than falling back to screenshot transport.
 
-Cocos, Godot and Unity use generated projects and their own host toolchains. See the [platform guides (Chinese)](/docs/platforms).
+Cocos, Godot, and Unity use generated projects and their own host toolchains. See the [platform guides (Chinese)](/docs/platforms).
 
-## Rehearse loading, the intro and the menu
+## Rehearse loading, the intro, and the menu
 
-Select **预演启动流程** in the preview toolbar's launch selector, press `F5`, and open Scene Debugging (**场景调试**). In the Demo you can follow resource preparation, the opening scene and the main menu with its looping video background. The panel shows the engine's current scene, return stack and video asset. A loading task that reports a fraction gets a percentage, while a task with only a phase gets an indeterminate indicator.
+Select Rehearse Startup (**预演启动流程**) in the preview toolbar's launch selector, press `F5`, and open Scene Debugging (**场景调试**). In the Demo, you can follow resource preparation, the opening scene, and the main menu with its looping video background. The panel shows the engine's current scene, return stack, and video asset. A loading task that reports a fraction displays a percentage, while a task with only a phase displays an indeterminate indicator.
 
-**项目默认** follows the game's existing entry. During an editor preview (`VITE_QUA_EDITOR_PREVIEW=1`), a project can read `import.meta.env.VITE_QUA_EDITOR_LAUNCH`. The value `startup` requests the project's optional bootstrap and `script` requests direct story debugging. The project chooses the destination after loading. Use Run to Cursor to switch from the opening sequence to a line of dialogue.
+Project Default (**项目默认**) follows the game's existing entry. During an editor preview (`VITE_QUA_EDITOR_PREVIEW=1`), a project can read `import.meta.env.VITE_QUA_EDITOR_LAUNCH`, where `startup` requests the project's optional bootstrap and `script` requests direct story debugging. The project chooses the destination after loading. Use To Cursor (**到光标**) to jump from the opening sequence straight to a line of dialogue.
 
 ## Seek, step, and reload
 
@@ -40,7 +40,7 @@ Web Scene Debugging logs executed dialogue and `voice`, `BGM`, `SFX`, and `ambie
 
 Storage (**存储**) inspects the active session: Web shows Local Storage, Session Storage, IndexedDB, and Cache Storage; Native shows engine saves, Host namespaces, mounted QPKs, and resident resources. You can filter, paginate, inspect JSON, raw text, or bounded hex previews, and copy values. Green rows highlight resources currently resident in memory.
 
-Web previews run in a temporary isolated partition that clears on stop, and the current Native Demo also uses session-only `MemoryBackend` and `InMemory Host` storage (production builds can use durable disk backends). Hover over a storage source to see its backend type, and do not rely on temporary preview storage for real game saves.
+Web previews run in a temporary isolated partition that clears on stop, and Native development preview sessions also use session-only `MemoryBackend` and `InMemory Host` storage (packaged standalone Native builds persist saves and settings to the app's private data directory via `resolveNativeProductStorage`). Hover over a storage source to see its backend type, and do not rely on temporary preview storage for real game saves.
 
 Web resource inspection requires injecting the project's resource-query callback (handle counts, references, and estimated bytes exclude browser-internal caches and GPU memory), and Native engine-save inspection requires the development runtime. Stopping or replacing a session clears previous entries.
 

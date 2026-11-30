@@ -23,7 +23,7 @@ assets/
 
 ## 平台分工
 
-通用资源数据在核心层以字节形式流转。浏览器相关的 `fetch`、IndexedDB、`Blob` 和对象 URL 集中在 `assets-web`；Node 文件读写与压缩工具在 `assets-node`；单元测试则可以使用 `assets-memory`。
+通用资源数据在核心层以字节形式流转。浏览器相关的 `fetch`、IndexedDB、`Blob` 和对象 URL 集中在 `@quajs/assets-web`；Node 文件读写与压缩工具在 `@quajs/assets-node`；单元测试可使用 `@quajs/assets-memory`；Cocos、Native 以及共享场景目标（Godot / Unity）则分别由 `@quajs/assets-cocos`、`@quajs/assets-native` 和 `@quajs/scene-runtime/assets` 提供对应实现。
 
 ## 常见资源检查
 

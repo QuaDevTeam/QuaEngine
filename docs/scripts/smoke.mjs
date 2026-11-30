@@ -126,7 +126,7 @@ try {
   check('Long reference direct refresh');
 
   await open('/docs/platforms/cocos/');
-  assert.match(await page.locator('main').innerText(), /build:cocos/);
+  assert.match(await page.locator('main').textContent(), /build:cocos/);
   await page.locator('main a[href="/docs/reference/renderer-cocos/"]').click();
   await page.waitForURL(url => /\/docs\/reference\/renderer-cocos\/?$/.test(url.pathname));
   assert.match(await page.locator('h1').innerText(), /Cocos/);
@@ -146,8 +146,8 @@ try {
   await open('/docs/platforms/');
   await page.locator('main a[href="/docs/platforms/godot/"]').click();
   await page.waitForURL(url => /\/docs\/platforms\/godot\/?$/.test(url.pathname));
-  assert.match(await page.locator('main').innerText(), /build:godot/);
-  assert.match(await page.locator('main').innerText(), /仅支持构建时静态 QPK/);
+  assert.match(await page.locator('main').textContent(), /build:godot/);
+  assert.match(await page.locator('main').textContent(), /仅支持构建时静态 QPK/);
   await noOverflow();
   await shot('godot-desktop');
   await page.getByRole('button', { name: '切换为深色主题' }).click();
@@ -168,23 +168,23 @@ try {
   await open('/docs/guides/');
   await page.locator('main a[href="/docs/guides/embedding/"]').click();
   await page.waitForURL(url => /\/docs\/guides\/embedding\/?$/.test(url.pathname));
-  assert.match(await page.locator('main').innerText(), /resetInstance/);
+  assert.match(await page.locator('main').textContent(), /resetInstance/);
   await page.locator('main a[href="/docs/guides/exported-module/"]').first().click();
   await page.waitForURL(url => /\/docs\/guides\/exported-module\/?$/.test(url.pathname));
-  assert.match(await page.locator('main').innerText(), /include_filter/);
-  assert.match(await page.locator('main').innerText(), /QuaCreatorAudio/);
-  assert.match(await page.locator('main').innerText(), /open_story/);
+  assert.match(await page.locator('main').textContent(), /include_filter/);
+  assert.match(await page.locator('main').textContent(), /QuaCreatorAudio/);
+  assert.match(await page.locator('main').textContent(), /open_story/);
   await noOverflow();
   await page.locator('main a[href="/docs/platforms/compatibility/"]').first().click();
   await page.waitForURL(url => /\/docs\/platforms\/compatibility\/?$/.test(url.pathname));
   const unityRow = page.locator('main tr').filter({ hasText: 'Unity' });
   assert.match(await unityRow.innerText(), /6000\.3/);
   await open('/docs/platforms/unity/');
-  assert.match(await page.locator('main').innerText(), /StartModule/);
+  assert.match(await page.locator('main').textContent(), /StartModule/);
   await open('/docs/platforms/compatibility/');
   await page.locator('main a[href="/docs/project/dependencies/"]').first().click();
   await page.waitForURL(url => /\/docs\/project\/dependencies\/?$/.test(url.pathname));
-  assert.match(await page.locator('main').innerText(), /deps:report/);
+  assert.match(await page.locator('main').textContent(), /deps:report/);
   await page.locator('.sd-search-trigger').click();
   await dialog.locator('input').fill('嵌入已有应用');
   await dialog.locator('a[href*="/guides/embedding"]').first().click();
@@ -264,9 +264,9 @@ try {
 
   await page.setViewportSize({ width: 1440, height: 1050 });
   await open('/docs/editor/downloads/');
-  assert.match(await page.locator('main').innerText(), /尚无公开 Editor Release/);
+  assert.match(await page.locator('main').textContent(), /尚无公开 Editor Release/);
   assert.equal(await page.locator('main a[href*="/releases/download/"]').count(), 0);
-  assert.match(await page.locator('main').innerText(), /pnpm dev:editor/);
+  assert.match(await page.locator('main').textContent(), /pnpm dev:editor/);
   check('Editor acquisition shows source setup and current release availability');
   await open('/brand/');
   for (const anchor of await page.locator('main a[href^="/brand/"]').all()) {

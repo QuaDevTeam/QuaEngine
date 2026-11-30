@@ -4,7 +4,7 @@ description: "查看编辑器发行状态，从源码启动，并了解稳定版
 order: 2
 ---
 
-QuaEngine Editor 与引擎各包采用独立发版节奏。截至 **2026-10-27**，仓库尚无公开 Editor Release，目前还没有现成的稳定版或测试版安装包可供下载。后续发行动态可关注 [GitHub Releases](https://github.com/QuaDevTeam/QuaEngine/releases)。
+QuaEngine Editor 与引擎各包采用独立发版节奏。截至 **2026-11-30**，仓库尚无公开 Editor Release，目前还没有现成的稳定版或测试版安装包可供下载。后续发行动态可关注 [GitHub Releases](https://github.com/QuaDevTeam/QuaEngine/releases)。
 
 ## 当前从源码启动
 
@@ -12,6 +12,7 @@ QuaEngine Editor 与引擎各包采用独立发版节奏。截至 **2026-10-27**
 
 ```bash
 pnpm install --frozen-lockfile
+pnpm --dir packages/quaui install --frozen-lockfile
 pnpm dev:editor
 ```
 

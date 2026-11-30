@@ -10,6 +10,7 @@ order: 2
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
 pnpm install
+pnpm --dir packages/quaui install --frozen-lockfile
 pnpm run build
 pnpm run typecheck
 pnpm run test
@@ -18,7 +19,7 @@ pnpm run lint
 
 日常修改时建议用 `--filter` 定位到受影响的包，不必每次都全量重编整个仓库。运行测试时也要区分不同层级的验证范围：mock 单元测试、浏览器实测、GPU 离屏读回与真实物理窗口测试各自解决不同的问题。
 
-升级第三方依赖时请遵循[第三方依赖维护](/docs/project/dependencies)，用 `pnpm deps:report` 一并检查三个独立工作区；涉及平台 SDK 版本变动时，记得同步更新[宿主版本与兼容性](/docs/platforms/compatibility)。
+升级第三方依赖时请遵循 [第三方依赖维护](/docs/project/dependencies)，用 `pnpm deps:report` 检查工作区依赖状态；涉及平台 SDK 版本变动时，记得同步更新 [宿主版本与兼容性](/docs/platforms/compatibility)。
 
 ## 架构约定
 

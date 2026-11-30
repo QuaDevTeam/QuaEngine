@@ -51,6 +51,12 @@ declare module 'virtual:svedocs/markdown' {
   export default markdown;
 }
 
+declare module 'virtual:svedocs/manifest' {
+  import type { SvedocsContentManifest } from 'svedocs/core';
+  const manifest: SvedocsContentManifest;
+  export default manifest;
+}
+
 declare module 'virtual:svedocs/components' {
   import type { Component } from 'svelte';
   const components: Record<string, Component>;

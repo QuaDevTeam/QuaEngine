@@ -1,0 +1,219 @@
+---
+title: "功能插件与 QuaScript 装饰器 API"
+description: "全部 13 个官方功能插件、@quajs/character 角色系统及所有 QuaScript 装饰器的完整参数、事件与投影参考。"
+order: 3
+---
+
+QuaEngine 将所有非内核叙事能力实现为可按需组合的官方功能插件。所有 `BaseEnginePlugin` 插件都遵循一致的接入模式：
+
+- 通过 `engine.use(new SomePlugin(options))` 注册；
+- 通过 `engine.getPluginById<SomePlugin>(PLUGIN_ID)` 访问实例，或直接调用每个插件导出的 `*WithEngine(engine, ...)` 独立函数；
+- 渲染器从 `engine.getViewState().plugins[pluginId]` 读取只读投影（`AnimationPlugin` 写入 `view.animations`，`BackgroundPlugin` 写入 `view.background`）。
+
+---
+
+## QuaScript 装饰器总表
+
+| 所属包 | 装饰器 | 参数签名 | 作用 |
+| --- | --- | --- | --- |
+| `@quajs/engine` | `@FlowControl` / `@FlowControlPolicy` / `@ResetFlowControlPolicy` | `(mode\|options)` / `(policy)` / `()` | 调整流控模式与段落级流控策略 |
+| `@quajs/engine` | `@Skippable` / `@NoSkip` / `@Forwardable` / `@NoForward` / `@AutoAdvanceable` / `@NoAutoAdvance` | `()` | 快捷开关跳过、快进与自动推进权限 |
+| `@quajs/engine` | `@RollbackAnchor` / `@RollbackBoundary` / `@FixRollback` / `@NoRollback` | `(reason?, metadata?)` / `(metadata?)` | 插入回滚锚点、不可逆边界或锁定回滚点 |
+| `@quajs/script-compiler` | `@PushScene` / `@PopScene` / `@GotoScene` | `(scene(id), options?)` / `()` / `(scene(id))` | 剧本内可恢复的场景压栈、退栈与切换 |
+| `@quajs/character` | `@Show` / `@Hide` / `@Move` / `@Expression` / `@Sprite` 等 | 见下方 `@quajs/character` | 角色立绘出场、退场、站位、表情与差分切换 |
+| `@quajs/plugin-achievement` | `@UnlockAchievement` / `@OpenAchievementBoard` | `(idOrIds, options?)` / `(options?)` | 解锁成就或打开成就面板场景 |
+| `@quajs/plugin-animation` | `@DefineAnimation` / `@AnimationTimeline` / `@Key` / `@PlayAnimation` | `(id, duration)` / `(duration, wait?)` / `([target,] prop, at, val, easing?)` / `(id, ...bindings, wait?)` | 定义、编排关键帧并播放逻辑舞台或着色器动画 |
+| `@quajs/plugin-audio` | `@AudioChapter` / `@LineId` | `(chapterId, options?)` / `(lineId)` | 配置章节默认音轨/配音映射并绑定台词配音 ID |
+| `@quajs/plugin-audio` | `@PlayVoice` / `@PlayBGM` / `@PlaySFX` / `@PlayAmbient` | `(assetKey?, options?)` | 在对应音频总线播放配音、BGM、音效或环境音 |
+| `@quajs/plugin-audio` | `@SetAudioGain` / `@SetAudioPlaybackRate` / `@SetAudioEq` / `@SetAudioAutomation` | `(target, value, options?)` | 调整总线/音轨增益、倍速（`0.25..4`）、均衡器与自动化曲线 |
+| `@quajs/plugin-audio` | `@StopAudio` / `@PauseAudio` / `@ResumeAudio` / `@SeekAudio` / `@StopVoice` / `@StopBGM` / `@StopSFX` / `@StopAmbient` | `(target?, options?)` / `(target, positionMs, options?)` | 停止、暂停、恢复与定位音频播放 |
+| `@quajs/plugin-background` | `@SetBackground` / `@ClearBackground` / `@VideoBackground` | `(asset, options?)` / `()` / `(asset, options?)` | 设置静图/视频背景或清空背景 |
+| `@quajs/plugin-background` | `@SetLayeredBackground` / `@BackgroundLayer` / `@RemoveBackgroundLayer` / `@ClearBackgroundLayers` | `(options?)` / `(layerId, asset, options?)` / `(layerId)` / `()` | 编排多层合成背景 |
+| `@quajs/plugin-background` | `@BackgroundTransition` / `@BackgroundLayerTransition` / `@ShowCgOverlay` / `@HideCgOverlay` | `(typeOrIntent, duration?, easing?)` / `(asset, options?)` | 触发背景/图层转场及全屏 CG 覆盖层 |
+| `@quajs/plugin-backlog` | `@Backlog` / `@NoBacklog` | `(policy?)` / `()` | 控制下一句台词或选项是否进入回看、是否可回溯与重播语音 |
+| `@quajs/plugin-gallery` | `@UnlockGallery` / `@OpenGalleryScene` | `(entryIdOrIds, options?)` / `(options?)` | 解锁图库条目或进入图库鉴赏场景 |
+| `@quajs/plugin-inventory` | `@GrantInventoryItem` / `@ConsumeInventoryItem` / `@SetInventoryItemQuantity` | `(itemId, qtyOrOptions?, options?)` | 增减或设置玩家背包物品数量 |
+| `@quajs/plugin-story-graph` | `@Chapter` / `@Scene` / `@Entry` / `@Node` / `@Interaction` / `@Label` / `@Lane` / `@Route` / `@StoryTimeline` / `@Protagonist` | `(id, metadata?)` | 标记当前故事点元数据并自动注册到故事图 |
+| `@quajs/plugin-story-graph` | `@EmitStoryEvent` / `@ChapterSelect` | `(type, payload?)` / `(options?)` | 记录故事事件或将当前节点暴露至章节选择 |
+
+---
+
+## `@quajs/character`
+
+- **子路径导出**：`.`、`./animation`、`./script-compiler`
+- **定位**：角色定义、注册表、说话/旁白与舞台调度助手。
+
+### 核心 API
+
+- **运行时配置与注册**：`configureCharacterRuntime(options)`、`clearCharacterRuntime()`、`createCharacter(name, options?)`、`registerCharacter(profile)`、`registerCharacters(profiles)`、`clearCharacterRegistry()`、`getCharacterProfiles()`、`resolveCharacterRef(ref)`、`useCharacter(...names)`。
+- **`QuaCharacter` 实例方法**：`id`、`name`、`configure(defaults)`、`getDefaults()`、`speak(text, options?)`、`show(options?)`、`hide()`、`move(position)`、`expression(nextExpression?)`、`sprite(nextSprite?)`、`getSpriteAssets(options?)`。
+- **动作函数（全局版与 `*WithEngine(engine, ...)` 版）**：`speak`、`narrate`、`show`、`hide`、`hideAllCharacters`、`move`、`stageCharacters`、`expression`、`sprite`、`setCurrentSprite`。
+- **`./animation` 动作预设**：`createCharacterMotionTimeline`、`playCharacterMotionWithEngine`、`fadeInCharacter`、`fadeOutCharacter`、`enterCharacter`、`exitCharacter`、`enterCharacterFromLeft/Right/Top/Bottom`、`exitCharacterToLeft/Right/Top/Bottom`、`characterMotionPresets`。
+
+---
+
+## `@quajs/plugin-achievement`
+
+- **子路径导出**：`.`、`./contracts`、`./surface`、`./script-compiler`
+- **插件标识**：`AchievementPlugin`（别名 `Plugin`），`id = 'achievement'`（`ACHIEVEMENT_PLUGIN_ID`），面板场景 ID：`@quajs/plugin-achievement/scene`。
+- **配置项 `AchievementPluginOptions`**：
+  - `profileId?: string`（默认 `'default'`）
+  - `notifications?: { mode?: 'none' | 'toast' | 'board', durationMs?: number, overlayStack?, stackPriority?, zIndex? }`（默认 `mode = 'toast'`、`durationMs = 3200`）
+- **核心方法（及 `*WithEngine` 助手）**：`getProjection`、`getProfile`、`registerGroup`、`registerAchievement`、`registerDefinitions`、`clearRuntimePackage`、`openBoard`、`closeBoard`、`unlockAchievement`、`unlockAchievements`、`setProgress`、`incrementProgress`、`setCounter`、`incrementCounter`、`hasAchievement`、`evaluateCondition`、`evaluateDefinitions`、`setNotificationMode`、`registerRewardHandler`、`resetProfile`。
+- **构造器与监听**：`defineAchievement`、`defineAchievementGroup`、`onAchievementUnlocked`、`achievementCondition`（`all`、`any`、`not`、`achievementUnlocked`、`galleryUnlocked`、`progressAtLeast`、`counterAtLeast`、`runtimePackageActive`、`storyPoint`、`storyMetadata`）、`achievementReward`（`unlockGalleryEntries`、`unlockAchievements`、`openBoard`、`custom`）；QuaUI 表面工厂 `createAchievementUiSurfaceFeature()`（`./surface`）。
+- **管线事件（监听）**：`achievement/open_board_request`、`achievement/close_board_request`、`achievement/select_group_request`、`achievement/select_achievement_request`、`achievement/update_filter_request`、`achievement/dismiss_notification_request`。
+- **投影与持久化**：`view.plugins.achievement`（`AchievementProjection`）；跨存档档案快照键 `@quajs/plugin-achievement:profile:<profileId>`。
+
+---
+
+## `@quajs/plugin-animation`
+
+- **子路径导出**：`.`、`./script-compiler`
+- **插件标识**：`AnimationPlugin`（别名 `Plugin`），`id = 'animation'`。
+- **配置项 `AnimationPluginOptions`**：`strictAdapters?: boolean`（默认 `false`，缺失适配器或目标时告警一次而非抛错）。
+- **核心方法（及 `*WithEngine` 助手）**：
+  - 定义与注册：`defineAnimation`、`defineLayerShaderAnimation(shader, timing)`、`defineAnimationKeyframe`、`registerAnimation`。
+  - 播放与控制：`playAnimation(definitionId, options?)`、`playTimeline(timeline, options?)`、`playLayerShader(shader, timing, options?)`、`pause(playbackId)`、`resume(playbackId)`、`stop(playbackIdOrTarget?, definitionId?)`、`seek(playbackId, time)`、`wait(playbackIdOrTarget?, definitionId?)`。
+  - 扩展目标适配器：`registerAnimationTargetAdapter(kind, adapter)`；内置目标类型：`character`、`background`、`shader`、`backgroundTransition`、`backgroundLayer`、`stage`、`camera`、`dialogue`、`richText`、`richTextBlock`、`richTextSpan`、`choices`、`choice`、`ui`、`audioBus`、`audioTrack`、`effect`。
+  - 视觉小说常用预设（`visualNovelMotionPresets`）：`characterEnter`、`characterExit`、`characterHop`、`characterBreath`、`characterBlink`、`stageShake`、`stageFlash`、`stageFade`、`dialogueTransition`、`choicesStagger`、`backgroundCrossfade`。
+- **时间轴默认值**：`delay = 0`、`playbackRate = 1`、`fill = 'forwards'`、`direction = 'normal'`、`commit = 'final'`。
+- **投影位置**：直接写入核心视图 `view.animations`（`ActiveAnimationProjection[]`），结束提交时可回写对应目标投影。
+
+---
+
+## `@quajs/plugin-asset-loading`
+
+- **子路径导出**：`.`、`./contracts`、`./surface`
+- **插件标识**：`AssetLoadingPlugin`（别名 `Plugin`），`id = 'asset-loading'`（`ASSET_LOADING_PLUGIN_ID`）。
+- **启动编排工厂**：`defineBootstrap(options: BootstrapOptions)` 返回 `{ surface, start(engine) }`：
+  - `entry`: 入口场景 `SceneChoiceTarget` 或解析函数
+  - `title?: string`（默认 `'Loading'`）
+  - `loadingSurface?`: 自定义 QuaUI 加载界面渲染函数
+  - `prepare?: (report, engine) => Promise<void>`
+- **实例方法**：`getProjection()`、`run<T>(title, task, beforeReveal?)`（失败自动进入 `state: 'error'` 并等待重试事件）、`prepareRenderer(title, images, onPrepared?)`（单批最多 12 张唯一图片预热）。
+- **表面工厂（`./surface`）**：`createAssetLoadingUiSurfaceFeature(options?)`（默认色板 `#171c22` / `#e7e3d8` / `#b49b71`）。
+- **管线事件与中间件**：监听 `asset-loading/retry` 与 `asset-loading/renderer-progress`；加载画面可见期间自动注册中间件阻断 `user/*`、`ui/intent`（放行 `action === 'asset-loading-retry'`）与 `choice/select`。
+- **投影位置**：`view.plugins['asset-loading']`（`AssetLoadingProjection`）。
+
+---
+
+## `@quajs/plugin-audio`
+
+- **子路径导出**：`.`、`./contracts`、`./animation`、`./script-compiler`
+- **插件标识**：`AudioPlugin`，`id = 'audio'`（`AUDIO_PLUGIN_ID`）。
+- **配置项 `AudioPluginOptions`**：`defaultProjection?: Partial<AudioViewProjection>`（默认初始化 `master`、`bgm`、`voice`、`sfx`、`ambient` 五条总线，`gainDb = 0`）。
+- **核心方法（及 `*WithEngine` 助手）**：`getProjection`、`configureChapter`、`playVoice`、`playBGM`、`playSFX`、`playAmbient`、`setGain`、`setPlaybackRate`（限制在 `0.25..4`）、`setEq`、`setAutomation`、`stop`、`pause`、`resume`、`seek`、`stopVoice`、`stopBGM`、`stopSFX`、`stopAmbient`、`stopRuntimePackage`、`clearRuntimePackage`；辅助导出 `dbToGain`、`createInitialAudioProjection`、`cloneAudioProjection`。
+- **动画联动（`./animation`）**：`audioBusTarget`、`audioTrackTarget`、`bgmAudioTrackTarget`、`createAudioGainTimeline`、`playAudioGainTimelineWithEngine`、`fadeAudioGain`、`fadeBgmIn`、`fadeBgmOut`。
+- **设置作用域**：`AUDIO_SETTINGS_SCOPE = '@quajs/plugin-audio'`（自动向 `@quajs/plugin-settings` 暴露 5 条总线音量滑块 `-80..12 dB`）。
+- **管线事件（监听 `AudioRenderToLogicEvents`）**：`audio/ended`、`audio/interrupted`、`audio/unlocked`、`audio/error`。
+- **投影位置**：`view.plugins.audio`（`AudioViewProjection`）。
+
+---
+
+## `@quajs/plugin-background`
+
+- **子路径导出**：`.`、`./animation`、`./script-compiler`
+- **插件标识**：`BackgroundPlugin`（别名 `Plugin`），`id = 'background'`。无构造参数。
+- **核心方法（及 `*WithEngine` 助手）**：`setBackground`（默认 `crossfade` 300ms）、`clearBackground`、`clearRuntimePackage`、`setVideoBackground`、`setLayeredBackground`、`addLayer`、`updateLayer`、`removeLayer`、`clearLayers`、`showCgOverlay`（默认 `id = 'cg-overlay'`、`duration = 420`、`zIndex = 900`）、`hideCgOverlay`（默认 `duration = 360`）、`transitionBackground`、`transitionLayer`、`defineBackgroundTransition`（校验数值轨道或不超过 64 KiB 的 WGSL/GLSL 着色器与 4 元 `params`）。
+- **动画预设（`./animation`）**：`createBackgroundMotionTimeline`、`playBackgroundMotionWithEngine`、`zoomIn`、`zoomOut`、`pan`、`kenBurns`、`layerDrift`、`fadeZoom`。
+- **管线事件**：若存在渲染器监听器，先发送 `LogicToRenderEvents.BACKGROUND_PREPARE` 并等待 `RenderToLogicEvents.BACKGROUND_READY`（30 秒超时）后再执行整图交叉淡入转场。
+- **投影位置**：写入核心视图 `view.background`（`ViewBackgroundProjection`）。
+
+---
+
+## `@quajs/plugin-backlog`
+
+- **子路径导出**：`.`、`./contracts`、`./surface`、`./script-compiler`
+- **插件标识**：`BacklogPlugin`，`id = 'backlog'`（`BACKLOG_PLUGIN_ID`）。
+- **配置项 `BacklogPluginOptions`**：
+  - `retention?: { scope?: 'chapter' | 'route' | 'timeline' | 'global', maxEntries?: number }`（默认 `'chapter'`、`200`）
+  - `defaultPolicy?: { include?: boolean, rewindable?: boolean, voiceReplay?: boolean, tags?: readonly string[] }`（默认 `include: true`、`rewindable: false`、`voiceReplay: true`）
+  - `filter?: (entry, ctx) => boolean`
+- **核心方法**：`getProjection` / `getBacklogProjection`、`setPolicy` / `setBacklogPolicyWithEngine`（作用于下一条记录的一次性策略）、`setVisible` / `setBacklogVisibleWithEngine`、`clearRuntimePackage`；表面工厂 `createBacklogUiSurfaceFeature(options?)`（`./surface`）。
+- **管线事件（监听）**：核心 `DIALOGUE_SHOW` / `DIALOGUE_CHOICE`，以及 `backlog/open_request`、`backlog/close_request`、`backlog/jump_request`、`backlog/replay_voice_request`（可选联动 `@quajs/plugin-audio` 重播语音）。
+- **投影位置**：`view.plugins.backlog`（`BacklogProjection`）。
+
+---
+
+## `@quajs/plugin-embedded`
+
+- **子路径导出**：`.`、`./protocol`、`./session`、`./web`、`./package.json`
+- **插件标识**：`EmbeddedSessionPlugin`，`id = '@quajs/plugin-embedded'`（`EMBEDDED_PLUGIN_ID`）。
+- **构造函数**：`new EmbeddedSessionPlugin(request: EmbeddedOpen, hooks?: { beforeResult?, onResult? })`。
+- **会话与协议工具**：
+  - `./session`：`createEmbeddedSession(request, emit)` 返回 `{ request, context, attach(engine, hooks?), ready(), receive(value), beforeClose(), failStartup(error), closed(error?) }`。
+  - `./protocol`：`EMBEDDED_PROTOCOL = 'qua-embedded'`、`EMBEDDED_VERSION = 1`、`cloneEmbeddedJson`、`parseEmbeddedOpen`、`createEmbeddedOpen`、`parseEmbeddedCancel`、`parseEmbeddedMessage`、`embeddedMessage`。
+  - `./web`：子页面 `installEmbeddedWebModule({ allowedParentOrigins, mount })` 与父页面 `mountEmbeddedFrame({ container, url, sessionId, storageNamespace, parameters, timeoutMs?, onMessage? })`。
+- **实例方法**：`getProjection()`、`complete(value)`、`cancel(reason?)`、`fail(error)`。
+- **管线事件**：监听 `embedded/complete`、`embedded/cancel` 与 `GAME_LOAD`；发出 `embedded/result`。
+- **投影位置**：`view.plugins['@quajs/plugin-embedded']`（`EmbeddedProjection`）。
+
+---
+
+## `@quajs/plugin-fonts`
+
+- **子路径导出**：`.`、`./contracts`
+- **插件标识**：`FontsPlugin`（别名 `Plugin`），`id = 'fonts'`（`FONTS_PLUGIN_ID`）。无构造参数。
+- **核心方法（及 `*WithEngine` 助手）**：`getProjection`、`registerFont(family, assetName, options?)`、`registerFonts(faces)`、`unregisterFont(idOrFamily)`、`clearFonts()`、`clearRuntimePackage(packageId)`。
+- **契约工具**：`createInitialFontsProjection`、`cloneFontsProjection`、`cloneFontFaceProjection`、`fontFaceProjectionIdentity`、`fontFaceProjectionSignature`。
+- **投影位置**：`view.plugins.fonts`（`FontsProjection`，包含 `faces: FontFaceProjection[]` 与 `requiredRuntimePackages`）。
+
+---
+
+## `@quajs/plugin-gallery`
+
+- **子路径导出**：`.`、`./contracts`、`./surface`、`./script-compiler`
+- **插件标识**：`GalleryPlugin`（别名 `Plugin`），`id = 'gallery'`（`GALLERY_PLUGIN_ID`），鉴赏场景 ID：`@quajs/plugin-gallery/scene`。
+- **配置项 `GalleryPluginOptions`**：`profileId?: string`（默认 `'default'`）。
+- **核心方法（及 `*WithEngine` 助手）**：`getProjection`、`getProfile`、`registerCatalog`、`registerEntry`、`registerEntries`、`clearRuntimePackage`、`openScene`、`closeScene`、`unlockEntry`、`unlockEntries`、`resetProfile`；表面工厂 `createGalleryUiSurfaceFeature(options?)`（`./surface`，支持 `layout: 'grid' | 'split'`）。
+- **管线事件（监听 `GalleryRenderToLogicEvents`）**：`gallery/close_request`、`gallery/select_catalog_request`、`gallery/select_entry_request`、`gallery/select_content_request`、`gallery/update_filter_request`。
+- **投影与持久化**：`view.plugins.gallery`（`GalleryProjection`，仅在 `sceneActive === true` 时填充目录与条目）；档案快照键 `@quajs/plugin-gallery:profile:<profileId>`。
+
+---
+
+## `@quajs/plugin-inventory`
+
+- **子路径导出**：`.`、`./contracts`、`./script-compiler`
+- **插件标识**：`InventoryPlugin`（别名 `Plugin`），`id = 'inventory'`（`INVENTORY_PLUGIN_ID`）。
+- **配置项 `InventoryPluginOptions`**：`profileId?: string`（默认 `'default'`）。
+- **核心方法（及 `*WithEngine` 助手）**：`defineInventoryCategory`、`defineInventoryItem`、`getProjection`、`getProfile`、`registerCategory`、`registerItem`、`registerItems`、`clearRuntimePackage`、`grantItem`、`consumeItem`、`setItemQuantity`、`clearItem`、`hasItem`、`getItemQuantity`、`resetProfile`。
+- **管线事件（发出 `InventoryLogicEvents`）**：`inventory/item_changed`、`inventory/profile_reset`。
+- **投影与持久化**：`view.plugins.inventory` 仅保存轻量 `{ revision, profileId }`；调用 `getInventoryProjection(engine)` 获取完整 `InventoryProjection`。档案快照键 `@quajs/plugin-inventory:profile:<profileId>`。
+
+---
+
+## `@quajs/plugin-settings`
+
+- **子路径导出**：`.`、`./builtin`、`./contracts`、`./form`、`./surface`、`./schema`、`./storage`
+- **插件标识**：`SettingsPlugin`（别名 `Plugin`），`id = 'settings'`（`SETTINGS_PLUGIN_ID`）。
+- **配置项 `SettingsPluginOptions`**：
+  - `profileId?: string`（默认 `'default'`）
+  - `storage?: SettingsStorageAdapter`（默认 `createMemorySettingsStorage()`）
+  - `builtin?: boolean | BaseSettingsScopeOptions`（默认 `true`，注册 `@quajs/plugin-settings` 基础作用域：`locale`、`textSpeedCps`、`autoAdvanceDelayMs`、`skipMode`、`confirmBeforeQuit`、`frameRateLimit`）
+  - `onError?: (error, context) => void`
+- **核心方法（及 `*WithEngine` / 注册表助手）**：`registerScope` / `registerSettingsScope`、`getProjection` / `getSettingsProjection`、`getDeveloperValues`、`getPlayerValues`、`updatePlayerSettings`、`resetPlayerSettings`、`resetAllPlayerSettings`、`getSettingsBridge`、`getSettingsScopeRegistry`。
+- **表单与 Schema 工具（`./schema`、`./form`、`./surface`）**：`createSettingsScopeProjection`、`validateSettingsPatch`、`createSettingsFormProjection`、`createSettingsValuePatch`、`parseSettingsControlValue`、`createSettingsUiSurfaceFeature`。
+- **管线事件（监听 `SettingsRenderToLogicEvents`）**：`settings/update_request`、`settings/reset_scope_request`、`settings/reset_all_request`；变更后发出 `LogicToRenderEvents.VIEW_UPDATE`。
+- **投影位置**：`view.plugins.settings`（`SettingsProjection`，仅包含面向玩家的可见字段）。
+
+---
+
+## `@quajs/plugin-sprite`
+
+- **子路径导出**：`.`、`./contracts`、`./build`、`./vite`
+- **架构定位**：构建与契约特性包（非 `BaseEnginePlugin`），负责 PSD/PSB 立绘差分提取、`sprite.manifest.json` 与 `ui-skin.manifest.json` 九宫格皮肤解析。
+- **构建与开发插件**：
+  - `SpriteQuackPlugin` / `createSpriteQuackPlugin({ generateMissingManifests?: boolean })`（`./build`）
+  - `createSpriteVitePlugin({ enabled?, source?, devVfsBase? })`（`./vite`，监听文件改动并推送 Vite `qua-assets:update` 热更新事件）
+- **契约解析函数（`./contracts` & `.`）**：`resolveSpriteReference`、`resolveSpriteFamily`、`getSpriteManifestPath`、`resolveSpriteAssetPath`、`normalizeSpriteManifest`、`serializeSpriteManifest`、`createSpriteManifestFromAssets`、`resolveSpriteProjection(manifest, sprite?, expression?)`；九宫格皮肤：`resolveSpriteSkinReference`、`getSpriteSkinManifestPath`、`normalizeSpriteSkinManifest`、`resolveSpriteSkinProjection(manifest, skin?, state?)`、`isSpriteSkinStateName`。
+
+---
+
+## `@quajs/plugin-story-graph`
+
+- **子路径导出**：`.`、`./script-compiler`
+- **插件标识**：`StoryGraphPlugin`，`id = 'storyGraph'`（`STORY_GRAPH_PLUGIN_ID`）。
+- **配置项 `StoryGraphPluginOptions`**：`defaultCursorId?: string`（默认 `'main'`）。
+- **核心方法（及 `*WithEngine` 助手）**：`getProjection`、`registerGraph`、`registerDelta`、`clearRuntimePackage`、`enterPoint`、`jumpToPoint`、`emitEvent`、`unlockNode`、`lockNode`、`isNodeUnlocked`、`setChapterSelect`、`getChapterSelectProjection`、`jumpToChapterSelectNode`、`recordChoiceEdge`、`recordChoiceEdges`、`resolveTarget`（自动注册到引擎 `registerStoryTargetResolver`）、`setMetadata`、`createInitialStoryGraphProjection`。
+- **管线事件（监听）**：核心 `DIALOGUE_CHOICE` 与 `USER_CHOICE_SELECT`（自动记录玩家选项边与路径解锁）。
+- **投影位置**：`view.plugins.storyGraph`（`StoryGraphProjection`，含 `graphs`、`cursors`、`unlockedNodes`、`events` 与 `chapterSelect.nodes`）。

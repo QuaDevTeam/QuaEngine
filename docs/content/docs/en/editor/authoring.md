@@ -20,9 +20,9 @@ Omitting a background command inherits the previous state; clearing requires an 
 
 ## Author scenes and video
 
-Expand **启动与场景** in the Story Outline to open the source for the bootstrap, preparation task, loading UI, entry or registered scene. The outline indexes `defineBootstrap`, loading surface factories and literal `registerScene` IDs in project JS/TS. Inspect dynamically chosen destinations in the running preview.
+Expand Startup and Scenes (**启动与场景**) in the Story Outline to open the source for the bootstrap, preparation task, loading UI, entry, or registered scene. The outline indexes `defineBootstrap`, loading surface factories, and literal `registerScene` IDs in project JS/TS. Inspect dynamically chosen destinations directly in the running preview.
 
-Open Statement Properties in an empty or existing `.qs` file. Add a scene switch, push or return as a standalone step. A push can open a scene or present an overlay. The video background command supports one-shot and looping playback alongside the project's own menu UI. Type a scene ID or choose a project suggestion. Each change edits the undoable source draft.
+Open Statement Properties (**语句属性**) in an empty or existing `.qs` file to add a scene switch, push, or return as a standalone step. A push can open a scene or present an overlay, while the video background command supports one-shot and looping playback alongside the project's own menu UI. Type a scene ID or pick a project suggestion—each change edits the undoable source draft.
 
 ## Undo and save
 

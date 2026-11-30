@@ -5,11 +5,19 @@ collapsed: true
 order: 10
 ---
 
-## 当前原生迁移
+## 近期专项评审
 
+- [2026-11-21：Native 移动端性能与就绪度评估](/docs/reviews/native-renderer-mobile-performance-2026-11-21)
+- [2026-09-22：Editor Lit 界面回归核查](/docs/reviews/editor-lit-regression-2026-09-22)
+- [2026-09-22：共享 Demo UI 验证](/docs/reviews/shared-demo-ui-2026-09-22)
+- [2026-09-22：Native 启动呈现核查](/docs/reviews/native-startup-presentation-2026-09-22)
+- [2026-09-22：Native 加载场景核查](/docs/reviews/native-loading-scene-2026-09-22)
+- [2026-09-22：Native 图像内存预算核查](/docs/reviews/native-image-memory-budget-2026-09-22)
+- [2026-09-22：Native 悬停闪烁修复记录](/docs/reviews/native-hover-flicker-2026-09-22)
 - [2026-09-21：JavaScriptCore 迁移验证](/docs/reviews/native-jsc-migration-2026-09-21)
+- [2026-09-21：Native 图像预热核查](/docs/reviews/native-image-prewarming-2026-09-21)
 
-## 更早的记录
+## 更早的基线记录
 
 - [Native / Web 渲染对齐](/docs/reviews/native-web-render-parity)
 - [Native UI 创作评审](/docs/reviews/native-ui-authoring)
@@ -17,4 +25,4 @@ order: 10
 - [2026-09-07：历史 QuickJS 性能](/docs/reviews/native-quickjs-performance-2026-09-07)
 - [2026-09-05：原生渲染器审查](/docs/reviews/native-renderer-audit-2026-09-05)
 
-这里的 QuickJS 历史测试用于理解 Rust/wgpu Native 的迁移前基线，该目标当前已使用 JavaScriptCore。Godot 则使用独立的 GDExtension/QuickJS 宿主。这些记录不会因为加入文档站而被重新解释成当前版本测试结果。当前概览见 [项目进展](/docs/project/status)。
+这里的 QuickJS 历史测试用于理解 Rust/wgpu Native 的迁移前基线，该目标当前已使用 JavaScriptCore。Godot 与 Unity 则使用各自独立的 QuickJS 宿主。这些记录不会因为加入文档站而被重新解释成当前版本测试结果。当前概览见 [项目进展](/docs/project/status)。

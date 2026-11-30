@@ -14,12 +14,12 @@ order: 1
 
 | 用途 | 文件 |
 | --- | --- |
-| 项目头像，1024 × 1024 | [QuaEngine icon](/brand/quaengine-icon.png) |
-| 组织头像，1024 × 1024 | [QuaDevTeam icon](/brand/quadevteam-icon.png) |
-| 项目横幅，1280 × 640 | [项目横幅](/brand/quaengine-banner.png) |
-| 社交预览，1200 × 600 | [Social preview](/brand/quaengine-social.png) |
-| 组织标识，960 × 320 | [组织 Wordmark](/brand/quadevteam-logo.png) |
-| 浏览器图标，64 × 64 | [Favicon](/brand/quaengine-favicon.png) |
+| 项目头像，1024 × 1024 | [QuaEngine 图标](/brand/quaengine-icon.png) |
+| 组织头像，1024 × 1024 | [QuaDevTeam 图标](/brand/quadevteam-icon.png) |
+| 项目横幅，1280 × 640 | [QuaEngine 横幅](/brand/quaengine-banner.png) |
+| 社交预览，1200 × 600 | [社交分享预览图](/brand/quaengine-social.png) |
+| 组织标识，960 × 320 | [QuaDevTeam 字标](/brand/quadevteam-logo.png) |
+| 浏览器图标，64 × 64 | [站点 Favicon](/brand/quaengine-favicon.png) |
 
 横幅不包含 WIP 标签。素材使用不透明奶油色底，不是透明角色切图。
 

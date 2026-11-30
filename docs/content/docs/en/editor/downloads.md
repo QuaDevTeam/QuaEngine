@@ -4,7 +4,7 @@ description: "Check Editor release availability, run from source, and understand
 order: 2
 ---
 
-QuaEngine Editor ships on its own release cycle, separate from the engine packages. As of **October 27, 2026**, there are no public Editor releases or prebuilt stable or beta installers yet. Check [GitHub Releases](https://github.com/QuaDevTeam/QuaEngine/releases) for future availability.
+QuaEngine Editor ships on its own release cycle, separate from the engine packages. As of **November 30, 2026**, there are no public Editor releases or prebuilt stable or beta installers yet. Check [GitHub Releases](https://github.com/QuaDevTeam/QuaEngine/releases) for future availability.
 
 ## Run from source
 
@@ -14,6 +14,7 @@ You need Node.js 22.12+ and pnpm 12.3.4. On macOS, building from source also req
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
 pnpm install --frozen-lockfile
+pnpm --dir packages/quaui install --frozen-lockfile
 pnpm dev:editor
 ```
 

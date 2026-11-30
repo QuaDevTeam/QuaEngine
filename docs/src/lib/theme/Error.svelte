@@ -8,11 +8,11 @@
   const context = $derived(createThemeContext({ config, pages, tree, search, loadSearch, localeCode: resolveLocaleCodeFromPath(path, config) }));
   const title = $derived(context.t(status === 404 ? 'error.notFound.title' : 'error.generic.title'));
   const detail = $derived(context.t(status === 404 ? 'error.notFound.description' : 'error.generic.description'));
-  const links = [
-    { href: '/docs/getting-started/first-story', title: '写下第一幕', detail: '从对白开始，认识 QuaScript' },
-    { href: '/docs/editor', title: '打开创作工具箱', detail: '剧本、角色与演出编排' },
-    { href: '/docs/reference', title: '查阅参考手册', detail: '接口、配置与完整示例' }
-  ];
+  const links = $derived([
+    { href: '/docs/getting-started/first-story', title: context.t('qua.error.link.firstStory.title'), detail: context.t('qua.error.link.firstStory.detail') },
+    { href: '/docs/editor', title: context.t('qua.error.link.editor.title'), detail: context.t('qua.error.link.editor.detail') },
+    { href: '/docs/reference', title: context.t('qua.error.link.reference.title'), detail: context.t('qua.error.link.reference.detail') }
+  ]);
 </script>
 
 <RootLayout {context} {config} {pages} {tree} {search} {loadSearch} {themeComponents}
@@ -30,7 +30,7 @@
           <a href={resolveLocalizedHref('/', context)}><ArrowLeft size={17} />{context.t('error.home')}</a>
         </div>
         <button class="qua-error-search" onclick={() => window.dispatchEvent(new CustomEvent('svedocs:open-search'))}>
-          <Search size={18} /><span>试试搜索文档、API 或指南</span><ArrowUpRight size={17} />
+          <Search size={18} /><span>{context.t('qua.error.search')}</span><ArrowUpRight size={17} />
         </button>
       </div>
       <div class="qua-error-art" aria-hidden="true">
@@ -39,7 +39,7 @@
         <img src="/brand/mascot.webp" alt="" width="360" height="360" />
       </div>
     </div>
-    <nav class="qua-error-links" aria-label="继续探索">
+    <nav class="qua-error-links" aria-label={context.t('qua.error.explore')}>
       {#each links as link}
         <a href={resolveLocalizedHref(link.href, context)}><span><strong>{link.title}</strong><small>{link.detail}</small></span><ArrowUpRight size={19} /></a>
       {/each}

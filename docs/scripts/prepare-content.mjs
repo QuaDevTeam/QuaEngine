@@ -39,6 +39,8 @@ const packages = [
   ['plugins/embedded', 'embedded', '嵌入会话插件'],
   ['platform/unity-host', 'unity-host', 'Unity 宿主与嵌入包'],
   ['render/unity', 'renderer-unity', 'Unity 渲染适配器'],
+  ['native', 'native-stack', 'Native 架构与移动端指南'],
+  ['native/sdk', 'native-sdk', 'Native C ABI 1 SDK'],
   ['native/vscode', 'native-vscode', 'Native UI 编辑扩展'],
 ];
 for (const [dir, slug, title] of packages) add(`packages/${dir}/README.md`, `docs/reference/${slug}.md`, title, `${title}的安装方式、公开接口、使用示例与当前约束。`);
