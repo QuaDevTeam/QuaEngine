@@ -20,6 +20,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { createLogger } from '@quajs/logger'
+import { QAA_MIME_TYPE, transcodeAudioBufferToQaa } from '@quajs/quaaudio/quack'
 import { MediaMetadataExtractor } from '../assets/media-extractor'
 import { QuackPlugin } from '../core/types'
 import { ImageOptimizationPlugin } from './image-optimization'
@@ -70,6 +71,7 @@ const AUDIO_MIME_TYPES: Record<Exclude<AudioPipelineFormat, 'source'>, string> =
   m4a: 'audio/mp4',
   flac: 'audio/flac',
   wav: 'audio/wav',
+  qaa: QAA_MIME_TYPE,
 }
 
 const VIDEO_MIME_TYPES: Record<Exclude<VideoPipelineFormat, 'source'>, string> = {
@@ -88,7 +90,7 @@ const FONT_MIME_TYPES: Record<Exclude<FontPipelineFormat, 'source'>, string> = {
 }
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.jxl'])
-const AUDIO_EXTENSIONS = new Set(['.mp3', '.ogg', '.opus', '.aac', '.m4a', '.flac', '.wav'])
+const AUDIO_EXTENSIONS = new Set(['.mp3', '.ogg', '.opus', '.aac', '.m4a', '.flac', '.wav', '.qaa'])
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.ogv', '.mov', '.mkv', '.avi', '.m4v', '.wmv', '.flv'])
 const FONT_EXTENSIONS = new Set(['.woff2', '.woff', '.ttf', '.otf', '.ttc'])
 
@@ -99,6 +101,7 @@ export class AssetPipelinePlugin extends QuackPlugin {
   private enabled: boolean
   private options: AssetPipelinePluginOptions
   private pipeline: AssetPipelineOptions = {}
+  private bundleFormat?: string
   private sharpModule?: SharpFactory | null
   private warnedSharpUnavailable = false
   private mediaExtractor = new MediaMetadataExtractor()
@@ -116,6 +119,7 @@ export class AssetPipelinePlugin extends QuackPlugin {
     }
 
     this.pipeline = config.assetTarget?.pipeline ?? this.options.pipeline ?? {}
+    this.bundleFormat = config.format
     const targetName = config.assetTarget?.name ? ` for target "${config.assetTarget.name}"` : ''
     logger.info(`Asset pipeline plugin initialized${targetName}`)
   }
@@ -199,6 +203,35 @@ export class AssetPipelinePlugin extends QuackPlugin {
   private async processAudio(context: AssetContext, options: AudioPipelineOptions): Promise<void> {
     const format = options.format ?? 'aac'
     if (format === 'source') {
+      return
+    }
+
+    if (format === 'qaa') {
+      if (options.solidBank !== false && this.bundleFormat === 'qpk') {
+        // Defer encoding to QuackBundler's single-pass cross-track solid bank (.qaab) builder
+        // so lossy VBR tracks are never quantized twice and share the trained LBG codebook.
+        return
+      }
+      const converted = await transcodeAudioBufferToQaa(context.buffer, {
+        mode: options.mode ?? 'lossless',
+        targetRatio: options.targetRatio,
+        solid: options.solid !== false,
+        extensionHint: extname(context.asset.name) || '.audio',
+        ffmpegBinary: (options.externalTool ?? this.options.tools?.audio)?.binary,
+      })
+      this.applyTransformedAsset(context, converted.buffer, {
+        format: 'qaa',
+        mimeType: QAA_MIME_TYPE,
+        extension: '.qaa',
+        rewriteExtension: options.rewriteExtension ?? false,
+        metadata: {
+          duration: converted.info.durationSeconds,
+          sampleRate: converted.info.sampleRate,
+          channels: converted.info.channels,
+          format: 'QAA',
+        },
+        tool: 'quaaudio',
+      })
       return
     }
 

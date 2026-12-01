@@ -65,6 +65,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@quajs/quaaudio": "workspace:*",
     "@quajs/scene-host": "workspace:*"
   },
   "devDependencies": {

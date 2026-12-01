@@ -35,6 +35,7 @@ namespace QuaEngine.Unity
             internal string id, kind;
             internal Texture2D texture;
             internal AudioClip audio;
+            internal bool ownedAudio;
             internal VideoClip video;
             internal Font font;
         }
@@ -321,7 +322,7 @@ namespace QuaEngine.Unity
                 case "font_register":
                     var options = (JObject)args["options"]; fonts[options.Value<string>("id")] = (options.Value<string>("family"), resources[args.Value<string>("resource")].font); RefreshFonts(); break;
                 case "font_unregister": fonts.Remove(id); RefreshFonts(); break;
-                case "resource_release": if (resources.TryGetValue(id, out var released)) { if (released.texture) Destroy(released.texture); resources.Remove(id); } break;
+                case "resource_release": if (resources.TryGetValue(id, out var released)) { if (released.texture) Destroy(released.texture); if (released.ownedAudio && released.audio) Destroy(released.audio); resources.Remove(id); } break;
                 case "file_exists": return args.Value<string>("path").StartsWith("store://", StringComparison.Ordinal) ? File.Exists(StoragePath(args.Value<string>("path"))) : Resources.Load<TextAsset>(contentPrefix + "/" + ResourcePath(args.Value<string>("path"))) != null;
                 case "file_mkdir": Directory.CreateDirectory(StoragePath(args.Value<string>("path"))); break;
                 case "file_delete": File.Delete(StoragePath(args.Value<string>("path"))); break;
@@ -355,14 +356,72 @@ namespace QuaEngine.Unity
                         resource.texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
                         if (!ImageConversion.LoadImage(resource.texture, bytes)) throw new InvalidDataException("Unity could not decode QPK image " + id);
                         value["width"] = resource.texture.width; value["height"] = resource.texture.height; break;
-                    case "audio": resource.audio = Resources.Load<AudioClip>("QuaMedia/" + hash); if (!resource.audio) throw new InvalidDataException("Missing QPK-derived imported audio " + hash); value["duration"] = resource.audio.length * 1000; break;
+                    case "audio":
+                        resource.audio = Resources.Load<AudioClip>("QuaMedia/" + hash);
+                        if (!resource.audio && TryCreateWavAudioClip("qua-audio-" + id, bytes, out var runtimeClip))
+                        {
+                            resource.audio = runtimeClip;
+                            resource.ownedAudio = true;
+                        }
+                        if (!resource.audio) throw new InvalidDataException("Missing QPK-derived imported audio " + hash);
+                        value["duration"] = resource.audio.length * 1000;
+                        break;
                     case "font": resource.font = Resources.Load<Font>("QuaMedia/" + hash); if (!resource.font) throw new InvalidDataException("Missing QPK-derived imported font " + hash); break;
                     case "video": resource.video = Resources.Load<VideoClip>("QuaMedia/" + hash); if (!resource.video) throw new InvalidDataException("Missing QPK-derived imported video " + hash); value["width"] = resource.video.width; value["height"] = resource.video.height; break;
                     default: throw new NotSupportedException("Unsupported Unity resource kind " + kind);
                 }
                 resources.Add(id, resource); return new JObject { ["value"] = value };
             }
-            catch { if (resource.texture) Destroy(resource.texture); throw; }
+            catch { if (resource.texture) Destroy(resource.texture); if (resource.ownedAudio && resource.audio) Destroy(resource.audio); throw; }
+        }
+
+        static bool TryCreateWavAudioClip(string name, byte[] bytes, out AudioClip clip)
+        {
+            clip = null;
+            if (bytes == null || bytes.Length < 44) return false;
+            if (bytes[0] != (byte)'R' || bytes[1] != (byte)'I' || bytes[2] != (byte)'F' || bytes[3] != (byte)'F') return false;
+            if (bytes[8] != (byte)'W' || bytes[9] != (byte)'A' || bytes[10] != (byte)'V' || bytes[11] != (byte)'E') return false;
+            int offset = 12; ushort audioFormat = 0; ushort channels = 0; int sampleRate = 0; ushort bitsPerSample = 0; int dataOffset = -1; int dataSize = 0;
+            while (offset + 8 <= bytes.Length)
+            {
+                string chunkId = Encoding.ASCII.GetString(bytes, offset, 4);
+                int chunkSize = BitConverter.ToInt32(bytes, offset + 4);
+                int payload = offset + 8;
+                if (chunkSize < 0 || payload + chunkSize > bytes.Length) break;
+                if (chunkId == "fmt " && chunkSize >= 16)
+                {
+                    audioFormat = BitConverter.ToUInt16(bytes, payload);
+                    channels = BitConverter.ToUInt16(bytes, payload + 2);
+                    sampleRate = BitConverter.ToInt32(bytes, payload + 4);
+                    bitsPerSample = BitConverter.ToUInt16(bytes, payload + 14);
+                }
+                else if (chunkId == "data")
+                {
+                    dataOffset = payload;
+                    dataSize = chunkSize;
+                    break;
+                }
+                offset = payload + chunkSize + (chunkSize & 1);
+            }
+            if (dataOffset < 0 || channels == 0 || sampleRate <= 0) return false;
+            int bytesPerSample = bitsPerSample / 8;
+            if ((audioFormat != 1 && audioFormat != 3) || bytesPerSample <= 0) return false;
+            int sampleCount = dataSize / bytesPerSample;
+            int frames = sampleCount / channels;
+            if (frames <= 0) return false;
+            var samples = new float[frames * channels];
+            if (audioFormat == 1 && bitsPerSample == 16)
+            {
+                for (int i = 0; i < samples.Length; i++) samples[i] = BitConverter.ToInt16(bytes, dataOffset + i * 2) / 32768f;
+            }
+            else if (audioFormat == 3 && bitsPerSample == 32)
+            {
+                for (int i = 0; i < samples.Length; i++) samples[i] = BitConverter.ToSingle(bytes, dataOffset + i * 4);
+            }
+            else return false;
+            clip = AudioClip.Create(name, frames, channels, sampleRate, false);
+            clip.SetData(samples, 0);
+            return true;
         }
 
         JToken AudioCall(string method, JObject args)
@@ -459,7 +518,7 @@ namespace QuaEngine.Unity
         {
             foreach (var item in audio.Values) { if (item.source) { item.source.Stop(); Destroy(item.source.gameObject); } } audio.Clear();
             foreach (var node in nodes.Values.Where(n => n && n != root).ToArray()) if (node) Destroy(node.gameObject);
-            foreach (var resource in resources.Values) if (resource.texture) Destroy(resource.texture);
+            foreach (var resource in resources.Values) { if (resource.texture) Destroy(resource.texture); if (resource.ownedAudio && resource.audio) Destroy(resource.audio); }
             resources.Clear(); nodes.Clear(); fonts.Clear(); buses.Clear(); stage = null;
         }
         void Release()

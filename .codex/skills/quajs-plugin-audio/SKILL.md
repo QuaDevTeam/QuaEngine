@@ -9,7 +9,7 @@ Use this skill for `packages/plugins/audio`, audio renderer entries, audio QuaSc
 
 ## Responsibility
 
-`@quajs/plugin-audio` owns engine-side audio intent projection for voice, BGM, SFX, ambient tracks, buses, gain, EQ, automation, and chapter-aware voice mapping. Actual decoding/playback is renderer work, usually `@quajs/renderer-web/audio` plus `@quajs/renderer-web/plugins/audio`, `@quajs/renderer-vue/plugins/audio`, or `@quajs/renderer-cocos/plugins/audio`.
+`@quajs/plugin-audio` owns engine-side audio intent projection for voice, BGM, SFX, ambient tracks, buses, gain, EQ, automation, and chapter-aware voice mapping. Actual decoding/playback is renderer work, usually `@quajs/renderer-web/audio` plus `@quajs/renderer-web/plugins/audio`, `@quajs/renderer-vue/plugins/audio`, or `@quajs/renderer-cocos/plugins/audio`. QPK bundles enable QuaAudio (`lossless` + sharded `.qaab` banks and streaming `.qaa`) by default: Web (`@quajs/renderer-web/audio`) decodes via bounded LRU caches and `@quajs/quaaudio/web-audio`, Native (`quajs_native_app` `native-audio-rodio`) streams `.qaa` cluster-by-cluster via `QaaStreamDecoder` and caches `.qaab` banks via `SolidBankArchive`, Godot decodes natively in `quajs_godot_runtime`, and Unity/Cocos materialize pre-decoded WAV assets under `QuaMedia/` / `qua-media/` indexed by content SHA-256 without changing authored logical paths.
 
 Engine core must not perform WebAudio or DOM work.
 

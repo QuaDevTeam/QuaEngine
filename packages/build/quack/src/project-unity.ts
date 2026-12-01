@@ -87,16 +87,44 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
         throw new Error(`Invalid Unity QPK: ${definition.name}`)
       bundles.push({ path: `qua/${file}`, identity: { name: summary.manifest.name, version: summary.manifest.bundleVersion, buildNumber: summary.manifest.buildNumber, target: summary.manifest.assetTarget?.name, hash: sha256(await readFile(path)) } })
       const { assets } = await readQpkBundle(path)
-      for (const [name, bytes] of assets) {
-        let extension = extname(name).toLowerCase()
-        if (bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WAVE')
-          extension = '.wav'
-        if (bytes.subarray(4, 8).toString('ascii') === 'ftyp')
-          extension = '.mp4'
-        if (['.ttf', '.otf', '.wav', '.mp3', '.ogg', '.mp4'].includes(extension))
-          await writeFile(join(media, `${sha256(bytes)}${extension}`), bytes)
-        if (['.woff', '.woff2', '.webm', '.ogv', '.flac', '.opus'].includes(extension))
-          throw new Error(`Unity requires imported TTF/OTF, supported audio or MP4 media; convert ${name} in the Unity asset pipeline.`)
+      const qaa = [...assets.values()].some(bytes => bytes.length >= 4 && (bytes.subarray(0, 4).toString('ascii') === 'QAA1' || bytes.subarray(0, 4).toString('ascii') === 'QAAR'))
+      const codec = qaa ? await import('@quajs/quaaudio') : undefined
+      const openedBanks = new Set<Uint8Array>()
+      try {
+        for (const [name, bytes] of assets) {
+          let extension = extname(name).toLowerCase()
+          if (extension === '.qaab' || codec?.isQuaAudioBank(bytes))
+            continue
+          if (codec?.isQuaAudio(bytes)) {
+            const decoded = await codec.decodeQuaAudio(bytes)
+            await writeFile(join(media, `${sha256(bytes)}.wav`), codec.encodeDecodedToWav(decoded))
+            continue
+          }
+          if (codec?.isQuaAudioPointer(bytes)) {
+            const ptr = codec.parseQuaAudioPointer(bytes)
+            const bankBytes = assets.get(`assets/${ptr.bankPath}`) ?? assets.get(ptr.bankPath)
+            if (!bankBytes)
+              throw new Error(`Missing QuaAudio solid bank "${ptr.bankPath}" referenced by ${name}`)
+            openedBanks.add(bankBytes)
+            const decoded = await codec.decodeSolidBankTrack(bankBytes, ptr.trackKey)
+            await writeFile(join(media, `${sha256(bytes)}.wav`), codec.encodeDecodedToWav(decoded))
+            continue
+          }
+          if (bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WAVE')
+            extension = '.wav'
+          if (bytes.subarray(4, 8).toString('ascii') === 'ftyp')
+            extension = '.mp4'
+          if (['.ttf', '.otf', '.wav', '.mp3', '.ogg', '.mp4'].includes(extension))
+            await writeFile(join(media, `${sha256(bytes)}${extension}`), bytes)
+          if (['.woff', '.woff2', '.webm', '.ogv', '.flac', '.opus'].includes(extension))
+            throw new Error(`Unity requires imported TTF/OTF, supported audio or MP4 media; convert ${name} in the Unity asset pipeline.`)
+        }
+      }
+      finally {
+        if (codec) {
+          for (const bankBytes of openedBanks)
+            await codec.unmountSolidBank(bankBytes).catch(() => {})
+        }
       }
     }
     const entry = createSceneTargetEntry('unity', resolve(root, target.build.entry), bundles, { name: project.name, bundleId: project.bundleId, version: project.version }, target.layout, target.build.profile === 'debug', options.embedded)

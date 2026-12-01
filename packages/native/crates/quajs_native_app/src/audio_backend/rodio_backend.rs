@@ -8,7 +8,10 @@ use quajs_wgpu_renderer::audio::{
     NativeAudioBackendError, NativeAudioBackendEvent,
 };
 use quajs_wgpu_renderer::projection::audio::AudioTrackPlaybackState;
-use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
+use rodio::{
+    ChannelCount, Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, SampleRate, Source,
+};
+use std::sync::Arc;
 
 use super::dsp::{ProcessedSource, ProcessingControls};
 use super::output::OutputSource;
@@ -91,7 +94,13 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
         let player = Player::connect_new(self.sink.mixer());
         self.processing.update(&track.processing);
         player.pause();
-        if track.looped {
+        if let Some(qaa_source) = try_decode_quaaudio_source(&load.bytes, track.looped)? {
+            player.append(OutputSource::new(ProcessedSource::new(
+                qaa_source,
+                &track.processing,
+                self.processing.clone(),
+            )));
+        } else if track.looped {
             let source = Decoder::new_looped(Cursor::new(load.bytes.clone()))
                 .map_err(|error| format!("failed to decode looped native audio asset: {error}"))?;
             player.append(OutputSource::new(ProcessedSource::new(
@@ -372,6 +381,298 @@ fn current_native_audio_timestamp_ms() -> f64 {
         .unwrap_or(0.0)
 }
 
+pub(super) enum QuaAudioSource {
+    Stream(QuaAudioStreamSource),
+    Pcm(QuaAudioPcmSource),
+}
+
+impl Iterator for QuaAudioSource {
+    type Item = rodio::Sample;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Stream(source) => source.next(),
+            Self::Pcm(source) => source.next(),
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self {
+            Self::Stream(source) => source.size_hint(),
+            Self::Pcm(source) => source.size_hint(),
+        }
+    }
+}
+
+impl Source for QuaAudioSource {
+    fn current_span_len(&self) -> Option<usize> {
+        match self {
+            Self::Stream(source) => source.current_span_len(),
+            Self::Pcm(source) => source.current_span_len(),
+        }
+    }
+
+    fn channels(&self) -> ChannelCount {
+        match self {
+            Self::Stream(source) => source.channels(),
+            Self::Pcm(source) => source.channels(),
+        }
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        match self {
+            Self::Stream(source) => source.sample_rate(),
+            Self::Pcm(source) => source.sample_rate(),
+        }
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        match self {
+            Self::Stream(source) => source.total_duration(),
+            Self::Pcm(source) => source.total_duration(),
+        }
+    }
+
+    fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> {
+        match self {
+            Self::Stream(source) => source.try_seek(pos),
+            Self::Pcm(source) => source.try_seek(pos),
+        }
+    }
+}
+
+pub(super) struct QuaAudioStreamSource {
+    decoder: quaaudio::QaaStreamDecoder,
+    buf: Vec<f32>,
+    buf_pos: usize,
+    buf_len: usize,
+    channels: ChannelCount,
+    sample_rate: SampleRate,
+    total_frames: usize,
+    looped: bool,
+}
+
+impl Iterator for QuaAudioStreamSource {
+    type Item = rodio::Sample;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if self.buf_pos < self.buf_len {
+                let sample = self.buf[self.buf_pos];
+                self.buf_pos += 1;
+                return Some(sample);
+            }
+            self.buf_pos = 0;
+            self.buf_len = self
+                .decoder
+                .read_interleaved_f32(&mut self.buf)
+                .unwrap_or(0);
+            if self.buf_len == 0 {
+                if self.looped && self.total_frames > 0 {
+                    if self.decoder.seek_to_sample(0).is_err() {
+                        return None;
+                    }
+                    self.buf_len = self
+                        .decoder
+                        .read_interleaved_f32(&mut self.buf)
+                        .unwrap_or(0);
+                    if self.buf_len == 0 {
+                        return None;
+                    }
+                } else {
+                    return None;
+                }
+            }
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        if self.looped {
+            (usize::MAX, None)
+        } else {
+            let ch = self.channels.get() as usize;
+            let buffered_rem = self.buf_len.saturating_sub(self.buf_pos);
+            let cursor_samples = self.decoder.sample_cursor() as usize;
+            let stream_rem = self
+                .total_frames
+                .saturating_sub(cursor_samples)
+                .saturating_mul(ch);
+            let rem = buffered_rem.saturating_add(stream_rem);
+            (rem, Some(rem))
+        }
+    }
+}
+
+impl Source for QuaAudioStreamSource {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+
+    fn channels(&self) -> ChannelCount {
+        self.channels
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        self.sample_rate
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        if self.looped {
+            None
+        } else {
+            Some(Duration::from_secs_f64(
+                self.total_frames as f64 / f64::from(self.sample_rate.get()),
+            ))
+        }
+    }
+
+    fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> {
+        let target_frame = (pos.as_secs_f64() * f64::from(self.sample_rate.get())).round() as usize;
+        let frame = if self.looped && self.total_frames > 0 {
+            target_frame % self.total_frames
+        } else {
+            target_frame.min(self.total_frames)
+        };
+        self.decoder.seek_to_sample(frame as u64).map_err(|_| {
+            rodio::source::SeekError::NotSupported {
+                underlying_source: "QuaAudioStreamSource",
+            }
+        })?;
+        self.buf_pos = 0;
+        self.buf_len = 0;
+        Ok(())
+    }
+}
+
+pub(super) struct QuaAudioPcmSource {
+    samples: Arc<[f32]>,
+    channels: ChannelCount,
+    sample_rate: SampleRate,
+    cursor: usize,
+    looped: bool,
+}
+
+impl Iterator for QuaAudioPcmSource {
+    type Item = rodio::Sample;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.samples.is_empty() {
+            return None;
+        }
+        if self.cursor >= self.samples.len() {
+            if self.looped {
+                self.cursor = 0;
+            } else {
+                return None;
+            }
+        }
+        let sample = self.samples[self.cursor];
+        self.cursor += 1;
+        Some(sample)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        if self.looped {
+            (usize::MAX, None)
+        } else {
+            let rem = self.samples.len().saturating_sub(self.cursor);
+            (rem, Some(rem))
+        }
+    }
+}
+
+impl Source for QuaAudioPcmSource {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+
+    fn channels(&self) -> ChannelCount {
+        self.channels
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        self.sample_rate
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        if self.looped {
+            None
+        } else {
+            let frames = self.samples.len() / (self.channels.get() as usize).max(1);
+            Some(Duration::from_secs_f64(
+                frames as f64 / f64::from(self.sample_rate.get()),
+            ))
+        }
+    }
+
+    fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> {
+        let ch = self.channels.get() as usize;
+        let total_frames = self.samples.len() / ch.max(1);
+        let target_frame = (pos.as_secs_f64() * f64::from(self.sample_rate.get())).round() as usize;
+        let frame = if self.looped && total_frames > 0 {
+            target_frame % total_frames
+        } else {
+            target_frame.min(total_frames)
+        };
+        self.cursor = frame * ch;
+        Ok(())
+    }
+}
+
+fn try_decode_quaaudio_source(
+    bytes: &[u8],
+    looped: bool,
+) -> Result<Option<QuaAudioSource>, String> {
+    if quaaudio::is_qaa(bytes) {
+        let raw_bytes: Arc<[u8]> = Arc::from(bytes);
+        let decoder = quaaudio::QaaStreamDecoder::new(raw_bytes)
+            .map_err(|error| format!("failed to open QuaAudio (.qaa) stream: {error}"))?;
+        let header = decoder.header();
+        let channels = ChannelCount::new(u16::from(header.channels))
+            .ok_or_else(|| "invalid QuaAudio channel count".to_string())?;
+        let sample_rate = SampleRate::new(header.sample_rate)
+            .ok_or_else(|| "invalid QuaAudio sample rate".to_string())?;
+        let total_frames = header.total_samples as usize;
+        let ch = (channels.get() as usize).max(1);
+        return Ok(Some(QuaAudioSource::Stream(QuaAudioStreamSource {
+            decoder,
+            buf: vec![0.0f32; 2048 * ch],
+            buf_pos: 0,
+            buf_len: 0,
+            channels,
+            sample_rate,
+            total_frames,
+            looped,
+        })));
+    }
+
+    if bytes.len() >= 16 && &bytes[0..4] == b"QAAP" {
+        let sr = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+        let ch = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+        let count = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        if bytes.len() < 16 + count * 4 {
+            return Err("truncated QuaAudio resolved QAAP buffer".to_string());
+        }
+        let channels =
+            ChannelCount::new(ch as u16).ok_or_else(|| "invalid QAAP channel count".to_string())?;
+        let sample_rate =
+            SampleRate::new(sr).ok_or_else(|| "invalid QAAP sample rate".to_string())?;
+        let mut pcm = Vec::with_capacity(count);
+        for chunk in bytes[16..16 + count * 4].chunks_exact(4) {
+            pcm.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+        }
+        return Ok(Some(QuaAudioSource::Pcm(QuaAudioPcmSource {
+            samples: Arc::from(pcm),
+            channels,
+            sample_rate,
+            cursor: 0,
+            looped,
+        })));
+    }
+
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use quajs_wgpu_renderer::projection::audio::{
@@ -417,6 +718,25 @@ mod tests {
         assert!((schedule.effective_volume(1_500.0) - 0.8).abs() < f32::EPSILON);
         assert!((schedule.effective_volume(1_600.0) - 0.4).abs() < f32::EPSILON);
         assert_eq!(schedule.effective_volume(1_700.0), 0.0);
+    }
+
+    #[test]
+    fn decodes_and_seeks_quaaudio_qaa_and_qaap_sources_in_rodio_driver() {
+        let pcm: Vec<i32> = (0..4800)
+            .map(|i| ((i as f32 * 0.05).sin() * 12_000.0) as i32)
+            .collect();
+        let qaa =
+            quaaudio::encode_lossless_qaa(&pcm, 1, 48_000, quaaudio::SamplePrecision::Int16, true)
+                .unwrap();
+
+        let mut src = try_decode_quaaudio_source(&qaa, false)
+            .unwrap()
+            .expect("should recognize QAA1");
+        assert_eq!(src.sample_rate().get(), 48_000);
+        assert_eq!(src.channels().get(), 1);
+        src.try_seek(Duration::from_millis(50)).unwrap();
+        let s2400 = src.next().unwrap();
+        assert!((s2400 - (pcm[2400] as f32 / 32768.0)).abs() < 1e-4);
     }
 
     fn track(id: &str) -> AudioBackendTrackState {

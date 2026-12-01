@@ -270,7 +270,7 @@ Target fields include `name`, `platform`, `displayName`, `suffix`, `description`
 Pipeline domains:
 
 - `images` / `characters`: `source`, `png`, `jpeg`, `webp`, `avif`, `jxl`.
-- `audio`: `source`, `mp3`, `ogg`, `opus`, `aac`, `m4a`, `flac`, `wav`.
+- `audio`: `source`, `mp3`, `ogg`, `opus`, `aac`, `m4a`, `flac`, `wav`, `qaa` (cleanroom QuaAudio: enabled by default for QPK bundles in spectral `lossless` mode with blank/silence elision, sharded cross-track `.qaab` solid banks, and standalone seekable `.qaa` streams for long `>= 15s` tracks; opt out via `solidAudio: false` or selecting another `pipeline.audio.format`; supports `mode: 'lossy'` VBR with `targetRatio`).
 - `video`: `source`, `mp4`, `webm`, `mov`, `mkv`.
 - `fonts`: `source`, `woff2`, `woff`, `ttf`, `otf`.
 

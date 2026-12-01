@@ -13,6 +13,7 @@ import type {
   CompressionAlgorithm,
   EncryptionAlgorithm,
   EncryptionPlugin,
+  QuaAudioSolidOptions,
   QuackConfig,
   QuackPlugin,
   RuntimePackageManifest,
@@ -299,6 +300,14 @@ export class QuackBundler extends EventEmitter {
       assets = this.versionManager.assignAssetVersions(assets, 1)
       assets = await this.processAssetsForBundle(assets)
 
+      const solidAudioOptions = resolveSolidAudioOptions(normalizedConfig, options.workspaceBundle)
+      if (solidAudioOptions) {
+        if (normalizedConfig.format !== 'qpk' && solidAudioOptions.solidBank !== false)
+          throw new Error('QuaAudio solid bank bundling requires QPK output format.')
+        const { packAudioAssetsIntoSolidBank } = await import('@quajs/quaaudio/quack')
+        assets = await packAudioAssetsIntoSolidBank(assets, solidAudioOptions)
+      }
+
       const textureOptions = normalizedConfig.assetTarget?.nativeTextures
       if (textureOptions) {
         if (normalizedConfig.assetTarget?.platform !== 'native' || normalizedConfig.format !== 'qpk')
@@ -392,7 +401,7 @@ export class QuackBundler extends EventEmitter {
           assets.map(asset => [asset.relativePath, {
             hash: asset.hash,
             path: asset.path,
-            qpkAssetType: textureOptions ? asset.type : undefined,
+            qpkAssetType: (textureOptions || solidAudioOptions) ? asset.type : undefined,
             size: asset.size,
             version: asset.version || 1,
             mtime: asset.mtime || Date.now(),
@@ -562,6 +571,7 @@ export class QuackBundler extends EventEmitter {
       },
       assetTargets: config.assetTargets || [],
       assetTarget,
+      solidAudio: assetTarget?.solidAudio ?? config.solidAudio,
     }
   }
 
@@ -941,6 +951,66 @@ function applyAssetTargetToConfig(config: BundleOptions, target: AssetBundleTarg
     runtimePackage,
     assetTargets: [],
     assetTarget: target,
+    solidAudio: target.solidAudio ?? config.solidAudio,
+  }
+}
+
+function resolveSolidAudioOptions(
+  config: BundleOptions,
+  workspaceBundle?: BundleDefinition,
+): QuaAudioSolidOptions | undefined {
+  const explicit = config.assetTarget?.solidAudio ?? workspaceBundle?.solidAudio ?? config.solidAudio
+  if (explicit === false) {
+    return undefined
+  }
+  if (explicit === true) {
+    return { enabled: true, mode: 'lossless', solid: true, solidBank: true }
+  }
+  if (explicit && typeof explicit === 'object') {
+    if (explicit.enabled === false) {
+      return undefined
+    }
+    return {
+      mode: 'lossless',
+      solid: true,
+      solidBank: explicit.solidBank ?? true,
+      ...explicit,
+    }
+  }
+  const audioPipe = config.assetTarget?.pipeline?.audio
+  if (audioPipe) {
+    if (audioPipe.format === 'qaa' && (config.format === 'qpk' || audioPipe.solidBank === false)) {
+      return {
+        enabled: true,
+        mode: audioPipe.mode ?? 'lossless',
+        targetRatio: audioPipe.targetRatio,
+        solid: audioPipe.solid ?? true,
+        solidBank: audioPipe.solidBank !== false,
+        solidChunkBudgetBytes: audioPipe.solidChunkBudgetBytes,
+        streamThresholdSeconds: audioPipe.streamThresholdSeconds,
+        maxBankRawBytes: audioPipe.maxBankRawBytes,
+        allowPassthroughOnDecodeError: audioPipe.allowPassthroughOnDecodeError,
+        rewriteExtension: audioPipe.rewriteExtension,
+        ffmpegBinary: audioPipe.externalTool?.binary,
+      }
+    }
+    return undefined
+  }
+  if (config.format !== 'qpk') {
+    return undefined
+  }
+  if (config.runtimePackage?.localePack) {
+    return undefined
+  }
+  if (config.assetTarget && isCocosAssetTarget(config.assetTarget) && resolveCocosHybridAssetManifest(config.assetTarget).domains.audio === 'cocos-bundle') {
+    return undefined
+  }
+  return {
+    enabled: true,
+    mode: 'lossless',
+    solid: true,
+    solidBank: true,
+    allowPassthroughOnDecodeError: true,
   }
 }
 

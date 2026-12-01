@@ -57,6 +57,7 @@ export type {
   NativeTextureOptions,
   PatchManifest,
   PatchOptions,
+  QuaAudioSolidOptions,
   QuackConfig,
   QuackSigningConfig,
   RuntimeLocalePackManifest,
@@ -92,7 +93,13 @@ export {
   type ImageOptimizationFormat,
   ImageOptimizationPlugin,
   type ImageOptimizationPluginOptions,
+  packAudioAssetsIntoSolidBank,
   type PngquantOptions,
+  QUA_AUDIO_SOLID_BANK_NAME,
+  QUA_AUDIO_SOLID_BANK_RELATIVE_PATH,
+  QuaAudioPlugin,
+  type QuaAudioQuackOptions,
+  transcodeAudioBufferToQaa,
 } from './plugins'
 export {
   createQuaProjectAssetTargets,

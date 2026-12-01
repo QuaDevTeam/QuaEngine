@@ -74,6 +74,7 @@
     "packages/editor/*",
     "packages/game/*",
     "packages/native/*",
+    "packages/quaaudio",
     "packages/quaui",
     "packages/platform/*",
     "packages/render/*",

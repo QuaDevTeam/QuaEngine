@@ -209,6 +209,9 @@
       "optional": true
     }
   },
+  "dependencies": {
+    "@quajs/quaaudio": "workspace:*"
+  },
   "devDependencies": {
     "@quajs/assets": "workspace:*",
     "@quajs/assets-web": "workspace:*",

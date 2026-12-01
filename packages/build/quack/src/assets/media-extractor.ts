@@ -3,6 +3,7 @@ import type { AudioMetadata, ImageMetadata, MediaMetadata, VideoMetadata } from 
 import { open, readFile, stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { createLogger } from '@quajs/logger'
+import { inspectQuaAudio, isQuaAudio, isQuaAudioPointer, parseQuaAudioPointer } from '@quajs/quaaudio'
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny'
 
 const logger = createLogger('quack:media-extractor')
@@ -43,7 +44,7 @@ export class MediaMetadataExtractor {
    * Check if file is an audio file
    */
   private isAudioFile(ext: string): boolean {
-    return ['.mp3', '.wav', '.ogg', '.m4a', '.flac', '.aac'].includes(ext)
+    return ['.mp3', '.wav', '.ogg', '.m4a', '.flac', '.aac', '.qaa'].includes(ext)
   }
 
   /**
@@ -127,6 +128,41 @@ export class MediaMetadataExtractor {
   private async extractAudioMetadata(filePath: string): Promise<AudioMetadata> {
     const ext = extname(filePath).toLowerCase()
     const metadata = this.createAudioMetadata(ext)
+
+    try {
+      const head = await open(filePath, 'r')
+      try {
+        const probe = Buffer.alloc(256)
+        const { bytesRead } = await head.read(probe, 0, 256, 0)
+        const slice = probe.subarray(0, bytesRead)
+        if (isQuaAudio(slice) && bytesRead >= 48) {
+          const fileSize = await getFileSize(filePath)
+          const info = inspectQuaAudio(slice)
+          return {
+            duration: info.durationSeconds,
+            format: 'QAA',
+            sampleRate: info.sampleRate,
+            channels: info.channels,
+            bitrate: fileSize && info.durationSeconds > 0 ? Math.round((fileSize * 8) / info.durationSeconds) : undefined,
+          }
+        }
+        if (isQuaAudioPointer(slice)) {
+          const ptr = parseQuaAudioPointer(slice)
+          return {
+            duration: ptr.durationSeconds,
+            format: 'QAA',
+            sampleRate: ptr.sampleRate,
+            channels: ptr.channels,
+          }
+        }
+      }
+      finally {
+        await head.close()
+      }
+    }
+    catch {
+      // Fall through to mediabunny probe
+    }
 
     if (!await isMediabunnyAudioCandidate(filePath, ext)) {
       return metadata
@@ -290,6 +326,7 @@ export class MediaMetadataExtractor {
       '.m4a': 'M4A',
       '.flac': 'FLAC',
       '.aac': 'AAC',
+      '.qaa': 'QAA',
     }
     return formats[ext] || ext.substring(1).toUpperCase()
   }

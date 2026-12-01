@@ -18,6 +18,7 @@ packages:
   - '!packages/editor/release'
   - packages/game/*
   - packages/native/*
+  - packages/quaaudio
   - packages/quaui
   - packages/platform/*
   - packages/plugins/*
@@ -88,6 +89,7 @@ catalog:
   '@quajs/plugin-fonts': ^0.1.0
   '@quajs/plugin-settings': ^0.1.0
   '@quajs/plugin-sprite': ^0.1.0
+  '@quajs/quaaudio': ^0.1.0
   '@quajs/quack': ^0.1.0
   '@quajs/render-core': ^0.1.0
   '@quajs/renderer-vue': ^0.1.0

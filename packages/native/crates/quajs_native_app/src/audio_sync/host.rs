@@ -1,3 +1,6 @@
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, OnceLock};
+
 use quajs_native_runtime::{NativeAssetReadRequest, NativeHostApi, NativeHostApiError};
 use quajs_wgpu_renderer::audio::{
     AudioBackendAssetLoad, AudioBackendCommandKind, AudioBackendCommandPlan, AudioBackendTrackState,
@@ -84,8 +87,13 @@ fn read_audio_asset_bytes(
 
             match host.read_asset_bytes(&read_request) {
                 Ok(bytes) => {
+                    let resolved = if quaaudio::is_qaar(&bytes) {
+                        resolve_qaar_from_host(host, track, candidate, &bytes)?
+                    } else {
+                        bytes
+                    };
                     return Ok(NativeAudioAssetRead {
-                        bytes,
+                        bytes: resolved,
                         bundle_name: candidate.bundle_name.clone(),
                         package_id: candidate.package_id.clone(),
                     });
@@ -153,4 +161,178 @@ fn read_candidates(
     }
 
     Ok(candidates)
+}
+
+const MAX_CACHED_SOLID_BANKS: usize = 4;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CachedBankKey {
+    bundle_name: Option<String>,
+    version: Option<u32>,
+    hash: Option<String>,
+    bank_rel: String,
+}
+
+fn solid_bank_cache() -> &'static Mutex<VecDeque<(CachedBankKey, Arc<quaaudio::SolidBankArchive>)>>
+{
+    static CACHE: OnceLock<Mutex<VecDeque<(CachedBankKey, Arc<quaaudio::SolidBankArchive>)>>> =
+        OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(MAX_CACHED_SOLID_BANKS)))
+}
+
+fn read_solid_bank_shared_bytes(
+    host: &impl NativeHostApi,
+    track: &AudioBackendTrackState,
+    candidate: &NativeAssetBundleCandidate,
+    bank_path: &str,
+    bank_rel: &str,
+) -> Result<Arc<[u8]>, NativeAudioAssetHostSyncFailure> {
+    for bank_url in native_asset_read_urls("data", bank_rel) {
+        match host.read_shared_asset_bytes(&NativeAssetReadRequest {
+            url: bank_url,
+            bundle_name: candidate.bundle_name.clone(),
+            asset_id: None,
+        }) {
+            Ok(bytes) => return Ok(bytes),
+            Err(NativeHostApiError::AssetNotFound(_)) => continue,
+            Err(error) => {
+                return Err(failure_from_track(
+                    NativeAudioAssetHostSyncFailureKind::HostError,
+                    track,
+                    candidate.bundle_name.clone(),
+                    candidate.package_id.clone(),
+                    error.message(),
+                ));
+            }
+        }
+    }
+    Err(failure_from_track(
+        NativeAudioAssetHostSyncFailureKind::MissingAsset,
+        track,
+        candidate.bundle_name.clone(),
+        candidate.package_id.clone(),
+        format!(
+            "QuaAudio solid bank \"{}\" referenced by \"{}\" was not found.",
+            bank_path, track.asset_name
+        ),
+    ))
+}
+
+fn resolve_mounted_bundle_identity(
+    host: &impl NativeHostApi,
+    candidate: &NativeAssetBundleCandidate,
+) -> Option<(Option<u32>, Option<String>)> {
+    let bundles = host.list_mounted_bundles().ok()?;
+    let matched = match candidate.bundle_name.as_deref() {
+        Some(name) => bundles.iter().find(|bundle| bundle.name == name),
+        None if bundles.len() == 1 => bundles.first(),
+        None => None,
+    }?;
+    if matched.version.is_none() && matched.hash.is_none() {
+        return None;
+    }
+    Some((matched.version, matched.hash.clone()))
+}
+
+fn open_cached_solid_bank(
+    host: &impl NativeHostApi,
+    track: &AudioBackendTrackState,
+    candidate: &NativeAssetBundleCandidate,
+    bank_path: &str,
+    bank_rel: &str,
+) -> Result<Arc<quaaudio::SolidBankArchive>, NativeAudioAssetHostSyncFailure> {
+    let cache_key =
+        resolve_mounted_bundle_identity(host, candidate).map(|(version, hash)| CachedBankKey {
+            bundle_name: candidate.bundle_name.clone(),
+            version,
+            hash,
+            bank_rel: bank_rel.to_string(),
+        });
+
+    if let Some(ref key) = cache_key {
+        let mut cache = solid_bank_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pos) = cache.iter().position(|(cached_key, _)| cached_key == key) {
+            if let Some(entry) = cache.remove(pos) {
+                let archive = entry.1.clone();
+                cache.push_front(entry);
+                return Ok(archive);
+            }
+        }
+    }
+
+    let bank_bytes = read_solid_bank_shared_bytes(host, track, candidate, bank_path, bank_rel)?;
+    let archive = Arc::new(
+        quaaudio::SolidBankArchive::open(bank_bytes).map_err(|error| {
+            failure_from_track(
+                NativeAudioAssetHostSyncFailureKind::HostError,
+                track,
+                candidate.bundle_name.clone(),
+                candidate.package_id.clone(),
+                format!(
+                    "Failed opening QuaAudio solid bank \"{}\": {error}",
+                    bank_path
+                ),
+            )
+        })?,
+    );
+
+    if let Some(key) = cache_key {
+        let mut cache = solid_bank_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pos) = cache.iter().position(|(cached_key, _)| cached_key == &key) {
+            cache.remove(pos);
+        } else if cache.len() >= MAX_CACHED_SOLID_BANKS {
+            cache.pop_back();
+        }
+        cache.push_front((key, archive.clone()));
+    }
+
+    Ok(archive)
+}
+
+fn resolve_qaar_from_host(
+    host: &impl NativeHostApi,
+    track: &AudioBackendTrackState,
+    candidate: &NativeAssetBundleCandidate,
+    qaar_bytes: &[u8],
+) -> Result<Vec<u8>, NativeAudioAssetHostSyncFailure> {
+    let ptr = quaaudio::QaarPointer::decode(qaar_bytes).map_err(|error| {
+        failure_from_track(
+            NativeAudioAssetHostSyncFailureKind::HostError,
+            track,
+            candidate.bundle_name.clone(),
+            candidate.package_id.clone(),
+            format!(
+                "Invalid QuaAudio QAAR pointer for \"{}\": {error}",
+                track.asset_name
+            ),
+        )
+    })?;
+    let bank_rel = ptr
+        .bank_path
+        .strip_prefix("data/")
+        .unwrap_or(&ptr.bank_path);
+    let archive = open_cached_solid_bank(host, track, candidate, &ptr.bank_path, bank_rel)?;
+    let decoded = archive.decode_track(&ptr.track_key).map_err(|error| {
+        failure_from_track(
+            NativeAudioAssetHostSyncFailureKind::HostError,
+            track,
+            candidate.bundle_name.clone(),
+            candidate.package_id.clone(),
+            format!(
+                "Failed decoding QuaAudio bank track \"{}\": {error}",
+                ptr.track_key
+            ),
+        )
+    })?;
+
+    // Pack decoded f32 PCM into a lightweight internal `QAAP` envelope for Rodio playback
+    let mut out = Vec::with_capacity(16 + decoded.pcm_f32.len() * 4);
+    out.extend_from_slice(b"QAAP");
+    out.extend_from_slice(&decoded.sample_rate.to_le_bytes());
+    out.extend_from_slice(&(decoded.channels as u32).to_le_bytes());
+    out.extend_from_slice(&(decoded.pcm_f32.len() as u32).to_le_bytes());
+    for &sample in &decoded.pcm_f32 {
+        out.extend_from_slice(&sample.to_le_bytes());
+    }
+    Ok(out)
 }

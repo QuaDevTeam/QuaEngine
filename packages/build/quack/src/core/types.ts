@@ -15,7 +15,7 @@ export type CompressionAlgorithm = 'none' | 'deflate' | 'lzma'
 export type EncryptionAlgorithm = 'none' | 'xor' | 'custom'
 export type AssetPipelineDomain = 'images' | 'characters' | 'audio' | 'video' | 'fonts'
 export type ImagePipelineFormat = 'source' | 'png' | 'jpeg' | 'webp' | 'avif' | 'jxl'
-export type AudioPipelineFormat = 'source' | 'mp3' | 'ogg' | 'opus' | 'aac' | 'm4a' | 'flac' | 'wav'
+export type AudioPipelineFormat = 'source' | 'mp3' | 'ogg' | 'opus' | 'aac' | 'm4a' | 'flac' | 'wav' | 'qaa'
 export type VideoPipelineFormat = 'source' | 'mp4' | 'webm' | 'mov' | 'mkv' | 'ogv'
 export type FontPipelineFormat = 'source' | 'woff2' | 'woff' | 'ttf' | 'otf'
 
@@ -346,8 +346,46 @@ export interface ImagePipelineOptions {
   externalTool?: AssetPipelineExternalTool
 }
 
+export interface QuaAudioSolidOptions {
+  enabled?: boolean
+  /** Compression mode. Defaults to `'lossless'` (reversible spectral IntMDCT + blank elision). */
+  mode?: 'lossless' | 'lossy'
+  /** Target compression ratio for `'lossy'` VBR mode (e.g. `8` = 8:1, `12` = 12:1). */
+  targetRatio?: number
+  /** Enable solid cross-frame clusters inside single `.qaa` streams. Defaults to `true`. */
+  solid?: boolean
+  /** Pack audio assets into a cross-track solid `.qaab` bank inside QPK bundles. Defaults to `true`. */
+  solidBank?: boolean
+  /** Maximum uncompressed structured bytes per solid chunk in `.qaab` (defaults to 512 KiB). */
+  solidChunkBudgetBytes?: number
+  /** Duration threshold (seconds) above which tracks emit standalone streaming `.qaa` files (defaults to 15s). */
+  streamThresholdSeconds?: number
+  /** Maximum raw PCM bytes per `.qaab` shard before rotating (`solid.qaab`, `solid.0001.qaab`, ...; defaults to 8 MiB). */
+  maxBankRawBytes?: number
+  /** Keep undecodable mock/placeholder audio untouched rather than aborting (defaults to `true` for implicit QPK default). */
+  allowPassthroughOnDecodeError?: boolean
+  /** Rewrite extension to `.qaa` when `solidBank` is disabled. Defaults to `false`. */
+  rewriteExtension?: boolean
+  /** Optional source-relative directory/file prefixes to include. */
+  paths?: string[]
+  /** Optional `ffmpeg` binary path when decoding non-WAV source files. */
+  ffmpegBinary?: string
+}
+
 export interface AudioPipelineOptions {
   format?: AudioPipelineFormat
+  /** QuaAudio compression mode when `format === 'qaa'` (defaults to `'lossless'`). */
+  mode?: 'lossless' | 'lossy'
+  /** QuaAudio VBR target compression ratio when `format === 'qaa'` and `mode === 'lossy'`. */
+  targetRatio?: number
+  /** Enable solid cluster coding for `format === 'qaa'` (defaults to `true`). */
+  solid?: boolean
+  /** Pack `format === 'qaa'` outputs into a QPK multi-track solid `.qaab` bank (defaults to `true` for QPK). */
+  solidBank?: boolean
+  solidChunkBudgetBytes?: number
+  streamThresholdSeconds?: number
+  maxBankRawBytes?: number
+  allowPassthroughOnDecodeError?: boolean
   codec?: string
   bitrate?: string
   sampleRate?: number
@@ -464,6 +502,7 @@ export interface NativeTextureOptions {
 
 export interface AssetBundleTarget {
   nativeTextures?: NativeTextureOptions
+  solidAudio?: boolean | QuaAudioSolidOptions
   name: string
   platform?: 'web' | 'cocos' | 'native' | 'godot' | 'unity' | (string & {})
   displayName?: string
@@ -566,6 +605,7 @@ export interface BundleDefinition {
   }
   assetTargets?: AssetBundleTarget[]
   assetTarget?: AssetBundleTarget
+  solidAudio?: boolean | QuaAudioSolidOptions
 }
 
 // Multi-bundle index for workspace
@@ -659,6 +699,7 @@ export interface QuackConfig {
   quascript?: QuackQuaScriptConfig
   assetTargets?: AssetBundleTarget[]
   assetTarget?: AssetBundleTarget
+  solidAudio?: boolean | QuaAudioSolidOptions
   projectConfig?: string | false
 
   // Workspace mode (multi-bundle)
@@ -748,6 +789,7 @@ export interface BundleOptions {
   quascript: QuackQuaScriptBundleOptions
   assetTargets: AssetBundleTarget[]
   assetTarget?: AssetBundleTarget
+  solidAudio?: boolean | QuaAudioSolidOptions
 }
 
 export interface QuackQuaScriptBundleOptions {

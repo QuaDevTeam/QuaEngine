@@ -76,6 +76,7 @@
     "@babel/parser": "catalog:",
     "@babel/traverse": "catalog:",
     "@quajs/native-contracts": "workspace:*",
+    "@quajs/quaaudio": "workspace:*",
     "@quajs/script-compiler": "workspace:*",
     "commander": "catalog:",
     "glob": "catalog:",

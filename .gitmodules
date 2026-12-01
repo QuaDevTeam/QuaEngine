@@ -1,3 +1,6 @@
 [submodule "QuaUI"]
 	path = packages/quaui
 	url = https://github.com/QuaDevTeam/QuaUI.git
+[submodule "QuaAudio"]
+	path = packages/quaaudio
+	url = https://github.com/QuaDevTeam/QuaAudio.git

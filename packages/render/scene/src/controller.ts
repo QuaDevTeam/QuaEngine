@@ -26,6 +26,7 @@ import type {
   SceneRendererSnapshotListener,
 } from './types'
 import { AudioRenderToLogicEvents, emitAudioRenderToLogic } from '@quajs/plugin-audio/contracts'
+import { isQuaAudioPointer, parseQuaAudioPointer } from '@quajs/quaaudio/header'
 import {
   clientPointToStageLogical,
   createQuaErrorPayload,
@@ -630,12 +631,36 @@ export class QuaSceneRendererController {
     const asset = await this.assets.getAsset(type, name, options)
     if (!this.started || epoch !== this.resourceEpoch)
       return undefined
+    let metadata: Record<string, unknown> | undefined = asset.mediaMetadata
+      ? { ...(asset.mediaMetadata as unknown as Record<string, unknown>) }
+      : undefined
+    if (type === 'audio' && isQuaAudioPointer(asset.data)) {
+      const globalBridge = globalThis as {
+        __quaHasQuaAudioBank?: (key: string) => boolean
+        __quaMountQuaAudioBank?: (key: string, bytes: Uint8Array) => boolean | Promise<boolean>
+      }
+      if (typeof globalBridge.__quaMountQuaAudioBank === 'function') {
+        const ptr = parseQuaAudioPointer(asset.data)
+        const bankDataName = ptr.bankPath.startsWith('data/') ? ptr.bankPath.slice(5) : ptr.bankPath
+        const bankKey = `${options.targetPackageId || 'default'}::${ptr.bankPath}`
+        if (!globalBridge.__quaHasQuaAudioBank?.(bankKey)) {
+          const bankAsset = await this.assets.getAsset('data', bankDataName, options)
+          if (!this.started || epoch !== this.resourceEpoch)
+            return undefined
+          await globalBridge.__quaMountQuaAudioBank(bankKey, bankAsset.data)
+        }
+        metadata = {
+          ...(metadata || {}),
+          quaAudioBankKey: bankKey,
+        }
+      }
+    }
     const cacheKey = `${asset.id}:${resourceKindForAsset(asset)}${this.resourceEpoch ? `:epoch:${this.resourceEpoch}` : ''}`
     return this.acquireResource(cacheKey, () => this.host.assets.createResource(resourceKindForAsset(asset), asset.data, {
       id: cacheKey,
       source: asset.path || asset.name,
       mimeType: asset.mimeType,
-      metadata: asset.mediaMetadata,
+      metadata,
     }))
   }
 

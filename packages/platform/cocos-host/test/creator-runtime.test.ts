@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto'
 import { inflateSync } from 'node:zlib'
+import { createQuaAudioPointer } from '@quajs/quaaudio/header'
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it, vi } from 'vitest'
 import { installCreatorCancellation } from '../src/creator-cancellation'
@@ -287,5 +289,26 @@ describe('concrete Creator runtime services', () => {
     expect(context.measureText).toBe(originalMeasure)
     expect(context.fillText).toBe(originalFill)
     expect(label.font.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('resolves QuaAudio QAA/QAAR stubs to content-addressed qua-media audio clips via pure-JS SHA-256', async () => {
+    const { cc, assets } = fixture()
+    class AudioClip {}
+    const clip = { addRef: vi.fn(), decRef: vi.fn(), getDuration: () => 1.25 }
+    const stub = createQuaAudioPointer({
+      bankPath: 'data/__quaaudio__/solid.qaab',
+      trackKey: 'voice/a.wav',
+      sampleRate: 48_000,
+      channels: 2,
+      precision: 'int16',
+      totalSamples: 60_000,
+    })
+    const hash = createHash('sha256').update(stub).digest('hex')
+    assets.set(`qua-media/${hash}`, clip)
+
+    const host = createCocosCreatorRuntimeHost({ cc: { ...cc, AudioClip }, rootNode: { getComponent: () => undefined }, namespace: 'test' })
+    const resource = await host.assets.createResource('audio', stub, { id: 'audio:voice/a', source: 'audio/voice/a.wav' })
+    expect(cc.resources.load).toHaveBeenCalledWith(`qua-media/${hash}`, AudioClip, expect.any(Function))
+    expect(resource.duration).toBe(1.25)
   })
 })

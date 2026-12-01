@@ -9,6 +9,7 @@ crate-type = [ "cdylib" ]
 
 [dependencies]
 godot = { version = "=0.5.5", default-features = false, features = [ "api-4-7" ] }
+quaaudio = { path = "../../../quaaudio/native" }
 rquickjs = "=0.12.1"
 
 # The C interpreter is runtime infrastructure, not application debug code.

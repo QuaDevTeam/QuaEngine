@@ -671,6 +671,9 @@ importers:
       '@quajs/plugin-embedded':
         specifier: workspace:*
         version: link:../../plugins/embedded
+      '@quajs/quaaudio':
+        specifier: workspace:*
+        version: link:../../quaaudio
       '@quajs/script-compiler':
         specifier: workspace:*
         version: link:../script-compiler
@@ -1436,6 +1439,9 @@ importers:
 
   packages/platform/cocos-host:
     dependencies:
+      '@quajs/quaaudio':
+        specifier: workspace:*
+        version: link:../../quaaudio
       '@quajs/scene-host':
         specifier: workspace:*
         version: link:../scene-host
@@ -1826,6 +1832,18 @@ importers:
         specifier: workspace:*
         version: link:../../core/store
 
+  packages/quaaudio:
+    devDependencies:
+      '@types/node':
+        specifier: ^25.6.2
+        version: 25.6.2
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.8
+        version: 4.1.8(@types/node@25.6.2)(@vitest/coverage-v8@4.1.8)(@vitest/ui@4.1.8)(happy-dom@21.0.4)(vite@8.3.8(@types/node@25.6.2)(jiti@2.7.0)(sass-embedded@1.100.0)(sass@1.100.0)(yaml@2.8.4))
+
   packages/quaui:
     devDependencies:
       happy-dom:
@@ -1982,6 +2000,9 @@ importers:
       '@quajs/pipeline':
         specifier: workspace:*
         version: link:../../core/pipeline
+      '@quajs/quaaudio':
+        specifier: workspace:*
+        version: link:../../quaaudio
       '@quajs/quaui':
         specifier: workspace:*
         version: link:../../quaui
@@ -2129,6 +2150,10 @@ importers:
         version: 3.5.45(typescript@6.0.3)
 
   packages/render/web:
+    dependencies:
+      '@quajs/quaaudio':
+        specifier: workspace:*
+        version: link:../../quaaudio
     devDependencies:
       '@quajs/assets':
         specifier: workspace:*

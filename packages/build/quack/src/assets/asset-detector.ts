@@ -64,7 +64,7 @@ const ASSET_PATTERNS = {
     },
   },
   audio: {
-    extensions: ['.mp3', '.wav', '.ogg', '.m4a', '.flac', '.aac'],
+    extensions: ['.mp3', '.wav', '.ogg', '.m4a', '.flac', '.aac', '.qaa'],
     subTypes: {
       sfx: ['sfx', 'sound', 'effect'],
       voice: ['voice', 'dialogue', 'speech'],

@@ -16,7 +16,12 @@ import {
   createInitialAudioProjection,
   dbToGain,
 } from '@quajs/plugin-audio/contracts'
+import { unmountSolidBank } from '@quajs/quaaudio'
+import { decodeQuaAudioToAudioBuffer, isQuaAudioPayload } from '@quajs/quaaudio/web-audio'
 import { getAssetWithTargetPackages, runtimePackageCandidatesFromMetadata } from './assets'
+
+const MAX_BUFFER_CACHE_BYTES = 64 * 1024 * 1024
+const MAX_SOLID_BANK_CACHE_BYTES = 16 * 1024 * 1024
 
 interface AudioRuntimeCallbacks {
   emit: <T extends AudioRenderToLogicEvent>(
@@ -77,6 +82,9 @@ export class WebAudioAudioRuntime {
   }
 
   private readonly bufferCache = new Map<string, Promise<AudioBuffer>>()
+  private readonly bufferByteSizes = new Map<string, number>()
+  private readonly solidBankCache = new Map<string, Promise<Uint8Array>>()
+  private readonly solidBankResolved = new Map<string, Uint8Array>()
   private projection = createInitialAudioProjection()
   private destroyed = false
   private unlocked = false
@@ -197,7 +205,8 @@ export class WebAudioAudioRuntime {
     }
 
     if (change.assetId.startsWith('locale:')) {
-      this.bufferCache.clear()
+      this.clearBufferCache()
+      this.clearSolidBankCache()
       for (const slot of this.getAllSlots()) {
         if (slot) {
           slot.staleBuffer = true
@@ -206,9 +215,17 @@ export class WebAudioAudioRuntime {
       return
     }
 
-    for (const key of this.bufferCache.keys()) {
+    for (const key of [...this.bufferCache.keys()]) {
       if (key === assetKey || key.startsWith(`${assetKey}::`)) {
         this.bufferCache.delete(key)
+        this.bufferByteSizes.delete(key)
+      }
+    }
+    if (change.record?.type === 'data' || change.assetId.startsWith('data:') || assetKey.includes('__quaaudio__')) {
+      for (const key of [...this.solidBankCache.keys()]) {
+        if (key === assetKey || key.startsWith(`${assetKey}::`)) {
+          this.evictSolidBankEntry(key)
+        }
       }
     }
     for (const slot of this.getAllSlots()) {
@@ -226,7 +243,8 @@ export class WebAudioAudioRuntime {
     this.collectionSlots.bgm.clear()
     this.collectionSlots.sfx.clear()
     this.collectionSlots.ambient.clear()
-    this.bufferCache.clear()
+    this.clearBufferCache()
+    this.clearSolidBankCache()
 
     if (this.context) {
       await this.context.close().catch(() => {})
@@ -711,6 +729,7 @@ export class WebAudioAudioRuntime {
     const cacheKey = `${assetKey}::${createTargetPackageKey(targetPackageIds)}`
     const cached = this.bufferCache.get(cacheKey)
     if (cached) {
+      this.touchBufferCache(cacheKey, cached)
       return cached
     }
 
@@ -722,20 +741,143 @@ export class WebAudioAudioRuntime {
 
       const asset = await getAssetWithTargetPackages(assets, 'audio', assetKey, targetPackageIds)
       const context = this.ensureContext()
+      if (isQuaAudioPayload(asset.data)) {
+        return await decodeQuaAudioToAudioBuffer(context, asset.data, async (bankDataName) => {
+          const bankKey = `${bankDataName}::${createTargetPackageKey(targetPackageIds)}`
+          let bankPromise = this.solidBankCache.get(bankKey)
+          if (bankPromise) {
+            this.touchSolidBankCache(bankKey, bankPromise)
+          }
+          else {
+            bankPromise = getAssetWithTargetPackages(assets, 'data', bankDataName, targetPackageIds)
+              .then((bankAsset) => {
+                if (this.solidBankCache.get(bankKey) === bankPromise) {
+                  this.solidBankResolved.set(bankKey, bankAsset.data)
+                  this.evictSolidBanksIfNeeded(bankKey)
+                }
+                return bankAsset.data
+              })
+            this.solidBankCache.set(bankKey, bankPromise)
+            bankPromise.catch(() => {
+              if (this.solidBankCache.get(bankKey) === bankPromise) {
+                this.evictSolidBankEntry(bankKey)
+              }
+            })
+          }
+          return await bankPromise
+        })
+      }
       const bytes = asset.data.buffer.slice(
         asset.data.byteOffset,
         asset.data.byteOffset + asset.data.byteLength,
       ) as ArrayBuffer
       return await context.decodeAudioData(bytes)
-    })()
+    })().then((buffer) => {
+      if (this.bufferCache.get(cacheKey) === promise) {
+        this.bufferByteSizes.set(cacheKey, buffer.length * buffer.numberOfChannels * 4)
+        this.evictBuffersIfNeeded(cacheKey)
+      }
+      return buffer
+    })
 
     this.bufferCache.set(cacheKey, promise)
     promise.catch(() => {
       if (this.bufferCache.get(cacheKey) === promise) {
         this.bufferCache.delete(cacheKey)
+        this.bufferByteSizes.delete(cacheKey)
       }
     })
     return promise
+  }
+
+  private touchBufferCache(key: string, promise: Promise<AudioBuffer>): void {
+    this.bufferCache.delete(key)
+    this.bufferCache.set(key, promise)
+    const size = this.bufferByteSizes.get(key)
+    if (size !== undefined) {
+      this.bufferByteSizes.delete(key)
+      this.bufferByteSizes.set(key, size)
+    }
+  }
+
+  private touchSolidBankCache(key: string, promise: Promise<Uint8Array>): void {
+    this.solidBankCache.delete(key)
+    this.solidBankCache.set(key, promise)
+    const resolved = this.solidBankResolved.get(key)
+    if (resolved !== undefined) {
+      this.solidBankResolved.delete(key)
+      this.solidBankResolved.set(key, resolved)
+    }
+  }
+
+  private evictBuffersIfNeeded(pinnedKey: string): void {
+    let totalBytes = 0
+    for (const size of this.bufferByteSizes.values()) {
+      totalBytes += size
+    }
+    if (totalBytes <= MAX_BUFFER_CACHE_BYTES) {
+      return
+    }
+    const activeKeys = new Set<string>([pinnedKey])
+    for (const slot of this.getAllSlots()) {
+      if (slot.currentTrack && slot.currentTrack.state !== 'stopped' && slot.assetKey) {
+        activeKeys.add(`${slot.assetKey}::${slot.targetPackageKey ?? ''}`)
+      }
+    }
+    for (const key of [...this.bufferCache.keys()]) {
+      if (totalBytes <= MAX_BUFFER_CACHE_BYTES) {
+        break
+      }
+      if (activeKeys.has(key)) {
+        continue
+      }
+      const size = this.bufferByteSizes.get(key) ?? 0
+      this.bufferCache.delete(key)
+      this.bufferByteSizes.delete(key)
+      totalBytes -= size
+    }
+  }
+
+  private evictSolidBanksIfNeeded(pinnedKey: string): void {
+    let totalBytes = 0
+    for (const bytes of this.solidBankResolved.values()) {
+      totalBytes += bytes.byteLength
+    }
+    if (totalBytes <= MAX_SOLID_BANK_CACHE_BYTES || this.solidBankCache.size <= 1) {
+      return
+    }
+    for (const key of [...this.solidBankCache.keys()]) {
+      if (totalBytes <= MAX_SOLID_BANK_CACHE_BYTES || this.solidBankCache.size <= 1) {
+        break
+      }
+      if (key === pinnedKey) {
+        continue
+      }
+      totalBytes -= this.solidBankResolved.get(key)?.byteLength ?? 0
+      this.evictSolidBankEntry(key)
+    }
+  }
+
+  private evictSolidBankEntry(key: string): void {
+    this.solidBankCache.delete(key)
+    const resolved = this.solidBankResolved.get(key)
+    if (resolved) {
+      this.solidBankResolved.delete(key)
+      void unmountSolidBank(resolved).catch(() => {})
+    }
+  }
+
+  private clearBufferCache(): void {
+    this.bufferCache.clear()
+    this.bufferByteSizes.clear()
+  }
+
+  private clearSolidBankCache(): void {
+    for (const bytes of this.solidBankResolved.values()) {
+      void unmountSolidBank(bytes).catch(() => {})
+    }
+    this.solidBankCache.clear()
+    this.solidBankResolved.clear()
   }
 
   private getOrCreateBus(busId: AudioBusId, context: AudioContext): BusRuntime {

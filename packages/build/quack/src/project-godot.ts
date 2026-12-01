@@ -156,8 +156,13 @@ async function generateGodotShell(stage: string, hostPackage: string, project: N
   const target = project.targets.godot!
   const addon = join(stage, 'addons/quaengine')
   await cp(join(hostPackage, 'addon'), addon, { recursive: true })
+  await mkdir(join(addon, 'runtime/vendor/quaaudio'), { recursive: true })
+  for (const file of ['Cargo.toml', 'src'])
+    await cp(resolve(hostPackage, '../../quaaudio/native', file), join(addon, 'runtime/vendor/quaaudio', file), { recursive: true })
   for (const file of ['Cargo.toml', 'Cargo.lock', 'src'])
     await cp(join(hostPackage, 'runtime', file), join(addon, 'runtime', file), { recursive: true })
+  const cargoToml = await readFile(join(addon, 'runtime/Cargo.toml'), 'utf8')
+  await writeFile(join(addon, 'runtime/Cargo.toml'), cargoToml.replace('../../../quaaudio/native', 'vendor/quaaudio'))
   await writeFile(join(addon, 'runtime/.gdignore'), '')
   const release = target.build.profile === 'release'
   const cargoTarget = join(resolve(options.cwd), 'node_modules/.cache/qua-godot-runtime')

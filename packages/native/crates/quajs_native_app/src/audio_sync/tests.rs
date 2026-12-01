@@ -300,6 +300,14 @@ impl RecordingAudioHost {
         self
     }
 
+    fn with_asset_vec(mut self, bundle_name: Option<&str>, url: &str, bytes: Vec<u8>) -> Self {
+        self.assets.insert(
+            (bundle_name.map(ToString::to_string), url.to_string()),
+            bytes,
+        );
+        self
+    }
+
     fn with_read_error(
         mut self,
         bundle_name: Option<&str>,
@@ -450,4 +458,49 @@ fn track<const N: usize>(
 
 fn set<const N: usize>(items: [&str; N]) -> BTreeSet<String> {
     items.into_iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn resolves_quaaudio_solid_bank_qaar_pointer_from_mounted_bundle() {
+    let pcm: Vec<i32> = (0..4096)
+        .map(|i| ((i as f32 * 0.1).sin() * 10_000.0) as i32)
+        .collect();
+    let pcm_f32 = quaaudio::pcm_i32_to_f32(&pcm, quaaudio::SamplePrecision::Int16);
+    let (bank_bytes, metas) = quaaudio::build_solid_bank(
+        &[quaaudio::BankTrackInput {
+            key: "default:audio/voice/line-01.ogg".to_string(),
+            sample_rate: 48_000,
+            channels: 1,
+            precision: quaaudio::SamplePrecision::Int16,
+            mode: quaaudio::CodecMode::Lossless,
+            pcm_i32: pcm,
+            pcm_f32,
+        }],
+        quaaudio::DEFAULT_SOLID_CHUNK_BUDGET,
+    )
+    .unwrap();
+    let stub = quaaudio::create_qaar_stub("data/__quaaudio__/solid.qaab", &metas[0]);
+
+    let mounted = bundle("base", None, Some("base"));
+    let host = RecordingAudioHost::new()
+        .with_bundle(mounted)
+        .with_asset_vec(Some("base"), "voice/line-01.ogg", stub)
+        .with_asset_vec(
+            Some("base"),
+            "assets/data/__quaaudio__/solid.qaab",
+            bank_bytes,
+        );
+
+    let mut tr = track("voice-1", "voice/line-01.ogg", ["base"]);
+    tr.asset_type = "audio".to_string();
+    let plan = plan([command(AudioBackendCommandKind::LoadAsset, Some(tr))]);
+
+    let report = sync_audio_assets_from_host(&host, &plan);
+    assert!(
+        report.is_ok(),
+        "QAAR solid bank should resolve: {:?}",
+        report.failures
+    );
+    assert_eq!(report.loaded_count, 1);
+    assert_eq!(&report.loaded_assets[0].backend_load.bytes[0..4], b"QAAP");
 }

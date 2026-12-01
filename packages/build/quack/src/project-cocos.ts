@@ -14,7 +14,7 @@ import { AssetPipelinePlugin } from './plugins/asset-pipeline'
 import { createQuaProjectAssetTargets, loadQuaProjectConfig, syncQuaProjectCocos } from './project'
 import { createQuaHostCompatibility } from './project-host-compatibility'
 import { emitQuaTargetBundleManifest } from './project-target-bundle'
-import { readQpkSummary } from './qpk-reader'
+import { readQpkBundle, readQpkSummary } from './qpk-reader'
 import { assertStandaloneRuntimeCode } from './standalone-runtime-validation'
 import { WorkspaceManager } from './workspace/workspace'
 
@@ -101,6 +101,39 @@ export async function buildQuaProjectCocosWorkspace(options: QuaCocosWorkspaceBu
       const summary = await readQpkSummary(join(stage, file))
       if (!summary.manifest || summary.errors.length)
         throw new Error(`Invalid Cocos QPK: ${definition.name}`)
+      if (Object.keys(summary.manifest.assets.audio || {}).length > 0) {
+        const { assets } = await readQpkBundle(join(stage, file))
+        const hasQuaAudio = [...assets.values()].some(bytes => bytes.length >= 4 && (bytes.subarray(0, 4).toString('ascii') === 'QAA1' || bytes.subarray(0, 4).toString('ascii') === 'QAAR'))
+        if (hasQuaAudio) {
+          const codec = await import('@quajs/quaaudio')
+          const mediaDir = join(stage, 'assets/resources/qua-media')
+          await mkdir(mediaDir, { recursive: true })
+          const openedBanks = new Set<Uint8Array>()
+          try {
+            for (const [name, bytes] of assets) {
+              if (codec.isQuaAudio(bytes)) {
+                const decoded = await codec.decodeQuaAudio(bytes)
+                const hash = createHash('sha256').update(bytes).digest('hex')
+                await writeFile(join(mediaDir, `${hash}.wav`), codec.encodeDecodedToWav(decoded))
+              }
+              else if (codec.isQuaAudioPointer(bytes)) {
+                const ptr = codec.parseQuaAudioPointer(bytes)
+                const bankBytes = assets.get(`assets/${ptr.bankPath}`) ?? assets.get(ptr.bankPath)
+                if (!bankBytes)
+                  throw new Error(`Missing QuaAudio solid bank "${ptr.bankPath}" referenced by ${name}`)
+                openedBanks.add(bankBytes)
+                const decoded = await codec.decodeSolidBankTrack(bankBytes, ptr.trackKey)
+                const hash = createHash('sha256').update(bytes).digest('hex')
+                await writeFile(join(mediaDir, `${hash}.wav`), codec.encodeDecodedToWav(decoded))
+              }
+            }
+          }
+          finally {
+            for (const bankBytes of openedBanks)
+              await codec.unmountSolidBank(bankBytes).catch(() => {})
+          }
+        }
+      }
       const resource = `qua/${definition.name}`
       await mkdir(join(stage, 'assets/resources/qua'), { recursive: true })
       // .bin is Creator's compiled CCON format. QPK is opaque BufferAsset data.

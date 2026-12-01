@@ -23,6 +23,9 @@ const externalPackages = [
   // QuaJS packages
   '@quajs/logger',
   '@quajs/native-contracts',
+  '@quajs/quaaudio',
+  '@quajs/quaaudio/header',
+  '@quajs/quaaudio/quack',
   '@quajs/quack',
   '@quajs/quack/plugins',
   '@quajs/script-compiler',

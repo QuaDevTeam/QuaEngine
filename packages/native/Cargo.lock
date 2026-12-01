@@ -2345,6 +2345,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0c5ccf5294c6ccd63a74f1565028353830a9c2f5eb0c682c355c471726a6e3f"
 
 [[package]]
+name = "quaaudio"
+version = "0.1.0"
+
+[[package]]
 name = "quajs_native_app"
 version = "0.1.0"
 dependencies = [
@@ -2357,6 +2361,7 @@ dependencies = [
  "mp4",
  "openh264",
  "pollster",
+ "quaaudio",
  "quajs_native_runtime",
  "quajs_wgpu_renderer",
  "rodio",

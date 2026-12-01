@@ -170,10 +170,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "quaaudio"
+version = "0.1.0"
+
+[[package]]
 name = "quajs_godot_runtime"
 version = "0.1.0"
 dependencies = [
  "godot",
+ "quaaudio",
  "rquickjs",
 ]
 

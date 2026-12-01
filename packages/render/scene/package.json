@@ -191,6 +191,7 @@
   "dependencies": {
     "@quajs/assets": "workspace:*",
     "@quajs/pipeline": "workspace:*",
+    "@quajs/quaaudio": "workspace:*",
     "@quajs/quaui": "workspace:*",
     "@quajs/render-core": "workspace:*",
     "@quajs/scene-host": "workspace:*"
