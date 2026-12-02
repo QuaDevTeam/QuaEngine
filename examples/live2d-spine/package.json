@@ -1,0 +1,33 @@
+{
+  "name": "@quajs/example-live2d-spine",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Runnable Live2D Cubism 5 & Spine 4.2 WebGL example using public official sample assets",
+  "license": "Apache-2.0",
+  "scripts": {
+    "fetch-assets": "node ./scripts/fetch-assets.mjs",
+    "dev": "node ./scripts/fetch-assets.mjs && vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4179",
+    "typecheck": "tsc --noEmit",
+    "smoke": "node ./scripts/fetch-assets.mjs && pnpm build && node ./scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "@quajs/assets": "workspace:*",
+    "@quajs/assets-web": "workspace:*",
+    "@quajs/engine": "workspace:*",
+    "@quajs/plugin-animation": "workspace:*",
+    "@quajs/plugin-live2d": "workspace:*",
+    "@quajs/plugin-settings": "workspace:*",
+    "@quajs/plugin-spine": "workspace:*",
+    "@quajs/render-core": "workspace:*",
+    "@quajs/renderer-web": "workspace:*",
+    "@quajs/store": "workspace:*"
+  },
+  "devDependencies": {
+    "playwright": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

@@ -12,6 +12,7 @@ packages:
   - packages/services/*
   - ai/*
   - demo
+  - examples/*
   - packages/build/*
   - packages/core/*
   - packages/editor/*
@@ -87,7 +88,9 @@ catalog:
   '@quajs/plugin-background': ^0.1.0
   '@quajs/plugin-backlog': ^0.1.0
   '@quajs/plugin-fonts': ^0.1.0
+  '@quajs/plugin-live2d': ^0.1.0
   '@quajs/plugin-settings': ^0.1.0
+  '@quajs/plugin-spine': ^0.1.0
   '@quajs/plugin-sprite': ^0.1.0
   '@quajs/quaaudio': ^0.1.0
   '@quajs/quack': ^0.1.0

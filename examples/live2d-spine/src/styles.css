@@ -1,0 +1,212 @@
+:root {
+  color-scheme: dark;
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0c101b;
+  color: #f3f6ff;
+}
+
+#stage-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.qua-renderer,
+.qua-renderer *,
+.qua-renderer *::before,
+.qua-renderer *::after {
+  box-sizing: border-box;
+}
+
+.qua-renderer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.qua-stage-frame {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  background: #060912;
+}
+
+.qua-stage-viewport {
+  position: absolute;
+  overflow: clip;
+}
+
+.qua-stage {
+  position: relative;
+  overflow: clip;
+  transform-origin: top left;
+  background:
+    radial-gradient(circle at 22% 24%, rgba(56, 189, 248, 0.2), transparent 45%),
+    radial-gradient(circle at 78% 28%, rgba(168, 85, 247, 0.2), transparent 46%),
+    linear-gradient(180deg, #1b2440 0%, #141c33 56%, #241e3a 100%);
+}
+
+.qua-stage-scene,
+.qua-stage-scene-content,
+.qua-stage-subject,
+.qua-stage-plane,
+.qua-stage-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+
+.qua-stage-safe {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.qua-character-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.qua-character {
+  position: absolute;
+  display: block;
+  width: max-content;
+  height: max-content;
+  left: var(--qua-character-left, 50%);
+  top: var(--qua-character-top, 50%);
+  transform: translate(var(--qua-character-anchor-x, -50%), var(--qua-character-anchor-y, -50%))
+    scale(var(--qua-character-scale, 1)) rotate(calc(var(--qua-character-rotation, 0) * 1deg));
+  opacity: var(--qua-character-opacity, 1);
+  z-index: var(--qua-character-layer, 1);
+  pointer-events: none;
+}
+
+.qua-character.is-hidden {
+  opacity: 0;
+}
+
+.qua-live2d-canvas,
+.qua-spine-canvas {
+  display: block;
+  background: transparent;
+}
+
+.qua-dialogue-box {
+  position: absolute;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  bottom: 28px;
+  width: min(1160px, 88%);
+  padding: 16px 26px;
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(10, 15, 30, 0.84);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 18px 45px rgba(0, 0, 0, 0.45);
+  z-index: 40;
+}
+
+.qua-dialogue-speaker {
+  font-size: 24px;
+  font-weight: 700;
+  color: #7dd3fc;
+  margin-bottom: 6px;
+}
+
+.qua-dialogue-text {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.45;
+  color: #f8fafc;
+}
+
+#hud {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 90;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(9, 13, 24, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+.hud-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+#status {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #bae6fd;
+  font-size: 12px;
+}
+
+#controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.control-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.group-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  margin-right: 2px;
+}
+
+button {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.88);
+  color: #f1f5f9;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: rgba(51, 65, 85, 0.96);
+  border-color: rgba(125, 211, 252, 0.65);
+}

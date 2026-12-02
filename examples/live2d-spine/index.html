@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>QuaEngine — Live2D Cubism 5 & Spine 4.2 Real Asset Example</title>
+  </head>
+  <body>
+    <main id="app">
+      <div id="stage-root"></div>
+
+      <header id="hud">
+        <div class="hud-title">
+          <strong>QuaEngine Dynamic 2D Stage</strong>
+          <span id="status">Booting...</span>
+        </div>
+
+        <div id="controls">
+          <div class="control-group">
+            <span class="group-label">Haru (Live2D Character)</span>
+            <button type="button" data-action="haru-neutral">Neutral</button>
+            <button type="button" data-action="haru-happy">Happy</button>
+            <button type="button" data-action="haru-surprised">Surprised</button>
+            <button type="button" data-action="haru-tap">TapBody</button>
+            <button type="button" data-action="speak-haru">Speak</button>
+          </div>
+
+          <div class="control-group">
+            <span class="group-label">Mina (Spine Character)</span>
+            <button type="button" data-action="mina-casual">Casual</button>
+            <button type="button" data-action="mina-dress">Dress</button>
+            <button type="button" data-action="mina-cape">Cape</button>
+            <button type="button" data-action="speak-mina">Speak</button>
+          </div>
+
+          <div class="control-group">
+            <span class="group-label">Stage Instances & Save</span>
+            <button type="button" data-action="spineboy-jump">Spineboy Jump</button>
+            <button type="button" data-action="save-reload">Save / Clear / Reload</button>
+          </div>
+        </div>
+      </header>
+    </main>
+
+    <script src="/@public-assets/sdk/live2dcubismcore.min.js"></script>
+    <script src="/@public-assets/sdk/spine-webgl.js"></script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
