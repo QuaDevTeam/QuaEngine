@@ -4,6 +4,7 @@ export { createSceneRendererActions as createUnityRendererActions } from '@quajs
 export { QuaSceneRendererController as QuaUnityRendererController } from '@quajs/renderer-scene'
 export { emptySceneView as emptyUnityView } from '@quajs/renderer-scene'
 export { defineSceneRendererPlugin as defineUnityRendererPlugin } from '@quajs/renderer-scene'
+export { type CharacterSceneEmbedMetadata as CharacterUnityEmbedMetadata, createEmbedSceneRendererPlugin as createEmbedUnityRendererPlugin, embedSceneRendererPlugin as embedUnityRendererPlugin, type EmbedSceneRendererPluginOptions as EmbedUnityRendererPluginOptions, type EmbedSceneStageLayerItem as EmbedUnityStageLayerItem, type EmbedSceneStagePlane as EmbedUnityStagePlane } from '@quajs/renderer-scene'
 export { createFontsSceneRendererPlugin as createFontsUnityRendererPlugin } from '@quajs/renderer-scene'
 export { fontsSceneRendererPlugin as fontsUnityRendererPlugin } from '@quajs/renderer-scene'
 export { createVisualNovelSceneRendererPlugins as createVisualNovelUnityRendererPlugins } from '@quajs/renderer-scene'

@@ -2,10 +2,20 @@ import type { ViewCharacterProjection } from '@quajs/render-core'
 import type { CharacterLightingSvgNode, CharacterPresencePhase, CharacterTransitionConfig } from '@quajs/renderer-web/plugins/character'
 import { resolveSpriteReference } from '@quajs/plugin-sprite/contracts'
 import { characterProjectionVars, projectCharacter, resolveCharacterPositionAnchor, runtimePackageCandidatesFromMetadata } from '@quajs/renderer-web'
-import { characterLightingSvg, createCharacterLightingId, resolveCharacterTransitionOptions } from '@quajs/renderer-web/plugins/character'
-import { computed, defineComponent, h, onBeforeUnmount, ref, watch } from 'vue'
+import {
+  characterLightingSvg,
+  createCharacterLightingId,
+  disposeWebCharacterVisualsInSubtree,
+  hasWebCharacterVisualRenderer,
+  renderWebCharacterVisual,
+  resolveCharacterTransitionOptions,
+  resolveWebCharacterVisualRenderer,
+  subscribeWebCharacterVisualRenderers,
+} from '@quajs/renderer-web/plugins/character'
+import { computed, defineComponent, h, inject, onBeforeUnmount, ref, watch } from 'vue'
 import { useProjectionProps } from '../../components/projection'
 import { useAnimationClock, useAnimations, useBackground, useCharacters, useRendererActions } from '../../composables'
+import { QuaRendererContextKey } from '../../context'
 import { QuaSprite } from '../sprite'
 
 export interface CharacterVueRendererLayerOptions {
@@ -32,18 +42,87 @@ export const QuaCharacter = defineComponent({
     },
   },
   setup(props: any) {
+    const renderer = inject(QuaRendererContextKey, undefined)
     const background = useBackground()
+    const visualHost = ref<HTMLElement>()
+    const visualRegistryVersion = ref(0)
     const lightingId = createCharacterLightingId()
-    const lighting = computed(() => props.character.sprite && props.character.visible
+    let stopVisualSubscription: (() => void) | undefined
+    watch(() => renderer?.pipeline.value, (pipeline) => {
+      stopVisualSubscription?.()
+      stopVisualSubscription = pipeline
+        ? subscribeWebCharacterVisualRenderers(pipeline, () => {
+            visualRegistryVersion.value += 1
+          })
+        : undefined
+    }, { immediate: true })
+
+    const customVisualRenderer = computed(() => {
+      void visualRegistryVersion.value
+      return renderer
+        ? resolveWebCharacterVisualRenderer(renderer.pipeline.value, props.character, renderer.view.value)
+        : undefined
+    })
+    const hasCustomVisual = computed(() => {
+      void visualRegistryVersion.value
+      return Boolean(renderer && hasWebCharacterVisualRenderer(renderer.pipeline.value, props.character, renderer.view.value))
+    })
+    const lighting = computed(() => (hasCustomVisual.value || props.character.sprite) && props.character.visible
       ? characterLightingSvg(lightingId, background.value?.characterLighting)
       : undefined)
     const className = computed(() => ['qua-character', props.character.visible ? 'is-visible' : 'is-hidden'])
     const spriteReference = computed(() => resolveSpriteReference(props.character.sprite))
+
+    const syncCustomVisual = () => {
+      const host = visualHost.value
+      if (!host || !renderer) {
+        return
+      }
+      if (!hasCustomVisual.value) {
+        disposeWebCharacterVisualsInSubtree(renderer.pipeline.value, host)
+        host.replaceChildren()
+        return
+      }
+      const previousChild = host.firstElementChild
+      const nextElement = renderWebCharacterVisual({
+        controller: renderer.web,
+        document: host.ownerDocument,
+        view: renderer.view.value,
+        previousElement: host,
+      }, props.character)
+      if (previousChild && previousChild !== nextElement) {
+        disposeWebCharacterVisualsInSubtree(renderer.pipeline.value, previousChild)
+      }
+      if (nextElement) {
+        if (host.firstChild !== nextElement || host.childNodes.length !== 1) {
+          host.replaceChildren(nextElement)
+        }
+      }
+      else {
+        host.replaceChildren()
+      }
+    }
+
+    watch(
+      [visualHost, visualRegistryVersion, () => props.character, () => renderer?.view.value, () => renderer?.assetRevision.value],
+      syncCustomVisual,
+      { immediate: true, flush: 'post' },
+    )
+
+    onBeforeUnmount(() => {
+      stopVisualSubscription?.()
+      stopVisualSubscription = undefined
+      if (visualHost.value && renderer) {
+        disposeWebCharacterVisualsInSubtree(renderer.pipeline.value, visualHost.value)
+      }
+    })
+
     const sharedAttrs = () => ({
       'class': className.value,
       'data-character-id': props.character.id,
       'data-character-presence': props.presence,
       'data-character-visible': props.character.visible ? 'true' : 'false',
+      'data-character-visual': customVisualRenderer.value?.id,
       'data-character-anchor': resolveCharacterPositionAnchor(props.character.position),
       'data-character-x': props.character.position?.x,
       'data-character-y': props.character.position?.y,
@@ -58,18 +137,26 @@ export const QuaCharacter = defineComponent({
       'aria-hidden': 'true',
     })
 
-    return () => h('div', sharedAttrs(), props.character.sprite
-      ? [
+    return () => {
+      if (hasCustomVisual.value) {
+        return h('div', sharedAttrs(), [
           ...(lighting.value ? [renderLightingNode(lighting.value)] : []),
-          h(QuaSprite, {
-            alt: props.character.name,
-            sprite: props.character.sprite,
-            expression: props.character.expression,
-            animationTargetPrefix: props.character.id,
-            targetPackageIds: runtimePackageCandidatesFromMetadata(props.character.metadata),
-          }),
-        ]
-      : undefined)
+          h('div', { ref: visualHost, class: 'qua-character-visual-host' }),
+        ])
+      }
+      return h('div', sharedAttrs(), props.character.sprite
+        ? [
+            ...(lighting.value ? [renderLightingNode(lighting.value)] : []),
+            h(QuaSprite, {
+              alt: props.character.name,
+              sprite: props.character.sprite,
+              expression: props.character.expression,
+              animationTargetPrefix: props.character.id,
+              targetPackageIds: runtimePackageCandidatesFromMetadata(props.character.metadata),
+            }),
+          ]
+        : undefined)
+    }
   },
 })
 

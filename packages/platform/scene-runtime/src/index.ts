@@ -35,6 +35,10 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
   const videoResults = new Map<string, { playbackId: string, apply: (outcome: 'ended' | 'error') => void }>()
   const frames = new Map<number, (time: number) => void>()
   const captures = new Map<string, { resolve: (capture: SceneHostCaptureResult) => void, reject: (error: Error) => void }>()
+  const live2dMotionListeners = new Map<string, Set<(payload: { playbackId: string, group: string, index?: number, name?: string }) => void>>()
+  const spineAnimListeners = new Map<string, Set<(payload: { playbackId: string, trackIndex: number, animation: string }) => void>>()
+  const embedEventListeners = new Map<string, Set<(event: string, payload?: Record<string, unknown>) => void>>()
+  const activeDynamicDisposers = new Set<() => void>()
   let destroyed = false
   const root = { id: 'root', kind: 'root' }
   nodes.set(root.id, root)
@@ -78,6 +82,27 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
       else if (event.type === 'audio-ended') {
         for (const listener of ended.get(event.id || '') || [])
           listener()
+      }
+      else if (event.type === 'live2d-motion-ended') {
+        const payload = entry as { id?: string, playbackId?: string, group?: string, index?: number, name?: string }
+        if (payload.id && payload.playbackId && payload.group) {
+          for (const listener of live2dMotionListeners.get(payload.id) || [])
+            listener({ playbackId: payload.playbackId, group: payload.group, ...(payload.index !== undefined ? { index: payload.index } : {}), ...(payload.name !== undefined ? { name: payload.name } : {}) })
+        }
+      }
+      else if (event.type === 'spine-animation-ended') {
+        const payload = entry as { id?: string, playbackId?: string, trackIndex?: number, animation?: string }
+        if (payload.id && payload.playbackId && payload.trackIndex !== undefined && payload.animation) {
+          for (const listener of spineAnimListeners.get(payload.id) || [])
+            listener({ playbackId: payload.playbackId, trackIndex: payload.trackIndex, animation: payload.animation })
+        }
+      }
+      else if (event.type === 'embed-event') {
+        const payload = entry as { id?: string, event?: string, payload?: Record<string, unknown> }
+        if (payload.id && payload.event) {
+          for (const listener of embedEventListeners.get(payload.id) || [])
+            listener(payload.event, payload.payload)
+        }
       }
       else if (event.type === 'capture-ready') {
         const result = entry as { id: string, path?: string, error?: string, mimeType: string, width: number, height: number }
@@ -294,6 +319,259 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
       registerFontFace: (resource, options) => call('font_register', { resource: resource.id, options }),
       unregisterFontFace: id => call('font_unregister', { id }),
     },
+    live2d: {
+      async mountModel(node, mountOptions) {
+        const id = mountOptions.id || `live2d${++sequence}`
+        const leased: SceneHostResource[] = []
+        const leaseBinary = async (kind: 'custom' | 'texture', bytes: Uint8Array, source: string, mimeType?: string) => {
+          try {
+            const res = await host.assets.createResource(kind, bytes, { source, mimeType })
+            leased.push(res)
+            return res
+          }
+          catch (error) {
+            if (kind === 'texture') {
+              const fallback = await host.assets.createResource('custom', bytes, { source, mimeType })
+              leased.push(fallback)
+              return fallback
+            }
+            throw error
+          }
+        }
+        const releaseLeased = (items: SceneHostResource[]) => {
+          for (const res of items)
+            release(res)
+        }
+        const serializeModel = async (opts: typeof mountOptions) => {
+          const prev = leased.splice(0, leased.length)
+          try {
+            const mocResource = await leaseBinary('custom', opts.mocBytes, opts.modelPath, 'application/octet-stream')
+            const textureResources = await Promise.all(opts.textures.map(async tex => ({
+              path: tex.path,
+              resource: (await leaseBinary('texture', tex.bytes, tex.path, tex.mimeType)).id,
+              mimeType: tex.mimeType,
+            })))
+            releaseLeased(prev)
+            return {
+              id,
+              tag: 'live2d',
+              node: node.id,
+              modelPath: opts.modelPath,
+              manifestJson: opts.manifestJson,
+              mocResource: mocResource.id,
+              textures: textureResources,
+              physicsJson: opts.physicsJson,
+              poseJson: opts.poseJson,
+              expressions: opts.expressions,
+              motions: opts.motions,
+              width: opts.width,
+              height: opts.height,
+              expression: opts.expression,
+              motion: opts.motion,
+              params: opts.params,
+              lipSync: opts.lipSync,
+              autoBlink: opts.autoBlink,
+              autoBreath: opts.autoBreath,
+              physics: opts.physics,
+              lookAt: opts.lookAt,
+              contentPackageId: opts.contentPackageId,
+              metadata: opts.metadata,
+            }
+          }
+          catch (error) {
+            releaseLeased(leased.splice(0, leased.length))
+            leased.push(...prev)
+            throw error
+          }
+        }
+        try {
+          call('live2d_mount', await serializeModel(mountOptions))
+        }
+        catch (error) {
+          releaseLeased(leased.splice(0, leased.length))
+          throw error
+        }
+        let disposed = false
+        const dispose = () => {
+          if (disposed)
+            return
+          disposed = true
+          activeDynamicDisposers.delete(dispose)
+          live2dMotionListeners.delete(id)
+          releaseLeased(leased.splice(0, leased.length))
+          call('live2d_dispose', { id })
+        }
+        activeDynamicDisposers.add(dispose)
+        return {
+          async update(nextOptions) {
+            if (!disposed)
+              call('live2d_update', await serializeModel(nextOptions))
+          },
+          playMotion(motion) {
+            if (!disposed)
+              call('live2d_motion', { id, motion })
+          },
+          onMotionEnded(listener) {
+            const set = live2dMotionListeners.get(id) || new Set()
+            set.add(listener)
+            live2dMotionListeners.set(id, set)
+            return () => set.delete(listener)
+          },
+          dispose,
+        }
+      },
+    },
+    spine: {
+      async mountSkeleton(node, mountOptions) {
+        const id = mountOptions.id || `spine${++sequence}`
+        const leased: SceneHostResource[] = []
+        const leaseBinary = async (kind: 'custom' | 'texture', bytes: Uint8Array, source: string, mimeType?: string) => {
+          try {
+            const res = await host.assets.createResource(kind, bytes, { source, mimeType })
+            leased.push(res)
+            return res
+          }
+          catch (error) {
+            if (kind === 'texture') {
+              const fallback = await host.assets.createResource('custom', bytes, { source, mimeType })
+              leased.push(fallback)
+              return fallback
+            }
+            throw error
+          }
+        }
+        const releaseLeased = (items: SceneHostResource[]) => {
+          for (const res of items)
+            release(res)
+        }
+        const serializeSkeleton = async (opts: typeof mountOptions) => {
+          const prev = leased.splice(0, leased.length)
+          try {
+            const skeletonResource = await leaseBinary('custom', opts.skeletonBytes, opts.skeletonPath, opts.format === 'binary' ? 'application/octet-stream' : 'application/json')
+            const pageResources = await Promise.all(opts.pages.map(async page => ({
+              name: page.name,
+              path: page.path,
+              resource: (await leaseBinary('texture', page.bytes, page.path, page.mimeType)).id,
+              mimeType: page.mimeType,
+            })))
+            releaseLeased(prev)
+            return {
+              id,
+              tag: 'spine',
+              node: node.id,
+              skeletonPath: opts.skeletonPath,
+              atlasPath: opts.atlasPath,
+              format: opts.format,
+              skeletonResource: skeletonResource.id,
+              skeletonText: opts.skeletonText,
+              atlasText: opts.atlasText,
+              pages: pageResources,
+              premultipliedAlpha: opts.premultipliedAlpha,
+              width: opts.width,
+              height: opts.height,
+              skin: opts.skin,
+              skins: opts.skins,
+              defaultMix: opts.defaultMix,
+              timeScale: opts.timeScale,
+              tracks: opts.tracks,
+              lipSync: opts.lipSync,
+              contentPackageId: opts.contentPackageId,
+              metadata: opts.metadata,
+            }
+          }
+          catch (error) {
+            releaseLeased(leased.splice(0, leased.length))
+            leased.push(...prev)
+            throw error
+          }
+        }
+        try {
+          call('spine_mount', await serializeSkeleton(mountOptions))
+        }
+        catch (error) {
+          releaseLeased(leased.splice(0, leased.length))
+          throw error
+        }
+        let disposed = false
+        const dispose = () => {
+          if (disposed)
+            return
+          disposed = true
+          activeDynamicDisposers.delete(dispose)
+          spineAnimListeners.delete(id)
+          releaseLeased(leased.splice(0, leased.length))
+          call('spine_dispose', { id })
+        }
+        activeDynamicDisposers.add(dispose)
+        return {
+          async update(nextOptions) {
+            if (!disposed)
+              call('spine_update', await serializeSkeleton(nextOptions))
+          },
+          onAnimationEnded(listener) {
+            const set = spineAnimListeners.get(id) || new Set()
+            set.add(listener)
+            spineAnimListeners.set(id, set)
+            return () => set.delete(listener)
+          },
+          dispose,
+        }
+      },
+    },
+    embed: {
+      mountEmbed(node, mountOptions) {
+        const id = mountOptions.id || `embed${++sequence}`
+        call('embed_mount', {
+          id,
+          nodeId: mountOptions.nodeId,
+          type: mountOptions.type,
+          src: mountOptions.src,
+          node: node.id,
+          width: mountOptions.width,
+          height: mountOptions.height,
+          props: mountOptions.props,
+          contentPackageId: mountOptions.contentPackageId,
+          requiredRuntimePackages: mountOptions.requiredRuntimePackages,
+          metadata: mountOptions.metadata,
+        })
+        let disposed = false
+        const dispose = () => {
+          if (disposed)
+            return
+          disposed = true
+          activeDynamicDisposers.delete(dispose)
+          embedEventListeners.delete(id)
+          call('embed_dispose', { id, nodeId: mountOptions.nodeId, type: mountOptions.type, src: mountOptions.src })
+        }
+        activeDynamicDisposers.add(dispose)
+        return {
+          update(nextOptions) {
+            if (!disposed) {
+              call('embed_update', {
+                id,
+                nodeId: nextOptions.nodeId,
+                type: nextOptions.type,
+                src: nextOptions.src,
+                node: node.id,
+                width: nextOptions.width,
+                height: nextOptions.height,
+                props: nextOptions.props,
+                contentPackageId: nextOptions.contentPackageId,
+                requiredRuntimePackages: nextOptions.requiredRuntimePackages,
+                metadata: nextOptions.metadata,
+              })
+            }
+          },
+          onEvent(listener) {
+            const set = embedEventListeners.get(id) || new Set()
+            set.add(listener)
+            embedEventListeners.set(id, set)
+            return () => set.delete(listener)
+          },
+          dispose,
+        }
+      },
+    },
     input: { onInput(listener) {
       inputs.add(listener)
       return () => inputs.delete(listener)
@@ -331,6 +609,9 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
         return
       destroyed = true
       disposeTick()
+      for (const disposeDynamic of [...activeDynamicDisposers])
+        disposeDynamic()
+      activeDynamicDisposers.clear()
       for (const pending of captures.values())
         pending.reject(new Error('Scene host destroyed during capture'))
       captures.clear()
@@ -338,6 +619,9 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
       layouts.clear()
       frames.clear()
       ended.clear()
+      live2dMotionListeners.clear()
+      spineAnimListeners.clear()
+      embedEventListeners.clear()
       leases.clear()
       nodes.clear()
       children.clear()
@@ -348,5 +632,11 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
   }
   if (options.capabilities?.capture === false)
     delete host.capture
+  if (options.capabilities?.live2d === false)
+    delete host.live2d
+  if (options.capabilities?.spine === false)
+    delete host.spine
+  if (options.capabilities?.embed === false)
+    delete host.embed
   return host
 }

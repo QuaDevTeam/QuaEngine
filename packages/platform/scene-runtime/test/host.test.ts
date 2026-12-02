@@ -152,3 +152,42 @@ it('dispatches a video result only to the matching live playback instance', () =
   expect(old).not.toHaveBeenCalled()
   host.destroy()
 })
+
+it('leases resources and bridges live2d, spine, and embed RPCs + reverse completion ticks', async () => {
+  const { host, calls } = fixture()
+  const parent = host.nodes.createNode('stage')
+  const motionEvents: unknown[] = []
+  const l2dHandle = await host.live2d!.mountModel(parent, {
+    id: 'l2d-1',
+    modelPath: 'live2d/haru/haru.model3.json',
+    manifestJson: { Version: 3 },
+    mocBytes: new Uint8Array([1, 2, 3]),
+    textures: [{ path: 'textures/00.png', bytes: new Uint8Array([4, 5]), mimeType: 'image/png' }],
+    width: 300,
+    height: 400,
+    expression: 'smile',
+  })
+  l2dHandle.onMotionEnded?.(payload => void motionEvents.push(payload))
+  expect(calls.some(call => call.method === 'live2d_mount' && call.args.expression === 'smile')).toBe(true)
+
+  for (const listener of tick.listeners) {
+    listener(10, [{ type: 'live2d-motion-ended', id: 'l2d-1', playbackId: 'm-1', group: 'TapBody', index: 0 }])
+  }
+  expect(motionEvents).toEqual([{ playbackId: 'm-1', group: 'TapBody', index: 0 }])
+
+  const embedEvents: unknown[] = []
+  const embedHandle = await host.embed!.mountEmbed(parent, { id: 'e-1', nodeId: 'card', type: 'shaderCard', src: 'embeds/card.wgsl', props: { glow: 1 }, width: 120, height: 80 })
+  embedHandle?.onEvent?.((event, payload) => void embedEvents.push({ event, payload }))
+  expect(calls.some(call => call.method === 'embed_mount' && call.args.type === 'shaderCard' && call.args.src === 'embeds/card.wgsl')).toBe(true)
+  for (const listener of tick.listeners) {
+    listener(20, [{ type: 'embed-event', id: 'e-1', event: 'ready', payload: { ok: true } }])
+  }
+  expect(embedEvents).toEqual([{ event: 'ready', payload: { ok: true } }])
+
+  await l2dHandle.dispose()
+  expect(calls.filter(call => call.method === 'resource_release')).toHaveLength(2)
+  expect(calls.some(call => call.method === 'live2d_dispose' && call.args.id === 'l2d-1')).toBe(true)
+
+  host.destroy()
+  expect(calls.some(call => call.method === 'embed_dispose' && call.args.id === 'e-1')).toBe(true)
+})

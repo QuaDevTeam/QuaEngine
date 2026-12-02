@@ -1,4 +1,5 @@
 import type { GodotNativeBridge } from '../src/bridge'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { createGodotHost } from '../src'
 import { resourcePath, storagePath } from '../src/bridge'
@@ -123,6 +124,52 @@ describe('godot native host', () => {
     expect(await restarted.getSnapshot('keep')).toMatchObject({ createdAt: date, data: { bytes: new Uint8Array([0, 255]) } })
     expect(await restarted.getSnapshot('new')).toBeUndefined()
     expect(await host.storage.list('qua-store/transaction-backups')).toEqual([])
+    host.destroy()
+  })
+
+  it('exposes live2d, spine, and embed capabilities and disposes mounts cleanly', async () => {
+    const { host, calls } = fixture()
+    expect(host.capabilities).toMatchObject({ live2d: true, spine: true, embed: true })
+    const parent = host.nodes.createNode('embed')
+    const spineEvents: unknown[] = []
+    const spineHandle = await host.spine!.mountSkeleton(parent, {
+      id: 'spine-1',
+      skeletonPath: 'spine/hero.json',
+      atlasPath: 'spine/hero.atlas',
+      format: 'json',
+      skeletonBytes: new Uint8Array([9, 8]),
+      skeletonText: '{}',
+      atlasText: 'hero.png',
+      pages: [{ name: 'hero.png', path: 'spine/hero.png', bytes: new Uint8Array([1]) }],
+      tracks: [{ trackIndex: 0, playbackId: 't-1', animation: 'idle', loop: false }],
+    })
+    spineHandle.onAnimationEnded?.(payload => void spineEvents.push(payload))
+    for (const listener of tick.listeners) {
+      listener(5, [{ type: 'spine-animation-ended', id: 'spine-1', playbackId: 't-1', trackIndex: 0, animation: 'idle' }])
+    }
+    expect(spineEvents).toEqual([{ playbackId: 't-1', trackIndex: 0, animation: 'idle' }])
+    await spineHandle.dispose()
+    expect(calls.some(call => call.method === 'spine_dispose' && call.args.id === 'spine-1')).toBe(true)
+    expect(calls.filter(call => call.method === 'resource_release')).toHaveLength(2)
+
+    const embedHandle = await host.embed!.mountEmbed(parent, {
+      id: 'embed-slot-1',
+      nodeId: 'card',
+      type: 'customView',
+      src: 'embeds/first',
+      width: 240,
+      height: 160,
+    })
+    expect(calls.some(call => call.method === 'embed_mount' && call.args.id === 'embed-slot-1' && call.args.nodeId === 'card')).toBe(true)
+    await embedHandle?.dispose()
+    expect(calls.some(call => call.method === 'embed_dispose' && call.args.id === 'embed-slot-1')).toBe(true)
+
+    const hostGd = readFileSync(new URL('../addon/host.gd', import.meta.url), 'utf8')
+    expect(hostGd).toContain('func _remount_embeds_for_key(key: String)')
+    expect(hostGd).toContain('func _mount_embed_entry(id: String, method: String, args: Dictionary)')
+    expect(hostGd).toMatch(/func register_embed[\s\S]*?_remount_embeds_for_key\(key\)/)
+    expect(hostGd).toMatch(/func unregister_embed[\s\S]*?_remount_embeds_for_key\(key\)/)
+
     host.destroy()
   })
 })

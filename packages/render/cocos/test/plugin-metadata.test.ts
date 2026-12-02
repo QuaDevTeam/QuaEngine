@@ -13,8 +13,17 @@ describe('cocos renderer plugin metadata', () => {
     expectRendererEntry('packages/plugins/backlog/package.json', 'cocos', '@quajs/renderer-cocos/plugins/backlog')
     expectRendererEntry('packages/plugins/fonts/package.json', 'cocos', '@quajs/renderer-cocos/plugins/fonts')
     expectRendererEntry('packages/plugins/gallery/package.json', 'cocos', '@quajs/renderer-cocos/plugins/gallery')
+    expectRendererEntry('packages/plugins/live2d/package.json', 'cocos', '@quajs/renderer-cocos/plugins/live2d')
     expectRendererEntry('packages/plugins/settings/package.json', 'cocos', '@quajs/renderer-cocos/plugins/settings')
+    expectRendererEntry('packages/plugins/spine/package.json', 'cocos', '@quajs/renderer-cocos/plugins/spine')
     expectRendererEntry('packages/plugins/sprite/package.json', 'cocos', '@quajs/renderer-cocos/plugins/sprite')
+  })
+
+  it('publishes Live2D and Spine entries across all official renderers', () => {
+    for (const target of ['web', 'vue', 'react', 'svelte', 'cocos', 'godot', 'unity']) {
+      expectRendererEntry('packages/plugins/live2d/package.json', target, `@quajs/renderer-${target}/plugins/live2d`)
+      expectRendererEntry('packages/plugins/spine/package.json', target, `@quajs/renderer-${target}/plugins/spine`)
+    }
   })
 
   it('publishes gallery entries for every official renderer', () => {

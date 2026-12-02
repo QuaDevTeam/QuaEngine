@@ -379,6 +379,131 @@ export interface SceneSchedulerHost {
   clearTimeout: (handle: number) => void
 }
 
+export interface SceneHostLive2DModelOptions {
+  id: string
+  modelPath: string
+  mocBytes: Uint8Array
+  manifestJson: unknown
+  textures: ReadonlyArray<{ path: string, bytes: Uint8Array, mimeType?: string }>
+  physicsJson?: unknown
+  poseJson?: unknown
+  expressions?: Readonly<Record<string, unknown>>
+  motions?: Readonly<Record<string, readonly unknown[]>>
+  width?: number
+  height?: number
+  expression?: string
+  motion?: {
+    playbackId: string
+    group: string
+    index?: number
+    name?: string
+    priority?: number
+    loop?: boolean
+    fadeInMs?: number
+    fadeOutMs?: number
+    speed?: number
+  }
+  params?: ReadonlyArray<{ id: string, value: number, weight?: number }>
+  lipSync?: Record<string, unknown>
+  autoBlink?: boolean
+  autoBreath?: boolean
+  physics?: boolean
+  lookAt?: { enabled?: boolean, x?: number, y?: number }
+  contentPackageId?: string
+  metadata?: Record<string, unknown>
+}
+
+export interface SceneHostLive2DHandle {
+  update?: (options: Readonly<SceneHostLive2DModelOptions>) => Promise<void> | void
+  playMotion?: (
+    motion: NonNullable<SceneHostLive2DModelOptions['motion']>,
+    callbacks?: { onComplete?: () => void },
+  ) => Promise<void> | void
+  onMotionEnded?: (listener: (payload: { playbackId: string, group: string, index?: number, name?: string }) => void) => SceneHostDisposer
+  dispose: () => Promise<void> | void
+}
+
+export interface SceneLive2DHost {
+  mountModel: (node: SceneHostNode, options: SceneHostLive2DModelOptions) => Promise<SceneHostLive2DHandle> | SceneHostLive2DHandle
+}
+
+export interface SceneHostSpineTrackOptions {
+  trackIndex: number
+  playbackId: string
+  animation: string
+  loop?: boolean
+  mixDuration?: number
+  timeScale?: number
+  alpha?: number
+  queue?: ReadonlyArray<{
+    playbackId: string
+    animation: string
+    loop?: boolean
+    delay?: number
+    mixDuration?: number
+    timeScale?: number
+    alpha?: number
+  }>
+}
+
+export interface SceneHostSpineSkeletonOptions {
+  id: string
+  skeletonPath: string
+  atlasPath: string
+  format: 'binary' | 'json'
+  skeletonBytes: Uint8Array
+  skeletonText?: string
+  atlasText: string
+  pages: ReadonlyArray<{ name: string, path: string, bytes: Uint8Array, mimeType?: string }>
+  premultipliedAlpha?: boolean
+  width?: number
+  height?: number
+  skin?: string
+  skins?: readonly string[]
+  defaultMix?: number
+  timeScale?: number
+  tracks: readonly SceneHostSpineTrackOptions[]
+  lipSync?: Record<string, unknown>
+  contentPackageId?: string
+  metadata?: Record<string, unknown>
+}
+
+export interface SceneHostSpineHandle {
+  update?: (options: Readonly<SceneHostSpineSkeletonOptions>) => Promise<void> | void
+  onAnimationEnded?: (listener: (payload: { playbackId: string, trackIndex: number, animation: string }) => void) => SceneHostDisposer
+  dispose: () => Promise<void> | void
+}
+
+export interface SceneSpineHost {
+  mountSkeleton: (node: SceneHostNode, options: SceneHostSpineSkeletonOptions) => Promise<SceneHostSpineHandle> | SceneHostSpineHandle
+}
+
+export interface SceneHostEmbedMountOptions {
+  id: string
+  nodeId?: string
+  type?: string
+  src?: string
+  width?: number
+  height?: number
+  props?: Record<string, unknown>
+  contentPackageId?: string
+  requiredRuntimePackages?: readonly string[]
+  metadata?: Record<string, unknown>
+}
+
+export interface SceneHostEmbedHandle {
+  update?: (options: Readonly<SceneHostEmbedMountOptions>) => Promise<void> | void
+  onEvent?: (listener: (event: string, payload?: Record<string, unknown>) => void) => SceneHostDisposer
+  dispose: () => Promise<void> | void
+}
+
+export interface SceneEmbedHost {
+  mountEmbed: (
+    node: SceneHostNode,
+    options: SceneHostEmbedMountOptions,
+  ) => Promise<SceneHostEmbedHandle | undefined> | SceneHostEmbedHandle | undefined
+}
+
 export interface SceneHostCapabilities {
   localFiles?: boolean
   remoteFiles?: boolean
@@ -391,6 +516,9 @@ export interface SceneHostCapabilities {
   capture?: boolean
   fonts?: boolean
   nativeAssets?: boolean
+  live2d?: boolean
+  spine?: boolean
+  embed?: boolean
 }
 
 export interface SceneRuntimeHostBundle {
@@ -399,6 +527,9 @@ export interface SceneRuntimeHostBundle {
   assets: SceneAssetHost
   audio: SceneAudioHost
   fonts?: SceneFontHost
+  live2d?: SceneLive2DHost
+  spine?: SceneSpineHost
+  embed?: SceneEmbedHost
   storage: SceneStorageHost
   input: SceneInputHost
   capture?: SceneCaptureHost

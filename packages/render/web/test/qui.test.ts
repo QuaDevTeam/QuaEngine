@@ -1,7 +1,7 @@
 import type { NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
 import { Pipeline } from '@quajs/pipeline'
 import { describe, expect, it, vi } from 'vitest'
-import { createQuiWebSurface } from '../src/qui'
+import { createQuiWebOverlayHost, createQuiWebSurface } from '../src/qui'
 
 const bounds = { x: 100, y: 50, width: 300, height: 100 }
 const node = (id: string, extra: Partial<Node> = {}): Node => ({ id, kind: 'Panel', visible: true, bounds, ...extra })
@@ -154,5 +154,145 @@ describe('optional QUI DOM projection', () => {
     await vi.waitFor(() => expect(selected).toHaveBeenCalledTimes(1))
     expect(selected.mock.calls[0]![0].event.payload.action).toBe('On')
     surface.dispose()
+  })
+
+  it('mounts, updates, and disposes embeds (handlers and arbitrary DOM elements) inside styled QUI Embed nodes', () => {
+    const container = document.createElement('div')
+    const pipeline = new Pipeline()
+    const updates: unknown[] = []
+    const disposed = vi.fn()
+    const mount = vi.fn((host: HTMLElement, embed) => {
+      const child = document.createElement('canvas')
+      child.dataset.type = embed.type ?? ''
+      host.append(child)
+      updates.push(embed.props)
+      return {
+        update(next) {
+          updates.push(next.props)
+        },
+        dispose: disposed,
+      }
+    })
+    const directVideo = document.createElement('video')
+    const surface = createQuiWebSurface({
+      container,
+      pipeline,
+      elementId: 'hud',
+      embeds: {
+        'shaderCard': mount,
+        'live-preview': directVideo,
+      },
+    })
+    surface.update(node('root', {
+      kind: 'Box',
+      children: [
+        node('card', {
+          kind: 'Embed',
+          embed: { type: 'shaderCard', props: { shader: 'glow', step: 1 } },
+          style: { borderRadius: 12, padding: { top: 4, right: 6, bottom: 4, left: 6 } },
+        }),
+        node('live-preview', {
+          kind: 'Embed',
+          embed: {},
+          style: { objectFit: 'cover' },
+        }),
+      ],
+    }))
+    const card = container.querySelector<HTMLElement>('[data-qui-id="card"]')!
+    expect(card.dataset.quiEmbedType).toBe('shaderCard')
+    const host = card.querySelector<HTMLElement>('.qui-embed-host')!
+    expect(host.style.width).toBe('288px')
+    expect(host.style.height).toBe('92px')
+    expect(mount).toHaveBeenCalledTimes(1)
+    expect(directVideo.parentElement).toBe(container.querySelector('[data-qui-id="live-preview"] .qui-embed-host'))
+    expect(directVideo.style.objectFit).toBe('cover')
+
+    surface.update(node('root', {
+      kind: 'Box',
+      children: [
+        node('card', {
+          kind: 'Embed',
+          embed: { type: 'shaderCard', props: { shader: 'glow', step: 2 } },
+          style: { borderRadius: 12, padding: { top: 4, right: 6, bottom: 4, left: 6 } },
+        }),
+        node('live-preview', {
+          kind: 'Embed',
+          embed: {},
+          style: { objectFit: 'contain' },
+        }),
+      ],
+    }))
+    expect(mount).toHaveBeenCalledTimes(1)
+    expect(updates).toEqual([{ shader: 'glow', step: 1 }, { shader: 'glow', step: 2 }])
+    expect(directVideo.style.objectFit).toBe('contain')
+    surface.dispose()
+    expect(disposed).toHaveBeenCalledOnce()
+    expect(directVideo.parentElement).toBeNull()
+  })
+
+  it('hot-swaps Embed bindings live across active and future overlays via QuiWebOverlayHost.setEmbed and clearEmbeds', () => {
+    const container = document.createElement('div')
+    const pipeline = new Pipeline()
+    const host = createQuiWebOverlayHost({
+      container,
+      pipeline,
+      surfaceKeys: ['hud', 'popup'],
+    })
+    const makeView = (includePopup: boolean) => ({
+      layout: { preset: 'landscape' as const, height: 1080, aspectRatio: 16 / 9, minAspectRatio: 4 / 3, maxAspectRatio: 21 / 9 },
+      plugins: {},
+      ui: {
+        visible: true,
+        overlays: {
+          hud: {
+            surface: {
+              key: 'hud',
+              root: node('hud-root', {
+                kind: 'Box',
+                children: [node('slot-a', { kind: 'Embed', embed: {} })],
+              }),
+            },
+          },
+          ...(includePopup
+            ? {
+                popup: {
+                  surface: {
+                    key: 'popup',
+                    root: node('popup-root', {
+                      kind: 'Box',
+                      children: [node('slot-b', { kind: 'Embed', embed: {} })],
+                    }),
+                  },
+                },
+              }
+            : {}),
+        },
+      },
+    }) as any
+
+    host.update(makeView(false))
+    const el1 = document.createElement('canvas')
+    const el2 = document.createElement('div')
+    const dispose1 = vi.fn()
+    host.setEmbed('slot-a', () => ({ element: el1, dispose: dispose1 }))
+    expect(container.querySelector('[data-qui-id="slot-a"] .qui-embed-host')?.firstElementChild).toBe(el1)
+
+    // Pre-register slot-b before popup mounts, then hot-swap slot-a without another update().
+    host.setEmbed('slot-b', el2)
+    host.setEmbed('slot-a', el2)
+    expect(dispose1).toHaveBeenCalledOnce()
+    expect(el1.parentElement).toBeNull()
+    expect(container.querySelector('[data-qui-id="slot-a"] .qui-embed-host')?.firstElementChild).toBe(el2)
+
+    // Mounting popup picks up the queued slot-b override automatically.
+    const el2Popup = document.createElement('video')
+    host.setEmbed('slot-b', el2Popup)
+    host.update(makeView(true))
+    expect(container.querySelector('[data-qui-id="slot-b"] .qui-embed-host')?.firstElementChild).toBe(el2Popup)
+
+    host.clearEmbeds()
+    expect(el2.parentElement).toBeNull()
+    expect(el2Popup.parentElement).toBeNull()
+    host.dispose()
   })
 })

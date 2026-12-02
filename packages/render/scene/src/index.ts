@@ -8,6 +8,7 @@ export {
 } from './controller'
 export { emptySceneView } from './defaults'
 export { defineSceneRendererPlugin } from './plugins/core'
+export { type CharacterSceneEmbedMetadata, createEmbedSceneRendererPlugin, embedSceneRendererPlugin, type EmbedSceneRendererPluginOptions, type EmbedSceneStageLayerItem, type EmbedSceneStagePlane } from './plugins/embed'
 export { createFontsSceneRendererPlugin, fontsSceneRendererPlugin } from './plugins/fonts'
 export {
   createVisualNovelSceneRendererPlugins,

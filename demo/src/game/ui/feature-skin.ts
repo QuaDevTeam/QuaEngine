@@ -155,8 +155,14 @@ export function withDemoFeatureSkin(entry: UiFeatureSurfaceEntry): UiFeatureSurf
             style: { ...value.style, backgroundGradient: undefined, backgroundColor: '#e3ebe2', borderColor: '#42796e', color: '#29453f' },
           }]))
         }
-        if (node.control)
-          node.control = { ...node.control, options: node.control.options.map(option => ({ ...option, label: translations[option.label] || option.label.replace(/ cps$/, ' 字/秒').replace(/ ms$/, ' 毫秒') })) }
+        if (node.control && 'options' in node.control) {
+          const options = node.control.options.map(option => ({ ...option, label: translations[option.label] || option.label.replace(/ cps$/, ' 字/秒').replace(/ ms$/, ' 毫秒') }))
+          node.control = node.control.kind === 'range'
+            ? { ...node.control, options }
+            : node.control.kind === 'select'
+              ? { ...node.control, options }
+              : { ...node.control, options }
+        }
         node.children = source.children?.map(visit)
         return node
       }

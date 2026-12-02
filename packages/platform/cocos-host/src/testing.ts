@@ -10,9 +10,11 @@ import type {
   CocosHostFontFaceOptions,
   CocosHostInputEvent,
   CocosHostInputListener,
+  CocosHostLive2DModelOptions,
   CocosHostNode,
   CocosHostResource,
   CocosHostResourceKind,
+  CocosHostSpineSkeletonOptions,
   CocosHostSpriteOptions,
   CocosHostTextStyle,
   CocosHostTransform,
@@ -35,6 +37,20 @@ export interface FakeCocosNode extends CocosHostNode {
   destroyed: boolean
 }
 
+export interface FakeCocosLive2DRecord {
+  node: FakeCocosNode
+  options: CocosHostLive2DModelOptions
+  disposed: boolean
+  emitMotionEnded: (payload: { playbackId: string, group: string, index?: number, name?: string }) => void
+}
+
+export interface FakeCocosSpineRecord {
+  node: FakeCocosNode
+  options: CocosHostSpineSkeletonOptions
+  disposed: boolean
+  emitAnimationEnded: (payload: { playbackId: string, trackIndex: number, animation: string }) => void
+}
+
 export interface FakeCocosHostOptions {
   containerSize?: { width: number, height: number }
   devicePixelRatio?: number
@@ -42,6 +58,9 @@ export interface FakeCocosHostOptions {
   now?: () => number
   files?: Record<string, Uint8Array | string>
   measureText?: NonNullable<CocosHost['nodes']['measureText']>
+  live2d?: boolean
+  spine?: boolean
+  capabilities?: Partial<{ live2d: boolean, spine: boolean }>
 }
 
 export interface FakeCocosHost extends CocosHost {
@@ -53,6 +72,8 @@ export interface FakeCocosHost extends CocosHost {
   audioBusVolumes: Map<string, number>
   audioBusEq: Map<string, readonly unknown[]>
   fontFacesById: Map<string, { resource: CocosHostResource, options: CocosHostFontFaceOptions }>
+  live2dModelsById: Map<string, FakeCocosLive2DRecord>
+  spineSkeletonsById: Map<string, FakeCocosSpineRecord>
   files: Map<string, Uint8Array>
   inputEvents: CocosHostInputEvent[]
   frameRateRequests: number[]
@@ -89,6 +110,10 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
   const audioBusVolumes = new Map<string, number>()
   const audioBusEq = new Map<string, readonly unknown[]>()
   const fontFacesById = new Map<string, { resource: CocosHostResource, options: CocosHostFontFaceOptions }>()
+  const live2dModelsById = new Map<string, FakeCocosLive2DRecord>()
+  const spineSkeletonsById = new Map<string, FakeCocosSpineRecord>()
+  const live2dEnabled = options.live2d !== false && options.capabilities?.live2d !== false
+  const spineEnabled = options.spine !== false && options.capabilities?.spine !== false
   const layoutListeners = new Set<() => void>()
   const inputListeners = new Set<CocosHostInputListener>()
   const inputEvents: CocosHostInputEvent[] = []
@@ -387,6 +412,8 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
     audioBusVolumes,
     audioBusEq,
     fontFacesById,
+    live2dModelsById,
+    spineSkeletonsById,
     files,
     inputEvents,
     frameRateRequests,
@@ -418,6 +445,70 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
         fontFacesById.delete(id)
       },
     },
+    ...(live2dEnabled
+      ? {
+          live2d: {
+            mountModel(node, modelOptions) {
+              const listeners = new Set<(payload: { playbackId: string, group: string, index?: number, name?: string }) => void>()
+              const record: FakeCocosLive2DRecord = {
+                node: asFakeNode(node),
+                options: { ...modelOptions },
+                disposed: false,
+                emitMotionEnded: (payload) => {
+                  for (const listener of [...listeners]) {
+                    listener(payload)
+                  }
+                },
+              }
+              live2dModelsById.set(modelOptions.id, record)
+              return {
+                update: (nextOptions) => {
+                  record.options = { ...nextOptions }
+                },
+                onMotionEnded: (listener) => {
+                  listeners.add(listener)
+                  return () => listeners.delete(listener)
+                },
+                dispose: () => {
+                  record.disposed = true
+                },
+              }
+            },
+          },
+        }
+      : {}),
+    ...(spineEnabled
+      ? {
+          spine: {
+            mountSkeleton(node, skeletonOptions) {
+              const listeners = new Set<(payload: { playbackId: string, trackIndex: number, animation: string }) => void>()
+              const record: FakeCocosSpineRecord = {
+                node: asFakeNode(node),
+                options: { ...skeletonOptions },
+                disposed: false,
+                emitAnimationEnded: (payload) => {
+                  for (const listener of [...listeners]) {
+                    listener(payload)
+                  }
+                },
+              }
+              spineSkeletonsById.set(skeletonOptions.id, record)
+              return {
+                update: (nextOptions) => {
+                  record.options = { ...nextOptions }
+                },
+                onAnimationEnded: (listener) => {
+                  listeners.add(listener)
+                  return () => listeners.delete(listener)
+                },
+                dispose: () => {
+                  record.disposed = true
+                },
+              }
+            },
+          },
+        }
+      : {}),
     input: {
       onInput(listener) {
         inputListeners.add(listener)
@@ -463,6 +554,8 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
       capture: true,
       fonts: true,
       nativeAssets: true,
+      live2d: live2dEnabled,
+      spine: spineEnabled,
     },
   }
 

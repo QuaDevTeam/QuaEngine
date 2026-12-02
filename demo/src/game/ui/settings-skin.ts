@@ -68,7 +68,7 @@ export function layoutDemoSettings(root: Node, width: number, height: number): N
     const slider = nodes.get(`${id}-slider-control`)
     const select = nodes.get(`${id}-select`)
     const toggle = nodes.get(`${id}-switch-track`)
-    if (slider?.control) {
+    if (slider?.control?.kind === 'range') {
       const format = (label: string) => key === 'textSpeedCps' ? `每秒 ${Math.round(Number.parseFloat(label))} 字` : `${(Number.parseFloat(label) / 1000).toFixed(1)} 秒`
       const options = slider.control.options.map(o => ({ ...o, label: format(o.label) }))
       const value = options[slider.control.selectedIndex]?.label || ''
@@ -87,7 +87,7 @@ export function layoutDemoSettings(root: Node, width: number, height: number): N
       children.push({ id: `${id}-output-box`, kind: 'Panel', bounds: rect(innerX + innerWidth - 116, cy, 116, 48), visible: true, style: { backgroundColor: sheet, borderColor: line, borderWidth: 1, borderRadius: 3 } })
       children.push(named(`${id}-value`, rect(innerX + innerWidth - 116, cy + 10, 116, 27), { ...textStyle(18, 27), textAlign: 'center' }, value))
     }
-    else if (select?.control) {
+    else if (select?.control?.kind === 'select') {
       const options = select.control.options.map(o => ({ ...o, label: key === 'skipMode'
         ? (/all|全部/i.test(o.label) ? '全部文字' : '仅已读文字')
         : key === 'frameRateLimit' ? (Number.isFinite(Number.parseInt(o.label)) ? `${Number.parseInt(o.label)} 帧` : '跟随显示器') : o.label }))
@@ -96,7 +96,7 @@ export function layoutDemoSettings(root: Node, width: number, height: number): N
         named(`${id}-select-chevron`, rect(innerX + innerWidth - 39, cy + 26, 13, 8), { backgroundColor: sea }),
       ]))
     }
-    else if (toggle?.control) {
+    else if (toggle?.control?.kind === 'switch') {
       const on = toggle.control.selectedIndex === 1
       children.push(make(toggle, rect(innerX, cy + 9, 60, 30), { backgroundColor: on ? sea : '#94a298', borderRadius: 20 }))
       children.push(named(`${id}-switch-thumb`, rect(innerX + (on ? 34 : 4), cy + 13, 22, 22), { backgroundColor: sheet, borderRadius: 11 }))

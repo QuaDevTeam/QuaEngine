@@ -57,6 +57,10 @@
       "types": "./dist/plugins/effects.d.ts",
       "import": "./dist/plugins/effects.js"
     },
+    "./plugins/embed": {
+      "types": "./dist/plugins/embed.d.ts",
+      "import": "./dist/plugins/embed.js"
+    },
     "./plugins/fonts": {
       "types": "./dist/plugins/fonts.d.ts",
       "import": "./dist/plugins/fonts.js"
@@ -68,6 +72,10 @@
     "./plugins/input": {
       "types": "./dist/plugins/input.d.ts",
       "import": "./dist/plugins/input.js"
+    },
+    "./plugins/live2d": {
+      "types": "./dist/plugins/live2d.d.ts",
+      "import": "./dist/plugins/live2d.js"
     },
     "./plugins/shared": {
       "types": "./dist/plugins/shared.d.ts",
@@ -84,6 +92,10 @@
     "./plugins/settings": {
       "types": "./dist/plugins/settings.d.ts",
       "import": "./dist/plugins/settings.js"
+    },
+    "./plugins/spine": {
+      "types": "./dist/plugins/spine.d.ts",
+      "import": "./dist/plugins/spine.js"
     },
     "./plugins/sprite": {
       "types": "./dist/plugins/sprite.d.ts",
@@ -128,7 +140,9 @@
     "@quajs/plugin-backlog": "workspace:*",
     "@quajs/plugin-fonts": "workspace:*",
     "@quajs/plugin-gallery": "workspace:*",
+    "@quajs/plugin-live2d": "workspace:*",
     "@quajs/plugin-settings": "workspace:*",
+    "@quajs/plugin-spine": "workspace:*",
     "@quajs/plugin-sprite": "workspace:*",
     "@quajs/render-core": "workspace:*",
     "@quajs/renderer-web": "workspace:*",
@@ -150,7 +164,13 @@
     "@quajs/plugin-gallery": {
       "optional": true
     },
+    "@quajs/plugin-live2d": {
+      "optional": true
+    },
     "@quajs/plugin-settings": {
+      "optional": true
+    },
+    "@quajs/plugin-spine": {
       "optional": true
     },
     "@quajs/plugin-sprite": {
@@ -165,7 +185,9 @@
     "@quajs/plugin-backlog": "workspace:*",
     "@quajs/plugin-fonts": "workspace:*",
     "@quajs/plugin-gallery": "workspace:*",
+    "@quajs/plugin-live2d": "workspace:*",
     "@quajs/plugin-settings": "workspace:*",
+    "@quajs/plugin-spine": "workspace:*",
     "@quajs/plugin-sprite": "workspace:*",
     "@quajs/render-core": "workspace:*",
     "@quajs/renderer-web": "workspace:*",

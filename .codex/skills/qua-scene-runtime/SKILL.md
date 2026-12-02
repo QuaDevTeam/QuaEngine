@@ -20,3 +20,5 @@ Video background hosts report `video-result` with node and playback IDs. Route m
 ## QuaUI media and stacking
 
 The scene renderer consumes the QuaUI surface and resolves each image, video or audio asset using its nearest package metadata. Reconcile video players and audio handles by stable overlay and node IDs, carry the playback projection through the host, and release handles at unmount. Preserve QuaUI paint rank, inherited clips, and logical parents when positioning host nodes for hit testing.
+
+- `SceneHost` optional `live2d`, `spine`, and `embed` capabilities (`mountModel`/`mountSkeleton`/`mountEmbed` -> update/dispose) share the `@quajs/scene-runtime` resource lease table (`bridge.resource(source, kind)`), track tick-drained completion/embed events (`live2d-motion-ended`, `spine-animation-ended`, `embed-event`), and release active handles and file leases on unmount or `destroy()`.

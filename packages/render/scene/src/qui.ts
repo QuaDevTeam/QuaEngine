@@ -7,6 +7,7 @@ import { paintSceneNode, renderSceneSurface } from '@quajs/quaui/scene'
 import { clientPointToStageLogical, createUiFeatureSurfaceOverlays, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { defineSceneRendererPlugin } from './plugins/core'
 import { createSceneProjectionTask } from './plugins/projection-task'
+import { createSceneSurfaceEmbed } from './qui-embed'
 import { createSceneSurfaceMedia } from './qui-media'
 import { createSceneSelectPopup } from './qui-select'
 import { runtimePackageCandidatesFromMetadata } from './utils'
@@ -55,6 +56,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       const states = new WeakMap<QuiSceneEntry, string | undefined>()
       const select = createSceneSelectPopup(context)
       const media = createSceneSurfaceMedia(context.scene)
+      const embed = createSceneSurfaceEmbed(context.scene)
       const setMetadata = (entry: QuiSceneEntry, style: NativeQssResolvedStyle) => {
         context.scene.host.nodes.setNodeMetadata?.(entry.hostNode, {
           quiId: entry.node.id,
@@ -78,6 +80,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       const render = createSceneProjectionTask(context, 'qui', async (scene) => {
         select.close()
         media.begin()
+        embed.begin()
         topSurface = undefined
         entries.clear()
         for (const dispose of backdropDisposers)
@@ -92,6 +95,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         if (view.ui.visible === false) {
           scrollPositions.clear()
           media.finish()
+          await embed.finish()
           return
         }
         const visibleScrollKeys = new Set<string>()
@@ -131,6 +135,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
               return backdrop.resource
             }),
             presentMedia: (kind, playback, node, handle, provenance) => media.present(scene, id, kind, playback, node, handle, { ...overlay, ...provenance }),
+            presentEmbed: (embedProj, node, handle, provenance) => embed.present(scene, overlay.elementId, embedProj, node, handle, { ...overlay, ...provenance }),
             async resolveImage(image, node, provenance) {
               let resource
               for (const targetPackageId of runtimePackageCandidatesFromMetadata({ ...overlay, ...provenance }) || []) {
@@ -155,6 +160,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           }, anchored ? { x: -shift('x', 'width', anchor[0]), y: -shift('y', 'height', anchor[1]) } : undefined)
         }
         media.finish()
+        await embed.finish()
         if (focus && ![...entries.values()].some(isFocused))
           focus = undefined
         for (const key of scrollPositions.keys()) {
@@ -226,7 +232,8 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           return false
         const buttons = [...entries.values()].filter((entry) => {
           const { node } = entry
-          if (topSurface?.elementId !== entry.elementId || node.accessibility?.disabled || node.kind === 'Backdrop' || (!node.intent && !node.control))
+          const interactiveControl = node.control && node.control.kind !== 'progress'
+          if (topSurface?.elementId !== entry.elementId || node.accessibility?.disabled || node.kind === 'Backdrop' || (!node.intent && !interactiveControl))
             return false
           const bounds = displayedBounds(entry)
           const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
@@ -244,7 +251,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         const delta = command === 'choice:previous' ? -1 : 1
         const entry = buttons[index]
         const control = entry?.node.control
-        if (entry && control && control.kind !== 'switch' && [14, 15].includes(Number(event.metadata?.button))) {
+        if (entry && control && (control.kind === 'range' || control.kind === 'select') && [14, 15].includes(Number(event.metadata?.button))) {
           const next = Math.min(control.options.length - 1, Math.max(0, control.selectedIndex + delta))
           if (next !== control.selectedIndex)
             await dispatch(control.options[next]?.intent, entry.elementId)
@@ -257,6 +264,10 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
             await dispatch(target.node.intent, target.elementId)
           else if (field.kind === 'switch')
             await dispatch(field.options[field.selectedIndex === 1 ? 0 : 1]?.intent, target.elementId)
+          else if (field.kind === 'checkbox' && field.change)
+            await dispatch({ ...field.change, metadata: { ...field.change.metadata, checked: !field.checked } }, target.elementId)
+          else if (field.kind === 'radio' && !field.checked && field.change)
+            await dispatch({ ...field.change, metadata: { ...field.change.metadata, checked: true } }, target.elementId)
         }
         else {
           const next = index < 0 ? (delta > 0 ? 0 : buttons.length - 1) : (index + delta + buttons.length) % buttons.length
@@ -341,16 +352,24 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           select.open({ ...entry.node, bounds }, entry.elementId, () => setChevron('chevron-down'))
           setChevron('chevron-up')
         }
-        else {
-          const index = control.kind === 'switch'
-            ? (control.selectedIndex === 1 ? 0 : 1)
-            : Math.round(Math.max(0, Math.min(1, (point.x - bounds.x) / bounds.width)) * (control.options.length - 1))
+        else if (control.kind === 'switch') {
+          await dispatch(control.options[control.selectedIndex === 1 ? 0 : 1]?.intent, entry.elementId)
+        }
+        else if (control.kind === 'range') {
+          const index = Math.round(Math.max(0, Math.min(1, (point.x - bounds.x) / bounds.width)) * (control.options.length - 1))
           await dispatch(control.options[index]?.intent, entry.elementId)
+        }
+        else if (control.kind === 'checkbox' && control.change) {
+          await dispatch({ ...control.change, metadata: { ...control.change.metadata, checked: !control.checked } }, entry.elementId)
+        }
+        else if (control.kind === 'radio' && !control.checked && control.change) {
+          await dispatch({ ...control.change, metadata: { ...control.change.metadata, checked: true } }, entry.elementId)
         }
       }))
       context.addDisposer(() => {
         select.close()
         media.dispose()
+        void embed.dispose()
         entries.clear()
         scrollPositions.clear()
         for (const dispose of backdropDisposers)

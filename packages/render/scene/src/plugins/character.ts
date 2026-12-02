@@ -1,6 +1,6 @@
 import type { AnimationTimingFunction, ViewCharacterProjection } from '@quajs/render-core'
 import { easeProgress, projectCharacters } from '@quajs/render-core'
-import { renderSceneCharacters } from '../projection'
+import { renderSceneCharacters, subscribeSceneCharacterVisualRenderers } from '../projection'
 import { defineSceneRendererPlugin } from './core'
 import { createSceneProjectionTask, subscribeSceneProjection } from './projection-task'
 
@@ -78,7 +78,15 @@ export function createCharacterSceneRendererPlugin(options: CharacterSceneRender
       }, { subscribe: false })
       // Dialogue, choices and settings updates must retain character nodes and
       // their decoded textures. Releasing them here causes native frame stalls.
-      const identity = () => JSON.stringify([context.getViewState().characters, context.getViewState().background?.characterLighting, context.getViewState().animations, context.scene.getAssetRevision(), context.scene.getStageLayout()])
+      const identity = () => JSON.stringify([
+        context.getViewState().characters,
+        context.getViewState().background?.characterLighting,
+        context.getViewState().animations,
+        (context.getViewState().plugins?.live2d as { characters?: unknown } | undefined)?.characters,
+        (context.getViewState().plugins?.spine as { characters?: unknown } | undefined)?.characters,
+        context.scene.getAssetRevision(),
+        context.scene.getStageLayout(),
+      ])
       let previous = identity()
       let previousAssets = context.scene.assets
       context.addDisposer(subscribeSceneProjection(context, () => {
@@ -93,6 +101,7 @@ export function createCharacterSceneRendererPlugin(options: CharacterSceneRender
         void project()
       }
       context.addDisposer(context.scene.registerAnimationSync(sync))
+      context.addDisposer(subscribeSceneCharacterVisualRenderers(context.scene.host, sync))
       context.addDisposer(() => {
         disposed = true
         cancelFrame()

@@ -21,6 +21,8 @@ var fonts: Dictionary = {}
 var media_files: Dictionary = {}
 var font_variations: Dictionary = {}
 var audio: Dictionary = {}
+var registered_embeds: Dictionary = {}
+var mounted_embeds: Dictionary = {}
 var events: Array = []
 var warnings: Dictionary = {}
 var stage: Control
@@ -193,6 +195,39 @@ func _finish_stop() -> void:
 	if not shutdown_error.is_empty(): module_failed.emit(shutdown_error)
 	module_closed.emit()
 
+func register_embed(key: String, target: Variant) -> void:
+	if key.is_empty(): return
+	registered_embeds[key] = target
+	_remount_embeds_for_key(key)
+
+func unregister_embed(key: String) -> void:
+	registered_embeds.erase(key)
+	_remount_embeds_for_key(key)
+
+func _remount_embeds_for_key(key: String) -> void:
+	if key.is_empty(): return
+	for mount_id in mounted_embeds.keys().duplicate():
+		var entry: Variant = mounted_embeds.get(mount_id)
+		if not (entry is Dictionary): continue
+		var src: String = str(entry.get("src", ""))
+		var target_node_id: String = str(entry.get("target_node_id", ""))
+		var embed_type: String = str(entry.get("type", ""))
+		if src == key or target_node_id == key or embed_type == key:
+			var method: String = str(entry.get("method", "embed_mount"))
+			var mount_args: Dictionary = entry.get("args", {}).duplicate(true)
+			_mount_embed_entry(str(mount_id), method, mount_args)
+
+func emit_live2d_motion_ended(mount_id: String, playback_id: String, group_name: String, index := 0, motion_name := "") -> void:
+	var payload := {"type": "live2d-motion-ended", "id": mount_id, "playbackId": playback_id, "group": group_name, "index": index}
+	if not motion_name.is_empty(): payload["name"] = motion_name
+	events.append(payload)
+
+func emit_spine_animation_ended(mount_id: String, playback_id: String, track_index: int, animation_name: String) -> void:
+	events.append({"type": "spine-animation-ended", "id": mount_id, "playbackId": playback_id, "trackIndex": track_index, "animation": animation_name})
+
+func emit_embed_event(mount_id: String, event_name: String, payload: Dictionary = {}) -> void:
+	events.append({"type": "embed-event", "id": mount_id, "event": event_name, "payload": payload})
+
 func _exit_tree() -> void:
 	_cleanup()
 
@@ -200,6 +235,9 @@ func _cleanup() -> void:
 	running = false
 	if vm:
 		vm.stop()
+	for mount_id in mounted_embeds.keys().duplicate():
+		_dispose_embed_mount(mount_id)
+	mounted_embeds.clear()
 	for player in audio.values():
 		if is_instance_valid(player):
 			player.stop()
@@ -377,6 +415,7 @@ func _call(method: String, args: Dictionary) -> Dictionary:
 		"capture_node": _capture_node(args)
 		"file_mkdir", "file_delete", "file_move", "file_list": return _file_call(method, args)
 		"audio_create", "audio_play", "audio_pause", "audio_stop", "audio_volume", "audio_loop", "audio_rate", "audio_seek", "audio_position", "audio_dispose", "audio_bus_volume": return _audio_call(method, args)
+		"live2d_mount", "live2d_update", "live2d_motion", "live2d_dispose", "spine_mount", "spine_update", "spine_dispose", "embed_mount", "embed_update", "embed_dispose": return _embed_call(method, args)
 		"startup_error":
 			push_error(args.get("message", "QuaEngine startup failed"))
 			_fail("QuaEngine Godot startup/runtime failed")
@@ -384,6 +423,8 @@ func _call(method: String, args: Dictionary) -> Dictionary:
 			if standalone: get_tree().quit()
 			else: stop_module()
 		"destroy":
+			for mount_id in mounted_embeds.keys().duplicate(): _dispose_embed_mount(mount_id)
+			mounted_embeds.clear()
 			for player in audio.values(): player.queue_free()
 			audio.clear()
 			for child in get_children():
@@ -399,6 +440,10 @@ func _call(method: String, args: Dictionary) -> Dictionary:
 func _remove_node(node: Control) -> void:
 	for child in node.get_children():
 		if child.get_script() == ProjectionNode: _remove_node(child)
+	for mount_id in mounted_embeds.keys().duplicate():
+		var entry: Dictionary = mounted_embeds.get(mount_id, {})
+		if entry.get("node_id") == node.projection_id:
+			_dispose_embed_mount(mount_id)
 	nodes.erase(node.projection_id)
 	node.hide()
 	if node.get_parent(): node.get_parent().remove_child(node)
@@ -431,9 +476,12 @@ func _create_resource(args: Dictionary, bytes: PackedByteArray) -> Dictionary:
 		hash.update(bytes)
 		return {"value": hash.finish().hex_encode()}
 	var id: String = args.get("id", "")
-	var resource: Resource
+	var resource: Variant = null
 	var description := {"id": id, "kind": kind, "source": args.get("source"), "mimeType": args.get("mimeType")}
 	match kind:
+		"custom":
+			resource = bytes.duplicate()
+			description.metadata = {"customBytes": true}
 		"texture", "spriteFrame", "renderTexture":
 			var image := Image.new()
 			var result := ERR_FILE_UNRECOGNIZED
@@ -481,9 +529,115 @@ func _create_resource(args: Dictionary, bytes: PackedByteArray) -> Dictionary:
 				resource = stream
 			if resource: description.duration = resource.get_length() * 1000.0
 		_: return {"error": "Unsupported Godot resource kind: " + kind}
-	if not resource: return {"error": "Godot could not decode resource: " + id}
+	if resource == null: return {"error": "Godot could not decode resource: " + id}
 	resources[id] = resource
 	return {"value": description}
+
+func _resolve_embed_resource(resource_id: String) -> Variant:
+	return resources.get(resource_id)
+
+func _lookup_registered_embed(args: Dictionary, embed_type: String) -> Variant:
+	var src: String = str(args.get("src", ""))
+	if not src.is_empty() and registered_embeds.has(src):
+		return registered_embeds[src]
+	var target_node_id: String = str(args.get("nodeId", ""))
+	if not target_node_id.is_empty() and registered_embeds.has(target_node_id):
+		return registered_embeds[target_node_id]
+	if not embed_type.is_empty() and registered_embeds.has(embed_type):
+		return registered_embeds[embed_type]
+	return null
+
+func _embed_call(method: String, args: Dictionary) -> Dictionary:
+	var id: String = str(args.get("id", ""))
+	if id.is_empty(): return {"error": "Missing embed mount id"}
+	match method:
+		"live2d_dispose", "spine_dispose", "embed_dispose":
+			_dispose_embed_mount(id)
+		"live2d_update", "spine_update", "embed_update":
+			var entry: Variant = mounted_embeds.get(id)
+			if entry is Dictionary:
+				var recorded_args: Variant = entry.get("args")
+				if recorded_args is Dictionary:
+					for k in args.keys():
+						recorded_args[k] = args[k]
+					if args.has("src"): entry["src"] = str(args["src"])
+					if args.has("type"): entry["type"] = str(args["type"])
+				var instance: Variant = entry.get("instance")
+				if is_instance_valid(instance):
+					if instance is Control and args.has("width") and args.has("height"):
+						instance.size = Vector2(float(args.width), float(args.height))
+					if instance.has_method("update_projection"): instance.call("update_projection", args)
+					elif instance.has_method("update"): instance.call("update", args)
+		"live2d_motion":
+			var entry: Variant = mounted_embeds.get(id)
+			if entry is Dictionary:
+				var instance: Variant = entry.get("instance")
+				if is_instance_valid(instance) and instance.has_method("play_motion"):
+					instance.call("play_motion", args.get("motion", {}))
+		"live2d_mount", "spine_mount", "embed_mount":
+			return _mount_embed_entry(id, method, args)
+	return {"value": null}
+
+func _mount_embed_entry(id: String, method: String, args: Dictionary) -> Dictionary:
+	_dispose_embed_mount(id)
+	var embed_type: String = "live2d" if method == "live2d_mount" else ("spine" if method == "spine_mount" else str(args.get("type", "")))
+	var node_id: String = str(args.get("node", ""))
+	var parent_node: Variant = nodes.get(node_id)
+	if not is_instance_valid(parent_node):
+		return {"error": "Missing parent projection node for embed mount: " + node_id}
+	var instance: Variant = null
+	var owned := true
+	var target: Variant = _lookup_registered_embed(args, embed_type)
+	if target is Callable:
+		instance = target.call(parent_node, args, Callable(self, "_resolve_embed_resource"))
+	elif target is Node:
+		instance = target
+		owned = false
+	elif embed_type == "live2d" and ClassDB.class_exists("GDCubismUserModel"):
+		instance = ClassDB.instantiate("GDCubismUserModel")
+		if instance != null:
+			var res_path := str(args.get("modelPath", args.get("src", "")))
+			if not res_path.is_empty():
+				instance.set("assets", _mapped_path(res_path if res_path.begins_with("res://") else "res://" + res_path))
+			if instance.has_method("setup_projection"): instance.call("setup_projection", args, Callable(self, "_resolve_embed_resource"))
+	elif embed_type == "spine" and ClassDB.class_exists("SpineSprite"):
+		instance = ClassDB.instantiate("SpineSprite")
+		if instance != null and instance.has_method("setup_projection"):
+			instance.call("setup_projection", args, Callable(self, "_resolve_embed_resource"))
+	else:
+		var label := embed_type if not embed_type.is_empty() else str(args.get("src", args.get("nodeId", id)))
+		warn_once("embed:" + label, "No Godot embed registered for '%s'; call register_embed(key, node_or_factory) or install the matching GDExtension." % [label])
+	if instance is Node:
+		if instance.get_parent() != null and instance.get_parent() != parent_node:
+			instance.get_parent().remove_child(instance)
+		if instance.get_parent() == null:
+			parent_node.add_child(instance)
+		if instance is Control and args.has("width") and args.has("height"):
+			instance.size = Vector2(float(args.width), float(args.height))
+	mounted_embeds[id] = {
+		"type": embed_type,
+		"node_id": node_id,
+		"src": str(args.get("src", "")),
+		"target_node_id": str(args.get("nodeId", "")),
+		"method": method,
+		"args": args.duplicate(true),
+		"instance": instance,
+		"owned": owned,
+	}
+	return {"value": null}
+
+func _dispose_embed_mount(mount_id: String) -> void:
+	if not mounted_embeds.has(mount_id): return
+	var entry: Variant = mounted_embeds[mount_id]
+	mounted_embeds.erase(mount_id)
+	if entry is Dictionary:
+		var instance: Variant = entry.get("instance")
+		var owned: bool = bool(entry.get("owned", true))
+		if is_instance_valid(instance):
+			if owned and instance.has_method("dispose"): instance.call("dispose")
+			if instance is Node:
+				if instance.get_parent(): instance.get_parent().remove_child(instance)
+				if owned: instance.queue_free()
 
 func _file_call(method: String, args: Dictionary) -> Dictionary:
 	var path: String = args.get("path", args.get("from", ""))

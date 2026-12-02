@@ -4,6 +4,7 @@ export { createSceneRendererActions as createGodotRendererActions } from '@quajs
 export { QuaSceneRendererController as QuaGodotRendererController } from '@quajs/renderer-scene'
 export { emptySceneView as emptyGodotView } from '@quajs/renderer-scene'
 export { defineSceneRendererPlugin as defineGodotRendererPlugin } from '@quajs/renderer-scene'
+export { type CharacterSceneEmbedMetadata as CharacterGodotEmbedMetadata, createEmbedSceneRendererPlugin as createEmbedGodotRendererPlugin, embedSceneRendererPlugin as embedGodotRendererPlugin, type EmbedSceneRendererPluginOptions as EmbedGodotRendererPluginOptions, type EmbedSceneStageLayerItem as EmbedGodotStageLayerItem, type EmbedSceneStagePlane as EmbedGodotStagePlane } from '@quajs/renderer-scene'
 export { createFontsSceneRendererPlugin as createFontsGodotRendererPlugin } from '@quajs/renderer-scene'
 export { fontsSceneRendererPlugin as fontsGodotRendererPlugin } from '@quajs/renderer-scene'
 export { createVisualNovelSceneRendererPlugins as createVisualNovelGodotRendererPlugins } from '@quajs/renderer-scene'

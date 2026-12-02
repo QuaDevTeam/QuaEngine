@@ -17,7 +17,9 @@ import type {
   CocosHostSpriteOptions,
   CocosHostTextStyle,
   CocosHostTransform,
+  CocosLive2DHost,
   CocosRuntimeHost,
+  CocosSpineHost,
   CocosStorageHost,
 } from './index'
 import { installCreatorLetterSpacing } from './creator-text'
@@ -34,6 +36,8 @@ export interface CocosCreatorHostOptions {
   video?: CocosCreatorVideoBridge
   spriteMaterial?: (sprite: any, resource: CocosHostResource | undefined, options: CocosHostSpriteOptions) => (() => void) | undefined
   fonts?: CocosCreatorFontBridge
+  live2d?: CocosLive2DHost
+  spine?: CocosSpineHost
   input?: CocosCreatorInputBridge
   capture?: CocosCaptureHost
   layout?: CocosCreatorLayoutBridge
@@ -687,6 +691,8 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosH
       },
     },
     capture: options.capture,
+    live2d: options.live2d,
+    spine: options.spine,
     scheduler: {
       requestFrame(callback) {
         return setTimeout(() => callback(creatorNow(options.cc)), 16) as unknown as number
@@ -713,6 +719,8 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosH
       capture: Boolean(options.capture),
       fonts: Boolean(options.fonts?.registerFontFace),
       nativeAssets: Boolean(resourceBridge?.loadResource),
+      live2d: Boolean(options.live2d),
+      spine: Boolean(options.spine),
     },
   }
 

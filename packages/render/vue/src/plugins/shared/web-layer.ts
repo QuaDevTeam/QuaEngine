@@ -1,0 +1,126 @@
+import type { QuaWebDomLayerContext, QuaWebDomRendererLayer } from '@quajs/renderer-web/plugins/core'
+import type { QuaRendererContext } from '../../context'
+import { defineComponent, h, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { useAnimationClock } from '../../composables'
+import { QuaRendererContextKey } from '../../context'
+
+function createWebDomLayerContext(renderer: QuaRendererContext, doc: Document): QuaWebDomLayerContext {
+  return {
+    renderer: undefined as never,
+    controller: renderer.web,
+    snapshot: renderer.web.getSnapshot(),
+    document: doc,
+    view: renderer.view.value,
+    actions: renderer.actions,
+    bindAssetUrl: () => {},
+    watchAssetUrl: () => () => {},
+  }
+}
+
+export function createVueWebLayerHostComponent(
+  name: string,
+  className: string,
+  resolveWebLayer: (options?: any) => QuaWebDomRendererLayer | undefined,
+  defaultLayer?: QuaWebDomRendererLayer,
+) {
+  return defineComponent({
+    name,
+    props: {
+      plane: {
+        type: String,
+        default: undefined,
+      },
+      driver: {
+        type: Object,
+        default: undefined,
+      },
+      webLayer: {
+        type: Object,
+        default: undefined,
+      },
+    },
+    setup(props: any) {
+      const renderer = inject(QuaRendererContextKey, undefined)
+      const animationNow = useAnimationClock()
+      const host = ref<HTMLElement>()
+      let currentNode: Node | undefined
+      let ownedLayer: QuaWebDomRendererLayer | undefined
+
+      const getWebLayer = (): QuaWebDomRendererLayer | undefined => {
+        if (props.webLayer) {
+          return props.webLayer as QuaWebDomRendererLayer
+        }
+        if (defaultLayer) {
+          return defaultLayer
+        }
+        if (!ownedLayer) {
+          ownedLayer = resolveWebLayer({ plane: props.plane, driver: props.driver })
+        }
+        return ownedLayer
+      }
+
+      const disposeCurrent = () => {
+        if (currentNode) {
+          getWebLayer()?.dispose?.(currentNode)
+          currentNode = undefined
+        }
+      }
+
+      const sync = () => {
+        const el = host.value
+        const webLayer = getWebLayer()
+        if (!el || !renderer || !webLayer) {
+          return
+        }
+        const layerContext = createWebDomLayerContext(renderer, el.ownerDocument)
+        const previousNode = currentNode
+        const nextNode = webLayer.render(layerContext, previousNode) ?? undefined
+        if (previousNode && previousNode !== nextNode) {
+          webLayer.dispose?.(previousNode)
+        }
+        currentNode = nextNode
+        if (nextNode) {
+          if (el.firstChild !== nextNode || el.childNodes.length !== 1) {
+            el.replaceChildren(nextNode)
+          }
+        }
+        else if (el.childNodes.length > 0) {
+          el.replaceChildren()
+        }
+      }
+
+      watch(
+        [host, () => renderer?.view.value, () => renderer?.assetRevision.value, () => props.plane],
+        sync,
+        { immediate: true, flush: 'post' },
+      )
+
+      watch(
+        animationNow,
+        () => {
+          const el = host.value
+          const webLayer = getWebLayer()
+          if (!el || !renderer || !webLayer || !currentNode || !webLayer.update) {
+            return
+          }
+          webLayer.update(createWebDomLayerContext(renderer, el.ownerDocument), currentNode)
+        },
+        { flush: 'post' },
+      )
+
+      onBeforeUnmount(() => {
+        disposeCurrent()
+      })
+
+      return () => h('div', {
+        ref: host,
+        class: className,
+        style: {
+          position: 'absolute',
+          inset: '0',
+          pointerEvents: 'none',
+        },
+      })
+    },
+  })
+}

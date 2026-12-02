@@ -1,4 +1,4 @@
-import type { NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
+import type { NativeUiSurfaceNodeProjection as Node, NativeUiSurfaceSelectControlProjection as SelectControl } from '@quajs/quaui/runtime'
 import type { SceneHostInputEvent, SceneHostNode } from '@quajs/scene-host'
 import type { SceneRendererPluginContext } from './types'
 import { clientPointToStageLogical } from '@quajs/render-core'
@@ -8,7 +8,7 @@ export function createSceneSelectPopup(context: SceneRendererPluginContext) {
   const { scene } = context
   const host = scene.host.nodes
   const layerId = 'qui:select-popup'
-  let current: { node: Node, elementId: string, focus: number, offset: number, restore: () => void } | undefined
+  let current: { control: SelectControl, elementId: string, focus: number, node: Node, offset: number, restore: () => void } | undefined
   let pressed: number | undefined
   const rows: SceneHostNode[] = []
   const close = () => {
@@ -20,7 +20,7 @@ export function createSceneSelectPopup(context: SceneRendererPluginContext) {
     previous?.restore()
   }
   const commit = async (index: number) => {
-    const option = current?.node.control?.options[index]
+    const option = current?.control.options[index]
     const elementId = current?.elementId
     close()
     if (option?.intent && elementId) {
@@ -29,12 +29,11 @@ export function createSceneSelectPopup(context: SceneRendererPluginContext) {
     }
   }
   const draw = () => {
-    if (!current?.node.control)
+    if (!current)
       return
     scene.clearLayer(layerId)
     rows.length = 0
-    const { node, elementId, offset, focus } = current
-    const control = node.control!
+    const { control, elementId, focus, node, offset } = current
     const value = node.children?.find(child => child.id === control.parts?.value)
     const style = value?.style || node.style || {}
     const field = node.style || {}
@@ -66,9 +65,9 @@ export function createSceneSelectPopup(context: SceneRendererPluginContext) {
     })
   }
   const focus = (index: number) => {
-    if (!current?.node.control)
+    if (!current)
       return
-    const next = Math.max(0, Math.min(current.node.control.options.length - 1, index))
+    const next = Math.max(0, Math.min(current.control.options.length - 1, index))
     if (current.focus === next)
       return
     current.focus = next
@@ -95,7 +94,7 @@ export function createSceneSelectPopup(context: SceneRendererPluginContext) {
       else if (code === 'Home')
         focus(0)
       else if (code === 'End')
-        focus(current.node.control!.options.length - 1)
+        focus(current.control.options.length - 1)
       else if (code === 'Enter' || code === 'Space' || code === ' ')
         await commit(current.focus)
     }
@@ -105,9 +104,9 @@ export function createSceneSelectPopup(context: SceneRendererPluginContext) {
     close,
     open(node: Node, elementId: string, restore: () => void) {
       close()
-      if (!node.control?.options.length)
+      if (node.control?.kind !== 'select' || !node.control.options.length)
         return
-      current = { node, elementId, focus: node.control.selectedIndex, offset: Math.max(0, node.control.selectedIndex - 7), restore }
+      current = { control: node.control, elementId, focus: node.control.selectedIndex, node, offset: Math.max(0, node.control.selectedIndex - 7), restore }
       draw()
     },
     async input(event: SceneHostInputEvent): Promise<boolean> {

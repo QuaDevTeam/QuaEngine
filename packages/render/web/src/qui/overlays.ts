@@ -1,6 +1,7 @@
 import type { QuaAssets } from '@quajs/assets'
 import type { Pipeline } from '@quajs/pipeline'
-import type { NativeUiSurfaceNodeProjection } from '@quajs/quaui/runtime'
+import type { NativeUiSurfaceEmbedProjection, NativeUiSurfaceNodeProjection } from '@quajs/quaui/runtime'
+import type { DomEmbedBinding, DomEmbedMountContext } from '@quajs/quaui/web'
 import type { QuaViewProjection, UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
 import { createUiFeatureSurfaceOverlays, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { registerQuiGamepadHost } from './gamepad'
@@ -13,13 +14,28 @@ export interface QuiWebOverlayHostOptions {
   /** Explicit opt-in. Unregistered surface keys are left to other renderer plugins. */
   surfaceKeys: readonly string[]
   features?: readonly UiFeatureSurfaceEntry[]
+  embeds?: Readonly<Record<string, DomEmbedBinding>>
+  resolveEmbed?: (embed: Readonly<NativeUiSurfaceEmbedProjection>, context: DomEmbedMountContext) => DomEmbedBinding | undefined
 }
 
 /** Framework-neutral lifecycle, asset leases and stack placement for QUI overlays. */
 export function createQuiWebOverlayHost(options: QuiWebOverlayHostOptions) {
   const unregisterGamepadHost = registerQuiGamepadHost(options.pipeline, options.container)
   const surfaces = new Map<string, { host: HTMLElement, renderer: ReturnType<typeof createQuiWebSurface> }>()
+  const embedOverrides = new Map<string, DomEmbedBinding | undefined>()
+  let clearedAllEmbeds = false
   return {
+    setEmbed(key: string, binding: DomEmbedBinding | undefined) {
+      embedOverrides.set(key, binding)
+      for (const surface of surfaces.values())
+        surface.renderer.setEmbed(key, binding)
+    },
+    clearEmbeds() {
+      clearedAllEmbeds = true
+      embedOverrides.clear()
+      for (const surface of surfaces.values())
+        surface.renderer.clearEmbeds()
+    },
     update(view: Readonly<QuaViewProjection>) {
       const overlays: UiFeatureSurfaceOverlay[] = [
         ...Object.entries(view.ui.overlays || {}).flatMap(([elementId, overlay]) =>
@@ -39,7 +55,15 @@ export function createQuiWebOverlayHost(options: QuiWebOverlayHostOptions) {
           container.style.cssText = 'position:absolute;inset:0;pointer-events:none;'
           container.dataset.quiSurface = overlay.elementId
           options.container.append(container)
-          surface = { host: container, renderer: createQuiWebSurface({ ...options, container, elementId: overlay.elementId }) }
+          const renderer = createQuiWebSurface({
+            ...options,
+            embeds: clearedAllEmbeds ? undefined : options.embeds,
+            container,
+            elementId: overlay.elementId,
+          })
+          for (const [key, binding] of embedOverrides)
+            renderer.setEmbed(key, binding)
+          surface = { host: container, renderer }
           surfaces.set(overlay.elementId, surface)
         }
         const anchor = overlay.surface.safeAreaAnchor

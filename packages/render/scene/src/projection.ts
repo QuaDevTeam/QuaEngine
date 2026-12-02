@@ -16,7 +16,7 @@ import type {
   ViewUiSceneProjection,
   ViewVideoBackgroundProjection,
 } from '@quajs/render-core'
-import type { SceneHostNode, SceneHostSpriteMask, SceneHostSpriteOptions, SceneHostTransform } from '@quajs/scene-host'
+import type { SceneHost, SceneHostNode, SceneHostSpriteMask, SceneHostSpriteOptions, SceneHostTransform, SceneRuntimeHost } from '@quajs/scene-host'
 import type { SceneDialogueTypewriterProjectResult } from './dialogue-typewriter'
 import type { SceneRendererHostContext } from './types'
 import { resolveSpriteProjection, resolveSpriteReference } from '@quajs/plugin-sprite/contracts'
@@ -196,13 +196,94 @@ function warnUnsupportedVideo(context: SceneRendererHostContext, assetName: stri
   context.reportWarning('Scene host cannot play video; displaying the authored poster when available.', { assetName, poster })
 }
 
+export interface SceneCharacterVisualRenderer {
+  id: string
+  canRender: (context: SceneRendererHostContext, character: Readonly<ViewCharacterProjection>) => boolean
+  render: (
+    context: SceneRendererHostContext,
+    node: SceneHostNode,
+    character: Readonly<ViewCharacterProjection>,
+    boxSize?: { width: number, height: number },
+  ) => Promise<void> | void
+  reconcile?: (context: SceneRendererHostContext, activeCharacterIds: ReadonlySet<string>) => Promise<void> | void
+}
+
+const sceneCharacterVisualRenderers = new WeakMap<SceneRuntimeHost, SceneCharacterVisualRenderer[]>()
+const sceneCharacterVisualListeners = new WeakMap<SceneRuntimeHost, Set<() => void>>()
+
+function notifySceneCharacterVisualListeners(host: SceneHost): void {
+  const listeners = sceneCharacterVisualListeners.get(host.runtime)
+  if (!listeners) {
+    return
+  }
+  for (const listener of [...listeners]) {
+    listener()
+  }
+}
+
+export function subscribeSceneCharacterVisualRenderers(host: SceneHost, listener: () => void): () => void {
+  const listeners = sceneCharacterVisualListeners.get(host.runtime) || new Set<() => void>()
+  listeners.add(listener)
+  sceneCharacterVisualListeners.set(host.runtime, listeners)
+  return () => {
+    const current = sceneCharacterVisualListeners.get(host.runtime)
+    if (!current) {
+      return
+    }
+    current.delete(listener)
+    if (current.size === 0) {
+      sceneCharacterVisualListeners.delete(host.runtime)
+    }
+  }
+}
+
+export function registerSceneCharacterVisualRenderer(
+  host: SceneHost,
+  renderer: SceneCharacterVisualRenderer,
+): () => void {
+  const existing = sceneCharacterVisualRenderers.get(host.runtime) || []
+  const next = existing.filter(entry => entry.id !== renderer.id)
+  next.push(renderer)
+  sceneCharacterVisualRenderers.set(host.runtime, next)
+  notifySceneCharacterVisualListeners(host)
+  return () => {
+    const current = sceneCharacterVisualRenderers.get(host.runtime)
+    if (!current) {
+      return
+    }
+    const remaining = current.filter(entry => entry !== renderer)
+    if (remaining.length > 0) {
+      sceneCharacterVisualRenderers.set(host.runtime, remaining)
+    }
+    else {
+      sceneCharacterVisualRenderers.delete(host.runtime)
+    }
+    notifySceneCharacterVisualListeners(host)
+  }
+}
+
+export function resolveSceneCharacterVisualRenderer(
+  context: SceneRendererHostContext,
+  character: Readonly<ViewCharacterProjection>,
+): SceneCharacterVisualRenderer | undefined {
+  const renderers = sceneCharacterVisualRenderers.get(context.host.runtime)
+  if (!renderers || renderers.length === 0) {
+    return undefined
+  }
+  return renderers.find(renderer => renderer.canRender(context, character))
+}
+
 export async function renderSceneCharacters(context: SceneRendererHostContext, options: RenderSceneCharactersOptions = {}): Promise<void> {
   const layer = context.getLayerNode('characters', 'character-layer', 30)
   context.host.nodes.clearChildren(layer)
   context.releaseLayerResources('characters')
   const characters = options.characters || projectCharacters(context.getViewState().characters, context.getViewState().animations, context.host.runtime.now())
+  const activeCustomIds = new Set<string>()
   for (const character of characters) {
-    await renderCharacter(context, layer, character, options.presencePhases?.get(character.id), options.boxSize)
+    await renderCharacter(context, layer, character, options.presencePhases?.get(character.id), options.boxSize, activeCustomIds)
+  }
+  for (const renderer of [...(sceneCharacterVisualRenderers.get(context.host.runtime) || [])]) {
+    await renderer.reconcile?.(context, activeCustomIds)
   }
 }
 
@@ -690,6 +771,7 @@ async function renderCharacter(
   character: ViewCharacterProjection,
   presencePhase?: string,
   boxSize?: { width: number, height: number },
+  activeCustomIds?: Set<string>,
 ): Promise<void> {
   const node = context.host.nodes.createNode('character', { parent: layer, name: character.id })
   context.host.nodes.setNodeVisible(node, character.visible !== false)
@@ -699,6 +781,18 @@ async function renderCharacter(
     opacity: character.opacity,
     zIndex: character.layer,
   })
+  const customRenderer = resolveSceneCharacterVisualRenderer(context, character)
+  if (customRenderer) {
+    activeCustomIds?.add(character.id)
+    context.host.nodes.setNodeMetadata?.(node, {
+      characterId: character.id,
+      expression: character.expression,
+      presencePhase,
+      characterVisual: customRenderer.id,
+    })
+    await customRenderer.render(context, node, character, boxSize)
+    return
+  }
   context.host.nodes.setNodeMetadata?.(node, {
     characterId: character.id,
     expression: character.expression,

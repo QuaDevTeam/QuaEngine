@@ -1,4 +1,6 @@
-import type { AnimationTimingFunction, ViewCharacterProjection } from '@quajs/render-core'
+import type { Pipeline } from '@quajs/pipeline'
+import type { AnimationTimingFunction, QuaViewProjection, ViewCharacterProjection } from '@quajs/render-core'
+import type { QuaWebRendererController } from '../controller'
 import type { QuaWebDomLayerContext, QuaWebDomRendererPlugin } from './core'
 import { runtimePackageCandidatesFromMetadata } from '../assets'
 import { characterProjectionVars, projectCharacters, resolveCharacterPositionAnchor } from '../projection'
@@ -9,6 +11,141 @@ import { updateSpriteLayerAnimations } from './sprite'
 
 export { characterLightingSvg, createCharacterLightingId, createCharacterLightingSvgElement } from './character-lighting'
 export type { CharacterLightingSvgNode } from './character-lighting'
+
+export interface WebCharacterVisualRenderContext {
+  controller: QuaWebRendererController
+  document: Document
+  view: Readonly<QuaViewProjection>
+  previousElement?: Element | null
+}
+
+export interface WebCharacterVisualRenderer {
+  id: string
+  canRender: (character: Readonly<ViewCharacterProjection>, view: Readonly<QuaViewProjection>) => boolean
+  render: (context: WebCharacterVisualRenderContext, character: Readonly<ViewCharacterProjection>) => HTMLElement | null | undefined
+  dispose?: (element: Node) => void
+}
+
+const visualRenderersByPipeline = new WeakMap<Pipeline, WebCharacterVisualRenderer[]>()
+const visualRendererByNode = new WeakMap<Node, WebCharacterVisualRenderer>()
+const visualRendererListenersByPipeline = new WeakMap<Pipeline, Set<() => void>>()
+
+function notifyWebCharacterVisualRendererListeners(pipeline: Pipeline): void {
+  const listeners = visualRendererListenersByPipeline.get(pipeline)
+  if (!listeners) {
+    return
+  }
+  for (const listener of [...listeners]) {
+    listener()
+  }
+}
+
+export function subscribeWebCharacterVisualRenderers(
+  pipeline: Pipeline,
+  listener: () => void,
+): () => void {
+  const listeners = visualRendererListenersByPipeline.get(pipeline) || new Set<() => void>()
+  listeners.add(listener)
+  visualRendererListenersByPipeline.set(pipeline, listeners)
+  return () => {
+    const current = visualRendererListenersByPipeline.get(pipeline)
+    if (!current) {
+      return
+    }
+    current.delete(listener)
+    if (current.size === 0) {
+      visualRendererListenersByPipeline.delete(pipeline)
+    }
+  }
+}
+
+export function registerWebCharacterVisualRenderer(
+  pipeline: Pipeline,
+  renderer: WebCharacterVisualRenderer,
+): () => void {
+  const existing = visualRenderersByPipeline.get(pipeline) || []
+  const filtered = existing.filter(entry => entry.id !== renderer.id)
+  filtered.push(renderer)
+  visualRenderersByPipeline.set(pipeline, filtered)
+  notifyWebCharacterVisualRendererListeners(pipeline)
+  return () => {
+    const current = visualRenderersByPipeline.get(pipeline)
+    if (!current) {
+      return
+    }
+    const remaining = current.filter(entry => entry !== renderer)
+    if (remaining.length > 0) {
+      visualRenderersByPipeline.set(pipeline, remaining)
+    }
+    else {
+      visualRenderersByPipeline.delete(pipeline)
+    }
+    notifyWebCharacterVisualRendererListeners(pipeline)
+  }
+}
+
+export function resolveWebCharacterVisualRenderer(
+  pipeline: Pipeline,
+  character: Readonly<ViewCharacterProjection>,
+  view: Readonly<QuaViewProjection>,
+): WebCharacterVisualRenderer | undefined {
+  const renderers = visualRenderersByPipeline.get(pipeline)
+  if (!renderers || renderers.length === 0) {
+    return undefined
+  }
+  return renderers.find(renderer => renderer.canRender(character, view))
+}
+
+export function hasWebCharacterVisualRenderer(
+  pipeline: Pipeline,
+  character: Readonly<ViewCharacterProjection>,
+  view: Readonly<QuaViewProjection>,
+): boolean {
+  return Boolean(resolveWebCharacterVisualRenderer(pipeline, character, view))
+}
+
+export function renderWebCharacterVisual(
+  context: WebCharacterVisualRenderContext,
+  character: Readonly<ViewCharacterProjection>,
+): HTMLElement | null | undefined {
+  const renderer = resolveWebCharacterVisualRenderer(context.controller.getPipeline(), character, context.view)
+  if (!renderer) {
+    return undefined
+  }
+  const element = renderer.render(context, character)
+  if (!element) {
+    return undefined
+  }
+  element.setAttribute('data-qua-character-visual', renderer.id)
+  visualRendererByNode.set(element, renderer)
+  return element
+}
+
+export function disposeWebCharacterVisualsInSubtree(pipeline: Pipeline, root: Node): void {
+  const visited = new Set<Node>()
+  const visit = (node: Node) => {
+    if (visited.has(node)) {
+      return
+    }
+    visited.add(node)
+    const renderer = visualRendererByNode.get(node)
+    if (renderer) {
+      visualRendererByNode.delete(node)
+      renderer.dispose?.(node)
+    }
+    else if (node instanceof Element) {
+      const id = node.getAttribute('data-qua-character-visual')
+      if (id) {
+        const match = visualRenderersByPipeline.get(pipeline)?.find(item => item.id === id)
+        match?.dispose?.(node)
+      }
+    }
+    for (const child of Array.from(node.childNodes)) {
+      visit(child)
+    }
+  }
+  visit(root)
+}
 
 export interface CharacterTransitionOptions {
   enabled?: boolean
@@ -47,6 +184,7 @@ interface RenderedCharacterPresence {
 
 interface CharacterRendererState {
   rendered: Map<string, RenderedCharacterPresence>
+  pipeline?: Pipeline
 }
 
 export function createCharacterWebRendererPlugin(options: CharacterWebRendererPluginOptions = {}): QuaWebDomRendererPlugin {
@@ -60,7 +198,12 @@ export function createCharacterWebRendererPlugin(options: CharacterWebRendererPl
       id: 'characters',
       order: 30,
       plane: 'subject',
-      render: context => renderCharacterLayer(context, options, state),
+      render: (context, previous) => renderCharacterLayer(context, options, state, previous),
+      dispose: (node) => {
+        if (state.pipeline) {
+          disposeWebCharacterVisualsInSubtree(state.pipeline, node)
+        }
+      },
       update: updateCharacterLayer,
     }],
   })
@@ -72,7 +215,10 @@ function renderCharacterLayer(
   context: QuaWebDomLayerContext,
   options: CharacterWebRendererPluginOptions,
   state: CharacterRendererState,
+  previous?: Node,
 ): Node {
+  state.pipeline = context.controller.getPipeline()
+  const previousCharacters = indexPreviousCharacterElements(previous)
   const transition = resolveCharacterTransitionOptions(options.transitions)
   const layer = context.document.createElement('div')
   layer.className = 'qua-character-layer'
@@ -89,7 +235,7 @@ function renderCharacterLayer(
     : characters.map(character => ({ character, phase: 'idle' as const }))
 
   for (const item of rendered) {
-    layer.append(renderCharacterRoot(context, options, item.character, item.phase))
+    layer.append(renderCharacterRoot(context, options, item.character, item.phase, previousCharacters.get(item.character.id)))
   }
   return layer
 }
@@ -121,6 +267,7 @@ function renderCharacterRoot(
   options: CharacterWebRendererPluginOptions,
   character: ViewCharacterProjection,
   phase: RenderedCharacterPresence['phase'],
+  previousElement?: HTMLElement,
 ): HTMLElement {
   const root = context.document.createElement('div')
   root.className = ['qua-character', character.visible ? 'is-visible' : 'is-hidden'].join(' ')
@@ -136,7 +283,15 @@ function renderCharacterRoot(
   root.setAttribute('aria-hidden', 'true')
   applyStyleVars(root, characterProjectionVars(character))
 
-  if (character.sprite && character.visible) {
+  const customVisual = renderWebCharacterVisual({
+    controller: context.controller,
+    document: context.document,
+    view: context.view,
+    previousElement,
+  }, character)
+  const hasVisualContent = Boolean(customVisual) || Boolean(character.sprite)
+
+  if (hasVisualContent && character.visible) {
     const id = createCharacterLightingId()
     const lighting = characterLightingSvg(id, context.view.background?.characterLighting)
     if (lighting) {
@@ -146,7 +301,11 @@ function renderCharacterRoot(
     }
   }
 
-  if (character.sprite) {
+  if (customVisual) {
+    assignData(root, 'data-character-visual', customVisual.getAttribute('data-qua-character-visual'))
+    root.append(customVisual)
+  }
+  else if (character.sprite) {
     const sprite = options.renderSprite?.(context, character)
     if (sprite) {
       root.append(sprite)
@@ -161,6 +320,19 @@ function renderCharacterRoot(
   }
 
   return root
+}
+
+function indexPreviousCharacterElements(previous?: Node): Map<string, HTMLElement> {
+  const result = new Map<string, HTMLElement>()
+  if (!(previous instanceof Element)) {
+    return result
+  }
+  for (const element of previous.querySelectorAll('[data-character-id]')) {
+    if (element instanceof HTMLElement && element.dataset.characterId) {
+      result.set(element.dataset.characterId, element)
+    }
+  }
+  return result
 }
 
 function resolveRenderedCharacters(
