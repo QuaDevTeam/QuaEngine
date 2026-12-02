@@ -1,6 +1,6 @@
 ---
 title: "功能插件与 QuaScript 装饰器 API"
-description: "全部 13 个官方功能插件、@quajs/character 角色系统及所有 QuaScript 装饰器的完整参数、事件与投影参考。"
+description: "全部 15 个官方功能插件、@quajs/character 角色系统及所有 QuaScript 装饰器的完整参数、事件与投影参考。"
 order: 3
 ---
 
@@ -14,27 +14,31 @@ QuaEngine 将所有非内核叙事能力实现为可按需组合的官方功能�
 
 ## QuaScript 装饰器总表
 
-| 所属包 | 装饰器 | 参数签名 | 作用 |
-| --- | --- | --- | --- |
-| `@quajs/engine` | `@FlowControl` / `@FlowControlPolicy` / `@ResetFlowControlPolicy` | `(mode\|options)` / `(policy)` / `()` | 调整流控模式与段落级流控策略 |
-| `@quajs/engine` | `@Skippable` / `@NoSkip` / `@Forwardable` / `@NoForward` / `@AutoAdvanceable` / `@NoAutoAdvance` | `()` | 快捷开关跳过、快进与自动推进权限 |
-| `@quajs/engine` | `@RollbackAnchor` / `@RollbackBoundary` / `@FixRollback` / `@NoRollback` | `(reason?, metadata?)` / `(metadata?)` | 插入回滚锚点、不可逆边界或锁定回滚点 |
-| `@quajs/script-compiler` | `@PushScene` / `@PopScene` / `@GotoScene` | `(scene(id), options?)` / `()` / `(scene(id))` | 剧本内可恢复的场景压栈、退栈与切换 |
-| `@quajs/character` | `@Show` / `@Hide` / `@Move` / `@Expression` / `@Sprite` 等 | 见下方 `@quajs/character` | 角色立绘出场、退场、站位、表情与差分切换 |
-| `@quajs/plugin-achievement` | `@UnlockAchievement` / `@OpenAchievementBoard` | `(idOrIds, options?)` / `(options?)` | 解锁成就或打开成就面板场景 |
-| `@quajs/plugin-animation` | `@DefineAnimation` / `@AnimationTimeline` / `@Key` / `@PlayAnimation` | `(id, duration)` / `(duration, wait?)` / `([target,] prop, at, val, easing?)` / `(id, ...bindings, wait?)` | 定义、编排关键帧并播放逻辑舞台或着色器动画 |
-| `@quajs/plugin-audio` | `@AudioChapter` / `@LineId` | `(chapterId, options?)` / `(lineId)` | 配置章节默认音轨/配音映射并绑定台词配音 ID |
-| `@quajs/plugin-audio` | `@PlayVoice` / `@PlayBGM` / `@PlaySFX` / `@PlayAmbient` | `(assetKey?, options?)` | 在对应音频总线播放配音、BGM、音效或环境音 |
-| `@quajs/plugin-audio` | `@SetAudioGain` / `@SetAudioPlaybackRate` / `@SetAudioEq` / `@SetAudioAutomation` | `(target, value, options?)` | 调整总线/音轨增益、倍速（`0.25..4`）、均衡器与自动化曲线 |
-| `@quajs/plugin-audio` | `@StopAudio` / `@PauseAudio` / `@ResumeAudio` / `@SeekAudio` / `@StopVoice` / `@StopBGM` / `@StopSFX` / `@StopAmbient` | `(target?, options?)` / `(target, positionMs, options?)` | 停止、暂停、恢复与定位音频播放 |
-| `@quajs/plugin-background` | `@SetBackground` / `@ClearBackground` / `@VideoBackground` | `(asset, options?)` / `()` / `(asset, options?)` | 设置静图/视频背景或清空背景 |
-| `@quajs/plugin-background` | `@SetLayeredBackground` / `@BackgroundLayer` / `@RemoveBackgroundLayer` / `@ClearBackgroundLayers` | `(options?)` / `(layerId, asset, options?)` / `(layerId)` / `()` | 编排多层合成背景 |
-| `@quajs/plugin-background` | `@BackgroundTransition` / `@BackgroundLayerTransition` / `@ShowCgOverlay` / `@HideCgOverlay` | `(typeOrIntent, duration?, easing?)` / `(asset, options?)` | 触发背景/图层转场及全屏 CG 覆盖层 |
-| `@quajs/plugin-backlog` | `@Backlog` / `@NoBacklog` | `(policy?)` / `()` | 控制下一句台词或选项是否进入回看、是否可回溯与重播语音 |
-| `@quajs/plugin-gallery` | `@UnlockGallery` / `@OpenGalleryScene` | `(entryIdOrIds, options?)` / `(options?)` | 解锁图库条目或进入图库鉴赏场景 |
-| `@quajs/plugin-inventory` | `@GrantInventoryItem` / `@ConsumeInventoryItem` / `@SetInventoryItemQuantity` | `(itemId, qtyOrOptions?, options?)` | 增减或设置玩家背包物品数量 |
-| `@quajs/plugin-story-graph` | `@Chapter` / `@Scene` / `@Entry` / `@Node` / `@Interaction` / `@Label` / `@Lane` / `@Route` / `@StoryTimeline` / `@Protagonist` | `(id, metadata?)` | 标记当前故事点元数据并自动注册到故事图 |
-| `@quajs/plugin-story-graph` | `@EmitStoryEvent` / `@ChapterSelect` | `(type, payload?)` / `(options?)` | 记录故事事件或将当前节点暴露至章节选择 |
+| 所属包                      | 装饰器                                                                                                                                      | 参数签名                                                                                                   | 作用                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `@quajs/engine`             | `@FlowControl` / `@FlowControlPolicy` / `@ResetFlowControlPolicy`                                                                           | `(mode\|options)` / `(policy)` / `()`                                                                      | 调整流控模式与段落级流控策略                                 |
+| `@quajs/engine`             | `@Skippable` / `@NoSkip` / `@Forwardable` / `@NoForward` / `@AutoAdvanceable` / `@NoAutoAdvance`                                            | `()`                                                                                                       | 快捷开关跳过、快进与自动推进权限                             |
+| `@quajs/engine`             | `@RollbackAnchor` / `@RollbackBoundary` / `@FixRollback` / `@NoRollback`                                                                    | `(reason?, metadata?)` / `(metadata?)`                                                                     | 插入回滚锚点、不可逆边界或锁定回滚点                         |
+| `@quajs/script-compiler`    | `@PushScene` / `@PopScene` / `@GotoScene`                                                                                                   | `(scene(id), options?)` / `()` / `(scene(id))`                                                             | 剧本内可恢复的场景压栈、退栈与切换                           |
+| `@quajs/character`          | `@Show` / `@Hide` / `@Move` / `@Expression` / `@Sprite` 等                                                                                  | 见下方 `@quajs/character`                                                                                  | 角色立绘出场、退场、站位、表情与差分切换                     |
+| `@quajs/plugin-achievement` | `@UnlockAchievement` / `@OpenAchievementBoard`                                                                                              | `(idOrIds, options?)` / `(options?)`                                                                       | 解锁成就或打开成就面板场景                                   |
+| `@quajs/plugin-animation`   | `@DefineAnimation` / `@AnimationTimeline` / `@Key` / `@PlayAnimation`                                                                       | `(id, duration)` / `(duration, wait?)` / `([target,] prop, at, val, easing?)` / `(id, ...bindings, wait?)` | 定义、编排关键帧并播放逻辑舞台或着色器动画                   |
+| `@quajs/plugin-audio`       | `@AudioChapter` / `@LineId`                                                                                                                 | `(chapterId, options?)` / `(lineId)`                                                                       | 配置章节默认音轨/配音映射并绑定台词配音 ID                   |
+| `@quajs/plugin-audio`       | `@PlayVoice` / `@PlayBGM` / `@PlaySFX` / `@PlayAmbient`                                                                                     | `(assetKey?, options?)`                                                                                    | 在对应音频总线播放配音、BGM、音效或环境音                    |
+| `@quajs/plugin-audio`       | `@SetAudioGain` / `@SetAudioPlaybackRate` / `@SetAudioEq` / `@SetAudioAutomation`                                                           | `(target, value, options?)`                                                                                | 调整总线/音轨增益、倍速（`0.25..4`）、均衡器与自动化曲线     |
+| `@quajs/plugin-audio`       | `@StopAudio` / `@PauseAudio` / `@ResumeAudio` / `@SeekAudio` / `@StopVoice` / `@StopBGM` / `@StopSFX` / `@StopAmbient`                      | `(target?, options?)` / `(target, positionMs, options?)`                                                   | 停止、暂停、恢复与定位音频播放                               |
+| `@quajs/plugin-background`  | `@SetBackground` / `@ClearBackground` / `@VideoBackground`                                                                                  | `(asset, options?)` / `()` / `(asset, options?)`                                                           | 设置静图/视频背景或清空背景                                  |
+| `@quajs/plugin-background`  | `@SetLayeredBackground` / `@BackgroundLayer` / `@RemoveBackgroundLayer` / `@ClearBackgroundLayers`                                          | `(options?)` / `(layerId, asset, options?)` / `(layerId)` / `()`                                           | 编排多层合成背景                                             |
+| `@quajs/plugin-background`  | `@BackgroundTransition` / `@BackgroundLayerTransition` / `@ShowCgOverlay` / `@HideCgOverlay`                                                | `(typeOrIntent, duration?, easing?)` / `(asset, options?)`                                                 | 触发背景/图层转场及全屏 CG 覆盖层                            |
+| `@quajs/plugin-backlog`     | `@Backlog` / `@NoBacklog`                                                                                                                   | `(policy?)` / `()`                                                                                         | 控制下一句台词或选项是否进入回看、是否可回溯与重播语音       |
+| `@quajs/plugin-gallery`     | `@UnlockGallery` / `@OpenGalleryScene`                                                                                                      | `(entryIdOrIds, options?)` / `(options?)`                                                                  | 解锁图库条目或进入图库鉴赏场景                               |
+| `@quajs/plugin-inventory`   | `@GrantInventoryItem` / `@ConsumeInventoryItem` / `@SetInventoryItemQuantity`                                                               | `(itemId, qtyOrOptions?, options?)`                                                                        | 增减或设置玩家背包物品数量                                   |
+| `@quajs/plugin-live2d`      | `@ShowLive2D` / `@UpdateLive2D` / `@HideLive2D` / `@RemoveLive2D` / `@ClearLive2D`                                                          | `(id, modelOrOptions?, options?)` / `(id)` / `()`                                                          | 控制独立 Live2D 模型实例的展示、更新与清理                   |
+| `@quajs/plugin-live2d`      | `@BindCharacterLive2D` / `@UnbindCharacterLive2D` / `@PlayLive2DMotion` / `@SetLive2DExpression` / `@SetLive2DParams` / `@SetLive2DLipSync` | `(target?, ...args)`                                                                                       | 绑定角色 Live2D 模型、播放动作、切换表情、覆写参数与口型同步 |
+| `@quajs/plugin-spine`       | `@ShowSpine` / `@UpdateSpine` / `@HideSpine` / `@RemoveSpine` / `@ClearSpine`                                                               | `(id, skeletonOrOptions?, options?)` / `(id)` / `()`                                                       | 控制独立 Spine 骨骼实例的展示、更新与清理                    |
+| `@quajs/plugin-spine`       | `@BindCharacterSpine` / `@UnbindCharacterSpine` / `@PlaySpineAnimation` / `@ClearSpineTrack` / `@SetSpineSkin` / `@SetSpineLipSync`         | `(target?, ...args)`                                                                                       | 绑定角色 Spine 骨骼、控制多轨道动画、切换皮肤与口型同步      |
+| `@quajs/plugin-story-graph` | `@Chapter` / `@Scene` / `@Entry` / `@Node` / `@Interaction` / `@Label` / `@Lane` / `@Route` / `@StoryTimeline` / `@Protagonist`             | `(id, metadata?)`                                                                                          | 标记当前故事点元数据并自动注册到故事图                       |
+| `@quajs/plugin-story-graph` | `@EmitStoryEvent` / `@ChapterSelect`                                                                                                        | `(type, payload?)` / `(options?)`                                                                          | 记录故事事件或将当前节点暴露至章节选择                       |
 
 ---
 
@@ -182,6 +186,17 @@ QuaEngine 将所有非内核叙事能力实现为可按需组合的官方功能�
 
 ---
 
+## `@quajs/plugin-live2d`
+
+- **子路径导出**：`.`、`./contracts`、`./animation`、`./script-compiler`
+- **插件标识**：`Live2DPlugin`，`id = 'live2d'`（`LIVE2D_PLUGIN_ID`）。
+- **配置项 `Live2DPluginOptions`**：`defaultAutoBlink?: boolean`、`defaultAutoBreath?: boolean`、`defaultPhysics?: boolean`、`defaultLipSync?: boolean`。
+- **核心方法（及 `*WithEngine` 助手）**：`getLive2DProjection`、`showLive2D`、`updateLive2D`、`hideLive2D`、`removeLive2D`、`clearLive2D`、`bindCharacterLive2D`、`unbindCharacterLive2D`、`playLive2DMotion`、`setLive2DExpression`、`setLive2DParams`、`setLive2DLipSync`；动画适配器（`./animation`）：`live2dInstanceTarget`、`registerLive2DAnimationAdapter`、`projectLive2DInstance`。
+- **管线事件（监听 `Live2DRenderToLogicEvents`）**：`live2d/motion-ended`、`live2d/error`。
+- **投影与关联**：`view.plugins.live2d`（`Live2DViewProjection`，含独立舞台实例 `instances` 与角色绑定 `characters`）；在支持 `<Embed>` 槽位的渲染目标上可结合 `Live2DEmbed`（`view.embedLayers` / `character.metadata`）合成上屏。
+
+---
+
 ## `@quajs/plugin-settings`
 
 - **子路径导出**：`.`、`./builtin`、`./contracts`、`./form`、`./surface`、`./schema`、`./storage`
@@ -195,6 +210,17 @@ QuaEngine 将所有非内核叙事能力实现为可按需组合的官方功能�
 - **表单与 Schema 工具（`./schema`、`./form`、`./surface`）**：`createSettingsScopeProjection`、`validateSettingsPatch`、`createSettingsFormProjection`、`createSettingsValuePatch`、`parseSettingsControlValue`、`createSettingsUiSurfaceFeature`。
 - **管线事件（监听 `SettingsRenderToLogicEvents`）**：`settings/update_request`、`settings/reset_scope_request`、`settings/reset_all_request`；变更后发出 `LogicToRenderEvents.VIEW_UPDATE`。
 - **投影位置**：`view.plugins.settings`（`SettingsProjection`，仅包含面向玩家的可见字段）。
+
+---
+
+## `@quajs/plugin-spine`
+
+- **子路径导出**：`.`、`./contracts`、`./animation`、`./script-compiler`
+- **插件标识**：`SpinePlugin`，`id = 'spine'`（`SPINE_PLUGIN_ID`）。
+- **配置项 `SpinePluginOptions`**：`defaultMix?: number`、`defaultTimeScale?: number`、`defaultPremultipliedAlpha?: boolean`、`defaultLipSync?: boolean`。
+- **核心方法（及 `*WithEngine` 助手）**：`getSpineProjection`、`showSpine`、`updateSpine`、`hideSpine`、`removeSpine`、`clearSpine`、`bindCharacterSpine`、`unbindCharacterSpine`、`playSpineAnimation`、`clearSpineTrack`、`setSpineSkin`、`setSpineLipSync`；动画适配器（`./animation`）：`spineInstanceTarget`、`registerSpineAnimationAdapter`、`projectSpineInstance`。
+- **管线事件（监听 `SpineRenderToLogicEvents`）**：`spine/animation-ended`、`spine/error`。
+- **投影与关联**：`view.plugins.spine`（`SpineViewProjection`，含独立舞台实例 `instances` 与角色绑定 `characters`）；在支持 `<Embed>` 槽位的渲染目标上可结合 `SpineEmbed`（`view.embedLayers` / `character.metadata`）合成上屏。
 
 ---
 

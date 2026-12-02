@@ -52,7 +52,7 @@ targets:
       platform: godot
       staticOnly: true
       pipeline:
-        video: { format: ogv, rewriteExtension: false }
+        video: {format: ogv, rewriteExtension: false}
 ```
 
 `build.entry` 需要导出异步的 `bootstrap(services)` 函数。传入的 `services` 包含 `host`、`assets`、`adapter`、持久化 `store`、规范化后的 `project`、`layout`、静态包信任策略以及默认拒绝动态模块的 loader。工厂应返回初始化完成的 `engine` 和 `destroy()`，并可按需返回 `surfaceKeys`、`features`、`renderDialogue`、`renderChoices` 与 `characterBoxSize`，以便接入共享 QUI 或自定义投影。
@@ -96,15 +96,16 @@ module.stop_module()
 
 ## 功能与限制
 
-| 能力领域 | 当前实现情况 |
-| --- | --- |
-| 舞台与输入 | 固定比例逻辑舞台、黑边填充、逻辑坐标命中测试、键盘与指针输入 |
-| 图片与文字 | PNG/WebP/JPEG、TTF/OTF 字体、CJK 行框修正、对白打字机效果 |
-| 共享界面 | QUI/TSX、QSS、主菜单、设置、回看记录、章节选择、存读档与存档预览 |
-| 音频 | WAV/MP3/Ogg Vorbis、多总线、增益、淡入淡出、循环、变速、暂停与 seek |
-| 视频 | 读取 QPK 中的 Theora/Ogg；临时解码文件会在释放和退出时自动清理 |
-| 图像效果 | 模糊、背景模糊、透明度/亮度遮罩、九宫格纹理与画面捕获 |
-| 持久化与信任 | 按项目隔离的用户目录文件、带类型存档、事务回滚、静态 QPK 精确字节哈希校验 |
+| 能力领域             | 当前实现情况                                                                                                                                                                                                                                                                                                         |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 舞台与输入           | 固定比例逻辑舞台、黑边填充、逻辑坐标命中测试、键盘与指针输入                                                                                                                                                                                                                                                         |
+| 图片与文字           | PNG/WebP/JPEG、TTF/OTF 字体、CJK 行框修正、对白打字机效果                                                                                                                                                                                                                                                            |
+| 共享界面             | QUI/TSX、QSS、`<Embed>` 自定义槽位、主菜单、设置、回看记录、章节选择、存读档与存档预览                                                                                                                                                                                                                               |
+| 自定义内容与动态立绘 | `QuaEngineHost`（`host.gd`）通过 `register_embed(key, target)` / `unregister_embed(key)`（按 `src -> nodeId -> type` 匹配 `Callable` 工厂或现有 `Node`，支持原地重新挂载切换内容）接入 `<Embed>` 上屏内容；提供可选的 Live2D（`presentLive2D`）与 Spine（`presentSpine`）投影能力（需配合对应 GDExtension/宿主实现） |
+| 音频                 | WAV/MP3/Ogg Vorbis、多总线、增益、淡入淡出、循环、变速、暂停与 seek                                                                                                                                                                                                                                                  |
+| 视频                 | 读取 QPK 中的 Theora/Ogg；临时解码文件会在释放和退出时自动清理                                                                                                                                                                                                                                                       |
+| 图像效果             | 模糊、背景模糊、透明度/亮度遮罩、九宫格纹理与画面捕获                                                                                                                                                                                                                                                                |
+| 持久化与信任         | 按项目隔离的用户目录文件、带类型存档、事务回滚、静态 QPK 精确字节哈希校验                                                                                                                                                                                                                                            |
 
 引擎和插件原有的 QuaScript 装饰器可以直接复用，不需要写 Godot 专属的剧本语法。界面和动画沿用逻辑舞台坐标，最后由宿主映射到屏幕窗口；渲染器只保存节点、媒体句柄和临时交互状态。
 

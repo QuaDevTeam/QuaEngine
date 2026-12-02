@@ -54,16 +54,17 @@ The engine's frame-rate setting drives Godot's frame limit. QuickJS yields betwe
 
 ## Services and remaining differences
 
-| Area         | Behavior                                                                                  |
-| ------------ | ----------------------------------------------------------------------------------------- |
-| Layout       | Shared logical stage, fixed aspect fit, letterboxing, logical hit tests                   |
-| Images/fonts | PNG/WebP/JPEG bytes, TTF/OTF fonts, CJK line-height correction                            |
-| Video        | Theora/Ogg from QPK; temporary decoder file; loop/mute/rate/seek                          |
-| Audio        | WAV/MP3/Ogg Vorbis; buses, gain, fades, automation, native loop, rate, pause/seek         |
-| UI           | Shared QUI/QSS, typewriter dialogue, choices, menus/settings/backlog/gallery/achievements |
-| Capture      | PNG/JPEG/WebP, cropped/downsampled images, save-preview pipeline                          |
-| Storage      | Atomic project-specific user files, typed save payloads, transaction rollback             |
-| Trust        | Exact static QPK hashes, confined resource paths, rejection of dynamic Runtime Packages   |
+| Area         | Behavior                                                                                                                                                                                                                                                                       |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Layout       | Shared logical stage, fixed aspect fit, letterboxing, logical hit tests                                                                                                                                                                                                        |
+| Images/fonts | PNG/WebP/JPEG bytes, TTF/OTF fonts, CJK line-height correction                                                                                                                                                                                                                 |
+| Video        | Theora/Ogg from QPK; temporary decoder file; loop/mute/rate/seek                                                                                                                                                                                                               |
+| Audio        | WAV/MP3/Ogg Vorbis; buses, gain, fades, automation, native loop, rate, pause/seek                                                                                                                                                                                              |
+| UI           | Shared QUI/QSS, `<Embed>` host slots (`register_embed(key, target)` / `unregister_embed(key)` in `host.gd`, `Callable` factory or `Node`, `src -> nodeId -> type` lookup, live in-place remounting), typewriter dialogue, choices, menus/settings/backlog/gallery/achievements |
+| Dynamic 2D   | Optional Live2D (`presentLive2D`) and Spine (`presentSpine`) scene host capabilities backed by matching GDExtension/host adapters                                                                                                                                              |
+| Capture      | PNG/JPEG/WebP, cropped/downsampled images, save-preview pipeline                                                                                                                                                                                                               |
+| Storage      | Atomic project-specific user files, typed save payloads, transaction rollback                                                                                                                                                                                                  |
+| Trust        | Exact static QPK hashes, confined resource paths, rejection of dynamic Runtime Packages                                                                                                                                                                                        |
 
 Remaining Web differences: parametric audio EQ, non-normal blending, image drop-shadow and styled rich-text spans. Unsupported image effects warn once; audio EQ capability is false. Native sampled blur and font rasterization are not pixel-identical to CSS/browser output. Dynamic Runtime Packages are explicitly unsupported in this target.
 

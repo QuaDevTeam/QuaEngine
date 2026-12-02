@@ -5,17 +5,17 @@ authoring tools, and the native host adapters. Within each package,
 implementation files are grouped by responsibility inside each `src` directory.
 Consumers should use package exports rather than internal source paths.
 
-| Package | Source organization |
-| --- | --- |
-| `contracts` | `host/` defines host capabilities and wire protocols; `target/` selects and isolates target cores; `target-bundle/` validates artifact manifests; `compatibility/` checks renderer requirements; `package-guard/` rejects unsafe runtime package content. |
-| `engine-native` | `bootstrap/` validates startup manifests and installs adapters; `runtime/` checks compatibility and loads restricted JSC modules; `bridge/` forwards JSC pipeline and renderer messages; `renderer/` serializes frames, forwards intents and handles preload/save-preview projections. |
-| `assets-native` | `storage/` owns cache records, paths, index persistence and the host storage adapter. The root entry creates the QuaAssets adapter. |
-| `store-native` | `storage/` owns the native persistence backend, storage keys and record serialization. The root entry exports the public API. |
-| `language-server` | `language/` adapts compiler document operations; `project/` indexes documents, assets and references; `lsp/` owns protocol conversion, code actions, session settings and session coordination; `shared/` contains source-range conversion. `server.ts` is the process entry. |
-| `vscode` | One extension entry plus language configuration, snippets, grammars and extension packaging. |
-| `vite-plugin` | One plugin entry for build-time native UI compilation. |
-| `benchmarks` | `authoring/` contains deterministic fixtures and benchmark definitions; `measurement/` contains timing, memory sampling and threshold checks. `bench-smoke.ts` is the CLI entry. |
-| `product-smoke` | Integration tests using compiled QuaScript, QPK assets and the real Rust/JSC bridge. |
+| Package           | Source organization                                                                                                                                                                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contracts`       | `host/` defines host capabilities and wire protocols; `target/` selects and isolates target cores; `target-bundle/` validates artifact manifests; `compatibility/` checks renderer requirements; `package-guard/` rejects unsafe runtime package content.                              |
+| `engine-native`   | `bootstrap/` validates startup manifests and installs adapters; `runtime/` checks compatibility and loads restricted JSC modules; `bridge/` forwards JSC pipeline and renderer messages; `renderer/` serializes frames, forwards intents and handles preload/save-preview projections. |
+| `assets-native`   | `storage/` owns cache records, paths, index persistence and the host storage adapter. The root entry creates the QuaAssets adapter.                                                                                                                                                    |
+| `store-native`    | `storage/` owns the native persistence backend, storage keys and record serialization. The root entry exports the public API.                                                                                                                                                          |
+| `language-server` | `language/` adapts compiler document operations; `project/` indexes documents, assets and references; `lsp/` owns protocol conversion, code actions, session settings and session coordination; `shared/` contains source-range conversion. `server.ts` is the process entry.          |
+| `vscode`          | One extension entry plus language configuration, snippets, grammars and extension packaging.                                                                                                                                                                                           |
+| `vite-plugin`     | One plugin entry for build-time native UI compilation.                                                                                                                                                                                                                                 |
+| `benchmarks`      | `authoring/` contains deterministic fixtures and benchmark definitions; `measurement/` contains timing, memory sampling and threshold checks. `bench-smoke.ts` is the CLI entry.                                                                                                       |
+| `product-smoke`   | Integration tests using compiled QuaScript, QPK assets and the real Rust/JSC bridge.                                                                                                                                                                                                   |
 
 The Rust workspace already follows domain modules:
 
@@ -65,17 +65,24 @@ A primary tap activates the hit-tested UI or advances the stage. Dragging scroll
 
 The D-pad moves focus through visible actions and choices. A/Cross activates the focused item, confirms the first visible modal action, or advances dialogue during gameplay, B/Circle cancels, and Start requests the menu. Left/right adjust a focused range or selection. A/Cross toggles a focused switch. The right shoulder and right trigger hold fast-forward and skip. Apple windows use GameController extended gamepads. Windows and Linux use gilrs (Linux builds require the libudev development package). On Android the NativeActivity reads the NDK input source, D-pad HAT axes and right-trigger/GAS axes during the winit callback. Controllers that report both a key and an axis produce one logical press and release. Ordinary keyboard and touchscreen events retain their winit bindings. The embedded C SDK accepts host-forwarded standard button indices and primary touches. See [the SDK input contract](sdk/include/qua_native.h).
 
+## Embed texture binding and CSS pipeline planning
+
+`quajs_wgpu_renderer` treats `<Embed>` slots (`DrawCommandKind::Embed`, `DrawBatchPipeline::Embed`) as first-class compositing primitives separate from static `Image` decoding so arbitrary on-screen textures compose inside QuaUI layout, clipping, rounded borders, shadows, opacity, and `LayerShader` stacks before swapchain presentation:
+
+- **Decoupled slot-to-texture association (`RealRuntimeEmbedRegistry`)**: hosts register external GPU textures via `register_embed_external_texture(content_key, ExternalEmbedTexture)` (`EmbedAlphaMode::{Premultiplied, Straight, Opaque}`, `flip_y`, `[f32; 4]` `uv_transform`) or renderer-managed offscreen targets via `register_embed_render_target` / `render_to_embed_target`, and bind or swap them on any `<Embed>` slot via `bind_embed_slot(slot_or_id, content_key)`, `unbind_embed_slot`, `unregister_embed_content`, or per-frame `NativeEmbedRenderProvider`. Unbound slots issue zero draws without placeholder textures, and switching same-size bound textures reuses `stable_device_plan`.
+- **CSS-driven dynamic pipeline & post-processing planning**: each layer and draw selects lean passthrough shaders (`SolidColor`, `TexturedQuad`, `EmbedComposite`, `TextPlaceholder`) by default, escalating to specialized shaders (`GradientFill`, `BoxShadow`, `TexturedQuadFiltered`, `EmbedFiltered`, `TextAtlasBlurred`) only when active CSS properties require them. When active CSS omits blur, multi-draw opacity, non-normal blend, mask, backdrop-filter, and `LayerShader`, `Compositor` allocates zero intermediate textures and passes; single-draw opacity folds into per-vertex alpha, and opacity/transform-only multi-draw groups select a fast group compositor shader.
+
 ## Building a standalone mobile game
 
 Enable `ios` and/or `android` in `targets.native.platforms` and include the
 `release` profile. The Demo's `qua.project.yaml` supplies the native app entry,
 Quack workspace, icon, bundle ID and Cargo features. Run from the game directory.
 
-| Command | Output |
-| --- | --- |
-| `pnpm exec quack project build --target native --platform ios-simulator` | Simulator .app for the Mac's architecture |
-| `pnpm exec quack project build --target native --platform ios` | Device arm64 .xcarchive, optionally a signed Game.ipa |
-| `pnpm exec quack project build --target native --platform android` | arm64-v8a APK, optionally signed |
+| Command                                                                  | Output                                                |
+| ------------------------------------------------------------------------ | ----------------------------------------------------- |
+| `pnpm exec quack project build --target native --platform ios-simulator` | Simulator .app for the Mac's architecture             |
+| `pnpm exec quack project build --target native --platform ios`           | Device arm64 .xcarchive, optionally a signed Game.ipa |
+| `pnpm exec quack project build --target native --platform android`       | arm64-v8a APK, optionally signed                      |
 
 The iOS deployment target is 15.4. Apple builds require macOS with Xcode and the matching Rust target
 (`aarch64-apple-ios`, `aarch64-apple-ios-sim`, or `x86_64-apple-ios`). Install

@@ -32,13 +32,16 @@ Framework renderers such as `@quajs/renderer-vue`, `@quajs/renderer-react`, and 
 - `@quajs/renderer-web/plugins/dialogue`
 - `@quajs/renderer-web/plugins/choices`
 - `@quajs/renderer-web/plugins/effects`
+- `@quajs/renderer-web/plugins/embed`
 - `@quajs/renderer-web/plugins/fonts`
 - `@quajs/renderer-web/plugins/gallery`
 - `@quajs/renderer-web/plugins/ui`
 - `@quajs/renderer-web/plugins/input`: optional input plugin that maps physical inputs to semantic renderer commands and existing render-to-logic intents.
+- `@quajs/renderer-web/plugins/live2d`
 - `@quajs/renderer-web/plugins/shared`: DOM helper utilities for styling, UI-scene data attributes, overlay placement, and renderer intent dispatch.
 - `@quajs/renderer-web/plugins/scene`
 - `@quajs/renderer-web/plugins/settings`: schema-driven settings panel projection for `@quajs/plugin-settings`.
+- `@quajs/renderer-web/plugins/spine`
 - `@quajs/renderer-web/plugins/preset`: visual novel DOM preset, including input, fonts, background, sprite, character, effects, dialogue, choices, audio, scene, UI, settings, backlog, gallery, and achievement projection.
 - `@quajs/renderer-web/save-preview`: save slot preview data-source/cache helpers.
 - `@quajs/renderer-web/save-preview-capture`: Web DOM save-preview capture responder installed automatically by the DOM renderer host.
@@ -179,4 +182,4 @@ ui.update(engine.getViewState())
 
 Author pure components with `@quajs/quaui`; compile using the browser-safe `@quajs/quaui/runtime` and build-time QSS. Publish resolved roots through engine-owned UI overlays. Pure settings/backlog/gallery/achievement factories are exported from their plugin `/surface` entries; allowlisted intent resolution belongs in the logic session. See `demo/src/game/ui` for a complete application.
 
-The DOM adapter supports panels, text, buttons, package-backed images, clipping, scroll regions, range/select/switch controls and resolved QSS paint/state styles. It preserves node/focus identity, transient scroll offsets, canonical pipeline payload fields and package-aware asset leases. Use stable unique ids. This is the supported shared UI subset, not full arbitrary CSS/HTML or every native media primitive: video, canvas/custom drawing, nine-slice borders and custom shader surfaces need their target-specific plugins. Browser select popups use OS/browser chrome. No native host or target bootstrap is bundled by this entry.
+The DOM adapter supports panels, text, buttons, package-backed images, `<Embed>` host slots, clipping, scroll regions, range/select/switch controls and resolved QSS paint/state styles. It preserves node/focus identity, transient scroll offsets, canonical pipeline payload fields and package-aware asset leases. Use stable unique ids. For `<Embed>` (`@quajs/quaui` `Embed` / `defineQuiEmbed`, plus `Live2DEmbed` from `@quajs/renderer-web/plugins/live2d` and `SpineEmbed` from `@quajs/renderer-web/plugins/spine`), supply static `embeds` or a `resolveEmbed` callback (resolved in `src -> id -> type` order), and call `setEmbed(key, binding)` / `clearEmbeds()` on `createQuiWebSurface`, `createQuiWebOverlayHost`, or `createEmbedWebRendererPlugin` (`@quajs/renderer-web/plugins/embed`) to swap bound on-screen elements dynamically without re-projecting the UI tree. This is the supported shared UI subset, not full arbitrary CSS/HTML or every native media primitive: video, canvas/custom drawing, nine-slice borders and custom shader surfaces need their target-specific plugins. Browser select popups use OS/browser chrome. No native host or target bootstrap is bundled by this entry.
