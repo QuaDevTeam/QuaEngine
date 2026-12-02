@@ -56,7 +56,7 @@ describe('@quajs/native-language-server session', () => {
         : link,
     })
     const source = [
-      'Text { width: 2em; }',
+      'Text { width: 2pt; }',
       'Image { background-image: asset("assets/missing.png"); }',
       'Image { background-image: asset("assets/present.png"); }',
       'Image { background-image: asset("assets/external.png"); }',

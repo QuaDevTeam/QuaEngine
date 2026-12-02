@@ -11,10 +11,10 @@ import { applyTextEdits } from './lsp-process-harness'
 
 describe('@quajs/native-language-server public API', () => {
   it('reports unsupported properties and units at their QSS source ranges', () => {
-    const source = 'Panel { missing-property: 1; width: 2em; }'
+    const source = 'Panel { missing-property: 1; width: 2em; height: 2pt; }'
     expect(lintNativeUiDocument(source, { filePath: 'menu.qss' }).diagnostics).toEqual([
       expect.objectContaining({ code: 'QSS_UNSUPPORTED_PROPERTY', source: 'qss', range: rangeOf(source, 'missing-property') }),
-      expect.objectContaining({ code: 'QSS_UNSUPPORTED_UNIT', source: 'qss', range: rangeOf(source, '2em') }),
+      expect.objectContaining({ code: 'QSS_UNSUPPORTED_UNIT', source: 'qss', range: rangeOf(source, '2pt') }),
     ])
   })
 
