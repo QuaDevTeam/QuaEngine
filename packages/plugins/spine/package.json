@@ -1,0 +1,297 @@
+{
+  "name": "@quajs/plugin-spine",
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Spine skeletal animation projection, character binding, multi-track playback, skins, lip-sync, and QuaScript decorators for QuaEngine",
+  "author": "QuaDevTeam",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/QuaDevTeam/QuaEngine.git",
+    "directory": "packages/plugins/spine"
+  },
+  "keywords": [
+    "quaengine",
+    "plugin",
+    "spine",
+    "skeletal",
+    "character",
+    "visual-novel"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./contracts": {
+      "types": "./dist/contracts.d.ts",
+      "import": "./dist/contracts.js"
+    },
+    "./animation": {
+      "types": "./dist/animation.d.ts",
+      "import": "./dist/animation.js"
+    },
+    "./script-compiler": {
+      "types": "./dist/script-compiler.d.ts",
+      "import": "./dist/script-compiler.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "vitest",
+    "test:ui": "vitest --ui",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@quajs/assets": "workspace:*",
+    "@quajs/engine": "workspace:*",
+    "@quajs/pipeline": "workspace:*",
+    "@quajs/plugin-animation": "workspace:*",
+    "@quajs/plugin-settings": "workspace:*",
+    "@quajs/render-core": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@quajs/plugin-animation": {
+      "optional": true
+    },
+    "@quajs/plugin-settings": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "@babel/types": "catalog:"
+  },
+  "devDependencies": {
+    "@quajs/assets": "workspace:*",
+    "@quajs/engine": "workspace:*",
+    "@quajs/pipeline": "workspace:*",
+    "@quajs/plugin-animation": "workspace:*",
+    "@quajs/plugin-settings": "workspace:*",
+    "@quajs/render-core": "workspace:*",
+    "@quajs/store": "workspace:*"
+  },
+  "quajs": {
+    "extension": {
+      "schemaVersion": 1,
+      "id": "qua.spine.runtime",
+      "title": "Spine",
+      "runtime": {
+        "entry": "."
+      }
+    },
+    "type": "plugin",
+    "category": "visual",
+    "description": "Spine skeletal animation projection, standalone stage instances, character rendering, lip-sync, and QuaScript decorators",
+    "renderer": {
+      "web": "@quajs/renderer-web/plugins/spine",
+      "vue": "@quajs/renderer-vue/plugins/spine",
+      "react": "@quajs/renderer-react/plugins/spine",
+      "svelte": "@quajs/renderer-svelte/plugins/spine",
+      "cocos": "@quajs/renderer-cocos/plugins/spine",
+      "godot": "@quajs/renderer-godot/plugins/spine",
+      "unity": "@quajs/renderer-unity/plugins/spine"
+    },
+    "decorators": {
+      "ShowSpine": {
+        "function": "showSpineWithEngine",
+        "module": "@quajs/plugin-spine"
+      },
+      "UpdateSpine": {
+        "function": "updateSpineWithEngine",
+        "module": "@quajs/plugin-spine"
+      },
+      "HideSpine": {
+        "function": "hideSpineWithEngine",
+        "module": "@quajs/plugin-spine"
+      },
+      "RemoveSpine": {
+        "function": "removeSpineWithEngine",
+        "module": "@quajs/plugin-spine"
+      },
+      "ClearSpine": {
+        "function": "clearSpineWithEngine",
+        "module": "@quajs/plugin-spine"
+      },
+      "BindCharacterSpine": {
+        "function": "bindCharacterSpineWithEngine",
+        "module": "@quajs/plugin-spine"
+      },
+      "UnbindCharacterSpine": {
+        "function": "unbindCharacterSpineWithEngine",
+        "module": "@quajs/plugin-spine"
+      },
+      "PlaySpineAnimation": {
+        "function": "playSpineAnimationWithEngine",
+        "module": "@quajs/plugin-spine"
+      },
+      "ClearSpineTrack": {
+        "function": "clearSpineTrackWithEngine",
+        "module": "@quajs/plugin-spine"
+      },
+      "SetSpineSkin": {
+        "function": "setSpineSkinWithEngine",
+        "module": "@quajs/plugin-spine"
+      },
+      "SetSpineLipSync": {
+        "function": "setSpineLipSyncWithEngine",
+        "module": "@quajs/plugin-spine"
+      }
+    },
+    "language": {
+      "decorators": {
+        "ShowSpine": {
+          "description": "Show or update a standalone Spine stage instance",
+          "args": [
+            {
+              "name": "id",
+              "detail": "Spine instance id"
+            },
+            {
+              "name": "skeletonOrOptions",
+              "assetRoots": ["assets/characters", "assets/spine", "assets/data"],
+              "assetExtensions": [".skel", ".json"],
+              "detail": "Skeleton asset path or show options object"
+            },
+            {
+              "name": "options",
+              "detail": "Spine show options"
+            }
+          ]
+        },
+        "UpdateSpine": {
+          "description": "Patch transform, skin, tracks, or playback properties of a Spine instance",
+          "args": [
+            {
+              "name": "id",
+              "detail": "Spine instance id"
+            },
+            {
+              "name": "patch",
+              "detail": "Partial Spine instance update"
+            }
+          ]
+        },
+        "HideSpine": {
+          "description": "Hide a standalone Spine instance while preserving its state",
+          "args": [
+            {
+              "name": "id",
+              "detail": "Spine instance id"
+            }
+          ]
+        },
+        "RemoveSpine": {
+          "description": "Remove a standalone Spine instance",
+          "args": [
+            {
+              "name": "id",
+              "detail": "Spine instance id"
+            }
+          ]
+        },
+        "ClearSpine": {
+          "description": "Clear all standalone Spine instances and character bindings",
+          "args": []
+        },
+        "BindCharacterSpine": {
+          "description": "Bind a Spine skeleton to render an @quajs/character entity",
+          "args": [
+            {
+              "name": "character",
+              "characterNames": true,
+              "detail": "Character id (optional on dialogue lines)"
+            },
+            {
+              "name": "skeletonOrOptions",
+              "assetRoots": ["assets/characters", "assets/spine", "assets/data"],
+              "assetExtensions": [".skel", ".json"],
+              "detail": "Skeleton asset path or binding options"
+            },
+            {
+              "name": "options",
+              "detail": "Character Spine binding options"
+            }
+          ]
+        },
+        "UnbindCharacterSpine": {
+          "description": "Remove a character Spine binding",
+          "args": [
+            {
+              "name": "character",
+              "characterNames": true,
+              "detail": "Character id (optional on dialogue lines)"
+            }
+          ]
+        },
+        "PlaySpineAnimation": {
+          "description": "Play or queue a Spine animation on a track",
+          "args": [
+            {
+              "name": "target",
+              "detail": "Instance id or character id (omit on dialogue lines for current speaker)"
+            },
+            {
+              "name": "animation",
+              "detail": "Animation name"
+            },
+            {
+              "name": "options",
+              "detail": "Track playback options"
+            }
+          ]
+        },
+        "ClearSpineTrack": {
+          "description": "Clear a Spine animation track",
+          "args": [
+            {
+              "name": "target",
+              "detail": "Instance id or character id (omit on dialogue lines for current speaker)"
+            },
+            {
+              "name": "trackIndex",
+              "detail": "Track index (defaults to 0)"
+            }
+          ]
+        },
+        "SetSpineSkin": {
+          "description": "Set the active skin or composite skins on a Spine instance or character",
+          "args": [
+            {
+              "name": "target",
+              "detail": "Instance id or character id (omit on dialogue lines for current speaker)"
+            },
+            {
+              "name": "skinOrSkins",
+              "detail": "Skin name or array of skin names"
+            }
+          ]
+        },
+        "SetSpineLipSync": {
+          "description": "Configure dialogue/audio lip-sync on a Spine instance or character",
+          "args": [
+            {
+              "name": "target",
+              "detail": "Instance id or character id (omit on dialogue lines for current speaker)"
+            },
+            {
+              "name": "config",
+              "detail": "Lip-sync configuration"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

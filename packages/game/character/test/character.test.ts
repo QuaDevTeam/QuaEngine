@@ -338,6 +338,64 @@ describe('@quajs/character', () => {
       expression: 'sad',
     }))
   })
+
+  it('registers metadata-backed dynamic 2d characters without a static sprite and auto-shows on expression', async () => {
+    const engine = createEngine()
+    const hiyori = createCharacter('hiyori', {
+      displayName: 'Hiyori',
+      metadata: {
+        live2d: { model: 'live2d/hiyori/hiyori.model3.json' },
+      },
+    })
+    registerCharacter({
+      id: 'spineboy',
+      displayName: 'Spineboy',
+      metadata: {
+        spine: { skeleton: 'spine/spineboy/spineboy-pro.skel' },
+      },
+    })
+    createCharacter('shaderHero', {
+      displayName: 'ShaderHero',
+      metadata: {
+        embed: { type: 'wgpu-shader', src: 'embeds/aura.wgsl' },
+      },
+    })
+
+    await expressionWithEngine(engine as any, 'hiyori', 'happy')
+    await expressionWithEngine(engine as any, 'shaderHero', 'glow')
+    await showWithEngine(engine as any, 'spineboy', { position: { x: 1120, y: 640 } })
+
+    expect(hiyori.id).toBe('hiyori')
+    expect(engine.getViewState().characters).toEqual([
+      expect.objectContaining({
+        id: 'hiyori',
+        name: 'Hiyori',
+        visible: true,
+        expression: 'happy',
+        metadata: {
+          live2d: { model: 'live2d/hiyori/hiyori.model3.json' },
+        },
+      }),
+      expect.objectContaining({
+        id: 'shaderHero',
+        name: 'ShaderHero',
+        visible: true,
+        expression: 'glow',
+        metadata: {
+          embed: { type: 'wgpu-shader', src: 'embeds/aura.wgsl' },
+        },
+      }),
+      expect.objectContaining({
+        id: 'spineboy',
+        name: 'Spineboy',
+        visible: true,
+        position: { x: 1120, y: 640 },
+        metadata: {
+          spine: { skeleton: 'spine/spineboy/spineboy-pro.skel' },
+        },
+      }),
+    ])
+  })
 })
 
 function createEngine(viewPatch: Record<string, unknown> = {}) {

@@ -1871,8 +1871,8 @@ function getTimers(): {
     clearTimeout?: (id: unknown) => void
   }
   return {
-    setTimeout: runtime.setTimeout || (() => undefined),
-    clearTimeout: runtime.clearTimeout || (() => {}),
+    setTimeout: runtime.setTimeout ? runtime.setTimeout.bind(globalThis) : () => undefined,
+    clearTimeout: runtime.clearTimeout ? runtime.clearTimeout.bind(globalThis) : () => {},
   }
 }
 

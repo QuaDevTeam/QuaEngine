@@ -1,0 +1,297 @@
+{
+  "name": "@quajs/plugin-live2d",
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Live2D model projection, character binding, motion/expression control, lip-sync, and QuaScript decorators for QuaEngine",
+  "author": "QuaDevTeam",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/QuaDevTeam/QuaEngine.git",
+    "directory": "packages/plugins/live2d"
+  },
+  "keywords": [
+    "quaengine",
+    "plugin",
+    "live2d",
+    "cubism",
+    "character",
+    "visual-novel"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./contracts": {
+      "types": "./dist/contracts.d.ts",
+      "import": "./dist/contracts.js"
+    },
+    "./animation": {
+      "types": "./dist/animation.d.ts",
+      "import": "./dist/animation.js"
+    },
+    "./script-compiler": {
+      "types": "./dist/script-compiler.d.ts",
+      "import": "./dist/script-compiler.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "vitest",
+    "test:ui": "vitest --ui",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@quajs/assets": "workspace:*",
+    "@quajs/engine": "workspace:*",
+    "@quajs/pipeline": "workspace:*",
+    "@quajs/plugin-animation": "workspace:*",
+    "@quajs/plugin-settings": "workspace:*",
+    "@quajs/render-core": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@quajs/plugin-animation": {
+      "optional": true
+    },
+    "@quajs/plugin-settings": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "@babel/types": "catalog:"
+  },
+  "devDependencies": {
+    "@quajs/assets": "workspace:*",
+    "@quajs/engine": "workspace:*",
+    "@quajs/pipeline": "workspace:*",
+    "@quajs/plugin-animation": "workspace:*",
+    "@quajs/plugin-settings": "workspace:*",
+    "@quajs/render-core": "workspace:*",
+    "@quajs/store": "workspace:*"
+  },
+  "quajs": {
+    "extension": {
+      "schemaVersion": 1,
+      "id": "qua.live2d.runtime",
+      "title": "Live2D",
+      "runtime": {
+        "entry": "."
+      }
+    },
+    "type": "plugin",
+    "category": "visual",
+    "description": "Live2D Cubism projection, standalone stage instances, character rendering, lip-sync, and QuaScript decorators",
+    "renderer": {
+      "web": "@quajs/renderer-web/plugins/live2d",
+      "vue": "@quajs/renderer-vue/plugins/live2d",
+      "react": "@quajs/renderer-react/plugins/live2d",
+      "svelte": "@quajs/renderer-svelte/plugins/live2d",
+      "cocos": "@quajs/renderer-cocos/plugins/live2d",
+      "godot": "@quajs/renderer-godot/plugins/live2d",
+      "unity": "@quajs/renderer-unity/plugins/live2d"
+    },
+    "decorators": {
+      "ShowLive2D": {
+        "function": "showLive2DWithEngine",
+        "module": "@quajs/plugin-live2d"
+      },
+      "UpdateLive2D": {
+        "function": "updateLive2DWithEngine",
+        "module": "@quajs/plugin-live2d"
+      },
+      "HideLive2D": {
+        "function": "hideLive2DWithEngine",
+        "module": "@quajs/plugin-live2d"
+      },
+      "RemoveLive2D": {
+        "function": "removeLive2DWithEngine",
+        "module": "@quajs/plugin-live2d"
+      },
+      "ClearLive2D": {
+        "function": "clearLive2DWithEngine",
+        "module": "@quajs/plugin-live2d"
+      },
+      "BindCharacterLive2D": {
+        "function": "bindCharacterLive2DWithEngine",
+        "module": "@quajs/plugin-live2d"
+      },
+      "UnbindCharacterLive2D": {
+        "function": "unbindCharacterLive2DWithEngine",
+        "module": "@quajs/plugin-live2d"
+      },
+      "PlayLive2DMotion": {
+        "function": "playLive2DMotionWithEngine",
+        "module": "@quajs/plugin-live2d"
+      },
+      "SetLive2DExpression": {
+        "function": "setLive2DExpressionWithEngine",
+        "module": "@quajs/plugin-live2d"
+      },
+      "SetLive2DParams": {
+        "function": "setLive2DParamsWithEngine",
+        "module": "@quajs/plugin-live2d"
+      },
+      "SetLive2DLipSync": {
+        "function": "setLive2DLipSyncWithEngine",
+        "module": "@quajs/plugin-live2d"
+      }
+    },
+    "language": {
+      "decorators": {
+        "ShowLive2D": {
+          "description": "Show or update a standalone Live2D stage instance",
+          "args": [
+            {
+              "name": "id",
+              "detail": "Live2D instance id"
+            },
+            {
+              "name": "modelOrOptions",
+              "assetRoots": ["assets/characters", "assets/live2d", "assets/data"],
+              "assetExtensions": [".model3.json", ".json"],
+              "detail": "Model asset path or show options object"
+            },
+            {
+              "name": "options",
+              "detail": "Live2D show options"
+            }
+          ]
+        },
+        "UpdateLive2D": {
+          "description": "Patch transform, expression, parameters, or playback properties of a Live2D instance",
+          "args": [
+            {
+              "name": "id",
+              "detail": "Live2D instance id"
+            },
+            {
+              "name": "patch",
+              "detail": "Partial Live2D instance update"
+            }
+          ]
+        },
+        "HideLive2D": {
+          "description": "Hide a standalone Live2D instance while preserving its state",
+          "args": [
+            {
+              "name": "id",
+              "detail": "Live2D instance id"
+            }
+          ]
+        },
+        "RemoveLive2D": {
+          "description": "Remove a standalone Live2D instance",
+          "args": [
+            {
+              "name": "id",
+              "detail": "Live2D instance id"
+            }
+          ]
+        },
+        "ClearLive2D": {
+          "description": "Clear all standalone Live2D instances and character bindings",
+          "args": []
+        },
+        "BindCharacterLive2D": {
+          "description": "Bind a Live2D model to render an @quajs/character entity",
+          "args": [
+            {
+              "name": "character",
+              "characterNames": true,
+              "detail": "Character id (optional on dialogue lines)"
+            },
+            {
+              "name": "modelOrOptions",
+              "assetRoots": ["assets/characters", "assets/live2d", "assets/data"],
+              "assetExtensions": [".model3.json", ".json"],
+              "detail": "Model asset path or binding options"
+            },
+            {
+              "name": "options",
+              "detail": "Character Live2D binding options"
+            }
+          ]
+        },
+        "UnbindCharacterLive2D": {
+          "description": "Remove a character Live2D binding",
+          "args": [
+            {
+              "name": "character",
+              "characterNames": true,
+              "detail": "Character id (optional on dialogue lines)"
+            }
+          ]
+        },
+        "PlayLive2DMotion": {
+          "description": "Play a Live2D motion group on an instance or character",
+          "args": [
+            {
+              "name": "target",
+              "detail": "Instance id or character id (omit on dialogue lines for current speaker)"
+            },
+            {
+              "name": "group",
+              "detail": "Motion group name"
+            },
+            {
+              "name": "options",
+              "detail": "Motion playback options"
+            }
+          ]
+        },
+        "SetLive2DExpression": {
+          "description": "Set the active Live2D expression on an instance or character",
+          "args": [
+            {
+              "name": "target",
+              "detail": "Instance id or character id (omit on dialogue lines for current speaker)"
+            },
+            {
+              "name": "expression",
+              "detail": "Expression id"
+            }
+          ]
+        },
+        "SetLive2DParams": {
+          "description": "Apply parameter overrides on a Live2D instance or character",
+          "args": [
+            {
+              "name": "target",
+              "detail": "Instance id or character id (omit on dialogue lines for current speaker)"
+            },
+            {
+              "name": "params",
+              "detail": "Array of Live2D parameter overrides"
+            }
+          ]
+        },
+        "SetLive2DLipSync": {
+          "description": "Configure dialogue/audio lip-sync on a Live2D instance or character",
+          "args": [
+            {
+              "name": "target",
+              "detail": "Instance id or character id (omit on dialogue lines for current speaker)"
+            },
+            {
+              "name": "config",
+              "detail": "Lip-sync configuration"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

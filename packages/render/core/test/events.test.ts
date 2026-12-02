@@ -660,4 +660,37 @@ describe('render-core event contracts', () => {
     expect(reportError).toHaveBeenCalledTimes(1)
     await host.destroy()
   })
+
+  it('binds global timers so strict browser WebIDL timer brand checks do not throw Illegal invocation', async () => {
+    const originalSetTimeout = globalThis.setTimeout
+    const originalClearTimeout = globalThis.clearTimeout
+    const strictSetTimeout = function (this: unknown, handler: (...args: unknown[]) => void, timeout?: number) {
+      if (this !== globalThis) {
+        throw new TypeError('Illegal invocation')
+      }
+      return originalSetTimeout(handler, timeout)
+    }
+    const strictClearTimeout = function (this: unknown, id?: ReturnType<typeof setTimeout>) {
+      if (this !== globalThis) {
+        throw new TypeError('Illegal invocation')
+      }
+      return originalClearTimeout(id)
+    }
+
+    globalThis.setTimeout = strictSetTimeout as typeof globalThis.setTimeout
+    globalThis.clearTimeout = strictClearTimeout as typeof globalThis.clearTimeout
+    try {
+      const pipeline = new Pipeline()
+      const waiting = waitForPipelineEvent(pipeline, RenderToLogicEvents.RENDER_ERROR, undefined, { timeout: 500 })
+      await emitRenderToLogic(pipeline, RenderToLogicEvents.RENDER_ERROR, {
+        message: 'timer brand check event',
+        source: 'renderer',
+      })
+      await expect(waiting).resolves.toMatchObject({ message: 'timer brand check event' })
+    }
+    finally {
+      globalThis.setTimeout = originalSetTimeout
+      globalThis.clearTimeout = originalClearTimeout
+    }
+  })
 })

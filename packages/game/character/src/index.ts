@@ -106,7 +106,7 @@ export function createCharacter(name: string, options: CharacterOptions = {}): Q
     id: options.id || name,
     displayName: options.displayName || options.name || name,
   })
-  if (options.id || options.name || options.displayName || options.aliases || options.avatar || options.speaker || options.speakerStyle || options.spriteBase || options.spriteManifest || options.sprites || options.expressions) {
+  if (options.id || options.name || options.displayName || options.aliases || options.avatar || options.speaker || options.speakerStyle || options.spriteBase || options.spriteManifest || options.sprites || options.expressions || options.metadata) {
     registerCharacter(profile)
   }
   return new QuaCharacter(profile.id, profile.displayName || profile.name || profile.id, profile)
@@ -208,7 +208,7 @@ export class QuaCharacter {
   async expression(nextExpression?: string): Promise<void> {
     const engine = getEngine()
     const resolved = this.resolveSpriteKey(nextExpression, 'expression')
-    if (!hasCharacter(engine, this.id) && this.defaults.sprite) {
+    if (!hasCharacter(engine, this.id) && (this.defaults.sprite || hasDynamicVisualMetadata(this.defaults.metadata))) {
       await engine.showCharacter(this.createIntent(resolved, this.defaults.visible !== false))
       return
     }
@@ -470,6 +470,10 @@ function getCurrentDialogueCharacter(): CharacterRef {
 
 function hasCharacter(engine: QuaEngineInterface, id: string): boolean {
   return engine.getViewState().characters.some(character => character.id === id)
+}
+
+function hasDynamicVisualMetadata(metadata: Readonly<Record<string, unknown>> | undefined): boolean {
+  return Boolean(metadata && (metadata.embed || metadata.live2d || metadata.spine))
 }
 
 function mergeMetadata(
