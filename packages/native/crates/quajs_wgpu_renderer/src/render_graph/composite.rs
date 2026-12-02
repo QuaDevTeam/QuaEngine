@@ -85,6 +85,27 @@ impl Default for CompositeColorFilter {
     }
 }
 
+impl CompositeColorFilter {
+    pub fn is_identity(&self) -> bool {
+        (self.brightness - 1.0).abs() <= 1e-5
+            && (self.contrast - 1.0).abs() <= 1e-5
+            && (self.saturation - 1.0).abs() <= 1e-5
+            && self.hue_rotate_radians.abs() <= 1e-5
+            && self.grayscale.abs() <= 1e-5
+            && self.sepia.abs() <= 1e-5
+            && self.invert.abs() <= 1e-5
+    }
+}
+
+pub fn is_identity_composite_transform([a, b, c, d, tx, ty]: [f64; 6]) -> bool {
+    (a - 1.0).abs() <= 1e-6
+        && b.abs() <= 1e-6
+        && c.abs() <= 1e-6
+        && (d - 1.0).abs() <= 1e-6
+        && tx.abs() <= 1e-6
+        && ty.abs() <= 1e-6
+}
+
 /// Source-alpha shadow applied after the subtree's color filters. The CSS
 /// drop-shadow blur length is a Gaussian standard deviation in logical units.
 #[derive(Clone, Debug, PartialEq)]
@@ -166,6 +187,40 @@ pub struct CompositeShader {
 }
 
 impl DrawCompositeGroup {
+    pub fn requires_post_process(&self) -> bool {
+        self.transition_shader.is_some()
+            || self.layer_shader.is_some()
+            || self.character_lighting.is_some()
+            || !is_identity_composite_transform(self.transform)
+            || self.blur_radius >= 0.001
+            || (self.opacity - 1.0).abs() > 1e-5
+            || self.blend_mode != CompositeBlendMode::Normal
+            || !self.color_filter.is_identity()
+            || self.drop_shadow.is_some()
+            || self.mask_resource_id.is_some()
+    }
+
+    pub fn is_pure_opacity_only(&self) -> bool {
+        self.transition_shader.is_none()
+            && self.layer_shader.is_none()
+            && self.character_lighting.is_none()
+            && is_identity_composite_transform(self.transform)
+            && self.blur_radius < 0.001
+            && self.blend_mode == CompositeBlendMode::Normal
+            && self.color_filter.is_identity()
+            && self.drop_shadow.is_none()
+            && self.mask_resource_id.is_none()
+    }
+
+    pub fn requires_heavy_composite_shader(&self) -> bool {
+        self.blur_radius >= 0.001
+            || self.blend_mode != CompositeBlendMode::Normal
+            || !self.color_filter.is_identity()
+            || self.drop_shadow.is_some()
+            || self.mask_resource_id.is_some()
+            || self.character_lighting.is_some()
+    }
+
     pub(crate) fn apply_presence(commands: &mut [super::DrawCommand], id: String, opacity: f32) {
         if opacity >= 1.0 || commands.is_empty() {
             return;

@@ -44,6 +44,7 @@ describe('target bundle native metadata validation', () => {
         'native-wgpu.video@1',
         'native-wgpu.text@1',
         'native-wgpu.ui.surface@1',
+        'native-wgpu.embed-surface@1',
         'native-wgpu.input.pointer@1',
         'native-wgpu.input.text@1',
       ],

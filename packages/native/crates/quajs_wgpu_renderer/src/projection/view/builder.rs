@@ -2,16 +2,25 @@ use crate::projection::{
     background::append_background_commands_with_video_frame_resources,
     character::append_character_commands,
     choices::append_choice_commands_with_dialogue,
+    common::{
+        embed_candidate_resource_ids, insert_unique_safe_native_dispatch_identifier,
+        is_safe_native_asset_name, is_safe_native_dispatch_identifier,
+    },
     dialogue::builder::{build_dialogue_commands_with_measurement, TextHeightMeasurer},
     effects::append_effect_commands,
+    safety::{is_safe_native_opacity, is_safe_native_z_index},
     scene_transition::append_scene_transition_commands,
     ui::append_ui_commands,
 };
-use crate::render_graph::RenderGraph;
+use crate::render_graph::{
+    DrawCommand, DrawCommandKind, DrawCommandParams, EmbedDrawParams, EmbedSurfaceDescriptor,
+    LogicalRect, MediaFit, MediaOrigin, RenderGraph,
+};
+use crate::resources::ResourceId;
 use crate::stage_layout::ResolvedStageLayout;
 use crate::video::VideoBackendFrameResourceMap;
 
-use super::types::ViewProjection;
+use super::types::{EmbedLayerProjection, ViewProjection};
 
 pub fn build_view_render_graph(layout: ResolvedStageLayout, view: &ViewProjection) -> RenderGraph {
     build_view_render_graph_with_video_frame_resources(
@@ -109,6 +118,7 @@ pub(crate) fn append_view_commands_with_measurement(
     }
 
     append_effect_commands(graph, &view.effects);
+    append_embed_layer_commands(graph, &view.embed_layers);
 
     if let Some(scene_transition) = &view.scene_transition {
         append_scene_transition_commands(graph, scene_transition);
@@ -234,4 +244,158 @@ fn apply_motion(graph: &mut RenderGraph, view: &ViewProjection) {
         }
     }
     graph.sort_commands();
+}
+
+fn append_embed_layer_commands(graph: &mut RenderGraph, layers: &[EmbedLayerProjection]) {
+    if layers.is_empty() {
+        return;
+    }
+    let mut seen_ids = std::collections::BTreeSet::new();
+    let mut commands = Vec::new();
+    let physical_scale = graph.layout.physical_scale.max(0.01);
+    for layer in layers {
+        if !layer.visible
+            || layer
+                .embed_type
+                .as_deref()
+                .is_some_and(|embed_type| !is_safe_native_dispatch_identifier(embed_type))
+            || layer
+                .src
+                .as_deref()
+                .is_some_and(|src| !is_safe_native_asset_name(src))
+            || !insert_unique_safe_native_dispatch_identifier(&mut seen_ids, &layer.id)
+            || !is_safe_native_opacity(layer.opacity)
+            || !is_safe_native_z_index(layer.z_index)
+            || !layer.rotation.is_finite()
+        {
+            continue;
+        }
+        let Some(width) = finite_dimension(layer.width, 512.0) else {
+            continue;
+        };
+        let Some(height) = finite_dimension(layer.height, 512.0) else {
+            continue;
+        };
+        let Some(scale_x) = finite_scale(layer.scale, layer.scale_x) else {
+            continue;
+        };
+        let Some(scale_y) = finite_scale(layer.scale, layer.scale_y) else {
+            continue;
+        };
+        let resolved_w = width * scale_x.abs();
+        let resolved_h = height * scale_y.abs();
+        let Some(px) = resolve_layer_axis(layer.x, layer.x_percent, graph.layout.logical_width)
+        else {
+            continue;
+        };
+        let Some(py) = resolve_layer_axis(layer.y, layer.y_percent, graph.layout.logical_height)
+        else {
+            continue;
+        };
+        let Some(anchor_x) = layer
+            .anchor_x
+            .map_or(Some(0.5), |v| v.is_finite().then_some(v))
+        else {
+            continue;
+        };
+        let Some(anchor_y) = layer
+            .anchor_y
+            .map_or(Some(0.5), |v| v.is_finite().then_some(v))
+        else {
+            continue;
+        };
+        let bounds = LogicalRect {
+            x: px - resolved_w * anchor_x,
+            y: py - resolved_h * anchor_y,
+            width: resolved_w,
+            height: resolved_h,
+        };
+        if bounds.is_empty() {
+            continue;
+        }
+        let plane_slug = layer.plane.as_str();
+        let asset_type = "embed".to_string();
+        let asset_name = format!("stage:{}:{}:{}", plane_slug.len(), plane_slug, layer.id);
+        let resource_id = ResourceId::new(format!("{asset_type}:{asset_name}"));
+        let slot_id = format!("stage:{plane_slug}:{}", layer.id);
+        let resource_ids =
+            embed_candidate_resource_ids(&slot_id, &layer.id, layer.src.as_deref(), &resource_id);
+        let pixel_width = (bounds.width * physical_scale).round().clamp(1.0, 8192.0) as u32;
+        let pixel_height = (bounds.height * physical_scale).round().clamp(1.0, 8192.0) as u32;
+        let mut command = DrawCommand::new(
+            format!("embed-layer:{plane_slug}:{}", layer.id),
+            layer.plane.to_render_plane(),
+            DrawCommandKind::Embed,
+            bounds,
+        )
+        .z_index(layer.z_index)
+        .opacity(layer.opacity)
+        .resources(resource_ids)
+        .params(DrawCommandParams::Embed(EmbedDrawParams {
+            surface_id: layer.id.clone(),
+            slot_id: slot_id.clone(),
+            embed_type: layer.embed_type.clone(),
+            src: layer.src.clone(),
+            fit: MediaFit::Contain,
+            origin: MediaOrigin::default(),
+            rotation_degrees: layer.rotation,
+            flip_horizontal: scale_x < 0.0,
+            flip_vertical: scale_y < 0.0,
+            brightness: 1.0,
+            saturation: 1.0,
+            contrast: 1.0,
+            grayscale: 0.0,
+            sepia: 0.0,
+            hue_rotate_radians: 0.0,
+            invert: 0.0,
+        }))
+        .embed_surface(EmbedSurfaceDescriptor {
+            resource_id,
+            surface_id: layer.id.clone(),
+            slot_id,
+            embed_type: layer.embed_type.clone(),
+            src: layer.src.clone(),
+            props: layer.props.clone(),
+            logical_bounds: bounds,
+            pixel_width,
+            pixel_height,
+            intent: None,
+            owner_package_id: None,
+            required_package_ids: Default::default(),
+        });
+        if let Some(pkg) = layer.provenance.safe_content_package_id() {
+            command = command.owned_by(pkg);
+        }
+        command = command.require_packages(
+            layer
+                .provenance
+                .safe_required_runtime_packages()
+                .map(str::to_owned),
+        );
+        commands.push(command);
+    }
+    graph.extend(commands);
+}
+
+fn finite_dimension(value: Option<f64>, fallback: f64) -> Option<f64> {
+    let v = value.unwrap_or(fallback);
+    (v.is_finite() && (0.0..=1_000_000.0).contains(&v)).then_some(v)
+}
+
+fn finite_scale(scale: Option<f64>, axis: Option<f64>) -> Option<f64> {
+    let s = scale.unwrap_or(1.0);
+    let a = axis.unwrap_or(1.0);
+    let product = s * a;
+    (s.is_finite() && a.is_finite() && product.is_finite() && product.abs() <= 1000.0)
+        .then_some(product)
+}
+
+fn resolve_layer_axis(abs: Option<f64>, pct: Option<f64>, extent: f64) -> Option<f64> {
+    if let Some(p) = pct {
+        return p.is_finite().then_some(extent * p / 100.0);
+    }
+    if let Some(a) = abs {
+        return a.is_finite().then_some(a);
+    }
+    Some(extent / 2.0)
 }

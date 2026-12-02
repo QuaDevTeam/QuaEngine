@@ -15,6 +15,7 @@ pub enum DrawBatchPipeline {
     Ui,
     Clip,
     BackdropBlur,
+    Embed,
     Custom,
 }
 
@@ -71,6 +72,7 @@ fn batch_key(command: &DrawCommand) -> DrawBatchKey {
 fn batch_pipeline(command: &DrawCommand) -> DrawBatchPipeline {
     match &command.params {
         DrawCommandParams::Image(_) => DrawBatchPipeline::Image,
+        DrawCommandParams::Embed(_) => DrawBatchPipeline::Embed,
         DrawCommandParams::Video(_) => DrawBatchPipeline::Video,
         DrawCommandParams::Character(_) => DrawBatchPipeline::Character,
         DrawCommandParams::Text(_) => DrawBatchPipeline::Text,
@@ -89,6 +91,7 @@ fn batch_pipeline(command: &DrawCommand) -> DrawBatchPipeline {
             DrawCommandKind::VideoFrame => DrawBatchPipeline::Video,
             DrawCommandKind::UiSurface => DrawBatchPipeline::Ui,
             DrawCommandKind::BackdropBlur => DrawBatchPipeline::BackdropBlur,
+            DrawCommandKind::Embed => DrawBatchPipeline::Embed,
             DrawCommandKind::Custom => DrawBatchPipeline::Custom,
         },
     }

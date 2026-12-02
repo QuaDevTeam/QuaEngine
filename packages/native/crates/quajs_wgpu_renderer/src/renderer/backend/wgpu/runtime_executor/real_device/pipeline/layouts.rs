@@ -15,6 +15,15 @@ pub(in crate::renderer::backend::wgpu::runtime_executor::real_device) fn create_
     create_sampled_texture_bind_group_layout(target, "qua-native::text-atlas-bind-group-layout")
 }
 
+pub(in crate::renderer::backend::wgpu::runtime_executor::real_device) fn create_real_embed_surface_bind_group_layout(
+    target: &RealWgpuNativeRenderRuntimeTarget,
+) -> wgpu::BindGroupLayout {
+    create_sampled_texture_bind_group_layout(
+        target,
+        "qua-native::embed-surface-bind-group-layout",
+    )
+}
+
 fn create_sampled_texture_bind_group_layout(
     target: &RealWgpuNativeRenderRuntimeTarget,
     label: &'static str,

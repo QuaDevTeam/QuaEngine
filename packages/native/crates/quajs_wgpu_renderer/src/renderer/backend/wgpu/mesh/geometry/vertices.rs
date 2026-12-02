@@ -7,6 +7,9 @@ pub(super) fn rotation_degrees(primitive: &WgpuNativeRenderPrimitive) -> f32 {
         WgpuNativeRenderPrimitiveKind::Image {
             rotation_degrees, ..
         }
+        | WgpuNativeRenderPrimitiveKind::Embed {
+            rotation_degrees, ..
+        }
         | WgpuNativeRenderPrimitiveKind::Character {
             rotation_degrees, ..
         }
@@ -26,13 +29,24 @@ pub(super) fn rotation_degrees(primitive: &WgpuNativeRenderPrimitive) -> f32 {
     }
 }
 
-/// Returns true when the character primitive has `flip_horizontal` set.
+/// Returns true when the primitive mirrors UVs horizontally.
 pub(super) fn character_flip_horizontal(primitive: &WgpuNativeRenderPrimitive) -> bool {
     match &primitive.kind {
         WgpuNativeRenderPrimitiveKind::Image { sampling, .. } => sampling.flip_horizontal,
-        WgpuNativeRenderPrimitiveKind::Character {
+        WgpuNativeRenderPrimitiveKind::Embed {
+            flip_horizontal, ..
+        }
+        | WgpuNativeRenderPrimitiveKind::Character {
             flip_horizontal, ..
         } => *flip_horizontal,
+        _ => false,
+    }
+}
+
+/// Returns true when the primitive mirrors UVs vertically.
+pub(super) fn flip_vertical(primitive: &WgpuNativeRenderPrimitive) -> bool {
+    match &primitive.kind {
+        WgpuNativeRenderPrimitiveKind::Embed { flip_vertical, .. } => *flip_vertical,
         _ => false,
     }
 }
@@ -41,6 +55,13 @@ pub(super) fn apply_uv_flip_horizontal(vertices: &mut [WgpuNativeRenderVertex; 4
     let sum = vertices[0].uv[0] + vertices[1].uv[0];
     for v in vertices.iter_mut() {
         v.uv[0] = sum - v.uv[0];
+    }
+}
+
+pub(super) fn apply_uv_flip_vertical(vertices: &mut [WgpuNativeRenderVertex; 4]) {
+    let sum = vertices[0].uv[1] + vertices[3].uv[1];
+    for v in vertices.iter_mut() {
+        v.uv[1] = sum - v.uv[1];
     }
 }
 

@@ -20,6 +20,7 @@ pub(crate) fn validate_json_frame_required_fields(
     background::validate_background_required_fields(input, &mut errors);
     dialogue::validate_dialogue_required_fields(input, &mut errors);
     validate_character_required_fields(input, &mut errors);
+    validate_embed_layers_required_fields(input, &mut errors);
     choices::validate_choices_required_fields(input, &mut errors);
     validate_ui_projection_required_fields(input, &mut errors);
     ui_surface::validate_ui_surface_required_fields(input, &mut errors);
@@ -104,6 +105,109 @@ fn validate_character_required_fields(
                         .to_string(),
             });
             return;
+        }
+        if let Some(embed_value) = character_object.get("embed").filter(|value| !value.is_null()) {
+            let Some(embed_object) = embed_value.as_object() else {
+                errors.push(NativeRendererJsonValidationError {
+                    path: format!("view.characters[{character_index}].embed"),
+                    asset_name: String::new(),
+                    reason: "must be an object when provided for native character embed projections".to_string(),
+                });
+                return;
+            };
+            for field in ["type", "src"] {
+                if let Some(val) = embed_object.get(field).filter(|value| !value.is_null()) {
+                    if val.as_str().is_none_or(|s| s.is_empty()) {
+                        errors.push(NativeRendererJsonValidationError {
+                            path: format!("view.characters[{character_index}].embed.{field}"),
+                            asset_name: String::new(),
+                            reason: "must be a non-empty string when provided for native character embed projections".to_string(),
+                        });
+                        return;
+                    }
+                }
+            }
+            if let Some(props) = embed_object.get("props").filter(|value| !value.is_null()) {
+                if !props.is_object() {
+                    errors.push(NativeRendererJsonValidationError {
+                        path: format!("view.characters[{character_index}].embed.props"),
+                        asset_name: String::new(),
+                        reason: "must be an object when provided for native character embed projections".to_string(),
+                    });
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn validate_embed_layers_required_fields(
+    input: &Value,
+    errors: &mut Vec<NativeRendererJsonValidationError>,
+) {
+    let Some(layers_value) = input
+        .get("view")
+        .and_then(|view| view.get("embedLayers"))
+        .filter(|value| !value.is_null())
+    else {
+        return;
+    };
+    let Some(layers) = layers_value.as_array() else {
+        errors.push(NativeRendererJsonValidationError {
+            path: "view.embedLayers".to_string(),
+            asset_name: String::new(),
+            reason: "must be an array for native embed layer projections in resolved projection JSON".to_string(),
+        });
+        return;
+    };
+    for (index, layer) in layers.iter().enumerate() {
+        let Some(layer_object) = layer.as_object() else {
+            errors.push(NativeRendererJsonValidationError {
+                path: format!("view.embedLayers[{index}]"),
+                asset_name: String::new(),
+                reason: "must be an object for native embed layer projections".to_string(),
+            });
+            return;
+        };
+        if layer_object
+            .get("id")
+            .and_then(Value::as_str)
+            .is_none_or(|value| value.is_empty())
+        {
+            errors.push(NativeRendererJsonValidationError {
+                path: format!("view.embedLayers[{index}].id"),
+                asset_name: String::new(),
+                reason:
+                    "must be explicitly provided as a non-empty string for native embed layer projections"
+                        .to_string(),
+            });
+            return;
+        }
+        for field in ["type", "src"] {
+            if let Some(val) = layer_object.get(field).filter(|value| !value.is_null()) {
+                if val.as_str().is_none_or(|value| value.is_empty()) {
+                    errors.push(NativeRendererJsonValidationError {
+                        path: format!("view.embedLayers[{index}].{field}"),
+                        asset_name: String::new(),
+                        reason:
+                            "must be a non-empty string when provided for native embed layer projections"
+                                .to_string(),
+                    });
+                    return;
+                }
+            }
+        }
+        if let Some(props) = layer_object.get("props").filter(|value| !value.is_null()) {
+            if !props.is_object() {
+                errors.push(NativeRendererJsonValidationError {
+                    path: format!("view.embedLayers[{index}].props"),
+                    asset_name: String::new(),
+                    reason:
+                        "must be an object when provided for native embed layer projections"
+                            .to_string(),
+                });
+                return;
+            }
         }
     }
 }

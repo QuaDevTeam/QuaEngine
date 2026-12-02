@@ -53,6 +53,15 @@ pub(super) fn media_vertex_rect(
             texture_size,
         )
         .unwrap_or(base),
+        WgpuNativeRenderPrimitiveKind::Embed { fit, origin, .. } => fit_media_rect(
+            base,
+            primitive.logical_bounds,
+            primitive.logical_bounds,
+            *fit,
+            *origin,
+            texture_size,
+        )
+        .unwrap_or(base),
         _ => base,
     }
 }

@@ -185,6 +185,7 @@ fn requires_resource_bind_group(layout: WgpuNativeRenderBindGroupLayout) -> bool
     matches!(
         layout,
         WgpuNativeRenderBindGroupLayout::TextureSampler
+            | WgpuNativeRenderBindGroupLayout::EmbedSurface
             | WgpuNativeRenderBindGroupLayout::TextAtlas
     )
 }
@@ -202,10 +203,29 @@ fn resource_ids_for_bind_group(
             vec![ResourceId::from(BUILTIN_TEXT_ATLAS_RESOURCE_ID)]
         }
         WgpuNativeRenderBindGroupLayout::TextureSampler => match paint {
-            Some(WgpuNativeRenderPaint::Texture {
-                resource_id: Some(resource_id),
-                ..
-            }) => vec![resource_id.clone()],
+            Some(
+                WgpuNativeRenderPaint::Texture {
+                    resource_id: Some(resource_id),
+                    ..
+                }
+                | WgpuNativeRenderPaint::TextureFiltered {
+                    resource_id: Some(resource_id),
+                    ..
+                },
+            ) => vec![resource_id.clone()],
+            Some(_) | None => Vec::new(),
+        },
+        WgpuNativeRenderBindGroupLayout::EmbedSurface => match paint {
+            Some(
+                WgpuNativeRenderPaint::Embed {
+                    resource_id: Some(resource_id),
+                    ..
+                }
+                | WgpuNativeRenderPaint::EmbedFiltered {
+                    resource_id: Some(resource_id),
+                    ..
+                },
+            ) => vec![resource_id.clone()],
             Some(_) | None => Vec::new(),
         },
         WgpuNativeRenderBindGroupLayout::None => Vec::new(),
@@ -231,8 +251,21 @@ fn shader_for_pipeline_and_paint(
 ) -> WgpuNativeRenderShader {
     match paint {
         WgpuNativeRenderPaint::Solid { .. } => WgpuNativeRenderShader::SolidColor,
+        WgpuNativeRenderPaint::Gradient { .. } => WgpuNativeRenderShader::GradientFill,
+        WgpuNativeRenderPaint::BoxShadow { .. } => WgpuNativeRenderShader::BoxShadow,
         WgpuNativeRenderPaint::Texture { .. } => WgpuNativeRenderShader::TexturedQuad,
-        WgpuNativeRenderPaint::TextPlaceholder { .. } => WgpuNativeRenderShader::TextPlaceholder,
+        WgpuNativeRenderPaint::TextureFiltered { .. } => {
+            WgpuNativeRenderShader::TexturedQuadFiltered
+        }
+        WgpuNativeRenderPaint::Embed { .. } => WgpuNativeRenderShader::EmbedComposite,
+        WgpuNativeRenderPaint::EmbedFiltered { .. } => WgpuNativeRenderShader::EmbedFiltered,
+        WgpuNativeRenderPaint::TextPlaceholder { style, .. } => {
+            if style.blur_radius > 0.001 {
+                WgpuNativeRenderShader::TextAtlasBlurred
+            } else {
+                WgpuNativeRenderShader::TextPlaceholder
+            }
+        }
         WgpuNativeRenderPaint::BackdropCapture { .. } => WgpuNativeRenderShader::BackdropBlur,
         WgpuNativeRenderPaint::Skipped { .. }
         | WgpuNativeRenderPaint::InvalidColor { .. }
@@ -241,6 +274,7 @@ fn shader_for_pipeline_and_paint(
             DrawBatchPipeline::Image | DrawBatchPipeline::Character | DrawBatchPipeline::Video => {
                 WgpuNativeRenderShader::TexturedQuad
             }
+            DrawBatchPipeline::Embed => WgpuNativeRenderShader::EmbedComposite,
             DrawBatchPipeline::Text => WgpuNativeRenderShader::TextPlaceholder,
             DrawBatchPipeline::Shape | DrawBatchPipeline::Ui => WgpuNativeRenderShader::SolidColor,
             DrawBatchPipeline::Clip => WgpuNativeRenderShader::ClipMask,
@@ -252,12 +286,19 @@ fn shader_for_pipeline_and_paint(
 
 fn bind_group_layout_for_shader(shader: WgpuNativeRenderShader) -> WgpuNativeRenderBindGroupLayout {
     match shader {
-        WgpuNativeRenderShader::TexturedQuad | WgpuNativeRenderShader::BackdropBlur => {
-            WgpuNativeRenderBindGroupLayout::TextureSampler
+        WgpuNativeRenderShader::TexturedQuad
+        | WgpuNativeRenderShader::TexturedQuadFiltered
+        | WgpuNativeRenderShader::BackdropBlur => WgpuNativeRenderBindGroupLayout::TextureSampler,
+        WgpuNativeRenderShader::EmbedComposite | WgpuNativeRenderShader::EmbedFiltered => {
+            WgpuNativeRenderBindGroupLayout::EmbedSurface
         }
-        WgpuNativeRenderShader::TextPlaceholder => WgpuNativeRenderBindGroupLayout::TextAtlas,
+        WgpuNativeRenderShader::TextPlaceholder | WgpuNativeRenderShader::TextAtlasBlurred => {
+            WgpuNativeRenderBindGroupLayout::TextAtlas
+        }
         WgpuNativeRenderShader::Clear
         | WgpuNativeRenderShader::SolidColor
+        | WgpuNativeRenderShader::GradientFill
+        | WgpuNativeRenderShader::BoxShadow
         | WgpuNativeRenderShader::ClipMask
         | WgpuNativeRenderShader::CustomFallback => WgpuNativeRenderBindGroupLayout::None,
     }
@@ -266,6 +307,7 @@ fn bind_group_layout_for_shader(shader: WgpuNativeRenderShader) -> WgpuNativeRen
 fn blend_for_pipeline(pipeline: DrawBatchPipeline) -> WgpuNativeRenderBlendMode {
     match pipeline {
         DrawBatchPipeline::Clear => WgpuNativeRenderBlendMode::Replace,
+        DrawBatchPipeline::Embed => WgpuNativeRenderBlendMode::PremultipliedAlpha,
         DrawBatchPipeline::Image
         | DrawBatchPipeline::Character
         | DrawBatchPipeline::Video

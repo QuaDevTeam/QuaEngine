@@ -411,6 +411,34 @@ pub struct UiSurfaceDrawParams {
     pub intent: Option<RendererIntent>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum EmbedAlphaMode {
+    #[default]
+    Premultiplied,
+    Straight,
+    Opaque,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EmbedDrawParams {
+    pub surface_id: String,
+    pub slot_id: String,
+    pub embed_type: Option<String>,
+    pub src: Option<String>,
+    pub fit: MediaFit,
+    pub origin: MediaOrigin,
+    pub rotation_degrees: f64,
+    pub flip_horizontal: bool,
+    pub flip_vertical: bool,
+    pub brightness: f64,
+    pub saturation: f64,
+    pub contrast: f64,
+    pub grayscale: f64,
+    pub sepia: f64,
+    pub hue_rotate_radians: f64,
+    pub invert: f64,
+}
+
 /// Parameters for a CSS `backdrop-filter: blur(r)` pass.  The draw command
 /// covers the region to blur; `blur_radius` is in logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -421,6 +449,7 @@ pub struct BackdropBlurDrawParams {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum DrawCommandParams {
     Image(ImageDrawParams),
+    Embed(EmbedDrawParams),
     Video(VideoDrawParams),
     Character(CharacterDrawParams),
     Text(TextDrawParams),

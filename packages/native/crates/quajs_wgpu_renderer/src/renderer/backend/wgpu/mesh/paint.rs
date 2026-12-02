@@ -13,9 +13,31 @@ pub enum WgpuNativeRenderPaint {
         color: WgpuNativeRenderPaintColor,
         literal: String,
     },
+    Gradient {
+        color: WgpuNativeRenderPaintColor,
+        literal: String,
+    },
+    BoxShadow {
+        color: WgpuNativeRenderPaintColor,
+        literal: String,
+    },
     Texture {
         resource_id: Option<ResourceId>,
         tint: WgpuNativeRenderColor,
+    },
+    TextureFiltered {
+        resource_id: Option<ResourceId>,
+        tint: WgpuNativeRenderColor,
+    },
+    Embed {
+        resource_id: Option<ResourceId>,
+        surface_id: String,
+        slot_id: String,
+    },
+    EmbedFiltered {
+        resource_id: Option<ResourceId>,
+        surface_id: String,
+        slot_id: String,
     },
     TextPlaceholder {
         text: String,
@@ -43,7 +65,12 @@ impl WgpuNativeRenderPaint {
         matches!(
             self,
             Self::Solid { .. }
+                | Self::Gradient { .. }
+                | Self::BoxShadow { .. }
                 | Self::Texture { .. }
+                | Self::TextureFiltered { .. }
+                | Self::Embed { .. }
+                | Self::EmbedFiltered { .. }
                 | Self::TextPlaceholder { .. }
                 | Self::BackdropCapture { .. }
         )
@@ -52,6 +79,24 @@ impl WgpuNativeRenderPaint {
     pub(super) fn has_invalid_color(&self) -> bool {
         matches!(self, Self::InvalidColor { .. })
     }
+}
+
+pub(super) fn has_active_css_color_filter(
+    brightness: f64,
+    saturation: f64,
+    contrast: f64,
+    grayscale: f64,
+    sepia: f64,
+    hue_rotate_radians: f64,
+    invert: f64,
+) -> bool {
+    (brightness - 1.0).abs() > 1e-5
+        || (saturation - 1.0).abs() > 1e-5
+        || (contrast - 1.0).abs() > 1e-5
+        || grayscale > 1e-5
+        || sepia > 1e-5
+        || hue_rotate_radians.abs() > 1e-5
+        || invert > 1e-5
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -78,8 +123,34 @@ pub(super) fn paint_from_primitive(
     Option<WgpuNativeRenderTextOverlay>,
 ) {
     match &primitive.kind {
-        WgpuNativeRenderPrimitiveKind::Image { .. }
-        | WgpuNativeRenderPrimitiveKind::VideoFallback { .. }
+        WgpuNativeRenderPrimitiveKind::Image {
+            brightness,
+            saturation,
+            contrast,
+            grayscale,
+            sepia,
+            hue_rotate_radians,
+            invert,
+            ..
+        } => {
+            let resource_id = texture_resource_id(primitive);
+            let tint = WgpuNativeRenderColor::WHITE;
+            let paint = if has_active_css_color_filter(
+                *brightness,
+                *saturation,
+                *contrast,
+                *grayscale,
+                *sepia,
+                *hue_rotate_radians,
+                *invert,
+            ) {
+                WgpuNativeRenderPaint::TextureFiltered { resource_id, tint }
+            } else {
+                WgpuNativeRenderPaint::Texture { resource_id, tint }
+            };
+            (paint, 0.0, None, None)
+        }
+        WgpuNativeRenderPrimitiveKind::VideoFallback { .. }
         | WgpuNativeRenderPrimitiveKind::VideoFrame { .. }
         | WgpuNativeRenderPrimitiveKind::Character { .. } => (
             WgpuNativeRenderPaint::Texture {
@@ -90,6 +161,42 @@ pub(super) fn paint_from_primitive(
             None,
             None,
         ),
+        WgpuNativeRenderPrimitiveKind::Embed {
+            surface_id,
+            slot_id,
+            brightness,
+            saturation,
+            contrast,
+            grayscale,
+            sepia,
+            hue_rotate_radians,
+            invert,
+            ..
+        } => {
+            let resource_id = texture_resource_id(primitive);
+            let paint = if has_active_css_color_filter(
+                *brightness,
+                *saturation,
+                *contrast,
+                *grayscale,
+                *sepia,
+                *hue_rotate_radians,
+                *invert,
+            ) {
+                WgpuNativeRenderPaint::EmbedFiltered {
+                    resource_id,
+                    surface_id: surface_id.clone(),
+                    slot_id: slot_id.clone(),
+                }
+            } else {
+                WgpuNativeRenderPaint::Embed {
+                    resource_id,
+                    surface_id: surface_id.clone(),
+                    slot_id: slot_id.clone(),
+                }
+            };
+            (paint, 0.0, None, None)
+        }
         WgpuNativeRenderPrimitiveKind::Text {
             text, color, style, ..
         } => (text_paint(text, color, style), 0.0, None, None),
@@ -108,12 +215,12 @@ pub(super) fn paint_from_primitive(
             color,
             corner_radius,
             ..
-        } => (solid_paint(color), *corner_radius as f32, None, None),
+        } => (box_shadow_paint(color), *corner_radius as f32, None, None),
         WgpuNativeRenderPrimitiveKind::Gradient {
             start_color,
             corner_radius,
             ..
-        } => (solid_paint(start_color), *corner_radius as f32, None, None),
+        } => (gradient_paint(start_color), *corner_radius as f32, None, None),
         WgpuNativeRenderPrimitiveKind::UiButton {
             label,
             enabled: _,
@@ -157,6 +264,30 @@ pub(super) fn paint_from_primitive(
 fn solid_paint(literal: &str) -> WgpuNativeRenderPaint {
     match parse_color_literal(literal) {
         Some(color) => WgpuNativeRenderPaint::Solid {
+            color,
+            literal: literal.to_string(),
+        },
+        None => WgpuNativeRenderPaint::InvalidColor {
+            literal: literal.to_string(),
+        },
+    }
+}
+
+fn gradient_paint(literal: &str) -> WgpuNativeRenderPaint {
+    match parse_color_literal(literal) {
+        Some(color) => WgpuNativeRenderPaint::Gradient {
+            color,
+            literal: literal.to_string(),
+        },
+        None => WgpuNativeRenderPaint::InvalidColor {
+            literal: literal.to_string(),
+        },
+    }
+}
+
+fn box_shadow_paint(literal: &str) -> WgpuNativeRenderPaint {
+    match parse_color_literal(literal) {
+        Some(color) => WgpuNativeRenderPaint::BoxShadow {
             color,
             literal: literal.to_string(),
         },

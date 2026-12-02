@@ -118,6 +118,10 @@ impl WgpuNativeRenderRuntimeDevice for RealWgpuNativeRenderRuntimeDevice {
         self.snapshot()
     }
 
+    fn embed_geometry_revision(&self) -> u64 {
+        self.embed_registry.geometry_revision()
+    }
+
     fn device_attached(&self) -> bool {
         true
     }

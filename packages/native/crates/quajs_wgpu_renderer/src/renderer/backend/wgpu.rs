@@ -87,17 +87,20 @@ pub use resource_cache::{
     WgpuNativeRenderReleasedBindGroup, WgpuNativeRenderReleasedBuffer,
     WgpuNativeRenderReleasedPipeline, WgpuNativeRenderResourceCachePlan,
 };
+pub use crate::render_graph::EmbedAlphaMode;
 #[cfg(feature = "image-decode")]
 pub use runtime_executor::decode_image_bytes_rgba8;
 #[cfg(feature = "real-wgpu")]
 pub use runtime_executor::{
-    create_real_wgpu_surface_target, native_renderer_required_limits,
+    create_real_wgpu_surface_target, native_renderer_required_limits, EmbedSurfaceRenderContext,
+    ExternalEmbedTexture, NativeEmbedRenderProvider, NativeEmbedSurfaceMode,
     RealRuntimeFrameTargetSnapshot, RealWgpuDecodedTextureMetadata, RealWgpuDecodedTextureRgba8,
-    RealWgpuEncodedFrameCapture, RealWgpuFrameCapture, RealWgpuFrameCaptureError,
-    RealWgpuFrameCopyReport, RealWgpuNativeRenderRuntimeDevice, RealWgpuNativeRenderRuntimeTarget,
-    RealWgpuSurfacePresentReport, RealWgpuSurfacePresentStatus, RealWgpuSurfaceTargetBootstrap,
-    RealWgpuSurfaceTargetBootstrapError, RealWgpuSurfaceTargetBootstrapErrorKind,
-    RealWgpuSurfaceTargetBootstrapRequest, RealWgpuTargetResizeReport,
+    RealWgpuEmbedSurfaceSyncReport, RealWgpuEncodedFrameCapture, RealWgpuFrameCapture,
+    RealWgpuFrameCaptureError, RealWgpuFrameCopyReport, RealWgpuNativeRenderRuntimeDevice,
+    RealWgpuNativeRenderRuntimeTarget, RealWgpuSurfacePresentReport, RealWgpuSurfacePresentStatus,
+    RealWgpuSurfaceTargetBootstrap, RealWgpuSurfaceTargetBootstrapError,
+    RealWgpuSurfaceTargetBootstrapErrorKind, RealWgpuSurfaceTargetBootstrapRequest,
+    RealWgpuTargetResizeReport,
 };
 pub use runtime_executor::{
     InMemoryWgpuNativeRenderRuntimeDevice, InMemoryWgpuNativeRenderRuntimeExecutor,
@@ -151,6 +154,7 @@ where
     font_atlas_layouts: FontBackendAtlasLayoutMap,
     font_atlas_upload_count: usize,
     planned_font_atlas_upload_count: usize,
+    planned_embed_geometry_revision: u64,
     stable_plan_reuse_count: usize,
 }
 
@@ -195,6 +199,7 @@ where
             font_atlas_layouts: BTreeMap::new(),
             font_atlas_upload_count: 0,
             planned_font_atlas_upload_count: 0,
+            planned_embed_geometry_revision: 0,
             stable_plan_reuse_count: 0,
         }
     }

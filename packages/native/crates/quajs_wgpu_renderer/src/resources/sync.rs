@@ -130,6 +130,7 @@ fn is_frame_managed_record(record: &NativeResourceRecord) -> bool {
             | NativeResourceKind::VideoDecoder
             | NativeResourceKind::VideoFrameQueue
             | NativeResourceKind::VideoTextureRing
+            | NativeResourceKind::EmbedSurface
             | NativeResourceKind::UiAst
             | NativeResourceKind::QssStyle
             | NativeResourceKind::TokenTable

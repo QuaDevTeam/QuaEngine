@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::resources::ResourceId;
 use crate::stage_layout::StageSafeArea;
 
-use super::style::{DrawCommandParams, DrawTransition, UiControlDrawParam};
+use super::style::{DrawCommandParams, DrawTransition, RendererIntent, UiControlDrawParam};
 use super::DrawCompositeGroup;
 
 #[derive(
@@ -55,6 +55,7 @@ pub enum DrawCommandKind {
     VideoFrame,
     UiSurface,
     BackdropBlur,
+    Embed,
     Custom,
 }
 
@@ -239,6 +240,22 @@ impl LogicalRect {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct EmbedSurfaceDescriptor {
+    pub resource_id: ResourceId,
+    pub surface_id: String,
+    pub slot_id: String,
+    pub embed_type: Option<String>,
+    pub src: Option<String>,
+    pub props: BTreeMap<String, serde_json::Value>,
+    pub logical_bounds: LogicalRect,
+    pub pixel_width: u32,
+    pub pixel_height: u32,
+    pub intent: Option<RendererIntent>,
+    pub owner_package_id: Option<String>,
+    pub required_package_ids: BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct DrawCommand {
     pub composite_groups: Vec<DrawCompositeGroup>,
     pub id: String,
@@ -251,6 +268,7 @@ pub struct DrawCommand {
     pub clip_bounds: Vec<LogicalRect>,
     pub rounded_clips: Vec<RoundedClip>,
     pub params: DrawCommandParams,
+    pub embed_surface: Option<EmbedSurfaceDescriptor>,
     pub owner_package_id: Option<String>,
     pub required_package_ids: BTreeSet<String>,
     pub interactive: bool,
@@ -280,6 +298,7 @@ impl DrawCommand {
             clip_bounds: Vec::new(),
             rounded_clips: Vec::new(),
             params: DrawCommandParams::None,
+            embed_surface: None,
             owner_package_id: None,
             required_package_ids: BTreeSet::new(),
             interactive: false,
@@ -355,13 +374,32 @@ impl DrawCommand {
         self
     }
 
+    pub fn embed_surface(mut self, mut descriptor: EmbedSurfaceDescriptor) -> Self {
+        if descriptor.owner_package_id.is_none() {
+            descriptor.owner_package_id = self.owner_package_id.clone();
+        }
+        descriptor
+            .required_package_ids
+            .extend(self.required_package_ids.iter().cloned());
+        self.embed_surface = Some(descriptor);
+        self
+    }
+
     pub fn owned_by(mut self, package_id: impl Into<String>) -> Self {
-        self.owner_package_id = Some(package_id.into());
+        let package_id = package_id.into();
+        self.owner_package_id = Some(package_id.clone());
+        if let Some(embed) = &mut self.embed_surface {
+            embed.owner_package_id = Some(package_id);
+        }
         self
     }
 
     pub fn require_package(mut self, package_id: impl Into<String>) -> Self {
-        self.required_package_ids.insert(package_id.into());
+        let package_id = package_id.into();
+        self.required_package_ids.insert(package_id.clone());
+        if let Some(embed) = &mut self.embed_surface {
+            embed.required_package_ids.insert(package_id);
+        }
         self
     }
 
@@ -371,7 +409,11 @@ impl DrawCommand {
         S: Into<String>,
     {
         for package_id in package_ids {
-            self.required_package_ids.insert(package_id.into());
+            let package_id = package_id.into();
+            self.required_package_ids.insert(package_id.clone());
+            if let Some(embed) = &mut self.embed_surface {
+                embed.required_package_ids.insert(package_id);
+            }
         }
         self
     }

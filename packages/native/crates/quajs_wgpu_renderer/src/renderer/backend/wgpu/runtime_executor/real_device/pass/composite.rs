@@ -23,6 +23,7 @@ pub(in super::super) struct Compositor {
     pub(in super::super) shader_retry: bool,
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
+    fast_pipeline: wgpu::RenderPipeline,
     targets: Vec<RealRuntimeFrameTarget>,
     shadow_blur: super::shadow_blur::ShadowBlur,
 }
@@ -125,6 +126,38 @@ impl Compositor {
             multiview_mask: None,
             cache: None,
         });
+        let fast_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("qua-native::composite-fast-shader"),
+            source: wgpu::ShaderSource::Wgsl(FAST_SHADER.into()),
+        });
+        let fast_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("qua-native::composite-fast-pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &fast_shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState {
+                count: target.sample_count(),
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &fast_shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target.frame_color_format(),
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         Self {
             asynchronous,
             shader_compiler: ShaderCompiler::new(target, &layout),
@@ -132,6 +165,7 @@ impl Compositor {
             crossfade_pipeline: None,
             layout,
             pipeline,
+            fast_pipeline,
             targets: Vec::new(),
             shadow_blur: super::shadow_blur::ShadowBlur::new(target),
         }
@@ -147,6 +181,7 @@ impl Compositor {
         pipelines: &BTreeMap<String, RealRuntimePipeline>,
         bind_groups: &BTreeMap<String, RealRuntimeBindGroup>,
         decoded_textures: &BTreeMap<String, RealRuntimeDecodedTexture>,
+        embed_registry: &super::super::embed_target::RealRuntimeEmbedRegistry,
         encoder: &mut wgpu::CommandEncoder,
         mut pass: RealRuntimePass,
         depth: usize,
@@ -200,6 +235,7 @@ impl Compositor {
                         pipelines,
                         bind_groups,
                         decoded_textures,
+                        embed_registry,
                         encoder,
                         clear,
                         None,
@@ -220,6 +256,7 @@ impl Compositor {
                     pipelines,
                     bind_groups,
                     decoded_textures,
+                    embed_registry,
                     encoder,
                     part,
                     depth + 1,
@@ -245,6 +282,7 @@ impl Compositor {
                     pipelines,
                     bind_groups,
                     decoded_textures,
+                    embed_registry,
                     encoder,
                     part,
                     None,
@@ -556,7 +594,14 @@ impl Compositor {
                 }
                 pass.set_scissor_rect(x, y, right - x, bottom - y);
             }
-            pass.set_pipeline(custom_pipeline.as_ref().unwrap_or(&self.pipeline));
+            let selected_pipeline = custom_pipeline.as_ref().unwrap_or_else(|| {
+                if group.requires_heavy_composite_shader() {
+                    &self.pipeline
+                } else {
+                    &self.fast_pipeline
+                }
+            });
+            pass.set_pipeline(selected_pipeline);
             pass.set_bind_group(0, &bind_group, &[]);
             target.record_draw();
             pass.draw(0..3, 0..1);
@@ -566,6 +611,48 @@ impl Compositor {
 }
 
 const SHADER: &str = include_str!("composite.wgsl");
+
+const FAST_SHADER: &str = r#"
+@group(0) @binding(0) var source: texture_2d<f32>;
+struct CompositeFastStyle {
+    opacity: f32, blur_radius: f32, blend_mode: f32,
+    brightness: f32, contrast: f32, saturation: f32,
+    hue: f32, grayscale: f32, sepia: f32, invert: f32,
+    mask_enabled: f32, mask_mode: f32,
+    mask_x: f32, mask_y: f32, mask_width: f32, mask_height: f32,
+    tile_x: f32, tile_y: f32, tile_width: f32, tile_height: f32,
+    period_x: f32, period_y: f32, repeat_x: f32, repeat_y: f32,
+    rotation_cos: f32, rotation_sin: f32,
+    shadow_enabled: f32, shadow_sigma: f32, shadow_x: f32, shadow_y: f32,
+    shadow_r: f32, shadow_g: f32, shadow_b: f32, shadow_a: f32,
+    inverse_a: f32, inverse_b: f32, inverse_c: f32, inverse_d: f32, inverse_x: f32, inverse_y: f32,
+}
+@group(0) @binding(1) var<uniform> style: CompositeFastStyle;
+
+@vertex fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    let positions = array<vec2<f32>, 3>(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+    return vec4(positions[index], 0.0, 1.0);
+}
+
+fn source_pixel(position: vec2<f32>) -> vec4<f32> {
+    if (any(position < vec2(0.0)) || any(position >= vec2<f32>(textureDimensions(source)))) {
+        return vec4(0.0);
+    }
+    let p = position - 0.5;
+    let origin = floor(p);
+    let weight = fract(p);
+    if (all(weight < vec2(0.0001))) { return textureLoad(source, vec2<i32>(origin), 0); }
+    let a = vec2<i32>(origin);
+    return mix(mix(textureLoad(source, a, 0), textureLoad(source, a + vec2(1,0), 0), weight.x),
+               mix(textureLoad(source, a + vec2(0,1), 0), textureLoad(source, a + vec2(1,1), 0), weight.x), weight.y);
+}
+
+@fragment fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let point = vec2(style.inverse_a * position.x + style.inverse_c * position.y + style.inverse_x,
+                     style.inverse_b * position.x + style.inverse_d * position.y + style.inverse_y);
+    return source_pixel(point) * style.opacity;
+}
+"#;
 
 fn inverse_transform([a, b, c, d, tx, ty]: [f64; 6]) -> [f32; 6] {
     let determinant = a * d - b * c;

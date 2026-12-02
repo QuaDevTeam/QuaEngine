@@ -31,6 +31,9 @@ pub trait WgpuNativeRenderRuntimeDevice: Clone {
     fn finish_runtime_plan(&mut self) -> Result<(), WgpuNativeRenderRuntimeError>;
 
     fn runtime_snapshot(&self) -> WgpuNativeRenderRuntimeSnapshot;
+    fn embed_geometry_revision(&self) -> u64 {
+        0
+    }
     fn resident_texture_ids(&self) -> Vec<String> {
         self.runtime_snapshot().resident_texture_resource_ids
     }

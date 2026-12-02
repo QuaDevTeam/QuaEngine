@@ -1,7 +1,31 @@
 use std::collections::BTreeSet;
 
+use crate::resources::ResourceId;
+
 pub(crate) use quaui::is_safe_native_package_id;
 pub use quaui::{FontFamilyProjection, FontWeightProjection, PackageProvenance};
+
+pub(crate) fn embed_candidate_resource_ids(
+    slot_id: &str,
+    surface_id: &str,
+    src: Option<&str>,
+    slot_resource_id: &ResourceId,
+) -> Vec<ResourceId> {
+    let mut candidates = Vec::with_capacity(5);
+    let mut push_unique = |id: ResourceId| {
+        if !candidates.contains(&id) {
+            candidates.push(id);
+        }
+    };
+    push_unique(ResourceId::new(format!("embed:slot:{slot_id}")));
+    push_unique(ResourceId::new(format!("embed:slot:{surface_id}")));
+    if let Some(src) = src.filter(|s| !s.is_empty()) {
+        push_unique(ResourceId::new(format!("embed:src:{src}")));
+    }
+    push_unique(slot_resource_id.clone());
+    push_unique(ResourceId::new(format!("embed:id:{surface_id}")));
+    candidates
+}
 
 pub(crate) fn is_safe_native_asset_name(asset_name: &str) -> bool {
     let base_name = strip_asset_reference_suffix(asset_name);

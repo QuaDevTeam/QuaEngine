@@ -43,6 +43,10 @@ where
         self.snapshot()
     }
 
+    fn embed_geometry_revision(&self) -> u64 {
+        self.device.embed_geometry_revision()
+    }
+
     fn device_attached(&self) -> bool {
         self.device.device_attached()
     }

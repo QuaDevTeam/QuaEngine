@@ -257,4 +257,150 @@ impl JsonProjectionValidator {
             });
         }
     }
+
+    fn validate_embed_props(
+        &mut self,
+        path: &str,
+        props: &std::collections::BTreeMap<String, serde_json::Value>,
+    ) {
+        const MAX_DEPTH: usize = 8;
+        const MAX_STRING_BYTES: usize = 16 * 1024;
+        const MAX_ARRAY_ITEMS: usize = 512;
+        const MAX_OBJECT_FIELDS: usize = 128;
+        const MAX_TOTAL_BYTES: usize = 64 * 1024;
+
+        fn check_value(
+            value: &serde_json::Value,
+            path: &str,
+            depth: usize,
+            total_bytes: &mut usize,
+        ) -> Option<(String, String, String)> {
+            if depth > MAX_DEPTH {
+                return Some((
+                    path.to_string(),
+                    depth.to_string(),
+                    "embed props nesting must stay within native renderer payload limits"
+                        .to_string(),
+                ));
+            }
+            match value {
+                serde_json::Value::Null => {
+                    *total_bytes = total_bytes.saturating_add(4);
+                }
+                serde_json::Value::Bool(v) => {
+                    *total_bytes = total_bytes.saturating_add(if *v { 4 } else { 5 });
+                }
+                serde_json::Value::Number(v) => {
+                    if let Some(f) = v.as_f64() {
+                        if !f.is_finite() {
+                            return Some((
+                                path.to_string(),
+                                v.to_string(),
+                                "embed props numbers must be finite".to_string(),
+                            ));
+                        }
+                    }
+                    *total_bytes = total_bytes.saturating_add(v.to_string().len());
+                }
+                serde_json::Value::String(s) => {
+                    if s.len() > MAX_STRING_BYTES {
+                        return Some((
+                            path.to_string(),
+                            s.len().to_string(),
+                            "embed props strings must stay within native renderer payload limits"
+                                .to_string(),
+                        ));
+                    }
+                    *total_bytes = total_bytes.saturating_add(s.len() + 2);
+                }
+                serde_json::Value::Array(items) => {
+                    if items.len() > MAX_ARRAY_ITEMS {
+                        return Some((
+                            path.to_string(),
+                            items.len().to_string(),
+                            "embed props arrays must stay within native renderer payload limits"
+                                .to_string(),
+                        ));
+                    }
+                    *total_bytes = total_bytes.saturating_add(2);
+                    for (index, item) in items.iter().enumerate() {
+                        if let Some(error) =
+                            check_value(item, &format!("{path}[{index}]"), depth + 1, total_bytes)
+                        {
+                            return Some(error);
+                        }
+                    }
+                }
+                serde_json::Value::Object(entries) => {
+                    if entries.len() > MAX_OBJECT_FIELDS {
+                        return Some((
+                            path.to_string(),
+                            entries.len().to_string(),
+                            "embed props objects must stay within native renderer payload limits"
+                                .to_string(),
+                        ));
+                    }
+                    *total_bytes = total_bytes.saturating_add(2);
+                    for (key, val) in entries {
+                        if key.is_empty()
+                            || key.len() > 256
+                            || key.chars().any(char::is_control)
+                        {
+                            return Some((
+                                format!("{path}.{key}"),
+                                key.to_string(),
+                                "embed props keys must be non-empty safe identifiers".to_string(),
+                            ));
+                        }
+                        *total_bytes = total_bytes.saturating_add(key.len() + 4);
+                        if let Some(error) =
+                            check_value(val, &format!("{path}.{key}"), depth + 1, total_bytes)
+                        {
+                            return Some(error);
+                        }
+                    }
+                }
+            }
+            if *total_bytes > MAX_TOTAL_BYTES {
+                return Some((
+                    path.to_string(),
+                    total_bytes.to_string(),
+                    "embed props must stay within native renderer payload limits".to_string(),
+                ));
+            }
+            None
+        }
+
+        if props.len() > MAX_OBJECT_FIELDS {
+            self.errors.push(NativeRendererJsonValidationError {
+                path: path.to_string(),
+                asset_name: props.len().to_string(),
+                reason: "embed props objects must stay within native renderer payload limits"
+                    .to_string(),
+            });
+            return;
+        }
+        let mut total_bytes = 2usize;
+        for (key, value) in props {
+            if key.is_empty() || key.len() > 256 || key.chars().any(char::is_control) {
+                self.errors.push(NativeRendererJsonValidationError {
+                    path: format!("{path}.{key}"),
+                    asset_name: key.to_string(),
+                    reason: "embed props keys must be non-empty safe identifiers".to_string(),
+                });
+                return;
+            }
+            total_bytes = total_bytes.saturating_add(key.len() + 4);
+            if let Some((err_path, asset_name, reason)) =
+                check_value(value, &format!("{path}.{key}"), 1, &mut total_bytes)
+            {
+                self.errors.push(NativeRendererJsonValidationError {
+                    path: err_path,
+                    asset_name,
+                    reason,
+                });
+                return;
+            }
+        }
+    }
 }

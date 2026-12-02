@@ -15,13 +15,15 @@ pub use device::{InMemoryWgpuNativeRenderRuntimeDevice, WgpuNativeRenderRuntimeD
 pub use real_device::decode_image_bytes_rgba8;
 #[cfg(feature = "real-wgpu")]
 pub use real_device::{
-    create_real_wgpu_surface_target, native_renderer_required_limits,
+    create_real_wgpu_surface_target, native_renderer_required_limits, EmbedSurfaceRenderContext,
+    ExternalEmbedTexture, NativeEmbedRenderProvider, NativeEmbedSurfaceMode,
     RealRuntimeFrameTargetSnapshot, RealWgpuDecodedTextureMetadata, RealWgpuDecodedTextureRgba8,
-    RealWgpuEncodedFrameCapture, RealWgpuFrameCapture, RealWgpuFrameCaptureError,
-    RealWgpuFrameCopyReport, RealWgpuNativeRenderRuntimeDevice, RealWgpuNativeRenderRuntimeTarget,
-    RealWgpuSurfacePresentReport, RealWgpuSurfacePresentStatus, RealWgpuSurfaceTargetBootstrap,
-    RealWgpuSurfaceTargetBootstrapError, RealWgpuSurfaceTargetBootstrapErrorKind,
-    RealWgpuSurfaceTargetBootstrapRequest, RealWgpuTargetResizeReport,
+    RealWgpuEmbedSurfaceSyncReport, RealWgpuEncodedFrameCapture, RealWgpuFrameCapture,
+    RealWgpuFrameCaptureError, RealWgpuFrameCopyReport, RealWgpuNativeRenderRuntimeDevice,
+    RealWgpuNativeRenderRuntimeTarget, RealWgpuSurfacePresentReport, RealWgpuSurfacePresentStatus,
+    RealWgpuSurfaceTargetBootstrap, RealWgpuSurfaceTargetBootstrapError,
+    RealWgpuSurfaceTargetBootstrapErrorKind, RealWgpuSurfaceTargetBootstrapRequest,
+    RealWgpuTargetResizeReport,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +67,9 @@ pub trait WgpuNativeRenderRuntimeExecutor {
     ) -> WgpuNativeRenderRuntimeResult;
 
     fn runtime_snapshot(&self) -> WgpuNativeRenderRuntimeSnapshot;
+    fn embed_geometry_revision(&self) -> u64 {
+        0
+    }
     fn resident_texture_ids(&self) -> Vec<String> {
         self.runtime_snapshot().resident_texture_resource_ids
     }

@@ -35,6 +35,7 @@ pub enum NativeResourceKind {
     VideoDecoder,
     VideoFrameQueue,
     VideoTextureRing,
+    EmbedSurface,
     AudioBuffer,
     AudioStream,
     AudioHandle,

@@ -9,8 +9,8 @@ pub mod summary;
 
 pub use batch::{plan_draw_batches, DrawBatch, DrawBatchKey, DrawBatchPipeline};
 pub use command::{
-    DrawCommand, DrawCommandKind, DrawCommandVariant, DrawInteractionState, LogicalRect,
-    RenderPlane, RoundedClip,
+    DrawCommand, DrawCommandKind, DrawCommandVariant, DrawInteractionState, EmbedSurfaceDescriptor,
+    LogicalRect, RenderPlane, RoundedClip,
 };
 pub use composite::{
     CompositeBlendMode, CompositeColorFilter, CompositeDropShadow, CompositeMaskMode,
@@ -21,8 +21,9 @@ pub use pass::{plan_render_passes, RenderPass, RenderPassPlan, RenderViewport};
 pub use style::{
     BackdropBlurDrawParams, BorderDrawParams, CharacterAnchor, CharacterDrawParams,
     DrawCommandParams, DrawTransition, DrawTransitionEasing, DrawTransitionProperty,
-    EdgeInsetsDrawParam, FontStyleDrawParam, FontWeightDrawParam, GradientDrawKind,
-    GradientDrawParams, GradientDrawRadialShape, ImageDrawParams, ImageSampling, InlineTextBlock,
+    EdgeInsetsDrawParam, EmbedAlphaMode, EmbedDrawParams, FontStyleDrawParam, FontWeightDrawParam,
+    GradientDrawKind, GradientDrawParams, GradientDrawRadialShape, ImageDrawParams, ImageSampling,
+    InlineTextBlock,
     InlineTextDrawParams, InlineTextRun, InlineTextStyle, MediaFit, MediaOrigin,
     NineSliceDrawParams, PanelDrawParams, RendererIntent, ShadowDrawParams, ShadowDrawStyle,
     TextAlign, TextDecorationDrawParam, TextDrawParams, TextOverflowDrawParam,

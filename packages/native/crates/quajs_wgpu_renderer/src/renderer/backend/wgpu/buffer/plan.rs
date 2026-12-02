@@ -103,6 +103,41 @@ impl WgpuNativeRenderBufferPlan {
                 )
             })
     }
+
+    pub(crate) fn apply_effective_compositing(
+        &mut self,
+        submission: &crate::renderer::backend::NativeRenderSubmission,
+    ) {
+        for pass in &mut self.passes {
+            let draw_ids = pass
+                .draw_calls
+                .iter()
+                .map(|draw| draw.command_id.as_str())
+                .collect::<Vec<_>>();
+            let effective =
+                super::super::compositing::plan_pass_effective_compositing(&draw_ids, submission);
+            for (draw, (folded_alpha, _)) in pass.draw_calls.iter_mut().zip(effective) {
+                if (folded_alpha - 1.0).abs() <= 1e-6 {
+                    continue;
+                }
+                let first = draw.first_vertex as usize;
+                let end = first.saturating_add(draw.vertex_count as usize);
+                if end > pass.vertices.len() {
+                    continue;
+                }
+                let is_gradient = matches!(
+                    draw.paint,
+                    super::super::mesh::WgpuNativeRenderPaint::Gradient { .. }
+                );
+                for vertex in &mut pass.vertices[first..end] {
+                    vertex.color[3] *= folded_alpha;
+                    if is_gradient {
+                        vertex.effect0[3] *= folded_alpha;
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

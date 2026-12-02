@@ -10,12 +10,25 @@ use crate::renderer::backend::wgpu::runtime_executor::{
 
 impl RealWgpuNativeRenderRuntimeDevice {
     pub fn snapshot(&self) -> WgpuNativeRenderRuntimeSnapshot {
+        let mut resident_texture_dimensions: BTreeMap<String, (u32, u32)> = self
+            .decoded_textures
+            .iter()
+            .map(|(id, texture)| (id.clone(), (texture.width, texture.height)))
+            .collect();
+        self.embed_registry
+            .collect_dimensions(&mut resident_texture_dimensions);
+        let mut resident_texture_byte_len_by_package =
+            decoded_texture_package_memory(&self.decoded_textures);
+        self.embed_registry
+            .accumulate_package_memory(&mut resident_texture_byte_len_by_package);
+        let decoded_byte_len: usize = self
+            .decoded_textures
+            .values()
+            .map(|texture| texture.byte_len)
+            .sum();
+
         WgpuNativeRenderRuntimeSnapshot {
-            resident_texture_dimensions: self
-                .decoded_textures
-                .iter()
-                .map(|(id, texture)| (id.clone(), (texture.width, texture.height)))
-                .collect(),
+            resident_texture_dimensions,
             resident_compositor_texture_byte_len: self
                 .compositor
                 .as_ref()
@@ -26,15 +39,10 @@ impl RealWgpuNativeRenderRuntimeDevice {
             resident_pipeline_count: self.pipelines.len(),
             resident_bind_group_count: self.bind_groups.len(),
             resident_texture_count: self.decoded_textures.len(),
-            resident_texture_byte_len: self
-                .decoded_textures
-                .values()
-                .map(|texture| texture.byte_len)
-                .sum(),
+            resident_texture_byte_len: decoded_byte_len
+                .saturating_add(self.embed_registry.resident_byte_len()),
             resident_texture_resource_ids: self.decoded_textures.keys().cloned().collect(),
-            resident_texture_byte_len_by_package: decoded_texture_package_memory(
-                &self.decoded_textures,
-            ),
+            resident_texture_byte_len_by_package,
             texture_sampler_diagnostics: texture_sampler_diagnostics(&self.bind_groups),
             submitted_command_buffer_count: self.submitted_command_buffer_count,
         }

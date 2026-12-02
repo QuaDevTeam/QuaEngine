@@ -47,6 +47,15 @@ impl RenderGraph {
             .filter(move |command| command.plane == plane)
     }
 
+    pub fn embed_surfaces(&self) -> Vec<&super::command::EmbedSurfaceDescriptor> {
+        let mut seen = std::collections::BTreeSet::new();
+        self.commands
+            .iter()
+            .filter_map(|command| command.embed_surface.as_ref())
+            .filter(|descriptor| seen.insert(&descriptor.resource_id))
+            .collect()
+    }
+
     pub fn hit_test(&self, x: f64, y: f64) -> Option<&DrawCommand> {
         let mut hit = None;
 

@@ -11,6 +11,8 @@ import type {
   ViewUiProjection,
 } from '@quajs/render-core'
 import {
+  applyTrackValues,
+  collectTrackValues,
   createUiFeatureSurfaceOverlays,
   createViewLayoutProjection,
   projectAudioProjection,
@@ -139,6 +141,7 @@ export function createNativeRendererViewProjection(
   const layout = createViewLayoutProjection((options.layout ?? view.layout ?? undefined) as ViewLayoutInput | undefined)
   const stage = { width: layout.height * layout.aspectRatio, height: layout.height }
   const layerShaders = projectLayerShaders(animations, now)
+  const embedLayers = createNativeEmbedLayersProjection(plugins, animations, now)
   const projected = omitUndefined({
     layerShaders: layerShaders.length ? layerShaders : undefined,
     sceneTransition: cloneJsonValue(view.sceneTransition),
@@ -146,8 +149,9 @@ export function createNativeRendererViewProjection(
     camera: createNativeMotionProjection(motion.camera),
     background: createNativeBackgroundProjection(background, stage),
     characters: Array.isArray(characters)
-      ? characters.map(character => createNativeCharacterProjection(character, animations, now)).filter(isJsonRecord)
+      ? characters.map(character => createNativeCharacterProjection(character, animations, now, plugins)).filter(isJsonRecord)
       : undefined,
+    embedLayers: embedLayers.length > 0 ? embedLayers : undefined,
     dialogue: dialogueProjection,
     flowControl: cloneJsonValue(view.flowControl),
     effects: effects.length > 0
@@ -163,7 +167,7 @@ export function createNativeRendererViewProjection(
     renderer: createNativeRendererOptionsProjection(view.renderer),
   })
   if (loadingOverlay) {
-    for (const key of ['background', 'characters', 'dialogue', 'choices', 'effects', 'animations', 'layerShaders', 'sceneTransition'])
+    for (const key of ['background', 'characters', 'embedLayers', 'dialogue', 'choices', 'effects', 'animations', 'layerShaders', 'sceneTransition'])
       delete projected[key]
     projected.ui = mergeNativeUiProjection(undefined, [loadingOverlay])
   }
@@ -904,7 +908,12 @@ function createNativeBackgroundVideoProjection(video: unknown, slot: string, own
   })
 }
 
-function createNativeCharacterProjection(character: unknown, animations: readonly Readonly<ActiveAnimationProjection>[], now: number): JsonRecord | undefined {
+function createNativeCharacterProjection(
+  character: unknown,
+  animations: readonly Readonly<ActiveAnimationProjection>[],
+  now: number,
+  plugins?: JsonRecord,
+): JsonRecord | undefined {
   const record = asRecord(character)
   if (!record) {
     return undefined
@@ -923,11 +932,399 @@ function createNativeCharacterProjection(character: unknown, animations: readonl
     spriteLayerAnimationValues: sampleNativeSpriteLayerAnimations(id, animations, now),
     spriteLayers: createNativeSpriteLayers(record.metadata),
     spriteBase: createNativeSpriteLayers({ spriteLayers: [asRecord(record.metadata)?.spriteBase] })?.[0],
+    embed: createNativeCharacterEmbedProjection(id, record, plugins),
     position: createNativeCharacterPosition(record.position),
     opacity: finiteNumber(record.opacity),
     layer: integerValue(record.layer),
     provenance: createPackageProvenance(record),
   })
+}
+
+const EMBED_LAYER_PLANES = new Set(['scene', 'subject', 'stage', 'safe', 'overlay', 'screen'])
+
+function normalizeEmbedLayerPlane(value: unknown): string | undefined {
+  return typeof value === 'string' && EMBED_LAYER_PLANES.has(value) ? value : undefined
+}
+
+function readAnimatedRecord(
+  source: JsonRecord,
+  target: string,
+  animations: readonly Readonly<ActiveAnimationProjection>[],
+  now: number,
+): JsonRecord {
+  if (animations.length === 0)
+    return source
+  const tracks = collectTrackValues(animations, target, now)
+  if (tracks.length === 0)
+    return source
+  const cloned = cloneJsonValue(source) ?? { ...source }
+  applyTrackValues(cloned, tracks)
+  return cloned
+}
+
+function createNativeEmbedLayersProjection(
+  plugins: JsonRecord | undefined,
+  animations: readonly Readonly<ActiveAnimationProjection>[],
+  now: number,
+): JsonRecord[] {
+  if (!plugins)
+    return []
+  const layers: JsonRecord[] = []
+  for (const rawItem of readRawEmbedLayerItems(plugins.embedLayers)) {
+    const id = stringValue(rawItem.id)
+    if (!id)
+      continue
+    const item = readAnimatedRecord(rawItem, `embedLayer:${id}`, animations, now)
+    layers.push(buildNativeEmbedLayerItem(id, stringValue(item.type), stringValue(item.src), item, cloneJsonValue(asRecord(item.props)), createPackageProvenance(item)))
+  }
+
+  const live2d = asRecord(plugins.live2d)
+  const live2dPluginProvenance = createPackageProvenance(live2d)
+  const live2dInstances = asRecord(live2d?.instances)
+  if (live2dInstances) {
+    for (const [instanceId, rawInst] of Object.entries(live2dInstances)) {
+      const base = asRecord(rawInst)
+      if (!base)
+        continue
+      const item = readAnimatedRecord(base, `live2dInstance:${instanceId}`, animations, now)
+      const id = stringValue(item.id) || instanceId
+      const model = stringValue(item.model)
+      if (!id || !model)
+        continue
+      const props = omitUndefined({
+        instanceId: id,
+        model,
+        assetType: stringValue(item.assetType),
+        flipX: booleanValue(item.flipX),
+        flipY: booleanValue(item.flipY),
+        expression: stringValue(item.expression),
+        motion: cloneJsonValue(item.motion),
+        params: cloneJsonValue(item.params),
+        lipSync: cloneJsonValue(item.lipSync),
+        autoBlink: booleanValue(item.autoBlink),
+        autoBreath: booleanValue(item.autoBreath),
+        physics: booleanValue(item.physics),
+        lookAt: cloneJsonValue(item.lookAt),
+        metadata: cloneJsonValue(item.metadata),
+      })
+      const provenance = mergePackageProvenance([createPackageProvenance(item), live2dPluginProvenance])
+      layers.push(buildNativeEmbedLayerItem(`live2d:${id}`, 'live2d', model, item, props, provenance))
+    }
+  }
+
+  const spine = asRecord(plugins.spine)
+  const spinePluginProvenance = createPackageProvenance(spine)
+  const spineInstances = asRecord(spine?.instances)
+  if (spineInstances) {
+    for (const [instanceId, rawInst] of Object.entries(spineInstances)) {
+      const base = asRecord(rawInst)
+      if (!base)
+        continue
+      const item = readAnimatedRecord(base, `spineInstance:${instanceId}`, animations, now)
+      const id = stringValue(item.id) || instanceId
+      const skeleton = stringValue(item.skeleton)
+      if (!id || !skeleton)
+        continue
+      const props = omitUndefined({
+        instanceId: id,
+        skeleton,
+        atlas: stringValue(item.atlas) || inferNativeSpineAtlasPath(skeleton),
+        assetType: stringValue(item.assetType),
+        premultipliedAlpha: booleanValue(item.premultipliedAlpha),
+        flipX: booleanValue(item.flipX),
+        flipY: booleanValue(item.flipY),
+        skin: stringValue(item.skin),
+        skins: Array.isArray(item.skins) ? stringArray(item.skins) : undefined,
+        tracks: cloneJsonValue(item.tracks),
+        timeScale: finiteNumber(item.timeScale),
+        defaultMix: finiteNumber(item.defaultMix),
+        lipSync: cloneJsonValue(item.lipSync),
+        metadata: cloneJsonValue(item.metadata),
+      })
+      const provenance = mergePackageProvenance([createPackageProvenance(item), spinePluginProvenance])
+      layers.push(buildNativeEmbedLayerItem(`spine:${id}`, 'spine', skeleton, item, props, provenance))
+    }
+  }
+
+  return layers
+}
+
+function readRawEmbedLayerItems(raw: unknown): JsonRecord[] {
+  const record = asRecord(raw)
+  if (Array.isArray(raw))
+    return raw.filter(isJsonRecord)
+  if (!record)
+    return []
+  const collection = record.items ?? record.layers ?? record
+  if (Array.isArray(collection))
+    return collection.filter(isJsonRecord)
+  const obj = asRecord(collection)
+  return obj ? Object.values(obj).filter(isJsonRecord) : []
+}
+
+function buildNativeEmbedLayerItem(
+  id: string,
+  type: string | undefined,
+  src: string | undefined,
+  item: JsonRecord,
+  props: JsonRecord | undefined,
+  provenance: JsonRecord | undefined,
+): JsonRecord {
+  return omitUndefined({
+    id,
+    type,
+    src,
+    plane: normalizeEmbedLayerPlane(item.plane) ?? 'stage',
+    visible: item.visible !== false,
+    x: finiteNumber(item.x),
+    y: finiteNumber(item.y),
+    xPercent: finiteNumber(item.xPercent),
+    yPercent: finiteNumber(item.yPercent),
+    width: finiteNumber(item.width),
+    height: finiteNumber(item.height),
+    anchorX: finiteNumber(item.anchorX),
+    anchorY: finiteNumber(item.anchorY),
+    scale: finiteNumber(item.scale),
+    scaleX: finiteNumber(item.scaleX),
+    scaleY: finiteNumber(item.scaleY),
+    rotation: finiteNumber(item.rotation),
+    opacity: finiteNumber(item.opacity),
+    zIndex: integerValue(item.zIndex),
+    props: props && Object.keys(props).length > 0 ? props : undefined,
+    provenance,
+  })
+}
+
+function createNativeCharacterEmbedProjection(
+  characterId: string,
+  character: JsonRecord,
+  plugins?: JsonRecord,
+): JsonRecord | undefined {
+  const metadata = asRecord(character.metadata)
+  const explicitEmbed = asRecord(metadata?.embed)
+  if (explicitEmbed) {
+    return buildNativeCharacterEmbedPayload(
+      stringValue(explicitEmbed.type),
+      stringValue(explicitEmbed.src),
+      explicitEmbed,
+      cloneJsonValue(asRecord(explicitEmbed.props)),
+      mergePackageProvenance([createPackageProvenance(explicitEmbed), createPackageProvenance(character)]),
+    )
+  }
+
+  const live2dBinding = resolveStructuralLive2DCharacterBinding(characterId, character, metadata, plugins)
+  if (live2dBinding)
+    return live2dBinding
+
+  return resolveStructuralSpineCharacterBinding(characterId, character, metadata, plugins)
+}
+
+function buildNativeCharacterEmbedPayload(
+  type: string | undefined,
+  src: string | undefined,
+  source: JsonRecord,
+  props: JsonRecord | undefined,
+  provenance: JsonRecord | undefined,
+): JsonRecord {
+  return omitUndefined({
+    type,
+    src,
+    width: finiteNumber(source.width),
+    height: finiteNumber(source.height),
+    scale: finiteNumber(source.scale),
+    scaleX: finiteNumber(source.scaleX),
+    scaleY: finiteNumber(source.scaleY),
+    offsetX: finiteNumber(source.offsetX),
+    offsetY: finiteNumber(source.offsetY),
+    anchorX: finiteNumber(source.anchorX),
+    anchorY: finiteNumber(source.anchorY),
+    flipX: booleanValue(source.flipX),
+    flipY: booleanValue(source.flipY),
+    props: props && Object.keys(props).length > 0 ? props : undefined,
+    provenance,
+  })
+}
+
+function resolveStructuralLive2DCharacterBinding(
+  characterId: string,
+  character: JsonRecord,
+  metadata: JsonRecord | undefined,
+  plugins?: JsonRecord,
+): JsonRecord | undefined {
+  const live2dPlugin = asRecord(plugins?.live2d)
+  const explicit = asRecord(asRecord(live2dPlugin?.characters)?.[characterId])
+  const metaRaw = metadata?.live2d
+  const base = typeof metaRaw === 'string' && metaRaw.trim()
+    ? { model: metaRaw.trim() }
+    : asRecord(metaRaw)
+  if (!explicit && !base)
+    return undefined
+  const merged: JsonRecord = { ...(base || {}), ...(explicit || {}) }
+  const model = stringValue(merged.model)?.trim()
+  if (!model)
+    return undefined
+
+  const expressionMap = { ...(asRecord(base?.expressionMap) || {}), ...(asRecord(explicit?.expressionMap) || {}) }
+  const expressionKey = stringValue(character.expression)
+  const mapped = expressionKey !== undefined ? expressionMap[expressionKey] : undefined
+  const mappedRecord = asRecord(mapped)
+  const resolvedExpression = mapped !== undefined
+    ? (typeof mapped === 'string' ? mapped : stringValue(mappedRecord?.expression))
+    : (expressionKey ?? stringValue(merged.expression))
+  const mappedMotion = mappedRecord && asRecord(mappedRecord.motion)
+    ? { playbackId: `char-expr:${characterId}:${expressionKey}`, ...cloneJsonValue(asRecord(mappedRecord.motion)) }
+    : undefined
+  const params = mergeLive2DParams(
+    Array.isArray(mappedRecord?.params) ? mappedRecord.params : undefined,
+    Array.isArray(merged.params) ? merged.params : undefined,
+  )
+  const lipSync = asRecord(merged.lipSync)
+    ? { ...cloneJsonValue(asRecord(merged.lipSync)), targetCharacterId: stringValue(asRecord(merged.lipSync)?.targetCharacterId) ?? characterId }
+    : undefined
+  const mergedMetadata = (asRecord(base?.metadata) || asRecord(explicit?.metadata))
+    ? { ...(asRecord(base?.metadata) || {}), ...(asRecord(explicit?.metadata) || {}) }
+    : metadata
+
+  const props = omitUndefined({
+    characterId,
+    model,
+    assetType: stringValue(merged.assetType),
+    expression: resolvedExpression,
+    motion: cloneJsonValue(merged.motion) ?? mappedMotion,
+    params,
+    lipSync,
+    autoBlink: booleanValue(merged.autoBlink),
+    autoBreath: booleanValue(merged.autoBreath),
+    physics: booleanValue(merged.physics),
+    lookAt: cloneJsonValue(merged.lookAt),
+    metadata: cloneJsonValue(mergedMetadata),
+  })
+  const provenance = mergePackageProvenance([
+    createPackageProvenance(explicit),
+    createPackageProvenance(base),
+    createPackageProvenance(mergedMetadata),
+    createPackageProvenance(character),
+  ])
+  return buildNativeCharacterEmbedPayload('live2d', model, merged, props, provenance)
+}
+
+function mergeLive2DParams(first?: readonly unknown[], second?: readonly unknown[]): JsonRecord[] | undefined {
+  if (!first?.length && !second?.length)
+    return undefined
+  const byId = new Map<string, JsonRecord>()
+  for (const raw of [...(first || []), ...(second || [])]) {
+    const param = asRecord(raw)
+    const id = stringValue(param?.id)
+    if (param && id)
+      byId.set(id, cloneJsonValue(param)!)
+  }
+  return byId.size > 0 ? [...byId.values()] : undefined
+}
+
+function resolveStructuralSpineCharacterBinding(
+  characterId: string,
+  character: JsonRecord,
+  metadata: JsonRecord | undefined,
+  plugins?: JsonRecord,
+): JsonRecord | undefined {
+  const spinePlugin = asRecord(plugins?.spine)
+  const explicit = asRecord(asRecord(spinePlugin?.characters)?.[characterId])
+  const metaRaw = metadata?.spine
+  const base = typeof metaRaw === 'string' && metaRaw.trim()
+    ? { skeleton: metaRaw.trim(), tracks: [] }
+    : asRecord(metaRaw)
+  if (!explicit && !base)
+    return undefined
+  const merged: JsonRecord = { ...(base || {}), ...(explicit || {}) }
+  const skeleton = stringValue(merged.skeleton)?.trim()
+  if (!skeleton)
+    return undefined
+
+  let skin = stringValue(merged.skin)
+  let skins = Array.isArray(merged.skins) ? stringArray(merged.skins) : undefined
+  const explicitTracks = Array.isArray(explicit?.tracks) ? explicit.tracks : []
+  const baseTracks = Array.isArray(base?.tracks) ? base.tracks : []
+  const rawTracks = explicitTracks.length > 0 ? explicitTracks : baseTracks
+  const tracks: JsonRecord[] = rawTracks.filter(isJsonRecord).map(t => cloneJsonValue(t)!)
+
+  const expressionMap = { ...(asRecord(base?.expressionMap) || {}), ...(asRecord(explicit?.expressionMap) || {}) }
+  const expressionKey = stringValue(character.expression)
+  if (expressionKey !== undefined) {
+    const mapped = expressionMap[expressionKey]
+    const mappedRecord = asRecord(mapped)
+    const exprTrackIndex = integerValue(mappedRecord?.trackIndex) ?? 1
+    let exprAnimation: string | undefined
+    let exprLoop = false
+    let exprMixDuration: number | undefined
+    let exprAlpha: number | undefined
+
+    if (typeof mapped === 'string') {
+      exprAnimation = mapped
+    }
+    else if (mappedRecord) {
+      if (stringValue(mappedRecord.skin) !== undefined)
+        skin = stringValue(mappedRecord.skin)
+      if (Array.isArray(mappedRecord.skins))
+        skins = stringArray(mappedRecord.skins)
+      exprAnimation = stringValue(mappedRecord.animation)
+      exprLoop = mappedRecord.loop === true
+      exprMixDuration = finiteNumber(mappedRecord.mixDuration)
+      exprAlpha = finiteNumber(mappedRecord.alpha)
+    }
+    else {
+      exprAnimation = expressionKey
+    }
+
+    if (exprAnimation && !tracks.some(track => track.trackIndex === exprTrackIndex)) {
+      tracks.push(omitUndefined({
+        trackIndex: exprTrackIndex,
+        playbackId: `char-expr:${characterId}:${expressionKey}`,
+        animation: exprAnimation,
+        loop: exprLoop,
+        mixDuration: exprMixDuration,
+        alpha: exprAlpha,
+      }))
+    }
+  }
+  tracks.sort((a, b) => (Number(a.trackIndex) || 0) - (Number(b.trackIndex) || 0))
+
+  const lipSync = asRecord(merged.lipSync)
+    ? { ...cloneJsonValue(asRecord(merged.lipSync)), targetCharacterId: stringValue(asRecord(merged.lipSync)?.targetCharacterId) ?? characterId }
+    : undefined
+  const mergedMetadata = (asRecord(base?.metadata) || asRecord(explicit?.metadata))
+    ? { ...(asRecord(base?.metadata) || {}), ...(asRecord(explicit?.metadata) || {}) }
+    : metadata
+
+  const props = omitUndefined({
+    characterId,
+    skeleton,
+    atlas: stringValue(merged.atlas) || inferNativeSpineAtlasPath(skeleton),
+    assetType: stringValue(merged.assetType),
+    premultipliedAlpha: booleanValue(merged.premultipliedAlpha),
+    skin,
+    skins,
+    defaultMix: finiteNumber(merged.defaultMix),
+    timeScale: finiteNumber(merged.timeScale),
+    tracks,
+    lipSync,
+    metadata: cloneJsonValue(mergedMetadata),
+  })
+  const provenance = mergePackageProvenance([
+    createPackageProvenance(explicit),
+    createPackageProvenance(base),
+    createPackageProvenance(mergedMetadata),
+    createPackageProvenance(character),
+  ])
+  return buildNativeCharacterEmbedPayload('spine', skeleton, merged, props, provenance)
+}
+
+function inferNativeSpineAtlasPath(skeletonPath: string): string {
+  const normalized = skeletonPath.replace(/\\/g, '/').trim()
+  if (/\.skel$/i.test(normalized))
+    return normalized.replace(/\.skel$/i, '.atlas')
+  if (/\.json$/i.test(normalized))
+    return normalized.replace(/\.json$/i, '.atlas')
+  return `${normalized}.atlas`
 }
 
 function createNativeSpriteLayers(metadata: unknown): JsonRecord[] | undefined {

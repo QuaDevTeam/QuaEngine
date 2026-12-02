@@ -98,6 +98,7 @@ impl RealWgpuNativeRenderRuntimeDevice {
             &self.pipelines,
             &self.bind_groups,
             &self.decoded_textures,
+            &self.embed_registry,
             &mut encoder.encoder,
             pass,
             self.compositor.as_mut(),

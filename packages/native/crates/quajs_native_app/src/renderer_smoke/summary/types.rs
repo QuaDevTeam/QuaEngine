@@ -185,6 +185,7 @@ fn command_kind_name(kind: DrawCommandKind) -> &'static str {
         DrawCommandKind::VideoFrame => "videoFrame",
         DrawCommandKind::UiSurface => "uiSurface",
         DrawCommandKind::BackdropBlur => "backdropBlur",
+        DrawCommandKind::Embed => "embed",
         DrawCommandKind::Custom => "custom",
     }
 }

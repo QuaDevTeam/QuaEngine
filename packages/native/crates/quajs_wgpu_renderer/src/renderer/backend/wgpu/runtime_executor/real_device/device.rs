@@ -7,8 +7,8 @@ use super::buffer::RealRuntimeBuffer;
 use super::encoder::RealRuntimeEncoder;
 use super::frame_target::{RealRuntimeFrameTarget, RealRuntimeFrameTargetSnapshot};
 use super::pipeline::{
-    create_real_text_atlas_bind_group_layout, create_real_texture_sampler_bind_group_layout,
-    RealRuntimePipeline,
+    create_real_embed_surface_bind_group_layout, create_real_text_atlas_bind_group_layout,
+    create_real_texture_sampler_bind_group_layout, RealRuntimePipeline,
 };
 use super::target::RealWgpuNativeRenderRuntimeTarget;
 use super::texture::RealRuntimeDecodedTexture;
@@ -25,11 +25,13 @@ pub struct RealWgpuNativeRenderRuntimeDevice {
     pub(super) target: RealWgpuNativeRenderRuntimeTarget,
     pub(super) uniforms: RealRuntimeFrameUniforms,
     pub(super) texture_sampler_bind_group_layout: wgpu::BindGroupLayout,
+    pub(super) embed_bind_group_layout: wgpu::BindGroupLayout,
     pub(super) text_atlas_bind_group_layout: wgpu::BindGroupLayout,
     pub(super) buffers: BTreeMap<String, RealRuntimeBuffer>,
     pub(super) pipelines: BTreeMap<String, RealRuntimePipeline>,
     pub(super) bind_groups: BTreeMap<String, RealRuntimeBindGroup>,
     pub(super) decoded_textures: BTreeMap<String, RealRuntimeDecodedTexture>,
+    pub(super) embed_registry: super::embed_target::RealRuntimeEmbedRegistry,
     pub(super) frame_target: RealRuntimeFrameTarget,
     /// Persistent texture used as the source for `BackdropBlur` draws.  Created
     /// on the first backdrop draw and recreated whenever the frame
@@ -57,11 +59,13 @@ impl Clone for RealWgpuNativeRenderRuntimeDevice {
             target: self.target.clone(),
             uniforms: self.uniforms.clone(),
             texture_sampler_bind_group_layout: self.texture_sampler_bind_group_layout.clone(),
+            embed_bind_group_layout: self.embed_bind_group_layout.clone(),
             text_atlas_bind_group_layout: self.text_atlas_bind_group_layout.clone(),
             buffers: self.buffers.clone(),
             pipelines: self.pipelines.clone(),
             bind_groups: self.bind_groups.clone(),
             decoded_textures: self.decoded_textures.clone(),
+            embed_registry: self.embed_registry.clone(),
             frame_target: self.frame_target.clone(),
             backdrop_resources: self.backdrop_resources.clone(),
             active_encoder: None,
@@ -77,6 +81,7 @@ impl RealWgpuNativeRenderRuntimeDevice {
         let uniforms = RealRuntimeFrameUniforms::new(&target);
         let texture_sampler_bind_group_layout =
             create_real_texture_sampler_bind_group_layout(&target);
+        let embed_bind_group_layout = create_real_embed_surface_bind_group_layout(&target);
         let text_atlas_bind_group_layout = create_real_text_atlas_bind_group_layout(&target);
         let frame_target = RealRuntimeFrameTarget::new(&target);
         Self {
@@ -89,11 +94,13 @@ impl RealWgpuNativeRenderRuntimeDevice {
             target,
             uniforms,
             texture_sampler_bind_group_layout,
+            embed_bind_group_layout,
             text_atlas_bind_group_layout,
             buffers: BTreeMap::new(),
             pipelines: BTreeMap::new(),
             bind_groups: BTreeMap::new(),
             decoded_textures: BTreeMap::new(),
+            embed_registry: Default::default(),
             frame_target,
             backdrop_resources: Default::default(),
             active_encoder: None,

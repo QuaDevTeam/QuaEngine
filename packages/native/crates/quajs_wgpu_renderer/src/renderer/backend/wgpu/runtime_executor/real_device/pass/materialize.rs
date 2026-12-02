@@ -1,18 +1,28 @@
 use std::collections::BTreeMap;
 
 use super::lookup::{
-    index_buffer_for_draw, pipeline_for_draw, required_bind_group_for_draw, vertex_buffer_for_draw,
+    index_buffer_for_draw, pipeline_for_draw, resolve_bind_group_for_draw,
+    validate_bind_group_for_draw, vertex_buffer_for_draw, ResolvedDrawBinding,
 };
 use super::{validate_draw, validate_pass_viewport, RealRuntimeDrawIndexed, RealRuntimePass};
 use crate::renderer::backend::wgpu::runtime_executor::WgpuNativeRenderRuntimeError;
 use crate::renderer::backend::wgpu::WgpuPhysicalRect;
 
 use super::super::bind_group::RealRuntimeBindGroup;
+use super::super::embed_target::RealRuntimeEmbedRegistry;
 use super::super::frame_target::RealRuntimeFrameTarget;
 use super::super::pipeline::RealRuntimePipeline;
 use super::super::texture::RealRuntimeDecodedTexture;
 use super::super::uniforms::RealRuntimeFrameUniforms;
 use super::super::{RealRuntimeBuffer, RealWgpuNativeRenderRuntimeTarget};
+
+#[derive(Default)]
+struct RenderPassStateCache {
+    vertex_buffer: Option<String>,
+    index_buffer: Option<String>,
+    pipeline: Option<String>,
+    scissor: Option<WgpuPhysicalRect>,
+}
 
 pub(in crate::renderer::backend::wgpu::runtime_executor::real_device) fn materialize_pass(
     target: &RealWgpuNativeRenderRuntimeTarget,
@@ -22,6 +32,7 @@ pub(in crate::renderer::backend::wgpu::runtime_executor::real_device) fn materia
     pipelines: &BTreeMap<String, RealRuntimePipeline>,
     bind_groups: &BTreeMap<String, RealRuntimeBindGroup>,
     decoded_textures: &BTreeMap<String, RealRuntimeDecodedTexture>,
+    embed_registry: &RealRuntimeEmbedRegistry,
     encoder: &mut wgpu::CommandEncoder,
     pass: RealRuntimePass,
     compositor: Option<&mut super::composite::Compositor>,
@@ -40,6 +51,7 @@ pub(in crate::renderer::backend::wgpu::runtime_executor::real_device) fn materia
             pipelines,
             bind_groups,
             decoded_textures,
+            embed_registry,
             encoder,
             pass,
             0,
@@ -89,8 +101,20 @@ pub(in crate::renderer::backend::wgpu::runtime_executor::real_device) fn materia
         {
             let color_attachments = frame_color_attachments(frame_target);
             let mut render_pass = begin_real_render_pass(encoder, &pass.label, &color_attachments);
-            set_viewport(&mut render_pass, pass.viewport);
+            // Vertices already include stage scale and letterbox offset in physical
+            // target pixels; set full-target viewport once per render pass.
+            let extent = target.extent();
+            set_viewport(
+                &mut render_pass,
+                WgpuPhysicalRect {
+                    x: 0,
+                    y: 0,
+                    width: extent.width,
+                    height: extent.height,
+                },
+            );
             render_pass.set_bind_group(0, &uniforms.bind_group, &[]);
+            let mut state_cache = RenderPassStateCache::default();
             for draw in remaining[..count].iter().cloned() {
                 materialize_draw(
                     target,
@@ -98,6 +122,8 @@ pub(in crate::renderer::backend::wgpu::runtime_executor::real_device) fn materia
                     buffers,
                     pipelines,
                     bind_groups,
+                    embed_registry,
+                    &mut state_cache,
                     &mut render_pass,
                     draw,
                     override_binding.as_ref(),
@@ -150,7 +176,7 @@ pub(in crate::renderer::backend::wgpu::runtime_executor::real_device) fn validat
         let vertex_buffer = vertex_buffer_for_draw(&pass.label, draw, buffers)?;
         let index_buffer = index_buffer_for_draw(&pass.label, draw, buffers)?;
         let pipeline = pipeline_for_draw(&pass.label, draw, pipelines)?;
-        required_bind_group_for_draw(&pass.label, draw, pipeline, bind_groups)?;
+        validate_bind_group_for_draw(&pass.label, draw, pipeline, bind_groups)?;
         validate_draw(
             &pass.label,
             draw,
@@ -169,33 +195,36 @@ fn materialize_draw(
     buffers: &BTreeMap<String, RealRuntimeBuffer>,
     pipelines: &BTreeMap<String, RealRuntimePipeline>,
     bind_groups: &BTreeMap<String, RealRuntimeBindGroup>,
+    embed_registry: &RealRuntimeEmbedRegistry,
+    state_cache: &mut RenderPassStateCache,
     render_pass: &mut wgpu::RenderPass<'_>,
     draw: RealRuntimeDrawIndexed,
     override_binding: Option<&wgpu::BindGroup>,
 ) -> Result<(), WgpuNativeRenderRuntimeError> {
+    let pipeline = pipeline_for_draw(pass_label, &draw, pipelines)?;
+    let resolved_binding =
+        resolve_bind_group_for_draw(pass_label, &draw, pipeline, bind_groups, embed_registry)?;
+    if override_binding.is_none() && matches!(resolved_binding, ResolvedDrawBinding::UnboundEmbed) {
+        return Ok(());
+    }
     let vertex_buffer = vertex_buffer_for_draw(pass_label, &draw, buffers)?;
     let index_buffer = index_buffer_for_draw(pass_label, &draw, buffers)?;
-    let pipeline = pipeline_for_draw(pass_label, &draw, pipelines)?;
-    let bind_group = required_bind_group_for_draw(pass_label, &draw, pipeline, bind_groups)?;
-    // Vertices already include stage scale and letterbox offset in physical
-    // target pixels; applying the stage viewport again shrinks/translates them.
-    let extent = target.extent();
-    set_viewport(
-        render_pass,
-        WgpuPhysicalRect {
-            x: 0,
-            y: 0,
-            width: extent.width,
-            height: extent.height,
-        },
-    );
-    render_pass.set_vertex_buffer(0, vertex_buffer.buffer.slice(..));
-    render_pass.set_index_buffer(index_buffer.buffer.slice(..), wgpu::IndexFormat::Uint32);
-    render_pass.set_pipeline(&pipeline.pipeline);
+    if state_cache.vertex_buffer.as_deref() != Some(draw.vertex_buffer_label.as_str()) {
+        render_pass.set_vertex_buffer(0, vertex_buffer.buffer.slice(..));
+        state_cache.vertex_buffer = Some(draw.vertex_buffer_label.clone());
+    }
+    if state_cache.index_buffer.as_deref() != Some(draw.index_buffer_label.as_str()) {
+        render_pass.set_index_buffer(index_buffer.buffer.slice(..), wgpu::IndexFormat::Uint32);
+        state_cache.index_buffer = Some(draw.index_buffer_label.clone());
+    }
+    if state_cache.pipeline.as_deref() != Some(draw.pipeline_cache_label.as_str()) {
+        render_pass.set_pipeline(&pipeline.pipeline);
+        state_cache.pipeline = Some(draw.pipeline_cache_label.clone());
+    }
     if let Some(binding) = override_binding {
         render_pass.set_bind_group(1, binding, &[]);
-    } else if let Some(bind_group) = bind_group {
-        render_pass.set_bind_group(1, &bind_group.bind_group, &[]);
+    } else if let ResolvedDrawBinding::Sampled(bind_group) = resolved_binding {
+        render_pass.set_bind_group(1, bind_group, &[]);
     }
     validate_draw(
         pass_label,
@@ -204,7 +233,11 @@ fn materialize_draw(
         index_buffer,
         target.extent(),
     )?;
-    set_scissor(render_pass, draw.scissor.unwrap_or(draw.viewport));
+    let scissor = draw.scissor.unwrap_or(draw.viewport);
+    if state_cache.scissor != Some(scissor) {
+        set_scissor(render_pass, scissor);
+        state_cache.scissor = Some(scissor);
+    }
     target.record_draw();
     render_pass.draw_indexed(
         draw.first_index..draw.first_index + draw.index_count,

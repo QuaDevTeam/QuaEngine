@@ -24,16 +24,18 @@ fn real_noop_composites_nested_opacity_and_reuses_bounded_targets() {
         }] } } }).to_string();
     renderer.prepare_and_render_json_str(&frame).unwrap();
     let buffers = renderer.backend().last_buffer_plan().unwrap();
-    assert!(buffers
+    // Multi-draw `parent` (opacity 0.5) stays isolated offscreen with vertex alpha 1.0, while
+    // single-draw `child` (opacity 0.5) folds directly into per-vertex alpha (no extra offscreen target).
+    let alphas: Vec<f32> = buffers
         .passes
         .iter()
         .flat_map(|p| &p.vertices)
-        .all(|v| v.color[3] == 1.0));
+        .map(|v| v.color[3])
+        .collect();
+    assert!(alphas.iter().any(|a| (*a - 1.0).abs() <= 1e-5));
+    assert!(alphas.iter().any(|a| (*a - 0.5).abs() <= 1e-5));
     let snapshot = renderer.backend().runtime_snapshot();
-    assert_eq!(
-        snapshot.resident_compositor_texture_byte_len,
-        2 * 320 * 180 * 4
-    );
+    assert_eq!(snapshot.resident_compositor_texture_byte_len, 320 * 180 * 4);
     assert_eq!(
         renderer
             .backend()
@@ -41,7 +43,7 @@ fn real_noop_composites_nested_opacity_and_reuses_bounded_targets() {
             .unwrap()
             .composite_groups["ui:composite:child"]
             .len(),
-        2
+        1
     );
     renderer.prepare_and_render_json_str(&frame).unwrap();
     assert_eq!(
@@ -383,8 +385,8 @@ fn real_noop_drop_shadow_scratch_is_bounded_reused_and_released() {
             .backend()
             .runtime_snapshot()
             .resident_compositor_texture_byte_len,
-        frame_bytes,
-        "isolation keeps its target; shadow scratch is released"
+        0,
+        "clearing all post-process filters prunes the no-op offscreen target and releases shadow scratch"
     );
     frame["view"] = serde_json::json!({});
     renderer

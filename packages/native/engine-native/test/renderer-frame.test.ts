@@ -649,3 +649,218 @@ it('resolves nested background percentages in logical parent space and keeps vid
     { width: 135, height: 30, video: { slot: 'layer:inset', assetName: 'other.gif' } },
   ] })
 })
+
+it('projects view.embedLayers from embedLayers, live2d, and spine plugins with animation sampling and asset-loading isolation', () => {
+  const view = {
+    characters: [
+      {
+        id: 'koharu',
+        name: 'Koharu',
+        visible: true,
+        expression: 'smile',
+        contentPackageId: 'pkg.char',
+        metadata: {
+          live2d: {
+            model: 'live2d/koharu.model3.json',
+            expressionMap: {
+              smile: {
+                expression: 'f01',
+                motion: { group: 'TapBody', index: 0 },
+              },
+            },
+          },
+        },
+      },
+      {
+        id: 'hero',
+        name: 'Hero',
+        visible: true,
+        expression: 'happy',
+        metadata: {
+          embed: {
+            src: 'embeds/hero-rt.tex',
+            width: 320,
+            height: 480,
+            props: { rim: '#ffaa00' },
+          },
+        },
+      },
+      {
+        id: 'spineChar',
+        name: 'SpineChar',
+        visible: true,
+        expression: 'wave',
+        metadata: {
+          spine: 'spines/boy.skel',
+        },
+      },
+    ],
+    plugins: {
+      embedLayers: {
+        items: [{
+          id: 'snow',
+          type: 'weather-particles',
+          src: 'embeds/snow.wgsl',
+          plane: 'overlay',
+          opacity: 0.2,
+          props: { density: 40 },
+        }],
+      },
+      live2d: {
+        requiredRuntimePackages: ['pkg.live2d'],
+        instances: {
+          mascot: {
+            id: 'mascot',
+            model: 'live2d/mascot.model3.json',
+            plane: 'stage',
+            visible: true,
+            x: 100,
+            y: 200,
+            width: 512,
+            height: 512,
+            flipX: true,
+          },
+        },
+      },
+      spine: {
+        instances: {
+          emblem: {
+            id: 'emblem',
+            skeleton: 'spines/emblem.json',
+            plane: 'safe',
+            visible: true,
+            tracks: [{ trackIndex: 0, playbackId: 'p1', animation: 'idle', loop: true }],
+          },
+        },
+        characters: {
+          spineChar: {
+            characterId: 'spineChar',
+            skeleton: 'spines/boy.skel',
+            tracks: [],
+            expressionMap: {
+              wave: { skin: 'summer', animation: 'wave_hand', loop: true },
+            },
+          },
+        },
+      },
+    },
+    animations: [{
+      id: 'anim-embed',
+      state: 'running',
+      startedAt: 0,
+      duration: 1000,
+      playbackRate: 1,
+      resolvedTracks: [
+        {
+          target: 'embedLayer:snow',
+          property: 'opacity',
+          keyframes: [{ at: 0, value: 0.2 }, { at: 1000, value: 0.8, easing: 'linear' }],
+        },
+        {
+          target: 'live2dInstance:mascot',
+          property: 'x',
+          keyframes: [{ at: 0, value: 100 }, { at: 1000, value: 300, easing: 'linear' }],
+        },
+      ],
+    }],
+  }
+
+  const projected = createNativeRendererJsonFrameInput(view, { now: 500 })
+  expect(projected.view.embedLayers).toEqual([
+    {
+      id: 'snow',
+      type: 'weather-particles',
+      src: 'embeds/snow.wgsl',
+      plane: 'overlay',
+      visible: true,
+      opacity: 0.5,
+      props: { density: 40 },
+    },
+    {
+      id: 'live2d:mascot',
+      type: 'live2d',
+      src: 'live2d/mascot.model3.json',
+      plane: 'stage',
+      visible: true,
+      x: 200,
+      y: 200,
+      width: 512,
+      height: 512,
+      props: {
+        instanceId: 'mascot',
+        model: 'live2d/mascot.model3.json',
+        flipX: true,
+      },
+      provenance: { requiredRuntimePackages: ['pkg.live2d'] },
+    },
+    {
+      id: 'spine:emblem',
+      type: 'spine',
+      src: 'spines/emblem.json',
+      plane: 'safe',
+      visible: true,
+      props: {
+        instanceId: 'emblem',
+        skeleton: 'spines/emblem.json',
+        atlas: 'spines/emblem.atlas',
+        tracks: [{ trackIndex: 0, playbackId: 'p1', animation: 'idle', loop: true }],
+      },
+    },
+  ])
+
+  const characters = projected.view.characters as Array<Record<string, any>>
+  expect(characters[0].embed).toEqual({
+    type: 'live2d',
+    src: 'live2d/koharu.model3.json',
+    props: {
+      characterId: 'koharu',
+      model: 'live2d/koharu.model3.json',
+      expression: 'f01',
+      motion: { playbackId: 'char-expr:koharu:smile', group: 'TapBody', index: 0 },
+      metadata: view.characters[0].metadata,
+    },
+    provenance: { contentPackageId: 'pkg.char' },
+  })
+  expect(characters[1].embed).toEqual({
+    src: 'embeds/hero-rt.tex',
+    width: 320,
+    height: 480,
+    props: { rim: '#ffaa00' },
+  })
+  expect(characters[2].embed).toMatchObject({
+    type: 'spine',
+    src: 'spines/boy.skel',
+    props: {
+      characterId: 'spineChar',
+      skeleton: 'spines/boy.skel',
+      atlas: 'spines/boy.atlas',
+      skin: 'summer',
+      tracks: [
+        expect.objectContaining({
+          trackIndex: 1,
+          playbackId: 'char-expr:spineChar:wave',
+          animation: 'wave_hand',
+          loop: true,
+        }),
+      ],
+    },
+  })
+
+  const loading = createNativeRendererJsonFrameInput({
+    ...view,
+    plugins: {
+      ...view.plugins,
+      'asset-loading': { visible: true },
+    },
+  }, {
+    featureSurfaces: [{
+      pluginId: 'asset-loading',
+      createOverlays: () => ({
+        elementId: 'asset-loading',
+        visible: true,
+        surface: { key: 'loading', root: { id: 'root', kind: 'Box', visible: true, bounds: { x: 0, y: 0, width: 100, height: 100 } } },
+      }),
+    }],
+  })
+  expect(loading.view.embedLayers).toBeUndefined()
+})

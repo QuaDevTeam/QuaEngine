@@ -51,6 +51,7 @@ where
             &self.font_atlas_layouts,
         );
         buffer_plan.apply_rounded_clips(&frame_plan.submission);
+        buffer_plan.apply_effective_compositing(&frame_plan.submission);
         let render_pass_plan = WgpuNativeRenderPassPlan::from_buffer_plan(&buffer_plan);
         let pipeline_plan = WgpuNativeRenderPipelinePlan::from_render_pass_plan(&render_pass_plan);
         let gpu_frame_plan = WgpuNativeRenderGpuFramePlan::from_buffer_and_pipeline_plans(
@@ -99,6 +100,7 @@ where
         self.submitted_frames = self.submitted_frames.saturating_add(1);
         self.trim_submission_history();
         self.planned_font_atlas_upload_count = self.font_atlas_upload_count;
+        self.planned_embed_geometry_revision = self.runtime_executor.embed_geometry_revision();
         Ok(frame_plan.submission)
     }
 
@@ -117,6 +119,8 @@ where
     ) -> bool {
         self.invalidated_bind_group_cache_labels.is_empty()
             && self.planned_font_atlas_upload_count == self.font_atlas_upload_count
+            && self.planned_embed_geometry_revision
+                == self.runtime_executor.embed_geometry_revision()
             && self
                 .submissions
                 .last()

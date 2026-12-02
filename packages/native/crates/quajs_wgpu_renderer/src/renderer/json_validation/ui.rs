@@ -183,6 +183,19 @@ impl JsonProjectionValidator {
         if let Some(control) = &node.control {
             self.validate_ui_control(control, &format!("{path}.control"));
         }
+        if let Some(embed) = &node.embed {
+            if let Some(embed_type) = &embed.embed_type {
+                self.validate_ui_dispatch_identifier(
+                    &format!("{path}.embed.type"),
+                    embed_type,
+                    "UI embed surface types",
+                );
+            }
+            if let Some(src) = &embed.src {
+                self.validate_asset_reference(&format!("{path}.embed.src"), src);
+            }
+            self.validate_embed_props(&format!("{path}.embed.props"), &embed.props);
+        }
         self.validate_ui_style(&format!("{path}.style"), &node.style);
         for (state, state_style) in &node.state_styles {
             let state_path = format!("{path}.stateStyles.{state:?}");
@@ -252,6 +265,10 @@ impl JsonProjectionValidator {
                     parts.value.as_str(),
                 ],
             ),
+            UiSurfaceControlProjection::TextField { .. }
+            | UiSurfaceControlProjection::Checkbox { .. }
+            | UiSurfaceControlProjection::Radio { .. }
+            | UiSurfaceControlProjection::Progress { .. } => return,
         };
 
         if options.is_empty() || options.len() > 512 || selected_index >= options.len() {

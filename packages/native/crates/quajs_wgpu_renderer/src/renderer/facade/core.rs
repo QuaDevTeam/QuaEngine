@@ -352,7 +352,117 @@ where
             texture_upload_sync,
         })
     }
+}
 
+#[cfg(feature = "real-wgpu")]
+impl<A, V, F>
+    NativeRenderer<
+        super::super::backend::WgpuNativeRenderBackend<
+            super::super::backend::InMemoryWgpuNativeRenderRuntimeExecutor<
+                super::super::backend::RealWgpuNativeRenderRuntimeDevice,
+            >,
+        >,
+        A,
+        V,
+        F,
+    >
+{
+    pub fn bind_embed_slot(
+        &mut self,
+        slot_or_id: impl AsRef<str>,
+        content_key: impl Into<String>,
+    ) -> bool {
+        self.backend.bind_embed_slot(slot_or_id, content_key)
+    }
+
+    pub fn unbind_embed_slot(&mut self, slot_or_id: impl AsRef<str>) -> bool {
+        self.backend.unbind_embed_slot(slot_or_id)
+    }
+
+    pub fn unregister_embed_content(&mut self, content_key: &str) -> bool {
+        self.backend.unregister_embed_content(content_key)
+    }
+
+    pub fn register_embed_external_texture(
+        &mut self,
+        content_key: impl Into<String>,
+        external: super::super::backend::ExternalEmbedTexture,
+    ) -> Result<bool, NativeRenderBackendError> {
+        self.backend
+            .register_embed_external_texture(content_key, external, Default::default())
+            .map_err(|error| NativeRenderBackendError::backend_rejected(error.to_string()))
+    }
+
+    pub fn register_embed_render_target(
+        &mut self,
+        content_key: impl Into<String>,
+        pixel_width: u32,
+        pixel_height: u32,
+        needs_depth_stencil: bool,
+        alpha_mode: crate::render_graph::EmbedAlphaMode,
+    ) -> Result<bool, NativeRenderBackendError> {
+        self.backend
+            .register_embed_render_target(
+                content_key,
+                pixel_width,
+                pixel_height,
+                needs_depth_stencil,
+                alpha_mode,
+                Default::default(),
+            )
+            .map_err(|error| NativeRenderBackendError::backend_rejected(error.to_string()))
+    }
+
+    pub fn render_to_embed_target<R>(
+        &mut self,
+        content_key: &str,
+        render: R,
+    ) -> Result<(), NativeRenderBackendError>
+    where
+        R: FnOnce(super::super::backend::EmbedSurfaceRenderContext<'_>) -> Result<(), String>,
+    {
+        self.backend
+            .render_to_embed_target(content_key, render)
+            .map_err(|error| NativeRenderBackendError::backend_rejected(error.to_string()))
+    }
+
+    pub fn render_embed_surfaces(
+        &mut self,
+        provider: &mut dyn super::super::backend::NativeEmbedRenderProvider,
+    ) -> Result<super::super::backend::RealWgpuEmbedSurfaceSyncReport, NativeRenderBackendError>
+    {
+        let Some(frame) = self.state.frame() else {
+            return Err(NativeRenderBackendError::no_prepared_frame());
+        };
+        let graph = frame.graph.clone();
+        self.backend
+            .render_embed_surfaces(&graph, provider)
+            .map_err(|error| NativeRenderBackendError::backend_rejected(error.to_string()))
+    }
+
+    pub fn prepare_and_render_with_embed_provider(
+        &mut self,
+        layout: ResolvedStageLayout,
+        view: &ViewProjection,
+        provider: &mut dyn super::super::backend::NativeEmbedRenderProvider,
+    ) -> Result<NativeRendererFrameResult, NativeRenderBackendError> {
+        let update = self.prepare_frame(layout, view);
+        self.render_embed_surfaces(provider)?;
+        let submission = self.render_frame()?;
+        let texture_upload_sync = self.texture_upload_sync_for_update(&update);
+
+        Ok(NativeRendererFrameResult {
+            update,
+            submission,
+            texture_upload_sync,
+        })
+    }
+}
+
+impl<B, A, V, F> NativeRenderer<B, A, V, F>
+where
+    B: NativeRenderBackend,
+{
     pub fn texture_upload_sync_for_update(
         &self,
         update: &NativeRendererFrameUpdate,

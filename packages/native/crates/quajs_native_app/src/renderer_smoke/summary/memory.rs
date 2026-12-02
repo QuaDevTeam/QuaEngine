@@ -100,6 +100,7 @@ fn native_resource_kind_smoke_key(kind: NativeResourceKind) -> &'static str {
         NativeResourceKind::VideoDecoder => "videoDecoder",
         NativeResourceKind::VideoFrameQueue => "videoFrameQueue",
         NativeResourceKind::VideoTextureRing => "videoTextureRing",
+        NativeResourceKind::EmbedSurface => "embedSurface",
         NativeResourceKind::AudioBuffer => "audioBuffer",
         NativeResourceKind::AudioStream => "audioStream",
         NativeResourceKind::AudioHandle => "audioHandle",

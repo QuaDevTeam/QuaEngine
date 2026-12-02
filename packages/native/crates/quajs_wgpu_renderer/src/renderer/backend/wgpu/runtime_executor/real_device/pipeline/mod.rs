@@ -7,7 +7,8 @@ use crate::renderer::backend::wgpu::runtime_executor::WgpuNativeRenderRuntimeErr
 use crate::renderer::backend::wgpu::{WgpuNativeRenderBlendMode, WgpuNativeRenderPipelineKey};
 
 pub(super) use layouts::{
-    create_real_text_atlas_bind_group_layout, create_real_texture_sampler_bind_group_layout,
+    create_real_embed_surface_bind_group_layout, create_real_text_atlas_bind_group_layout,
+    create_real_texture_sampler_bind_group_layout,
 };
 use shaders::resolve_pipeline_shader;
 
@@ -21,6 +22,7 @@ pub(super) fn create_real_pipeline(
     target: &RealWgpuNativeRenderRuntimeTarget,
     frame_uniform_layout: &wgpu::BindGroupLayout,
     texture_sampler_layout: &wgpu::BindGroupLayout,
+    embed_surface_layout: &wgpu::BindGroupLayout,
     text_atlas_layout: &wgpu::BindGroupLayout,
     cache_label: &str,
     key: WgpuNativeRenderPipelineKey,
@@ -28,6 +30,7 @@ pub(super) fn create_real_pipeline(
     let shader_config = resolve_pipeline_shader(
         frame_uniform_layout,
         texture_sampler_layout,
+        embed_surface_layout,
         text_atlas_layout,
         cache_label,
         key.clone(),
@@ -131,5 +134,8 @@ fn blend_state(blend: WgpuNativeRenderBlendMode) -> Option<wgpu::BlendState> {
     match blend {
         WgpuNativeRenderBlendMode::Replace => None,
         WgpuNativeRenderBlendMode::Alpha => Some(wgpu::BlendState::ALPHA_BLENDING),
+        WgpuNativeRenderBlendMode::PremultipliedAlpha => {
+            Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)
+        }
     }
 }

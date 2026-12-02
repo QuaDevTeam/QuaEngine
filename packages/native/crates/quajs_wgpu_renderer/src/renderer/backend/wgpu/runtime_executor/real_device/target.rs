@@ -8,6 +8,7 @@ pub struct RealWgpuNativeRenderRuntimeTarget {
     encoded_draws: Arc<AtomicU64>,
     pub(super) scene_sampler: wgpu::Sampler,
     pub(super) identity_uv: wgpu::Buffer,
+    pub(super) default_embed_uniform: wgpu::Buffer,
     device: wgpu::Device,
     queue: wgpu::Queue,
     color_format: wgpu::TextureFormat,
@@ -35,6 +36,16 @@ impl RealWgpuNativeRenderRuntimeTarget {
                 &device,
                 super::texture::sampler::IDENTITY_UV,
             ),
+            default_embed_uniform: {
+                use wgpu::util::DeviceExt;
+                let data: [f32; 8] = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+                let bytes = data.map(f32::to_le_bytes);
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("qua-native::default-embed-uniform"),
+                    contents: bytes.as_flattened(),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                })
+            },
             device,
             queue,
             frame_format: initial_frame_color_format(color_format),

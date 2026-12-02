@@ -86,6 +86,7 @@ pub(super) fn renderer_control(
             thumb_command_id: command_id(&parts.thumb),
             value_command_id: command_id(&parts.value),
         },
+        _ => return None,
     };
 
     Some(UiControlDrawParam {

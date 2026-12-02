@@ -6,8 +6,8 @@ use super::super::primitive::{WgpuNativeRenderPrimitive, WgpuNativeRenderPrimiti
 use super::color::parse_color_literal;
 use super::geometry::primitive_geometry;
 use super::paint::{
-    paint_from_primitive, WgpuNativeRenderPaint, WgpuNativeRenderQuadBorder,
-    WgpuNativeRenderTextOverlay,
+    has_active_css_color_filter, paint_from_primitive, WgpuNativeRenderPaint,
+    WgpuNativeRenderQuadBorder, WgpuNativeRenderTextOverlay,
 };
 use super::vertex::WgpuNativeRenderVertex;
 
@@ -231,13 +231,25 @@ fn effect_params_from_primitive(primitive: &WgpuNativeRenderPrimitive) -> ([f32;
             hue_rotate_radians,
             invert,
             ..
-        } if (*brightness - 1.0).abs() > f64::EPSILON
-            || (*saturation - 1.0).abs() > f64::EPSILON
-            || (*contrast - 1.0).abs() > f64::EPSILON
-            || *grayscale > f64::EPSILON
-            || *sepia > f64::EPSILON
-            || hue_rotate_radians.abs() > f64::EPSILON
-            || *invert > f64::EPSILON =>
+        }
+        | WgpuNativeRenderPrimitiveKind::Embed {
+            brightness,
+            saturation,
+            contrast,
+            grayscale,
+            sepia,
+            hue_rotate_radians,
+            invert,
+            ..
+        } if has_active_css_color_filter(
+            *brightness,
+            *saturation,
+            *contrast,
+            *grayscale,
+            *sepia,
+            *hue_rotate_radians,
+            *invert,
+        ) =>
         {
             // effect0: [brightness, saturation, contrast, grayscale]
             // effect1: [activation_flag, sepia, hue_rotate_radians, invert]

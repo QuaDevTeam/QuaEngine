@@ -11,7 +11,9 @@ pub mod state;
 #[cfg(feature = "real-wgpu")]
 pub use backend::{
     configure_wgpu_surface_for_native_renderer, create_real_wgpu_surface_target,
-    native_renderer_required_limits, plan_wgpu_surface_configuration, RealWgpuEncodedFrameCapture,
+    native_renderer_required_limits, plan_wgpu_surface_configuration, EmbedAlphaMode,
+    EmbedSurfaceRenderContext, ExternalEmbedTexture, NativeEmbedRenderProvider,
+    NativeEmbedSurfaceMode, RealRuntimeFrameTargetSnapshot, RealWgpuEmbedSurfaceSyncReport, RealWgpuEncodedFrameCapture,
     RealWgpuFrameCapture, RealWgpuFrameCaptureError, RealWgpuFrameCopyReport,
     RealWgpuNativeRenderRuntimeDevice, RealWgpuNativeRenderRuntimeTarget,
     RealWgpuSurfacePresentReport, RealWgpuSurfacePresentStatus, RealWgpuSurfaceTargetBootstrap,

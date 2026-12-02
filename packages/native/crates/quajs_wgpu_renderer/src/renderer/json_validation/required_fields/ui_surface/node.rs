@@ -79,6 +79,11 @@ pub(super) fn validate_ui_surface_node_required_fields(
         return;
     }
 
+    validate_ui_surface_node_embed_required_fields(node_object, path, errors);
+    if !errors.is_empty() {
+        return;
+    }
+
     super::validate_ui_intent_required_fields(
         node_object.get("intent"),
         &format!("{path}.intent"),
@@ -144,6 +149,61 @@ pub(super) fn validate_ui_surface_node_required_fields(
         );
         if !errors.is_empty() {
             return;
+        }
+    }
+}
+
+fn validate_ui_surface_node_embed_required_fields(
+    node_object: &serde_json::Map<String, Value>,
+    path: &str,
+    errors: &mut Vec<NativeRendererJsonValidationError>,
+) {
+    let kind = node_object
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let embed = node_object.get("embed");
+    if kind != "Embed" {
+        if embed.is_some_and(|value| !value.is_null()) {
+            errors.push(NativeRendererJsonValidationError {
+                path: format!("{path}.embed"),
+                asset_name: kind.to_string(),
+                reason: "is only allowed on Embed native UI surface nodes".to_string(),
+            });
+        }
+        return;
+    }
+    let Some(embed_object) = embed.and_then(Value::as_object) else {
+        errors.push(NativeRendererJsonValidationError {
+            path: format!("{path}.embed"),
+            asset_name: String::new(),
+            reason: "must be an object for Embed native UI surface nodes in resolved projection JSON"
+                .to_string(),
+        });
+        return;
+    };
+    for field in ["type", "src"] {
+        if let Some(val) = embed_object.get(field).filter(|value| !value.is_null()) {
+            if val.as_str().is_none_or(|value| value.is_empty()) {
+                errors.push(NativeRendererJsonValidationError {
+                    path: format!("{path}.embed.{field}"),
+                    asset_name: String::new(),
+                    reason:
+                        "must be a non-empty string when provided for Embed native UI surface nodes"
+                            .to_string(),
+                });
+                return;
+            }
+        }
+    }
+    if let Some(props) = embed_object.get("props") {
+        if !props.is_null() && !props.is_object() {
+            errors.push(NativeRendererJsonValidationError {
+                path: format!("{path}.embed.props"),
+                asset_name: String::new(),
+                reason: "must be an object when provided for Embed native UI surface nodes"
+                    .to_string(),
+            });
         }
     }
 }

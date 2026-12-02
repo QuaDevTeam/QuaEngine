@@ -31,7 +31,7 @@ pub(super) fn validate_ui_surface_node_kind_required_fields(
 }
 
 pub(super) fn is_native_ui_intent_surface_kind(kind: &str) -> bool {
-    matches!(kind, "Backdrop" | "Box" | "Button" | "Panel")
+    matches!(kind, "Backdrop" | "Box" | "Button" | "Embed" | "Panel")
 }
 
 fn is_native_ui_surface_kind(kind: &str) -> bool {
@@ -44,6 +44,7 @@ fn is_native_ui_surface_kind(kind: &str) -> bool {
             | "Button"
             | "Column"
             | "Divider"
+            | "Embed"
             | "Fragment"
             | "Grid"
             | "Image"

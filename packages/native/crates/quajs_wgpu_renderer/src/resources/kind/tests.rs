@@ -55,6 +55,13 @@ fn infers_resource_kind_from_known_prefixes() {
         ),
         NativeResourceKind::VideoTextureRing
     );
+    assert_eq!(
+        infer_resource_kind(
+            &ResourceId::from("embed:ui:4:menu:hero"),
+            DrawCommandKind::Image
+        ),
+        NativeResourceKind::EmbedSurface
+    );
 }
 
 #[test]
@@ -83,6 +90,7 @@ fn missing_resource_blocking_policy_matches_renderer_fallback_contract() {
         NativeResourceKind::GlyphAtlas,
         NativeResourceKind::QssStyle,
         NativeResourceKind::TokenTable,
+        NativeResourceKind::EmbedSurface,
     ] {
         assert!(!is_missing_resource_kind_draw_blocking(kind));
     }

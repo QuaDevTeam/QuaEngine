@@ -225,6 +225,18 @@ fn paint_requires_resource_bind(paint: &WgpuNativeRenderPaint) -> bool {
                 resource_id: Some(_),
                 ..
             }
+            | WgpuNativeRenderPaint::TextureFiltered {
+                resource_id: Some(_),
+                ..
+            }
+            | WgpuNativeRenderPaint::Embed {
+                resource_id: Some(_),
+                ..
+            }
+            | WgpuNativeRenderPaint::EmbedFiltered {
+                resource_id: Some(_),
+                ..
+            }
     )
 }
 

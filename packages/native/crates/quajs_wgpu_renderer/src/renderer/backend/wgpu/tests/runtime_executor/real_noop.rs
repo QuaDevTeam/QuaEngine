@@ -4,6 +4,7 @@ pub(super) use crate::stage_layout::{
     resolve_stage_layout, StageContainerInput, ViewLayoutInput, ViewLayoutOrientation,
 };
 
+mod embed_targets;
 mod frame_plan;
 mod mixed;
 mod shared_fixture;

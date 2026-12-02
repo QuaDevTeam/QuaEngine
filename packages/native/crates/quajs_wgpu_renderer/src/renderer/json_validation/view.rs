@@ -5,7 +5,7 @@ use crate::projection::character::{CharacterPosition, CharacterProjection};
 use crate::projection::choices::{ChoiceProjection, ChoiceSetProjection};
 use crate::projection::common::FontFamilyProjection;
 use crate::projection::fonts::{FontFaceProjection, FontsProjection};
-use crate::projection::view::ViewProjection;
+use crate::projection::view::{EmbedLayerProjection, ViewProjection};
 use crate::renderer::json_input::NativeRendererJsonValidationError;
 
 use super::audio_numbers::{
@@ -29,6 +29,14 @@ impl JsonProjectionValidator {
                 character,
                 &format!("view.characters[{index}]"),
                 &mut character_ids,
+            );
+        }
+        let mut embed_layer_ids = BTreeSet::new();
+        for (index, layer) in view.embed_layers.iter().enumerate() {
+            self.validate_embed_layer(
+                layer,
+                &format!("view.embedLayers[{index}]"),
+                &mut embed_layer_ids,
             );
         }
         if let Some(dialogue) = &view.dialogue {
@@ -225,7 +233,128 @@ impl JsonProjectionValidator {
             character.layer,
             "character layers",
         );
+        if let Some(embed) = &character.embed {
+            let embed_path = format!("{path}.embed");
+            if let Some(embed_type) = &embed.embed_type {
+                self.validate_ui_dispatch_identifier(
+                    &format!("{embed_path}.type"),
+                    embed_type,
+                    "character embed surface types",
+                );
+            }
+            if let Some(src) = &embed.src {
+                self.validate_asset_reference(&format!("{embed_path}.src"), src);
+            }
+            for (field, value, max) in [
+                ("width", embed.width, 1_000_000.0),
+                ("height", embed.height, 1_000_000.0),
+            ] {
+                if let Some(v) = value {
+                    if !v.is_finite() || v < 0.0 || v > max {
+                        self.errors.push(NativeRendererJsonValidationError {
+                            path: format!("{embed_path}.{field}"),
+                            asset_name: v.to_string(),
+                            reason: "character embed dimensions must be finite non-negative logical pixels"
+                                .into(),
+                        });
+                    }
+                }
+            }
+            for (field, value) in [
+                ("scale", embed.scale),
+                ("scaleX", embed.scale_x),
+                ("scaleY", embed.scale_y),
+                ("offsetX", embed.offset_x),
+                ("offsetY", embed.offset_y),
+                ("anchorX", embed.anchor_x),
+                ("anchorY", embed.anchor_y),
+            ] {
+                if let Some(v) = value {
+                    if !v.is_finite() || v.abs() > 1_000_000.0 {
+                        self.errors.push(NativeRendererJsonValidationError {
+                            path: format!("{embed_path}.{field}"),
+                            asset_name: v.to_string(),
+                            reason: "character embed transforms must be finite bounded numbers"
+                                .into(),
+                        });
+                    }
+                }
+            }
+            self.validate_embed_props(&format!("{embed_path}.props"), &embed.props);
+            self.validate_provenance(&format!("{embed_path}.provenance"), &embed.provenance);
+        }
         self.validate_provenance(&format!("{path}.provenance"), &character.provenance);
+    }
+
+    fn validate_embed_layer(
+        &mut self,
+        layer: &EmbedLayerProjection,
+        path: &str,
+        layer_ids: &mut BTreeSet<String>,
+    ) {
+        self.validate_ui_dispatch_identifier(&format!("{path}.id"), &layer.id, "embed layer ids");
+        self.validate_unique_identifier(
+            &format!("{path}.id"),
+            &layer.id,
+            layer_ids,
+            "embed layer ids",
+        );
+        if let Some(embed_type) = &layer.embed_type {
+            self.validate_ui_dispatch_identifier(
+                &format!("{path}.type"),
+                embed_type,
+                "embed layer types",
+            );
+        }
+        if let Some(src) = &layer.src {
+            self.validate_asset_reference(&format!("{path}.src"), src);
+        }
+        self.validate_character_opacity(&format!("{path}.opacity"), layer.opacity);
+        self.validate_z_index(&format!("{path}.zIndex"), layer.z_index, "embed layer zIndex");
+        if !layer.rotation.is_finite() || layer.rotation.abs() > 360_000.0 {
+            self.errors.push(NativeRendererJsonValidationError {
+                path: format!("{path}.rotation"),
+                asset_name: layer.rotation.to_string(),
+                reason: "embed layer rotation must be finite and bounded".into(),
+            });
+        }
+        for (field, value) in [
+            ("width", layer.width),
+            ("height", layer.height),
+        ] {
+            if let Some(v) = value {
+                if !v.is_finite() || v < 0.0 || v > 1_000_000.0 {
+                    self.errors.push(NativeRendererJsonValidationError {
+                        path: format!("{path}.{field}"),
+                        asset_name: v.to_string(),
+                        reason: "embed layer dimensions must be finite non-negative logical pixels".into(),
+                    });
+                }
+            }
+        }
+        for (field, value) in [
+            ("x", layer.x),
+            ("y", layer.y),
+            ("xPercent", layer.x_percent),
+            ("yPercent", layer.y_percent),
+            ("anchorX", layer.anchor_x),
+            ("anchorY", layer.anchor_y),
+            ("scale", layer.scale),
+            ("scaleX", layer.scale_x),
+            ("scaleY", layer.scale_y),
+        ] {
+            if let Some(v) = value {
+                if !v.is_finite() || v.abs() > 1_000_000.0 {
+                    self.errors.push(NativeRendererJsonValidationError {
+                        path: format!("{path}.{field}"),
+                        asset_name: v.to_string(),
+                        reason: "embed layer transforms must be finite bounded numbers".into(),
+                    });
+                }
+            }
+        }
+        self.validate_embed_props(&format!("{path}.props"), &layer.props);
+        self.validate_provenance(&format!("{path}.provenance"), &layer.provenance);
     }
 
     fn validate_choices(&mut self, choices: &ChoiceSetProjection) {

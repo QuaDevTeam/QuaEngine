@@ -79,6 +79,7 @@ impl WgpuNativeRenderPrimitive {
             geometry_bounds: matches!(
                 metadata.params,
                 DrawCommandParams::Image(_)
+                    | DrawCommandParams::Embed(_)
                     | DrawCommandParams::Character(_)
                     | DrawCommandParams::Video(_)
             )
@@ -152,6 +153,22 @@ fn primitive_kind_from_params(
             origin: params.origin,
             source: params.source,
             rotation_degrees: params.rotation_degrees,
+            brightness: params.brightness,
+            saturation: params.saturation,
+            contrast: params.contrast,
+            grayscale: params.grayscale,
+            sepia: params.sepia,
+            hue_rotate_radians: params.hue_rotate_radians,
+            invert: params.invert,
+        },
+        DrawCommandParams::Embed(params) => WgpuNativeRenderPrimitiveKind::Embed {
+            surface_id: params.surface_id.clone(),
+            slot_id: params.slot_id.clone(),
+            fit: params.fit,
+            origin: params.origin,
+            rotation_degrees: params.rotation_degrees,
+            flip_horizontal: params.flip_horizontal,
+            flip_vertical: params.flip_vertical,
             brightness: params.brightness,
             saturation: params.saturation,
             contrast: params.contrast,
@@ -289,6 +306,12 @@ fn resource_ids_from_params(params: &DrawCommandParams) -> Vec<ResourceId> {
                 .into_iter()
                 .collect()
         }
+        DrawCommandParams::Embed(params) => crate::projection::common::embed_candidate_resource_ids(
+            &params.slot_id,
+            &params.surface_id,
+            params.src.as_deref(),
+            &ResourceId::from(format!("embed:slot:{}", params.slot_id)),
+        ),
         DrawCommandParams::Video(params) => {
             let mut resources = params.frame_resource_id.iter().cloned().collect::<Vec<_>>();
             if resources.is_empty() {

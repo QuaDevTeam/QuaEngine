@@ -28,12 +28,14 @@ pub(super) fn create_real_bind_group(
     decoded_textures: &BTreeMap<String, RealRuntimeDecodedTexture>,
 ) -> Result<RealRuntimeBindGroup, WgpuNativeRenderRuntimeError> {
     match layout {
-        WgpuNativeRenderBindGroupLayout::None => Ok(RealRuntimeBindGroup {
-            command_id: command_id.to_string(),
-            layout,
-            resource_ids: resource_ids.to_vec(),
-            texture_sampler: None,
-        }),
+        WgpuNativeRenderBindGroupLayout::None | WgpuNativeRenderBindGroupLayout::EmbedSurface => {
+            Ok(RealRuntimeBindGroup {
+                command_id: command_id.to_string(),
+                layout,
+                resource_ids: resource_ids.to_vec(),
+                texture_sampler: None,
+            })
+        }
         WgpuNativeRenderBindGroupLayout::TextureSampler => {
             let texture_sampler = create_texture_sampler_bind_group(
                 target,
@@ -71,6 +73,7 @@ pub(super) fn pipeline_uses_texture_sampler_bind_group(pipeline: &RealRuntimePip
     matches!(
         pipeline.key.bind_group_layout,
         WgpuNativeRenderBindGroupLayout::TextureSampler
+            | WgpuNativeRenderBindGroupLayout::EmbedSurface
             | WgpuNativeRenderBindGroupLayout::TextAtlas
     )
 }

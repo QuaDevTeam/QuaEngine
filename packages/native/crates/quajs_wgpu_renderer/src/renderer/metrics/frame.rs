@@ -168,6 +168,7 @@ fn fallback_reason(params: &DrawCommandParams) -> Option<&str> {
 
 fn fallback_pipeline(params: &DrawCommandParams, kind: DrawCommandKind) -> DrawBatchPipeline {
     match params {
+        DrawCommandParams::Embed(_) => DrawBatchPipeline::Embed,
         DrawCommandParams::Video(_) => DrawBatchPipeline::Video,
         DrawCommandParams::BackdropBlur(_) => DrawBatchPipeline::BackdropBlur,
         _ => match kind {
@@ -179,6 +180,7 @@ fn fallback_pipeline(params: &DrawCommandParams, kind: DrawCommandKind) -> DrawB
             DrawCommandKind::VideoFrame => DrawBatchPipeline::Video,
             DrawCommandKind::UiSurface => DrawBatchPipeline::Ui,
             DrawCommandKind::BackdropBlur => DrawBatchPipeline::BackdropBlur,
+            DrawCommandKind::Embed => DrawBatchPipeline::Embed,
             DrawCommandKind::Custom => DrawBatchPipeline::Custom,
         },
     }

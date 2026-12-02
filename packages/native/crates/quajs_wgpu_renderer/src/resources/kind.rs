@@ -29,6 +29,7 @@ pub(crate) fn infer_resource_kind(
         Some("qui" | "ui" | "surface" | "surfaces") => NativeResourceKind::UiAst,
         Some("qss" | "style" | "styles") => NativeResourceKind::QssStyle,
         Some("token" | "tokens") => NativeResourceKind::TokenTable,
+        Some("embed") => NativeResourceKind::EmbedSurface,
         _ => infer_resource_kind_from_command(command_kind),
     }
 }
@@ -40,12 +41,14 @@ pub(crate) fn is_missing_resource_kind_draw_blocking(kind: NativeResourceKind) -
             | NativeResourceKind::GlyphAtlas
             | NativeResourceKind::QssStyle
             | NativeResourceKind::TokenTable
+            | NativeResourceKind::EmbedSurface
     )
 }
 
 fn infer_resource_kind_from_command(command_kind: DrawCommandKind) -> NativeResourceKind {
     match command_kind {
         DrawCommandKind::Image | DrawCommandKind::NineSlice => NativeResourceKind::Texture,
+        DrawCommandKind::Embed => NativeResourceKind::EmbedSurface,
         DrawCommandKind::VideoFrame => NativeResourceKind::VideoDecoder,
         DrawCommandKind::Text | DrawCommandKind::RichText => NativeResourceKind::FontFace,
         DrawCommandKind::UiSurface => NativeResourceKind::UiAst,

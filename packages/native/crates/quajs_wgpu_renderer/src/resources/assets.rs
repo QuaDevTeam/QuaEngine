@@ -87,6 +87,9 @@ pub fn plan_asset_requests(resources: &RenderResourcePlan) -> NativeAssetRequest
     let mut skipped_resource_ids = Vec::new();
 
     for request in &resources.requests {
+        if request.kind == NativeResourceKind::EmbedSurface {
+            continue;
+        }
         let Some((asset_type, asset_name)) = parse_asset_resource_id(&request.id) else {
             skipped_resource_ids.push(request.id.clone());
             continue;
@@ -198,7 +201,9 @@ where
 /// the backend's active projection, so generic orphan pruning must leave them
 /// alone until the backend emits an explicit release.
 fn is_renderer_managed_texture_resource(resource_id: &str) -> bool {
-    resource_id.as_bytes().starts_with(b"fonts:") || resource_id.as_bytes().starts_with(b"video:")
+    resource_id.as_bytes().starts_with(b"fonts:")
+        || resource_id.as_bytes().starts_with(b"video:")
+        || resource_id.as_bytes().starts_with(b"embed:")
 }
 
 fn asset_request_from_resource(

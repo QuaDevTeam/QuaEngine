@@ -118,6 +118,7 @@ pub(super) fn pipeline_uses_texture_sampler_bind_group(key: &WgpuNativeRenderPip
     matches!(
         key.bind_group_layout,
         WgpuNativeRenderBindGroupLayout::TextureSampler
+            | WgpuNativeRenderBindGroupLayout::EmbedSurface
             | WgpuNativeRenderBindGroupLayout::TextAtlas
     )
 }

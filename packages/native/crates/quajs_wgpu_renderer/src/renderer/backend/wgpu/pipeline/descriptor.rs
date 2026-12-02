@@ -36,8 +36,14 @@ pub struct WgpuNativeRenderPipelineKey {
 pub enum WgpuNativeRenderShader {
     Clear,
     SolidColor,
+    GradientFill,
+    BoxShadow,
     TexturedQuad,
+    TexturedQuadFiltered,
+    EmbedComposite,
+    EmbedFiltered,
     TextPlaceholder,
+    TextAtlasBlurred,
     ClipMask,
     BackdropBlur,
     CustomFallback,
@@ -47,6 +53,7 @@ pub enum WgpuNativeRenderShader {
 pub enum WgpuNativeRenderBindGroupLayout {
     None,
     TextureSampler,
+    EmbedSurface,
     TextAtlas,
 }
 
@@ -54,6 +61,7 @@ pub enum WgpuNativeRenderBindGroupLayout {
 pub enum WgpuNativeRenderBlendMode {
     Replace,
     Alpha,
+    PremultipliedAlpha,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

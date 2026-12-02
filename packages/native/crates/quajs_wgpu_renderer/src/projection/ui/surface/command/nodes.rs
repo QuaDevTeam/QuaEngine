@@ -1,10 +1,13 @@
-use crate::projection::common::is_safe_native_asset_ref;
+use crate::projection::common::{
+    embed_candidate_resource_ids, is_safe_native_asset_name, is_safe_native_asset_ref,
+    is_safe_native_dispatch_identifier,
+};
 use crate::projection::safety::is_safe_native_text_payload;
 use crate::projection::typography::font_family_resource_ids;
 use crate::render_graph::{
-    BorderDrawParams, DrawCommand, DrawCommandKind, DrawCommandParams, ImageDrawParams,
-    LogicalRect, MediaFit, MediaOrigin, PanelDrawParams, RenderPlane, RendererIntent, TextAlign,
-    TextDrawParams, UiButtonDrawParams,
+    BorderDrawParams, DrawCommand, DrawCommandKind, DrawCommandParams, EmbedDrawParams,
+    EmbedSurfaceDescriptor, ImageDrawParams, LogicalRect, MediaFit, MediaOrigin, PanelDrawParams,
+    RenderPlane, RendererIntent, TextAlign, TextDrawParams, UiButtonDrawParams,
 };
 use crate::resources::ResourceId;
 
@@ -156,6 +159,91 @@ pub(super) fn image_node_command(
     }));
 
     Some(command)
+}
+
+pub(super) fn embed_node_command(
+    overlay: &UiOverlayProjection,
+    node: &UiSurfaceNodeProjection,
+    command_id: String,
+    bounds: LogicalRect,
+    physical_scale: f64,
+) -> Option<DrawCommand> {
+    if bounds.is_empty() {
+        return None;
+    }
+    let embed = node.embed.as_ref();
+    let embed_type = match embed.and_then(|embed| embed.embed_type.as_deref()) {
+        Some(value) if is_safe_native_dispatch_identifier(value) => Some(value.to_string()),
+        Some(_) => return None,
+        None => None,
+    };
+    let src = match embed.and_then(|embed| embed.src.as_deref()) {
+        Some(value) if is_safe_native_asset_name(value) => Some(value.to_string()),
+        Some(_) => return None,
+        None => None,
+    };
+    let props = embed.map(|embed| embed.props.clone()).unwrap_or_default();
+    let asset_type = "embed".to_string();
+    let asset_name = format!("ui:{}:{}:{}", overlay.element_id.len(), overlay.element_id, node.id);
+    let resource_id = ResourceId::new(format!("{asset_type}:{asset_name}"));
+    let slot_id = format!("ui:{}:{}", overlay.element_id, node.id);
+    let resource_ids =
+        embed_candidate_resource_ids(&slot_id, &node.id, src.as_deref(), &resource_id);
+    let scale = if physical_scale.is_finite() && physical_scale > 0.0 {
+        physical_scale
+    } else {
+        1.0
+    };
+    let pixel_width = (bounds.width * scale).round().clamp(1.0, 8192.0) as u32;
+    let pixel_height = (bounds.height * scale).round().clamp(1.0, 8192.0) as u32;
+    let intent = node
+        .intent
+        .as_ref()
+        .and_then(|intent| renderer_intent(overlay, node, intent));
+    let (brightness, saturation, contrast, grayscale, sepia, hue_rotate_radians, invert) =
+        super::super::super::style::resolve_image_filter(&node.style);
+    Some(
+        DrawCommand::new(
+            command_id,
+            RenderPlane::Screen,
+            DrawCommandKind::Embed,
+            bounds,
+        )
+        .interactive(intent.is_some())
+        .resources(resource_ids)
+        .params(DrawCommandParams::Embed(EmbedDrawParams {
+            surface_id: node.id.clone(),
+            slot_id: slot_id.clone(),
+            embed_type: embed_type.clone(),
+            src: src.clone(),
+            fit: resolve_object_fit(&node.style, MediaFit::Fill),
+            origin: resolve_object_position(&node.style, MediaOrigin::default()),
+            rotation_degrees: resolve_rotate_deg(&node.style),
+            flip_horizontal: false,
+            flip_vertical: false,
+            brightness,
+            saturation,
+            contrast,
+            grayscale,
+            sepia,
+            hue_rotate_radians,
+            invert,
+        }))
+        .embed_surface(EmbedSurfaceDescriptor {
+            resource_id,
+            surface_id: node.id.clone(),
+            slot_id,
+            embed_type,
+            src,
+            props,
+            logical_bounds: bounds,
+            pixel_width,
+            pixel_height,
+            intent,
+            owner_package_id: None,
+            required_package_ids: Default::default(),
+        }),
+    )
 }
 
 pub(super) fn video_node_command(

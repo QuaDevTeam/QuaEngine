@@ -29,6 +29,7 @@ pub fn build_ui_surface_node_commands(
     let mut painter = EngineSurfacePainter {
         commands: &mut commands,
         overlay,
+        physical_scale: layout.physical_scale.max(0.01),
         base: base_z_index.saturating_add(SURFACE_NODE_Z_OFFSET),
     };
     quaui::renderer::paint_surface(root, SurfaceNodeOffset { x, y }, &mut painter);

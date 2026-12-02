@@ -178,10 +178,19 @@ pub fn native_wgpu_capabilities() -> Vec<RendererCapability> {
                 "z-index",
             ],
             &[
-                "Box", "Backdrop", "Button", "Column", "Divider", "Fragment", "Grid", "Layer",
-                "Row", "Text", "RichText", "Image", "Audio", "Video", "Panel", "SafeArea",
+                "Box", "Backdrop", "Button", "Column", "Divider", "Embed", "Fragment", "Grid",
+                "Layer", "Row", "Text", "RichText", "Image", "Audio", "Video", "Panel", "SafeArea",
                 "Scroll", "Spacer", "Stack",
             ],
+            "reject-package",
+        ),
+        capability(
+            "native-wgpu.embed-surface@1",
+            &["view.embedLayers", "view.characters", "view.ui.overlays"],
+            &[],
+            &[],
+            &[],
+            &["Embed"],
             "reject-package",
         ),
         capability(
@@ -190,7 +199,7 @@ pub fn native_wgpu_capabilities() -> Vec<RendererCapability> {
             &["choice/select", "ui/intent"],
             &[],
             &[],
-            &["Backdrop", "Box", "Button", "Panel"],
+            &["Backdrop", "Box", "Button", "Embed", "Panel"],
             "reject-package",
         ),
         capability(

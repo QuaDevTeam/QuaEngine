@@ -130,7 +130,12 @@ fn should_tessellate_rounded_quad(quad: &WgpuNativeRenderQuad) -> bool {
         && quad.effect1[3] >= 0.0
         && matches!(
             quad.paint,
-            WgpuNativeRenderPaint::Solid { .. } | WgpuNativeRenderPaint::Texture { .. }
+            WgpuNativeRenderPaint::Solid { .. }
+                | WgpuNativeRenderPaint::Gradient { .. }
+                | WgpuNativeRenderPaint::Texture { .. }
+                | WgpuNativeRenderPaint::TextureFiltered { .. }
+                | WgpuNativeRenderPaint::Embed { .. }
+                | WgpuNativeRenderPaint::EmbedFiltered { .. }
         )
 }
 
@@ -164,8 +169,14 @@ fn rounded_texture_uv_bounds(quad: &WgpuNativeRenderQuad) -> ([f32; 2], [f32; 2]
 fn vertex_color_from_quad(quad: &WgpuNativeRenderQuad) -> [f32; 4] {
     let color = match &quad.paint {
         WgpuNativeRenderPaint::Solid { color, .. }
+        | WgpuNativeRenderPaint::Gradient { color, .. }
+        | WgpuNativeRenderPaint::BoxShadow { color, .. }
         | WgpuNativeRenderPaint::TextPlaceholder { color, .. } => color_to_rgba(*color),
-        WgpuNativeRenderPaint::Texture { tint, .. } => color_struct_to_rgba(*tint),
+        WgpuNativeRenderPaint::Texture { tint, .. }
+        | WgpuNativeRenderPaint::TextureFiltered { tint, .. } => color_struct_to_rgba(*tint),
+        WgpuNativeRenderPaint::Embed { .. } | WgpuNativeRenderPaint::EmbedFiltered { .. } => {
+            color_struct_to_rgba(WgpuNativeRenderColor::WHITE)
+        }
         // Backdrop blur: vertex color is white; the opacity channel carries the
         // presence-transition alpha so the shader can modulate blurred output.
         WgpuNativeRenderPaint::BackdropCapture { .. } => {

@@ -12,7 +12,8 @@ use clip::media_scissor;
 use fit::media_vertex_rect;
 use uv::texture_uv_rect;
 use vertices::{
-    apply_uv_flip_horizontal, character_flip_horizontal, quad_vertices, rotation_degrees,
+    apply_uv_flip_horizontal, apply_uv_flip_vertical, character_flip_horizontal, flip_vertical,
+    quad_vertices, rotation_degrees,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,6 +60,9 @@ pub(super) fn primitive_geometry(
     );
     if character_flip_horizontal(primitive) {
         apply_uv_flip_horizontal(&mut vertices);
+    }
+    if flip_vertical(primitive) {
+        apply_uv_flip_vertical(&mut vertices);
     }
     WgpuPrimitiveGeometry {
         vertices,

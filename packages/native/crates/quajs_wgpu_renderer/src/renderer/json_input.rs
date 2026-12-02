@@ -147,6 +147,33 @@ where
     }
 }
 
+#[cfg(feature = "real-wgpu")]
+impl<A, V, F>
+    NativeRenderer<
+        super::backend::WgpuNativeRenderBackend<
+            super::backend::InMemoryWgpuNativeRenderRuntimeExecutor<
+                super::backend::RealWgpuNativeRenderRuntimeDevice,
+            >,
+        >,
+        A,
+        V,
+        F,
+    >
+{
+    pub fn prepare_and_render_json_str_with_embed_provider(
+        &mut self,
+        input: &str,
+        provider: &mut dyn super::backend::NativeEmbedRenderProvider,
+    ) -> Result<NativeRendererFrameResult, NativeRendererJsonFrameError> {
+        let input = parse_native_renderer_json_frame_input(input)?;
+        Ok(self.prepare_and_render_with_embed_provider(
+            input.resolved_layout(),
+            &input.view,
+            provider,
+        )?)
+    }
+}
+
 impl<B, A, V, F> NativeRenderer<B, A, V, F>
 where
     B: NativeRenderBackend,

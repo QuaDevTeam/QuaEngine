@@ -9,10 +9,11 @@ use crate::render_graph::{
 };
 
 use super::super::types::{UiOverlayProjection, UiSurfaceNodeKind, UiSurfaceNodeProjection};
+use crate::projection::safety::is_transparent_native_color_literal;
 use super::helpers::{
     apply_provenance, node_rect, renderer_control, renderer_intent, SurfaceNodeOffset,
 };
-use nodes::{button_node_command, image_node_command, text_node_command};
+use nodes::{button_node_command, embed_node_command, image_node_command, text_node_command};
 
 pub(super) use background::{
     surface_background_gradient_command, surface_background_image_command,
@@ -43,6 +44,7 @@ pub(super) fn surface_box_shadow_commands(
             | UiSurfaceNodeKind::SafeArea
             | UiSurfaceNodeKind::Video
             | UiSurfaceNodeKind::Image
+            | UiSurfaceNodeKind::Embed
             | UiSurfaceNodeKind::Box
             | UiSurfaceNodeKind::Button
             | UiSurfaceNodeKind::Panel
@@ -53,12 +55,22 @@ pub(super) fn surface_box_shadow_commands(
     let Some(shadow) = node.style.box_shadow.as_ref() else {
         return Vec::new();
     };
-    if shadow.inset != matches!(style, ShadowDrawStyle::Inset) {
+    if shadow.inset != matches!(style, ShadowDrawStyle::Inset)
+        || is_transparent_native_color_literal(&shadow.color)
+    {
         return Vec::new();
     }
     let bounds = node_rect(node.bounds, offset);
     let blur_radius = shadow.blur_radius.clamp(0.0, MAX_NATIVE_SHADOW_BLUR_RADIUS);
     let spread_radius = shadow.spread_radius;
+    if !shadow.inset
+        && shadow.offset_x.abs() <= 1e-6
+        && shadow.offset_y.abs() <= 1e-6
+        && blur_radius <= 0.001
+        && spread_radius <= 0.0
+    {
+        return Vec::new();
+    }
     let shadow_shape = LogicalRect {
         x: bounds.x + shadow.offset_x - spread_radius,
         y: bounds.y + shadow.offset_y - spread_radius,
@@ -174,6 +186,7 @@ pub(super) fn surface_node_command(
     clip_bounds: &[LogicalRect],
     offset: SurfaceNodeOffset,
     effective_opacity: f32,
+    physical_scale: f64,
 ) -> Option<DrawCommand> {
     let bounds = node_rect(node.bounds, offset);
     let command_id = format!("ui:{}:{}", overlay.element_id, node.id);
@@ -201,6 +214,25 @@ pub(super) fn surface_node_command(
             surface_node_intent(overlay, node),
         ),
         UiSurfaceNodeKind::Button => button_node_command(overlay, node, command_id, bounds)?,
+        UiSurfaceNodeKind::TextField
+        | UiSurfaceNodeKind::TextArea
+        | UiSurfaceNodeKind::Checkbox
+        | UiSurfaceNodeKind::Radio
+        | UiSurfaceNodeKind::Progress => surface_panel_node_command(
+            node,
+            command_id,
+            bounds,
+            "ui-control",
+            "rgba(0,0,0,0.0)",
+            surface_node_intent(overlay, node),
+        ),
+        UiSurfaceNodeKind::Label => text_node_command(
+            node,
+            command_id,
+            bounds,
+            crate::render_graph::DrawCommandKind::Text,
+            "ui-label",
+        )?,
         UiSurfaceNodeKind::Divider => surface_panel_node_command(
             node,
             command_id,
@@ -238,6 +270,9 @@ pub(super) fn surface_node_command(
             "ui-rich-text",
         )?,
         UiSurfaceNodeKind::Image => image_node_command(node, command_id, content)?,
+        UiSurfaceNodeKind::Embed => {
+            embed_node_command(overlay, node, command_id, content, physical_scale)?
+        }
         UiSurfaceNodeKind::Panel => surface_panel_node_command(
             node,
             command_id,

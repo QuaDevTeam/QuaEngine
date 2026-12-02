@@ -1,6 +1,6 @@
 use super::bind_group::pipeline_uses_texture_sampler_bind_group;
 use super::pass::{
-    missing_draw_state, pipeline_for_draw, required_bind_group_for_draw, validate_draw,
+    missing_draw_state, pipeline_for_draw, validate_bind_group_for_draw, validate_draw,
     RealRuntimeDrawIndexed,
 };
 use super::RealWgpuNativeRenderRuntimeDevice;
@@ -77,7 +77,7 @@ impl RealWgpuNativeRenderRuntimeDevice {
 
         {
             let pipeline = pipeline_for_draw(pass_label, &draw, &self.pipelines)?;
-            required_bind_group_for_draw(pass_label, &draw, pipeline, &self.bind_groups)?;
+            validate_bind_group_for_draw(pass_label, &draw, pipeline, &self.bind_groups)?;
             let vertex_buffer = self.require_buffer(&draw.vertex_buffer_label)?;
             let index_buffer = self.require_buffer(&draw.index_buffer_label)?;
             validate_draw(

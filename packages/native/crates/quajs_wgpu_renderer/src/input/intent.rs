@@ -31,6 +31,15 @@ pub fn renderer_intent_from_command(command: &DrawCommand) -> Option<RendererInt
             .selected_option()
             .map(|option| option.intent.clone());
     }
+    if command.interactive {
+        if let Some(intent) = command
+            .embed_surface
+            .as_ref()
+            .and_then(|embed| embed.intent.as_ref())
+        {
+            return Some(intent.clone());
+        }
+    }
     match &command.params {
         DrawCommandParams::Panel(params) if command.interactive => params.intent.clone(),
         DrawCommandParams::UiButton(params) if params.enabled => params.intent.clone(),

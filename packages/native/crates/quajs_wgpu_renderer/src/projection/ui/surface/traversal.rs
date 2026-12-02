@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use crate::projection::common::is_safe_native_dispatch_identifier;
 use crate::projection::safety::{
     is_safe_native_ui_surface_node_numbers, is_safe_native_ui_surface_offset,
+    is_transparent_native_color_literal,
 };
 use crate::render_graph::{
     BackdropBlurDrawParams, DrawCommand, DrawCommandKind, DrawCommandParams, DrawCommandVariant,
@@ -27,6 +28,7 @@ use quaui::renderer::{NativePaintHost, PaintNode};
 pub(super) struct EngineSurfacePainter<'a> {
     pub commands: &'a mut Vec<DrawCommand>,
     pub overlay: &'a UiOverlayProjection,
+    pub physical_scale: f64,
     pub base: i32,
 }
 
@@ -73,19 +75,26 @@ impl NativePaintHost for EngineSurfacePainter<'_> {
                 entry.clips,
                 entry.offset,
                 1.0,
+                self.physical_scale,
             );
         }
         if entry.node.provenance.is_empty() && !entry.provenance.is_empty() {
             for command in &mut self.commands[start..] {
                 if let Some(id) = entry.provenance.safe_content_package_id() {
                     command.owner_package_id = Some(id.to_string());
+                    if let Some(embed) = &mut command.embed_surface {
+                        embed.owner_package_id = Some(id.to_string());
+                    }
                 }
-                command.required_package_ids.extend(
-                    entry
-                        .provenance
-                        .safe_required_runtime_packages()
-                        .map(str::to_owned),
-                );
+                let reqs = entry
+                    .provenance
+                    .safe_required_runtime_packages()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                command.required_package_ids.extend(reqs.iter().cloned());
+                if let Some(embed) = &mut command.embed_surface {
+                    embed.required_package_ids.extend(reqs);
+                }
             }
         }
         start
@@ -232,6 +241,7 @@ fn finish_group(
             && (matches!(
                 command.params,
                 DrawCommandParams::Image(_)
+                    | DrawCommandParams::Embed(_)
                     | DrawCommandParams::Video(_)
                     | DrawCommandParams::BackdropBlur(_)
             ) || command.id.contains(":border-"));
@@ -444,6 +454,7 @@ fn append_painted_surface_node_commands(
     clip_bounds: &[LogicalRect],
     offset: SurfaceNodeOffset,
     effective_opacity: f32,
+    physical_scale: f64,
 ) {
     let mut node_commands = painted_surface_node_commands(
         overlay,
@@ -452,6 +463,7 @@ fn append_painted_surface_node_commands(
         clip_bounds,
         offset,
         effective_opacity,
+        physical_scale,
     );
     attach_interaction_variants(
         &mut node_commands,
@@ -461,6 +473,7 @@ fn append_painted_surface_node_commands(
         clip_bounds,
         offset,
         effective_opacity,
+        physical_scale,
     );
     commands.extend(node_commands);
 }
@@ -472,6 +485,7 @@ fn painted_surface_node_commands(
     clip_bounds: &[LogicalRect],
     offset: SurfaceNodeOffset,
     effective_opacity: f32,
+    physical_scale: f64,
 ) -> Vec<DrawCommand> {
     let mut commands = Vec::new();
     let bounds = node_rect(node.bounds, offset);
@@ -525,9 +539,9 @@ fn painted_surface_node_commands(
 
     if (matches!(
         node.kind,
-        UiSurfaceNodeKind::Image | UiSurfaceNodeKind::Video
+        UiSurfaceNodeKind::Image | UiSurfaceNodeKind::Video | UiSurfaceNodeKind::Embed
     ) || node.video.is_some())
-        && (node.style.background_color.is_some() || node.style.border_width.is_some())
+        && style_has_visible_media_box_paint(&node.style)
     {
         let fill = super::command::surface_panel_node_command(
             node,
@@ -551,6 +565,7 @@ fn painted_surface_node_commands(
         clip_bounds,
         offset,
         effective_opacity,
+        physical_scale,
     ) {
         commands.push(command);
     }
@@ -574,6 +589,21 @@ fn painted_surface_node_commands(
     ));
     normalize_surface_paint(&mut commands, node, &command_id);
     commands
+}
+
+fn style_has_visible_media_box_paint(style: &super::super::types::UiSurfaceResolvedStyle) -> bool {
+    if style
+        .background_color
+        .as_deref()
+        .is_some_and(|color| !is_transparent_native_color_literal(color))
+    {
+        return true;
+    }
+    super::super::style::resolve_border_edges(style).is_none()
+        && super::super::style::resolve_border_width(style, 0.0) > 0.0
+        && super::super::style::resolve_border_color(style)
+            .as_deref()
+            .is_some_and(|color| !is_transparent_native_color_literal(color))
 }
 
 // Background color is below background images/gradients; inset and text shadows
@@ -644,6 +674,7 @@ fn attach_interaction_variants(
     clip_bounds: &[LogicalRect],
     offset: SurfaceNodeOffset,
     effective_opacity: f32,
+    physical_scale: f64,
 ) {
     if node.state_styles.is_empty() {
         return;
@@ -668,7 +699,8 @@ fn attach_interaction_variants(
                 UiSurfaceTransitionPropertyProjection::Color => DrawTransitionProperty::Color,
                 UiSurfaceTransitionPropertyProjection::Filter => DrawTransitionProperty::Filter,
                 UiSurfaceTransitionPropertyProjection::Opacity => DrawTransitionProperty::Opacity,
-                UiSurfaceTransitionPropertyProjection::Scale
+                UiSurfaceTransitionPropertyProjection::Rotate
+                | UiSurfaceTransitionPropertyProjection::Scale
                 | UiSurfaceTransitionPropertyProjection::Transform
                 | UiSurfaceTransitionPropertyProjection::Translate => {
                     DrawTransitionProperty::Transform
@@ -706,6 +738,7 @@ fn attach_interaction_variants(
                     clip_bounds,
                     offset,
                     effective_opacity,
+                    physical_scale,
                 ),
             )
         })

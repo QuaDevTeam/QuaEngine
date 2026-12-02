@@ -459,6 +459,26 @@ fn interpolate_params(
             );
             DrawCommandParams::Image(result)
         }
+        (DrawCommandParams::Embed(source), DrawCommandParams::Embed(target)) => {
+            let mut result = target.clone();
+            result.brightness = lerp_f64(source.brightness, target.brightness, filter_progress);
+            result.saturation = lerp_f64(source.saturation, target.saturation, filter_progress);
+            result.contrast = lerp_f64(source.contrast, target.contrast, filter_progress);
+            result.grayscale = lerp_f64(source.grayscale, target.grayscale, filter_progress);
+            result.sepia = lerp_f64(source.sepia, target.sepia, filter_progress);
+            result.hue_rotate_radians = lerp_f64(
+                source.hue_rotate_radians,
+                target.hue_rotate_radians,
+                filter_progress,
+            );
+            result.invert = lerp_f64(source.invert, target.invert, filter_progress);
+            result.rotation_degrees = lerp_f64(
+                source.rotation_degrees,
+                target.rotation_degrees,
+                transform_progress,
+            );
+            DrawCommandParams::Embed(result)
+        }
         (DrawCommandParams::Shadow(source), DrawCommandParams::Shadow(target)) => {
             DrawCommandParams::Shadow(interpolate_shadow(source, target, shadow_progress))
         }

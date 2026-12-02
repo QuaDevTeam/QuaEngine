@@ -281,6 +281,29 @@ pub(crate) fn is_safe_native_color_literal(color: &str) -> bool {
             || is_rgb_color_function(color, "rgba", 4))
 }
 
+pub(crate) fn is_transparent_native_color_literal(color: &str) -> bool {
+    let trimmed = color.trim();
+    if trimmed.eq_ignore_ascii_case("transparent") {
+        return true;
+    }
+    if let Some(hex) = trimmed.strip_prefix('#') {
+        if hex.len() == 4 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return hex.as_bytes()[3] == b'0';
+        }
+        if hex.len() == 8 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return &hex[6..8] == "00";
+        }
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if (lower.starts_with("rgba(") || lower.starts_with("hsla(")) && lower.ends_with(')') {
+        let body = &trimmed[5..trimmed.len() - 1];
+        if let Some(alpha) = body.split(',').nth(3).map(str::trim) {
+            return parse_native_color_alpha(alpha).is_some_and(|value| value <= 0.0);
+        }
+    }
+    false
+}
+
 pub(crate) fn is_safe_native_font_family_name(font_family: &str) -> bool {
     let trimmed = font_family.trim();
     if trimmed.is_empty()

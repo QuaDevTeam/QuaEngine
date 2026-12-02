@@ -120,5 +120,7 @@ const HELPERS: &[&str] = &[
     "@quajs/plugin-backlog",
     "@quajs/plugin-gallery",
     "@quajs/plugin-inventory",
+    "@quajs/plugin-live2d",
+    "@quajs/plugin-spine",
     "@quajs/plugin-story-graph",
 ];

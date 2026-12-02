@@ -172,6 +172,7 @@ fn supports_background_image(kind: UiSurfaceNodeKind) -> bool {
             | UiSurfaceNodeKind::Layer
             | UiSurfaceNodeKind::Video
             | UiSurfaceNodeKind::Image
+            | UiSurfaceNodeKind::Embed
             | UiSurfaceNodeKind::SafeArea
             | UiSurfaceNodeKind::Box
             | UiSurfaceNodeKind::Backdrop

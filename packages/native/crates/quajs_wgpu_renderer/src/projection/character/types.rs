@@ -1,8 +1,45 @@
+use std::collections::BTreeMap;
+
 use crate::projection::common::PackageProvenance;
 
 use serde::{Deserialize, Serialize};
 
 use crate::projection::defaults::{default_one_f32, default_true, is_one_f32};
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterEmbedProjection {
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub embed_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub src: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset_x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset_y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flip_x: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flip_y: Option<bool>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub props: BTreeMap<String, serde_json::Value>,
+    #[serde(default, skip_serializing_if = "PackageProvenance::is_empty")]
+    pub provenance: PackageProvenance,
+}
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +60,8 @@ pub struct CharacterProjection {
     /// These values never become character or animation state authority.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sprite_layer_animation_values: Vec<SpriteLayerAnimationValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embed: Option<CharacterEmbedProjection>,
     #[serde(default)]
     pub position: CharacterPosition,
     #[serde(default = "default_one_f32")]
@@ -49,6 +88,7 @@ impl CharacterProjection {
             sprite_layers: Vec::new(),
             sprite_base: None,
             sprite_layer_animation_values: Vec::new(),
+            embed: None,
             position: CharacterPosition::default(),
             opacity: 1.0,
             presence_opacity: 1.0,

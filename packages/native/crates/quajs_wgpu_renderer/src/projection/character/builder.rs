@@ -1,11 +1,14 @@
-use crate::projection::common::{is_safe_native_asset_name, is_safe_native_character_identity};
+use crate::projection::common::{
+    embed_candidate_resource_ids, is_safe_native_asset_name, is_safe_native_character_identity,
+    is_safe_native_dispatch_identifier,
+};
 use crate::projection::safety::{
     is_safe_native_character_position, is_safe_native_opacity, is_safe_native_z_index,
 };
 use crate::render_graph::{
     CharacterDrawParams, CompositeBlendMode, DrawCommand, DrawCommandKind, DrawCommandParams,
-    DrawCompositeGroup, ImageDrawParams, ImageSampling, MediaFit, MediaOrigin, RenderGraph,
-    RenderPlane,
+    DrawCompositeGroup, EmbedDrawParams, EmbedSurfaceDescriptor, ImageDrawParams, ImageSampling,
+    LogicalRect, MediaFit, MediaOrigin, RenderGraph, RenderPlane,
 };
 use crate::resources::ResourceId;
 use crate::stage_layout::ResolvedStageLayout;
@@ -49,6 +52,9 @@ fn character_commands(
     }
 
     let character = super::animation::project_layers(character);
+    if character.embed.is_some() {
+        return embed_character_commands(layout, &character);
+    }
     let sprite_asset_name = character.sprite.as_ref()?;
     if !is_safe_native_asset_name(sprite_asset_name) {
         return None;
@@ -262,6 +268,173 @@ fn character_commands(
         }
     }
     Some(commands)
+}
+
+fn embed_character_commands(
+    layout: &ResolvedStageLayout,
+    character: &CharacterProjection,
+) -> Option<Vec<DrawCommand>> {
+    let embed = character.embed.as_ref()?;
+    if embed
+        .embed_type
+        .as_deref()
+        .is_some_and(|embed_type| !is_safe_native_dispatch_identifier(embed_type))
+        || embed
+            .src
+            .as_deref()
+            .is_some_and(|src| !is_safe_native_asset_name(src))
+    {
+        return None;
+    }
+    if !is_safe_native_character_position(&character.position)
+        || !is_safe_native_opacity(character.opacity)
+        || !is_safe_native_opacity(character.presence_opacity)
+        || !is_safe_native_z_index(character.layer)
+    {
+        return None;
+    }
+
+    let mut effective_position = character.position.clone();
+    if effective_position.width.is_none() {
+        if let Some(width) = embed.width {
+            if !width.is_finite() || width < 0.0 || width > 1_000_000.0 {
+                return None;
+            }
+            effective_position.width = Some(width);
+        }
+    }
+    if effective_position.height.is_none() {
+        if let Some(height) = embed.height {
+            if !height.is_finite() || height < 0.0 || height > 1_000_000.0 {
+                return None;
+            }
+            effective_position.height = Some(height);
+        }
+    }
+
+    let mut bounds = resolve_character_bounds(layout, &effective_position);
+    let embed_scale = embed.scale.unwrap_or(1.0);
+    let embed_scale_x = embed.scale_x.unwrap_or(1.0);
+    let embed_scale_y = embed.scale_y.unwrap_or(1.0);
+    let offset_x = embed.offset_x.unwrap_or(0.0);
+    let offset_y = embed.offset_y.unwrap_or(0.0);
+    let anchor_x = embed.anchor_x.unwrap_or(0.5);
+    let anchor_y = embed.anchor_y.unwrap_or(0.5);
+    if ![
+        embed_scale,
+        embed_scale_x,
+        embed_scale_y,
+        offset_x,
+        offset_y,
+        anchor_x,
+        anchor_y,
+    ]
+    .into_iter()
+    .all(f64::is_finite)
+    {
+        return None;
+    }
+
+    let sx = (embed_scale * embed_scale_x).abs();
+    let sy = (embed_scale * embed_scale_y).abs();
+    let scaled_w = bounds.width * sx;
+    let scaled_h = bounds.height * sy;
+    bounds = LogicalRect {
+        x: bounds.x + (bounds.width - scaled_w) * anchor_x + offset_x,
+        y: bounds.y + (bounds.height - scaled_h) * anchor_y + offset_y,
+        width: scaled_w,
+        height: scaled_h,
+    };
+    if bounds.is_empty() {
+        return None;
+    }
+
+    let pos_scale = character
+        .position
+        .scale
+        .filter(|value| value.is_finite() && value.abs() > 0.0)
+        .unwrap_or(1.0);
+    let rotation_degrees = character
+        .position
+        .rotation
+        .filter(|value| value.is_finite())
+        .unwrap_or(0.0)
+        + if pos_scale < 0.0 { 180.0 } else { 0.0 };
+
+    let asset_type = "embed".to_string();
+    let asset_name = format!("character:{}", character.id);
+    let resource_id = ResourceId::new(format!("{asset_type}:{asset_name}"));
+    let slot_id = format!("character:{}", character.id);
+    let resource_ids = embed_candidate_resource_ids(
+        &slot_id,
+        &character.id,
+        embed.src.as_deref(),
+        &resource_id,
+    );
+    let physical_scale = layout.physical_scale.max(0.01);
+    let pixel_width = (bounds.width * physical_scale).round().clamp(1.0, 8192.0) as u32;
+    let pixel_height = (bounds.height * physical_scale).round().clamp(1.0, 8192.0) as u32;
+    let flip_horizontal = embed.flip_x.unwrap_or(false) ^ (embed_scale * embed_scale_x < 0.0);
+    let flip_vertical = embed.flip_y.unwrap_or(false) ^ (embed_scale * embed_scale_y < 0.0);
+
+    let mut command = DrawCommand::new(
+        format!("character:{}", character.id),
+        RenderPlane::Subject,
+        DrawCommandKind::Embed,
+        bounds,
+    )
+    .z_index(character.layer)
+    .opacity(character.opacity * character.presence_opacity)
+    .resources(resource_ids)
+    .params(DrawCommandParams::Embed(EmbedDrawParams {
+        surface_id: character.id.clone(),
+        slot_id: slot_id.clone(),
+        embed_type: embed.embed_type.clone(),
+        src: embed.src.clone(),
+        fit: MediaFit::Contain,
+        origin: MediaOrigin::default(),
+        rotation_degrees,
+        flip_horizontal,
+        flip_vertical,
+        brightness: 1.0,
+        saturation: 1.0,
+        contrast: 1.0,
+        grayscale: 0.0,
+        sepia: 0.0,
+        hue_rotate_radians: 0.0,
+        invert: 0.0,
+    }))
+    .embed_surface(EmbedSurfaceDescriptor {
+        resource_id,
+        surface_id: character.id.clone(),
+        slot_id,
+        embed_type: embed.embed_type.clone(),
+        src: embed.src.clone(),
+        props: embed.props.clone(),
+        logical_bounds: bounds,
+        pixel_width,
+        pixel_height,
+        intent: None,
+        owner_package_id: None,
+        required_package_ids: Default::default(),
+    });
+
+    if let Some(pkg) = embed
+        .provenance
+        .safe_content_package_id()
+        .or_else(|| character.provenance.safe_content_package_id())
+    {
+        command = command.owned_by(pkg);
+    }
+    command = command.require_packages(
+        character
+            .provenance
+            .safe_required_runtime_packages()
+            .chain(embed.provenance.safe_required_runtime_packages())
+            .map(str::to_owned),
+    );
+
+    Some(vec![command])
 }
 
 fn character_resource_id(asset_name: &str) -> ResourceId {
