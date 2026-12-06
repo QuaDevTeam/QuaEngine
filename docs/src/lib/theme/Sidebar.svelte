@@ -27,10 +27,11 @@
         const visibleTop = Math.max(bounds.top + container.clientTop, 0);
         const visibleBottom = Math.min(bounds.top + container.clientTop + container.clientHeight, window.innerHeight);
         if (visibleBottom <= visibleTop) break;
-        const offset = target.top < visibleTop
-          ? target.top - visibleTop - 8
-          : target.bottom > visibleBottom
-            ? target.bottom - visibleBottom + 8
+        const inset = Math.min(28, Math.max(8, (visibleBottom - visibleTop - target.height) / 2));
+        const offset = target.top < visibleTop + inset
+          ? target.top - visibleTop - inset
+          : target.bottom > visibleBottom - inset
+            ? target.bottom - visibleBottom + inset
             : 0;
         if (offset) container.scrollBy({ top: offset, behavior: 'instant' });
         break;

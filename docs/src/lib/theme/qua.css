@@ -143,9 +143,55 @@ html { scroll-padding-top: var(--qua-header-clearance); }
 .reading-section { padding: 82px 0 55px; }.reading-flower { color: #d8a0ad; font-size: 32px; line-height: 1; }.reading-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 24px; }.reading-grid > a { border-top: 1px solid var(--qua-line); text-decoration: none; padding-top: 24px; }.reading-grid > a > svg { color: var(--qua-pink); margin-bottom: 16px; }.reading-grid h3 { font-size: 15px; margin: 0 0 10px; }.reading-grid p { font-size: 12px; color: var(--qua-muted); margin: 0 0 20px; }.reading-grid a > span { display: flex; gap: 8px; align-items: center; font-size: 11px; font-weight: 700; }.reading-grid a:hover h3 { color: var(--qua-pink); }
 .closing-note { text-align: center; padding: 45px 0 70px; }.closing-note > span { font-size: 22px; color: #c3a689; }.closing-note p { font-size: 16px; color: var(--qua-muted); line-height: 2; margin: 15px 0; }.closing-note strong { font-size: 21px; color: var(--qua-ink); font-weight: 800; }.closing-note a { display: inline-flex; align-items: center; gap: 10px; color: var(--qua-pink); font-size: 12px; text-decoration: none; }
 .qua-footer { border-top: 1px solid var(--qua-line); max-width: 1240px; margin: auto; padding: 36px 44px 25px; display: flex; flex-wrap: wrap; align-items: center; gap: 25px; }.footer-brand > span { font-size: 21px; font-weight: 850; letter-spacing: -.7px; }.footer-brand > span > span { color: var(--qua-pink); font-size: 15px; }.footer-brand p { font-size: 10px; color: var(--qua-muted); margin: 5px 0 0; }.qua-footer nav { display: flex; flex-wrap: wrap; gap: 24px; font-size: 11px; margin-left: auto; }.qua-footer nav a { text-decoration: none; color: var(--qua-muted); }.qua-footer nav a:hover { color: var(--qua-pink); }.footer-bottom { width: 100%; display: flex; justify-content: space-between; border-top: 1px solid var(--qua-line); padding-top: 20px; margin-top: 5px; font-size: 10px; color: var(--qua-muted); }
+@property --qua-fade-start {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+@property --qua-fade-end {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
 /* Reading surface: a quiet, generous three-column desk. */
 .qua-docs-shell { display: grid; grid-template-columns: 228px minmax(0,740px) 180px; max-width: 1360px; padding: 40px 40px 85px; gap: 40px; margin: auto; align-items: start; }
-.qua-docs-sidebar { position: sticky; top: var(--qua-header-clearance); max-height: calc(100dvh - var(--qua-header-clearance) - 24px); overflow-y: auto; overscroll-behavior: contain; padding-right: 12px; scrollbar-width: thin; }
+.qua-docs-sidebar {
+  --qua-fade-size: 28px;
+  position: sticky; top: var(--qua-header-clearance);
+  max-height: calc(100dvh - var(--qua-header-clearance) - 24px);
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 2px 12px 12px 0; scrollbar-width: thin;
+  scroll-padding-block: var(--qua-fade-size);
+  mask:
+    linear-gradient(black, black) no-clip subtract,
+    linear-gradient(to bottom, black, transparent) 0 0 / 100% var(--qua-fade-start) no-repeat no-clip,
+    linear-gradient(to bottom, transparent, black) 0 100% / 100% var(--qua-fade-end) no-repeat no-clip;
+}
+.qua-docs-sidebar.more-start { --qua-fade-start: var(--qua-fade-size); }
+.qua-docs-sidebar.more-end { --qua-fade-end: var(--qua-fade-size); }
+@supports not (animation-timeline: scroll(self block)) {
+  .qua-docs-sidebar {
+    transition: --qua-fade-start .18s, --qua-fade-end .18s;
+  }
+}
+@supports (animation-timeline: scroll(self block)) {
+  .qua-docs-sidebar {
+    animation-name: qua-reveal-fade-start, qua-hide-fade-end;
+    animation-duration: auto, auto;
+    animation-timing-function: linear, linear;
+    animation-fill-mode: both, both;
+    animation-timeline: scroll(self block);
+    animation-range: 0px var(--qua-fade-size), calc(100% - var(--qua-fade-size)) 100%;
+  }
+}
+@keyframes qua-reveal-fade-start {
+  from { --qua-fade-start: 0px; }
+  to { --qua-fade-start: var(--qua-fade-size); }
+}
+@keyframes qua-hide-fade-end {
+  from { --qua-fade-end: var(--qua-fade-size); }
+  to { --qua-fade-end: 0px; }
+}
 .sidebar-home { display: flex; align-items: center; gap: 8px; font-size: 12px; text-decoration: none; font-weight: 750; padding: 3px 9px 18px; }.sidebar-home svg { color: var(--qua-pink); }.sidebar-home > span { margin-left: auto; color: var(--qua-muted); font-size: 10px; border: 1px solid var(--qua-line); padding: 1px 6px; border-radius: 5px; }
 .qua-sidebar-tree .sd-sidebar-link, .qua-sidebar-tree .sd-sidebar-summary {
   font-size: 12.5px; min-height: 36px; border-radius: 10px; padding: 8px 10px;

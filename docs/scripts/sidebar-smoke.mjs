@@ -82,6 +82,75 @@ try {
     await page.goForward();
     await expectActiveVisible(page, selector, previousPath);
     checks.push(`History navigation follows the selected child in ${theme} mode`);
+
+    if (theme === 'dark') {
+      await open(page, '/docs/plugins/background/');
+      await page.waitForTimeout(150);
+      const readFade = async y => sidebar.evaluate(async (el, pos) => {
+        el.scrollTop = pos;
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const s = getComputedStyle(el);
+        return {
+          scrollTop: el.scrollTop,
+          mask: s.maskImage || s.webkitMaskImage,
+          start: parseFloat(s.getPropertyValue('--qua-fade-start')) || 0,
+          end: parseFloat(s.getPropertyValue('--qua-fade-end')) || 0
+        };
+      }, y);
+
+      const topState = await readFade(0);
+      assert.ok(topState.mask && topState.mask !== 'none', 'Sidebar applies a scroll fade mask');
+      assert.equal(topState.scrollTop, 0);
+      assert.equal(topState.start, 0, 'Top fade is absent at scrollTop=0');
+      assert.ok(topState.end > 0, 'Bottom fade appears when content overflows below');
+
+      const midState = await readFade(120);
+      assert.ok(midState.start > 0 && midState.end > 0, 'Both top and bottom fades appear mid-scroll');
+      await page.screenshot({ path: new URL('scrolled-fade-dark.png', out).pathname });
+
+      const bottomState = await readFade(99999);
+      assert.ok(bottomState.start > 0, 'Top fade stays active at the bottom of the sidebar');
+      assert.equal(bottomState.end, 0, 'Bottom fade clears at the bottom of the sidebar');
+      checks.push('Sidebar scroll fade mask tracks top, middle, and bottom scroll edges');
+    }
+    await context.close();
+  }
+
+  {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    const note = page.locator('.qua-docs-sidebar .sidebar-note');
+    for (const [route, expectedHref] of [
+      ['/docs/', '/docs/getting-started/first-story'],
+      ['/docs/getting-started/', '/docs/getting-started/first-story'],
+      ['/docs/getting-started/concepts/', '/docs/getting-started/first-story'],
+      ['/docs/getting-started/demo/', '/docs/getting-started/first-story'],
+      ['/docs/en/', '/docs/en/getting-started/first-story'],
+      ['/docs/en/getting-started/', '/docs/en/getting-started/first-story']
+    ]) {
+      await open(page, route);
+      await note.waitFor({ state: 'visible' });
+      assert.equal(await note.count(), 1, `Onboarding route shows sidebar note: ${route}`);
+      assert.equal(routePath(await note.getAttribute('href')), expectedHref, `Sidebar note target on ${route}`);
+    }
+    await note.click();
+    await page.waitForURL(url => routePath(url.href) === '/docs/en/getting-started/first-story');
+    await note.waitFor({ state: 'hidden' });
+    assert.equal(await note.count(), 0, 'Sidebar note hides after navigating into the English first-story page');
+    for (const route of [
+      '/docs/getting-started/first-story/',
+      '/docs/en/getting-started/first-story/',
+      '/docs/authoring/',
+      '/docs/editor/',
+      '/docs/en/editor/',
+      '/docs/plugins/background/',
+      '/docs/reference/quack/'
+    ]) {
+      await open(page, route);
+      assert.equal(await note.count(), 0, `Sidebar note stays hidden on ${route}`);
+    }
+    checks.push('Sidebar first-story note appears only on non-target onboarding routes in Chinese and English');
     await context.close();
   }
 
