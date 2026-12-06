@@ -10,7 +10,7 @@ order: 1
 
 | Preview | Mark | Downloads |
 | --- | --- | --- |
-| <img src="/brand/quaengine-icon.png" alt="" width="64" height="64"> | **QuaEngine** · A sakura-pink scriptbook tied with a rose ribbon and a cream five-petal blossom holding the Q mark. | [1024 px icon](/brand/quaengine-icon.png) · [Rounded SVG Favicon](/brand/quaengine-favicon.svg) · [PNG Favicon](/brand/quaengine-favicon.png) |
+| <img src="/brand/quaengine-icon.png" alt="" width="64" height="64"> | **QuaEngine** · A sakura-pink scriptbook with a rounded spine and a Q inside a cream cherry blossom. A short rose bookmark peeks out below the pages. | [1024 px icon](/brand/quaengine-icon.png) · [Rounded SVG Favicon](/brand/quaengine-favicon.svg) · [PNG Favicon](/brand/quaengine-favicon.png) |
 | <img src="/brand/quaeditor-icon.png" alt="" width="64" height="64"> | **QuaEngine Editor** · The same scriptbook on a sakura backdrop with a cream pencil resting across the corner. | [1024 px transparent PNG](/brand/quaeditor-icon.png) |
 | <img src="/brand/mascot.webp" alt="" width="64" height="64"> | **QuaDevTeam** · The pink-haired avatar with a mint star hairclip represents the development team. | [1024 px team avatar](/brand/quadevteam-icon.png) · [Team wordmark](/brand/quadevteam-logo.png) |
 
