@@ -10,6 +10,17 @@ var text_node: Label
 var image_node: Control
 var video_playback_id := ""
 var video_node: VideoStreamPlayer
+var qlx_clip: RefCounted
+var qlx_image: Image
+var qlx_texture: ImageTexture
+var qlx_loop := true
+var qlx_paused := false
+var qlx_rate := 1.0
+var qlx_anchor_pos_ms := 0.0
+var qlx_anchor_now_ms := 0.0
+var qlx_last_frame := -1
+var qlx_completed := false
+var qlx_seek_key := ""
 var box_style: Dictionary = {}
 var gradient_texture: GradientTexture2D
 var text_value := ""
@@ -74,9 +85,46 @@ func _layout_text() -> void:
 func apply_sprite(resource: Resource, options: Dictionary) -> void:
 	blur_passes.clear()
 	if is_instance_valid(image_node): image_node.hide()
+	var is_qlx: bool = resource != null and resource.has_method("decode_rgba8")
 	if is_instance_valid(video_node):
 		video_node.hide()
 		if not resource is VideoStream: video_node.stop()
+	if not is_qlx:
+		_stop_qlx()
+	else:
+		var video: Dictionary = options.get("video", {})
+		var next_playback_id := str(video.get("playbackId", ""))
+		var changed := qlx_clip != resource or video_playback_id != next_playback_id
+		if changed:
+			qlx_clip = resource
+			video_playback_id = next_playback_id
+			qlx_anchor_now_ms = Time.get_ticks_usec() / 1000.0
+			qlx_anchor_pos_ms = maxf(0.0, float(video.get("seekMs", video.get("offsetMs", 0))))
+			qlx_last_frame = -1
+			qlx_completed = false
+			qlx_seek_key = ""
+			qlx_image = null
+			qlx_texture = null
+		else:
+			qlx_anchor_pos_ms = _qlx_position_ms()
+			qlx_anchor_now_ms = Time.get_ticks_usec() / 1000.0
+		qlx_loop = video.get("loop", true)
+		qlx_paused = bool(video.get("paused", false))
+		qlx_rate = maxf(0.01, float(video.get("playbackRate", 1)))
+		if video.has("seekMs"):
+			var next_seek := "seek:" + str(video.get("seekMs"))
+			if next_seek != qlx_seek_key:
+				qlx_seek_key = next_seek
+				qlx_anchor_pos_ms = maxf(0.0, float(video.get("seekMs")))
+				qlx_last_frame = -1
+				qlx_completed = false
+		elif changed and video.has("offsetMs"):
+			qlx_seek_key = "offset:" + str(video.get("offsetMs"))
+			qlx_anchor_pos_ms = maxf(0.0, float(video.get("offsetMs")))
+			qlx_last_frame = -1
+			qlx_completed = false
+		_step_qlx()
+		resource = qlx_texture
 	if resource is VideoStream:
 		if not is_instance_valid(video_node):
 			video_node = VideoStreamPlayer.new()
@@ -167,6 +215,60 @@ func apply_sprite(resource: Resource, options: Dictionary) -> void:
 	var blend: String = options.get("blendMode", options.get("composition", {}).get("blendMode", "normal"))
 	if blend != "normal":
 		host.warn_once("blend-" + blend, "Godot blend mode is not implemented: " + blend)
+
+func _process(_delta: float) -> void:
+	if qlx_clip != null:
+		_step_qlx()
+
+func _stop_qlx() -> void:
+	qlx_clip = null
+	qlx_image = null
+	qlx_texture = null
+	qlx_last_frame = -1
+	qlx_completed = false
+	qlx_seek_key = ""
+
+func _qlx_position_ms() -> float:
+	if qlx_clip == null:
+		return 0.0
+	var dur: float = qlx_clip.duration_ms()
+	var elapsed := qlx_anchor_pos_ms if qlx_paused else qlx_anchor_pos_ms + maxf(0.0, Time.get_ticks_usec() / 1000.0 - qlx_anchor_now_ms) * qlx_rate
+	if not qlx_loop:
+		return minf(dur, maxf(0.0, elapsed))
+	return fposmod(elapsed, dur) if dur > 0.0 else 0.0
+
+func _step_qlx() -> void:
+	if qlx_clip == null:
+		return
+	var dur: float = qlx_clip.duration_ms()
+	var elapsed := qlx_anchor_pos_ms if qlx_paused else qlx_anchor_pos_ms + maxf(0.0, Time.get_ticks_usec() / 1000.0 - qlx_anchor_now_ms) * qlx_rate
+	var finished := not qlx_loop and dur > 0.0 and elapsed >= dur
+	var pos_ms := dur if finished else (fposmod(elapsed, dur) if qlx_loop and dur > 0.0 else maxf(0.0, elapsed))
+	var frame_count := int(qlx_clip.frame_count())
+	var frame_idx := maxi(0, frame_count - 1) if finished else int(qlx_clip.frame_index_at_ms(pos_ms))
+	if frame_idx != qlx_last_frame or qlx_texture == null:
+		var rgba: PackedByteArray = qlx_clip.decode_rgba8(frame_idx)
+		if rgba.is_empty():
+			if not qlx_completed:
+				qlx_completed = true
+				if not video_playback_id.is_empty():
+					host.events.append({"type": "video-result", "id": projection_id, "playbackId": video_playback_id, "outcome": "error"})
+			return
+		var w := int(qlx_clip.width())
+		var h := int(qlx_clip.height())
+		if qlx_image == null or qlx_texture == null or qlx_image.get_width() != w or qlx_image.get_height() != h:
+			qlx_image = Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, rgba)
+			qlx_texture = ImageTexture.create_from_image(qlx_image)
+			if is_instance_valid(image_node) and image_node is TextureRect:
+				image_node.set("texture", qlx_texture)
+		else:
+			qlx_image.set_data(w, h, false, Image.FORMAT_RGBA8, rgba)
+			qlx_texture.update(qlx_image)
+		qlx_last_frame = frame_idx
+	if finished and not qlx_completed:
+		qlx_completed = true
+		if not video_playback_id.is_empty():
+			host.events.append({"type": "video-result", "id": projection_id, "playbackId": video_playback_id, "outcome": "ended"})
 
 func _draw() -> void:
 	if box_style.is_empty() or size.x <= 0 or size.y <= 0:

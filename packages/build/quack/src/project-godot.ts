@@ -15,6 +15,7 @@ import { buildSceneScriptBundle } from './project-scene-bundle'
 import { createSceneTargetEntry } from './project-scene-entry'
 import { emitQuaTargetBundleManifest } from './project-target-bundle'
 import { readQpkSummary } from './qpk-reader'
+import { vendorStandaloneQualixCrate } from './vendor-qualix'
 import { WorkspaceManager } from './workspace/workspace'
 
 export interface QuaGodotWorkspaceBuildOptions {
@@ -159,10 +160,16 @@ async function generateGodotShell(stage: string, hostPackage: string, project: N
   await mkdir(join(addon, 'runtime/vendor/quaaudio'), { recursive: true })
   for (const file of ['Cargo.toml', 'src'])
     await cp(resolve(hostPackage, '../../quaaudio/native', file), join(addon, 'runtime/vendor/quaaudio', file), { recursive: true })
+  await vendorStandaloneQualixCrate(resolve(hostPackage, '../../qualix/crates/qualix'), join(addon, 'runtime/vendor/qualix'))
   for (const file of ['Cargo.toml', 'Cargo.lock', 'src'])
     await cp(join(hostPackage, 'runtime', file), join(addon, 'runtime', file), { recursive: true })
   const cargoToml = await readFile(join(addon, 'runtime/Cargo.toml'), 'utf8')
-  await writeFile(join(addon, 'runtime/Cargo.toml'), cargoToml.replace('../../../quaaudio/native', 'vendor/quaaudio'))
+  await writeFile(
+    join(addon, 'runtime/Cargo.toml'),
+    cargoToml
+      .replace('../../../quaaudio/native', 'vendor/quaaudio')
+      .replace('../../../qualix/crates/qualix', 'vendor/qualix'),
+  )
   await writeFile(join(addon, 'runtime/.gdignore'), '')
   const release = target.build.profile === 'release'
   const cargoTarget = join(resolve(options.cwd), 'node_modules/.cache/qua-godot-runtime')

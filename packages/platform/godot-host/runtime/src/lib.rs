@@ -1,6 +1,7 @@
 use godot::prelude::*;
 use rquickjs::{Context, Ctx, Function, IntoJs, Runtime, TypedArray, Value};
 use std::collections::VecDeque;
+use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -363,5 +364,127 @@ impl QuaJsRuntime {
         // Context must be dropped before its runtime, including editor reload/quit.
         self.context.take();
         self.runtime.take();
+    }
+}
+
+/// Software decoder for `.qlx` v8 streams in Godot projections.
+#[derive(GodotClass)]
+#[class(base=RefCounted, init)]
+struct QuaLixVideoClip {
+    decoder: Option<qualix::Decoder<Cursor<Vec<u8>>>>,
+    rgba: Vec<u8>,
+    error: String,
+    base: Base<RefCounted>,
+}
+
+#[godot_api]
+impl QuaLixVideoClip {
+    #[func]
+    fn open(&mut self, bytes: PackedByteArray) -> bool {
+        self.close();
+        self.error.clear();
+        let raw = bytes.to_vec();
+        if raw.len() < 4 || raw[..3] != qualix::SIGNATURE || raw[3] != qualix::FORMAT_VERSION {
+            self.error = "Unsupported or truncated QuaLix v8 stream".to_string();
+            return false;
+        }
+        match qualix::Decoder::open(Cursor::new(raw), qualix::DEFAULT_BUDGET) {
+            Ok(decoder) => {
+                self.decoder = Some(decoder);
+                true
+            }
+            Err(err) => {
+                self.error = err.to_string();
+                false
+            }
+        }
+    }
+
+    #[func]
+    fn width(&self) -> i64 {
+        self.decoder.as_ref().map_or(0, |d| i64::from(d.info().width))
+    }
+
+    #[func]
+    fn height(&self) -> i64 {
+        self.decoder.as_ref().map_or(0, |d| i64::from(d.info().height))
+    }
+
+    #[func]
+    fn frame_count(&self) -> i64 {
+        self.decoder.as_ref().map_or(0, |d| i64::from(d.info().frames))
+    }
+
+    #[func]
+    fn duration_ms(&self) -> f64 {
+        let Some(decoder) = &self.decoder else {
+            return 0.0;
+        };
+        let info = decoder.info();
+        if info.frames == 0 || info.fps_num == 0 || info.fps_den == 0 {
+            return 0.0;
+        }
+        (info.frames as f64) * 1000.0 * (info.fps_den as f64) / (info.fps_num as f64)
+    }
+
+    #[func]
+    fn frame_index_at_ms(&self, pos_ms: f64) -> i64 {
+        let Some(decoder) = &self.decoder else {
+            return 0;
+        };
+        let info = decoder.info();
+        if info.frames <= 1 || info.fps_num == 0 || info.fps_den == 0 {
+            return 0;
+        }
+        let max_idx = (info.frames - 1) as f64;
+        ((pos_ms * (info.fps_num as f64)) / (1000.0 * (info.fps_den as f64)))
+            .floor()
+            .clamp(0.0, max_idx) as i64
+    }
+
+    #[func]
+    fn decode_rgba8(&mut self, index: i64) -> PackedByteArray {
+        let Some(decoder) = &mut self.decoder else {
+            return PackedByteArray::new();
+        };
+        if index < 0 {
+            return PackedByteArray::new();
+        }
+        let info = decoder.info();
+        let Ok(frame_idx) = u32::try_from(index) else {
+            return PackedByteArray::new();
+        };
+        match decoder.decode(frame_idx) {
+            Ok(frame) => match info.color {
+                qualix::Color::Srgb8 => PackedByteArray::from(frame.pixels),
+                qualix::Color::Pq10 | qualix::Color::Hlg10 => {
+                    self.rgba.resize(frame.pixels.len(), 0);
+                    for (src, dst) in frame.pixels.chunks_exact(4).zip(self.rgba.chunks_exact_mut(4))
+                    {
+                        let v = u32::from_le_bytes([src[0], src[1], src[2], src[3]]);
+                        dst[0] = ((v & 0x3ff) >> 2) as u8;
+                        dst[1] = (((v >> 10) & 0x3ff) >> 2) as u8;
+                        dst[2] = (((v >> 20) & 0x3ff) >> 2) as u8;
+                        dst[3] = (((v >> 30) & 0x3) * 85) as u8;
+                    }
+                    PackedByteArray::from(self.rgba.as_slice())
+                }
+            },
+            Err(err) => {
+                self.error = err.to_string();
+                PackedByteArray::new()
+            }
+        }
+    }
+
+    #[func]
+    fn last_error(&self) -> GString {
+        self.error.as_str().into()
+    }
+
+    #[func]
+    fn close(&mut self) {
+        self.decoder = None;
+        self.rgba.clear();
     }
 }

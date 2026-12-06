@@ -248,6 +248,9 @@ func _cleanup() -> void:
 		var index := AudioServer.get_bus_index(bus)
 		if index >= 0: AudioServer.remove_bus(index)
 	owned_audio_buses.clear()
+	for res in resources.values():
+		if res != null and res is Object and res.has_method("close"):
+			res.close()
 	resources.clear()
 	for path in media_files.values(): DirAccess.remove_absolute(path)
 	media_files.clear()
@@ -367,7 +370,11 @@ func _call(method: String, args: Dictionary) -> Dictionary:
 					if child.get_script() == ProjectionNode: _remove_node(child)
 		"node_parent":
 			if is_instance_valid(node):
-				if args.has("parent"): node.reparent(nodes[args.parent])
+				if args.has("parent"):
+					var target_parent = nodes.get(args.parent)
+					if is_instance_valid(target_parent):
+						if node.get_parent() == null: target_parent.add_child(node)
+						elif node.get_parent() != target_parent: node.reparent(target_parent)
 				elif node.get_parent(): node.get_parent().remove_child(node)
 		"node_visible":
 			if is_instance_valid(node): node.visible = args.get("visible", true)
@@ -399,6 +406,9 @@ func _call(method: String, args: Dictionary) -> Dictionary:
 			var lines := maxf(1, roundf(measured.y / font.get_height(font_size)))
 			return {"value": {"width": measured.x, "height": lines * float(style.get("lineHeight", font.get_height(font_size)))}}
 		"resource_release":
+			var released = resources.get(id)
+			if released != null and released is Object and released.has_method("close"):
+				released.close()
 			resources.erase(id)
 			if media_files.has(id):
 				DirAccess.remove_absolute(media_files[id])
@@ -430,6 +440,9 @@ func _call(method: String, args: Dictionary) -> Dictionary:
 			for child in get_children():
 				if child.get_script() == ProjectionNode: child.queue_free()
 			nodes.clear()
+			for res in resources.values():
+				if res is Object and res.has_method("close"):
+					res.close()
 			resources.clear()
 			fonts.clear()
 			font_variations.clear()
@@ -507,17 +520,27 @@ func _create_resource(args: Dictionary, bytes: PackedByteArray) -> Dictionary:
 			font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
 			resource = font
 		"video":
-			if bytes.slice(0, 4).get_string_from_ascii() != "OggS": return {"error": "Godot video requires Theora in Ogg; configure video.format: ogv for this asset target."}
-			DirAccess.make_dir_recursive_absolute("user://qua-media/" + str(get_instance_id()))
-			var path := "user://qua-media/" + str(get_instance_id()) + "/" + id.sha256_text() + ".ogv"
-			var file := FileAccess.open(path, FileAccess.WRITE)
-			if not file: return {"error": "Cannot prepare Godot video decoder file"}
-			file.store_buffer(bytes)
-			file.close()
-			var video := VideoStreamTheora.new()
-			video.file = path
-			resource = video
-			media_files[id] = path
+			if bytes.size() >= 4 and bytes[0] == 0x51 and bytes[1] == 0x4C and bytes[2] == 0x58 and bytes[3] == 0x08 and ClassDB.class_exists("QuaLixVideoClip"):
+				var clip = ClassDB.instantiate("QuaLixVideoClip")
+				if clip == null or not clip.open(bytes):
+					return {"error": "Godot could not decode QuaLix video: " + (clip.last_error() if clip != null else id)}
+				resource = clip
+				description.width = clip.width()
+				description.height = clip.height()
+				description.duration = clip.duration_ms()
+			elif bytes.slice(0, 4).get_string_from_ascii() != "OggS":
+				return {"error": "Godot video requires QuaLix (.qlx) or Theora in Ogg; configure video.format: qlx or ogv for this asset target."}
+			else:
+				DirAccess.make_dir_recursive_absolute("user://qua-media/" + str(get_instance_id()))
+				var path := "user://qua-media/" + str(get_instance_id()) + "/" + id.sha256_text() + ".ogv"
+				var file := FileAccess.open(path, FileAccess.WRITE)
+				if not file: return {"error": "Cannot prepare Godot video decoder file"}
+				file.store_buffer(bytes)
+				file.close()
+				var video := VideoStreamTheora.new()
+				video.file = path
+				resource = video
+				media_files[id] = path
 		"audio":
 			if bytes.slice(0, 4).get_string_from_ascii() == "OggS":
 				resource = AudioStreamOggVorbis.load_from_buffer(bytes)
