@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/quaengine-readme-dark.png" />
-    <img src="assets/brand/quaengine-readme-light.png" alt="QuaEngine — a TypeScript visual novel engine, with its pink-haired mascot and four rendering targets." width="960" />
+    <img src="assets/brand/quaengine-readme-light.png" alt="QuaEngine, a visual novel engine. A ribbon-haired girl holds a scriptbook on a seaside platform at cherry-blossom dusk." width="960" />
   </picture>
 </h1>
 
@@ -255,7 +255,7 @@ Contributions to runtime behavior, platform parity, plugins, examples, and docum
 
 ## Brand and license
 
-QuaEngine and QuaDevTeam share an original pink-haired chibi identity. The [brand kit](assets/brand/README.md) includes the portrait, upload-ready avatars, project and organization wordmarks, social previews, and reproducible generation details.
+QuaEngine’s emblem is a pink scriptbook with a Q inside a cherry blossom. A cream pencil rests across the Editor edition. The pink-haired portrait belongs to QuaDevTeam. See the [brand kit](assets/brand/README.md) for artwork and export instructions.
 
 The standalone IDE's first-party source under `packages/editor/`, including its built-in Character Editor and Novel Writer, uses **[MPL-2.0](packages/editor/LICENSE)**. Other source packages use **Apache-2.0** unless stated otherwise. These are directory-specific licenses, not a choice of either license for IDE code.
 

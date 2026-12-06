@@ -1,10 +1,39 @@
 {
-  "model": "openai/gpt-image-2.5-flare",
-  "provider": "Replicate CLI",
-  "quality": "medium",
-  "predictionId": "svsng3rpfhrmw0d0rk3vz4w4k0",
-  "date": "2026-09-21",
-  "sourcePrompt": "prompts/chibi-mascot-medium.txt",
-  "reference": "User-provided chibi illustration, used as a style reference only; not distributed in the brand kit.",
-  "notes": "Original pink bob-haired chibi guide, mint star hairpin and ribbon. Visually reviewed at source resolution. No WIP label. Opaque warm cream background."
+  "projectMark": {
+    "asset": "sakura-scriptbook.webp",
+    "provider": "OpenAI built-in ImageGen",
+    "sourcePrompt": "prompts/sakura-scriptbook.txt",
+    "sourceSize": [
+      1254,
+      1254
+    ],
+    "sha256": "66273c0ae918ca0e7999887e95b9f469bd8709a136fa375a529b0c6d2c736137",
+    "favicon": "quaengine-favicon.svg",
+    "notes": "Transparent scriptbook illustration. The compact favicon is a separately drawn SVG.",
+    "reference": "Earlier scriptbook design; revised binding and softer cover highlight."
+  },
+  "coverIllustration": {
+    "asset": "seaside-platform.webp",
+    "provider": "OpenAI built-in ImageGen",
+    "sourcePrompt": "prompts/seaside-platform.txt",
+    "sourceSize": [
+      1536,
+      1024
+    ],
+    "sha256": "90189e98f2d5e89c86b67d4e369eddef3f7b16700c7ae1fa82e03067cc1a9ba6",
+    "reference": "An earlier ImageGen composition of the same platform.",
+    "notes": "Unlettered sakura dusk plate. Type and rounded corners are applied during export."
+  },
+  "teamPortrait": {
+    "asset": "mascot.png",
+    "identity": "QuaDevTeam",
+    "model": "openai/gpt-image-2.5-flare",
+    "provider": "Replicate CLI",
+    "quality": "medium",
+    "predictionId": "svsng3rpfhrmw0d0rk3vz4w4k0",
+    "date": "2026-09-21",
+    "sourcePrompt": "prompts/chibi-mascot-medium.txt",
+    "reference": "User-provided chibi illustration, used as a style reference only; not distributed in the brand kit.",
+    "notes": "Original pink bob-haired chibi guide, mint star hairpin and ribbon. Visually reviewed at source resolution. No WIP label. Opaque warm cream background."
+  }
 }

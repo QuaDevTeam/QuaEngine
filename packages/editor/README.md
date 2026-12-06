@@ -476,7 +476,7 @@ QS 文档工具栏可打开底部「语句属性」，表单直接编辑同一�
 
 点击标题栏的应用菜单按钮，选择“文件 → 生产打包…”（⌘/Ctrl Shift B）；macOS 系统菜单栏也保留同一入口。统一下拉菜单集中提供文件、编辑、终端和视图操作，标题栏保持 `Qua / Editor` 品牌标题。支持 Web 生产目录、macOS 原生 `.app`，以及 Windows 和 Linux 本机的游戏发布目录，提供日志、取消和产物定位。构建前保存当前文档，应用图标、Developer ID 签名和公证在 `qua.project.*` 配置。参见[生产构建配置](../build/quack/docs/production-build.md)。
 
-编辑器自身使用[专属应用图标](../../assets/brand/quaeditor-icon.png)：现有角色配薄荷绿铅笔和圆角底板。`python3 scripts/brand/editor.py` 可重新导出设计；Electron 构建会自动生成 `electron/dist/icons/quaeditor.{png,icns,ico}`，其中 PNG 用于窗口和 macOS Dock。未来编辑器安装包需将 ICNS/ICO 接入应用包或可执行文件元数据；图标资源导出不等于完成安装包签名。游戏产物继续使用项目配置中的图标。
+编辑器的[应用图标](../../assets/brand/quaeditor-icon.png)是一册圆脊的樱花粉剧本，书角搭着一支奶油色铅笔。按[品牌素材导出说明](../../assets/brand/README.md)运行 `scripts/brand/editor.py` 可单独生成图稿。Electron 构建生成的 PNG 用于窗口和 macOS Dock，发布打包分别使用 ICNS、ICO 和 PNG。游戏产物使用各自项目配置的图标。
 
 构建日志按错误、警告、完成信息和构建阶段轻量高亮，并标出文件位置、链接及耗时/大小。输出仍是可复制的纯文本，最多显示最近 1200 行。日志和搜索高级选项复用 `@quajs/editor-controls` 的 `disclosure`：支持展开/收起过渡、原生键盘操作、保留子控件状态，并遵循“减少动态效果”偏好。
 

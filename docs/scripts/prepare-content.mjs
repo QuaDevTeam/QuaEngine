@@ -132,7 +132,12 @@ await createSocialImages(socialImages);
 await pruneSocialImages(referencedImages);
 await writeFile(path.join(docs, '.generated/social-images.json'), JSON.stringify(socialImages, null, 2) + '\n');
 await mkdir(path.join(docs, 'static/brand'), { recursive: true });
-for (const name of ['mascot.webp', 'avatar-96.webp', 'quaengine-icon.png', 'quaengine-favicon.png', 'quaengine-banner.png', 'quaengine-social.png', 'quadevteam-icon.png', 'quadevteam-logo.png']) {
+const brandAssets = [
+  'quaengine-icon.png', 'quaengine-icon.svg', 'quaengine-favicon.svg', 'quaengine-favicon.png', 'avatar-96.webp',
+  'quaengine-banner.png', 'quaengine-social.png', 'seaside-platform-900.webp', 'quaeditor-icon.png',
+  'quadevteam-icon.png', 'quadevteam-logo.png', 'mascot.webp'
+];
+for (const name of brandAssets) {
   await cp(path.join(root, 'assets/brand', name), path.join(docs, 'static/brand', name));
 }
 await writeFile(path.join(docs, '.generated/sources.json'), JSON.stringify(sources.map(item => ({ ...item, route: route(item.destination) })), null, 2) + '\n');

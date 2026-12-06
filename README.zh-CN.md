@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/quaengine-readme-zh-dark.png" />
-    <img src="assets/brand/quaengine-readme-zh-light.png" alt="QuaEngine — TypeScript 视觉小说引擎，配有粉发吉祥物。" width="960" />
+    <img src="assets/brand/quaengine-readme-zh-light.png" alt="QuaEngine 视觉小说引擎。樱色黄昏，系着发带的女孩抱着剧本站在海边站台上。" width="960" />
   </picture>
 </h1>
 
@@ -233,7 +233,7 @@ pnpm native:verify
 
 ## 品牌与许可
 
-QuaEngine 与 QuaDevTeam 共用粉发吉祥物形象。[品牌素材](assets/brand/README.md)提供头像、横幅、标识、社交图片与可复现的导出方式。
+QuaEngine 的标志是一本樱花粉剧本册，封面的五瓣花里印着字母 Q。Editor 的书角搭着一支奶油色铅笔。粉发头像专属 QuaDevTeam。图稿和导出方式见[品牌素材](assets/brand/README.md)。
 
 `packages/editor/` 下的独立 IDE 第一方源码及内置角色编辑器、Novel Writer 使用 **[MPL-2.0](packages/editor/LICENSE)**。其他源码包除特别说明外使用 **Apache-2.0**；这是目录分别适用的许可。
 

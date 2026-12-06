@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Compose the Editor app icon from the reviewed mascot (Pillow required)."""
-from pathlib import Path
+"""Export the Editor's continuous-corner desktop icon."""
+from io import BytesIO
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-ROOT = Path(__file__).resolve().parents[2]
-BRAND = ROOT / 'assets/brand'
+from artwork import BRAND, INK, scriptbook
+from resvg_py import svg_to_bytes
+
 ICON_SIZE = 1024
 TILE_INSET = 100
 TILE_SIZE = ICON_SIZE - 2 * TILE_INSET
@@ -44,59 +45,42 @@ def squircle_mask(scale):
     return mask
 
 
-def export_editor(portrait=None):
-    portrait = (portrait or Image.open(BRAND / 'mascot.png')).convert('RGBA')
-    if portrait.size != (1024, 1024):
-        raise ValueError('Expected the reviewed 1024 x 1024 source portrait')
-    scale = 3
-    # Keep the reviewed composition in its original 896-unit authoring space.
-    # Scale the complete artwork together, then clip it to the app silhouette.
-    artwork = portrait.resize((896 * scale, 896 * scale), Image.Resampling.LANCZOS)
-
-    # A mint pencil distinguishes the authoring app without covering the face.
-    pencil = Image.new('RGBA', (144 * scale, 432 * scale))
-    draw = ImageDraw.Draw(pencil)
-    def box(bounds, **options):
-        draw.rounded_rectangle(tuple(v * scale for v in bounds), **options)
-    def polygon(points, color):
-        draw.polygon([(x * scale, y * scale) for x, y in points], fill=color)
-    box((20, 12, 124, 90), radius=26 * scale, fill='#e9a5b9')
-    box((20, 64, 124, 324), radius=0, fill='#8abfa7')
-    box((20, 88, 46, 324), radius=0, fill='#b3d9c5')
-    box((101, 88, 124, 324), radius=0, fill='#69a78e')
-    box((20, 58, 124, 89), radius=0, fill='#fff4df')
-    box((20, 82, 124, 89), radius=0, fill='#e4d2b8')
-    polygon([(20, 324), (124, 324), (72, 414)], '#efd1a8')
-    polygon([(101, 324), (124, 324), (72, 414)], '#d7b58f')
-    polygon([(54, 383), (90, 383), (72, 414)], '#53454e')
-    pencil = pencil.rotate(-38, resample=Image.Resampling.BICUBIC, expand=True)
-    outline = pencil.getchannel('A').filter(ImageFilter.MaxFilter(12 * scale + 1))
-    sticker = Image.new('RGBA', pencil.size, '#fffaf6')
-    sticker.putalpha(outline)
-    sticker.alpha_composite(pencil)
-    position = (int(724 * scale - pencil.width / 2), int(694 * scale - pencil.height / 2))
-    shade = Image.new('RGBA', pencil.size, '#53454e')
-    shade.putalpha(outline.filter(ImageFilter.GaussianBlur(6 * scale)).point(lambda a: a * 0.24))
-    artwork.alpha_composite(shade, (position[0], position[1] + 5 * scale))
-    artwork.alpha_composite(sticker, position)
-
+def export_editor():
+    scale = 2
     mask = squircle_mask(scale)
-    canvas = Image.new('RGBA', mask.size)
-    shadow = Image.new('RGBA', mask.size, '#40363c')
-    shadow.putalpha(mask.filter(ImageFilter.GaussianBlur(8 * scale)).point(lambda a: a * 0.16))
-    canvas.alpha_composite(shadow, (0, 5 * scale))
+    tile_px = TILE_SIZE * scale
+    art = Image.new('RGBA', (tile_px, tile_px), '#e8a2bf')
+    book = scriptbook(round(tile_px * 0.91))
+    art.alpha_composite(book, (round(tile_px * 0.018), round(tile_px * 0.022)))
+
+    # The cream pencil crosses the lower right page edge, leaving the blossom visible.
+    pencil = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+      <g transform="translate(65 111) rotate(-48)" stroke-linejoin="round">
+        <path d="m0 0 15-7h46q4 0 4 4v6q0 4-4 4H15Z"
+              fill="#f5c69f" stroke="#713d54" stroke-width="2.4"/>
+        <path d="M15-7h37V7H15l2-7Z" fill="#fff6e6"/>
+        <path d="M17 1h35v6H15Z" fill="#e9beca"/>
+        <path d="M50-7h6V7h-6Z" fill="#ac5478"/>
+        <path d="M56-7h5q4 0 4 4v6q0 4-4 4h-5Z" fill="#e579a2"/>
+        <path d="m0 0 6-3 1 5Z" fill="#713d54"/>
+      </g>
+    </svg>"""
+    nib = svg_to_bytes(svg_string=pencil, width=tile_px, skip_system_fonts=True)
+    art.alpha_composite(Image.open(BytesIO(nib)).convert('RGBA'))
+
     tile = Image.new('RGBA', mask.size)
-    tile.paste(artwork.resize((TILE_SIZE * scale, TILE_SIZE * scale), Image.Resampling.LANCZOS),
-               (TILE_INSET * scale, TILE_INSET * scale))
+    tile.paste(art, (TILE_INSET * scale, TILE_INSET * scale))
     tile.putalpha(mask)
-    canvas.alpha_composite(tile)
-    # The highlight follows the same silhouette; no separate circular border.
-    edge = Image.new('RGBA', mask.size, '#fffaf6')
+    edge = Image.new('RGBA', mask.size, '#c888a4')
     edge.putalpha(ImageChops.subtract(mask, mask.filter(ImageFilter.MinFilter(2 * scale + 1))))
-    canvas.alpha_composite(edge)
+    tile.alpha_composite(edge)
+    shadow = Image.new('RGBA', mask.size, INK)
+    shadow.putalpha(mask.filter(ImageFilter.GaussianBlur(8 * scale)).point(lambda a: a * 0.18))
+    canvas = Image.new('RGBA', mask.size)
+    canvas.alpha_composite(shadow, (0, 5 * scale))
+    canvas.alpha_composite(tile)
     canvas.resize((ICON_SIZE, ICON_SIZE), Image.Resampling.LANCZOS).save(BRAND / 'quaeditor-icon.png', optimize=True)
 
 
 if __name__ == '__main__':
     export_editor()
-    print('Exported assets/brand/quaeditor-icon.png')

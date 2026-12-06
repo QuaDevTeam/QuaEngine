@@ -1,73 +1,48 @@
-# QuaEngine / QuaDevTeam brand kit
+# QuaEngine brand kit
 
-The shared identity is an original, simple chibi guide: strawberry-pink bob, mint star hairpin and ribbon, dark oval eyes, peach cheeks, and a small smile. The cream, sakura and mint palette also defines the documentation site. Current artwork has **no WIP label**.
+| | Identity | Master and exports |
+| --- | --- | --- |
+| <img src="quaengine-icon.png" width="72" height="72" alt=""> | **QuaEngine.** A sakura-pink scriptbook with a rounded spine, a short ribbon bookmark and a Q printed inside an ivory cherry blossom. | [Illustrated master](sakura-scriptbook.webp) · [Small vector mark](quaengine-favicon.svg) · [1024 px PNG](quaengine-icon.png) · [64 px favicon](quaengine-favicon.png) |
+| <img src="quaeditor-icon.png" width="72" height="72" alt=""> | **QuaEngine Editor.** A cream pencil crosses the scriptbook on a rose-colored tile. | [1024 px RGBA PNG](quaeditor-icon.png) |
+| <img src="mascot.webp" width="72" height="72" alt=""> | **QuaDevTeam.** The pink-haired portrait with the mint hairpin is the development team’s identity. | [Portrait master](mascot.png) · [Organization avatar](quadevteam-icon.png) · [Team wordmark](quadevteam-logo.png) |
 
-## Files
+## Covers
 
-| File                                                                                                  | Use                                                                             |
-| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [mascot.png](mascot.png)                                                                              | Reviewed 1024 × 1024 source illustration                                        |
-| [mascot.webp](mascot.webp)                                                                            | 640 × 640 optimized website illustration                                        |
-| [avatar-96.webp](avatar-96.webp)                                                                      | 96 × 96 navigation / small avatar                                               |
-| [quadevteam-icon.png](quadevteam-icon.png)                                                            | 1024 × 1024 organization avatar                                                 |
-| [quaengine-icon.png](quaengine-icon.png)                                                              | 1024 × 1024 project avatar                                                      |
-| [quaeditor-icon.png](quaeditor-icon.png)                                                              | 1024 × 1024 Editor app icon: macOS squircle mascot tile and mint editing pencil |
-| [quaengine-favicon.png](quaengine-favicon.png)                                                        | 64 × 64 browser icon                                                            |
-| [quaengine-banner.png](quaengine-banner.png)                                                          | 1280 × 640 general-purpose brand banner                                         |
-| [quaengine-readme-light.png](quaengine-readme-light.png) / [dark](quaengine-readme-dark.png)          | 1600 × 600 English README covers                                                |
-| [quaengine-docs-light.png](quaengine-docs-light.png) / [dark](quaengine-docs-dark.png)                | 1440 × 1100 actual Chinese documentation screenshots                            |
-| [quaengine-readme-zh-light.png](quaengine-readme-zh-light.png) / [dark](quaengine-readme-zh-dark.png) | 1600 × 600 Chinese README covers                                                |
-| [quaengine-docs-en-light.png](quaengine-docs-en-light.png) / [dark](quaengine-docs-en-dark.png)       | 1440 × 1100 actual English documentation screenshots                            |
-| [readme-previews.json](readme-previews.json)                                                          | Screenshot source, viewport, browser and capture date                           |
-| [quaengine-social.png](quaengine-social.png)                                                          | 1200 × 600 repository / website social preview                                  |
-| [quadevteam-logo.png](quadevteam-logo.png)                                                            | 960 × 320 organization wordmark                                                 |
-| [generation.json](generation.json)                                                                    | Model, quality, prediction ID and provenance                                    |
-| [Final prompt](prompts/chibi-mascot-medium.txt)                                                       | Reproducible generation specification                                           |
+[![QuaEngine cover with a seaside station illustration](quaengine-readme-light.png)](quaengine-readme-light.png)
 
-The avatars have an opaque cream background. The Editor icon has transparent outer margins around its continuous-corner cream tile. SVGs embed the matching raster export, so they work as standalone files and in image elements. Older candidates and prompts are historical exploration, not current brand variants.
+| Use | Size | Artwork |
+| --- | --- | --- |
+| English README | 1600 × 600 | [Light](quaengine-readme-light.png) · [Dark](quaengine-readme-dark.png) |
+| 简体中文 README | 1600 × 600 | [浅色](quaengine-readme-zh-light.png) · [深色](quaengine-readme-zh-dark.png) |
+| Project banner | 1280 × 640 | [PNG](quaengine-banner.png) |
+| Repository social preview | 1200 × 600 | [PNG](quaengine-social.png) |
+| Unlettered illustration | 1536 × 1024 | [Seaside platform](seaside-platform.webp) |
 
-## Generation and export
+The cover pairs STIX Two Text and Songti with an original ImageGen illustration. The pink book in the cover scene echoes the project emblem. Both paper colors use the same print, with a 51 px transparent corner radius on the README images. The small SVG uses fewer ink lines and a 28-unit radius on a 128-unit canvas. Its PNG fallback is rasterized from that SVG. The English and Chinese READMEs select covers with GitHub-compatible `<picture>` markup and a light fallback.
 
-Generated through **Replicate CLI**, model **openai/gpt-image-2.5-flare**, quality **medium**, on 2026-09-21. The user-provided chibi image was a style reference only and is not redistributed. The selected source was visually reviewed before integration. Typography is composed locally so the brand name is exact.
+## Export
 
-Install Pillow in your Python environment, then run from the repository root:
+From the repository root, with Python, Pillow and resvg-py available:
 
 ```bash
-python3 scripts/brand/export.py --font '/System/Library/Fonts/Supplemental/Arial Rounded Bold.ttf'
+python3 scripts/brand/export.py
+node packages/editor/electron/scripts/build-icons.mjs
 ```
 
-The Chinese covers use the local macOS STHeiti font by default. On another platform, also pass `--font-cjk /path/to/cjk-font.ttf` and supply local fonts you may use for rendering. The font is not redistributed. The exporter updates the canonical PNG/WebP files, `demo/public/{icon,favicon}.png`, and the Vue starter's `assets/app/{icon,favicon}.png`. Existing project manifest paths remain valid. `docs/scripts/prepare-content.mjs` copies the web assets to the ignored docs static directory.
+For an isolated Python environment, prefix the Python command with `uv run --no-project --with Pillow --with resvg-py`. Export uses local fonts. On other systems pass `--title-font /path/to/serif.ttf --font-cjk /path/to/cjk.ttc`. The exporter reads the [scriptbook](sakura-scriptbook.webp), [favicon drawing](quaengine-favicon.svg) and [station illustration](seaside-platform.webp), refreshes the covers, and writes the project placeholders in the Demo and Vue starter. The docs build copies the web assets from this directory.
 
-## Editor application icon
+- To regenerate only the README covers, run `python3 scripts/brand/readme.py`. Its typeface overrides are `--font` and `--font-cjk`.
+- To regenerate only the Editor master, run `python3 scripts/brand/editor.py`. The 824 px continuous-corner tile sits inside a transparent 1024 px canvas with a 100 px inset. This footprint is for flattened desktop icons. See [Apple’s app icon guidance](https://developer.apple.com/design/human-interface-guidelines/app-icons).
+- Electron consumes the Editor master for `dist/icons/quaeditor.{png,icns,ico}`. The window and macOS Dock use the PNG. Release packaging selects ICNS for macOS, ICO for Windows and PNG for Linux. Game project manifests specify their own icons.
+- To also regenerate the team portrait exports, pass `--team-font '/System/Library/Fonts/Supplemental/Arial Rounded Bold.ttf'` to `export.py`. The original portrait and its [generation prompt](prompts/chibi-mascot-medium.txt) belong to QuaDevTeam. See the [scriptbook prompt](prompts/sakura-scriptbook.txt), [cover prompt](prompts/seaside-platform.txt) and [provenance record](generation.json) for the project artwork.
+- The organization [profile avatar](https://github.com/organizations/QuaDevTeam/settings/profile) uses `quadevteam-icon.png`. The repository [social preview](https://github.com/QuaDevTeam/QuaEngine/settings) uses `quaengine-social.png`. Those settings are managed on GitHub.
 
-`scripts/brand/editor.py` composes the existing reviewed mascot with a mint pencil, continuous-corner squircle and subtle shadow; it does not regenerate the character. It runs as part of the full brand export, or independently with `python3 scripts/brand/editor.py` (no font required).
+## Documentation previews
 
-The flattened desktop icon uses an **824 × 824 px tile centered on a 1024 × 1024 px transparent canvas** (100 px inset), matching the visible footprint measured in macOS system app icons. Three Bézier segments ease each corner into the straight edges; do not substitute a circular `rounded_rectangle`. The complete mascot/pencil composition scales together and is clipped to that silhouette, so decoration cannot enlarge its footprint. A restrained shadow stays within the transparent margin. Review the export at small sizes and beside system apps in the actual Dock after regenerating.
+Build the docs, start a fresh production preview and run `node scripts/brand/capture-docs.mjs`. The capture visits the first-scene tutorial in both languages, checks the language and QuaScript highlighting, and records the actual page in both themes. Set `DOCS_TEST_URL` and `CHROME_PATH` to override the preview URL or browser.
 
-Reference: [Apple Human Interface Guidelines — App icons](https://developer.apple.com/design/human-interface-guidelines/app-icons) and [Apple Design Resources](https://developer.apple.com/design/resources/). These PNG/ICNS files are flattened desktop resources for Electron's current icon path. Apple's **Icon Composer layers** instead require full-bleed, unmasked input for system masking/effects; do not feed this padded, pre-masked export into that workflow.
-
-The Electron build consumes `quaeditor-icon.png` and produces `dist/icons/quaeditor.png`, `.icns` (standard and Retina representations up to 1024 px) and `.ico` (16–256 px). Run `node packages/editor/electron/scripts/build-icons.mjs` to refresh only these platform resources. The app uses the bundled PNG for its window and macOS Dock. A future editor installer must use the ICNS/ICO for the app bundle/executable icon as well; this export is not an installer or a signing step. These assets identify the editor, independently of a game's configured icon.
-
-## GitHub placement
-
-- Organization avatar: [QuaDevTeam profile settings](https://github.com/organizations/QuaDevTeam/settings/profile), using `quadevteam-icon.png`.
-- Repository social preview: [QuaEngine settings](https://github.com/QuaDevTeam/QuaEngine/settings), using `quaengine-social.png`.
-- Project README: references the local banner automatically.
-
-The files are ready for those placements. Local exports do not imply the remote GitHub settings have been updated. A repository has a social preview rather than an organization-style avatar.
-
-## README presentation
-
-`README.md` is English; `README.zh-CN.md` is Simplified Chinese. Each uses its own language for the cover, tutorial screenshot, alt text and caption. Both READMEs use GitHub-compatible `<picture>` elements with `prefers-color-scheme` to select the matching cover and documentation screenshot. The light image is the fallback. Keep links, commands, feature summaries, license information and progress limits as real text, not text embedded in an image.
-
-`scripts/brand/readme.py` composes the covers from the existing reviewed mascot during the normal export. It does not regenerate or recolor the character. To export only the four README covers, run `python3 scripts/brand/readme.py --font '/System/Library/Fonts/Supplemental/Arial Rounded Bold.ttf'` (with `--font-cjk` when needed). To refresh the documentation screenshots, build the current docs and start a fresh production preview, then run from the repository root:
-
-```bash
-node scripts/brand/capture-docs.mjs
-```
-
-Install the docs dependencies first. The capture uses local Chrome or Playwright Chromium; `DOCS_TEST_URL` and `CHROME_PATH` can override their locations. The capture visits `/docs/getting-started/first-story/` and `/docs/en/getting-started/first-story/`, checks the document language, actual syntax highlighting, and English shell/content, then saves light/dark screenshots. `readme-previews.json` records routes, locale, build version, viewport, browser, date, and SHA-256 per image. These are documentation captures, not editor/game parity evidence.
+[English light](quaengine-docs-en-light.png) · [English dark](quaengine-docs-en-dark.png) · [中文浅色](quaengine-docs-light.png) · [中文深色](quaengine-docs-dark.png) · [Capture metadata and hashes](readme-previews.json)
 
 ## Rights
 
-Reserved QuaDevTeam brand assets, not an Apache-2.0 illustration library. See [TRADEMARKS.md](../../TRADEMARKS.md) and [LEGAL.md](../../LEGAL.md). Starter copies are development placeholders; replace them with your game's artwork before distribution.
+QuaDevTeam reserves these brand assets. Replace starter artwork with the game’s own icons before distribution. See [TRADEMARKS.md](../../TRADEMARKS.md) and [LEGAL.md](../../LEGAL.md).

@@ -126,6 +126,8 @@ Novel Writer retains its Svelte app, local data, stage review, project context, 
 
 ## Production builds
 
+The [Editor app icon](../../assets/brand/quaeditor-icon.png) pairs QuaEngine’s sakura-pink scriptbook with a cream pencil on a rose tile. Electron uses it for the window and macOS Dock. See the [brand kit](../../assets/brand/README.md) for its PNG, ICNS and ICO export path.
+
 File → Production Build or Ctrl/Cmd+Shift+B saves and stops preview, then calls the project's Quack chain. The dialog supports Web output and the host desktop application (macOS `.app` or a Windows/Linux game directory), reports real stages/bundle counts/durations, retains background progress, exposes cancellation/artifacts, and opens logs on failure. Closing it does not cancel.
 
 Identity/icons/signing/notarization belong in `qua.project.*`; credentials stay outside source. Skipped notarization is not success. Building a game is separate from Editor release or publication. See [production builds](../../docs/content/docs/en/editor/builds.md).

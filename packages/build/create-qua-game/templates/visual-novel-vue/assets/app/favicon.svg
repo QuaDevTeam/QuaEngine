@@ -1,1 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="__PROJECT_TITLE__ anime heroine favicon"><image href="favicon.png" width="64" height="64"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">QuaEngine — sakura scriptbook</title>
+  <rect width="128" height="128" rx="28" fill="#ffe5ee"/>
+  <g stroke="#743c51" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#d56089" d="m24 39 75-15c5-1 12 5 12 11l-3 62c0 6-4 10-10 10H28c-7 0-11-4-10-11Z"/>
+    <path fill="#fff6df" d="m26 85 79-56-3 63c0 5-1 8-7 8H28c-11 0-11-13-2-15Z"/>
+    <path fill="#ed8db1" d="M21 41c1-10 4-14 12-16l62-10c5-1 9 3 9 8l-4 61c0 6-3 9-9 9l-63 1c-5 0-8 2-10 5Z"/>
+    <path fill="none" stroke="#bd5f84" stroke-width="2.6" d="M35 27c-4 3-5 8-5 14l-3 45"/>
+    <path fill="#c7547d" d="m37 98 12-1-2 15-6-4-6 5Z"/>
+  </g>
+  <path fill="#fff6e6" d="m63 34 3 3 4-4c7 4 10 10 8 17 7-4 13-3 17 2l-2 4 4 2c-1 7-6 12-14 13 5 4 6 10 3 15l-4-1-2 4c-7 0-13-4-15-10-3 6-9 10-16 10l-1-4-5 1c-3-6-1-12 3-16-8-2-12-7-13-14l4-2-2-4c5-5 12-6 18-2-1-7 2-13 10-16Z"/>
+  <g fill="none" stroke="#b84972" stroke-width="5.5">
+    <ellipse cx="65" cy="60" rx="8.5" ry="10"/>
+    <path d="m67 63 8 9" stroke-linecap="round"/>
+  </g>
+</svg>

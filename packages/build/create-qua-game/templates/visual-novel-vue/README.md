@@ -26,7 +26,7 @@ The Vue renderer preset uses the current feature order: input, fonts, background
 
 ## Project Icons
 
-`assets/app/icon.png` and `assets/app/favicon.png` are QuaEngine brand placeholders for local development. Replace both with your own game artwork before distribution, and keep their paths aligned with `icons` in `qua.project.yaml`. The mascot and brand artwork are reserved by QuaDevTeam and are not covered by the source code license; see [QuaEngine trademarks](https://github.com/QuaDevTeam/QuaEngine/blob/main/TRADEMARKS.md).
+`assets/app/icon.png` and `assets/app/favicon.png` are QuaEngine brand placeholders for local development. Replace the PNG and SVG placeholders with your own game artwork before distribution, and keep their paths aligned with `icons` in `qua.project.yaml`. QuaDevTeam reserves the brand artwork under the [QuaEngine trademark policy](https://github.com/QuaDevTeam/QuaEngine/blob/main/TRADEMARKS.md).
 
 ## Web Security
 

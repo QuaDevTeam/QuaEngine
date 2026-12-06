@@ -1,30 +1,25 @@
 ---
-title: "小小向导，新的故事"
-description: "QuaEngine 与 QuaDevTeam 的共享形象和可下载品牌素材。"
+title: "QuaEngine 品牌素材"
+description: "下载 QuaEngine 的樱花剧本册标志、Editor 应用图标、海边站台横幅和 QuaDevTeam 团队头像。"
 order: 1
 ---
 
-![QuaEngine 粉发吉祥物](/brand/mascot.webp)
+![QuaEngine 横幅：女孩抱着剧本，望向樱色黄昏里的海面。](/brand/quaengine-banner.png)
 
-## 共享形象
+## 项目、编辑器与团队
 
-浅粉色短发、薄荷色星形发夹，配上一双清澈的眼睛和温和的笑容。这套新形象专门用于小尺寸头像、文档导航和项目封面，整体配色与文档站的奶油白、樱花粉和薄荷绿保持一致。
+| 预览 | 标识 | 下载 |
+| --- | --- | --- |
+| <img src="/brand/quaengine-icon.png" alt="" width="64" height="64"> | **QuaEngine** · 樱花粉剧本册的圆角书脊收进封面，奶油色五瓣花里印着 Q，书页下缘露出一截玫红书签。 | [1024 px 图标](/brand/quaengine-icon.png) · [圆角 SVG Favicon](/brand/quaengine-favicon.svg) · [PNG Favicon](/brand/quaengine-favicon.png) |
+| <img src="/brand/quaeditor-icon.png" alt="" width="64" height="64"> | **QuaEngine Editor** · 同一本剧本册放在樱粉色底板上，书角斜搭着一支奶油色铅笔。 | [1024 px 透明底 PNG](/brand/quaeditor-icon.png) |
+| <img src="/brand/mascot.webp" alt="" width="64" height="64"> | **QuaDevTeam** · 戴着薄荷星形发夹的粉发头像专用于开发团队。 | [1024 px 团队头像](/brand/quadevteam-icon.png) · [团队字标](/brand/quadevteam-logo.png) |
 
-## 下载素材
+## 横幅与封面
 
-| 用途 | 文件 |
-| --- | --- |
-| 项目头像，1024 × 1024 | [QuaEngine 图标](/brand/quaengine-icon.png) |
-| 组织头像，1024 × 1024 | [QuaDevTeam 图标](/brand/quadevteam-icon.png) |
-| 项目横幅，1280 × 640 | [QuaEngine 横幅](/brand/quaengine-banner.png) |
-| 社交预览，1200 × 600 | [社交分享预览图](/brand/quaengine-social.png) |
-| 组织标识，960 × 320 | [QuaDevTeam 字标](/brand/quadevteam-logo.png) |
-| 浏览器图标，64 × 64 | [站点 Favicon](/brand/quaengine-favicon.png) |
+剧本册和海边站台插画由 ImageGen 生成。中英文封面沿用同一幅樱色黄昏，书名在本地排版。封面与站点图标的四角均为透明圆角。
 
-横幅不包含 WIP 标签。素材使用不透明奶油色底，不是透明角色切图。
+- [项目横幅 · 1280 × 640](/brand/quaengine-banner.png)
+- [仓库社交预览 · 1200 × 600](/brand/quaengine-social.png)
+- [中英文 README 封面、插画提示词与导出说明](https://github.com/QuaDevTeam/QuaEngine/tree/main/assets/brand)
 
-## 使用与来源
-
-角色通过 Replicate CLI 的 `openai/gpt-image-2.5-flare` 模型以 `medium` 质量生成，并以作者提供的图片作为风格参考。字标和横幅由本地脚本排版导出，生成记录和最终提示词都保存在[品牌目录](https://github.com/QuaDevTeam/QuaEngine/tree/main/assets/brand)。
-
-这些素材仅用于 QuaEngine 和 QuaDevTeam 的官方标识，不随引擎代码许可作为通用角色素材包开放。使用时请遵守[品牌与许可说明](/docs/project/license)。另外，下载这里的本地素材并不代表 GitHub 组织头像或仓库设置已经同步更新。
+这些图稿是 QuaDevTeam 保留的品牌资产。使用范围见[品牌与许可说明](/docs/project/license)。

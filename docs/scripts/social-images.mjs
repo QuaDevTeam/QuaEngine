@@ -5,9 +5,9 @@ import { chromium } from 'playwright';
 
 // Versioned content hashes keep shared cards cache-safe and make repeat checks cheap.
 const template = await readFile(new URL('./social-template.html', import.meta.url), 'utf8');
-const mascot = await readFile(new URL('../../assets/brand/mascot.webp', import.meta.url));
+const mark = await readFile(new URL('../../assets/brand/quaengine-icon.png', import.meta.url));
 const font = await readFile(new URL(import.meta.resolve('@fontsource-variable/nunito/files/nunito-latin-wght-normal.woff2')));
-const signature = createHash('sha256').update(template).update(mascot).update(font).digest('hex');
+const signature = createHash('sha256').update(template).update(mark).update(font).digest('hex');
 const output = new URL('../static/og/', import.meta.url);
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
@@ -35,8 +35,8 @@ export async function createSocialImages(entries) {
     // No network requests: shared artwork and the Latin font are embedded; CJK uses host fonts.
     await page.route('**/*', route => route.abort());
     for (const entry of pending) {
-      const english = entry.route.startsWith('/docs/en');
-      const values = { ...entry, lang: english ? 'en' : 'zh-CN', label: english ? 'VISUAL NOVEL · CREATOR HANDBOOK' : '视觉小说 · 创作者手册', font: font.toString('base64'), mascot: mascot.toString('base64') };
+      const english = /^\/(?:docs\/)?en(?:\/|$)/.test(entry.route);
+      const values = { ...entry, lang: english ? 'en' : 'zh-CN', label: english ? 'VISUAL NOVEL · CREATOR HANDBOOK' : '视觉小说 · 创作者手册', font: font.toString('base64'), mark: mark.toString('base64') };
       await page.setContent(template.replace(/\{\{(\w+)\}\}/g, (_, key) => escape(values[key] ?? '')), { waitUntil: 'load' });
       await page.evaluate(async () => {
         await document.fonts.ready;
@@ -45,7 +45,7 @@ export async function createSocialImages(entries) {
         let size = 58;
         while (heading.scrollHeight > 215 && size > 28) heading.style.fontSize = `${--size}px`;
       });
-      await page.screenshot({ path: new URL(entry.image.split('/').pop(), output).pathname });
+      await page.screenshot({ omitBackground: true, path: new URL(entry.image.split('/').pop(), output).pathname });
     }
   } finally {
     await browser.close();

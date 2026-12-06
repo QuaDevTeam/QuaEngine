@@ -36,7 +36,7 @@
       <div class="qua-error-art" aria-hidden="true">
         <span class="qua-error-number">{status}</span>
         <div class="qua-error-sheet"><span></span><span></span><span></span><span></span></div>
-        <img src="/brand/mascot.webp" alt="" width="360" height="360" />
+        <img src="/brand/quaengine-icon.png" alt="" width="360" height="360" />
       </div>
     </div>
     <nav class="qua-error-links" aria-label={context.t('qua.error.explore')}>

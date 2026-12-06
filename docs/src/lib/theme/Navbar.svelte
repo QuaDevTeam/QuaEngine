@@ -10,7 +10,7 @@
 <header class="qua-header">
   <div class="qua-nav">
     <a class="qua-brand" href={resolveLocalizedHref('/', context)} aria-label={context.t('qua.brand.home')}>
-      <img src="/brand/avatar-96.webp" alt="" width="40" height="40" />
+      <img src="/brand/quaengine-favicon.svg" alt="" width="40" height="40" />
       <span>Qua<span class="brand-soft">Engine</span></span>
     </a>
     <nav class="qua-desktop-nav" aria-label={context.t('nav.primary')}>
