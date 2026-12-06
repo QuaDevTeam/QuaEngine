@@ -24,7 +24,8 @@ const GENERATED_JSC_APP_WATCH_PATH = 'scripts/native-app.mjs'
 const ASSET_INDEX_PATH = resolve(DEMO_ROOT, 'dist/assets/index.json')
 const NATIVE_FEATURES = 'native-window,native-audio-rodio,javascriptcore'
 const e2e = process.argv.includes('--e2e')
-const unsupportedArguments = process.argv.slice(2).filter(argument => argument !== '--e2e')
+const fullscreen = process.argv.includes('--fullscreen')
+const unsupportedArguments = process.argv.slice(2).filter(argument => argument !== '--e2e' && argument !== '--fullscreen')
 
 if (unsupportedArguments.length > 0) {
   throw new Error(`Unsupported native demo argument(s): ${unsupportedArguments.join(', ')}`)
@@ -143,7 +144,7 @@ async function rebuildAndLaunch() {
       await rm(CAPTURE_PATH, { force: true })
       await rm(CHECKPOINT_DIR, { recursive: true, force: true })
     }
-    nativeWindow = spawn('cargo', cargoArgs(), {
+    nativeWindow = spawn('cargo', fullscreen ? [...cargoArgs(), '--', '--fullscreen'] : cargoArgs(), {
       cwd: REPO_ROOT,
       env: {
         ...process.env,
@@ -412,6 +413,12 @@ async function validateNativeE2eOutput(output) {
   }
   const report = JSON.parse(windowLine.slice(windowPrefix.length))
   const failures = []
+  if (fullscreen && report.borderlessFullscreen !== true) {
+    failures.push('the requested fullscreen game did not enter borderless fullscreen')
+  }
+  if (report.variableRefreshEnabled !== true && report.presentMode !== 'Fifo') {
+    failures.push(`unconfirmed VRR output used ${report.presentMode} presentation`)
+  }
   const expectedSteps = [
     'title-menu',
     'story-main',

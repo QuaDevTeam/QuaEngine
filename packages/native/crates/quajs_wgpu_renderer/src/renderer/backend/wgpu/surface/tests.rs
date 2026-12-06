@@ -203,3 +203,54 @@ fn capabilities(
         usages,
     }
 }
+
+#[test]
+fn automatic_refresh_requires_the_output_adapter_and_a_supported_present_mode() {
+    use super::plan::plan_for_adapter;
+    let gpu = (12, -1);
+    let mut request = WgpuNativeSurfaceConfigRequest::new(640, 480);
+    request.present_mode = WgpuPresentMode::Automatic {
+        dxgi_vrr_adapter: Some(gpu),
+    };
+    let mut caps = capabilities(
+        vec![wgpu::TextureFormat::Bgra8Unorm],
+        vec![wgpu::PresentMode::Fifo],
+        vec![wgpu::CompositeAlphaMode::Opaque],
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+    );
+    let plan = plan_for_adapter(&caps, &request, Some(gpu)).unwrap();
+    assert_eq!(plan.config.present_mode, wgpu::PresentMode::Fifo);
+    assert!(plan.present_mode_fallback);
+    caps.present_modes.push(wgpu::PresentMode::Immediate);
+    for (gpu, expected) in [
+        (Some(gpu), wgpu::PresentMode::Immediate),
+        (Some((12, 0)), wgpu::PresentMode::Fifo),
+        (None, wgpu::PresentMode::Fifo),
+    ] {
+        assert_eq!(
+            plan_for_adapter(&caps, &request, gpu)
+                .unwrap()
+                .config
+                .present_mode,
+            expected
+        );
+    }
+    caps.alpha_modes = vec![wgpu::CompositeAlphaMode::PreMultiplied];
+    assert_eq!(
+        plan_for_adapter(&caps, &request, Some(gpu))
+            .unwrap()
+            .config
+            .present_mode,
+        wgpu::PresentMode::Fifo
+    );
+    request.present_mode = WgpuPresentMode::Automatic {
+        dxgi_vrr_adapter: None,
+    };
+    caps.present_modes = vec![wgpu::PresentMode::Immediate];
+    assert_eq!(
+        plan_wgpu_surface_configuration(&caps, &request)
+            .unwrap_err()
+            .kind,
+        WgpuNativeSurfaceConfigErrorKind::MissingPresentMode
+    );
+}

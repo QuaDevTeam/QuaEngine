@@ -91,7 +91,16 @@ impl RealWgpuNativeRenderRuntimeDevice {
         &mut self,
         surface_texture: wgpu::SurfaceTexture,
     ) -> Result<RealWgpuFrameCopyReport, WgpuNativeRenderRuntimeError> {
+        self.present_texture(surface_texture, || {})
+    }
+
+    fn present_texture(
+        &mut self,
+        surface_texture: wgpu::SurfaceTexture,
+        before_present: impl FnOnce(),
+    ) -> Result<RealWgpuFrameCopyReport, WgpuNativeRenderRuntimeError> {
         let report = self.write_surface_frame(&surface_texture.texture)?;
+        before_present();
         surface_texture.present();
         Ok(report)
     }
@@ -137,41 +146,42 @@ impl RealWgpuNativeRenderRuntimeDevice {
         &mut self,
         surface: &wgpu::Surface<'_>,
     ) -> Result<RealWgpuSurfacePresentReport, WgpuNativeRenderRuntimeError> {
-        match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(surface_texture) => self
-                .present_surface_texture_with_status(
-                    surface_texture,
-                    RealWgpuSurfacePresentStatus::Presented,
-                ),
-            wgpu::CurrentSurfaceTexture::Suboptimal(surface_texture) => self
-                .present_surface_texture_with_status(
-                    surface_texture,
-                    RealWgpuSurfacePresentStatus::Suboptimal,
-                ),
-            wgpu::CurrentSurfaceTexture::Timeout => {
-                invalid_copy("cannot present frame because surface acquisition timed out")
-            }
-            wgpu::CurrentSurfaceTexture::Occluded => {
-                invalid_copy("cannot present frame because surface is occluded")
-            }
-            wgpu::CurrentSurfaceTexture::Outdated => {
-                invalid_copy("cannot present frame because surface configuration is outdated")
-            }
-            wgpu::CurrentSurfaceTexture::Lost => {
-                invalid_copy("cannot present frame because surface was lost")
-            }
-            wgpu::CurrentSurfaceTexture::Validation => {
-                invalid_copy("cannot present frame because surface acquisition failed validation")
-            }
-        }
+        self.present_frame_to_surface_with(surface, || {})
     }
 
-    fn present_surface_texture_with_status(
+    pub fn present_frame_to_surface_with(
         &mut self,
-        surface_texture: wgpu::SurfaceTexture,
-        status: RealWgpuSurfacePresentStatus,
+        surface: &wgpu::Surface<'_>,
+        before_present: impl FnOnce(),
     ) -> Result<RealWgpuSurfacePresentReport, WgpuNativeRenderRuntimeError> {
-        let copy = self.present_frame_to_surface_texture(surface_texture)?;
+        let (texture, status) = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(texture) => {
+                (texture, RealWgpuSurfacePresentStatus::Presented)
+            }
+            wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
+                (texture, RealWgpuSurfacePresentStatus::Suboptimal)
+            }
+            wgpu::CurrentSurfaceTexture::Timeout => {
+                return invalid_copy("cannot present frame because surface acquisition timed out")
+            }
+            wgpu::CurrentSurfaceTexture::Occluded => {
+                return invalid_copy("cannot present frame because surface is occluded")
+            }
+            wgpu::CurrentSurfaceTexture::Outdated => {
+                return invalid_copy(
+                    "cannot present frame because surface configuration is outdated",
+                )
+            }
+            wgpu::CurrentSurfaceTexture::Lost => {
+                return invalid_copy("cannot present frame because surface was lost")
+            }
+            wgpu::CurrentSurfaceTexture::Validation => {
+                return invalid_copy(
+                    "cannot present frame because surface acquisition failed validation",
+                )
+            }
+        };
+        let copy = self.present_texture(texture, before_present)?;
         Ok(RealWgpuSurfacePresentReport { copy, status })
     }
 }

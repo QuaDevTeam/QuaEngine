@@ -36,6 +36,9 @@ The [QuaUI submodule](../quaui) owns TSX, the QSS subset and logical layout, DOM
 
 ## Window color and refresh rate
 
+Start a desktop game with `--fullscreen`, or press F11 to toggle borderless fullscreen. For the Demo, run `pnpm --dir demo dev:native --fullscreen`. The host keeps the selected FPS cap when the window moves or changes mode. On an opaque DX12 surface, an enabled gaming FreeSync or G-SYNC output on the rendering adapter can use Immediate with DXGI tearing support. Unconfirmed outputs use FIFO. On macOS the pacer reads the active refresh range from AppKit. On Wayland the window requests compositor feedback before presenting. Window reports include `borderlessFullscreen`, `variableRefreshEnabled`, `refreshRangeMillihertz` and `presentMode`. The first three describe the OS window and output. Panel scanout requires a driver indicator or a monitor with live refresh telemetry.
+
+
 Native scene art and CSS colors share an sRGB working space. The PNG, JPEG and
 WebP loader converts supported embedded RGB and grayscale ICC profiles before
 premultiplication and mip generation. Untagged pixels use sRGB. GPU frame

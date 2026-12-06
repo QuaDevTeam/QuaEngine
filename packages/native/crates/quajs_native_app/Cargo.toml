@@ -34,6 +34,7 @@ native-gpu = [
   "quajs_wgpu_renderer/real-wgpu-native",
 ]
 native-window = [
+  "dep:quaui-display",
   "native-gpu",
   "dep:base64",
   "dep:sha1",
@@ -45,6 +46,7 @@ native-window = [
 ]
 
 [dependencies]
+quaui-display = { path = "../../../quaui/display", optional = true }
 mp4 = { version = "0.14", optional = true }
 openh264 = { version = "0.9.10", optional = true }
 ab_glyph = { version = "0.2", optional = true }
@@ -54,9 +56,9 @@ log.workspace = true
 quajs_native_runtime = { path = "../quajs_native_runtime" }
 quajs_wgpu_renderer = { path = "../quajs_wgpu_renderer" }
 quaaudio = { path = "../../../quaaudio/native" }
+qualix = { path = "../../../qualix/crates/qualix", default-features = false }
 pollster = { version = "0.4.0", optional = true }
 rodio = { version = "0.22.2", optional = true, default-features = false, features = ["playback", "symphonia-aac", "symphonia-flac", "symphonia-isomp4", "symphonia-mp3", "symphonia-ogg", "symphonia-pcm", "symphonia-vorbis", "symphonia-wav"] }
-qualix = { path = "../../../qualix/crates/qualix", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

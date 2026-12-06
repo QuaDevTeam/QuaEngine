@@ -2,6 +2,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use std::{env, fs, path::Path};
 
+use crate::product_window::NativeWindowOutput;
+use quajs_wgpu_renderer::renderer::backend::wgpu::WgpuPresentMode;
+use quaui_display::{DisplayRefresh, WindowRefresh};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use winit::dpi::LogicalSize;
 use winit::dpi::PhysicalSize;
@@ -45,6 +48,18 @@ use quajs_wgpu_renderer::renderer::RealWgpuEncodedFrameCapture;
 mod controllers;
 mod events;
 
+fn window_present_mode(refresh: DisplayRefresh) -> WgpuPresentMode {
+    if cfg!(any(windows, target_os = "linux", target_os = "macos"))
+        && !super::editor_preview::enabled()
+    {
+        WgpuPresentMode::Automatic {
+            dxgi_vrr_adapter: refresh.dxgi_vrr_adapter(),
+        }
+    } else {
+        WgpuPresentMode::Fifo
+    }
+}
+
 pub(super) struct NativeWindowSmokeApp {
     frame_source: String,
     window: Option<Arc<Window>>,
@@ -67,6 +82,7 @@ pub(super) struct NativeWindowSmokeApp {
     pacer: NativeProductFramePacer,
     last_display_probe: Option<Instant>,
     current_monitor: Option<MonitorHandle>,
+    refresh: WindowRefresh,
     /// Whether this run enforces the frame deadline at all.
     pacing_enabled: bool,
     /// Set when `QUA_NATIVE_RENDERER_TARGET_FPS` pins the cadence, so a
@@ -128,6 +144,7 @@ impl NativeWindowSmokeApp {
             pacer: NativeProductFramePacer::new(target_fps_env_override),
             last_display_probe: None,
             current_monitor: None,
+            refresh: WindowRefresh::default(),
             pacing_enabled,
             target_fps_env_override,
             last_input_at: None,
@@ -161,17 +178,18 @@ impl NativeWindowSmokeApp {
         }
     }
 
-    fn update_display_color(&mut self, monitor: Option<&winit::monitor::MonitorHandle>) {
+    fn update_window_output(&mut self, monitor: Option<&winit::monitor::MonitorHandle>) {
         let Some(shell) = self.product_shell.as_mut() else {
             return;
         };
         let color = super::display_color::probe(monitor);
         let runtime = shell.window_loop_mut().runtime_mut();
-        if color == *runtime.display_color() {
-            return;
-        }
-        if let Err(error) = runtime.update_display_color(color) {
-            log::warn!("Failed to update the window's display color configuration: {error}");
+        let output = NativeWindowOutput {
+            color,
+            present_mode: window_present_mode(self.refresh.current()),
+        };
+        if let Err(error) = runtime.update_display(output) {
+            log::warn!("Failed to update the window's display configuration: {error}");
         }
     }
 
@@ -232,6 +250,14 @@ impl NativeWindowSmokeApp {
                 "Failed to create native renderer smoke window: {error}."
             ))
         })?);
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        if !super::editor_preview::enabled()
+            && std::env::args_os().skip(1).any(|arg| arg == "--fullscreen")
+        {
+            window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(
+                window.current_monitor(),
+            )));
+        }
         #[cfg(target_os = "ios")]
         {
             use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -288,12 +314,18 @@ impl NativeWindowSmokeApp {
         } else {
             window.current_monitor()
         };
+        if !super::editor_preview::enabled() {
+            self.refresh.sample(&window);
+        }
         let runtime = NativeProductWindowInMemoryRuntime::bootstrap(
             &instance,
             source,
             NativeProductWindowPhysicalSize::new(physical_size.width, physical_size.height),
             texture_host,
-            super::display_color::probe(monitor.as_ref()),
+            NativeWindowOutput {
+                color: super::display_color::probe(monitor.as_ref()),
+                present_mode: window_present_mode(self.refresh.current()),
+            },
         )
         .map_err(|error| {
             NativeWindowSmokeError::new(format!(
@@ -365,12 +397,16 @@ impl NativeWindowSmokeApp {
     }
 
     fn refresh_display(&mut self, monitor: Option<MonitorHandle>) {
-        self.pacer.set_display_refresh_millihertz(
-            monitor
-                .as_ref()
-                .and_then(MonitorHandle::refresh_rate_millihertz),
-        );
-        self.update_display_color(monitor.as_ref());
+        if let Some(window) = self
+            .window
+            .as_ref()
+            .filter(|_| !super::editor_preview::enabled())
+        {
+            self.refresh.sample(window);
+        }
+        self.pacer
+            .set_display_refresh_millihertz(self.refresh.current().nominal_millihertz);
+        self.update_window_output(monitor.as_ref());
         self.current_monitor = monitor;
         self.last_display_probe = Some(Instant::now());
     }
@@ -404,9 +440,16 @@ impl NativeWindowSmokeApp {
         let frame_started_at = std::time::Instant::now();
         // A mode or profile can change without a move/resize event. Recheck
         // during existing render work so an idle window needs no timer wake.
-        if self
-            .last_display_probe
-            .is_none_or(|last| frame_started_at.duration_since(last) >= Duration::from_secs(1))
+        let previous = self.refresh.current();
+        let refresh_changed = self
+            .window
+            .as_ref()
+            .filter(|_| !super::editor_preview::enabled())
+            .is_some_and(|window| self.refresh.sample(window) != previous);
+        if refresh_changed
+            || self
+                .last_display_probe
+                .is_none_or(|last| frame_started_at.duration_since(last) >= Duration::from_secs(1))
         {
             self.refresh_display(self.window_monitor());
         }
@@ -417,6 +460,13 @@ impl NativeWindowSmokeApp {
             NativeWindowSmokeError::new("Native renderer smoke window is not initialized.")
         })?;
         let dimensions = current_window_dimensions(window);
+        let size = dimensions.physical_size;
+        if self.product_shell.as_ref().is_some_and(|shell| {
+            shell.window_loop().runtime().configured_physical_size()
+                != NativeProductWindowPhysicalSize::new(size.width, size.height)
+        }) {
+            self.resize_surface(size)?;
+        }
         #[cfg(feature = "javascriptcore")]
         let frame_source: Arc<str> = match self.projection_worker.as_ref() {
             Some(worker) => {
@@ -658,6 +708,7 @@ impl NativeWindowSmokeApp {
             output_color_space: presentation.output_color_space,
             surface_format: &presentation.surface_format,
             present_mode: &presentation.present_mode,
+            display_refresh: self.refresh.current(),
             present_status: loop_frame.present_outcome.present_status,
             presented: loop_frame.present_outcome.presented,
             display_refresh_millihertz: self.pacer.display_refresh_millihertz(),

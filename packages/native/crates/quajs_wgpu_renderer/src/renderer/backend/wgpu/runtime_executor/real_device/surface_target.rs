@@ -89,26 +89,9 @@ pub async fn create_real_wgpu_surface_target(
     surface_request.display_hdr_available = request.display_hdr_available;
     surface_request.sdr_white_scale = request.sdr_white_scale;
     let adapter = select_surface_adapter(instance, surface, &surface_request, request).await?;
+    let (adapter, device, queue) =
+        create_surface_device(instance, surface, adapter, request).await?;
     let adapter_info = adapter.get_info();
-    let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor {
-            label: request.device_label,
-            required_features: adapter.features()
-                & (wgpu::Features::TEXTURE_COMPRESSION_ASTC
-                    | wgpu::Features::TEXTURE_COMPRESSION_BC),
-            required_limits: native_renderer_required_limits(adapter.limits()),
-            ..Default::default()
-        })
-        .await
-        .map_err(|error| {
-            bootstrap_error(
-                RealWgpuSurfaceTargetBootstrapErrorKind::DeviceRequest,
-                format!(
-                    "failed to request native real-wgpu device for adapter \"{}\": {error}",
-                    adapter_info.name
-                ),
-            )
-        })?;
     let surface_config =
         configure_wgpu_surface_for_native_renderer(surface, &adapter, &device, &surface_request)
             .map_err(surface_config_error)?;
@@ -144,6 +127,67 @@ pub async fn create_real_wgpu_surface_target(
         surface_config,
         target,
     })
+}
+
+async fn create_surface_device(
+    _instance: &wgpu::Instance,
+    _surface: &wgpu::Surface<'_>,
+    adapter: wgpu::Adapter,
+    request: &RealWgpuSurfaceTargetBootstrapRequest<'_>,
+) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), RealWgpuSurfaceTargetBootstrapError> {
+    let descriptor = |adapter: &wgpu::Adapter| wgpu::DeviceDescriptor {
+        label: request.device_label,
+        required_features: adapter.features()
+            & (wgpu::Features::TEXTURE_COMPRESSION_ASTC | wgpu::Features::TEXTURE_COMPRESSION_BC),
+        required_limits: native_renderer_required_limits(adapter.limits()),
+        ..Default::default()
+    };
+    // wgpu orders Vulkan ahead of DX12. A standalone game can move onto a
+    // VRR display after launch, so prefer the same GPU's DXGI presentation.
+    #[cfg(windows)]
+    if matches!(
+        request.backend_config.present_mode,
+        crate::renderer::backend::wgpu::WgpuPresentMode::Automatic { .. }
+    ) && configured_adapter_name(&request.backend_config).is_none()
+    {
+        let info = adapter.get_info();
+        if info.backend == wgpu::Backend::Vulkan && matches!(info.vendor, 0x1002 | 0x10de) {
+            let mut matches = _instance
+                .enumerate_adapters(wgpu::Backends::DX12)
+                .await
+                .into_iter()
+                .filter(|candidate| {
+                    let other = candidate.get_info();
+                    (other.vendor, other.device) == (info.vendor, info.device)
+                });
+            if let (Some(candidate), None) = (matches.next(), matches.next()) {
+                if _surface
+                    .get_capabilities(&candidate)
+                    .present_modes
+                    .contains(&wgpu::PresentMode::Immediate)
+                {
+                    if let Ok((device, queue)) =
+                        candidate.request_device(&descriptor(&candidate)).await
+                    {
+                        return Ok((candidate, device, queue));
+                    }
+                }
+            }
+        }
+    }
+    let (device, queue) = adapter
+        .request_device(&descriptor(&adapter))
+        .await
+        .map_err(|error| {
+            bootstrap_error(
+                RealWgpuSurfaceTargetBootstrapErrorKind::DeviceRequest,
+                format!(
+                    "failed to request native real-wgpu device for adapter {:?}: {error}",
+                    adapter.get_info().name
+                ),
+            )
+        })?;
+    Ok((adapter, device, queue))
 }
 
 async fn select_surface_adapter(

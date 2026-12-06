@@ -6,6 +6,7 @@ use quajs_native_runtime::{InMemoryNativeHostApi, NativeHostApi};
 use quajs_wgpu_renderer::audio::NativeAudioBackendError;
 #[cfg(not(feature = "native-audio-rodio"))]
 use quajs_wgpu_renderer::audio::NullNativeAudioBackend;
+use quajs_wgpu_renderer::renderer::backend::wgpu::WgpuPresentMode;
 use quajs_wgpu_renderer::renderer::{
     configure_wgpu_surface_for_native_renderer, create_real_wgpu_surface_target,
     InMemoryWgpuNativeRenderRuntimeExecutor, NativeRenderer, RealWgpuEncodedFrameCapture,
@@ -96,6 +97,11 @@ impl NativeDisplayColor {
             _ => (false, 1.0),
         }
     }
+}
+
+pub(crate) struct NativeWindowOutput {
+    pub(crate) color: NativeDisplayColor,
+    pub(crate) present_mode: WgpuPresentMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -259,6 +265,8 @@ impl Display for NativeProductWindowPresentFailure {
 }
 
 pub(crate) trait NativeProductSurfaceSource: std::fmt::Debug {
+    fn pre_present_notify(&self) {}
+
     fn create_surface(
         &self,
         instance: &wgpu::Instance,
@@ -266,6 +274,10 @@ pub(crate) trait NativeProductSurfaceSource: std::fmt::Debug {
 }
 
 impl NativeProductSurfaceSource for Arc<winit::window::Window> {
+    fn pre_present_notify(&self) {
+        self.as_ref().pre_present_notify();
+    }
+
     fn create_surface(
         &self,
         instance: &wgpu::Instance,
@@ -286,6 +298,7 @@ pub(crate) struct NativeProductWindowRuntime<H> {
     backend_config: WgpuNativeRenderBackendConfig,
     presentation: NativeProductWindowPresentation,
     display_color: NativeDisplayColor,
+    output_pending: bool,
     configured_physical_size: NativeProductWindowPhysicalSize,
 }
 
@@ -298,7 +311,7 @@ where
         source: Box<dyn NativeProductSurfaceSource>,
         physical_size: NativeProductWindowPhysicalSize,
         host: H,
-        display_color: NativeDisplayColor,
+        output: NativeWindowOutput,
     ) -> Result<Self, NativeProductWindowError> {
         let surface = source.create_surface(instance).map_err(|error| {
             NativeProductWindowError::new(format!("failed to create wgpu surface: {error}"))
@@ -308,7 +321,7 @@ where
             surface,
             physical_size,
             host,
-            display_color,
+            output,
             configured_msaa_samples(),
             std::env::var_os("QUA_NATIVE_RENDERER_WINDOW_SMOKE_FRAME").is_none(),
         )?;
@@ -329,7 +342,10 @@ where
             surface,
             physical_size,
             host,
-            NativeDisplayColor::default(),
+            NativeWindowOutput {
+                color: NativeDisplayColor::default(),
+                present_mode: WgpuPresentMode::Fifo,
+            },
             1,
             true,
         )
@@ -340,11 +356,18 @@ where
         surface: wgpu::Surface<'static>,
         physical_size: NativeProductWindowPhysicalSize,
         host: H,
-        display_color: NativeDisplayColor,
+        output: NativeWindowOutput,
         msaa_samples: u32,
         async_images: bool,
     ) -> Result<Self, NativeProductWindowError> {
-        let backend_config = WgpuNativeRenderBackendConfig::default();
+        let NativeWindowOutput {
+            color: display_color,
+            present_mode,
+        } = output;
+        let backend_config = WgpuNativeRenderBackendConfig {
+            present_mode,
+            ..Default::default()
+        };
         let mut bootstrap_request = RealWgpuSurfaceTargetBootstrapRequest::new(
             physical_size.width,
             physical_size.height,
@@ -419,6 +442,7 @@ where
             backend_config,
             presentation,
             display_color,
+            output_pending: false,
             configured_physical_size,
         })
     }
@@ -462,18 +486,26 @@ where
         &self.presentation
     }
 
+    pub(crate) fn configured_physical_size(&self) -> NativeProductWindowPhysicalSize {
+        self.configured_physical_size
+    }
+
     pub(crate) fn display_color(&self) -> &NativeDisplayColor {
         &self.display_color
     }
 
-    pub(crate) fn update_display_color(
+    pub(crate) fn update_display(
         &mut self,
-        color: NativeDisplayColor,
+        output: NativeWindowOutput,
     ) -> Result<(), NativeProductWindowError> {
-        if self.display_color.output_parameters() != color.output_parameters() {
-            self.configure_surface(self.configured_physical_size, color.output_parameters())?;
+        self.output_pending |= self.display_color.output_parameters()
+            != output.color.output_parameters()
+            || self.backend_config.present_mode != output.present_mode;
+        self.backend_config.present_mode = output.present_mode;
+        self.display_color = output.color;
+        if self.output_pending && self.surface.is_some() {
+            self.refresh_surface_configuration()?;
         }
-        self.display_color = color;
         Ok(())
     }
 
@@ -557,6 +589,15 @@ where
     pub(crate) fn present_frame_to_surface(
         &mut self,
     ) -> Result<RealWgpuSurfacePresentReport, WgpuNativeRenderRuntimeError> {
+        // A failed reconfiguration must not continue presenting with a
+        // previous output's tearing permission. Normal surface recovery
+        // retries with the current display settings.
+        if self.output_pending {
+            return Err(WgpuNativeRenderRuntimeError {
+                kind: quajs_wgpu_renderer::renderer::WgpuNativeRenderRuntimeErrorKind::InvalidOperationOrder,
+                message: "Window surface configuration is outdated after a display change".into(),
+            });
+        }
         let surface = self.surface.as_ref().ok_or_else(|| WgpuNativeRenderRuntimeError {
             kind: quajs_wgpu_renderer::renderer::WgpuNativeRenderRuntimeErrorKind::InvalidOperationOrder,
             message: "Window surface is suspended".into(),
@@ -564,7 +605,11 @@ where
         self.product
             .renderer_mut()
             .backend_mut()
-            .present_frame_to_surface(surface)
+            .present_frame_to_surface_with(surface, || {
+                if let Some(source) = &self.surface_source {
+                    source.pre_present_notify();
+                }
+            })
     }
 
     pub(crate) fn resize_to_physical_size(
@@ -630,6 +675,7 @@ where
         self.presentation.output_color_space = surface_config.output_color_space();
         self.presentation.surface_format = format!("{:?}", surface_config.config.format);
         self.presentation.present_mode = format!("{:?}", surface_config.config.present_mode);
+        self.output_pending = false;
         self.configured_physical_size = NativeProductWindowPhysicalSize::new(
             surface_config.config.width,
             surface_config.config.height,
@@ -692,6 +738,7 @@ where
         self.presentation.surface_format = format!("{:?}", bootstrap.surface_config.config.format);
         self.presentation.present_mode =
             format!("{:?}", bootstrap.surface_config.config.present_mode);
+        self.output_pending = false;
         self.configured_physical_size = NativeProductWindowPhysicalSize::new(
             bootstrap.surface_config.config.width,
             bootstrap.surface_config.config.height,

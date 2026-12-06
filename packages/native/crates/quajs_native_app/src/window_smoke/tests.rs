@@ -146,7 +146,10 @@ fn window_smoke_report_serializes_texture_lifecycle_metrics() {
         present_mode: "Fifo".to_string(),
         present_status: "Presented".to_string(),
         presented: true,
-        display_refresh_millihertz: None,
+        display_refresh_millihertz: Some(144_000),
+        borderless_fullscreen: true,
+        refresh_range_millihertz: Some((48_000, 144_000)),
+        variable_refresh_enabled: Some(true),
         requested_frame_rate: None,
         effective_frame_rate: 60.0,
         present_attempt_count: 1,
@@ -276,6 +279,12 @@ fn window_smoke_report_serializes_texture_lifecycle_metrics() {
 
     let value = serde_json::to_value(report).expect("report should serialize");
 
+    assert_eq!(value["borderlessFullscreen"], true);
+    assert_eq!(value["variableRefreshEnabled"], true);
+    assert_eq!(
+        value["refreshRangeMillihertz"],
+        serde_json::json!([48_000, 144_000])
+    );
     assert_eq!(value["targetFrameCount"], 2);
     assert_eq!(value["renderedFrameCount"], 2);
     assert_eq!(value["surfaceRecoveryAttemptCount"], 2);

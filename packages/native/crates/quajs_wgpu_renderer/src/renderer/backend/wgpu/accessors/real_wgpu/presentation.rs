@@ -36,6 +36,16 @@ impl
             .present_frame_to_surface(surface)
     }
 
+    pub fn present_frame_to_surface_with(
+        &mut self,
+        surface: &wgpu::Surface<'_>,
+        before_present: impl FnOnce(),
+    ) -> Result<RealWgpuSurfacePresentReport, WgpuNativeRenderRuntimeError> {
+        self.runtime_executor_mut()
+            .device_mut()
+            .present_frame_to_surface_with(surface, before_present)
+    }
+
     pub fn resize_target_from_surface_config(
         &mut self,
         surface_config: &WgpuNativeSurfaceConfigPlan,

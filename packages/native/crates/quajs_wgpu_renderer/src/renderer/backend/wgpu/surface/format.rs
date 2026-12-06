@@ -20,7 +20,7 @@ pub(super) fn parse_surface_format(
 
 pub(super) fn to_wgpu_present_mode(mode: WgpuPresentMode) -> wgpu::PresentMode {
     match mode {
-        WgpuPresentMode::Fifo => wgpu::PresentMode::Fifo,
+        WgpuPresentMode::Fifo | WgpuPresentMode::Automatic { .. } => wgpu::PresentMode::Fifo,
         WgpuPresentMode::Mailbox => wgpu::PresentMode::Mailbox,
         WgpuPresentMode::Immediate => wgpu::PresentMode::Immediate,
     }

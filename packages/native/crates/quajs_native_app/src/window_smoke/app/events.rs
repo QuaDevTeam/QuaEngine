@@ -180,6 +180,24 @@ impl ApplicationHandler for NativeWindowSmokeApp {
             return;
         }
 
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        if let WindowEvent::KeyboardInput { event, .. } = &event {
+            if event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::F11)
+                && !crate::window_smoke::editor_preview::enabled()
+            {
+                if event.state.is_pressed() && !event.repeat {
+                    if let Some(window) = &self.window {
+                        let fullscreen = window.fullscreen().is_none().then(|| {
+                            winit::window::Fullscreen::Borderless(window.current_monitor())
+                        });
+                        window.set_fullscreen(fullscreen);
+                        window.request_redraw();
+                    }
+                }
+                return;
+            }
+        }
+
         // The OS still shows the previous complete surface while new images
         // prepare. Do not hit-test/advance the not-yet-visible projection.
         // Close, resize, focus and worker wake-ups must remain responsive.
@@ -231,17 +249,9 @@ impl ApplicationHandler for NativeWindowSmokeApp {
                 // A scale-factor change usually means the window moved to a
                 // different monitor, which may run at a different refresh rate.
                 self.refresh_display(self.window_monitor());
-                let size = self
-                    .window
-                    .as_ref()
-                    .map(|window| window_surface_size(window));
-                if let Some(size) = size {
-                    if let Err(error) = self.resize_surface(size) {
-                        self.fail_and_exit(event_loop, error);
-                    } else {
-                        self.record_surface_changed(event_loop);
-                    }
-                }
+                // Winit applies the suggested backing size after this callback.
+                // render_once samples the resulting scale and drawable together.
+                self.record_surface_changed(event_loop);
             }
             WindowEvent::Moved(_) => {
                 let monitor = self.window_monitor();

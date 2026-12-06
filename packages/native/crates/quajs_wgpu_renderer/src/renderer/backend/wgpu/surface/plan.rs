@@ -3,10 +3,19 @@ use super::{
     surface_error, WgpuNativeSurfaceConfigError, WgpuNativeSurfaceConfigErrorKind,
     WgpuNativeSurfaceConfigPlan, WgpuNativeSurfaceConfigRequest,
 };
+use crate::renderer::backend::wgpu::WgpuPresentMode;
 
 pub fn plan_wgpu_surface_configuration(
     capabilities: &wgpu::SurfaceCapabilities,
     request: &WgpuNativeSurfaceConfigRequest,
+) -> Result<WgpuNativeSurfaceConfigPlan, WgpuNativeSurfaceConfigError> {
+    plan_for_adapter(capabilities, request, None)
+}
+
+pub(super) fn plan_for_adapter(
+    capabilities: &wgpu::SurfaceCapabilities,
+    request: &WgpuNativeSurfaceConfigRequest,
+    dxgi_adapter: Option<(u32, i32)>,
 ) -> Result<WgpuNativeSurfaceConfigPlan, WgpuNativeSurfaceConfigError> {
     let mut required_usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
     if !capabilities.usages.contains(required_usage) {
@@ -24,9 +33,20 @@ pub fn plan_wgpu_surface_configuration(
     {
         required_usage |= wgpu::TextureUsages::COPY_DST;
     }
-    let requested_present_mode = to_wgpu_present_mode(request.present_mode);
-    let present_mode = select_present_mode(capabilities, requested_present_mode)?;
     let alpha_mode = select_alpha_mode(capabilities)?;
+    let opaque_adapter = dxgi_adapter.filter(|_| alpha_mode == wgpu::CompositeAlphaMode::Opaque);
+    let requested_present_mode =
+        to_wgpu_present_mode(request.present_mode.for_adapter(opaque_adapter));
+    let present_mode = select_present_mode(capabilities, requested_present_mode)?;
+    if matches!(request.present_mode, WgpuPresentMode::Automatic { .. })
+        && present_mode != requested_present_mode
+        && present_mode != wgpu::PresentMode::Fifo
+    {
+        return Err(surface_error(
+            WgpuNativeSurfaceConfigErrorKind::MissingPresentMode,
+            "automatic presentation requires FIFO as the synchronized fallback",
+        ));
+    }
 
     Ok(WgpuNativeSurfaceConfigPlan {
         config: wgpu::SurfaceConfiguration {
@@ -54,12 +74,31 @@ pub fn configure_wgpu_surface_for_native_renderer(
     let capabilities = surface.get_capabilities(adapter);
     let mut request = request.clone();
     let backend = adapter.get_info().backend;
+    #[cfg(all(windows, feature = "real-wgpu-native"))]
+    let luid = if matches!(
+        request.present_mode,
+        WgpuPresentMode::Automatic {
+            dxgi_vrr_adapter: Some(_)
+        }
+    ) {
+        // SAFETY: read the DXGI descriptor while wgpu holds the HAL adapter guard.
+        unsafe {
+            adapter
+                .as_hal::<wgpu::hal::api::Dx12>()
+                .and_then(|hal| hal.raw_adapter().GetDesc1().ok())
+        }
+        .map(|desc| (desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart))
+    } else {
+        None
+    };
+    #[cfg(not(all(windows, feature = "real-wgpu-native")))]
+    let luid = None;
     // Vulkan maps FP16 specifically to EXTENDED_SRGB_LINEAR_EXT. DXGI's
     // FP16 swapchain default is scRGB. Metal's layer is tagged below.
     request.display_hdr_available &= matches!(backend, wgpu::Backend::Vulkan | wgpu::Backend::Dx12)
         || (cfg!(all(target_os = "macos", feature = "real-wgpu-native"))
             && backend == wgpu::Backend::Metal);
-    let plan = plan_wgpu_surface_configuration(&capabilities, &request)?;
+    let plan = plan_for_adapter(&capabilities, &request, luid)?;
     surface.configure(device, &plan.config);
     #[cfg(all(target_os = "macos", feature = "real-wgpu-native"))]
     if backend == wgpu::Backend::Metal {
