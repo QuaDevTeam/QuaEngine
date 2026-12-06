@@ -1466,6 +1466,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ceec5bc11778974d1bcb055b18002eba7f4b3518b6a0081b3af5f21666da9ad"
 
 [[package]]
+name = "lz4_flex"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f56455fff36934a9500d69062aec1c77037179b6f0669e4d5d6b72b84722d6a3"
+
+[[package]]
 name = "mach2"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2364,6 +2370,7 @@ dependencies = [
  "quaaudio",
  "quajs_native_runtime",
  "quajs_wgpu_renderer",
+ "qualix",
  "rodio",
  "serde",
  "serde_json",
@@ -2416,6 +2423,13 @@ dependencies = [
  "unicode-linebreak",
  "unicode-segmentation",
  "wgpu",
+]
+
+[[package]]
+name = "qualix"
+version = "0.1.0"
+dependencies = [
+ "lz4_flex",
 ]
 
 [[package]]

@@ -3,6 +3,7 @@ mod movie;
 use quajs_wgpu_renderer::video::backend::VideoPlaybackOutcome;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use image::codecs::gif::GifDecoder;
@@ -326,6 +327,22 @@ where
             self.missing_asset_count = self.missing_asset_count.saturating_add(1);
             return None;
         };
+        if load.bytes.starts_with(&qualix::SIGNATURE) {
+            let Some(qlx) = QualixVideoStream::open(&load.bytes) else {
+                self.decode_failure_count = self.decode_failure_count.saturating_add(1);
+                return None;
+            };
+            let mut active = ActiveVideoStream::new(
+                stream.clone(),
+                Vec::new(),
+                started_at,
+                package_metadata_for_stream(stream, load),
+            );
+            active.total_duration_ms = qlx.duration_ms();
+            active.qualix = Some(qlx);
+            self.decoded_stream_count = self.decoded_stream_count.saturating_add(1);
+            return Some(active);
+        }
         #[cfg(feature = "native-video-mp4")]
         if load.bytes.get(4..8) == Some(b"ftyp") {
             let movie = movie::Movie::open(&load.bytes, stream)?;
@@ -363,13 +380,12 @@ where
         let Some(active) = self.active_streams.get_mut(stream_id) else {
             return;
         };
-        #[cfg(feature = "native-video-mp4")]
-        let movie_frame = if let Some(movie) = &mut active.movie {
-            match movie.frame(frame_index) {
-                Ok(frame) => frame,
-                Err(()) => {
+        let qlx_frame = if let Some(qlx) = &mut active.qualix {
+            match qlx.frame(frame_index) {
+                Ok(rgba) => Some((qlx.width, qlx.height, rgba)),
+                Err(error) => {
                     log::warn!(
-                        "Cannot decode frame {frame_index} of {}",
+                        "Cannot decode QuaLix frame {frame_index} of {}: {error}",
                         active.stream.asset_name
                     );
                     self.failed_streams.insert(stream_id.to_string());
@@ -385,22 +401,58 @@ where
         } else {
             None
         };
+        #[cfg(feature = "native-video-mp4")]
+        let movie_frame = if qlx_frame.is_none() {
+            if let Some(movie) = &mut active.movie {
+                match movie.frame(frame_index) {
+                    Ok(frame) => frame,
+                    Err(()) => {
+                        log::warn!(
+                            "Cannot decode frame {frame_index} of {}",
+                            active.stream.asset_name
+                        );
+                        self.failed_streams.insert(stream_id.to_string());
+                        if !active.terminal {
+                            active.terminal = true;
+                            if let Some(id) = &active.stream.playback_id {
+                                self.results.push((id.clone(), VideoPlaybackOutcome::Error));
+                            }
+                        }
+                        return;
+                    }
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         #[cfg(not(feature = "native-video-mp4"))]
         let movie_frame: Option<DecodedVideoFrame> = None;
-        let Some(decoded) = movie_frame
-            .as_ref()
-            .or_else(|| active.frames.get(frame_index))
-        else {
-            return;
-        };
 
-        let mut frame = VideoBackendFrameTexture::new(
-            active.stream.id.clone(),
-            active.stream.texture_ring_resource_id.clone(),
-            decoded.width,
-            decoded.height,
-            decoded.rgba.clone(),
-        );
+        let mut frame = if let Some((width, height, rgba)) = qlx_frame {
+            VideoBackendFrameTexture::new(
+                active.stream.id.clone(),
+                active.stream.texture_ring_resource_id.clone(),
+                width,
+                height,
+                rgba,
+            )
+        } else {
+            let Some(decoded) = movie_frame
+                .as_ref()
+                .or_else(|| active.frames.get(frame_index))
+            else {
+                return;
+            };
+            VideoBackendFrameTexture::new(
+                active.stream.id.clone(),
+                active.stream.texture_ring_resource_id.clone(),
+                decoded.width,
+                decoded.height,
+                decoded.rgba.clone(),
+            )
+        };
         frame.owner_package_id = active.package_metadata.owner_package_id.clone();
         frame.required_package_ids = active.package_metadata.required_package_ids.clone();
         active.last_published_index = Some(frame_index);
@@ -434,6 +486,7 @@ where
 struct ActiveVideoStream {
     stream: VideoBackendStreamState,
     frames: Vec<DecodedVideoFrame>,
+    qualix: Option<QualixVideoStream>,
     #[cfg(feature = "native-video-mp4")]
     movie: Option<movie::Movie>,
     terminal: bool,
@@ -456,6 +509,7 @@ impl ActiveVideoStream {
         Self {
             stream,
             frames,
+            qualix: None,
             total_duration_ms,
             terminal: false,
             #[cfg(feature = "native-video-mp4")]
@@ -478,6 +532,9 @@ impl ActiveVideoStream {
     }
 
     fn frame_index_at(&self, now: Duration) -> Option<usize> {
+        if let Some(qlx) = &self.qualix {
+            return Some(qlx.index_at(self.position_ms_at(now)));
+        }
         #[cfg(feature = "native-video-mp4")]
         if let Some(movie) = &self.movie {
             return Some(movie.index_at(self.position_ms_at(now)));
@@ -543,6 +600,88 @@ fn safe_video_position_ms(position_ms: f64) -> f64 {
         position_ms
     } else {
         0.0
+    }
+}
+
+struct QualixVideoStream {
+    decoder: qualix::Decoder<Cursor<Arc<[u8]>>>,
+    width: u32,
+    height: u32,
+    fps_num: u32,
+    fps_den: u32,
+    frame_count: u32,
+    color: qualix::Color,
+    rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for QualixVideoStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("QualixVideoStream")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("fps_num", &self.fps_num)
+            .field("fps_den", &self.fps_den)
+            .field("frame_count", &self.frame_count)
+            .field("color", &self.color)
+            .finish()
+    }
+}
+
+impl QualixVideoStream {
+    fn open(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < 4 || bytes[..3] != qualix::SIGNATURE || bytes[3] != qualix::FORMAT_VERSION {
+            return None;
+        }
+        let shared: Arc<[u8]> = Arc::from(bytes);
+        let decoder = qualix::Decoder::open(Cursor::new(shared), qualix::DEFAULT_BUDGET).ok()?;
+        let info = decoder.info();
+        Some(Self {
+            decoder,
+            width: info.width,
+            height: info.height,
+            fps_num: info.fps_num,
+            fps_den: info.fps_den,
+            frame_count: info.frames,
+            color: info.color,
+            rgba: Vec::new(),
+        })
+    }
+
+    fn duration_ms(&self) -> f64 {
+        if self.frame_count == 0 || self.fps_num == 0 || self.fps_den == 0 {
+            return 0.0;
+        }
+        (self.frame_count as f64) * 1000.0 * (self.fps_den as f64) / (self.fps_num as f64)
+    }
+
+    fn index_at(&self, position_ms: f64) -> usize {
+        if self.frame_count <= 1 || self.fps_num == 0 || self.fps_den == 0 {
+            return 0;
+        }
+        let max_idx = (self.frame_count - 1) as f64;
+        ((position_ms * (self.fps_num as f64)) / (1000.0 * (self.fps_den as f64)))
+            .floor()
+            .clamp(0.0, max_idx) as usize
+    }
+
+    fn frame(&mut self, index: usize) -> std::io::Result<Vec<u8>> {
+        let frame_idx = u32::try_from(index)
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "frame index overflow"))?;
+        let frame = self.decoder.decode(frame_idx)?;
+        match self.color {
+            qualix::Color::Srgb8 => Ok(frame.pixels.to_vec()),
+            qualix::Color::Pq10 | qualix::Color::Hlg10 => {
+                self.rgba.resize(frame.pixels.len(), 0);
+                for (src, dst) in frame.pixels.chunks_exact(4).zip(self.rgba.chunks_exact_mut(4)) {
+                    let v = u32::from_le_bytes([src[0], src[1], src[2], src[3]]);
+                    dst[0] = ((v & 0x3ff) >> 2) as u8;
+                    dst[1] = (((v >> 10) & 0x3ff) >> 2) as u8;
+                    dst[2] = (((v >> 20) & 0x3ff) >> 2) as u8;
+                    dst[3] = (((v >> 30) & 0x3) * 85) as u8;
+                }
+                Ok(self.rgba.clone())
+            }
+        }
     }
 }
 
@@ -675,6 +814,76 @@ mod tests {
         assert_eq!(
             backend.drain_playback_results(),
             vec![("intro".into(), VideoPlaybackOutcome::Ended)]
+        );
+    }
+
+    #[test]
+    fn decodes_qualix_v8_frames_seeks_and_reports_completion() {
+        let mut qlx_bytes = Vec::new();
+        {
+            let info = qualix::ClipInfo {
+                width: 2,
+                height: 1,
+                fps_num: 20,
+                fps_den: 1,
+                frames: 2,
+                key_interval: 2,
+                color: qualix::Color::Srgb8,
+                drop_bits: 0,
+            };
+            let mut encoder = qualix::Encoder::new(&mut qlx_bytes, info).unwrap();
+            encoder
+                .write_frame(&[255, 0, 0, 255, 255, 0, 0, 255])
+                .unwrap();
+            encoder
+                .write_frame(&[0, 0, 255, 255, 0, 0, 255, 255])
+                .unwrap();
+            encoder.finish().unwrap();
+        }
+
+        let clock = ManualClock::default();
+        let mut backend = PackageVideoBackend::with_clock(clock.clone());
+        let mut stream = stream_state(["runtime-pack"]);
+        stream.asset_name = "opening.mp4".into();
+        stream.playback_id = Some("qlx-intro".into());
+        stream.looped = false;
+        backend
+            .apply_video_asset_loads(&[VideoBackendAssetLoad {
+                stream_id: stream.id.clone(),
+                resource_id: stream.decoder_resource_id.clone(),
+                asset_type: stream.asset_type.clone(),
+                asset_name: stream.asset_name.clone(),
+                package_id: Some("runtime-pack".into()),
+                bytes: qlx_bytes,
+            }])
+            .unwrap();
+        backend
+            .apply_video_commands(&plan_for(&stream, VideoBackendCommandKind::StartStream))
+            .unwrap();
+        let first = backend
+            .drain_video_frame_textures()
+            .pop()
+            .expect("first QLX frame");
+        assert_eq!((first.width, first.height), (2, 1));
+        assert_eq!(first.rgba, vec![255, 0, 0, 255, 255, 0, 0, 255]);
+
+        clock.set_ms(60);
+        backend
+            .apply_video_commands(&tick_plan_for(&stream))
+            .unwrap();
+        let second = backend
+            .drain_video_frame_textures()
+            .pop()
+            .expect("second QLX frame");
+        assert_eq!(second.rgba, vec![0, 0, 255, 255, 0, 0, 255, 255]);
+
+        clock.set_ms(120);
+        backend
+            .apply_video_commands(&tick_plan_for(&stream))
+            .unwrap();
+        assert_eq!(
+            backend.drain_playback_results(),
+            vec![("qlx-intro".into(), VideoPlaybackOutcome::Ended)]
         );
     }
 
