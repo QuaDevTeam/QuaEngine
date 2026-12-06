@@ -11,6 +11,7 @@ import type {
   SceneHostSpineSkeletonOptions,
 } from '@quajs/scene-host'
 import type { SceneRendererHostContext } from './types'
+import { RenderToLogicEvents } from '@quajs/render-core'
 import { loadLive2DBundle } from './plugins/live2d'
 import { loadSpineBundle } from './plugins/spine'
 
@@ -24,6 +25,7 @@ interface MountedQuiEmbedEntry {
   embedHandle?: SceneHostEmbedHandle
   live2dHandle?: SceneHostLive2DHandle
   spineHandle?: SceneHostSpineHandle
+  disposeEvent?: () => void
 }
 
 function contentBoundsForNode(bounds: Node['bounds'], style: NativeQssResolvedStyle | undefined) {
@@ -54,6 +56,7 @@ export function createSceneSurfaceEmbed(host: SceneRendererHostContext) {
 
   async function disposeEntry(key: string, entry: MountedQuiEmbedEntry) {
     entries.delete(key)
+    entry.disposeEvent?.()
     try {
       await entry.embedHandle?.dispose()
       await entry.live2dHandle?.dispose()
@@ -210,8 +213,21 @@ export function createSceneSurfaceEmbed(host: SceneRendererHostContext) {
       nodes.setNodeMetadata?.(embedNode, { quiId: node.id, quiEmbedType: embed.type, quiEmbedSrc: embed.src })
 
       let embedHandle: SceneHostEmbedHandle | undefined
+      let disposeEvent: (() => void) | undefined
       if (scene.host.embed?.mountEmbed) {
         embedHandle = await scene.host.embed.mountEmbed(embedNode, mountOptions)
+        disposeEvent = embedHandle?.onEvent?.((event, payload) => {
+          void scene.emitRenderToLogic(RenderToLogicEvents.EMBED_EVENT, {
+            mountId: key,
+            nodeId: node.id,
+            targetKind: 'qui',
+            overlayId,
+            ...(embed.type ? { type: embed.type } : {}),
+            ...(embed.src ? { src: embed.src } : {}),
+            event,
+            ...(payload !== undefined ? { payload } : {}),
+          }).catch(() => {})
+        })
       }
       else {
         const warnKey = `${embed.type || ''}:${embed.src || ''}:${node.id}`
@@ -233,6 +249,7 @@ export function createSceneSurfaceEmbed(host: SceneRendererHostContext) {
         src: embed.src,
         backendKind: desiredBackend,
         embedHandle,
+        disposeEvent,
       })
     },
     async finish() {

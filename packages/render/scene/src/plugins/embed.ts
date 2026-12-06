@@ -1,5 +1,6 @@
 import type { QuaViewProjection, ViewCharacterProjection } from '@quajs/render-core'
 import type { SceneHostEmbedHandle, SceneHostEmbedMountOptions, SceneHostNode } from '@quajs/scene-host'
+import { RenderToLogicEvents } from '@quajs/render-core'
 import { registerSceneCharacterVisualRenderer } from '../projection'
 import { defineSceneRendererPlugin } from './core'
 import { projectSceneCharacterDynamicNodeTransform, projectSceneDynamicTransform } from './dynamic-2d-helpers'
@@ -64,6 +65,7 @@ interface MountedEmbedRecord {
   type?: string
   src?: string
   handle?: SceneHostEmbedHandle
+  disposeEvent?: () => void
 }
 
 const PLANE_LAYERS: ReadonlyArray<{ plane: EmbedSceneStagePlane, id: string, kind: string, order: number }> = [
@@ -85,6 +87,7 @@ export function createEmbedSceneRendererPlugin(options: EmbedSceneRendererPlugin
       let disposed = false
 
       const disposeRecord = async (record: MountedEmbedRecord, destroyNode: boolean) => {
+        record.disposeEvent?.()
         try {
           await record.handle?.dispose()
         }
@@ -115,8 +118,23 @@ export function createEmbedSceneRendererPlugin(options: EmbedSceneRendererPlugin
         }
 
         let handle: SceneHostEmbedHandle | undefined
+        let disposeEvent: (() => void) | undefined
         if (scene.host.embed?.mountEmbed) {
           handle = await scene.host.embed.mountEmbed(node, mountOptions)
+          disposeEvent = handle?.onEvent?.((event, payload) => {
+            if (disposed)
+              return
+            void scene.emitRenderToLogic(RenderToLogicEvents.EMBED_EVENT, {
+              mountId: mountOptions.id || recordKey,
+              ...(mountOptions.nodeId ? { nodeId: mountOptions.nodeId } : {}),
+              targetKind: plane ? 'stage' : 'character',
+              ...(plane ? { plane } : {}),
+              ...(mountOptions.type ? { type: mountOptions.type } : {}),
+              ...(mountOptions.src ? { src: mountOptions.src } : {}),
+              event,
+              ...(payload !== undefined ? { payload } : {}),
+            }).catch(() => {})
+          })
         }
         else if (!warnedTargets.has(warnTarget)) {
           warnedTargets.add(warnTarget)
@@ -129,12 +147,13 @@ export function createEmbedSceneRendererPlugin(options: EmbedSceneRendererPlugin
         }
 
         if (disposed) {
+          disposeEvent?.()
           await handle?.dispose()
           if (destroyOnReplace)
             scene.host.nodes.destroyNode(node)
           return
         }
-        records.set(recordKey, { node, plane, type: mountOptions.type, src: mountOptions.src, handle })
+        records.set(recordKey, { node, plane, type: mountOptions.type, src: mountOptions.src, handle, disposeEvent })
       }
 
       const project = createSceneProjectionTask(context, 'embed-layers', async (scene) => {

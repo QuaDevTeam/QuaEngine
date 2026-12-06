@@ -15,7 +15,7 @@ import {
 } from '@quajs/plugin-spine/contracts'
 import { Box, Embed } from '@quajs/quaui'
 import { analyzeQssSource, compileQuiTsxProjection } from '@quajs/quaui/runtime'
-import { createViewLayoutProjection, emitLogicToRender, LogicToRenderEvents } from '@quajs/render-core'
+import { createViewLayoutProjection, emitLogicToRender, LogicToRenderEvents, onRenderToLogic, RenderToLogicEvents } from '@quajs/render-core'
 import { describe, expect, it, vi } from 'vitest'
 import { QuaSceneRendererController } from '../src'
 import { emptySceneView } from '../src/defaults'
@@ -346,5 +346,109 @@ describe('@quajs/renderer-scene Live2D & Spine plugins', () => {
     expect(embedMounts.get('character:hero-embed')?.disposed).toBe(true)
     expect(embedMounts.get(badgeKey)?.disposed).toBe(true)
     expect(embedMounts.get(freeKey)?.disposed).toBe(true)
+  })
+
+  it('forwards embed handle events to RenderToLogicEvents.EMBED_EVENT across QUI, stage, and character embeds', async () => {
+    const fakeHost = createFakeCocosHost()
+    const surface = compileQuiTsxProjection(
+      Box({
+        id: 'card',
+        width: 300,
+        height: 200,
+        children: [
+          Embed({ id: 'qui-badge', type: 'shaderCard', src: 'embeds/qui', x: 10, y: 10, width: 80, height: 40 }),
+        ],
+      }),
+    )
+    const pipeline = new Pipeline()
+    const received: unknown[] = []
+    const off = onRenderToLogic(pipeline, RenderToLogicEvents.EMBED_EVENT, (payload) => {
+      received.push(payload)
+    })
+
+    const controller = new QuaSceneRendererController({
+      host: fakeHost,
+      pipeline,
+      initialView: {
+        ...emptySceneView(),
+        characters: [{
+          id: 'hero-embed',
+          name: 'HeroEmbed',
+          visible: true,
+          sprite: '',
+          position: { x: 960, y: 540 },
+          opacity: 1,
+          layer: 0,
+          metadata: { embed: { src: 'embeds/char' } },
+        }],
+        ui: {
+          visible: true,
+          overlays: {
+            hud: {
+              visible: true,
+              renderMode: 'render-only',
+              surface: { key: 'hud-card', root: surface.root as Record<string, unknown> },
+            },
+          },
+        },
+        plugins: {
+          embedLayers: {
+            items: [{ id: 'stage-slot', type: 'cam', src: 'embeds/stage', plane: 'stage', x: 20, y: 30, width: 120, height: 90 }],
+          },
+        },
+      },
+      plugins: [
+        createCharacterSceneRendererPlugin(),
+        createQuiSceneRendererPlugin({ surfaceKeys: ['hud-card'] }),
+        createEmbedSceneRendererPlugin(),
+      ],
+    })
+
+    await controller.start()
+    await flushScene()
+
+    const stageRecord = fakeHost.embedMountsById.get('stage:stage:stage-slot')!
+    const charRecord = fakeHost.embedMountsById.get('character:hero-embed')!
+    const quiKey = [...fakeHost.embedMountsById.keys()].find(key => key.includes('qui-badge'))!
+    const quiRecord = fakeHost.embedMountsById.get(quiKey)!
+
+    stageRecord.emitEvent('ready', { frame: 1 })
+    charRecord.emitEvent('ping', { ok: true })
+    quiRecord.emitEvent('clicked', { x: 12 })
+    await flushScene(2)
+
+    expect(received).toEqual([
+      {
+        mountId: 'stage:stage:stage-slot',
+        nodeId: 'stage-slot',
+        targetKind: 'stage',
+        plane: 'stage',
+        type: 'cam',
+        src: 'embeds/stage',
+        event: 'ready',
+        payload: { frame: 1 },
+      },
+      {
+        mountId: 'character:hero-embed',
+        nodeId: 'hero-embed',
+        targetKind: 'character',
+        src: 'embeds/char',
+        event: 'ping',
+        payload: { ok: true },
+      },
+      {
+        mountId: quiKey,
+        nodeId: 'qui-badge',
+        targetKind: 'qui',
+        overlayId: 'hud',
+        type: 'shaderCard',
+        src: 'embeds/qui',
+        event: 'clicked',
+        payload: { x: 12 },
+      },
+    ])
+
+    off()
+    await controller.destroy()
   })
 })

@@ -156,6 +156,7 @@ export enum RenderToLogicEvents {
   SCENE_READY = 'scene/ready',
   VIDEO_RESULT = 'video/result',
   BACKGROUND_READY = 'background/ready',
+  EMBED_EVENT = 'embed/event',
 }
 
 export type EngineEvents = LogicToRenderEvents | RenderToLogicEvents
@@ -1355,6 +1356,18 @@ export interface RenderErrorPayload extends QuaErrorPayload {
   pluginName?: string
 }
 
+export interface RendererEmbedEventPayload {
+  mountId: string
+  nodeId?: string
+  targetKind: 'qui' | 'stage' | 'character'
+  overlayId?: string
+  plane?: string
+  type?: string
+  src?: string
+  event: string
+  payload?: Record<string, unknown>
+}
+
 export interface RuntimePackagePluginPayload {
   packageId: string
   plugins: readonly unknown[]
@@ -1434,6 +1447,7 @@ export interface RenderToLogicEventPayloadMap {
   [RenderToLogicEvents.RENDER_DESTROYED]: RendererLifecyclePayload
   [RenderToLogicEvents.VIDEO_RESULT]: { id: string, outcome: 'ended' | 'error' }
   [RenderToLogicEvents.BACKGROUND_READY]: { id: string, error?: string }
+  [RenderToLogicEvents.EMBED_EVENT]: RendererEmbedEventPayload
   [RenderToLogicEvents.SCENE_READY]: RendererLifecyclePayload & { sceneId?: string }
 }
 

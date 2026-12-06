@@ -101,7 +101,13 @@ export function createCharacterSceneRendererPlugin(options: CharacterSceneRender
         void project()
       }
       context.addDisposer(context.scene.registerAnimationSync(sync))
-      context.addDisposer(subscribeSceneCharacterVisualRenderers(context.scene.host, sync))
+      context.addDisposer(subscribeSceneCharacterVisualRenderers(context.scene.host, (changed, action) => {
+        if (disposed)
+          return
+        if (action === 'register' && changed && !context.getViewState().characters.some(character => changed.canRender(context.scene, character)))
+          return
+        sync()
+      }))
       context.addDisposer(() => {
         disposed = true
         cancelFrame()

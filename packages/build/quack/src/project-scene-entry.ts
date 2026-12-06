@@ -41,6 +41,8 @@ async function start(){
   if(closing)return;
   const plugins=createVisualNovel${name}RendererPlugins({ui:app.surfaceKeys?false:undefined,character:{boxSize:app.characterBoxSize}}).filter(plugin=>!app.surfaceKeys||!['settings','backlog','gallery','achievement','dialogue','choices'].some(name=>plugin.name.endsWith('/'+name)));
   if(app.surfaceKeys)plugins.push(createDialogue${name}RendererPlugin({render:app.renderDialogue}),createChoices${name}RendererPlugin({render:app.renderChoices}),createQui${name}RendererPlugin({features:app.features,surfaceKeys:app.surfaceKeys}));
+  if(Array.isArray(app.rendererPlugins))plugins.push(...app.rendererPlugins);
+  ${debug ? 'globalThis.__quaHost=host;' : ''}
   renderer=new Qua${name}RendererController({host,assets,pipeline:app.engine.getPipeline(),initialView:app.engine.getViewState(),plugins});
   await renderer.start();
   await app.onRendererReady?.();

@@ -209,20 +209,30 @@ export interface SceneCharacterVisualRenderer {
 }
 
 const sceneCharacterVisualRenderers = new WeakMap<SceneRuntimeHost, SceneCharacterVisualRenderer[]>()
-const sceneCharacterVisualListeners = new WeakMap<SceneRuntimeHost, Set<() => void>>()
+const sceneCharacterVisualListeners = new WeakMap<
+  SceneRuntimeHost,
+  Set<(renderer?: SceneCharacterVisualRenderer, action?: 'register' | 'unregister') => void>
+>()
 
-function notifySceneCharacterVisualListeners(host: SceneHost): void {
+function notifySceneCharacterVisualListeners(
+  host: SceneHost,
+  renderer?: SceneCharacterVisualRenderer,
+  action?: 'register' | 'unregister',
+): void {
   const listeners = sceneCharacterVisualListeners.get(host.runtime)
   if (!listeners) {
     return
   }
   for (const listener of [...listeners]) {
-    listener()
+    listener(renderer, action)
   }
 }
 
-export function subscribeSceneCharacterVisualRenderers(host: SceneHost, listener: () => void): () => void {
-  const listeners = sceneCharacterVisualListeners.get(host.runtime) || new Set<() => void>()
+export function subscribeSceneCharacterVisualRenderers(
+  host: SceneHost,
+  listener: (renderer?: SceneCharacterVisualRenderer, action?: 'register' | 'unregister') => void,
+): () => void {
+  const listeners = sceneCharacterVisualListeners.get(host.runtime) || new Set<(renderer?: SceneCharacterVisualRenderer, action?: 'register' | 'unregister') => void>()
   listeners.add(listener)
   sceneCharacterVisualListeners.set(host.runtime, listeners)
   return () => {
@@ -245,7 +255,7 @@ export function registerSceneCharacterVisualRenderer(
   const next = existing.filter(entry => entry.id !== renderer.id)
   next.push(renderer)
   sceneCharacterVisualRenderers.set(host.runtime, next)
-  notifySceneCharacterVisualListeners(host)
+  notifySceneCharacterVisualListeners(host, renderer, 'register')
   return () => {
     const current = sceneCharacterVisualRenderers.get(host.runtime)
     if (!current) {
@@ -258,7 +268,7 @@ export function registerSceneCharacterVisualRenderer(
     else {
       sceneCharacterVisualRenderers.delete(host.runtime)
     }
-    notifySceneCharacterVisualListeners(host)
+    notifySceneCharacterVisualListeners(host, renderer, 'unregister')
   }
 }
 
