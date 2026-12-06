@@ -47,7 +47,9 @@
     "test:godot:package": "node scripts/godot-package-smoke.mjs",
     "build:unity": "quack project build --target unity --all",
     "test:godot:embedding": "node scripts/godot-embedding-smoke.mjs",
-    "test:cocos:embedding": "node scripts/cocos-embedding-smoke.mjs"
+    "test:godot:dynamic2d": "node scripts/godot-dynamic2d-smoke.mjs",
+    "test:cocos:embedding": "node scripts/cocos-embedding-smoke.mjs",
+    "test:cocos:dynamic2d": "node scripts/cocos-dynamic2d-smoke.mjs"
   },
   "dependencies": {
     "@quajs/assets": "workspace:*",
