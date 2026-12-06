@@ -1,6 +1,11 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { createQuaAudioPointer } from '@quajs/quaaudio/header'
+import { resolveQuaLixCliBinary } from '@quajs/qualix/quack'
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it, vi } from 'vitest'
 import { installCreatorCancellation } from '../src/creator-cancellation'
@@ -8,6 +13,7 @@ import { encodeCreatorPng } from '../src/creator-png'
 import { createCreatorPreviewFileBridge } from '../src/creator-preview-storage'
 import { createCocosCreatorRuntimeHost } from '../src/creator-runtime'
 import { installCreatorLetterSpacing } from '../src/creator-text'
+import { createCreatorVideoBridge } from '../src/creator-video'
 
 function fixture() {
   const data = new Map<string, string>()
@@ -311,4 +317,69 @@ describe('concrete Creator runtime services', () => {
     expect(cc.resources.load).toHaveBeenCalledWith(`qua-media/${hash}`, AudioClip, expect.any(Function))
     expect(resource.duration).toBe(1.25)
   })
+
+  it('creates QLX v8 video resources directly and decodes frames onto Creator Sprite textures', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'cocos-qualix-test-'))
+    try {
+      const cli = await resolveQuaLixCliBinary()
+      const rawPath = join(work, 'cc.raw')
+      const qlxPath = join(work, 'cc.qlx')
+      execFileSync(cli, ['synth', rawPath, '16', '12', '4', 'srgb8', 'ui'])
+      execFileSync(cli, ['encode-raw', rawPath, qlxPath, '16', '12', '20', 'srgb8', '2', '0', 'compact'])
+      const qlxBytes = new Uint8Array(readFileSync(qlxPath))
+
+      const { cc } = fixture()
+      const host = createCocosCreatorRuntimeHost({ cc, rootNode: { getComponent: () => undefined }, namespace: 'qlx-test' })
+      const resource = await host.assets.createResource('video', qlxBytes, { id: 'video:intro', source: 'video/intro.mp4' })
+      expect(resource).toMatchObject({ width: 16, height: 12, duration: 200 })
+
+      let now = 0
+      const uploaded: Uint8Array[] = []
+      const drawListeners = new Set<() => void>()
+      class Texture2D {
+        static PixelFormat = { RGBA8888: 35 }
+        reset = vi.fn()
+        uploadData = vi.fn((data: Uint8Array) => uploaded.push(new Uint8Array(data)))
+        destroy = vi.fn()
+      }
+      class SpriteFrame {
+        texture: unknown
+        destroy = vi.fn()
+      }
+      class Sprite {
+        static SizeMode = { CUSTOM: 0 }
+        sizeMode = 0
+        spriteFrame: unknown
+        destroy = vi.fn()
+      }
+      const fakeCc = {
+        sys: { isNative: false, now: () => now },
+        Texture2D,
+        SpriteFrame,
+        Sprite,
+        Director: { EVENT_BEFORE_DRAW: 'before-draw' },
+        director: {
+          on: (_ev: string, fn: () => void) => drawListeners.add(fn),
+          off: (_ev: string, fn: () => void) => drawListeners.delete(fn),
+        },
+      }
+      const bridge = createCreatorVideoBridge(fakeCc)!
+      const node: any = { addComponent: (Ctor: any) => new Ctor() }
+      const onResult = vi.fn()
+      bridge.project(node, resource, { video: { playbackId: 'cc-1', loop: false, muted: true, onResult } })
+
+      await vi.waitFor(() => expect(uploaded.length).toBeGreaterThanOrEqual(1))
+      expect(uploaded[0]!.length).toBe(16 * 12 * 4)
+      expect(node.__quaVideo).toMatchObject({ backend: 'qualix', width: 16, height: 12 })
+
+      now = 250
+      for (const fn of drawListeners) fn()
+      expect(onResult).toHaveBeenCalledWith('ended')
+      bridge.dispose(node)
+      expect(node.__quaVideo).toBeUndefined()
+    }
+    finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  }, 60_000)
 })

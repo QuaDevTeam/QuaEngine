@@ -26,6 +26,11 @@ describe('cocos renderer plugin metadata', () => {
     }
   })
 
+  it('exposes ./plugins/embed alongside Godot and Unity scene adapters', () => {
+    const cocosPkg = JSON.parse(readFileSync(resolve(repoRoot, 'packages/render/cocos/package.json'), 'utf8')) as { exports: Record<string, unknown> }
+    expect(cocosPkg.exports['./plugins/embed']).toBeDefined()
+  })
+
   it('publishes gallery entries for every official renderer', () => {
     expectRendererEntry('packages/plugins/gallery/package.json', 'web', '@quajs/renderer-web/plugins/gallery')
     expectRendererEntry('packages/plugins/gallery/package.json', 'vue', '@quajs/renderer-vue/plugins/gallery')

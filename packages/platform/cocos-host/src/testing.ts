@@ -6,6 +6,7 @@ import type {
   CocosHostAudioHandle,
   CocosHostBoxStyle,
   CocosHostControlOptions,
+  CocosHostEmbedMountOptions,
   CocosHostFileInfo,
   CocosHostFontFaceOptions,
   CocosHostInputEvent,
@@ -51,6 +52,13 @@ export interface FakeCocosSpineRecord {
   emitAnimationEnded: (payload: { playbackId: string, trackIndex: number, animation: string }) => void
 }
 
+export interface FakeCocosEmbedRecord {
+  node: FakeCocosNode
+  options: CocosHostEmbedMountOptions
+  disposed: boolean
+  emitEvent: (event: string, payload?: Record<string, unknown>) => void
+}
+
 export interface FakeCocosHostOptions {
   containerSize?: { width: number, height: number }
   devicePixelRatio?: number
@@ -60,7 +68,8 @@ export interface FakeCocosHostOptions {
   measureText?: NonNullable<CocosHost['nodes']['measureText']>
   live2d?: boolean
   spine?: boolean
-  capabilities?: Partial<{ live2d: boolean, spine: boolean }>
+  embed?: boolean
+  capabilities?: Partial<{ live2d: boolean, spine: boolean, embed: boolean }>
 }
 
 export interface FakeCocosHost extends CocosHost {
@@ -74,6 +83,7 @@ export interface FakeCocosHost extends CocosHost {
   fontFacesById: Map<string, { resource: CocosHostResource, options: CocosHostFontFaceOptions }>
   live2dModelsById: Map<string, FakeCocosLive2DRecord>
   spineSkeletonsById: Map<string, FakeCocosSpineRecord>
+  embedMountsById: Map<string, FakeCocosEmbedRecord>
   files: Map<string, Uint8Array>
   inputEvents: CocosHostInputEvent[]
   frameRateRequests: number[]
@@ -112,8 +122,10 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
   const fontFacesById = new Map<string, { resource: CocosHostResource, options: CocosHostFontFaceOptions }>()
   const live2dModelsById = new Map<string, FakeCocosLive2DRecord>()
   const spineSkeletonsById = new Map<string, FakeCocosSpineRecord>()
+  const embedMountsById = new Map<string, FakeCocosEmbedRecord>()
   const live2dEnabled = options.live2d !== false && options.capabilities?.live2d !== false
   const spineEnabled = options.spine !== false && options.capabilities?.spine !== false
+  const embedEnabled = options.embed !== false && options.capabilities?.embed !== false
   const layoutListeners = new Set<() => void>()
   const inputListeners = new Set<CocosHostInputListener>()
   const inputEvents: CocosHostInputEvent[] = []
@@ -414,6 +426,7 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
     fontFacesById,
     live2dModelsById,
     spineSkeletonsById,
+    embedMountsById,
     files,
     inputEvents,
     frameRateRequests,
@@ -509,6 +522,38 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
           },
         }
       : {}),
+    ...(embedEnabled
+      ? {
+          embed: {
+            mountEmbed(node, embedOptions) {
+              const listeners = new Set<(event: string, payload?: Record<string, unknown>) => void>()
+              const record: FakeCocosEmbedRecord = {
+                node: asFakeNode(node),
+                options: { ...embedOptions },
+                disposed: false,
+                emitEvent: (event, payload) => {
+                  for (const listener of [...listeners]) {
+                    listener(event, payload)
+                  }
+                },
+              }
+              embedMountsById.set(embedOptions.id, record)
+              return {
+                update: (nextOptions) => {
+                  record.options = { ...nextOptions }
+                },
+                onEvent: (listener) => {
+                  listeners.add(listener)
+                  return () => listeners.delete(listener)
+                },
+                dispose: () => {
+                  record.disposed = true
+                },
+              }
+            },
+          },
+        }
+      : {}),
     input: {
       onInput(listener) {
         inputListeners.add(listener)
@@ -556,6 +601,7 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
       nativeAssets: true,
       live2d: live2dEnabled,
       spine: spineEnabled,
+      embed: embedEnabled,
     },
   }
 

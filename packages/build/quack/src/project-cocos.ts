@@ -267,7 +267,7 @@ async function startSession(rootNode, options = {}) {
   if (options.embedded && (!options.input?.onInput || !options.layout?.getContainerSize)) throw new Error("Embedded Creator sessions require scoped input and container layout bridges.");
   if (!options.embedded) cc.profiler?.hideStats();
   const projectionEffect = await new Promise((resolve, reject) => cc.resources.load('qua/projection', cc.EffectAsset, (error, asset) => error ? reject(error) : resolve(asset)));
-  const host = createCocosCreatorRuntimeHost({ cc, rootNode, input: options.input, layout: options.layout, projectionEffect, namespace: options.storageNamespace || ${JSON.stringify(project.bundleId)}, native: cc.native, audioProcessor: cc.sys.isNative ? globalThis.__quaCreatorAudio : undefined, videoDecoder: cc.sys.isNative ? globalThis.__quaCreatorVideo : undefined, previewFiles: cc.sys.isNative ? undefined : createCreatorPreviewFileBridge({ indexedDB: globalThis.indexedDB, namespace: ${JSON.stringify(project.bundleId)} }) });
+  const host = createCocosCreatorRuntimeHost({ cc, rootNode, input: options.input, layout: options.layout, live2d: options.live2d, spine: options.spine, embed: options.embed, projectionEffect, namespace: options.storageNamespace || ${JSON.stringify(project.bundleId)}, native: cc.native, audioProcessor: cc.sys.isNative ? globalThis.__quaCreatorAudio : undefined, videoDecoder: cc.sys.isNative ? globalThis.__quaCreatorVideo : undefined, previewFiles: cc.sys.isNative ? undefined : createCreatorPreviewFileBridge({ indexedDB: globalThis.indexedDB, namespace: ${JSON.stringify(project.bundleId)} }) });
   const adapter = createCocosAssetsAdapter({ host });
   const assets = createCocosAssets({ adapter, cacheSize: 256 * 1024 * 1024 });
   let app, renderer, session;
@@ -280,6 +280,7 @@ async function startSession(rootNode, options = {}) {
   if(embeddedSession)await embeddedSession.attach(app.engine,{beforeResult:outcome=>app.beforeEmbeddedResult?.(outcome),onResult:()=>{void Promise.resolve().then(()=>session?.destroy()).then(()=>options.onClose?.());}});
   const plugins = createVisualNovelCocosRendererPlugins({ ui: app.surfaceKeys ? false : undefined, character: { boxSize: app.characterBoxSize } }).filter(plugin => !app.surfaceKeys || !['settings','backlog','gallery','achievement','dialogue','choices'].some(name => plugin.name.endsWith('/' + name)));
   if (app.surfaceKeys) plugins.push(createDialogueCocosRendererPlugin({ render: app.renderDialogue }), createChoicesCocosRendererPlugin({ render: app.renderChoices }), createQuiCocosRendererPlugin({ features: app.features, surfaceKeys: app.surfaceKeys }));
+  if (Array.isArray(app.rendererPlugins)) plugins.push(...app.rendererPlugins);
   renderer = new QuaCocosRendererController({ host, assets, pipeline: app.engine.getPipeline(), initialView: app.engine.getViewState(), plugins });
   await renderer.start();
   await app.onRendererReady?.();

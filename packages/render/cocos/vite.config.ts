@@ -22,6 +22,7 @@ const entries = {
   'plugins/core': 'src/plugins/core.ts',
   'plugins/dialogue': 'src/plugins/dialogue.ts',
   'plugins/effects': 'src/plugins/effects.ts',
+  'plugins/embed': 'src/plugins/embed.ts',
   'plugins/fonts': 'src/plugins/fonts.ts',
   'plugins/gallery': 'src/plugins/gallery.ts',
   'plugins/input': 'src/plugins/input.ts',

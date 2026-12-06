@@ -1488,6 +1488,9 @@ importers:
       '@quajs/quaaudio':
         specifier: workspace:*
         version: link:../../quaaudio
+      '@quajs/qualix':
+        specifier: workspace:*
+        version: link:../../qualix
       '@quajs/scene-host':
         specifier: workspace:*
         version: link:../scene-host

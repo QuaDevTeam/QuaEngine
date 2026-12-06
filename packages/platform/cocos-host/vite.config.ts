@@ -28,7 +28,7 @@ export default defineConfig({
       formats: ['es'],
     },
     rollupOptions: {
-      external: ['cc', /^@quajs\/quaaudio(?:\/|$)/],
+      external: ['cc', /^@quajs\/quaaudio(?:\/|$)/, /^@quajs\/qualix(?:\/|$)/],
       output: {
         globals: {},
       },

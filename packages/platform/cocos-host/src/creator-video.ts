@@ -1,5 +1,7 @@
+import type { QuaLixClipHandle } from '@quajs/qualix'
 import type { CocosCreatorVideoBridge } from './creator'
 import type { CocosHostSpriteOptions } from './index'
+import { openQuaLix } from '@quajs/qualix'
 
 export interface CreatorNativeVideoDecoder {
   create: (path: string) => number
@@ -8,9 +10,9 @@ export interface CreatorNativeVideoDecoder {
   dispose: (id: number) => void
 }
 
-/** SDK VideoPlayer for its supported targets; AVFoundation frames on macOS. */
+/** QuaLix (.qlx) frame player on Sprite textures, SDK VideoPlayer on Web, or AVFoundation on macOS. */
 export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: CreatorNativeVideoDecoder): CocosCreatorVideoBridge | undefined {
-  if (!decoder && (cc.sys.isNative || !cc.VideoPlayer))
+  if (!decoder && (cc.sys?.isNative || !cc.VideoPlayer) && !(cc.Texture2D && cc.SpriteFrame && cc.Sprite && cc.director))
     return undefined
   const handles = new Map<any, { resource: unknown, playbackId?: string, signature?: string, update: (options: CocosHostSpriteOptions) => void, dispose: () => void }>()
   return {
@@ -29,7 +31,145 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
           completed = true
           options.video.onResult(outcome)
         }
-        if (decoder) {
+        const qualixBytes = (resource.native as { __quaQualixBytes?: Uint8Array } | undefined)?.__quaQualixBytes
+        if (qualixBytes) {
+          const texture = new cc.Texture2D()
+          const spriteFrame = new cc.SpriteFrame()
+          const sprite = node.addComponent(cc.Sprite)
+          sprite.sizeMode = cc.Sprite.SizeMode.CUSTOM
+          const nowMs = () => cc.sys?.now?.() ?? (typeof performance !== 'undefined' ? performance.now() : Date.now())
+          let clip: QuaLixClipHandle | undefined
+          let rgbaBuffer: Uint8ClampedArray | undefined
+          let stopped = false
+          let sized = false
+          let loop = true
+          let paused = false
+          let rate = 1
+          let anchorPosMs = 0
+          let anchorNowMs = nowMs()
+          let appliedSeekKey = ''
+          let lastFrame = -1
+
+          const positionAt = (now: number) => {
+            if (!clip)
+              return anchorPosMs
+            const durationMs = clip.info.durationMs
+            const elapsed = paused ? anchorPosMs : anchorPosMs + Math.max(0, now - anchorNowMs) * rate
+            if (!loop)
+              return Math.min(durationMs, Math.max(0, elapsed))
+            return durationMs > 0 ? ((elapsed % durationMs) + durationMs) % durationMs : 0
+          }
+
+          const uploadFrame = (frameIndex: number, posMs: number) => {
+            if (!clip)
+              return
+            const decoded = clip.decode(frameIndex)
+            const expectedBytes = decoded.width * decoded.height * 4
+            if (!rgbaBuffer || rgbaBuffer.length !== expectedBytes)
+              rgbaBuffer = new Uint8ClampedArray(expectedBytes)
+            decoded.toRgba8(rgbaBuffer)
+            if (!sized) {
+              texture.reset({ width: decoded.width, height: decoded.height, format: cc.Texture2D.PixelFormat.RGBA8888 })
+              spriteFrame.texture = texture
+              sprite.spriteFrame = spriteFrame
+              sized = true
+            }
+            texture.uploadData(rgbaBuffer)
+            lastFrame = frameIndex
+            node.__quaVideo = {
+              positionMs: posMs,
+              durationMs: clip.info.durationMs,
+              rate: paused ? 0 : rate,
+              ready: 1,
+              ended: completed ? 1 : 0,
+              error: 0,
+              width: decoded.width,
+              height: decoded.height,
+              backend: 'qualix',
+              decodedFrames: (node.__quaVideo?.decodedFrames ?? 0) + 1,
+            }
+          }
+
+          const updateFrame = () => {
+            if (stopped || !clip)
+              return
+            try {
+              const durationMs = clip.info.durationMs
+              const elapsed = paused ? anchorPosMs : anchorPosMs + Math.max(0, nowMs() - anchorNowMs) * rate
+              const finished = !loop && durationMs > 0 && elapsed >= durationMs
+              const posMs = finished
+                ? durationMs
+                : loop && durationMs > 0
+                  ? ((elapsed % durationMs) + durationMs) % durationMs
+                  : Math.max(0, elapsed)
+              const frameCount = clip.info.frames
+              const rawIndex = clip.info.fpsNum > 0 && clip.info.fpsDen > 0
+                ? Math.floor((posMs * clip.info.fpsNum) / (1000 * clip.info.fpsDen))
+                : 0
+              const frameIndex = finished
+                ? Math.max(0, frameCount - 1)
+                : Math.min(Math.max(0, frameCount - 1), Math.max(0, rawIndex))
+              if (frameIndex !== lastFrame || (finished && !completed))
+                uploadFrame(frameIndex, posMs)
+              if (finished && !completed)
+                finish('ended')
+            }
+            catch {
+              stopped = true
+              finish('error')
+            }
+          }
+
+          cc.director.on(cc.Director.EVENT_BEFORE_DRAW, updateFrame)
+          void openQuaLix(qualixBytes).then((opened) => {
+            if (stopped) {
+              opened.close()
+              return
+            }
+            clip = opened
+            anchorNowMs = nowMs()
+            updateFrame()
+          }).catch(() => {
+            if (!stopped) {
+              stopped = true
+              finish('error')
+            }
+          })
+
+          handle = {
+            resource: resource.native,
+            update: (projection) => {
+              const video = projection.video ?? {}
+              const now = nowMs()
+              anchorPosMs = positionAt(now)
+              anchorNowMs = now
+              loop = video.loop ?? true
+              paused = video.paused === true
+              rate = typeof video.playbackRate === 'number' && Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1
+              const seekKey = video.seekMs !== undefined ? `seek:${video.seekMs}` : !appliedSeekKey && video.offsetMs !== undefined ? `offset:${video.offsetMs}` : appliedSeekKey
+              if (seekKey !== appliedSeekKey) {
+                appliedSeekKey = seekKey
+                anchorPosMs = Math.max(0, video.seekMs ?? video.offsetMs ?? 0)
+                lastFrame = -1
+              }
+              if (clip)
+                updateFrame()
+            },
+            dispose: () => {
+              stopped = true
+              cc.director.off(cc.Director.EVENT_BEFORE_DRAW, updateFrame)
+              clip?.close()
+              clip = undefined
+              sprite.spriteFrame = null
+              sprite.destroy()
+              spriteFrame.destroy()
+              texture.destroy()
+              delete node.__quaVideo
+            },
+          }
+          handle.update(options)
+        }
+        else if (decoder) {
           const id = decoder.create((resource.native as any).nativeUrl)
           if (!id)
             throw new Error('Creator native video decoder could not open imported resource.')
@@ -79,6 +219,8 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
           } }
         }
         else {
+          if (cc.sys?.isNative || !cc.VideoPlayer)
+            throw new Error('Cocos host requires QuaLix (.qlx), a native videoDecoder, or cc.VideoPlayer.')
           const player = node.addComponent(cc.VideoPlayer)
           player.playOnAwake = false
           player.keepAspectRatio = false

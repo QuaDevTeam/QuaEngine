@@ -13,6 +13,7 @@ import {
   DEFAULT_UI_OVERLAY_Z_INDEXES,
   isRichTextDocument,
   LogicToRenderEvents,
+  onRenderToLogic,
   RenderToLogicEvents,
 } from '@quajs/render-core'
 import { describe, expect, it, vi } from 'vitest'
@@ -22,6 +23,7 @@ import { createAudioCocosRendererPlugin } from '../src/plugins/audio'
 import { createBackgroundCocosRendererPlugin } from '../src/plugins/background'
 import { createChoicesCocosRendererPlugin } from '../src/plugins/choices'
 import { createDialogueCocosRendererPlugin } from '../src/plugins/dialogue'
+import { createEmbedCocosRendererPlugin } from '../src/plugins/embed'
 import { createInputCocosRendererPlugin } from '../src/plugins/input'
 import { createVisualNovelCocosRendererPlugins } from '../src/plugins/preset'
 import { createSavePreviewCocosRendererPlugin } from '../src/plugins/save-preview'
@@ -2360,6 +2362,7 @@ describe('@quajs/renderer-cocos', () => {
       '@quajs/renderer-scene/sprite',
       '@quajs/renderer-scene/character',
       '@quajs/renderer-scene/effects',
+      '@quajs/renderer-scene/embed',
       '@quajs/renderer-scene/fonts',
       '@quajs/renderer-scene/dialogue',
       '@quajs/renderer-scene/choices',
@@ -2627,6 +2630,43 @@ describe('@quajs/renderer-cocos', () => {
     expect([...host.audioHandlesById.values()].every(handle => handle.disposed)).toBe(true)
     await renderer.destroy()
     expect(host.resourcesById.size).toBe(0)
+  })
+
+  it('forwards embed handle events to RenderToLogicEvents.EMBED_EVENT through the Cocos embed plugin', async () => {
+    const host = createFakeCocosHost()
+    const pipeline = new Pipeline()
+    const events: unknown[] = []
+    const off = onRenderToLogic(pipeline, RenderToLogicEvents.EMBED_EVENT, (payload) => {
+      events.push(payload)
+    })
+    const renderer = new QuaCocosRendererController({
+      host,
+      pipeline,
+      initialView: createView({
+        plugins: {
+          embedLayers: {
+            items: [{ id: 'stage-slot', type: 'cam', src: 'embeds/hero-cam', plane: 'stage', x: 80, y: 90, width: 280, height: 180 }],
+          },
+        },
+      }),
+      plugins: [createEmbedCocosRendererPlugin()],
+    })
+    await renderer.start()
+    await waitFor(() => host.embedMountsById.has('stage:stage:stage-slot'))
+    host.embedMountsById.get('stage:stage:stage-slot')!.emitEvent('custom-ping', { ok: true })
+    await flushAsync()
+    expect(events).toEqual([{
+      mountId: 'stage:stage:stage-slot',
+      nodeId: 'stage-slot',
+      targetKind: 'stage',
+      plane: 'stage',
+      type: 'cam',
+      src: 'embeds/hero-cam',
+      event: 'custom-ping',
+      payload: { ok: true },
+    }])
+    off()
+    await renderer.destroy()
   })
 })
 

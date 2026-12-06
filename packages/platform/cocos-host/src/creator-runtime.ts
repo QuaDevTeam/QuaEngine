@@ -1,8 +1,9 @@
-import type { CocosCreatorFileBridge, CocosCreatorInputBridge, CocosCreatorLayoutBridge } from './creator'
+import type { CocosCreatorExtendedHost, CocosCreatorFileBridge, CocosCreatorInputBridge, CocosCreatorLayoutBridge } from './creator'
 import type { CreatorNativeAudioProcessor } from './creator-audio'
 import type { CreatorNativeVideoDecoder } from './creator-video'
-import type { CocosHost, CocosHostFileInfo, CocosHostResource, CocosHostResourceKind } from './index'
+import type { CocosEmbedHost, CocosHostFileInfo, CocosHostResource, CocosHostResourceKind, CocosLive2DHost, CocosSpineHost } from './index'
 import { isQuaAudio, isQuaAudioPointer } from '@quajs/quaaudio/header'
+import { inspectQuaLix, isQuaLix } from '@quajs/qualix/header'
 import { createCocosCreatorHost } from './creator'
 import { createCreatorProcessedAudioBridge } from './creator-audio'
 import { createCreatorSpriteBlur } from './creator-blur'
@@ -153,13 +154,16 @@ export interface CocosCreatorRuntimeOptions {
   previewFiles?: CocosCreatorFileBridge
   audioProcessor?: CreatorNativeAudioProcessor
   videoDecoder?: CreatorNativeVideoDecoder
+  live2d?: CocosLive2DHost
+  spine?: CocosSpineHost
+  embed?: CocosEmbedHost
   /** Embedded hosts supply container-local input and layout; no global input binding is installed. */
   input?: CocosCreatorInputBridge
   layout?: CocosCreatorLayoutBridge
 }
 
 /** Concrete resources, audio and durable files for generated Creator workspaces. */
-export function createCocosCreatorRuntimeHost(options: CocosCreatorRuntimeOptions): CocosHost {
+export function createCocosCreatorRuntimeHost(options: CocosCreatorRuntimeOptions): CocosCreatorExtendedHost {
   installCreatorCancellation()
   const { cc, rootNode, namespace } = options
   if (!namespace || namespace.includes('\\') || namespace.includes(':') || namespace.includes('\0') || namespace.split('/').some(part => !part || part === '.' || part === '..'))
@@ -176,7 +180,8 @@ export function createCocosCreatorRuntimeHost(options: CocosCreatorRuntimeOption
   const busVolumes = new Map<string, number>()
   const audioSources = new Set<{ bus: string, volume: number, apply: () => void }>()
   const load = (path: string, type?: any) => new Promise<any>((resolve, reject) => {
-    cc.resources.load(path.replace(/^assets\/resources\//, '').replace(/\.[^/.]+$/, '') + (type === cc.SpriteFrame ? '/spriteFrame' : ''), type, (error: unknown, asset: any) => error ? reject(error) : resolve(asset))
+    const subAsset = type === cc.SpriteFrame ? '/spriteFrame' : type === cc.Texture2D ? '/texture' : ''
+    cc.resources.load(path.replace(/^assets\/resources\//, '').replace(/\.[^/.]+$/, '') + subAsset, type, (error: unknown, asset: any) => error ? reject(error) : resolve(asset))
   })
   const readBytes = async (path: string): Promise<Uint8Array | undefined> => {
     if (fileUtils) {
@@ -242,10 +247,10 @@ export function createCocosCreatorRuntimeHost(options: CocosCreatorRuntimeOption
     return Promise.all(paths.map(async path => ({ path, size: (await readBytes(path))?.byteLength ?? 0 })))
   }
   const createResource = async (kind: CocosHostResourceKind, source: string, id: string): Promise<CocosHostResource> => {
-    const type = kind === 'spriteFrame' ? cc.SpriteFrame : kind === 'audio' ? cc.AudioClip : kind === 'video' ? cc.VideoClip : kind === 'font' ? cc.Font : cc.Asset
+    const type = kind === 'spriteFrame' ? cc.SpriteFrame : kind === 'texture' ? cc.Texture2D : kind === 'audio' ? cc.AudioClip : kind === 'video' ? cc.VideoClip : kind === 'font' ? cc.Font : cc.Asset
     const asset = await load(source, type)
     asset.addRef?.()
-    return { id, kind, source, native: asset, width: asset.originalSize?.width, height: asset.originalSize?.height, duration: asset.getDuration?.() }
+    return { id, kind, source, native: asset, width: asset.originalSize?.width ?? asset.width, height: asset.originalSize?.height ?? asset.height, duration: asset.getDuration?.() }
   }
   const containerSize = () => {
     if (options.layout?.getContainerSize)
@@ -261,6 +266,9 @@ export function createCocosCreatorRuntimeHost(options: CocosCreatorRuntimeOption
     rootNode,
     cc,
     input: options.input,
+    live2d: options.live2d,
+    spine: options.spine,
+    embed: options.embed,
     video: createCreatorVideoBridge(cc, options.videoDecoder && {
       ...options.videoDecoder,
       create: path => options.videoDecoder!.create(fileUtils?.fullPathForFilename?.(path) || path),
@@ -370,6 +378,18 @@ export function createCocosCreatorRuntimeHost(options: CocosCreatorRuntimeOption
           return { id, kind, native: data }
         if (kind === 'audio' && (isQuaAudio(data) || isQuaAudioPointer(data)))
           return createResource('audio', `qua-media/${sha256Hex(data)}`, id)
+        if (kind === 'video' && isQuaLix(data)) {
+          const info = inspectQuaLix(data)
+          return {
+            id,
+            kind,
+            source,
+            native: { __quaQualixBytes: data, info },
+            width: info.width,
+            height: info.height,
+            duration: info.durationSeconds * 1000,
+          }
+        }
         if (!source)
           throw new Error(`Cocos ${kind} requires an imported hybrid asset.`)
         return createResource(kind, source, id)

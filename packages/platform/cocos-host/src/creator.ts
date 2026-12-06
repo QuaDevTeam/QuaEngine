@@ -1,11 +1,14 @@
 import type {
   CocosCaptureHost,
+  CocosEmbedHost,
   CocosFontHost,
   CocosHost,
   CocosHostAudioHandle,
   CocosHostBoxStyle,
   CocosHostControlOptions,
   CocosHostDisposer,
+  CocosHostEmbedHandle,
+  CocosHostEmbedMountOptions,
   CocosHostFileInfo,
   CocosHostInputEvent,
   CocosHostInputListener,
@@ -14,6 +17,8 @@ import type {
   CocosHostResource,
   CocosHostResourceKind,
   CocosHostSize,
+  CocosHostSpineHandle,
+  CocosHostSpineSkeletonOptions,
   CocosHostSpriteOptions,
   CocosHostTextStyle,
   CocosHostTransform,
@@ -24,6 +29,20 @@ import type {
 } from './index'
 import { installCreatorLetterSpacing } from './creator-text'
 import { CocosResourcePool } from './resources/pool'
+
+export type CocosCreatorEmbedTarget
+  = | Record<string, any>
+    | ((
+      parentNode: unknown,
+      options: Readonly<CocosHostEmbedMountOptions>,
+      context: { cc?: CocosCreatorModule, host: CocosHost },
+    ) => Promise<CocosHostEmbedHandle | any> | CocosHostEmbedHandle | any)
+
+export interface CocosCreatorExtendedHost extends CocosHost {
+  registerEmbed: (key: string, target: CocosCreatorEmbedTarget) => void
+  unregisterEmbed: (key: string) => void
+  emitEmbedEvent: (mountId: string, event: string, payload?: Record<string, unknown>) => void
+}
 
 export interface CocosCreatorHostOptions {
   rootNode: unknown
@@ -38,6 +57,7 @@ export interface CocosCreatorHostOptions {
   fonts?: CocosCreatorFontBridge
   live2d?: CocosLive2DHost
   spine?: CocosSpineHost
+  embed?: CocosEmbedHost
   input?: CocosCreatorInputBridge
   capture?: CocosCaptureHost
   layout?: CocosCreatorLayoutBridge
@@ -158,9 +178,16 @@ export interface CocosCreatorModule {
   director?: {
     getScheduler?: () => unknown
   }
+  ImageAsset?: new (source?: unknown) => any
+  Texture2D?: new () => any
+  sp?: {
+    Skeleton?: unknown
+    SkeletonData?: new () => any
+    AnimationEventType?: Record<string, unknown>
+  }
 }
 
-export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosHost {
+export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosCreatorExtendedHost {
   const files = new Map<string, Uint8Array>()
   const resources = new Map<string, CocosHostResource>()
   let resourceSerial = 0
@@ -183,6 +210,20 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosH
   const textDisposers = new Map<string, () => void>()
   const textStyles = new Map<string, { node: CocosCreatorNode, kind: string, style: CocosHostTextStyle }>()
   const metadataByNode = new Map<string, Record<string, unknown>>()
+  const registeredEmbeds = new Map<string, CocosCreatorEmbedTarget>()
+  interface MountedEmbedEntry {
+    id: string
+    parentNode: CocosCreatorNode
+    options: CocosHostEmbedMountOptions
+    listeners: Set<(event: string, payload?: Record<string, unknown>) => void>
+    handle?: CocosHostEmbedHandle
+    instance?: any
+    owned: boolean
+    generation: number
+  }
+  const mountedEmbeds = new Map<string, MountedEmbedEntry>()
+  const embedEventListeners = new Map<string, Set<(event: string, payload?: Record<string, unknown>) => void>>()
+  let host: CocosCreatorExtendedHost
   const root = wrapNode(options.rootNode, 'root', 'root')
   registerNode(root)
 
@@ -193,6 +234,281 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosH
     release: resourceBridge?.releaseResource ? resource => resourceBridge.releaseResource!(resource) : undefined,
   })
   const audioBridge = options.audio
+
+  const attachEmbedNode = (parentNative: any, instance: any, mountOptions: Readonly<CocosHostEmbedMountOptions>) => {
+    if (!instance || typeof instance !== 'object')
+      return
+    if (typeof parentNative?.layer === 'number')
+      instance.layer = parentNative.layer
+    if (instance.parent !== parentNative) {
+      instance.removeFromParent?.()
+      if (parentNative?.addChild) {
+        parentNative.addChild(instance)
+      }
+      else if (Array.isArray(parentNative?.children) && !parentNative.children.includes(instance)) {
+        parentNative.children.push(instance)
+        instance.parent = parentNative
+      }
+    }
+    const ui = ensureComponent(instance, options.cc?.UITransform, 'cc.UITransform')
+    if (mountOptions.width !== undefined || mountOptions.height !== undefined) {
+      const width = mountOptions.width ?? ui?.width ?? instance.width ?? 0
+      const height = mountOptions.height ?? ui?.height ?? instance.height ?? 0
+      ui?.setContentSize?.(width, height)
+      if (ui) {
+        ui.anchorX = 0
+        ui.anchorY = 1
+      }
+      instance.width = width
+      instance.height = height
+    }
+    instance.setPosition?.(0, 0, 0)
+  }
+
+  const detachEmbedEntry = async (entry: MountedEmbedEntry): Promise<void> => {
+    const handle = entry.handle
+    const instance = entry.instance
+    const owned = entry.owned
+    entry.handle = undefined
+    entry.instance = undefined
+    if (handle) {
+      await handle.dispose()
+      return
+    }
+    if (instance && typeof instance === 'object') {
+      if (owned)
+        await instance.dispose?.()
+      const parentNative = entry.parentNode.native as any
+      if (typeof instance.removeFromParent === 'function' && (!instance.parent || typeof instance.parent.removeChild === 'function'))
+        instance.removeFromParent()
+      else if (typeof parentNative?.removeChild === 'function')
+        parentNative.removeChild(instance)
+      if (Array.isArray(parentNative?.children))
+        parentNative.children = parentNative.children.filter((child: unknown) => child !== instance)
+      if (instance.parent === parentNative)
+        instance.parent = undefined
+      if (owned)
+        instance.destroy?.()
+    }
+  }
+
+  const lookupEmbedTarget = (mountOptions: Readonly<CocosHostEmbedMountOptions>): CocosCreatorEmbedTarget | undefined => {
+    if (mountOptions.src && registeredEmbeds.has(mountOptions.src))
+      return registeredEmbeds.get(mountOptions.src)
+    if (mountOptions.nodeId && registeredEmbeds.has(mountOptions.nodeId))
+      return registeredEmbeds.get(mountOptions.nodeId)
+    if (mountOptions.type && registeredEmbeds.has(mountOptions.type))
+      return registeredEmbeds.get(mountOptions.type)
+    return undefined
+  }
+
+  const emitEmbedListeners = (mountId: string, event: string, payload?: Record<string, unknown>) => {
+    const entryListeners = mountedEmbeds.get(mountId)?.listeners
+    if (entryListeners) {
+      for (const listener of [...entryListeners])
+        listener(event, payload)
+    }
+    const extraListeners = embedEventListeners.get(mountId)
+    if (extraListeners) {
+      for (const listener of [...extraListeners])
+        listener(event, payload)
+    }
+  }
+
+  const mountRegisteredEntry = async (entry: MountedEmbedEntry): Promise<void> => {
+    const generation = ++entry.generation
+    await detachEmbedEntry(entry)
+    if (generation !== entry.generation)
+      return
+    const target = lookupEmbedTarget(entry.options)
+    if (!target) {
+      const label = entry.options.src || entry.options.nodeId || entry.options.type || entry.id
+      warn(`Cocos Creator has no registered embed for "${label}"; call host.registerEmbed(key, nodeOrFactory).`)
+      return
+    }
+    if (typeof target === 'function') {
+      const created = await target(entry.parentNode.native, entry.options, { cc: options.cc, host })
+      if (generation !== entry.generation) {
+        if (created && typeof created.dispose === 'function')
+          await created.dispose()
+        else if (created && typeof created === 'object')
+          created.destroy?.()
+        return
+      }
+      if (created && typeof created.dispose === 'function') {
+        entry.handle = created
+        entry.owned = true
+        if (typeof created.onEvent === 'function') {
+          created.onEvent((event: string, payload?: Record<string, unknown>) => {
+            emitEmbedListeners(entry.id, event, payload)
+          })
+        }
+      }
+      else if (created && typeof created === 'object') {
+        entry.instance = created
+        entry.owned = true
+        attachEmbedNode(entry.parentNode.native, created, entry.options)
+        await created.setupProjection?.(entry.options, host)
+      }
+      return
+    }
+    entry.instance = target
+    entry.owned = false
+    attachEmbedNode(entry.parentNode.native, target, entry.options)
+    await (target as any).setupProjection?.(entry.options, host)
+  }
+
+  const remountEmbedsForKey = (key: string) => {
+    if (!key)
+      return
+    for (const entry of mountedEmbeds.values()) {
+      if (entry.options.src === key || entry.options.nodeId === key || entry.options.type === key)
+        void mountRegisteredEntry(entry).catch(error => warn(`Cocos Creator embed remount failed for "${key}": ${String(error)}`))
+    }
+  }
+
+  const createDefaultSpineHost = (): CocosSpineHost | undefined => {
+    const sp = options.cc?.sp
+    if (!sp?.Skeleton || !sp?.SkeletonData)
+      return undefined
+    return {
+      async mountSkeleton(node, skeletonOptions) {
+        const parentNative = asCreatorNode(node).native as any
+        const spineNode: any = options.cc?.Node ? new options.cc.Node(`qua-spine:${skeletonOptions.id}`) : { name: `qua-spine:${skeletonOptions.id}`, children: [] }
+        if (typeof parentNative?.layer === 'number')
+          spineNode.layer = parentNative.layer
+        parentNative?.addChild?.(spineNode)
+        const skeletonComp = ensureComponent(spineNode, sp.Skeleton, 'sp.Skeleton')
+        const createdTextures: any[] = []
+        const listeners = new Set<(payload: { playbackId: string, trackIndex: number, animation: string }) => void>()
+        const decodePageTexture = async (page: CocosHostSpineSkeletonOptions['pages'][number]) => {
+          if (resourceBridge?.createResource) {
+            try {
+              const res = await resourceBridge.createResource('texture', page.bytes, { id: `spine-page:${skeletonOptions.id}:${page.path}`, source: page.path, mimeType: page.mimeType, cc: options.cc })
+              const tex = (res?.native as any)?.texture ?? res?.native
+              if (tex)
+                return tex
+            }
+            catch {}
+          }
+          if (resourceBridge?.loadResource) {
+            try {
+              const res = await resourceBridge.loadResource('texture', page.path, { id: `spine-page:${skeletonOptions.id}:${page.path}`, mimeType: page.mimeType })
+              const tex = (res?.native as any)?.texture ?? res?.native
+              if (tex)
+                return tex
+            }
+            catch {}
+          }
+          if (options.cc?.Texture2D) {
+            const texture = new options.cc.Texture2D()
+            createdTextures.push(texture)
+            return texture
+          }
+          throw new Error(`Cocos Creator Spine requires texture decoding support for ${page.path}`)
+        }
+        const applySkeleton = async (opts: CocosHostSpineSkeletonOptions) => {
+          try {
+            attachEmbedNode(parentNative, spineNode, { id: opts.id, width: opts.width, height: opts.height })
+            const skeletonData = new sp.SkeletonData!()
+            skeletonData.atlasText = opts.atlasText
+            skeletonData.textureNames = opts.pages.map(page => page.name || page.path)
+            skeletonData.textures = await Promise.all(opts.pages.map(decodePageTexture))
+            if (opts.format === 'json')
+              skeletonData.skeletonJson = opts.skeletonText ? JSON.parse(opts.skeletonText) : JSON.parse(new TextDecoder().decode(opts.skeletonBytes))
+            else
+              skeletonData._nativeAsset = opts.skeletonBytes
+            if (skeletonComp) {
+              skeletonComp.premultipliedAlpha = Boolean(opts.premultipliedAlpha)
+              skeletonComp.skeletonData = skeletonData
+              if (typeof opts.timeScale === 'number')
+                skeletonComp.timeScale = opts.timeScale
+              if (opts.skin && typeof skeletonComp.setSkin === 'function')
+                skeletonComp.setSkin(opts.skin)
+              for (const track of opts.tracks) {
+                if (typeof skeletonComp.setAnimation === 'function')
+                  skeletonComp.setAnimation(track.trackIndex, track.animation, Boolean(track.loop))
+                for (const queued of track.queue || [])
+                  skeletonComp.addAnimation?.(track.trackIndex, queued.animation, Boolean(queued.loop), queued.delay ?? 0)
+              }
+              skeletonComp.setCompleteListener?.((entry: any) => {
+                const trackIndex = Number(entry?.trackIndex ?? 0)
+                const matched = opts.tracks.find(track => track.trackIndex === trackIndex) || opts.tracks[0]
+                if (!matched)
+                  return
+                for (const listener of [...listeners])
+                  listener({ playbackId: matched.playbackId, trackIndex, animation: String(entry?.animation?.name || matched.animation) })
+              })
+            }
+          }
+          catch (error) {
+            warn(`Cocos Creator sp.Skeleton initialization degraded: ${String(error)}`)
+          }
+        }
+        await applySkeleton(skeletonOptions)
+        return {
+          update: applySkeleton,
+          onAnimationEnded(listener) {
+            listeners.add(listener)
+            return () => listeners.delete(listener)
+          },
+          dispose() {
+            listeners.clear()
+            spineNode.removeFromParent?.()
+            spineNode.destroy?.()
+            for (const tex of createdTextures)
+              tex.destroy?.()
+          },
+        } satisfies CocosHostSpineHandle
+      },
+    }
+  }
+
+  const spineHost = options.spine || createDefaultSpineHost()
+  const embedHost: CocosEmbedHost = options.embed || {
+    async mountEmbed(node, mountOptions) {
+      const parentNode = asCreatorNode(node)
+      const entry: MountedEmbedEntry = {
+        id: mountOptions.id,
+        parentNode,
+        options: { ...mountOptions },
+        listeners: new Set(),
+        owned: true,
+        generation: 0,
+      }
+      mountedEmbeds.set(mountOptions.id, entry)
+      await mountRegisteredEntry(entry)
+      return {
+        async update(nextOptions) {
+          const prevTarget = lookupEmbedTarget(entry.options)
+          entry.options = { ...nextOptions }
+          const nextTarget = lookupEmbedTarget(entry.options)
+          if (nextTarget !== prevTarget || (!entry.handle && !entry.instance && nextTarget)) {
+            await mountRegisteredEntry(entry)
+            return
+          }
+          if (entry.handle) {
+            await entry.handle.update?.(entry.options)
+          }
+          else if (entry.instance) {
+            attachEmbedNode(entry.parentNode.native, entry.instance, entry.options)
+            await entry.instance.updateProjection?.(entry.options)
+            await entry.instance.update?.(entry.options)
+          }
+        },
+        onEvent(listener) {
+          entry.listeners.add(listener)
+          return () => entry.listeners.delete(listener)
+        },
+        async dispose() {
+          entry.generation++
+          mountedEmbeds.delete(entry.id)
+          entry.listeners.clear()
+          await detachEmbedEntry(entry)
+        },
+      }
+    },
+  }
 
   const nodeHost = {
     getRootNode: () => root,
@@ -208,6 +524,14 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosH
     },
     destroyNode(node: CocosHostNode) {
       const current = asCreatorNode(node)
+      for (const entry of [...mountedEmbeds.values()]) {
+        if (entry.parentNode.id === current.id) {
+          entry.generation++
+          mountedEmbeds.delete(entry.id)
+          entry.listeners.clear()
+          void detachEmbedEntry(entry)
+        }
+      }
       options.video?.dispose(current.native)
       for (const child of [...(childNodes.get(current.id) || [])]) {
         nodeHost.destroyNode(child)
@@ -273,7 +597,16 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosH
       }
     },
     clearChildren(node: CocosHostNode) {
-      for (const child of [...(childNodes.get(asCreatorNode(node).id) || [])]) {
+      const current = asCreatorNode(node)
+      for (const entry of [...mountedEmbeds.values()]) {
+        if (entry.parentNode.id === current.id) {
+          entry.generation++
+          mountedEmbeds.delete(entry.id)
+          entry.listeners.clear()
+          void detachEmbedEntry(entry)
+        }
+      }
+      for (const child of [...(childNodes.get(current.id) || [])]) {
         nodeHost.destroyNode(child)
       }
       const native = asCreatorNode(node).native as any
@@ -498,7 +831,20 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosH
     getSafeAreaInsets: () => options.layout?.getSafeAreaInsets?.() || safeAreaInsetsFromView(options.cc),
   }
 
-  return {
+  host = {
+    registerEmbed(key, target) {
+      if (!key)
+        return
+      registeredEmbeds.set(key, target)
+      remountEmbedsForKey(key)
+    },
+    unregisterEmbed(key) {
+      registeredEmbeds.delete(key)
+      remountEmbedsForKey(key)
+    },
+    emitEmbedEvent(mountId, event, payload) {
+      emitEmbedListeners(mountId, event, payload)
+    },
     runtime: {
       now: () => options.runtime?.now?.() ?? creatorNow(options.cc),
       setTargetFrameRate: options.runtime?.setTargetFrameRate,
@@ -692,7 +1038,8 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosH
     },
     capture: options.capture,
     live2d: options.live2d,
-    spine: options.spine,
+    spine: spineHost,
+    embed: embedHost,
     scheduler: {
       requestFrame(callback) {
         return setTimeout(() => callback(creatorNow(options.cc)), 16) as unknown as number
@@ -720,7 +1067,8 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosH
       fonts: Boolean(options.fonts?.registerFontFace),
       nativeAssets: Boolean(resourceBridge?.loadResource),
       live2d: Boolean(options.live2d),
-      spine: Boolean(options.spine),
+      spine: Boolean(spineHost),
+      embed: true,
     },
   }
 
@@ -916,6 +1264,8 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosH
     }
     sortChildren(node)
   }
+
+  return host
 
   function sortChildren(parent: CocosCreatorNode): void {
     const children = [...(childNodes.get(parent.id) || [])]

@@ -4,6 +4,7 @@ export { createSceneRendererActions as createCocosRendererActions } from '@quajs
 export { QuaSceneRendererController as QuaCocosRendererController } from '@quajs/renderer-scene'
 export { emptySceneView as emptyCocosView } from '@quajs/renderer-scene'
 export { defineSceneRendererPlugin as defineCocosRendererPlugin } from '@quajs/renderer-scene'
+export { type CharacterSceneEmbedMetadata as CharacterCocosEmbedMetadata, createEmbedSceneRendererPlugin as createEmbedCocosRendererPlugin, embedSceneRendererPlugin as embedCocosRendererPlugin, type EmbedSceneRendererPluginOptions as EmbedCocosRendererPluginOptions, type EmbedSceneStageLayerItem as EmbedCocosStageLayerItem, type EmbedSceneStagePlane as EmbedCocosStagePlane } from '@quajs/renderer-scene'
 export { createFontsSceneRendererPlugin as createFontsCocosRendererPlugin } from '@quajs/renderer-scene'
 export { fontsSceneRendererPlugin as fontsCocosRendererPlugin } from '@quajs/renderer-scene'
 export { createVisualNovelSceneRendererPlugins as createVisualNovelCocosRendererPlugins } from '@quajs/renderer-scene'

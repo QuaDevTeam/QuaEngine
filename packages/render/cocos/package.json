@@ -53,6 +53,10 @@
       "types": "./dist/plugins/effects.d.ts",
       "import": "./dist/plugins/effects.js"
     },
+    "./plugins/embed": {
+      "types": "./dist/plugins/embed.d.ts",
+      "import": "./dist/plugins/embed.js"
+    },
     "./plugins/fonts": {
       "types": "./dist/plugins/fonts.d.ts",
       "import": "./dist/plugins/fonts.js"

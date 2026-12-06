@@ -66,6 +66,7 @@
   },
   "dependencies": {
     "@quajs/quaaudio": "workspace:*",
+    "@quajs/qualix": "workspace:*",
     "@quajs/scene-host": "workspace:*"
   },
   "devDependencies": {
