@@ -3,6 +3,7 @@
 
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -25,6 +26,7 @@ interface PackageJson {
   name?: string
   version?: string
   private?: boolean
+  engines?: Record<string, string>
   scripts?: Record<string, string>
   dependencies?: Record<string, string>
   devDependencies?: Record<string, string>
@@ -73,6 +75,13 @@ const dependencyBlocks: DependencyBlock[] = [
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const rootPackageJsonPath = path.join(repoRoot, 'package.json')
+// QuaUI, QuaAudio, and QuaLix are versioned and published from their own Git repositories.
+const INDEPENDENT_SUBMODULE_PATHS = new Set([
+  'packages/quaui',
+  'packages/quaaudio',
+  'packages/qualix',
+])
+const MIN_TRUSTED_PUBLISHER_NPM_VERSION = '11.5.1'
 
 function main(): void {
   try {
@@ -87,6 +96,9 @@ function main(): void {
         break
       case 'pack':
         packPackages(cli)
+        break
+      case 'publish':
+        publishNpm(cli)
         break
       case 'publish-local':
         publishLocal(cli)
@@ -203,8 +215,14 @@ function getList(cli: CliOptions, name: string): string[] {
 }
 
 function listPackages(cli: CliOptions): void {
-  const packages = selectPackages(discoverWorkspacePackages(), cli, {
-    includePrivate: getFlag(cli, 'include-private'),
+  const npmOnly = getFlag(cli, 'npm-only')
+  const includeSubmodules = getFlag(cli, 'include-submodules')
+  const discovered = discoverWorkspacePackages()
+  const candidates = npmOnly
+    ? discovered.filter(pkg => isNpmPublishable(pkg, includeSubmodules))
+    : discovered
+  const packages = selectPackages(candidates, cli, {
+    includePrivate: !npmOnly && getFlag(cli, 'include-private'),
   })
 
   if (getFlag(cli, 'json')) {
@@ -215,6 +233,23 @@ function listPackages(cli: CliOptions): void {
   for (const pkg of packages) {
     console.log(`${pkg.name}\t${pkg.version}\t${pkg.private ? 'private' : 'public'}\t${pkg.relativePath}`)
   }
+}
+
+function isVsCodeExtension(pkg: WorkspacePackage): boolean {
+  return typeof pkg.packageJson.engines?.vscode === 'string' && pkg.packageJson.engines.vscode.trim().length > 0
+}
+
+function isNpmPublishable(pkg: WorkspacePackage, includeSubmodules: boolean): boolean {
+  if (pkg.private || pkg.path === repoRoot) {
+    return false
+  }
+  if (isVsCodeExtension(pkg)) {
+    return false
+  }
+  if (!includeSubmodules && INDEPENDENT_SUBMODULE_PATHS.has(pkg.relativePath)) {
+    return false
+  }
+  return true
 }
 
 function bumpPackages(cli: CliOptions): void {
@@ -228,7 +263,7 @@ function bumpPackages(cli: CliOptions): void {
   const filters = getList(cli, 'filter')
   const excludes = getList(cli, 'exclude')
   // QuaUI, QuaAudio, and QuaLix are built in this workspace and versioned in their own Git repositories.
-  const enginePackages = discoverWorkspacePackages().filter(pkg => pkg.relativePath !== 'packages/quaui' && pkg.relativePath !== 'packages/quaaudio' && pkg.relativePath !== 'packages/qualix')
+  const enginePackages = discoverWorkspacePackages().filter(pkg => !INDEPENDENT_SUBMODULE_PATHS.has(pkg.relativePath))
   const packages = selectPackages(enginePackages, cli, { includePrivate: false })
   const rootPackageJson = readJsonFile<PackageJson>(rootPackageJsonPath)
   const currentVersion = rootPackageJson.version ?? packages[0]?.version
@@ -346,6 +381,157 @@ function packPackages(cli: CliOptions): void {
   const manifestPath = path.join(outDir, 'quaengine-local-pack-manifest.json')
   writeJsonFile(manifestPath, manifest)
   console.log(`Wrote ${path.relative(repoRoot, manifestPath)}.`)
+}
+
+function publishNpm(cli: CliOptions): void {
+  const dryRun = getFlag(cli, 'dry-run')
+  const build = !cli.negated.has('build')
+  const includeSubmodules = getFlag(cli, 'include-submodules')
+  const trustedPublisher = cli.negated.has('trusted-publisher')
+    ? false
+    : getFlag(cli, 'trusted-publisher') || process.env.GITHUB_ACTIONS === 'true'
+  const provenance = cli.negated.has('provenance')
+    ? false
+    : getFlag(cli, 'provenance') || trustedPublisher
+  const skipExisting = !cli.negated.has('skip-existing')
+  const registry = getOption(cli, 'registry', 'https://registry.npmjs.org') ?? 'https://registry.npmjs.org'
+  const tag = getOption(cli, 'tag', 'latest') ?? 'latest'
+  const access = getOption(cli, 'access', 'public') ?? 'public'
+
+  const candidates = discoverWorkspacePackages().filter(pkg => isNpmPublishable(pkg, includeSubmodules))
+  const packages = topologicalSort(selectPackages(candidates, cli, { includePrivate: false }))
+
+  printPackageSelection(dryRun ? 'Dry-run publishing to npm' : 'Publishing to npm', packages)
+  console.log(`Registry: ${registry}`)
+  console.log(`Dist tag: ${tag}`)
+  console.log(`Trusted Publisher (OIDC): ${trustedPublisher ? 'enabled' : 'disabled'}`)
+  console.log(`Provenance: ${provenance ? 'enabled' : 'disabled'}`)
+
+  if (trustedPublisher && !dryRun) {
+    assertMinimumNpmVersion(MIN_TRUSTED_PUBLISHER_NPM_VERSION)
+  }
+
+  if (build && !dryRun) {
+    buildPackages(packages)
+  }
+  else if (build) {
+    console.log('Dry run: skipping build. Pass --no-build to silence this message.')
+  }
+
+  const publishEnv: NodeJS.ProcessEnv = { ...process.env }
+  if (trustedPublisher) {
+    // Clear static token variables so npm CLI uses OIDC Trusted Publishing instead of token auth.
+    delete publishEnv.NODE_AUTH_TOKEN
+    delete publishEnv.NPM_TOKEN
+    delete publishEnv.npm_config__authToken
+  }
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qua-npm-publish-'))
+  const results: Array<{ name: string, version: string, status: 'published' | 'dry-run' | 'skipped' }> = []
+
+  try {
+    for (const pkg of packages) {
+      if (skipExisting && isVersionPublished(pkg.name, pkg.version, registry, publishEnv)) {
+        console.log(`SKIP ${pkg.name}@${pkg.version} (already published on ${registry})`)
+        results.push({ name: pkg.name, version: pkg.version, status: 'skipped' })
+        continue
+      }
+
+      if (dryRun) {
+        const packOut = runCommand('pnpm', [
+          '-C',
+          pkg.path,
+          'pack',
+          '--json',
+          '--pack-destination',
+          tempDir,
+        ], { cwd: repoRoot, capture: true, silent: true })
+        const packed = parseJsonOutput<{ filename: string }>(packOut)
+        const publishArgs = ['publish', packed.filename, '--registry', registry, '--tag', tag, '--access', access, '--dry-run']
+        if (provenance && process.env.GITHUB_ACTIONS === 'true') {
+          publishArgs.push('--provenance')
+        }
+        runCommand('npm', publishArgs, { cwd: repoRoot, env: publishEnv })
+        results.push({ name: pkg.name, version: pkg.version, status: 'dry-run' })
+        continue
+      }
+
+      const packOut = runCommand('pnpm', [
+        '-C',
+        pkg.path,
+        'pack',
+        '--json',
+        '--pack-destination',
+        tempDir,
+      ], { cwd: repoRoot, capture: true })
+      const packed = parseJsonOutput<{ filename: string }>(packOut)
+      const publishArgs = ['publish', packed.filename, '--registry', registry, '--tag', tag, '--access', access]
+      if (provenance) {
+        publishArgs.push('--provenance')
+      }
+      runCommand('npm', publishArgs, { cwd: repoRoot, env: publishEnv })
+      results.push({ name: pkg.name, version: pkg.version, status: 'published' })
+    }
+  }
+  finally {
+    fs.rmSync(tempDir, { recursive: true, force: true })
+  }
+
+  writePublishStepSummary(results, registry, tag, dryRun)
+}
+
+function assertMinimumNpmVersion(minimum: string): void {
+  const versionOutput = runCommand('npm', ['--version'], { cwd: repoRoot, capture: true, silent: true }).trim()
+  if (compareSemverTuple(versionOutput, minimum) < 0) {
+    throw new Error(`npm Trusted Publishing requires npm >= ${minimum}, found ${versionOutput}.`)
+  }
+}
+
+function compareSemverTuple(left: string, right: string): number {
+  const a = left.split(/[.+-]/).slice(0, 3).map(Number)
+  const b = right.split(/[.+-]/).slice(0, 3).map(Number)
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0)
+    if (diff !== 0) {
+      return diff
+    }
+  }
+  return 0
+}
+
+function isVersionPublished(name: string, version: string, registry: string, env: NodeJS.ProcessEnv): boolean {
+  const result = spawnSync('npm', ['view', `${name}@${version}`, 'version', '--registry', registry], {
+    cwd: repoRoot,
+    env,
+    encoding: 'utf8',
+    stdio: 'pipe',
+  })
+  return result.status === 0 && (result.stdout ?? '').trim() === version
+}
+
+function writePublishStepSummary(
+  results: Array<{ name: string, version: string, status: 'published' | 'dry-run' | 'skipped' }>,
+  registry: string,
+  tag: string,
+  dryRun: boolean,
+): void {
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY
+  if (!summaryPath) {
+    return
+  }
+  const lines = [
+    `## npm ${dryRun ? 'Dry-Run' : 'Publish'} Summary`,
+    '',
+    `- Registry: \`${registry}\``,
+    `- Dist-tag: \`${tag}\``,
+    `- Packages processed: ${results.length}`,
+    '',
+    '| Package | Version | Status |',
+    '| --- | --- | --- |',
+    ...results.map(item => `| \`${item.name}\` | \`${item.version}\` | ${item.status} |`),
+    '',
+  ]
+  fs.appendFileSync(summaryPath, lines.join('\n'))
 }
 
 function publishLocal(cli: CliOptions): void {
@@ -846,7 +1032,7 @@ function findPackageJsonFiles(rootDir: string): string[] {
 }
 
 function buildPackages(packages: WorkspacePackage[]): void {
-  const args = ['turbo', 'build', ...packages.map(pkg => `--filter=${pkg.name}`)]
+  const args = ['turbo', 'build', ...packages.map(pkg => `--filter=${pkg.name}...`)]
   runCommand('pnpm', args, { cwd: repoRoot })
 }
 
@@ -945,9 +1131,10 @@ Usage:
   node --experimental-strip-types scripts/npm-packages.ts <command> [options]
 
 Commands:
-  list                         List publishable workspace packages
+  list                         List publishable workspace packages (--npm-only excludes submodules & VS Code extensions)
   bump <kind|version>          Bump public package versions and sync external specs
   pack                         Build and pack public packages into local tarballs
+  publish                      Pack and publish npm packages (supports OIDC Trusted Publishing & provenance)
   publish-local                Publish public packages or packed tarballs to a local registry
 
 Bump examples:

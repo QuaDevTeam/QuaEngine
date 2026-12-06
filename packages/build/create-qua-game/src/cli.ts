@@ -3,11 +3,12 @@
 /* eslint-disable no-console */
 
 import type { PackageManager } from './package-manager'
+import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { createInterface } from 'node:readline/promises'
 import { detectPackageManager, isPackageManager } from './package-manager'
 import { inferProjectName, scaffoldProject } from './scaffold'
-import { DEFAULT_TEMPLATE_NAME, listTemplates } from './templates'
+import { DEFAULT_TEMPLATE_NAME, getTemplate, listTemplates } from './templates'
 
 interface ParsedArgs {
   projectTarget?: string
@@ -19,9 +20,24 @@ interface ParsedArgs {
   dryRun?: boolean
   help?: boolean
   version?: boolean
+  listTemplates?: boolean
 }
 
-const VERSION = '0.1.0'
+function readPackageVersion(): string {
+  try {
+    const raw = readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+    const parsed = JSON.parse(raw) as { version?: unknown }
+    if (typeof parsed.version === 'string' && parsed.version.trim()) {
+      return parsed.version.trim()
+    }
+  }
+  catch {
+    // Fall back to default package version if package.json cannot be read.
+  }
+  return '0.1.0'
+}
+
+const VERSION = readPackageVersion()
 
 interface ResolvedOptions {
   projectName: string
@@ -43,6 +59,15 @@ async function main(): Promise<void> {
     console.log(VERSION)
     return
   }
+  if (options.listTemplates) {
+    for (const template of listTemplates()) {
+      console.log(`${template.name}\t${template.description}`)
+    }
+    return
+  }
+  if (options.template) {
+    getTemplate(options.template)
+  }
 
   const resolved = await resolveInteractiveOptions(options)
   await scaffoldProject({
@@ -59,7 +84,11 @@ async function main(): Promise<void> {
 function parseArgs(args: readonly string[]): ParsedArgs {
   const options: ParsedArgs = {}
   for (let index = 0; index < args.length; index++) {
-    const arg = args[index]
+    const token = args[index]
+    const inlineSeparator = token.startsWith('--') ? token.indexOf('=') : -1
+    const arg = inlineSeparator === -1 ? token : token.slice(0, inlineSeparator)
+    const inlineValue = inlineSeparator === -1 ? undefined : token.slice(inlineSeparator + 1)
+
     switch (arg) {
       case '-h':
       case '--help':
@@ -69,8 +98,14 @@ function parseArgs(args: readonly string[]): ParsedArgs {
       case '--version':
         options.version = true
         break
+      case '--list-templates':
+        options.listTemplates = true
+        break
+      case '-t':
       case '--template':
-        options.template = readOptionValue(args, ++index, arg)
+        options.template = inlineValue !== undefined
+          ? ensureOptionValue(inlineValue, arg)
+          : readOptionValue(args, ++index, arg)
         break
       case '--install':
         options.install = true
@@ -79,7 +114,9 @@ function parseArgs(args: readonly string[]): ParsedArgs {
         options.install = false
         break
       case '--package-manager': {
-        const packageManager = readOptionValue(args, ++index, arg)
+        const packageManager = inlineValue !== undefined
+          ? ensureOptionValue(inlineValue, arg)
+          : readOptionValue(args, ++index, arg)
         if (!isPackageManager(packageManager)) {
           throw new Error(`Unsupported package manager "${packageManager}". Expected pnpm, npm, or yarn.`)
         }
@@ -97,14 +134,14 @@ function parseArgs(args: readonly string[]): ParsedArgs {
         options.dryRun = true
         break
       default:
-        if (arg.startsWith('-')) {
-          throw new Error(`Unknown option ${arg}`)
+        if (token.startsWith('-')) {
+          throw new Error(`Unknown option ${token}`)
         }
         if (!options.projectTarget) {
-          options.projectTarget = arg
+          options.projectTarget = token
         }
         else {
-          throw new Error(`Unexpected argument ${arg}`)
+          throw new Error(`Unexpected argument ${token}`)
         }
     }
   }
@@ -137,13 +174,15 @@ async function resolveInteractiveOptions(options: ParsedArgs): Promise<ResolvedO
     const targetDirectory = options.projectTarget
       ? projectTarget
       : await askDefault(rl, 'Target directory', projectName)
+    const templateNames = listTemplates().map(item => item.name).join(' | ')
+    const template = options.template || await askTemplate(rl, `Template [${templateNames}]`, DEFAULT_TEMPLATE_NAME)
     const install = options.dryRun
       ? false
       : options.install ?? await askBoolean(rl, `Install dependencies with ${detectedPackageManager}?`, true)
     return {
       projectName,
       targetDirectory,
-      template: options.template || DEFAULT_TEMPLATE_NAME,
+      template,
       install,
       packageManager: detectedPackageManager,
       force: options.force || false,
@@ -158,6 +197,18 @@ async function resolveInteractiveOptions(options: ParsedArgs): Promise<ResolvedO
 async function askDefault(rl: ReturnType<typeof createInterface>, question: string, defaultValue: string): Promise<string> {
   const answer = (await rl.question(`${question} (${defaultValue}): `)).trim()
   return answer || defaultValue
+}
+
+async function askTemplate(rl: ReturnType<typeof createInterface>, question: string, defaultValue: string): Promise<string> {
+  while (true) {
+    const answer = (await rl.question(`${question} (${defaultValue}): `)).trim() || defaultValue
+    try {
+      return getTemplate(answer).name
+    }
+    catch (error) {
+      console.log(error instanceof Error ? error.message : String(error))
+    }
+  }
 }
 
 async function askRequired(rl: ReturnType<typeof createInterface>, question: string): Promise<string> {
@@ -180,7 +231,10 @@ async function askBoolean(rl: ReturnType<typeof createInterface>, question: stri
 }
 
 function readOptionValue(args: readonly string[], index: number, option: string): string {
-  const value = args[index]
+  return ensureOptionValue(args[index], option)
+}
+
+function ensureOptionValue(value: string | undefined, option: string): string {
   if (!value || value.startsWith('-')) {
     throw new Error(`Missing value for ${option}`)
   }
@@ -190,13 +244,14 @@ function readOptionValue(args: readonly string[], index: number, option: string)
 function showHelp(): void {
   const templates = listTemplates().map(template => `  ${template.name} - ${template.description}`).join('\n')
   console.log(`
-create-qua-game
+create-qua-game v${VERSION}
 
 Usage:
   create-qua-game [project-name] [options]
 
 Options:
-  --template <name>              Template to use. Default: ${DEFAULT_TEMPLATE_NAME}
+  -t, --template <name>          Template to use. Default: ${DEFAULT_TEMPLATE_NAME}
+  --list-templates               List available starter templates
   --install                      Install dependencies after scaffolding
   --no-install                   Skip dependency installation
   --package-manager <pm>         pnpm, npm, or yarn. Default: detected user agent or pnpm

@@ -3,11 +3,10 @@
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022"],
-    "rootDir": "..",
+    "rootDir": "./src",
     "moduleResolution": "bundler",
     "paths": {
-      "@/*": ["./src/*"],
-      "@quajs/native-contracts": ["../contracts/src/index.ts"]
+      "@/*": ["./src/*"]
     },
     "outDir": "./dist"
   },

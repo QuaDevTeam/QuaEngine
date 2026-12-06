@@ -43,6 +43,8 @@ See `docs/design/native-jsc-runtime.md` for platform libraries, the closed SWC/S
 
 ## Boundaries
 
+The npm adapters `@quajs/assets-native`, `@quajs/engine-native`, and `@quajs/store-native` resolve contracts through the built `@quajs/native-contracts` package. Build the contracts first and check the tarballs in an external TypeScript consumer when changing these declarations.
+
 - Native renderer is a projection layer only.
 - Engine/store remain authoritative for game state, save/load, settings, audio intent, UI overlays, runtime packages, and plugin state.
 - Communication uses `@quajs/pipeline` and render-core/plugin projections; do not add a second event bus.

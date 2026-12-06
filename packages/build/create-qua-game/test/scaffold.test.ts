@@ -1,6 +1,9 @@
+import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 import {
   detectPackageManager,
@@ -11,6 +14,10 @@ import {
   normalizeProjectName,
   scaffoldProject,
 } from '../src'
+
+const execFileAsync = promisify(execFile)
+const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const cliBinPath = join(packageRoot, 'bin', 'create-qua-game.cjs')
 
 describe('create-qua-game scaffold', () => {
   it('creates a visual-novel-vue project', async () => {
@@ -46,11 +53,16 @@ describe('create-qua-game scaffold', () => {
     await expectFile(projectRoot, '.gitignore')
 
     const packageJson = JSON.parse(await readFile(join(projectRoot, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>
       devDependencies: Record<string, string>
       name: string
+      repository?: unknown
       scripts: Record<string, string>
     }
     expect(packageJson.name).toBe('my-game')
+    expect(packageJson.repository).toBeUndefined()
+    expect(packageJson.dependencies['@quajs/plugin-achievement']).toBeDefined()
+    expect(packageJson.dependencies['@quajs/plugin-gallery']).toBeDefined()
     expect(packageJson.scripts['project:validate']).toBe('quack project validate')
     expect(packageJson.scripts['project:doctor']).toBe('quack project doctor')
     expect(packageJson.scripts['build:web']).toBe('vite build')
@@ -58,7 +70,10 @@ describe('create-qua-game scaffold', () => {
     expect(await readFile(join(projectRoot, 'qua.project.yaml'), 'utf8')).toContain('bundleId: com.example.my.game')
     expect(await readFile(join(projectRoot, 'src/env.d.ts'), 'utf8')).toContain('declare module \'virtual:qua-project\'')
     expect(await readFile(join(projectRoot, 'src/main.ts'), 'utf8')).toContain('evaluateWebPlatformSupport(quaWebRuntime)')
-    expect(await readFile(join(projectRoot, 'src/game/bootstrap.ts'), 'utf8')).toContain('project: {')
+    const bootstrapSource = await readFile(join(projectRoot, 'src/game/bootstrap.ts'), 'utf8')
+    expect(bootstrapSource).toContain('project: {')
+    expect(bootstrapSource).toContain('createWebAssets')
+    expect(bootstrapSource).toContain('asset-manifest.json')
     expect(await readFile(join(projectRoot, 'vite.config.ts'), 'utf8')).toContain('projectConfig')
     expect(await readFile(join(projectRoot, 'README.md'), 'utf8')).toContain('# My Game')
     expect(logs.lines.join('\n')).toContain('pnpm dev')
@@ -176,6 +191,30 @@ describe('create-qua-game scaffold', () => {
     })).rejects.toThrow('Unknown template "react"')
 
     expect(() => getTemplate('react')).toThrow('Available templates: visual-novel-vue')
+  })
+
+  it('supports CLI version, help, template listing, inline flags, and validation', async () => {
+    const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8')) as { version: string }
+
+    const versionResult = await execFileAsync(process.execPath, [cliBinPath, '--version'])
+    expect(versionResult.stdout.trim()).toBe(manifest.version)
+
+    const listResult = await execFileAsync(process.execPath, [cliBinPath, '--list-templates'])
+    expect(listResult.stdout).toContain('visual-novel-vue')
+    expect(listResult.stdout).toContain('plugin')
+
+    const cwd = await createTempDir()
+    const dryRunResult = await execFileAsync(
+      process.execPath,
+      [cliBinPath, 'inline-plugin', '--template=plugin', '--package-manager=npm', '--yes', '--dry-run'],
+      { cwd },
+    )
+    expect(dryRunResult.stdout).toContain('Dry run: would create Inline Plugin')
+    expect(dryRunResult.stdout).toContain('create src/editor.ts')
+
+    await expect(
+      execFileAsync(process.execPath, [cliBinPath, 'bad', '--template=unknown', '--yes', '--dry-run'], { cwd }),
+    ).rejects.toThrow()
   })
 })
 

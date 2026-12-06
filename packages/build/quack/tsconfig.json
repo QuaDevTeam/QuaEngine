@@ -5,14 +5,11 @@
     "lib": [
       "ES2022"
     ],
-    "rootDir": "../../",
+    "rootDir": "./src",
     "moduleResolution": "bundler",
     "paths": {
       "@/*": [
         "./src/*"
-      ],
-      "@quajs/native-contracts": [
-        "../../native/contracts/src/index.ts"
       ]
     },
     "outDir": "./dist",

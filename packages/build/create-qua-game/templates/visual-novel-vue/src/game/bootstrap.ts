@@ -1,6 +1,12 @@
+import type { BundleIdentity } from '@quajs/assets'
 import { MemoryAssetStorage } from '@quajs/assets'
 import type { WebRuntimeTrustKey } from '@quajs/security-web'
-import { createViteDevAssetRuntime, createWebAssetsAdapter } from '@quajs/assets-web'
+import {
+  createViteDevAssetRuntime,
+  createWebAssets,
+  createWebAssetsAdapter,
+  createWebAssetStorage,
+} from '@quajs/assets-web'
 import { QuaEngine, Scene, UiOverlayPlugin } from '@quajs/engine'
 import { AudioPlugin } from '@quajs/plugin-audio'
 import { BacklogPlugin, BacklogRenderToLogicEvents } from '@quajs/plugin-backlog'
@@ -28,14 +34,47 @@ const TRUSTED_RUNTIME_KEYS: WebRuntimeTrustKey[] = [
   // { id: 'release-2026-01', key: { kty: 'EC', crv: 'P-256', x: '...', y: '...', ext: true } },
 ]
 
+async function loadProductionBundle(): Promise<{ bundleFile: string, bundleIdentity: BundleIdentity }> {
+  const response = await fetch(`${import.meta.env.BASE_URL}asset-manifest.json`, {
+    cache: 'no-cache',
+    signal: AbortSignal.timeout(30000),
+  })
+  if (!response.ok) {
+    throw new Error(`Asset manifest request failed: ${response.status}`)
+  }
+  const manifest = await response.json() as { bundleFile?: string, bundleIdentity?: BundleIdentity }
+  if (!manifest.bundleFile || !/^[\w.-]+\.(?:qpk|zip)$/.test(manifest.bundleFile)) {
+    throw new Error('Build manifest does not declare a static asset bundle.')
+  }
+  const identity = manifest.bundleIdentity
+  if (!identity?.name || !identity.buildNumber || !Number.isSafeInteger(identity.version) || !/^[a-f0-9]{64}$/.test(identity.hash)) {
+    throw new Error('Build manifest does not declare a versioned asset identity.')
+  }
+  return { bundleFile: manifest.bundleFile, bundleIdentity: identity }
+}
+
 export async function createQuaGameApp() {
   const bootMessage = ref('Loading QuaEngine...')
-  const assets = await createViteDevAssetRuntime({
-    hmr: import.meta.hot,
-    web: {
-      databaseName: `${STORAGE_PREFIX}.assets`,
-    },
-  })
+  const storage = import.meta.env.PROD
+    ? createWebAssetStorage({ databaseName: `${STORAGE_PREFIX}.assets` })
+    : new MemoryAssetStorage()
+  const web = { databaseName: `${STORAGE_PREFIX}.assets`, storage }
+  const assets = import.meta.env.DEV
+    ? await createViteDevAssetRuntime({
+        hmr: import.meta.hot,
+        manifestUrl: `${import.meta.env.BASE_URL}@qua-assets/manifest.json`,
+        assetBaseUrl: `${import.meta.env.BASE_URL}@qua-assets`,
+        web,
+      })
+    : createWebAssets({
+        web,
+        endpoint: import.meta.env.BASE_URL,
+      })
+  if (import.meta.env.PROD) {
+    await assets.initialize()
+    const bundle = await loadProductionBundle()
+    await assets.loadBundle(bundle.bundleFile, { expected: bundle.bundleIdentity })
+  }
   bootMessage.value = 'Preparing story runtime...'
   const trustPolicy = createWebRuntimeTrustPolicy({
     keys: TRUSTED_RUNTIME_KEYS,
@@ -64,7 +103,7 @@ export async function createQuaGameApp() {
     assets: {
       adapter: createWebAssetsAdapter({
         databaseName: `${STORAGE_PREFIX}.engine-assets`,
-        storage: new MemoryAssetStorage(),
+        storage,
       }),
       provider: assets.getProvider(),
       locale: 'default',

@@ -11,6 +11,8 @@ Use this skill when creating, reviewing, or changing `@quajs/quack` configuratio
 
 ## Entry Points
 
+Validate the declarations in the packed npm artifact for the root, `/plugins`, `/project`, and `/qpk-reader` entries. Quack resolves native contracts through the built `@quajs/native-contracts` package so its declarations also resolve in external projects.
+
 Production builds expose `onProgress` with versioned stage events (`running`, `completed`, `skipped`). Emit completion only after the operation succeeds, count actual completed resource bundles, and explicitly skip unconfigured notarization. The editor CLI transport is `--progress-fd 3`, a dedicated inherited pipe; ordinary stdout/stderr remain human logs. Preserve the public event contract when changing build stages, editor labels and decoder tests together.
 
 Use `defineConfig` from `@quajs/quack` for TypeScript config:

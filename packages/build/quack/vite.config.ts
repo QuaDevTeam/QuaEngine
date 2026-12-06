@@ -51,6 +51,7 @@ export default defineConfig({
       entry: {
         'index': resolve(import.meta.dirname, 'src/index.ts'),
         'cli/index': resolve(import.meta.dirname, 'src/cli/index.ts'),
+        'plugins/index': resolve(import.meta.dirname, 'src/plugins/index.ts'),
         'project': resolve(import.meta.dirname, 'src/project.ts'),
         'qpk-reader': resolve(import.meta.dirname, 'src/qpk-reader.ts'),
       },

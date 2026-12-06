@@ -1,0 +1,272 @@
+name: Publish npm packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - 'create-qua-game-v*'
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Packages to publish (excludes QuaUI, QuaAudio, QuaLix submodules and VS Code extensions)
+        required: true
+        type: choice
+        default: create-qua-game
+        options:
+          - create-qua-game
+          - all
+          - custom
+      filter:
+        description: Comma-separated package filters (used only when scope is custom, e.g. @quajs/engine,@quajs/quack)
+        required: false
+        type: string
+        default: ''
+      tag:
+        description: npm dist-tag
+        required: true
+        type: choice
+        default: latest
+        options:
+          - latest
+          - next
+          - beta
+      dry_run:
+        description: Dry run only (pack and validate without publishing to npm)
+        required: true
+        type: boolean
+        default: true
+      verify_oidc:
+        description: Check that npm accepts this workflow for the selected packages
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      scope: ${{ steps.resolve.outputs.scope }}
+      filter: ${{ steps.resolve.outputs.filter }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      dry_run: ${{ steps.resolve.outputs.dry_run }}
+      expected_version: ${{ steps.resolve.outputs.expected_version }}
+    steps:
+      - name: Resolve release target
+        id: resolve
+        shell: bash
+        env:
+          INPUT_SCOPE: ${{ inputs.scope }}
+          INPUT_FILTER: ${{ inputs.filter }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            scope="$INPUT_SCOPE"
+            filter="$INPUT_FILTER"
+            tag="$INPUT_TAG"
+            dry_run="$INPUT_DRY_RUN"
+            expected_version=""
+            if [ "$scope" = "create-qua-game" ]; then
+              filter="create-qua-game"
+            elif [ "$scope" = "custom" ] && [ -z "$filter" ]; then
+              echo "Custom scope requires a non-empty filter input." >&2
+              exit 1
+            fi
+          elif [[ "$GITHUB_REF_NAME" == create-qua-game-v* ]]; then
+            scope="create-qua-game"
+            filter="create-qua-game"
+            expected_version="${GITHUB_REF_NAME#create-qua-game-v}"
+            dry_run="false"
+            tag="latest"
+            if [[ "$expected_version" == *-* ]]; then
+              tag="next"
+            fi
+          elif [[ "$GITHUB_REF_NAME" == v* ]]; then
+            scope="all"
+            filter=""
+            expected_version="${GITHUB_REF_NAME#v}"
+            dry_run="false"
+            tag="latest"
+            if [[ "$expected_version" == *-* ]]; then
+              tag="next"
+            fi
+          else
+            echo "Unsupported ref: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+
+          if [ -n "$expected_version" ] && ! [[ "$expected_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid semver tag version: $expected_version" >&2
+            exit 1
+          fi
+
+          {
+            echo "scope=$scope"
+            echo "filter=$filter"
+            echo "tag=$tag"
+            echo "dry_run=$dry_run"
+            echo "expected_version=$expected_version"
+          } >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.0.2
+        with:
+          submodules: true
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6.0.7
+        with:
+          version: 12.3.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6.4.0
+        with:
+          node-version: 22.x
+          cache: pnpm
+
+      - name: Install workspace and submodule dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --dir packages/quaui install --frozen-lockfile
+          pnpm --dir packages/quaaudio install --frozen-lockfile
+          pnpm --dir packages/qualix install --frozen-lockfile
+
+      - name: Verify tag version matches package manifests
+        if: needs.plan.outputs.expected_version != ''
+        env:
+          SCOPE: ${{ needs.plan.outputs.scope }}
+          EXPECTED_VERSION: ${{ needs.plan.outputs.expected_version }}
+        run: |
+          node <<'JS'
+            const fs = require("node:fs");
+            const scope = process.env.SCOPE;
+            const expected = process.env.EXPECTED_VERSION;
+            const targetPath = scope === "create-qua-game"
+              ? "packages/build/create-qua-game/package.json"
+              : "package.json";
+            const actual = JSON.parse(fs.readFileSync(targetPath, "utf8")).version;
+            if (actual !== expected) {
+              console.error(`Version mismatch: tag expects ${expected}, but ${targetPath} has ${actual}`);
+              process.exit(1);
+            }
+            console.log(`Verified ${targetPath} version ${actual}`);
+          JS
+
+      - name: Lint and typecheck create-qua-game
+        run: |
+          pnpm --filter create-qua-game build
+          pnpm --filter create-qua-game lint
+          pnpm --filter create-qua-game typecheck
+          pnpm --filter create-qua-game exec vitest run
+
+      - name: Verify create-qua-game templates end to end
+        run: pnpm run verify:create-qua-game
+
+  publish:
+    needs: [plan, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.0.2
+        with:
+          submodules: true
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6.0.7
+        with:
+          version: 12.3.4
+
+      # Intentionally omit registry-url so actions/setup-node does not inject a
+      # static NODE_AUTH_TOKEN header that would override npm OIDC Trusted Publishing.
+      - name: Setup Node.js
+        uses: actions/setup-node@v6.4.0
+        with:
+          node-version: 22.x
+          cache: pnpm
+
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        run: |
+          current="$(npm --version)"
+          echo "Detected npm $current"
+          if ! node -e '
+            const [a, b, c] = process.argv[1].split(/[.+-]/).map(Number);
+            const ok = a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1)));
+            process.exit(ok ? 0 : 1);
+          ' "$current"; then
+            npm install -g npm@latest
+            echo "Upgraded npm to $(npm --version)"
+          fi
+
+      - name: Install workspace and submodule dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --dir packages/quaui install --frozen-lockfile
+          pnpm --dir packages/quaaudio install --frozen-lockfile
+          pnpm --dir packages/qualix install --frozen-lockfile
+
+      - name: Verify npm Trusted Publishers
+        if: inputs.verify_oidc
+        env:
+          FILTER: ${{ needs.plan.outputs.filter }}
+        run: |
+          args=(list --npm-only --json)
+          if [ -n "$FILTER" ]; then
+            args+=(--filter "$FILTER")
+          fi
+          node --experimental-strip-types scripts/npm-packages.ts "${args[@]}" > "$RUNNER_TEMP/npm-publish-packages.json"
+          node --input-type=module <<'JS'
+          import { readFile } from 'node:fs/promises'
+          import { join } from 'node:path'
+
+          const packages = JSON.parse(await readFile(join(process.env.RUNNER_TEMP, 'npm-publish-packages.json'), 'utf8'))
+          const request = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL)
+          request.searchParams.set('audience', 'npm:registry.npmjs.org')
+          const identity = await fetch(request, {
+            headers: { Authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` },
+          })
+          if (!identity.ok) throw new Error(`GitHub OIDC token request failed with HTTP ${identity.status}`)
+          const { value } = await identity.json()
+          for (const { name } of packages) {
+            const exchange = await fetch(`https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/${encodeURIComponent(name)}`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${value}` },
+            })
+            await exchange.body?.cancel()
+            if (exchange.status !== 201) throw new Error(`${name}: npm OIDC exchange failed with HTTP ${exchange.status}`)
+            console.log(`${name}: npm accepted this workflow`)
+          }
+          JS
+
+      - name: Publish packages via npm Trusted Publishing (OIDC)
+        if: '!inputs.verify_oidc'
+        env:
+          SCOPE: ${{ needs.plan.outputs.scope }}
+          FILTER: ${{ needs.plan.outputs.filter }}
+          DIST_TAG: ${{ needs.plan.outputs.tag }}
+          DRY_RUN: ${{ needs.plan.outputs.dry_run }}
+          NODE_AUTH_TOKEN: ''
+          NPM_TOKEN: ''
+        run: |
+          args=(publish --trusted-publisher --tag "$DIST_TAG")
+          if [ -n "$FILTER" ]; then
+            args+=(--filter "$FILTER")
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run --no-provenance)
+          fi
+          node --experimental-strip-types scripts/npm-packages.ts "${args[@]}"

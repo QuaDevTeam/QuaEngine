@@ -5,10 +5,17 @@
   "description": "Project scaffolding CLI for QuaEngine visual novel games.",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",
+  "homepage": "https://quaengine.com/docs/en/reference/create-qua-game/",
   "repository": {
     "type": "git",
     "url": "https://github.com/QuaDevTeam/QuaEngine.git",
     "directory": "packages/build/create-qua-game"
+  },
+  "bugs": {
+    "url": "https://github.com/QuaDevTeam/QuaEngine/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "keywords": [
     "create",

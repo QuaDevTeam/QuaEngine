@@ -2,17 +2,41 @@
 
 Project scaffolding CLI for QuaEngine visual novel games and plugins.
 
-As of **October 27, 2026**, this CLI is not published on npm. For a runnable new project, start the [editor from source](../../../docs/content/docs/getting-started/index.md) and use **File → New Project**, which supplies portable SDK archives for the template.
-
-Available templates: `visual-novel-vue` creates a game project, while `--template plugin` creates a TypeScript runtime plugin and optional editor panel with `quajs.extension` metadata. Plugin projects use `npm run build` and have no game preview. QuaEngine Editor reuses these templates and copies local SDK archives into `vendor/quajs`.
-
-To generate template files from a source checkout without installing their dependencies:
+## Usage
 
 ```bash
+# Once published to npm:
+pnpm create qua-game my-game
+# or
+npx create-qua-game my-game
+
+# From a source checkout:
 pnpm --filter create-qua-game build
 node packages/build/create-qua-game/bin/create-qua-game.cjs my-game --no-install
 ```
 
-The standalone CLI template uses versioned npm dependencies, so installing them requires those packages to be available in your registry; it does not inject the editor's local SDK archives.
+### Options
 
-The default `visual-novel-vue` template is a Vue + Vite starter wired to QuaEngine, QuaScript, the Vue renderer preset, Vite dev assets, Web runtime package trust, and Quack asset builds. Official renderer packages also include `@quajs/renderer-react` and `@quajs/renderer-svelte`; the scaffolded starter remains Vue-focused until additional templates are added.
+| Option                       | Description                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------------- |
+| `-t, --template <name>`      | Starter template (`visual-novel-vue` or `plugin`). Default: `visual-novel-vue`     |
+| `--list-templates`           | Print available templates and exit                                                 |
+| `--install` / `--no-install` | Install or skip dependency installation after scaffolding                          |
+| `--package-manager <pm>`     | Package manager (`pnpm`, `npm`, or `yarn`). Default: detected user agent or `pnpm` |
+| `--force`                    | Allow writing into a non-empty target directory                                    |
+| `-y, --yes`                  | Accept defaults and skip interactive prompts                                       |
+| `--dry-run`                  | Print files that would be created without writing to disk                          |
+| `-h, --help`                 | Show CLI help                                                                      |
+| `-v, --version`              | Show package version                                                               |
+
+## Templates
+
+- **`visual-novel-vue`** (default): Vue 3 + Vite starter wired to QuaEngine, QuaScript, `@quajs/renderer-vue/plugins/preset`, Vite dev VFS in development, verified QPK asset loading (`asset-manifest.json`) in production, hash CSP/SRI via `@quajs/security-web`, and Quack asset bundling.
+- **`plugin`**: TypeScript runtime plugin and optional Lit + scoped Sass editor panel with `quajs.extension` publication metadata. Plugin projects build with `npm run build` and have no game preview.
+
+Official renderer packages also include `@quajs/renderer-react` and `@quajs/renderer-svelte`; the built-in CLI game template currently targets Vue.
+
+## Registry & Editor Notes
+
+- Standalone CLI projects declare versioned `@quajs/*` npm dependencies, so installing dependencies requires those packages to be published in your configured npm registry.
+- Package releases are automated through GitHub Actions using npm Trusted Publishing (OIDC + provenance, `.github/workflows/npm-publish.yml`). Until the initial `@quajs/*` and `create-qua-game` packages are live on npm, start the [QuaEngine Editor from source](../../../docs/content/docs/en/getting-started/index.md) and choose **File → New Project**, which injects portable local SDK archives into `vendor/quajs`.

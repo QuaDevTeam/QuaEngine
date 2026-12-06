@@ -4,12 +4,6 @@
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "author": "QuaDevTeam",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/QuaDevTeam/QuaEngine.git",
-    "directory": "packages/build/create-qua-game/templates/visual-novel-vue"
-  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -27,11 +21,13 @@
     "@quajs/character": "^0.1.0",
     "@quajs/engine": "^0.1.0",
     "@quajs/pipeline": "^0.1.0",
+    "@quajs/plugin-achievement": "^0.1.0",
     "@quajs/plugin-animation": "^0.1.0",
     "@quajs/plugin-audio": "^0.1.0",
-    "@quajs/plugin-backlog": "^0.1.0",
     "@quajs/plugin-background": "^0.1.0",
+    "@quajs/plugin-backlog": "^0.1.0",
     "@quajs/plugin-fonts": "^0.1.0",
+    "@quajs/plugin-gallery": "^0.1.0",
     "@quajs/plugin-settings": "^0.1.0",
     "@quajs/plugin-sprite": "^0.1.0",
     "@quajs/render-core": "^0.1.0",
