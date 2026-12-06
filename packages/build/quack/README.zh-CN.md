@@ -1,0 +1,684 @@
+# @quajs/quack
+
+> 面向 QuaEngine 的资源打包器与项目打包工具
+
+## 特性
+
+- **面向游戏的资源识别**：自动分类图片、角色立绘、音频、视频、脚本、字体和数据文件
+- **多种资源包格式**：支持标准 ZIP 归档和 QuaEngine 二进制 QPK 格式
+- **媒体元数据提取**：读取尺寸、时长、编码器和格式等元数据
+- **压缩支持**：支持 Deflate 和 LZMA 压缩，压缩级别可配置
+- **图片优化**：通过 `sharp` 重新压缩 PNG、JPEG、WebP 和 AVIF，支持 PNG 无损重压缩和可选的 `pngquant`
+- **资源加密**：支持 XOR 及自定义加密插件
+- **多语言资源支持**：按语言区域组织资源目录结构
+- **增量补丁生成**：构建不同资源包版本之间的增量更新包
+- **Runtime QPK 元数据**：生成脚本、场景、插件、剧情图增量与 Store 迁移的运行时资源包清单
+- **运行时签名**：使用 ECDSA 对 Runtime QPK 进行签名与校验，满足生产环境信任策略
+- **插件系统**：可扩展的资源处理管线
+- **工作区模式**：支持多资源包项目打包以及目标项目生成（Web、Cocos、Godot、Unity、Native）
+- **Node.js CLI 与 API**：可在构建脚本或 `quack` CLI 中直接使用
+
+## 安装
+
+```bash
+# 使用 pnpm（推荐）
+pnpm add @quajs/quack
+
+# 使用 npm
+npm install @quajs/quack
+
+# 使用 yarn
+yarn add @quajs/quack
+```
+
+## 快速开始
+
+### 基础资源包打包
+
+```typescript
+import { QuackBundler } from '@quajs/quack'
+
+const bundler = new QuackBundler({
+  source: './assets',
+  output: './dist/game.zip',
+  format: 'zip',
+  compression: {
+    algorithm: 'deflate',
+    level: 6
+  }
+})
+
+const stats = await bundler.bundle()
+console.log(`Bundle created: ${stats.totalFiles} files, ${stats.totalSize} bytes`)
+```
+
+### 媒体元数据提取
+
+```typescript
+import { MediaMetadataExtractor } from '@quajs/quack'
+
+const extractor = new MediaMetadataExtractor()
+
+// 提取图片元数据
+const imageMetadata = await extractor.extractMetadata('./assets/background.png')
+if (imageMetadata && 'width' in imageMetadata)
+  console.log(`Image: ${imageMetadata.width}x${imageMetadata.height}, aspect ratio: ${imageMetadata.aspectRatio}`)
+
+// 提取音频元数据
+const audioMetadata = await extractor.extractMetadata('./assets/bgm.mp3')
+if (audioMetadata && 'duration' in audioMetadata)
+  console.log(`Audio: ${audioMetadata.duration}s, format: ${audioMetadata.format}`)
+```
+
+### 带元数据的资源发现
+
+```typescript
+import { AssetDetector } from '@quajs/quack'
+
+const detector = new AssetDetector()
+const assets = await detector.discoverAssets('./assets')
+
+// 发现的资源会自动附带媒体元数据
+assets.forEach((asset) => {
+  console.log(`${asset.name}: ${asset.type}`)
+  if (asset.mediaMetadata) {
+    console.log(`  Metadata:`, asset.mediaMetadata)
+  }
+})
+```
+
+## 配置
+
+### 单包配置
+
+```typescript
+import { defineConfig } from '@quajs/quack'
+
+export default defineConfig({
+  source: './src/assets',
+  output: './dist',
+  format: 'qpk', // 或 'zip'
+
+  compression: {
+    algorithm: 'lzma', // 'none', 'deflate', 'lzma'
+    level: 9 // deflate 为 1-9，lzma 为 1-9
+  },
+
+  encryption: {
+    enabled: true,
+    algorithm: 'xor', // 'none', 'xor', 'custom'
+    key: process.env.ENCRYPTION_KEY
+  },
+
+  versioning: {
+    incrementVersion: true,
+    buildNumber: process.env.BUILD_NUMBER
+  },
+
+  ignore: [
+    '**/*.tmp',
+    '**/.*',
+    'node_modules/**'
+  ]
+})
+```
+
+### 工作区配置
+
+多资源包项目可使用 `quack.workspace.ts`（或 `.js` / `.json`）：
+
+```typescript
+// quack.workspace.ts
+export default {
+  name: 'my-game',
+  version: '1.0.0',
+  bundles: [
+    {
+      name: 'core',
+      source: './assets/core',
+      priority: 1,
+      loadTrigger: 'immediate'
+    },
+    {
+      name: 'level1',
+      source: './assets/levels/level1',
+      priority: 2,
+      loadTrigger: 'lazy',
+      dependencies: ['core']
+    },
+    {
+      name: 'audio',
+      source: './assets/audio',
+      priority: 3,
+      loadTrigger: 'manual'
+    }
+  ],
+  globalSettings: {
+    compression: { algorithm: 'lzma', level: 6 },
+    encryption: { enabled: true, algorithm: 'xor' }
+  }
+}
+```
+
+### Runtime QPK 配置
+
+运行时资源包属于动态 QPK 资源包，在注入了动态加载器的目标平台上由 `RuntimeContentManager` 消费。Godot 目标当前会拒绝加载动态运行时资源包。执行下方签名命令前，请先将以下示例保存为 `quack.runtime.config.js`：
+
+```typescript
+import { defineConfig } from '@quajs/quack'
+
+export default defineConfig({
+  source: './runtime/chapter-2',
+  output: './dist/runtime.chapter-2.qpk',
+  format: 'qpk',
+  compatibility: {
+    minGameVersion: '0.1.0',
+  },
+  runtimePackage: {
+    id: 'runtime.chapter-2',
+    version: '1.0.0',
+    compatibility: {
+      minGameVersion: '0.1.0',
+    },
+    dependencies: ['base'],
+    scripts: [
+      { id: 'runtime.chapter-2.opening', version: '1.0.0', assetName: 'scripts/opening.js' },
+    ],
+    storyGraphDeltas: [
+      { id: 'chapter-2-graph', graphId: 'main', nodes: [] },
+    ],
+  },
+})
+```
+
+QuaScript 的剧情声明（包括 `@Node`、缩略图与 `@ChapterSelect`）会写入运行时脚本元数据，并可用于生成供工具链与运行时激活使用的剧情图增量（story graph delta）。
+
+## 资源类型与目录组织
+
+Quack 会自动识别并对资源分类：
+
+### 支持的资源类型
+
+- **图片**（`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.bmp`、`.svg`）
+  - 子类型：`backgrounds`、`cg`、`ui`
+  - 元数据：宽度、高度、宽高比、是否为动图、是否含透明通道
+
+- **角色**（`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.bmp`）
+  - 子类型：`sprites`
+  - 元数据：宽度、高度、宽高比、是否为动图
+- **音频**（`.mp3`、`.wav`、`.ogg`、`.m4a`、`.flac`、`.aac`）
+  - 子类型：`bgm`、`sfx`、`voice`
+  - 元数据：时长、格式、比特率、采样率、声道数
+
+- **视频**（`.mp4`、`.webm`、`.avi`、`.mov`、`.mkv`、`.m4v`、`.wmv`、`.flv`）
+  - 子类型：`cutscenes`、`effects`、`intro`
+  - 元数据：宽度、高度、宽高比、时长、格式、帧率、编码器、是否含音轨
+
+- **脚本**（`.js`、`.mjs`）
+  - 子类型：`logic`
+- **数据**（`.json`、`.xml`、`.yaml`、`.yml`、`.txt`、`.csv`）
+  - 子类型：`config`、`save`
+
+### 目录结构
+
+```
+assets/
+├── images/
+│   ├── backgrounds/
+│   ├── cg/
+│   └── ui/
+├── characters/
+│   ├── alice/
+│   └── bob/
+├── audio/
+│   ├── bgm/
+│   ├── sfx/
+│   └── voice/
+├── video/
+│   ├── cutscenes/
+│   └── effects/
+├── scripts/
+└── data/
+```
+
+## 多语言资源
+
+资源可以按语言区域（locale）进行组织：
+
+```
+assets/
+├── images/
+│   ├── ui/
+│   │   ├── button.en.png
+│   │   ├── button.zh-cn.png
+│   │   └── button.ja.png
+│   └── en-us/
+│       └── background.png
+└── audio/
+    ├── voice/
+    │   ├── en/
+    │   └── ja/
+```
+
+## CLI 用法
+
+在源码工作区或已包含该包的 SDK 项目中使用 Quack。从包仓库安装前，请先确认对应包已发布可用。在项目终端中运行：
+
+```bash
+pnpm exec quack --help
+```
+
+### 基础命令
+
+```bash
+# 打包资源
+quack bundle ./assets --output ./dist/game.zip
+
+# 在 quack.config.js 中指定 compression.algorithm
+quack bundle ./assets -o ./dist/game.qpk -f qpk --config ./quack.config.js
+
+# 签名输出 Runtime QPK
+quack bundle ./runtime/chapter-2 --config ./quack.runtime.config.js -o ./dist/runtime.chapter-2.qpk -f qpk --sign-key ./keys/runtime-private.pem --sign-key-id release-2026-01
+
+# 校验 Runtime QPK 签名
+quack verify ./dist/runtime.chapter-2.qpk --public-key ./keys/runtime-public.pem --require-signature --key-id release-2026-01
+
+# 工作区模式打包
+quack workspace:bundle --all
+
+# 生成增量补丁
+quack patch --from 1 --to 2
+
+# 列出资源包内容
+quack list ./dist/game.qpk
+
+# 解包资源包
+quack extract ./dist/game.qpk ./extracted
+```
+
+### 进阶 CLI 选项
+
+```bash
+# 在配置中开启加密，并通过环境变量注入 QUACK_ENCRYPTION_KEY
+quack bundle ./assets -o game.qpk --config ./quack.config.js
+
+# 详细日志输出
+quack bundle ./assets -o game.zip --verbose
+
+# 在配置中设置忽略规则和 compression.algorithm，并通过命令行覆盖压缩级别
+quack bundle ./assets -o game.qpk --config ./quack.config.js --compression-level 9
+
+# 打包工作区中的指定资源包
+quack workspace:bundle --bundle core
+```
+
+`-c` 表示 `--config`，而非压缩算法。忽略规则、压缩算法以及是否开启加密均属于配置字段，不提供 `--ignore` 或 `--encrypt` 命令行参数。补丁版本号为数字形式的归档版本。签名要求具备 `runtimePackage` 元数据及对应资源，普通静态资源包无法签名。
+
+### Cocos Creator 工作区
+
+在 `qua.project.yaml` 中配置 `targets.cocos`：启用该目标，设置 `creatorVersion: 3.8.8`、生成目录 `projectDir`、`platforms: [web-desktop, mac]`，以及指向导出 `bootstrap(services)` 的业务模块的 `build.entry`。配置 `build.viteConfig` 以处理 QuaScript 和共享 QUI 编译，并在 `assetTarget.cocos.hybrid` 下配置混合导入的媒体域；结构化内容仍保留在 QPK 资源包中。完整配置示例见 [demo 项目清单](../../../demo/qua.project.yaml)。
+
+在游戏源码项目目录下执行：
+
+```bash
+# 仅同步平台构建配置与图标
+quack project sync --target cocos
+# 构建全部资源包、运行时 ESM、场景以及完整的可移植 Creator 工作区
+quack project build --target cocos --all
+```
+
+公共 API `@quajs/quack/project` 提供了 `buildQuaProjectCocosWorkspace({ cwd, configPath?, workspaceConfig?, signal? })`，返回 `{ target: 'cocos', artifact, manifest }`。其中 `artifact` 是工作区目录，`manifest` 是生成的目标清单路径。Cocos 目标不接受局部 `--bundle`、Creator `--platform` 以及原生 `--progress-fd` 参数。
+
+只有 `cocos-core-resolver` 会注入目标引导逻辑。依赖全部走公开包的 `dist` 入口，`cc` 保持外部化（external），并且保留模块图（retained-module graph）能够验证没有任何 Web/Godot/Native 目标核心、DOM、Node 或开发服务器代码泄漏进运行时。工作区外壳直接读取 `target-bundle-manifest.json`，不会另行声明目标核心列表。混合导入的媒体文件保留 QPK 逻辑名称与包来源信息；QPK 资源包本身使用通用的 Creator `.binary` 资源类型。生成的 macOS 宿主音视频产物会从公开导出 `@quajs/cocos-host/creator-native-products` 复制并在工作区内编译。
+
+生成流程会先在临时目录中暂存，验证通过后才会替换经校验的生成目标目录。构建失败时保留上一次生成的工作区；手工维护的 Creator 项目目录会被拒绝替换。重新生成成功后，会替换整个目标目录，包括旧的平台构建产物。
+
+Quack 生成的是工作区，而不是最终的平台可执行应用。请将生成的 `qua-build/<platform>.build.json` 传给 Creator 的 `configPath` 执行构建；成功时会以退出码 36 退出，macOS 平台需要先后执行 `stage=build` 与 `stage=make`，并实际启动生成的应用进行验证。构建各平台时应使用干净的原始工作区副本，以避免 Creator 3.8.8 导入器数据库复用导致的报错。[demo 构建与审查命令](../../../demo/README.md) 自动化了独立导入副本、有界 Editor 导入恢复、启动场景校验以及失败时保留旧产物的平台发布流程。复制后的工作区不依赖仓库链接或 QuaEngine 服务器。
+
+### Godot 工作区
+
+在 `targets.godot` 中配置 `enabled: true`、指向导出 `bootstrap(services)` 的 `build.entry`，以及可选的 `projectDir`、`layout`、`build.viteConfig`、`build.profile: debug|release` 和 `assetTarget`。Godot 目标使用静态 QPK 资源包；视频转码应在资源目标管线中配置 `video: { format: ogv, rewriteExtension: false }`。完整配置与示例命令见 [Godot 项目指南](../../../docs/content/docs/platforms/godot.md)。
+
+```bash
+quack project build --target godot --all
+godot --path dist/godot/workspace
+```
+
+公共 API `@quajs/quack/project` 提供了 `buildQuaProjectGodotWorkspace({ cwd, configPath?, workspaceConfig?, signal?, onLog? })`，返回 `{ target: 'godot', artifact, manifest, hostPlatform }`。生成前需要先构建好公开包产物，并具备 Rust/Cargo 与 C 编译器。产物包含 Godot 4.7+ 项目、当前宿主平台的 GDExtension 动态库、QuickJS 运行时产物包、QPK 资源包、Rust 源码、保留模块图以及目标清单。视频转码需要内置 libtheora/libvorbis 的 FFmpeg。导出独立应用还需要对应版本的 Godot 导出模板与平台导出配置。
+
+只有 `godot-core-resolver` 会注入引导逻辑。共享的 `@quajs/renderer-scene` 和 `@quajs/scene-host` 保持平台中立，Web/Cocos/Native 目标核心都会被拦截。运行时不依赖浏览器、Node 服务或源码仓库。宿主会严格校验静态 QPK 哈希，并拒绝动态 Runtime QPK 和可执行模块。
+
+生成过程会先完整构建并暂存产物，成功后再替换带有标记的输出目录；失败时保留原有工作区，且不会覆盖手工创建的目录。Rust 编译缓存保留在源码项目的 `node_modules/.cache/qua-godot-runtime` 中。每个目标操作系统和架构都需要重新构建并验证实际应用；macOS 上的验证结果不能替代 Windows/Linux 运行时验收。服务契约、媒体与特效差异以及原生测试夹具检查详见 [Godot 宿主文档](../../platform/godot-host/README.md)。
+
+## 插件开发
+
+你可以编写自定义插件来扩展 Quack 的处理流程：
+
+```typescript
+import { defineConfig } from '@quajs/quack'
+import { AssetPipelinePlugin, ImageOptimizationPlugin } from '@quajs/quack/plugins'
+
+export default defineConfig({
+  assetTargets: [
+    {
+      name: 'safari-jxl',
+      suffix: 'safari-jxl',
+      browserCondition: 'image/jxl',
+      pipeline: {
+        images: { format: 'jxl', quality: 90 },
+        characters: { format: 'jxl', quality: 90 },
+      },
+    },
+    {
+      name: 'modern-avif',
+      suffix: 'modern-avif',
+      browserCondition: 'image/avif',
+      pipeline: {
+        images: { format: 'avif', quality: 82 },
+        characters: { format: 'avif', quality: 82 },
+        video: { format: 'webm', codec: 'libvpx-vp9', crf: 32 },
+        audio: { format: 'opus', bitrate: '96k' },
+        fonts: { format: 'woff2', text: 'QuaEngine' },
+      },
+    },
+    {
+      name: 'fallback-webp',
+      suffix: 'fallback-webp',
+      browserCondition: 'image/webp',
+      pipeline: {
+        images: { format: 'webp', quality: 84 },
+        characters: { format: 'webp', quality: 84 },
+        audio: { bitrate: '128k' },
+        video: { crf: 34 },
+        fonts: { format: 'woff2' },
+      },
+    },
+  ],
+  plugins: [
+    new AssetPipelinePlugin({
+      tools: {
+        jxl: { binary: 'cjxl' },
+        audio: { binary: 'ffmpeg' },
+        video: { binary: 'ffmpeg' },
+        fonts: { binary: 'pyftsubset' },
+      },
+    }),
+    new ImageOptimizationPlugin({
+      quality: 85,
+      progressive: true,
+      stripMetadata: true,
+      pngquant: {
+        enabled: true,
+        quality: [65, 90],
+        speed: 3,
+      },
+    }),
+  ]
+})
+```
+
+内置的图片优化器在压缩完成后会自动更新资源包清单中的体积与哈希值。环境可用时，它会通过 `sharp` 处理 PNG/JPEG/WebP/AVIF，对 PNG 文件在无 `sharp` 时回退到安全的 PNG IDAT 重压缩，也可调用系统已安装的 `pngquant` 可执行文件进行调色板量化。
+
+`AssetPipelinePlugin` 是面向生产打包的目标感知资源管线。Quack 会为配置中的每个 `assetTargets` 条目输出独立的 QPK 资源包，并将目标元数据记录在 `index.json` / `workspace-index.json` 中。图片转码对 PNG/JPEG/WebP/AVIF 使用 `sharp`，对 JPEG XL 调用外部 `cjxl` 命令。启用管线但未显式指定格式时，图片与角色资源默认转为 WebP，音频默认转为 AAC，视频默认转为 WebM。音频与视频转码使用可配置的外部命令（默认 `ffmpeg`），字体子集化与格式转换默认使用 `pyftsubset`。
+
+## API 参考
+
+### 核心类
+
+#### QuackBundler
+
+创建资源包的主打包类。
+
+```typescript
+const bundler = new QuackBundler(config)
+const result = await bundler.bundle()
+```
+
+#### AssetDetector
+
+扫描并分析目录中的资源文件。
+
+```typescript
+const detector = new AssetDetector(ignoredPatterns)
+const assets = await detector.discoverAssets(sourcePath)
+const asset = await detector.analyzeAsset(filePath, basePath)
+```
+
+#### MediaMetadataExtractor
+
+提取媒体文件元数据。图片元数据使用 Quack 自带的轻量级文件头读取器；现代音视频元数据采用 Mediabunny 作为 Node 构建时依赖，AVI、WMV/ASF 与 FLV 则使用 Quack 自带的纯元数据读取器。
+
+```typescript
+const extractor = new MediaMetadataExtractor()
+const metadata = await extractor.extractMetadata(filePath)
+```
+
+只要容器提供对应信息，MP3、WAV、M4A、FLAC、AAC、OGG、MP4/MOV/M4V、WebM/MKV、AVI、WMV/ASF 与 FLV 均会返回结构化的时长与轨道元数据。若解析失败，Quack 会保留格式级元数据并将无法解析的字段置为零或 `undefined`，以便资源质检阶段排查问题。Mediabunny 以 MPL-2.0 协议引入。
+
+#### MetadataGenerator
+
+生成资源包清单与元数据。
+
+```typescript
+const generator = new MetadataGenerator()
+const manifest = generator.generateManifest(assets, bundleName, options)
+```
+
+#### WorkspaceManager
+
+管理多资源包工作区。
+
+```typescript
+const workspace = new WorkspaceManager(process.cwd())
+const config = await workspace.loadConfig('./quack.workspace.ts')
+const bundler = new QuackBundler({ workspace: config })
+const result = await bundler.bundleWorkspace()
+console.log(result.bundleStats)
+```
+
+#### PatchGenerator
+
+生成资源包版本之间的增量补丁。
+
+```typescript
+const patchGen = new PatchGenerator()
+await patchGen.generatePatch(patchOptions)
+```
+
+### 工具类
+
+#### EncryptionManager
+
+处理资源加密与解密。
+
+```typescript
+const encryption = new EncryptionManager('xor', secretKey)
+const encrypted = await encryption.encrypt(buffer)
+const decrypted = await encryption.decrypt(encrypted)
+```
+
+#### VersionManager
+
+管理资源包版本与构建记录。
+
+```typescript
+const versions = new VersionManager(outputDir)
+const logs = await versions.listBuildLogs()
+console.log(logs)
+```
+
+#### PluginManager
+
+管理并执行打包插件。
+
+```typescript
+const plugins = new PluginManager()
+plugins.register(new MyPlugin())
+await plugins.initialize(config)
+await plugins.processAsset(context)
+```
+
+## 资源包格式
+
+### ZIP 格式
+
+附带 JSON 清单的标准 ZIP 归档：
+
+- 工具与平台支持广泛
+- Deflate 压缩率良好
+- 便于查看和解压
+- 跨平台兼容性好
+
+### QPK 格式（Quack Package）
+
+专为游戏场景设计的自定义二进制格式：
+
+- 支持 LZMA 压缩以获得更高压缩率
+- 内置加密支持
+- 针对顺序读取优化
+- 内嵌元数据
+- 支持版本追踪
+
+## 性能考量
+
+### 压缩算法
+
+- **LZMA**：压缩率最高，处理耗时较长
+- **Deflate**：在压缩速度与体积之间取得平衡
+- **None**：处理最快，不进行压缩
+
+### 内存占用
+
+QPK 打包会将资源字节读入内存缓冲区。体量较大的游戏应拆分为多个大小可控的工作区资源包，并实测构建峰值内存；API 本身不限制进程内存配额。
+
+### 缓存机制
+
+版本/构建标识、成员文件哈希与构建日志用于支持增量补丁和运行时缓存校验，但不保证未变更的资源在打包阶段完全跳过处理。
+
+## 错误处理
+
+Quack 提供完整的错误抛出与捕获流程：
+
+```typescript
+try {
+  const result = await bundler.bundle()
+}
+catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
+  throw error
+}
+```
+
+## 环境变量
+
+当配置中未显式提供密钥时，内置的 XOR 密钥解析器会读取 `QUACK_ENCRYPTION_KEY`。请在构建环境中注入该变量：
+
+```bash
+# 加密密钥
+QUACK_ENCRYPTION_KEY=your-secret-key
+
+```
+
+`BUILD_NUMBER` 仅在配置文件显式读取时生效。详细日志通过 `verbose` / `--verbose` 控制，压缩算法与级别通过 `compression` 配置；不存在内置的 `QUACK_VERBOSE` 或 `QUACK_LZMA_MEMORY` 环境变量开关。
+
+## 集成示例
+
+### Node.js 构建脚本
+
+```typescript
+import { QuackBundler } from '@quajs/quack'
+
+async function buildAssets() {
+  const bundler = new QuackBundler({
+    source: './src/assets',
+    output: './dist/assets.qpk',
+    format: 'qpk',
+    compression: { algorithm: 'lzma', level: 6 },
+    encryption: { enabled: true, algorithm: 'xor' }
+  })
+
+  const stats = await bundler.bundle()
+
+  console.log(`✅ Bundle created!`)
+  console.log(`📁 Files: ${stats.totalFiles}`)
+  console.log(`📏 Size: ${(stats.totalSize / 1024 / 1024).toFixed(2)} MB`)
+  console.log(`🗜️ Compressed: ${(stats.compressedSize / 1024 / 1024).toFixed(2)} MB`)
+  console.log(`📉 Ratio: ${(stats.compressionRatio * 100).toFixed(1)}%`)
+}
+
+buildAssets().catch(console.error)
+```
+
+### GitHub Actions
+
+```yaml
+name: Build Assets
+on: [push]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6.0.2
+      - uses: pnpm/action-setup@v6.0.7
+        with:
+          version: 12.3.4
+      - uses: actions/setup-node@v6.4.0
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build assets
+        run: pnpm exec quack bundle ./assets -o ./dist/game.qpk --config ./quack.config.js --compression-level 9
+        env:
+          QUACK_ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: game-assets
+          path: ./dist/
+```
+
+## 参与贡献
+
+请参阅[贡献指南](../../../docs/content/docs/project/contributing.md)。
+
+### 本地开发环境配置
+
+```bash
+git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
+cd QuaEngine
+pnpm install
+pnpm exec turbo run build --filter=@quajs/quack...
+pnpm --filter @quajs/quack test -- --run
+```
+
+### 运行测试
+
+```bash
+# 运行全部测试
+pnpm test
+
+# 运行测试并生成覆盖率报告
+pnpm test --coverage
+
+# 运行指定测试文件
+pnpm test media-extractor.test.ts
+```
+
+## 许可证
+
+Apache-2.0 © QuaDevTeam
+
+版本变更记录请查看[仓库提交历史](https://github.com/QuaDevTeam/QuaEngine/commits/main/packages/build/quack)。
+
+## 相关包
+
+- [`@quajs/engine`](../../core/engine) - QuaEngine 核心运行时
+- [`@quajs/assets`](../../core/assets) - 运行时资源管理
+- [`@quajs/store`](../../core/store) - 状态管理
+- [`@quajs/logger`](../../utils) - 日志工具
+- [`@quajs/utils`](../../utils) - 通用工具库
