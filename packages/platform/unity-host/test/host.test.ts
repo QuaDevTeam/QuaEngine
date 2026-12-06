@@ -92,10 +92,55 @@ describe('unity native host', () => {
     expect(tick.listeners.size).toBe(0)
   })
 
-  it('declares unsupported capture without exposing a nonfunctional API', () => {
-    const { host } = fixture()
+  it('declares unsupported capture while exposing live2d, spine, and embed capabilities across the QuickJS bridge', async () => {
+    const { host, calls } = fixture()
     expect(host.capabilities?.capture).toBe(false)
     expect(host.capture).toBeUndefined()
+    expect(host.capabilities?.live2d).toBe(true)
+    expect(host.capabilities?.spine).toBe(true)
+    expect(host.capabilities?.embed).toBe(true)
+
+    const node = host.nodes.createNode('dynamic-slot', { parent: host.nodes.getRootNode() })
+    const live2dEnded: string[] = []
+    const live2dHandle = await host.live2d!.mountModel(node, {
+      id: 'l2d-1',
+      modelPath: 'live2d/hero.model3.json',
+      mocBytes: new Uint8Array([1, 2, 3, 4]),
+      manifestJson: { Version: 3 },
+      textures: [{ path: 'live2d/tex.png', bytes: new Uint8Array([5, 6, 7, 8]) }],
+      width: 400,
+      height: 600,
+    })
+    live2dHandle.onMotionEnded?.(payload => live2dEnded.push(`${payload.playbackId}:${payload.group}`))
+
+    const embedEvents: string[] = []
+    const embedHandle = await host.embed!.mountEmbed(node, {
+      id: 'embed-1',
+      type: 'custom-card',
+      src: 'slot:hero',
+      width: 320,
+      height: 180,
+    })
+    embedHandle.onEvent?.(name => embedEvents.push(name))
+
+    for (const listener of tick.listeners) {
+      listener(16, [
+        { type: 'live2d-motion-ended', id: 'l2d-1', playbackId: 'm-1', group: 'Tap' },
+        { type: 'embed-event', id: 'embed-1', event: 'ready', payload: { ok: true } },
+      ])
+    }
+    await vi.waitFor(() => {
+      expect(live2dEnded).toEqual(['m-1:Tap'])
+      expect(embedEvents).toEqual(['ready'])
+    })
+
+    expect(calls.some(c => c.method === 'live2d_mount')).toBe(true)
+    expect(calls.some(c => c.method === 'embed_mount' && c.args.src === 'slot:hero')).toBe(true)
+
+    await embedHandle.dispose()
+    await live2dHandle.dispose()
+    expect(calls.some(c => c.method === 'embed_dispose' && c.args.id === 'embed-1')).toBe(true)
+    expect(calls.some(c => c.method === 'live2d_dispose' && c.args.id === 'l2d-1')).toBe(true)
     host.destroy()
   })
 

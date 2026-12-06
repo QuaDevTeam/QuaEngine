@@ -37,14 +37,27 @@ namespace QuaEngine.Unity
             internal AudioClip audio;
             internal bool ownedAudio;
             internal VideoClip video;
+            internal ulong qlxHandle;
+            internal NativeVm.QlxVideoInfo qlxInfo;
             internal Font font;
+            internal byte[] bytes;
         }
         sealed class AudioHandle { internal AudioSource source; internal string bus; internal float volume; internal bool playing, paused; internal double endsAt; }
+        sealed class MountedEmbed
+        {
+            internal string id, type, nodeId, src, targetNodeId, method;
+            internal JObject args;
+            internal object instance;
+            internal GameObject gameObject;
+            internal bool owned;
+        }
         readonly Dictionary<string, ProjectionNode> nodes = new Dictionary<string, ProjectionNode>();
         readonly Dictionary<string, Resource> resources = new Dictionary<string, Resource>();
         readonly Dictionary<string, AudioHandle> audio = new Dictionary<string, AudioHandle>();
         readonly Dictionary<string, float> buses = new Dictionary<string, float>();
         readonly Dictionary<string, (string family, Font font)> fonts = new Dictionary<string, (string, Font)>();
+        readonly Dictionary<string, object> registeredEmbeds = new Dictionary<string, object>();
+        readonly Dictionary<string, MountedEmbed> mountedEmbeds = new Dictionary<string, MountedEmbed>();
         readonly HashSet<string> warnings = new HashSet<string>();
         readonly HashSet<string> keys = new HashSet<string>();
         readonly List<JObject> pendingInput = new List<JObject>();
@@ -322,7 +335,7 @@ namespace QuaEngine.Unity
                 case "font_register":
                     var options = (JObject)args["options"]; fonts[options.Value<string>("id")] = (options.Value<string>("family"), resources[args.Value<string>("resource")].font); RefreshFonts(); break;
                 case "font_unregister": fonts.Remove(id); RefreshFonts(); break;
-                case "resource_release": if (resources.TryGetValue(id, out var released)) { if (released.texture) Destroy(released.texture); if (released.ownedAudio && released.audio) Destroy(released.audio); resources.Remove(id); } break;
+                case "resource_release": if (resources.TryGetValue(id, out var released)) { if (released.texture) Destroy(released.texture); if (released.ownedAudio && released.audio) Destroy(released.audio); if (released.qlxHandle != 0) { NativeVm.CloseQlx(released.qlxHandle); released.qlxHandle = 0; } resources.Remove(id); } break;
                 case "file_exists": return args.Value<string>("path").StartsWith("store://", StringComparison.Ordinal) ? File.Exists(StoragePath(args.Value<string>("path"))) : Resources.Load<TextAsset>(contentPrefix + "/" + ResourcePath(args.Value<string>("path"))) != null;
                 case "file_mkdir": Directory.CreateDirectory(StoragePath(args.Value<string>("path"))); break;
                 case "file_delete": File.Delete(StoragePath(args.Value<string>("path"))); break;
@@ -332,6 +345,10 @@ namespace QuaEngine.Unity
                     if (Directory.Exists(directory)) foreach (var file in Directory.GetFiles(directory)) { var info = new FileInfo(file); list.Add(new JObject { ["path"] = file.Substring(storageRoot.Length + 1).Replace('\\', '/'), ["size"] = info.Length, ["mtime"] = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds() }); }
                     return list;
                 case "audio_create": case "audio_play": case "audio_pause": case "audio_stop": case "audio_volume": case "audio_loop": case "audio_rate": case "audio_seek": case "audio_position": case "audio_dispose": case "audio_bus_volume": return AudioCall(method, args);
+                case "live2d_mount": case "live2d_update": case "live2d_motion": case "live2d_dispose":
+                case "spine_mount": case "spine_update": case "spine_dispose":
+                case "embed_mount": case "embed_update": case "embed_dispose":
+                    return EmbedCall(method, args);
                 case "quit": stopRequested = true; break;
                 case "startup_error":
                     var error = new InvalidOperationException(args.Value<string>("message"));
@@ -367,12 +384,22 @@ namespace QuaEngine.Unity
                         value["duration"] = resource.audio.length * 1000;
                         break;
                     case "font": resource.font = Resources.Load<Font>("QuaMedia/" + hash); if (!resource.font) throw new InvalidDataException("Missing QPK-derived imported font " + hash); break;
-                    case "video": resource.video = Resources.Load<VideoClip>("QuaMedia/" + hash); if (!resource.video) throw new InvalidDataException("Missing QPK-derived imported video " + hash); value["width"] = resource.video.width; value["height"] = resource.video.height; break;
+                    case "video":
+                        if (bytes != null && bytes.Length >= 4 && bytes[0] == 0x51 && bytes[1] == 0x4C && bytes[2] == 0x58 && bytes[3] == 0x08)
+                        {
+                            resource.qlxHandle = NativeVm.OpenQlx(bytes, out resource.qlxInfo);
+                            value["width"] = resource.qlxInfo.width;
+                            value["height"] = resource.qlxInfo.height;
+                            value["duration"] = resource.qlxInfo.durationMs;
+                            break;
+                        }
+                        resource.video = Resources.Load<VideoClip>("QuaMedia/" + hash); if (!resource.video) throw new InvalidDataException("Missing QPK-derived imported video " + hash); value["width"] = resource.video.width; value["height"] = resource.video.height; break;
+                    case "custom": resource.bytes = bytes; value["byteLength"] = bytes?.Length ?? 0; break;
                     default: throw new NotSupportedException("Unsupported Unity resource kind " + kind);
                 }
                 resources.Add(id, resource); return new JObject { ["value"] = value };
             }
-            catch { if (resource.texture) Destroy(resource.texture); if (resource.ownedAudio && resource.audio) Destroy(resource.audio); throw; }
+            catch { if (resource.texture) Destroy(resource.texture); if (resource.ownedAudio && resource.audio) Destroy(resource.audio); if (resource.qlxHandle != 0) { NativeVm.CloseQlx(resource.qlxHandle); resource.qlxHandle = 0; } throw; }
         }
 
         static bool TryCreateWavAudioClip(string name, byte[] bytes, out AudioClip clip)
@@ -516,10 +543,217 @@ namespace QuaEngine.Unity
         void RemoveNode(ProjectionNode node) { foreach (var child in nodes.Values.Where(n => n && n.Rect.parent == node.Rect).ToArray()) RemoveNode(child); nodes.Remove(node.Id); node.gameObject.SetActive(false); Destroy(node.gameObject); }
         void ReleaseProjection()
         {
+            foreach (var mountId in mountedEmbeds.Keys.ToArray()) DisposeEmbedMount(mountId);
+            mountedEmbeds.Clear();
             foreach (var item in audio.Values) { if (item.source) { item.source.Stop(); Destroy(item.source.gameObject); } } audio.Clear();
             foreach (var node in nodes.Values.Where(n => n && n != root).ToArray()) if (node) Destroy(node.gameObject);
-            foreach (var resource in resources.Values) { if (resource.texture) Destroy(resource.texture); if (resource.ownedAudio && resource.audio) Destroy(resource.audio); }
+            foreach (var resource in resources.Values) { if (resource.texture) Destroy(resource.texture); if (resource.ownedAudio && resource.audio) Destroy(resource.audio); if (resource.qlxHandle != 0) { NativeVm.CloseQlx(resource.qlxHandle); resource.qlxHandle = 0; } }
             resources.Clear(); nodes.Clear(); fonts.Clear(); buses.Clear(); stage = null;
+        }
+
+        public void RegisterEmbed(string key, object target)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            registeredEmbeds[key] = target;
+            RemountEmbedsForKey(key);
+        }
+
+        public void UnregisterEmbed(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            registeredEmbeds.Remove(key);
+            RemountEmbedsForKey(key);
+        }
+
+        public void EmitLive2DMotionEnded(string mountId, string playbackId, string groupName, int index = 0, string motionName = null)
+        {
+            var payload = new JObject { ["type"] = "live2d-motion-ended", ["id"] = mountId, ["playbackId"] = playbackId, ["group"] = groupName, ["index"] = index };
+            if (!string.IsNullOrEmpty(motionName)) payload["name"] = motionName;
+            pendingInput.Add(payload);
+        }
+
+        public void EmitSpineAnimationEnded(string mountId, string playbackId, int trackIndex, string animationName)
+        {
+            pendingInput.Add(new JObject { ["type"] = "spine-animation-ended", ["id"] = mountId, ["playbackId"] = playbackId, ["trackIndex"] = trackIndex, ["animation"] = animationName });
+        }
+
+        public void EmitEmbedEvent(string mountId, string eventName, JObject payload = null)
+        {
+            pendingInput.Add(new JObject { ["type"] = "embed-event", ["id"] = mountId, ["event"] = eventName, ["payload"] = payload ?? new JObject() });
+        }
+
+        internal Resource ResolveEmbedResource(string resourceId)
+        {
+            return string.IsNullOrEmpty(resourceId) ? null : resources.TryGetValue(resourceId, out var found) ? found : null;
+        }
+
+        static Type FindOptionalComponentType(string fullName)
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                var found = assembly.GetType(fullName, false);
+                if (found != null && typeof(Component).IsAssignableFrom(found)) return found;
+            }
+            return null;
+        }
+
+        object LookupRegisteredEmbed(JObject args, string embedType)
+        {
+            var src = args.Value<string>("src");
+            if (!string.IsNullOrEmpty(src) && registeredEmbeds.TryGetValue(src, out var bySrc)) return bySrc;
+            var targetNodeId = args.Value<string>("nodeId");
+            if (!string.IsNullOrEmpty(targetNodeId) && registeredEmbeds.TryGetValue(targetNodeId, out var byNodeId)) return byNodeId;
+            if (!string.IsNullOrEmpty(embedType) && registeredEmbeds.TryGetValue(embedType, out var byType)) return byType;
+            return null;
+        }
+
+        void RemountEmbedsForKey(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            foreach (var pair in mountedEmbeds.ToArray())
+            {
+                var entry = pair.Value;
+                if (entry.src == key || entry.targetNodeId == key || entry.type == key)
+                    MountEmbedEntry(pair.Key, entry.method, (JObject)entry.args.DeepClone());
+            }
+        }
+
+        JToken EmbedCall(string method, JObject args)
+        {
+            string id = args.Value<string>("id") ?? "";
+            if (string.IsNullOrEmpty(id)) throw new InvalidDataException("Missing embed mount id");
+            switch (method)
+            {
+                case "live2d_dispose": case "spine_dispose": case "embed_dispose":
+                    DisposeEmbedMount(id);
+                    break;
+                case "live2d_update": case "spine_update": case "embed_update":
+                    if (mountedEmbeds.TryGetValue(id, out var entry))
+                    {
+                        foreach (var prop in args.Properties()) entry.args[prop.Name] = prop.Value?.DeepClone();
+                        if (args["src"] != null) entry.src = args.Value<string>("src") ?? "";
+                        if (args["type"] != null) entry.type = args.Value<string>("type") ?? entry.type;
+                        if (entry.gameObject && (args["width"] != null || args["height"] != null))
+                        {
+                            var rt = entry.gameObject.GetComponent<RectTransform>();
+                            if (rt) rt.sizeDelta = new Vector2(ProjectionNode.Number(args, "width", rt.sizeDelta.x), ProjectionNode.Number(args, "height", rt.sizeDelta.y));
+                        }
+                        if (entry.instance != null)
+                        {
+                            var updateMethod = entry.instance.GetType().GetMethod("UpdateProjection") ?? entry.instance.GetType().GetMethod("UpdateEmbed");
+                            if (updateMethod != null && updateMethod.GetParameters().Length == 1) updateMethod.Invoke(entry.instance, new object[] { args });
+                        }
+                    }
+                    break;
+                case "live2d_motion":
+                    if (mountedEmbeds.TryGetValue(id, out var live2dEntry) && live2dEntry.instance != null)
+                    {
+                        var motionMethod = live2dEntry.instance.GetType().GetMethod("PlayMotion");
+                        if (motionMethod != null && motionMethod.GetParameters().Length == 1) motionMethod.Invoke(live2dEntry.instance, new object[] { args["motion"] as JObject ?? new JObject() });
+                    }
+                    break;
+                case "live2d_mount": case "spine_mount": case "embed_mount":
+                    MountEmbedEntry(id, method, args);
+                    break;
+            }
+            return null;
+        }
+
+        void MountEmbedEntry(string id, string method, JObject args)
+        {
+            DisposeEmbedMount(id);
+            string embedType = method == "live2d_mount" ? "live2d" : method == "spine_mount" ? "spine" : (args.Value<string>("type") ?? "");
+            string nodeId = args.Value<string>("node") ?? "";
+            if (!nodes.TryGetValue(nodeId, out var parentNode) || !parentNode)
+                throw new InvalidOperationException("Missing parent projection node for embed mount: " + nodeId);
+
+            object instance = null;
+            GameObject mountedObject = null;
+            bool owned = true;
+            var target = LookupRegisteredEmbed(args, embedType);
+            if (target is Func<RectTransform, JObject, Func<string, object>, object> factory)
+            {
+                instance = factory(parentNode.Rect, args, ResolveEmbedResource);
+            }
+            else if (target is GameObject existingObject)
+            {
+                instance = existingObject;
+                mountedObject = existingObject;
+                owned = false;
+            }
+            else if (target is Component existingComponent)
+            {
+                instance = existingComponent;
+                mountedObject = existingComponent.gameObject;
+                owned = false;
+            }
+            else if (embedType == "live2d" && FindOptionalComponentType("Live2D.Cubism.Core.CubismModel") is Type cubismType)
+            {
+                mountedObject = new GameObject("qua-live2d:" + id, typeof(RectTransform));
+                instance = mountedObject.AddComponent(cubismType);
+            }
+            else if (embedType == "spine" && FindOptionalComponentType("Spine.Unity.SkeletonGraphic") is Type spineType)
+            {
+                mountedObject = new GameObject("qua-spine:" + id, typeof(RectTransform));
+                instance = mountedObject.AddComponent(spineType);
+            }
+            else
+            {
+                string label = !string.IsNullOrEmpty(embedType) ? embedType : (args.Value<string>("src") ?? args.Value<string>("nodeId") ?? id);
+                WarnOnce("embed:" + label, "No Unity embed registered for '" + label + "'; call RegisterEmbed(key, target) or install the matching SDK.");
+            }
+
+            if (instance is GameObject goInstance) mountedObject = goInstance;
+            else if (instance is Component compInstance) mountedObject = compInstance.gameObject;
+
+            if (mountedObject)
+            {
+                mountedObject.layer = parentNode.gameObject.layer;
+                var rt = mountedObject.GetComponent<RectTransform>() ?? mountedObject.AddComponent<RectTransform>();
+                rt.SetParent(parentNode.Rect, false);
+                rt.anchorMin = new Vector2(0, 1);
+                rt.anchorMax = new Vector2(0, 1);
+                rt.pivot = new Vector2(0, 1);
+                rt.anchoredPosition = Vector2.zero;
+                if (args["width"] != null || args["height"] != null)
+                    rt.sizeDelta = new Vector2(ProjectionNode.Number(args, "width", rt.sizeDelta.x), ProjectionNode.Number(args, "height", rt.sizeDelta.y));
+            }
+            if (instance != null && !(instance is GameObject))
+            {
+                var setupMethod = instance.GetType().GetMethod("SetupProjection");
+                if (setupMethod != null && setupMethod.GetParameters().Length == 2)
+                    setupMethod.Invoke(instance, new object[] { args, (Func<string, object>)ResolveEmbedResource });
+            }
+
+            mountedEmbeds[id] = new MountedEmbed
+            {
+                id = id,
+                type = embedType,
+                nodeId = nodeId,
+                src = args.Value<string>("src") ?? "",
+                targetNodeId = args.Value<string>("nodeId") ?? "",
+                method = method,
+                args = (JObject)args.DeepClone(),
+                instance = instance,
+                gameObject = mountedObject,
+                owned = owned,
+            };
+        }
+
+        void DisposeEmbedMount(string mountId)
+        {
+            if (!mountedEmbeds.TryGetValue(mountId, out var entry)) return;
+            mountedEmbeds.Remove(mountId);
+            if (entry.owned && entry.instance != null)
+            {
+                var disposeMethod = entry.instance.GetType().GetMethod("Dispose");
+                if (disposeMethod != null && disposeMethod.GetParameters().Length == 0) disposeMethod.Invoke(entry.instance, null);
+            }
+            if (entry.gameObject)
+            {
+                if (!entry.owned) entry.gameObject.transform.SetParent(null, false);
+                else Destroy(entry.gameObject);
+            }
         }
         void Release()
         {

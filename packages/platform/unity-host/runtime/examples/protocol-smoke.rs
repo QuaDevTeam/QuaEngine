@@ -91,7 +91,9 @@ unsafe extern "C" fn bridge(
             "node_create" | "node_transform" | "node_box" | "node_sprite" | "node_metadata"
             | "node_control" | "node_visible" | "node_clear" | "node_parent" | "node_destroy"
             | "file_mkdir" | "file_delete" | "file_move" | "frame_rate" | "audio_bus_volume"
-            | "resource_release" => Value::Null,
+            | "live2d_mount" | "live2d_update" | "live2d_motion" | "live2d_dispose"
+            | "spine_mount" | "spine_update" | "spine_dispose" | "embed_mount" | "embed_update"
+            | "embed_dispose" | "resource_release" => Value::Null,
             _ => {
                 status = 1;
                 host.errors

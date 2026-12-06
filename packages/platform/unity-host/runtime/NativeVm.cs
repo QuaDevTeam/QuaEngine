@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -9,6 +10,8 @@ namespace QuaEngine.Unity
     {
         [StructLayout(LayoutKind.Sequential)]
         internal struct Reply { public IntPtr data; public UIntPtr length; }
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct QlxVideoInfo { public uint width, height, fpsNum, fpsDen, frames; public double durationMs; }
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int Callback(IntPtr user, IntPtr method, UIntPtr methodLength,
             IntPtr payload, UIntPtr payloadLength, IntPtr bytes, UIntPtr bytesLength, out Reply reply);
@@ -20,6 +23,25 @@ namespace QuaEngine.Unity
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_is_closed(ulong id);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_drop(ulong id);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern UIntPtr qua_unity_last_error([Out] byte[] output, UIntPtr capacity);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern ulong qua_unity_qlx_open(byte[] bytes, UIntPtr length, out QlxVideoInfo info);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_qlx_decode_rgba8(ulong handle, uint frameIndex, [Out] byte[] outRgba, UIntPtr capacity);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_qlx_close(ulong handle);
+
+        internal static ulong OpenQlx(byte[] bytes, out QlxVideoInfo info)
+        {
+            ulong handle = qua_unity_qlx_open(bytes, (UIntPtr)(bytes?.Length ?? 0), out info);
+            if (handle == 0) throw new InvalidDataException(LastError());
+            return handle;
+        }
+        internal static void DecodeQlxRgba8(ulong handle, uint frameIndex, byte[] buffer)
+        {
+            if (qua_unity_qlx_decode_rgba8(handle, frameIndex, buffer, (UIntPtr)buffer.Length) == 0)
+                throw new InvalidDataException(LastError());
+        }
+        internal static void CloseQlx(ulong handle)
+        {
+            if (handle != 0) qua_unity_qlx_close(handle);
+        }
 
         static readonly Callback callback = Dispatch;
         readonly Func<string, string, byte[], byte[]> bridge;

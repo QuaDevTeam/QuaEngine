@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import { dirname, extname, join, resolve } from 'node:path'
 import { arch, platform } from 'node:process'
 import { assertTargetBundleManifest, createTargetCoreSelection } from '@quajs/native-contracts'
+import { isQuaLix } from '@quajs/qualix/header'
 import { QuackBundler } from './core/bundler'
 import { generateProjectAtomically } from './generated-project'
 import { AssetPipelinePlugin } from './plugins/asset-pipeline'
@@ -15,6 +16,7 @@ import { buildSceneScriptBundle } from './project-scene-bundle'
 import { createSceneTargetEntry } from './project-scene-entry'
 import { emitQuaTargetBundleManifest } from './project-target-bundle'
 import { readQpkBundle, readQpkSummary } from './qpk-reader'
+import { vendorStandaloneQualixCrate } from './vendor-qualix'
 import { WorkspaceManager } from './workspace/workspace'
 
 export interface QuaUnityWorkspaceBuildOptions {
@@ -95,6 +97,8 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
           let extension = extname(name).toLowerCase()
           if (extension === '.qaab' || codec?.isQuaAudioBank(bytes))
             continue
+          if (extension === '.qlx' || isQuaLix(bytes))
+            continue
           if (codec?.isQuaAudio(bytes)) {
             const decoded = await codec.decodeQuaAudio(bytes)
             await writeFile(join(media, `${sha256(bytes)}.wav`), codec.encodeDecodedToWav(decoded))
@@ -143,7 +147,10 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
     await cp(join(hostPackage, 'unity-package.json'), join(packageDir, 'package.json'))
     await cp(join(hostPackage, 'THIRD-PARTY-NOTICES.md'), join(packageDir, 'THIRD-PARTY-NOTICES.md'))
     await mkdir(join(packageDir, 'Native~'), { recursive: true })
+    await vendorStandaloneQualixCrate(resolve(hostPackage, '../../qualix/crates/qualix'), join(packageDir, 'Native~/vendor/qualix'))
     for (const file of ['Cargo.toml', 'Cargo.lock', 'src']) await cp(join(hostPackage, 'runtime', file), join(packageDir, 'Native~', file), { recursive: true })
+    const unityCargoToml = await readFile(join(packageDir, 'Native~/Cargo.toml'), 'utf8')
+    await writeFile(join(packageDir, 'Native~/Cargo.toml'), unityCargoToml.replace('../../../qualix/crates/qualix', 'vendor/qualix'))
     await buildNativePlugin(root, hostPackage, packageDir, target.build.profile === 'release', options)
     await mkdir(join(content, 'qua'), { recursive: true })
     for (const file of await readdir(join(stage, 'qua')))

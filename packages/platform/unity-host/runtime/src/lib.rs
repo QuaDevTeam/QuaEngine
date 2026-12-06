@@ -12,7 +12,24 @@ const MAX_BYTES: usize = 512 * 1024 * 1024;
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 thread_local! {
     static VMS: RefCell<HashMap<u64, Vm>> = RefCell::new(HashMap::new());
+    static QLX_CLIPS: RefCell<HashMap<u64, QlxClip>> = RefCell::new(HashMap::new());
     static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct QlxVideoInfo {
+    pub width: u32,
+    pub height: u32,
+    pub fps_num: u32,
+    pub fps_den: u32,
+    pub frames: u32,
+    pub duration_ms: f64,
+}
+
+struct QlxClip {
+    decoder: qualix::Decoder<std::io::Cursor<Vec<u8>>>,
+    color: qualix::Color,
 }
 
 #[repr(C)]
@@ -369,6 +386,141 @@ pub unsafe extern "C" fn qua_unity_last_error(output: *mut u8, capacity: usize) 
     })
 }
 
+/// # Safety
+/// `bytes` must be readable for `length` bytes and `out_info` must point to a valid aligned `QlxVideoInfo`.
+#[no_mangle]
+pub unsafe extern "C" fn qua_unity_qlx_open(
+    bytes: *const u8,
+    length: usize,
+    out_info: *mut QlxVideoInfo,
+) -> u64 {
+    guarded(|| {
+        let result = (|| -> Result<u64, String> {
+            if out_info.is_null() {
+                return Err("Missing QuaLix info output pointer".into());
+            }
+            let slice = unsafe { input(bytes, length)? };
+            if slice.len() < 4
+                || slice[..3] != qualix::SIGNATURE
+                || slice[3] != qualix::FORMAT_VERSION
+            {
+                return Err("Unsupported or truncated QuaLix v8 stream".into());
+            }
+            let decoder =
+                qualix::Decoder::open(std::io::Cursor::new(slice.to_vec()), qualix::DEFAULT_BUDGET)
+                    .map_err(|e| e.to_string())?;
+            let info = decoder.info();
+            let duration_ms = if info.frames == 0 || info.fps_num == 0 || info.fps_den == 0 {
+                0.0
+            } else {
+                (info.frames as f64) * 1000.0 * (info.fps_den as f64) / (info.fps_num as f64)
+            };
+            unsafe {
+                out_info.write(QlxVideoInfo {
+                    width: info.width,
+                    height: info.height,
+                    fps_num: info.fps_num,
+                    fps_den: info.fps_den,
+                    frames: info.frames,
+                    duration_ms,
+                });
+            }
+            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+            QLX_CLIPS.with(|clips| {
+                clips
+                    .try_borrow_mut()
+                    .map_err(|_| "Reentrant QuaLix clip allocation".to_string())
+                    .map(|mut map| {
+                        map.insert(
+                            id,
+                            QlxClip {
+                                decoder,
+                                color: info.color,
+                            },
+                        );
+                        id
+                    })
+            })
+        })();
+        match result {
+            Ok(id) => id,
+            Err(message) => {
+                error(message);
+                0
+            }
+        }
+    })
+}
+
+/// # Safety
+/// `out_rgba` must point to a writable buffer of at least `capacity` bytes matching `width * height * 4`.
+#[no_mangle]
+pub unsafe extern "C" fn qua_unity_qlx_decode_rgba8(
+    handle: u64,
+    frame_index: u32,
+    out_rgba: *mut u8,
+    capacity: usize,
+) -> i32 {
+    guarded(|| {
+        if out_rgba.is_null() {
+            error("Missing RGBA output buffer");
+            return 0;
+        }
+        QLX_CLIPS.with(|clips| {
+            let Ok(mut map) = clips.try_borrow_mut() else {
+                error("Reentrant QuaLix clip access");
+                return 0;
+            };
+            let Some(clip) = map.get_mut(&handle) else {
+                error("Unknown QuaLix clip handle or wrong thread");
+                return 0;
+            };
+            let frame = match clip.decoder.decode(frame_index) {
+                Ok(frame) => frame,
+                Err(err) => {
+                    error(err.to_string());
+                    return 0;
+                }
+            };
+            let expected = frame.pixels.len();
+            if capacity < expected {
+                error("QuaLix RGBA output buffer too small");
+                return 0;
+            }
+            let dst = unsafe { std::slice::from_raw_parts_mut(out_rgba, expected) };
+            match clip.color {
+                qualix::Color::Srgb8 => dst.copy_from_slice(frame.pixels),
+                qualix::Color::Pq10 | qualix::Color::Hlg10 => {
+                    for (src, px) in frame
+                        .pixels
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .zip(dst.as_chunks_mut::<4>().0.iter_mut())
+                    {
+                        let v = u32::from_le_bytes(*src);
+                        px[0] = ((v & 0x3ff) >> 2) as u8;
+                        px[1] = (((v >> 10) & 0x3ff) >> 2) as u8;
+                        px[2] = (((v >> 20) & 0x3ff) >> 2) as u8;
+                        px[3] = (((v >> 30) & 0x3) * 85) as u8;
+                    }
+                }
+            }
+            1
+        })
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn qua_unity_qlx_close(handle: u64) -> i32 {
+    guarded(|| {
+        QLX_CLIPS.with(|clips| match clips.try_borrow_mut() {
+            Ok(mut map) => i32::from(map.remove(&handle).is_some()),
+            Err(_) => 0,
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -458,5 +610,46 @@ mod tests {
         }
         assert!(String::from_utf8(bytes).unwrap().contains("tick fixture"));
         assert_eq!(qua_unity_drop(id), 1);
+    }
+
+    #[test]
+    fn qlx_clip_c_abi_opens_decodes_and_rejects_bad_versions() {
+        let mut qlx_bytes = Vec::new();
+        {
+            let info = qualix::ClipInfo {
+                width: 2,
+                height: 1,
+                fps_num: 24,
+                fps_den: 1,
+                frames: 2,
+                key_interval: 2,
+                color: qualix::Color::Srgb8,
+                drop_bits: 0,
+            };
+            let mut enc = qualix::Encoder::new(&mut qlx_bytes, info).unwrap();
+            enc.write_frame(&[10, 20, 30, 255, 40, 50, 60, 255])
+                .unwrap();
+            enc.write_frame(&[200, 100, 50, 255, 1, 2, 3, 255]).unwrap();
+            enc.finish().unwrap();
+        }
+        let mut info = QlxVideoInfo::default();
+        let handle = unsafe { qua_unity_qlx_open(qlx_bytes.as_ptr(), qlx_bytes.len(), &mut info) };
+        assert_ne!(handle, 0);
+        assert_eq!((info.width, info.height, info.frames), (2, 1, 2));
+        let mut rgba = vec![0u8; 8];
+        assert_eq!(
+            unsafe { qua_unity_qlx_decode_rgba8(handle, 1, rgba.as_mut_ptr(), rgba.len()) },
+            1
+        );
+        assert_eq!(rgba, vec![200, 100, 50, 255, 1, 2, 3, 255]);
+        assert_eq!(qua_unity_qlx_close(handle), 1);
+        assert_eq!(qua_unity_qlx_close(handle), 0);
+
+        let mut bad = qlx_bytes;
+        bad[3] = 7;
+        assert_eq!(
+            unsafe { qua_unity_qlx_open(bad.as_ptr(), bad.len(), &mut info) },
+            0
+        );
     }
 }

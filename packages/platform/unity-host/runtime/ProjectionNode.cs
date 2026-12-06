@@ -25,6 +25,18 @@ namespace QuaEngine.Unity
         readonly List<Image> borders = new List<Image>();
         VideoPlayer video;
         RenderTexture videoTexture;
+        Texture2D qlxTexture;
+        ulong qlxHandle;
+        NativeVm.QlxVideoInfo qlxInfo;
+        byte[] qlxPixels;
+        bool qlxLoop = true;
+        bool qlxPaused;
+        double qlxRate = 1;
+        double qlxAnchorPosMs;
+        double qlxAnchorNowMs;
+        int qlxLastFrame = -1;
+        bool qlxCompleted;
+        string qlxSeekKey;
         string videoResource;
         double? lastVideoSeek;
         double? pendingVideoSeek;
@@ -126,6 +138,47 @@ namespace QuaEngine.Unity
                 image.uvRect = new Rect(Number(frame, "x") / resource.texture.width,
                     1 - (Number(frame, "y") + Number(frame, "height")) / resource.texture.height,
                     Number(frame, "width") / resource.texture.width, Number(frame, "height") / resource.texture.height);
+            if (resource?.qlxHandle != 0)
+            {
+                if (qlxHandle != resource.qlxHandle)
+                {
+                    qlxHandle = resource.qlxHandle;
+                    qlxInfo = resource.qlxInfo;
+                    videoResource = resource.id;
+                    int pxBytes = checked((int)qlxInfo.width * (int)qlxInfo.height * 4);
+                    qlxTexture = new Texture2D((int)Math.Max(1, qlxInfo.width), (int)Math.Max(1, qlxInfo.height), TextureFormat.RGBA32, false);
+                    qlxPixels = new byte[pxBytes];
+                    qlxAnchorNowMs = Time.realtimeSinceStartupAsDouble * 1000.0;
+                    qlxAnchorPosMs = 0;
+                    qlxLastFrame = -1;
+                    qlxCompleted = false;
+                    qlxSeekKey = null;
+                }
+                else
+                {
+                    qlxAnchorPosMs = QlxPositionMs();
+                    qlxAnchorNowMs = Time.realtimeSinceStartupAsDouble * 1000.0;
+                }
+                image.texture = qlxTexture;
+                image.uvRect = new Rect(0, 1, 1, -1);
+                var intent = options["video"] as JObject ?? new JObject();
+                qlxLoop = intent.Value<bool?>("loop") ?? true;
+                qlxPaused = intent.Value<bool?>("paused") ?? false;
+                qlxRate = Math.Max(0.01, (double)Number(intent, "playbackRate", 1));
+                string seekKey = intent["seekMs"] != null
+                    ? "seek:" + Number(intent, "seekMs")
+                    : qlxSeekKey == null && intent["offsetMs"] != null
+                        ? "offset:" + Number(intent, "offsetMs")
+                        : qlxSeekKey;
+                if (seekKey != qlxSeekKey)
+                {
+                    qlxSeekKey = seekKey;
+                    qlxAnchorPosMs = Math.Max(0, (double)Number(intent, intent["seekMs"] != null ? "seekMs" : "offsetMs"));
+                    qlxLastFrame = -1;
+                    qlxCompleted = false;
+                }
+                StepQlx();
+            }
             if (resource?.video)
             {
                 if (!video)
@@ -180,11 +233,75 @@ namespace QuaEngine.Unity
             video.time = pendingVideoSeek.Value / 1000.0; pendingVideoSeek = null;
         }
 
+        void Update() { if (qlxHandle != 0) StepQlx(); }
+
+        double QlxPositionMs()
+        {
+            if (qlxHandle == 0) return 0;
+            double dur = qlxInfo.durationMs;
+            double now = Time.realtimeSinceStartupAsDouble * 1000.0;
+            double elapsed = qlxPaused ? qlxAnchorPosMs : qlxAnchorPosMs + Math.Max(0.0, now - qlxAnchorNowMs) * qlxRate;
+            if (!qlxLoop) return Math.Min(dur, Math.Max(0.0, elapsed));
+            if (dur <= 0) return 0;
+            double mod = elapsed % dur;
+            return mod < 0 ? mod + dur : mod;
+        }
+
+        void StepQlx()
+        {
+            if (qlxHandle == 0 || !qlxTexture || qlxPixels == null) return;
+            double dur = qlxInfo.durationMs;
+            double now = Time.realtimeSinceStartupAsDouble * 1000.0;
+            double elapsed = qlxPaused ? qlxAnchorPosMs : qlxAnchorPosMs + Math.Max(0.0, now - qlxAnchorNowMs) * qlxRate;
+            bool finished = !qlxLoop && dur > 0 && elapsed >= dur;
+            double posMs = finished
+                ? dur
+                : qlxLoop && dur > 0
+                    ? ((elapsed % dur) + dur) % dur
+                    : Math.Max(0.0, elapsed);
+            int frameCount = (int)Math.Max(1, qlxInfo.frames);
+            int frameIdx = finished
+                ? frameCount - 1
+                : qlxInfo.fpsNum > 0 && qlxInfo.fpsDen > 0
+                    ? Math.Clamp((int)Math.Floor((posMs * qlxInfo.fpsNum) / (1000.0 * qlxInfo.fpsDen)), 0, frameCount - 1)
+                    : 0;
+            if (frameIdx != qlxLastFrame)
+            {
+                try
+                {
+                    NativeVm.DecodeQlxRgba8(qlxHandle, (uint)frameIdx, qlxPixels);
+                    qlxTexture.LoadRawTextureData(qlxPixels);
+                    qlxTexture.Apply(false, false);
+                    qlxLastFrame = frameIdx;
+                }
+                catch
+                {
+                    if (!qlxCompleted)
+                    {
+                        qlxCompleted = true;
+                        Host.VideoResult(this, videoPlaybackId, "error");
+                    }
+                    return;
+                }
+            }
+            if (finished && !qlxCompleted)
+            {
+                qlxCompleted = true;
+                Host.VideoResult(this, videoPlaybackId, "ended");
+            }
+        }
+
         void StopVideo(string keep = null)
         {
-            if (video && videoResource == keep) return;
+            if ((video || qlxHandle != 0) && videoResource == keep) return;
             if (video) { video.loopPointReached -= VideoEnded; video.errorReceived -= VideoFailed; video.prepareCompleted -= PreparedVideo; video.Stop(); Destroy(video); video = null; }
             if (videoTexture) { videoTexture.Release(); Destroy(videoTexture); videoTexture = null; }
+            if (qlxTexture) { Destroy(qlxTexture); qlxTexture = null; }
+            qlxHandle = 0;
+            qlxPixels = null;
+            qlxLastFrame = -1;
+            qlxCompleted = false;
+            qlxSeekKey = null;
             videoResource = null;
             lastVideoSeek = null;
             pendingVideoSeek = null;
