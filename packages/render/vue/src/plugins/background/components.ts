@@ -6,6 +6,9 @@ import {
   backgroundMaskImageVars,
   backgroundMaskVars,
   backgroundProjectionVars,
+  bindWebVideoElementSource,
+  detachWebVideoElementSource,
+  isQuaLixAssetUrl,
   normalizeBackgroundLayerAssetType,
   projectBackground,
   runtimePackageCandidatesFromMetadata,
@@ -58,24 +61,36 @@ export const QuaVideoBackground = defineComponent({
     }, { flush: 'post' })
     const posterAsset = useAssetUrl('images', () => props.video.poster, targetPackageIds)
     const maskStyle = useBackgroundMaskStyle(() => props.background?.composition?.mask, () => runtimePackageCandidatesFromMetadata(props.background?.metadata, props.video.metadata))
-    return () => h('video', {
-      'key': props.video.playbackId,
-      'ref': element,
-      'class': 'qua-background qua-background--video',
-      'src': videoAsset.url.value,
-      'poster': posterAsset.url.value,
-      'autoplay': true,
-      'playsinline': true,
-      'loop': props.video.loop !== false,
-      'muted': props.video.muted !== false,
-      'volume': props.video.volume,
-      'playbackRate': props.video.playbackRate,
-      'onVnodeMounted': (vnode: any) => projectBackgroundVideoTransport(vnode.el, props.video, pipeline.value),
-      'onVnodeBeforeUnmount': (vnode: any) => releaseBackgroundVideo(vnode.el),
-      'onVnodeUpdated': (vnode: any) => projectBackgroundVideoTransport(vnode.el, props.video, pipeline.value),
-      'style': mergeStyles(backgroundProjectionVars(props.background), maskStyle.value),
-      'aria-hidden': 'true',
-    })
+    return () => {
+      const videoUrl = videoAsset.url.value
+      return h('video', {
+        'key': props.video.playbackId,
+        'ref': element,
+        'class': 'qua-background qua-background--video',
+        'src': isQuaLixAssetUrl(videoUrl) ? undefined : videoUrl,
+        'poster': posterAsset.url.value,
+        'autoplay': true,
+        'playsinline': true,
+        'loop': props.video.loop !== false,
+        'muted': props.video.muted !== false,
+        'volume': props.video.volume,
+        'playbackRate': props.video.playbackRate,
+        'onVnodeMounted': (vnode: any) => {
+          projectBackgroundVideoTransport(vnode.el, props.video, pipeline.value)
+          void bindWebVideoElementSource(vnode.el, videoUrl)
+        },
+        'onVnodeBeforeUnmount': (vnode: any) => {
+          detachWebVideoElementSource(vnode.el)
+          releaseBackgroundVideo(vnode.el)
+        },
+        'onVnodeUpdated': (vnode: any) => {
+          projectBackgroundVideoTransport(vnode.el, props.video, pipeline.value)
+          void bindWebVideoElementSource(vnode.el, videoUrl)
+        },
+        'style': mergeStyles(backgroundProjectionVars(props.background), maskStyle.value),
+        'aria-hidden': 'true',
+      })
+    }
   },
 })
 
@@ -94,35 +109,47 @@ export const QuaBackgroundLayerItem = defineComponent({
     const asset = useAssetUrl(assetType, () => props.layer.assetName, mediaPackages)
     const poster = useAssetUrl('images', () => props.layer.video?.poster, mediaPackages)
     const maskStyle = useBackgroundMaskStyle(() => props.layer.composition?.mask, () => runtimePackageCandidatesFromMetadata(props.layer.metadata))
-    return () => props.layer.assetType === 'video'
-      ? h('video', {
-          'class': ['qua-background-layer-item', 'qua-background-layer-item--video', props.layer.videoSlot === 'base' && 'qua-background qua-background--video', props.layer.visible === false ? 'is-hidden' : undefined],
-          'src': asset.url.value,
-          'autoplay': true,
-          'playsinline': true,
-          'loop': props.layer.video?.loop !== false,
-          'muted': props.layer.video?.muted !== false,
-          'volume': props.layer.video?.volume,
-          'playbackRate': props.layer.video?.playbackRate,
-          'onVnodeMounted': (vnode: any) => projectBackgroundVideoTransport(vnode.el, props.layer.video, pipeline.value),
-          'onVnodeBeforeUnmount': (vnode: any) => releaseBackgroundVideo(vnode.el),
-          'onVnodeUpdated': (vnode: any) => projectBackgroundVideoTransport(vnode.el, props.layer.video, pipeline.value),
-          'poster': poster.url.value,
-          'data-background-video-key': backgroundLayerVideoKey(props.layer),
-          'data-background-layer-id': props.layer.id,
-          'data-background-layer-type': props.layer.assetType || 'images',
-          'style': mergeStyles(backgroundLayerProjectionVars(props.layer), maskStyle.value),
-          'aria-hidden': 'true',
-        })
-      : h('img', {
-          'class': ['qua-background-layer-item', props.layer.visible === false ? 'is-hidden' : undefined],
-          'src': asset.url.value,
-          'alt': '',
-          'data-background-layer-id': props.layer.id,
-          'data-background-layer-type': props.layer.assetType || 'images',
-          'style': mergeStyles(backgroundLayerProjectionVars(props.layer), maskStyle.value),
-          'aria-hidden': 'true',
-        })
+    return () => {
+      const layerUrl = asset.url.value
+      return props.layer.assetType === 'video'
+        ? h('video', {
+            'class': ['qua-background-layer-item', 'qua-background-layer-item--video', props.layer.videoSlot === 'base' && 'qua-background qua-background--video', props.layer.visible === false ? 'is-hidden' : undefined],
+            'src': isQuaLixAssetUrl(layerUrl) ? undefined : layerUrl,
+            'autoplay': true,
+            'playsinline': true,
+            'loop': props.layer.video?.loop !== false,
+            'muted': props.layer.video?.muted !== false,
+            'volume': props.layer.video?.volume,
+            'playbackRate': props.layer.video?.playbackRate,
+            'onVnodeMounted': (vnode: any) => {
+              projectBackgroundVideoTransport(vnode.el, props.layer.video, pipeline.value)
+              void bindWebVideoElementSource(vnode.el, layerUrl)
+            },
+            'onVnodeBeforeUnmount': (vnode: any) => {
+              detachWebVideoElementSource(vnode.el)
+              releaseBackgroundVideo(vnode.el)
+            },
+            'onVnodeUpdated': (vnode: any) => {
+              projectBackgroundVideoTransport(vnode.el, props.layer.video, pipeline.value)
+              void bindWebVideoElementSource(vnode.el, layerUrl)
+            },
+            'poster': poster.url.value,
+            'data-background-video-key': backgroundLayerVideoKey(props.layer),
+            'data-background-layer-id': props.layer.id,
+            'data-background-layer-type': props.layer.assetType || 'images',
+            'style': mergeStyles(backgroundLayerProjectionVars(props.layer), maskStyle.value),
+            'aria-hidden': 'true',
+          })
+        : h('img', {
+            'class': ['qua-background-layer-item', props.layer.visible === false ? 'is-hidden' : undefined],
+            'src': layerUrl,
+            'alt': '',
+            'data-background-layer-id': props.layer.id,
+            'data-background-layer-type': props.layer.assetType || 'images',
+            'style': mergeStyles(backgroundLayerProjectionVars(props.layer), maskStyle.value),
+            'aria-hidden': 'true',
+          })
+    }
   },
 })
 

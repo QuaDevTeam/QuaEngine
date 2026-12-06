@@ -2310,6 +2310,9 @@ importers:
       '@quajs/quaaudio':
         specifier: workspace:*
         version: link:../../quaaudio
+      '@quajs/qualix':
+        specifier: workspace:*
+        version: link:../../qualix
     devDependencies:
       '@quajs/assets':
         specifier: workspace:*

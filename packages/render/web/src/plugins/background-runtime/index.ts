@@ -3,7 +3,7 @@ import type { RendererPluginContext, ViewBackgroundLayerProjection, ViewBackgrou
 import type { WebAssetTargetPackageId } from '../../assets'
 import type { QuaWebRendererPluginContext } from '../../controller'
 import { LogicToRenderEvents, RenderToLogicEvents, resolveBackgroundLayers } from '@quajs/render-core'
-import { runtimePackageCandidatesFromMetadata, WebAssetUrlHandle } from '../../assets'
+import { bindWebVideoElementSource, detachWebVideoElementSource, runtimePackageCandidatesFromMetadata, WebAssetUrlHandle } from '../../assets'
 import { normalizeBackgroundLayerAssetType } from '../../projection'
 import { preparePicture } from './picture'
 import { BackgroundShaderCanvas } from './shader'
@@ -43,9 +43,12 @@ function release(entry: PreparedBackground): void {
   entry.shader?.dispose()
   for (const media of entry.media) {
     if (media instanceof HTMLVideoElement) {
-      media.pause()
+      detachWebVideoElementSource(media)
+      if (!media.paused)
+        media.pause()
       media.removeAttribute('src')
-      media.load()
+      if (media.readyState > 0)
+        media.load()
     }
   }
   for (const handle of entry.handles) handle.dispose({ defer: true })
@@ -106,7 +109,7 @@ export function setupBackgroundPreparation(context: RendererPluginContext): void
                 done()
             }
             video.onerror = () => done(new Error(`Background video failed: ${name}`))
-            video.src = state.url!
+            void bindWebVideoElementSource(video, state.url!)
           })
           return video
         }

@@ -17,7 +17,7 @@ import type { PropType, VNode } from 'vue'
 import type { QuaVueRendererPlugin } from '../core'
 import { GALLERY_PLUGIN_ID, GalleryRenderToLogicEvents } from '@quajs/plugin-gallery/contracts'
 import { DEFAULT_UI_OVERLAY_Z_INDEXES } from '@quajs/render-core'
-import { runtimePackageCandidatesFromMetadata } from '@quajs/renderer-web'
+import { bindWebVideoElementSource, detachWebVideoElementSource, isQuaLixAssetUrl, runtimePackageCandidatesFromMetadata } from '@quajs/renderer-web'
 import {
   createGalleryProjectionModel,
   resolveGalleryContentAsset,
@@ -202,14 +202,15 @@ export const GalleryAssetFrame = defineComponent({
             'alt': props.alt || props.asset.alt || '',
             'aria-hidden': 'true',
           })
-        case 'video':
+        case 'video': {
+          const videoUrl = asset.url.value
           return h('video', {
             'class': [
               'qua-gallery-asset-preview',
               'qua-gallery-asset-preview--video',
               props.variant === 'card' ? 'is-card' : 'is-detail',
             ],
-            'src': asset.url.value,
+            'src': isQuaLixAssetUrl(videoUrl) ? undefined : videoUrl,
             'poster': poster.url.value,
             'autoplay': props.variant === 'card',
             'controls': props.variant !== 'card',
@@ -218,7 +219,17 @@ export const GalleryAssetFrame = defineComponent({
             'loop': true,
             'preload': 'metadata',
             'aria-label': props.alt || props.asset.alt || '',
+            'onVnodeMounted': (vnode: any) => {
+              void bindWebVideoElementSource(vnode.el, videoUrl)
+            },
+            'onVnodeUpdated': (vnode: any) => {
+              void bindWebVideoElementSource(vnode.el, videoUrl)
+            },
+            'onVnodeBeforeUnmount': (vnode: any) => {
+              detachWebVideoElementSource(vnode.el)
+            },
           })
+        }
         case 'audio':
           return props.variant === 'card'
             ? h('div', {

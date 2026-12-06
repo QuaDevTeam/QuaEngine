@@ -4,7 +4,7 @@ import type { RendererActions } from './actions'
 import type { WebAssetTargetPackageId, WebAssetUrlState } from './assets'
 import type { QuaWebRendererOptions, QuaWebRendererSnapshot } from './controller'
 import type { StageContainerSize, StageRenderPlane } from './layout'
-import { WebAssetUrlHandle } from './assets'
+import { bindWebVideoElementSource, WebAssetUrlHandle } from './assets'
 import { QuaWebRendererController } from './controller'
 import { sortRendererLayers } from './layers'
 import { observeStageViewportEnvironment, readCssSafeAreaInsets, readDevicePixelRatio, rendererRootStyle, resolveStageLayout, stageContentStyle, stageFrameStyle, stagePlaneStyle, stageSafeAreaStyle, stageSceneStyle, stageViewportStyle } from './layout'
@@ -287,6 +287,12 @@ export class QuaWebDomRenderer {
     targetPackageId?: WebAssetTargetPackageId,
   ): void {
     this.watchAssetUrl(type, name, (state) => {
+      if (element instanceof HTMLVideoElement && attribute === 'src') {
+        void bindWebVideoElementSource(element, state.url)
+        if (!state.url && state.error)
+          element.dispatchEvent(new Event('error'))
+        return
+      }
       if (state.url) {
         element.setAttribute(attribute, state.url)
       }

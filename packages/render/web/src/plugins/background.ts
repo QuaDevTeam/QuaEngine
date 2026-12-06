@@ -3,7 +3,7 @@ import type { BackgroundMaskProjection, ViewBackgroundProjection, ViewVideoBackg
 import type { WebAssetTargetPackageId } from '../assets'
 import type { QuaWebDomLayerContext, QuaWebDomRendererPlugin } from './core'
 import { RenderToLogicEvents, resolveBackgroundLayers } from '@quajs/render-core'
-import { runtimePackageCandidatesFromMetadata } from '../assets'
+import { bindWebVideoElementSource, detachWebVideoElementSource, runtimePackageCandidatesFromMetadata } from '../assets'
 import {
   backgroundLayerProjectionVars,
   backgroundMaskImageVars,
@@ -92,6 +92,7 @@ export function releaseBackgroundVideo(video: HTMLVideoElement): void {
     video.removeEventListener('loadedmetadata', transport.ready)
   videoSeekProjections.delete(video)
   video.onended = video.onerror = null
+  detachWebVideoElementSource(video)
   if (!video.paused)
     video.pause()
   video.removeAttribute('src')
@@ -119,10 +120,18 @@ function backgroundVideo(
   video.playsInline = true
   const bind = (type: 'video' | 'images', asset: string | undefined, attr: 'src' | 'poster') => {
     if (!asset) {
+      if (attr === 'src')
+        detachWebVideoElementSource(video)
       video.removeAttribute(attr)
       return
     }
     context.watchAssetUrl(type, asset, (state) => {
+      if (attr === 'src') {
+        void bindWebVideoElementSource(video, state.url)
+        if (state.error)
+          video.dispatchEvent(new Event('error'))
+        return
+      }
       // Releasing the old subscription and rebinding the same URL during a render
       // must leave the decoder, its last frame, and its playback position intact.
       if (state.url && video.getAttribute(attr) !== state.url) {
@@ -130,8 +139,6 @@ function backgroundVideo(
       }
       else if (state.error) {
         video.removeAttribute(attr)
-        if (attr === 'src')
-          video.dispatchEvent(new Event('error'))
       }
     }, packages)
   }

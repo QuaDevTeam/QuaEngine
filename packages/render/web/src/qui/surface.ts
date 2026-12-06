@@ -4,7 +4,7 @@ import type { NativeUiSurfaceEmbedProjection } from '@quajs/quaui/runtime'
 import type { DomEmbedBinding, DomEmbedMountContext } from '@quajs/quaui/web'
 import { createDomSurface } from '@quajs/quaui/web'
 import { RenderToLogicEvents } from '@quajs/render-core'
-import { runtimePackageCandidatesFromMetadata, WebAssetUrlHandle } from '../assets'
+import { bindWebVideoElementSource, detachWebVideoElementSource, isQuaLixAssetUrl, runtimePackageCandidatesFromMetadata, WebAssetUrlHandle } from '../assets'
 
 export interface QuiWebSurfaceOptions {
   container: HTMLElement
@@ -54,10 +54,60 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
     update: surface.update,
     setEmbed: surface.setEmbed,
     clearEmbeds: surface.clearEmbeds,
+  const realm = container.ownerDocument.defaultView
+  const VideoElement = realm?.HTMLVideoElement ?? HTMLVideoElement
+  const DomElement = realm?.Element ?? Element
+  const observedVideos = new Set<HTMLVideoElement>()
+  const interceptQualixVideo = (element: HTMLVideoElement) => {
+    const src = element.getAttribute('src')
+    if (src && isQuaLixAssetUrl(src)) {
+      element.removeAttribute('src')
+      observedVideos.add(element)
+      void bindWebVideoElementSource(element, src)
+    }
+  }
+  const scanQualixVideos = (rootNode: Node) => {
+    if (rootNode instanceof VideoElement) {
+      interceptQualixVideo(rootNode)
+      return
+    }
+    if (rootNode instanceof DomElement) {
+      for (const video of rootNode.querySelectorAll('video'))
+        interceptQualixVideo(video)
+    }
+  }
+  const Observer = container.ownerDocument?.defaultView?.MutationObserver ?? globalThis.MutationObserver
+  const videoObserver = typeof Observer === 'function'
+    ? new Observer((records) => {
+        for (const record of records) {
+          if (record.type === 'attributes' && record.target instanceof VideoElement)
+            interceptQualixVideo(record.target)
+          for (const added of record.addedNodes)
+            scanQualixVideos(added)
+          for (const removed of record.removedNodes) {
+            if (removed instanceof VideoElement) {
+              observedVideos.delete(removed)
+              detachWebVideoElementSource(removed)
+            }
+            else if (removed instanceof DomElement) {
+              for (const video of removed.querySelectorAll('video')) {
+                observedVideos.delete(video)
+                detachWebVideoElementSource(video)
+              }
+            }
+          }
+        }
+      })
+    : undefined
+  videoObserver?.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] })
     dispose() {
       pipeline.off('native-ui/scroll', scroll)
       assets?.off('asset:changed', surface.refreshAssets)
       surface.dispose()
     },
+      videoObserver?.disconnect()
+      for (const video of observedVideos)
+        detachWebVideoElementSource(video)
+      observedVideos.clear()
   }
 }

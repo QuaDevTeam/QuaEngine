@@ -288,7 +288,8 @@ function snapshotVideoFrame(video: HTMLVideoElement): string | undefined {
   }
 
   try {
-    context.drawImage(video, 0, 0, width, height)
+    const drawable = (video as { __quaQualixCanvas?: HTMLCanvasElement }).__quaQualixCanvas ?? video
+    context.drawImage(drawable, 0, 0, width, height)
     return canvas.toDataURL('image/png')
   }
   catch {

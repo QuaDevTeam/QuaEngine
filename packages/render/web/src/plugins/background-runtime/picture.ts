@@ -162,7 +162,8 @@ export function preparePicture(root: Readonly<ViewBackgroundProjection> | undefi
         local.beginPath()
         local.rect(0, 0, rect.width, rect.height)
         local.clip()
-        local.drawImage(video?.() ?? image, (rect.width - w) / 2, (rect.height - h) / 2, w, h)
+        const drawable = video?.() ?? image
+        local.drawImage(drawable instanceof HTMLVideoElement ? (drawable as { __quaQualixCanvas?: HTMLCanvasElement }).__quaQualixCanvas ?? drawable : drawable, (rect.width - w) / 2, (rect.height - h) / 2, w, h)
         local.restore()
       }, mask, false, viewport)
     })

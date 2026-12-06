@@ -1,5 +1,8 @@
 import type { AssetData, AssetType, LoadAssetOptions, QuaAssets } from '@quajs/assets'
+import type { QuaLixVideoElementAttachment } from '@quajs/qualix/web'
 import { createObjectURL, revokeObjectURL } from '@quajs/assets-web'
+import { isQuaLix } from '@quajs/qualix/header'
+import { attachQuaLixToVideoElement } from '@quajs/qualix/web'
 
 export type WebAssetTargetPackageId = string | readonly string[]
 
@@ -52,6 +55,77 @@ interface AssetReadQueue {
 }
 const assetReads = new WeakMap<QuaAssets, AssetReadQueue>()
 const assetUrlCache = new WeakMap<QuaAssets, Map<string, CachedAssetUrl>>()
+const qualixBytesByUrl = new Map<string, Uint8Array>()
+
+interface ActiveVideoBinding {
+  url?: string
+  attachment?: QuaLixVideoElementAttachment
+  pending?: { url: string, cancelled: boolean }
+}
+
+const activeVideoBindings = new WeakMap<HTMLVideoElement, ActiveVideoBinding>()
+
+export function isQuaLixAssetUrl(url: string | undefined): boolean {
+  return Boolean(url && qualixBytesByUrl.has(url))
+}
+
+export function getQuaLixBytesForAssetUrl(url: string | undefined): Uint8Array | undefined {
+  return url ? qualixBytesByUrl.get(url) : undefined
+}
+
+export function detachWebVideoElementSource(video: HTMLVideoElement): void {
+  const existing = activeVideoBindings.get(video)
+  if (!existing)
+    return
+  if (existing.pending)
+    existing.pending.cancelled = true
+  existing.attachment?.detach()
+  activeVideoBindings.delete(video)
+}
+
+export async function bindWebVideoElementSource(video: HTMLVideoElement, url: string | undefined): Promise<void> {
+  const existing = activeVideoBindings.get(video)
+  if (url && existing?.url === url && (existing.attachment || existing.pending))
+    return
+
+  if (!url) {
+    detachWebVideoElementSource(video)
+    if (video.hasAttribute('src'))
+      video.removeAttribute('src')
+    return
+  }
+
+  const qualixBytes = qualixBytesByUrl.get(url)
+  if (qualixBytes) {
+    detachWebVideoElementSource(video)
+    if (video.hasAttribute('src'))
+      video.removeAttribute('src')
+    const pending = { url, cancelled: false }
+    const binding: ActiveVideoBinding = { url, pending }
+    activeVideoBindings.set(video, binding)
+    try {
+      const attachment = await attachQuaLixToVideoElement(video, qualixBytes)
+      if (pending.cancelled || activeVideoBindings.get(video) !== binding) {
+        attachment.detach()
+        return
+      }
+      binding.pending = undefined
+      binding.attachment = attachment
+    }
+    catch {
+      if (!pending.cancelled && activeVideoBindings.get(video) === binding) {
+        activeVideoBindings.delete(video)
+        video.dispatchEvent(new Event('error'))
+      }
+    }
+    return
+  }
+
+  detachWebVideoElementSource(video)
+  if (video.getAttribute('src') !== url)
+    video.setAttribute('src', url)
+  activeVideoBindings.set(video, { url })
+}
 
 export function runtimePackageCandidatesFromMetadata(
   metadata: Readonly<Record<string, unknown>> | undefined,
@@ -283,7 +357,14 @@ function createCachedAssetUrl(assets: QuaAssets, key: string, asset: AssetData):
   const pixels = width * height
   // RGBA estimate is not a promise about browser/GPU allocator usage.
   const decoded = Number.isFinite(pixels) && pixels > 0 ? pixels * 4 : 0
-  const entry = { url: createObjectURL(asset), refs: 0, estimatedBytes: asset.data.byteLength + decoded }
+  const url = createObjectURL(asset)
+  if (isQuaLix(asset.data)) {
+    const bytes = asset.data instanceof Uint8Array
+      ? asset.data
+      : new Uint8Array(asset.data)
+    qualixBytesByUrl.set(url, bytes)
+  }
+  const entry = { url, refs: 0, estimatedBytes: asset.data.byteLength + decoded }
   getAssetUrlCache(assets).set(key, entry)
   return entry
 }
@@ -319,6 +400,7 @@ function releaseCachedAssetUrl(
     const cache = assetUrlCache.get(active.assets)
     if (cache?.get(active.key) === active.entry)
       cache.delete(active.key)
+    qualixBytesByUrl.delete(active.entry.url)
     try {
       revokeObjectURL(active.entry.url)
     }

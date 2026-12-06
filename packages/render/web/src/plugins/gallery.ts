@@ -14,7 +14,7 @@ import type { QuaViewProjection } from '@quajs/render-core'
 import type { QuaWebDomLayerContext, QuaWebDomRendererPlugin } from './core'
 import { GALLERY_PLUGIN_ID, GalleryRenderToLogicEvents } from '@quajs/plugin-gallery/contracts'
 import { DEFAULT_UI_OVERLAY_Z_INDEXES } from '@quajs/render-core'
-import { runtimePackageCandidatesFromMetadata } from '../assets'
+import { detachWebVideoElementSource, runtimePackageCandidatesFromMetadata } from '../assets'
 import { bindUiControlSkin } from '../ui-skin'
 import { defineWebRendererPlugin } from './core'
 import { applyOverlayStackPlacement, dispatchRendererIntent } from './shared'
@@ -159,6 +159,12 @@ export function createGalleryWebRendererPlugin(): QuaWebDomRendererPlugin {
       order: 97,
       plane: 'overlay',
       render: context => renderGalleryLayer(context, lightbox),
+      dispose(node) {
+        if (!(node instanceof Element))
+          return
+        for (const video of node.querySelectorAll('video'))
+          detachWebVideoElementSource(video)
+      },
     }],
   })
 }

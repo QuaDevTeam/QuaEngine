@@ -230,7 +230,8 @@
     }
   },
   "dependencies": {
-    "@quajs/quaaudio": "workspace:*"
+    "@quajs/quaaudio": "workspace:*",
+    "@quajs/qualix": "workspace:*"
   },
   "devDependencies": {
     "@quajs/assets": "workspace:*",

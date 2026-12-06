@@ -10,10 +10,14 @@ export {
 } from './animation'
 export type { WebAssetTargetPackageId, WebAssetUrlHandleOptions, WebAssetUrlState } from './assets'
 export {
+  bindWebVideoElementSource,
+  detachWebVideoElementSource,
   getAssetWithTargetPackages,
   getJSONWithTargetPackages,
+  getQuaLixBytesForAssetUrl,
   getWebAssetMemoryEntries,
   getWebAssetMemoryStats,
+  isQuaLixAssetUrl,
   runtimePackageCandidatesFromMetadata,
   WebAssetUrlHandle,
 } from './assets'
