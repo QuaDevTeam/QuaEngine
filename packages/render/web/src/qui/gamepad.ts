@@ -33,8 +33,11 @@ export function navigateQuiGamepad(pipeline: Pipeline, input: RendererInputComma
   const owned = hosts.get(pipeline)
   if (!owned)
     return false
+  const multipleDocuments = new Set(Array.from(owned, host => host.ownerDocument)).size > 1
   let current: HTMLElement | undefined
   for (const host of owned) {
+    if (multipleDocuments && !host.ownerDocument.hasFocus())
+      continue
     for (const layer of host.querySelectorAll<HTMLElement>(':scope > [data-qui-surface]')) {
       if (layer.isConnected && (!current || Number(layer.style.zIndex) >= Number(current.style.zIndex)))
         current = layer
@@ -56,10 +59,11 @@ export function navigateQuiGamepad(pipeline: Pipeline, input: RendererInputComma
   const delta = input.command === 'choice:previous' ? -1 : 1
   const focused = buttons[index]
   const horizontal = input.metadata?.button === 14 || input.metadata?.button === 15
-  if (focused instanceof HTMLInputElement || focused instanceof HTMLSelectElement) {
+  const realm = current.ownerDocument.defaultView
+  if (realm && (focused instanceof realm.HTMLInputElement || focused instanceof realm.HTMLSelectElement)) {
     if (horizontal) {
       const previous = focused.value
-      if (focused instanceof HTMLSelectElement) {
+      if (focused instanceof realm.HTMLSelectElement) {
         focused.selectedIndex = Math.min(focused.options.length - 1, Math.max(0, focused.selectedIndex + delta))
       }
       else if (delta > 0) {
@@ -69,7 +73,7 @@ export function navigateQuiGamepad(pipeline: Pipeline, input: RendererInputComma
         focused.stepDown()
       }
       if (previous !== focused.value)
-        focused.dispatchEvent(new Event('input', { bubbles: true }))
+        focused.dispatchEvent(new realm.Event('input', { bubbles: true }))
       return true
     }
     if (confirm)

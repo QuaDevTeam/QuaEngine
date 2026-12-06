@@ -296,3 +296,32 @@ describe('optional QUI DOM projection', () => {
     host.dispose()
   })
 })
+
+it('routes intents and scroll requests by host window when overlay and node IDs coincide', async () => {
+  const pipeline = new Pipeline()
+  const messages: unknown[] = []
+  pipeline.on('ui/intent', ({ event }) => {
+    messages.push(event.payload)
+  })
+  const hosts = ['main', 'palette'].map((windowId) => {
+    const container = document.createElement('div')
+    const renderer = createQuiWebSurface({ container, pipeline, windowId, elementId: 'menu' })
+    renderer.update(node('scroll', { kind: 'Scroll', children: [
+      node('send', { kind: 'Button', intent: { event: 'ui/intent', action: 'send', metadata: { windowId: 'forged' } } }),
+    ] }))
+    return { renderer, scroll: container.firstElementChild as HTMLElement, button: container.querySelector('button')! }
+  })
+  try {
+    hosts[1].button.click()
+    await vi.waitFor(() => expect(messages).toEqual([expect.objectContaining({ windowId: 'palette', elementId: 'menu', action: 'send' })]))
+    for (const host of hosts) host.scroll.scrollTop = 12
+    await pipeline.emit('native-ui/scroll', { windowId: 'palette', elementId: 'menu', nodeId: 'scroll', edge: 'start' })
+    expect(hosts.map(host => host.scroll.scrollTop)).toEqual([12, 0])
+    hosts[0].renderer.dispose()
+    hosts[1].button.click()
+    await vi.waitFor(() => expect(messages).toHaveLength(2))
+  }
+  finally {
+    hosts.forEach(host => host.renderer.dispose())
+  }
+})

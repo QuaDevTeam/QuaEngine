@@ -9,6 +9,7 @@ import { createQuiWebSurface } from './surface'
 
 export interface QuiWebOverlayHostOptions {
   container: HTMLElement
+  windowId?: string
   pipeline: Pipeline
   assets?: QuaAssets
   /** Explicit opt-in. Unregistered surface keys are left to other renderer plugins. */
@@ -51,7 +52,7 @@ export function createQuiWebOverlayHost(options: QuiWebOverlayHostOptions) {
         seen.add(overlay.elementId)
         let surface = surfaces.get(overlay.elementId)
         if (!surface) {
-          const container = document.createElement('div')
+          const container = options.container.ownerDocument.createElement('div')
           container.style.cssText = 'position:absolute;inset:0;pointer-events:none;'
           container.dataset.quiSurface = overlay.elementId
           options.container.append(container)

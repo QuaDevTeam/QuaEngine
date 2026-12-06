@@ -11,13 +11,15 @@ export interface QuiWebSurfaceOptions {
   pipeline: Pipeline
   assets?: QuaAssets
   elementId: string
+  /** Host-owned address when several windows share one pipeline. */
+  windowId?: string
   embeds?: Readonly<Record<string, DomEmbedBinding>>
   resolveEmbed?: (embed: Readonly<NativeUiSurfaceEmbedProjection>, context: DomEmbedMountContext) => DomEmbedBinding | undefined
 }
 
 /** Bind a QuaUI DOM surface to the engine's pipeline and package-aware assets. */
 export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
-  const { assets, container, embeds, elementId, pipeline, resolveEmbed } = options
+  const { assets, container, embeds, elementId, pipeline, resolveEmbed, windowId } = options
   const report = (error: unknown) => {
     void pipeline.emit('render/error', { message: String(error), source: 'qui', error })
   }
@@ -27,7 +29,9 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
     resolveEmbed,
     onError: report,
     onIntent(intent) {
-      const payload = { ...intent.metadata, elementId, action: intent.action, choiceId: intent.choiceId }
+      const metadata = { ...intent.metadata }
+      delete metadata.windowId
+      const payload = { ...metadata, ...(windowId === undefined ? {} : { windowId }), elementId, action: intent.action, choiceId: intent.choiceId }
       void pipeline.emit(intent.event === 'choice/select' ? RenderToLogicEvents.USER_CHOICE_SELECT : intent.event, payload).catch(report)
     },
     acquireAsset(image, provenance, revision, onChange) {
@@ -44,16 +48,12 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
     },
   })
   const scroll = (context: { event: { payload: unknown } }) => {
-    const payload = context.event.payload as { elementId?: string, nodeId?: string, edge?: string }
-    if (payload.elementId === elementId && payload.nodeId && (payload.edge === 'start' || payload.edge === 'end'))
+    const payload = context.event.payload as { windowId?: string, elementId?: string, nodeId?: string, edge?: string }
+    if (payload.windowId === windowId && payload.elementId === elementId && payload.nodeId && (payload.edge === 'start' || payload.edge === 'end'))
       surface.scrollToEdge(payload.nodeId, payload.edge)
   }
   pipeline.on('native-ui/scroll', scroll)
   assets?.on('asset:changed', surface.refreshAssets)
-  return {
-    update: surface.update,
-    setEmbed: surface.setEmbed,
-    clearEmbeds: surface.clearEmbeds,
   const realm = container.ownerDocument.defaultView
   const VideoElement = realm?.HTMLVideoElement ?? HTMLVideoElement
   const DomElement = realm?.Element ?? Element
@@ -100,14 +100,18 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
       })
     : undefined
   videoObserver?.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] })
+  return {
+    update: surface.update,
+    setEmbed: surface.setEmbed,
+    clearEmbeds: surface.clearEmbeds,
     dispose() {
-      pipeline.off('native-ui/scroll', scroll)
-      assets?.off('asset:changed', surface.refreshAssets)
-      surface.dispose()
-    },
       videoObserver?.disconnect()
       for (const video of observedVideos)
         detachWebVideoElementSource(video)
       observedVideos.clear()
+      pipeline.off('native-ui/scroll', scroll)
+      assets?.off('asset:changed', surface.refreshAssets)
+      surface.dispose()
+    },
   }
 }
