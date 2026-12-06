@@ -48,10 +48,10 @@ jobs:
 
       - name: Prepare FFmpeg and the QuaLix CLI for media tests
         run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
-          fi
+          # QuaLix uses FFmpeg 9's color and alpha conversion filters.
+          brew=/home/linuxbrew/.linuxbrew/bin/brew
+          "$brew" install ffmpeg@9
+          echo "$("$brew" --prefix ffmpeg@9)/bin" >> "$GITHUB_PATH"
           cargo build --locked --release --manifest-path packages/qualix/Cargo.toml -p qualix-cli
 
       - name: Test native scene targets, authoring tools, packaging and shared media contracts
