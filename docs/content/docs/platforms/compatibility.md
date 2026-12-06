@@ -12,7 +12,7 @@ order: 7
 | --- | --- | --- |
 | 源码工具链 | Node.js **22.12+**，pnpm **12.3.4**，含 `packages/quaui` 子模块 | CI 使用 Node 22；首次检出需同步安装 `packages/quaui` 依赖 |
 | Web | Vite 8、TypeScript 6；Vue 3、React 19、Svelte 5 适配器 | 精确依赖版本见 lockfile；接入其他宿主框架版本需自测，SSR 仅在客户端挂载 |
-| Cocos | **Creator 3.8.8** 生成配置与原生媒体产品 | 当前工程基线，不承诺兼容所有 3.x 或后续大版本；Web/macOS 记录不代表 Android/iOS 已验收 |
+| Cocos | **Creator 3.8.8** 生成配置与原生媒体产物 | 当前工程基线，不承诺兼容所有 3.x 或后续大版本；Web/macOS 记录不代表 Android/iOS 已验收 |
 | Godot | **Godot 4.7 API**，godot-rust **0.5.5**，rquickjs **0.12.1** | GDExtension 声明最低 4.7；更高小版本需回归，不支持 Godot 5。首批仅测了 macOS，Windows/Linux 需对应系统构建实测 |
 | Native | `Cargo.lock` 锁定 crate 依赖，`packages/quaui` 独立子模块，macOS 11.0+ / iOS 15.4+ / Android API 28+（Vulkan 1.1） | `.app` 与 C ABI 1 库导出针对 macOS 当前架构；Windows/Linux 与 iOS/Android 独立包仍需目标设备实测 |
 | Unity | **6.3 LTS / 6000.3.x**，默认工程固定 **6000.3.28f1** | 初始桌面适配；QuickJS 与契约测试和 Unity Editor、Player、IL2CPP 验收分开，后者尚未完成 |

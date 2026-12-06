@@ -6,7 +6,7 @@ order: 2
 
 ## 嵌入已有 Creator 工程
 
-当前生成器只声明支持 **Creator 3.8.8**，产物里附带 `qua-host-compatibility.json`。升级 Creator 版本时，必须同步验证引擎 profile、资源导入器、原生媒体产品与实际 SDK 行为，不能只改配置文件里的版本号。
+当前生成器只声明支持 **Creator 3.8.8**，产物里附带 `qua-host-compatibility.json`。升级 Creator 版本时，必须同步验证引擎 profile、资源导入器、原生媒体产物与实际 SDK 行为，不能只改配置文件里的版本号。
 
 父工程接入生成的资源和 runtime 时，保留自己原有的场景、Canvas 和 Camera。在有明确宽高的父节点下挂载生成的 runtime 嵌入入口，并由父工程实现输入与尺寸订阅：
 
@@ -135,6 +135,11 @@ Creator CLI 成功时的退出码是 **36**，自动化脚本需要显式兼容�
 
 `@quajs/renderer-cocos/qui` 负责把共享 UI 树和 feature surfaces 投影到 Creator 节点上，标题画面、HUD、菜单、章节选择、存读档、设置与回看都共用 Demo 的 UI 定义。所有的操作意图仍走 pipeline，状态保存在 engine、store 和插件里，节点、播放句柄、悬停态与滚动位置仅作为渲染器内的临时状态。画面基于 `1920 × 1080` 逻辑舞台定位再映射到屏幕，点击四周黑边不会误触发剧情推进。
 
+### 自定义内容（`<Embed>`）、Live2D 与 Spine
+
+- **`<Embed>` 宿主绑定与动态切换**：`@quajs/cocos-host`（`createCocosCreatorHost` / `__QUA_COCOS__.host`）提供 `registerEmbed(key, target)`、`unregisterEmbed(key)` 与 `emitEmbedEvent(mountId, event, payload)`，搭配 `@quajs/renderer-cocos/plugins/embed`（`createEmbedCocosRendererPlugin`）与 QUI `<Embed />` 支持页面内、舞台 `embedLayers` 以及 `character.metadata.embed` 的任意 `cc.Node` 或工厂回调挂载，并在绑定变化时原地重挂载，交互事件通过 `RenderToLogicEvents.EMBED_EVENT`（`embed/event`）回传给引擎逻辑。
+- **动态 2D 与 QPK 字节桥**：`@quajs/renderer-cocos/plugins/live2d` 与 `@quajs/renderer-cocos/plugins/spine` 从 QPK 校验资源与包来源加载模型字节与纹理；`@quajs/cocos-host` 默认通过 `cc.sp?.Skeleton` 接入 Spine，也支持通过 `live2d` / `spine` 宿主扩展（`CocosLive2DHost` / `CocosSpineHost`）替换或接入 Cubism SDK。可在仓库根目录执行 `pnpm --dir demo test:cocos:dynamic2d`，使用真实的 Creator 3.8.8 构建并验证上述链路。
+
 ## 资源与存储
 
 Hybrid 构建模式会把图片、立绘、音频、视频和字体导入 Creator 资源系统，而结构化数据和资源映射依然留在 QPK 中。图片保留无损 PNG；逻辑资源名、bundle 身份以及 `contentPackageId` 等包来源会贯穿整个加载过程，不会留下指向原仓库的硬编码路径。
@@ -152,7 +157,7 @@ QPK 文件使用 **`.binary` 扩展名配合通用 `cc.Asset` 导入器**。请�
 | CLI 返回 36，但启动失败或缺少场景 | 检查主 bundle 里是否包含启动场景；Demo 脚本会自动恢复稳定的 `.meta`，必要时短暂打开一次完整 Creator 等待导入、关闭后再重试（只针对可再生的副本缓存）。 |
 | Web 与 macOS 构建互相干扰 | 生成一次工作区后按顺序构建，并为每个平台使用独立导入副本；工作区旁的构建锁会阻止并发冲突，若遇残留锁先核对 `owner.json` 里的进程确实已退出。 |
 | QA 脚本找不到 `__QUA_COCOS__` | 确认 `buildOptions.debug` 为 `true` 并启动最新构建的应用；Release 包不会注册 QA 调试接口。 |
-| 视频有进度在走但画面黑屏 | 检查实际像素、透明 Canvas、容器层级、解码器以及本地服务器是否支持 HTTP Range；详见[媒体一致性](/docs/platforms/cocos-media)。 |
+| 视频有进度在走但画面黑屏 | 检查实际像素、透明 Canvas、容器层级、解码器以及本地服务器是否支持 HTTP Range；详见 [Cocos 媒体一致性](/docs/platforms/cocos-media)。 |
 | 重启应用后存档或设置丢失 | 核对 `bundleId`、可写目录、预览来源与 QA profile 是否前后一致，同时确认没有误用内存 Fake Host。 |
 
 启动最新构建的 macOS Debug 应用后，可以在仓库根目录运行以下检查：

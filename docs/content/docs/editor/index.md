@@ -1,5 +1,5 @@
 ---
-title: "QuaEngine Editor"
+title: "QuaEngine 编辑器"
 seoTitle: "QuaEngine Editor 使用手册"
 description: "从创建项目到编写、调试与打包，按工作流程使用独立的 QuaEngine 创作工作区。"
 collapsed: true
@@ -8,7 +8,7 @@ order: 4
 
 QuaEngine Editor 是基于 Electron 的独立创作工作区。你可以在内置的 Monaco 编辑器里写 QuaScript 和 TypeScript，通过语句属性、角色与动画面板编排演出，然后直接运行项目自带的 Web 或 Native 开发预览。
 
-本节提供了完全对应的中英文文档，通过页面右上角的语言切换器即可切换。需要留意的是，目前 Editor 软件本身的界面主要为中文，切换文档语言不会改变软件界面语言。
+本节提供中英文双语文档，可在页面右上角切换。Editor 应用本身的界面目前仍以中文为主，切换文档语言不会改变软件界面语言。
 
 ## 从创建项目开始
 
@@ -45,6 +45,6 @@ pnpm dev:editor
 
 ## 当前功能边界
 
-编辑器内嵌预览目前面向 Web 与 Native 两种目标，其中 Native 图层内嵌目前仅支持 macOS（Windows 和 Linux 暂不支持，也不会回退到截图传输）。Cocos、Godot 与 Unity 需要通过项目工具链单独生成各自的工作区或嵌入包，并不在这个内嵌预览菜单里。
+编辑器内嵌预览面向 Web 与 Native 两种目标，其中 Native 图层内嵌目前仅支持 macOS（Windows 和 Linux 暂不支持，也不会回退到截图传输）。Cocos、Godot 与 Unity 需要通过项目工具链单独生成各自的工作区或嵌入包，并不在这个内嵌预览菜单里。
 
 游戏状态依然归 engine 和 store 所有。编辑器里的可视化表单与 AI 回写生成的都是源码草稿，预览调试工具也是通过项目接入的开发协议向引擎发送意图。另外，预览时的临时会话数据、磁盘上的源码文件和正式游戏的玩家存档分属不同层级，具体说明见[存储与资源](/docs/editor/preview#存储与资源)。

@@ -8,7 +8,7 @@ order: 8
 
 Select Novel Writer in the activity bar to switch the editor area into the writing workspace. Click Explorer or press `Ctrl/Cmd+Shift+E` to return to the script workspace; both workspaces keep their unsaved drafts intact. Inside Novel Writer, `Ctrl/Cmd+S` saves the manuscript and `Ctrl/Cmd+,` opens writing settings.
 
-Configure DeepSeek first, and add Tavily when you need external research. Model requests require network access and provider quota, so review the project notes and text you intend to send before starting a run. Novel Writer is strictly an editor tool—it is never bundled into your game as a runtime plugin.
+Configure DeepSeek first, and add Tavily when you need external research. Model requests require network access and provider quota, so review the project notes and text you intend to send before starting a run. Novel Writer runs only inside the editor and is never bundled into your game as a runtime plugin.
 
 ## Start from a project or QuaScript
 
@@ -20,11 +20,11 @@ Stage reviews and outline checks still run even when project settings are alread
 
 ## Review, regenerate, and write back
 
-Read through the generated artifacts, add revision notes or regenerate individual stages, and inspect the manuscript and diff previews. Writeback can create a new `.qs` file, append to the original file, or intelligently replace the captured range—using source anchors and variable plans to preserve TypeScript blocks, staging commands, choices, and story metadata while checking actual compiler diagnostics.
+Read through the generated artifacts, add revision notes or regenerate individual stages, and inspect the manuscript and diff previews. Writeback can create a new `.qs` file, append to the original file, or replace the captured range using source anchors and variable plans to preserve TypeScript blocks, staging commands, choices, and story metadata while running compiler diagnostics.
 
 Applying validates the project identity, editor buffer, disk revision, and target range. The output lands as an undoable Monaco draft and updates disk, indexes, and previews only when you save normally (it never mutates live game state). New scene files still need to be wired into your project's story entry.
 
-Keep in mind that clean compilation checks syntax, not narrative pacing, character motivation, or runtime branch logic—always read the generated prose and play through affected choices, jumps, and save restores.
+Clean compilation checks syntax only, not narrative pacing, character motivation, or runtime branch logic. Read the generated prose and play through affected choices, jumps, and save restores.
 
 ## Save, resume, and trash
 
@@ -34,6 +34,6 @@ Normal deletion moves a task into the app's recoverable trash, whereas Reset exp
 
 ## Export
 
-Exported ZIP archives include `README.md`, `project.json`, `manifest.json`, `combined.md`, and Markdown/JSON files under `artifacts/`. Exports include `approved` and `draft` items while excluding `needs_review` and `rejected`. **Remember that an exported `draft` item has not necessarily passed review.**
+Exported ZIP archives include `README.md`, `project.json`, `manifest.json`, `combined.md`, and Markdown/JSON files under `artifacts/`. Exports include `approved` and `draft` items while excluding `needs_review` and `rejected`. **An exported `draft` item has not necessarily passed review.**
 
-Raw tool call logs and provider API keys are never exported into the archive, though project metadata, briefs, and story prose may contain sensitive material—inspect the ZIP before sharing it, and do not treat it as a full event-log, credential, or environment backup.
+Raw tool call logs and provider API keys are excluded from the archive, though project metadata, briefs, and story prose may still contain sensitive material. Inspect the ZIP before sharing it, and do not treat it as a full event-log, credential, or environment backup.

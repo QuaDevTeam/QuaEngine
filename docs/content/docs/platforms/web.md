@@ -10,10 +10,10 @@ order: 1
 
 | 使用方式 | 文档入口 |
 | --- | --- |
-| 直接使用 Web 控制器与 DOM 插件 | [Web renderer](/docs/reference/renderer-web) |
-| Vue 参考实现与组合式 API | [Vue adapter](/docs/reference/renderer-vue) |
-| React 与外部 store 订阅 | [React adapter](/docs/reference/renderer-react) |
-| Svelte 壳与插件 | [Svelte adapter](/docs/reference/renderer-svelte) |
+| 直接使用 Web 控制器与 DOM 插件 | [Web 渲染器](/docs/reference/renderer-web) |
+| Vue 参考实现与组合式 API | [Vue 适配器](/docs/reference/renderer-vue) |
+| React 与外部 store 订阅 | [React 适配器](/docs/reference/renderer-react) |
+| Svelte 壳与插件 | [Svelte 适配器](/docs/reference/renderer-svelte) |
 
 ## 样式由项目自己决定
 
@@ -25,8 +25,8 @@ order: 1
 
 ## 部署前检查
 
-如果是把剧情区域嵌入到现有网页或应用里，请按[嵌入已有应用](/docs/guides/embedding)收紧输入监听范围，理清单例会话、账号存储隔离以及销毁顺序，并核对[宿主版本与兼容性](/docs/platforms/compatibility)。
+如果是把剧情区域嵌入到现有网页或应用里，请按 [嵌入已有应用](/docs/guides/embedding) 收紧输入监听范围，处理单例会话、账号存储隔离以及销毁顺序，并核对 [宿主版本与兼容性](/docs/platforms/compatibility)。
 
-上线前检查一遍站点子路径、静态资源 MIME 类型、缓存策略、SRI、CSP 以及 Runtime QPK 签名配置。确实需要 Blob 模块回退时再显式开启相应策略，不要为了图省事把整个生产环境的信任校验关掉。
+上线前检查一遍站点子路径、静态资源 MIME 类型、缓存策略、SRI、CSP 以及 Runtime QPK 签名配置。确实需要 Blob 模块回退时再显式开启相应策略，不要为了省事关闭生产环境的信任校验。
 
 延伸阅读：[Web 安全](/docs/security/web-security)、[构建与发布](/docs/guides/releasing) 与 [Web 资源适配器](/docs/reference/assets-web)。

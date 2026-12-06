@@ -35,6 +35,8 @@ pnpm native:e2e
 - **按需加载验证包**：支持在 `targets.native.build.startupAssets` 中区分首屏必备资源与后续按需加载的已签名原生资源包，缩短冷启动时间。
 - **显示、存储与输入**：支持 sRGB/ICC 与 HDR/EDR swapchain、最高 240 Hz 的 Follow Display 刷新节奏、手柄导航、应用私有目录持久化存档（`resolveNativeProductStorage`）以及移动端 wgpu Surface 重建恢复。
 
+桌面游戏可用 `--fullscreen` 启动无边框全屏，或按 F11 切换。Demo 可执行 `pnpm --dir demo dev:native --fullscreen`。帧率上限继续使用玩家的设置。Windows DX12 会在不透明全屏窗口、显示器与渲染适配器匹配、驱动确认已启用游戏 VRR 且交换链允许 tearing 时自动选择 Immediate，其余情况使用 FIFO。macOS 使用当前屏幕的刷新区间，Wayland 跟随合成器。窗口诊断报告给出实际呈现模式、驱动设置与可查询的刷新区间。显示器的实时 Hz 可通过驱动指示器或面板菜单核实。
+
 ## Embed 上屏纹理关联与 CSS 动态管线规划
 
 - **纹理注册与插槽解耦绑定（`RealRuntimeEmbedRegistry`）**：Native 将 `<Embed>`（QuaUI `<Embed>` / `embed().id(...)`）作为一等元素编译至专用 `DrawBatchPipeline::Embed` 合成管线（区别于静态 `Image` 解码），并将槽位标识与底层内容/纹理彻底解耦：
@@ -42,7 +44,7 @@ pnpm native:e2e
   - `register_embed_render_target(content_key, pixel_width, pixel_height, needs_depth_stencil, alpha_mode)` 与 `render_to_embed_target(content_key, |ctx: EmbedSurfaceRenderContext| ...)`：由渲染器托管持久 `Rgba8Unorm`（及可选 `Depth24PlusStencil8`）离屏目标，供 Live2D、Spine、3D 子场景或自定义渲染管线直接绘制，无需 CPU 回读。
   - 同一 `<Embed>` 槽位动态切换上屏内容：通过 `bind_embed_slot(slot_or_id, content_key)`、`unbind_embed_slot(slot_or_id)`、`unregister_embed_content(content_key)`、`backend().embed_slot_binding(slot_or_id)` 或按帧回调 `NativeEmbedRenderProvider`（`render_embed_surfaces` / `prepare_and_render_with_embed_provider`）实时重新关联内容；候选查找顺序为 `embed:slot:{slot_id}` → `embed:slot:{surface_id}` → `embed:src:{src}` → `{resource_id}` → `embed:id:{surface_id}`。未绑定槽位直接跳过 GPU 绘制调用（不分配 1×1 占位纹理），切换同尺寸纹理时直接复用 `stable_device_plan`，无需重建顶点与索引缓冲。
 - **基于 CSS 的动态渲染管线与后处理规划**：wgpu 后端依据每层与每节点当前生效的 CSS/QSS 样式动态选择着色器与离屏合成策略：
-  - **逐绘制着色器特化**：无滤镜、阴影或渐变的元素走极简直通着色器（`SolidColor`、`TexturedQuad`、`EmbedComposite`、`TextPlaceholder`）；仅当元素当前启用了对应效果时才选择 `GradientFill`、`BoxShadow`、`TexturedQuadFiltered`、`EmbedFiltered` 或 `TextAtlasBlurred`。
+  - **逐绘制着色器特化**：无滤镜、阴影或渐变的元素走直通着色器（`SolidColor`、`TexturedQuad`、`EmbedComposite`、`TextPlaceholder`）；仅当元素当前启用了对应效果时才选择 `GradientFill`、`BoxShadow`、`TexturedQuadFiltered`、`EmbedFiltered` 或 `TextAtlasBlurred`。
   - **离屏后处理裁剪**：当容器或图层不存在 `filter: blur(...)`、多绘制 `opacity < 1`、非 `normal` `blend-mode`、`mask`、`backdrop-filter` 或 `LayerShader` 时，`Compositor` 分配 `0` 张离屏中间纹理、`0` 次额外渲染通道。
   - **单次绘制透明度折叠与轻量合成**：单次绘制元素（如 `<Embed style={{ opacity: 0.8 }}>` 及其外层纯透明度包裹）的透明度直接折叠进顶点 Alpha（`0` 次离屏通道）；多绘制且仅含 `opacity < 1` 或 2D 仿射 `transform` 的分组使用轻量 `COMPOSITE_FAST_WGSL`；未激活的 `:hover` / `:focus` / `:active` 状态样式在平时零 GPU 开销，全透明媒体框底色与零模糊零偏移阴影在顶点装配前直接剔除。
 

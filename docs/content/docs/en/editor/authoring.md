@@ -16,13 +16,13 @@ Open Statement Properties (**语句属性**) from the `.qs` document toolbar. Th
 
 Use the form to edit dialogue text, speakers, literal strings, numbers, booleans, and nested object fields on existing commands, or add background, clear-background, voice, BGM, character entrance/exit, sprite, expression, and position commands using project candidates.
 
-Omitting a background command inherits the previous state; clearing requires an explicit clear-background command. Keep in mind that the form describes only the current statement rather than simulating the accumulated scene state up to that line. Drop back into source editing for complex expressions, arrays, and choices. If the file has syntax errors, the form pauses until you fix them.
+Omitting a background command inherits the previous state; clearing requires an explicit clear-background command. The form describes only the current statement and does not simulate the accumulated scene state up to that line. Drop back into source editing for complex expressions, arrays, and choices. If the file has syntax errors, the form pauses until you fix them.
 
 ## Author scenes and video
 
 Expand Startup and Scenes (**启动与场景**) in the Story Outline to open the source for the bootstrap, preparation task, loading UI, entry, or registered scene. The outline indexes `defineBootstrap`, loading surface factories, and literal `registerScene` IDs in project JS/TS. Inspect dynamically chosen destinations directly in the running preview.
 
-Open Statement Properties (**语句属性**) in an empty or existing `.qs` file to add a scene switch, push, or return as a standalone step. A push can open a scene or present an overlay, while the video background command supports one-shot and looping playback alongside the project's own menu UI. Type a scene ID or pick a project suggestion—each change edits the undoable source draft.
+Open Statement Properties (**语句属性**) in an empty or existing `.qs` file to add a scene switch, push, or return as a standalone step. A push can open a scene or present an overlay, while the video background command supports one-shot and looping playback alongside the project's own menu UI. Type a scene ID or pick a project suggestion; each change updates the undoable source draft.
 
 ## Undo and save
 
@@ -42,4 +42,4 @@ Moving files or renaming character or asset IDs does not automatically rewrite s
 
 In a Web project wired to the development preview protocol, enable Pick Properties (**拾取属性**) inside Scene Debugging (**场景调试**). Clicking a background or character jumps to its QuaScript source line, and clicking plain single-line dialogue lets you edit the text inline to produce a normal source draft. Interpolated, rich, multiline, or stale lines fall back to opening the source location instead.
 
-This feature is limited to Web development previews and updates on normal save/reload—it never mutates renderer-owned game state directly or lets you scrub the story like a video timeline. Continue with [preview and debugging](/docs/en/editor/preview).
+This feature is limited to Web development previews and takes effect through normal save and reload. It never bypasses the engine to mutate runtime state in the renderer, and it does not let you scrub the story like a video timeline. Continue with [preview and debugging](/docs/en/editor/preview).

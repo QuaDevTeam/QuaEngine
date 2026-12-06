@@ -25,4 +25,4 @@ order: 10
 - [2026-09-07：历史 QuickJS 性能](/docs/reviews/native-quickjs-performance-2026-09-07)
 - [2026-09-05：原生渲染器审查](/docs/reviews/native-renderer-audit-2026-09-05)
 
-这里的 QuickJS 历史测试用于理解 Rust/wgpu Native 的迁移前基线，该目标当前已使用 JavaScriptCore。Godot 与 Unity 则使用各自独立的 QuickJS 宿主。这些记录不会因为加入文档站而被重新解释成当前版本测试结果。当前概览见 [项目进展](/docs/project/status)。
+这些归档正文保留记录当时的原始语言（中文或英文）以及对应的测试日期和环境边界，不会因为收录进文档站而被改写为当前版本结论。其中 QuickJS 历史测试仅反映 Rust/wgpu Native 迁移前的基线，Native 目标当前已使用 JavaScriptCore；Godot 与 Unity 则各自使用独立的 QuickJS 宿主。当前整体能力与限制见 [项目进展](/docs/project/status)。

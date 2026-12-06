@@ -10,7 +10,7 @@ Select Web or Native in the preview toolbar. Press `F5` to launch or restart, an
 
 Native layer embedding currently supports macOS only and requires Rust, system build tools, and the project's Editor preview protocol. Interaction currently focuses on pointer input; keyboard/IME, scroll wheel, and independent viewport resizing are not yet fully wired. Windows and Linux report unsupported embedding rather than falling back to screenshot transport.
 
-Cocos, Godot, and Unity use generated projects and their own host toolchains. See the [platform guides (Chinese)](/docs/platforms).
+Cocos, Godot, and Unity use generated projects and their own host toolchains. See the [platform guides](/docs/en/platforms).
 
 ## Rehearse loading, the intro, and the menu
 
@@ -32,9 +32,9 @@ Popout (**独立窗口**), fullscreen, and redocking preserve the active session
 
 ## Inspector and scene debugging
 
-Inspector shows the live Web DOM or Native QUI hierarchy along with properties, bounds, and computed styles. You can filter, collapse nodes, navigate by keyboard, or refresh manually—it is a read-only structural inspector rather than a full Chrome DevTools or style editor.
+Inspector shows the live Web DOM or Native QUI hierarchy along with properties, bounds, and computed styles. You can filter, collapse nodes, navigate by keyboard, or refresh manually. It is a read-only structural inspector, not a full Chrome DevTools or style editor.
 
-Web Scene Debugging logs executed dialogue and `voice`, `BGM`, `SFX`, and `ambient` intent intervals. You can single-step, toggle auto or manual reading, or replay a selected line. Keep in mind that intent intervals represent scripted durations rather than decoded audio waveforms, and pausing auto-read does not freeze already-dispatched actions. See [edit from the running scene](/docs/en/editor/authoring#edit-from-the-running-scene) for source property picking.
+Web Scene Debugging logs executed dialogue and `voice`, `BGM`, `SFX`, and `ambient` intent intervals. You can single-step, toggle auto or manual reading, or replay a selected line. Intent intervals represent scripted durations rather than decoded audio waveforms, and pausing auto-read does not freeze already-dispatched actions. See [edit from the running scene](/docs/en/editor/authoring#edit-from-the-running-scene) for source property picking.
 
 ## Storage and resources
 
@@ -48,4 +48,4 @@ Web resource inspection requires injecting the project's resource-query callback
 
 Performance graphs the last 60 seconds of FPS, frame intervals, CPU/RSS usage, and available GPU telemetry. Web FPS tracks `requestAnimationFrame` callbacks; Native FPS tracks submitted frames, and draw calls include composition, shadow, and blur passes. CPU covers the preview rendering process (100% per logical core). System GPU utilization and process allocations come from different scopes, and unavailable metrics display `—`.
 
-Debug Console collects runtime and dependency logs along with error details—use the integrated terminal for interactive commands. When something breaks, check the first error and its source location, then follow [troubleshooting](/docs/en/editor/troubleshooting).
+Debug Console collects runtime and dependency logs along with error details; use the integrated terminal for interactive commands. When something breaks, check the first error and its source location, then follow [troubleshooting](/docs/en/editor/troubleshooting).

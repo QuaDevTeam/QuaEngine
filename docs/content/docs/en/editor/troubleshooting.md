@@ -16,7 +16,7 @@ Check the installation log for the tool name, URL, HTTP status, and first error,
 
 ## A file cannot be saved
 
-Look for disk conflicts, external file deletion, moved paths, or permission issues. Keep your unsaved text, run Compare Differences, and explicitly choose Load Disk Version or Keep Local and Save rather than overwriting files externally to bypass revision checks. Automatic crash-draft recovery and three-way merges are not built in yet, so save often and commit important changes to Git.
+Look for disk conflicts, external file deletion, moved paths, or permission issues. Keep your unsaved text, run Compare Differences (**比较差异**), and explicitly choose Load Disk Version (**载入磁盘版本**) or Keep Local and Save (**保留本地并保存**) rather than overwriting files externally to bypass revision checks. Automatic crash-draft recovery and three-way merges are not built in yet, so save often and commit important changes to Git.
 
 ## Preview fails or seeks incorrectly
 
@@ -38,7 +38,7 @@ For animations, click Apply to Source (**应用到源文件**) and then save nor
 
 ## Plugins, writing, and builds
 
-For plugins, verify installed dependencies, devtools enablement, Registry status, and runtime wiring in your game entry (installing a package only adds it to `node_modules`). For Novel Writer, check provider settings, quota, and stage status; review generated text carefully, and remember that exported drafts are not automatically approved.
+For plugins, verify installed dependencies, devtools enablement, Registry status, and runtime wiring in your game entry (installing a package only adds it to `node_modules`). For Novel Writer, check provider settings, quota, and stage status; review generated text carefully, because exported drafts are not automatically approved.
 
 For production builds, inspect the first failed stage and expanded logs; closing the dialog does not cancel the build, and skipped notarization is not a pass. Always test the generated output directly as described in [production builds](/docs/en/editor/builds).
 

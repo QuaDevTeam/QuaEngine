@@ -8,7 +8,7 @@ order: 4
 
 QuaEngine Editor is a standalone Electron authoring workspace. You can write QuaScript and TypeScript in Monaco, adjust statement properties, characters, and animations visually, and run your project's Web or Native development preview side by side.
 
-This section is mirrored in both English and Chinese—use the language switcher at the top right to jump between them. Note that the Editor application UI currently uses Chinese labels, so switching documentation language does not translate the app itself; English guides include the matching Chinese UI labels where helpful.
+This section is available in both English and Chinese. Use the language switcher at the top right to switch languages. The Editor application UI currently uses Chinese labels, so switching documentation language does not translate the app itself; English guides include matching Chinese UI labels where helpful.
 
 ## Start the editor
 
@@ -47,4 +47,4 @@ See [Get the editor](/docs/en/editor/downloads) for cloning instructions, prereq
 
 Embedded preview targets Web and Native. Native layer embedding is currently implemented on macOS only, while Windows and Linux report unsupported rather than falling back to screenshot streaming. Cocos, Godot, and Unity generate standalone workspaces or embeddable packages through the project toolchain instead of appearing in the embedded preview menu.
 
-Engine/store remains the single source of truth for game state. Editor forms and AI writeback only produce source drafts, and preview debugging communicates through the project's development protocol. Keep in mind that preview session storage, source files on disk, and production player saves are separate layers—see [storage and resources](/docs/en/editor/preview#storage-and-resources).
+Engine/store remains the single source of truth for game state. Editor forms and AI writeback only produce source drafts, and preview debugging communicates through the project's development protocol. Preview session storage, source files on disk, and production player saves are separate layers; see [storage and resources](/docs/en/editor/preview#storage-and-resources).

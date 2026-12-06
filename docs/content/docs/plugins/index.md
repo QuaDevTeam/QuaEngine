@@ -1,13 +1,13 @@
 ---
 title: "按需组合功能插件"
-description: "引擎负责叙事，插件为故事提供音画、收集、设置与扩展能力。"
+description: "引擎负责叙事流与状态，可选插件负责音画演出、图库、成就、设置与资源加载。"
 collapsed: true
 order: 3
 ---
 
 ## 插件与渲染插件要配对
 
-逻辑插件拥有功能状态、API 与投影，渲染插件显示对应投影并发送用户意图。Web 的复用实现放在 `@quajs/renderer-web/plugins/*`，Vue、React、Svelte 通过薄适配器使用它们。
+逻辑插件持有状态、API 和投影；渲染插件把投影画出来，再通过 `@quajs/pipeline` 发回用户意图。Web 的复用实现都在 `@quajs/renderer-web/plugins/*` 下，Vue、React、Svelte 适配器直接复用这一层。
 
 ```ts
 import { BackgroundPlugin } from '@quajs/plugin-background'
@@ -38,6 +38,6 @@ engine.use(new BackgroundPlugin()).use(new AudioPlugin())
 
 ## 编写自己的插件
 
-从 [插件系统](/docs/reference/plugin-system) 开始，定义引擎拥有的状态、生命周期和 pipeline 事件。构建支持 Runtime QPK 的功能时，还要明确来源标记、依赖收集、幂等迁移和卸载清理。
+从 [引擎插件开发](/docs/reference/plugin-system) 开始，按规范定义状态、生命周期和 pipeline 事件。如果插件需要接入 Runtime QPK，还要补齐包来源标记、依赖收集、幂等迁移和卸载清理。
 
-提供编辑器面板的插件可以参考[编辑器插件契约](/docs/design/editor-plugins)与 [Registry 服务参考](/docs/editor/registry)。需要注意的是，Web、Cocos、Godot、Unity、Native 这五套平台目标核心（target core）不属于可随意注册的普通插件。
+需要扩展编辑器面板的插件，见 [编辑器插件契约](/docs/design/editor-plugins) 与 [Registry 服务参考](/docs/editor/registry)。另外，Web、Cocos、Godot、Unity、Native 这五套目标核心（target core）由构建阶段按目标注入，不能当成普通插件注册。

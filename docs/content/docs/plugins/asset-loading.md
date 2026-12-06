@@ -6,7 +6,7 @@ order: 20
 
 ## 安装与职责
 
-`@quajs/plugin-asset-loading` 的 `AssetLoadingPlugin` 提供引擎拥有的加载投影。UI 只显示标题、阶段、进度和错误，再通过插件定义的重试事件回传玩家意图。
+`@quajs/plugin-asset-loading` 导出的 `AssetLoadingPlugin` 由引擎持有加载状态并向外发布投影。UI 只负责显示标题、阶段、进度和错误，再通过插件定义的重试事件回传玩家意图。
 
 ```ts
 import { AssetLoadingPlugin } from '@quajs/plugin-asset-loading'
@@ -25,7 +25,7 @@ await loading.run('正在准备下一章', async (report) => {
 
 ## 失败与重试
 
-加载任务失败后，插件会保留错误状态并等待用户触发重试。由于重试会再次执行同一个任务函数，因此下载和挂载逻辑最好做成幂等的，能妥善处理同一个包重复请求的情况。一个插件实例同一时间只能运行一个加载场景；如果实例被销毁，当前等待会被取消，旧任务即便晚一步完成也不会把过时结果写回新场景。
+加载任务失败后，插件会保留错误状态并等待用户触发重试。由于重试会再次执行同一个任务函数，下载和挂载逻辑最好做成幂等的，能安全处理同一个包的重复请求。一个插件实例同一时间只能运行一个加载场景；如果实例被销毁，当前等待会被取消，旧任务即便晚一步完成也不会把过时结果写回新场景。
 
 ## Web 版本化资源
 
@@ -58,7 +58,7 @@ await engine.init()
 await startup.start(engine)
 ```
 
-省略 `prepare` 时会直接进入 `entry`。提供 `prepare` 时，插件先发布加载状态，准备成功后求值 `entry`。目标的 `init` 可以在加载界面覆盖下构建菜单，`run` 在加载界面关闭后执行。可能等待玩家输入的场景应在渲染器已连接后启动。Native 同步宿主入口应先返回，把需要渲染帧才能完成的工作放到帧循环中。
+省略 `prepare` 时会直接进入 `entry`。提供 `prepare` 时，插件先发布加载状态，准备成功后求值 `entry`。目标场景的 `init` 可以在加载界面覆盖下构建菜单，`run` 在加载界面关闭后再执行。可能等待玩家输入的场景应在渲染器已连接后启动。Native 同步宿主入口应先返回，把需要渲染帧才能完成的工作放到帧循环中。
 
 默认界面显示阶段、进度、错误和重试。通过 `loadingSurface(state, context)` 返回 QUI 根节点即可替换外观。按 `state.visible`、`phase`、`progress`、`loaded` 和 `total` 投影，未知总量时可显示已加载字节或不定进度。自定义重试按钮发送 `ui/intent`，其 `action` 为 `asset-loading-retry`。首帧需要的字体和图片应位于启动时可用的资源中。
 

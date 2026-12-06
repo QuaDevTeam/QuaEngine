@@ -67,7 +67,7 @@ module.StopModule();
 
 Unity 目标目前仅支持构建期静态 QPK，不支持动态 Runtime Packages、运行期脚本模块或动态插件激活。现有的 QuaScript 语法与逻辑插件可以直接复用，不需要写 Unity 专属剧本语法。
 
-基础 uGUI 宿主已经支持变换与透明度、固定逻辑舞台留边、文本与字体、图像区域、纯色矩形和分边框、指针与键盘输入、AudioSource 多总线/音量/循环/seek/变速、`VideoPlayer` 播放以及原子文件存储。不过，在特效、画面捕获、复杂文字排版以及全套系统控件上，目前还没有与其他宿主完全拉齐：例如字距调整、部分富文本与字形整形、模糊、遮罩与混合模式、渐变、阴影、圆角以及可编辑输入框等仍有待补齐。遇到暂不支持的特效时会给出警告，画面捕获能力目前也未对外开放。
+基础 uGUI 宿主已经支持变换与透明度、固定逻辑舞台留边、文本与字体、图像区域、纯色矩形和分边框、指针与键盘输入、AudioSource 多总线/音量/循环/seek/变速、`VideoPlayer` 播放以及原子文件存储，并在 `QuaEngineHost.cs` 中预留了 `RegisterEmbed` / `UnregisterEmbed`、`live2d_*`、`spine_*`、`embed_*` 与 `EmitEmbedEvent`（对应 `@quajs/renderer-unity` 与 `RenderToLogicEvents.EMBED_EVENT`）桥接钩子。不过，在特效、画面捕获、复杂文字排版以及全套系统控件上，目前尚未与其他宿主完全对齐：例如字距调整、部分富文本与字形整形、模糊、遮罩与混合模式、渐变、阴影、圆角以及可编辑输入框等仍有待补齐。遇到暂不支持的特效时会给出警告，画面捕获能力目前也未对外开放。
 
 此外，Android、iOS、WebGL、IL2CPP 以及 Unity-as-a-Library 分发模式目前都还未经过实机验收（Unity-as-a-Library 是把 Unity 本身嵌进原生应用的另一条集成方案，不能把本次 UPM 模块接入等同于该能力已通）。
 

@@ -8,7 +8,7 @@ order: 4
 
 Explorer, Search, Source Control, and Story Outline live in a fixed left sidebar switched from the activity bar. They cannot be dragged, split, or merged, though you can resize the sidebar using its divider, arrow keys, or a double-click reset.
 
-Code tabs, preview panes, statement properties, and tool panels are freely dockable. Drag a tab to the center of a group to merge it, or toward an edge to split—right-click or `Shift+F10` gives you the same options. Closing a panel simply hides it; reopen any view from the titlebar layout icon's View (**视图**) picker by searching its name, English ID, or category. Resetting the layout keeps all open drafts and running plugin instances intact.
+Code tabs, preview panes, statement properties, and tool panels are freely dockable. Drag a tab to the center of a group to merge it, or to an edge to split; right-click or press `Shift+F10` for the same actions. Closing a panel simply hides it; reopen any view from the titlebar layout icon's View (**视图**) picker by searching its name, English ID, or category. Resetting the layout keeps all open drafts and running plugin instances intact.
 
 ## Settings and appearance
 
@@ -27,7 +27,7 @@ Settings are stored in your editor profile. Changing appearance updates the work
 
 `Ctrl/Cmd+Shift+F` searches saved files across the project with case sensitivity, whole-word matching, Rust regex, and comma-separated include/exclude globs (such as `**/*.qs, **/*.ts`). Unsaved drafts are not included. Narrow your globs if you hit result, file-size, or timeout limits.
 
-Story Outline lets you jump straight to indexed scenes and story nodes in source—it is a navigation view and does not create branch targets or alter game progression.
+Story Outline jumps directly to indexed scenes and story nodes in source. It is a navigation view only and does not create branch targets or alter game progression.
 
 ## Integrated terminal
 
@@ -37,9 +37,9 @@ While the terminal is focused, keys like `Ctrl+C` go directly to the shell. Copy
 
 ## Git changes and branches
 
-Source Control groups merge conflicts, staged changes, and working tree changes with tree or list views, read-only diffs, and inline stage/unstage controls. Click the commit button beside the message box (or press `Ctrl/Cmd+Enter`) to commit staged changes—save your files first, since Git diffs only inspect files on disk.
+Source Control groups merge conflicts, staged changes, and working tree changes with tree or list views, read-only diffs, and inline stage/unstage controls. Click the commit button beside the message box (or press `Ctrl/Cmd+Enter`) to commit staged changes. Save your files first, since Git diffs inspect files on disk only.
 
-Switching branches offers Save All, Keep Drafts, or Cancel. Normal `git switch` rules determine whether uncommitted disk changes carry over cleanly; if you keep drafts and the target branch modifies the same file, you will be asked to resolve the save conflict afterward. Automatic stash, force checkout, push, and pull are not built in—use the integrated terminal for those workflows.
+Switching branches offers Save All (**保存全部**), Keep Drafts (**保留草稿**), or Cancel (**取消**). Normal `git switch` rules determine whether uncommitted disk changes carry over cleanly; if you keep drafts and the target branch modifies the same file, you will be asked to resolve the save conflict afterward. Automatic stash, force checkout, push, and pull are not built in; run those from the integrated terminal.
 
 ## Common shortcuts
 

@@ -324,6 +324,20 @@ try {
   await noOverflow();
   check('Brand downloads and 404 recovery');
 
+  await open('/en/');
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.doesNotMatch(await page.locator('body').innerText(), /[\u4e00-\u9fff]/);
+  assert.doesNotMatch(await page.locator('.qua-header').innerText(), /\(Chinese\)/);
+  assert.doesNotMatch(await page.locator('.qua-footer').innerText(), /\(Chinese\)/);
+  await page.getByRole('button', { name: 'Add choices', exact: true }).click();
+  assert.match(await page.locator('.example-code').innerText(), /seaside/);
+  await noOverflow();
+  await shot('home-en-desktop');
+
+  await open('/en/brand/');
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.doesNotMatch(await page.locator('body').innerText(), /[\u4e00-\u9fff]/);
+
   await open('/docs/en/getting-started/first-story/');
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
   assert.doesNotMatch(await page.locator('body').innerText(), /[\u4e00-\u9fff]/);
@@ -353,14 +367,19 @@ try {
   await noOverflow();
   await shot('first-story-en-mobile-menu');
   await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 1050 });
   await open('/docs/platforms/godot/');
   await page.getByRole('button', { name: '语言', exact: true }).click();
-  assert.equal(await page.getByRole('menuitemradio', { name: 'English', exact: true }).getAttribute('aria-disabled'), 'true');
-  await page.keyboard.press('Escape');
-  await open('/docs/en/platforms/godot/');
-  await page.waitForURL(url => url.pathname.replace(/\/$/, '') === '/docs/platforms/godot');
-  await page.setViewportSize({ width: 1440, height: 1050 });
-  check('Real English tutorial, language switching, scoped search, mobile layout and missing-translation fallback');
+  await page.getByRole('menuitemradio', { name: 'English', exact: true }).click();
+  await page.waitForURL(url => url.pathname.replace(/\/$/, '') === '/docs/en/platforms/godot');
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.doesNotMatch(await page.locator('body').innerText(), /[\u4e00-\u9fff]/);
+  for (const enRoute of ['/docs/en/reference/', '/docs/en/reference/api/', '/docs/en/project/status/']) {
+    await open(enRoute);
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    assert.doesNotMatch(await page.locator('body').innerText(), /[\u4e00-\u9fff]/, `Pure English route: ${enRoute}`);
+  }
+  check('Full bilingual landing, brand, tutorial, reference, status, language switching, scoped search, and mobile layout');
 
   const sources = JSON.parse(await readFile(new URL('../.generated/sources.json', import.meta.url), 'utf8'));
   for (let i = 0; i < sources.length; i += 8) {

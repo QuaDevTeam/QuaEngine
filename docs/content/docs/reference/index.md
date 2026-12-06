@@ -1,24 +1,24 @@
 ---
 title: "参考手册"
-description: "按领域查阅 QuaEngine 完整 API Reference，以及从各包维护的原始文档直接同步的安装与配置参考。"
+description: "查阅 QuaEngine 的 TypeScript API 参考，以及从源码包 README 同步的接口、配置与平台宿主文档。"
 collapsed: true
 order: 7
 ---
 
-## API Reference（按领域精编）
+## API 参考
 
-如果你需要快速查阅全仓库的 TypeScript 公开符号、子路径导出、事件枚举、插件参数与 QuaScript 装饰器签名，推荐从按架构分层的 **API Reference** 开始：
+直接查阅各公开包的 TypeScript 导出符号、子路径、事件枚举、插件配置与 QuaScript 装饰器签名：
 
-- [API Reference 总览与全包索引](/docs/reference/api)：全仓库 40+ 个公开包的子路径导出总表与架构边界速查。
+- [API 参考总览](/docs/reference/api)：公开包清单、子路径导出与核心架构约束。
 - [核心运行时 API](/docs/reference/api/core)：`@quajs/engine`、`@quajs/store`、`@quajs/pipeline`、`@quajs/assets`、`@quajs/plugin-discovery`。
 - [渲染契约与渲染器 API](/docs/reference/api/render)：`@quajs/render-core` 事件与逻辑舞台、`@quajs/renderer-web`、Vue / React / Svelte 适配器与共享场景渲染器。
-- [功能插件与 QuaScript 装饰器 API](/docs/reference/api/plugins)：全部 13 个官方插件、`@quajs/character` 及全量 QuaScript 装饰器总表。
+- [功能插件与 QuaScript 装饰器 API](/docs/reference/api/plugins)：15 个官方插件、`@quajs/character` 以及 QuaScript 装饰器列表。
 - [平台适配器与 Native API](/docs/reference/api/platforms-native)：资源 / 存储 / 安全适配器、`SceneHost` / `scene-runtime`、Cocos / Godot / Unity 宿主与 Native C ABI 1。
 - [编译、打包与工具链 API](/docs/reference/api/tooling)：`@quajs/script-compiler`、`@quajs/quack`、`@quajs/vite-plugin`、`@quajs/project-inspector`、`@quajs/language-server` 与工具库。
 
-## 引擎基础（包原文档）
+## 引擎核心
 
-以下示例默认运行在源码工作区或编辑器生成的 SDK 项目中；如果要通过独立 npm 安装使用，请先核实对应包与版本是否已经公开发布。入门引导见 [快速开始](/docs/getting-started)。
+以下文档由各包 README 同步生成，示例默认运行在源码工作区或编辑器生成的 SDK 项目中；若改为独立 npm 安装，需先确认对应包与版本已公开发布。入门引导见[快速开始](/docs/getting-started)。
 
 - [Engine 全局 API](/docs/reference/engine)：引擎运行时与全局快捷操作。
 - [引擎插件开发](/docs/reference/plugin-system)：扩展点、生命周期与插件发现。
@@ -45,8 +45,8 @@ order: 7
 - **跨宿主共享场景层**：[共享场景投影](/docs/reference/renderer-scene)、[共享场景宿主契约](/docs/reference/scene-host) 与 [共享场景脚本宿主](/docs/reference/scene-runtime)（供 Cocos、Godot 与 Unity 共用）。
 - **Native 家族与 QuaUI**：[Native 架构与移动端指南](/docs/reference/native-stack)、[Native C ABI 1 SDK](/docs/reference/native-sdk)、[Native UI 编辑扩展](/docs/reference/native-vscode)，以及独立子模块 [QuaUI 文档站](https://ui.quaengine.com/)。
 
-## 功能插件与深层设计
+## 插件与设计文档
 
-按功能查阅 [功能插件目录](/docs/plugins)，按内部架构查阅 [架构与设计](/docs/design)。各平台的最新支持进度以 [项目当前进展](/docs/project/status) 及源码实现为准。
+按功能查阅[功能插件目录](/docs/plugins)，按内部设计查阅[架构与设计](/docs/design)。各平台当前支持边界见[项目当前进展](/docs/project/status)与源码实现。
 
-各包的原文档页会在每次构建文档站时从对应 README 自动同步；如需修正错误，请点击页底的源码链接回到原仓库文件修改，不要直接修改 `.generated` 目录。
+从源码同步的包文档会在每次构建文档站时重新生成；如需修正，请通过页底源码链接修改原仓库文件，不要直接编辑 `.generated` 目录。

@@ -1,6 +1,6 @@
 ---
 title: "Cocos 音频、视频与动画一致性"
-description: "区分共享媒体意图、Creator 3.8.8 具体实现、通用 Host 降级和真实三端验收范围。"
+description: "区分共享媒体意图、Creator 3.8.8 实现、通用 Host 回退行为和真实三端验收范围。"
 order: 3
 ---
 
@@ -10,10 +10,10 @@ order: 3
 
 下表总结了目前已经实现并通过 Demo 媒体夹具验证的能力范围（这里的三端是生产 Web、Creator Web 与 Cocos macOS；WGPU Native 和手机真机需要另外单独测试）：
 
-| 能力 | Creator Web 3.8.8 | Cocos macOS 3.8.8 | 通用 Host 默认降级 |
+| 能力 | Creator Web 3.8.8 | Cocos macOS 3.8.8 | 通用 Host 默认回退 |
 | --- | --- | --- | --- |
 | BGM、voice、SFX、ambient | 复用 SDK 现有播放器与上下文 | 静态集成的 AVAudioEngine PCM 扩展 | 基础 `AudioSource` 播放；可选能力由宿主声明 |
-| seek、loop、暂停、淡入淡出、交叉淡化、自然结束 | 真实播放时钟与 pipeline 结束事件 | 设备驱动时钟与结束事件 | 不支持的能力会给出警告或按默认行为降级 |
+| seek、loop、暂停、淡入淡出、交叉淡化、自然结束 | 真实播放时钟与 pipeline 结束事件 | 设备驱动时钟与结束事件 | 不支持的能力会发出警告并回退 |
 | 超过 1 的增益与 track/bus/master EQ | 在 SDK 播放链上处理 | 在 PCM 处理链上处理 | 基础音量限制在 0–1；不支持 EQ 时不生效 |
 | 0.25–4 倍播放速度 | 在 SDK 播放链上处理 | PCM 采样插值 | 不支持变速时警告；变速会连带改变音高 |
 | 全屏静音 SDR H.264 视频 | SDK `VideoPlayer`，置于 Canvas UI 下方 | AVFoundation 解码 RGBA 帧并上传 Cocos 纹理 | 无解码器时回退显示作者提供的 poster 封面 |
@@ -60,4 +60,4 @@ pnpm --filter demo test:cocos:media:parity
 
 另外，QA 事件监听只在 Cocos debug 构建下开启（最多保留最近 256 条记录）。正式发布时关闭 QA 接口后仍需重新测一遍启动与资源加载。
 
-宿主扩展和平台细节见 [Creator Host 参考](/docs/reference/cocos-host)，历史基线与逐项审计结果见[Cocos 集成审查](/docs/design/cocos-integration-audit)。
+宿主扩展和平台细节见 [Creator Host 参考](/docs/reference/cocos-host)，历史基线与逐项审计结果见 [Cocos 集成审查](/docs/design/cocos-integration-audit)。

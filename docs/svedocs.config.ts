@@ -31,26 +31,27 @@ export default defineConfig({
   },
   i18n: { defaultLocale: 'zh', locales: [{ code: 'zh', label: '简体中文', hreflang: 'zh-CN' }, { code: 'en', label: 'English', hreflang: 'en', ogLocale: 'en_US' }], messages: { en: {
     'qua.nav.docs': 'Docs', 'qua.nav.editor': 'Editor',
-    'qua.nav.reference': 'Reference (Chinese)', 'qua.nav.status': 'Progress (Chinese)',
+    'qua.nav.reference': 'Reference', 'qua.nav.status': 'Progress',
     'qua.brand.home': 'QuaEngine home', 'qua.source': 'GitHub source',
     'qua.handbook': 'Creator handbook', 'qua.firstStory': 'Start with your first line',
-    'qua.editSource': 'View / improve this page on GitHub',
+    'qua.editSource': 'View / edit this page on GitHub',
     'qua.footer.tagline': 'Every good story deserves to be seen.',
-    'qua.footer.docs': 'Read the docs', 'qua.footer.brand': 'Brand assets (Chinese)',
-    'qua.footer.contribute': 'Contribute (Chinese)', 'qua.footer.license': 'Licensing (Chinese)',
+    'qua.footer.docs': 'Read the docs', 'qua.footer.brand': 'Brand assets',
+    'qua.footer.contribute': 'Contribute', 'qua.footer.license': 'Licensing',
     'qua.error.search': 'Try searching docs, APIs, or guides',
     'qua.error.explore': 'Keep exploring',
     'qua.error.link.firstStory.title': 'Write your first scene',
     'qua.error.link.firstStory.detail': 'Start with dialogue and learn QuaScript',
-    'qua.error.link.editor.title': 'Open the creator workspace',
+    'qua.error.link.editor.title': 'Open the editor workspace',
     'qua.error.link.editor.detail': 'Scripts, characters, and staging',
     'qua.error.link.reference.title': 'Browse the reference',
-    'qua.error.link.reference.detail': 'APIs, configuration, and complete examples'
+    'qua.error.link.reference.detail': 'APIs, configuration, and package docs',
+    'home.primaryAction': 'Start writing'
   }, zh: {
     'qua.nav.docs': '文档', 'qua.nav.editor': '创作工具', 'qua.nav.reference': '参考手册', 'qua.nav.status': '项目进展',
     'qua.brand.home': 'QuaEngine 首页', 'qua.source': 'GitHub 源码',
     'qua.handbook': '创作者手册', 'qua.firstStory': '从第一句对白开始',
-    'qua.editSource': '在 GitHub 查看 / 改进本页来源',
+    'qua.editSource': '在 GitHub 查看或修改源文件',
     'qua.footer.tagline': '每个好故事，都值得被看见。',
     'qua.footer.docs': '阅读文档', 'qua.footer.brand': '品牌素材',
     'qua.footer.contribute': '参与共建', 'qua.footer.license': '开源许可',
@@ -61,7 +62,7 @@ export default defineConfig({
     'qua.error.link.editor.title': '打开创作工具箱',
     'qua.error.link.editor.detail': '剧本、角色与演出编排',
     'qua.error.link.reference.title': '查阅参考手册',
-    'qua.error.link.reference.detail': '接口、配置与完整示例',
+    'qua.error.link.reference.detail': '接口、配置与各包文档',
     'search.placeholder': '搜索文档、API、指南…',
     'home.primaryAction': '开始创作',
     'nav.documentation': '文档导航',
@@ -107,5 +108,5 @@ export default defineConfig({
       }]
     }
   },
-  checks: { assets: true, externalLinks: false }
+  checks: { assets: true, externalLinks: false, translations: true }
 });

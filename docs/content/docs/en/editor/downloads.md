@@ -24,9 +24,9 @@ This builds the editor, Native preview layer, project templates, and local SDK b
 
 The editor checks for updates at launch and every six hours, or whenever you select Help → Check for Updates (**帮助 → 检查更新**). After a new build is downloaded and verified, click the update button in the status bar to save your open files and restart to install.
 
-Bundled boilerplate and runtime components update within compatible version ranges for newly created projects, while existing projects keep their pinned dependencies. Network requests honor your system proxy, PAC scripts, and bypass rules. During an update, your user-data directory and a backup of the previous app are preserved; if the new version fails to finish startup, the updater restores the previous version and shows the error reason.
+Bundled templates and runtime components update within compatible version ranges for newly created projects, while existing projects keep their pinned dependencies. Network requests honor your system proxy, PAC scripts, and bypass rules. During an update, your user-data directory and a backup of the previous app are preserved; if the new version fails to finish startup, the updater restores the previous version and shows the error reason.
 
-The release workflows are configured with `editor-stable-latest` and `editor-beta-latest` channels. Beta builds use separate app data and update caches so you can test upcoming changes safely. (Note that these workflow definitions exist in CI, and artifacts become downloadable only after a release is actually published.)
+The release workflows define `editor-stable-latest` and `editor-beta-latest` channels. Beta builds keep separate app data and update caches from stable builds. These CI workflows are configured in the repository, but artifacts are downloadable only after a release is published.
 
 | Platform | Configured artifact name |
 | --- | --- |
@@ -40,4 +40,4 @@ Extract the downloaded `.tar.gz` archive: on macOS, move `.app` to Applications 
 
 When downloading a release, check the version, checksums, signing status, and platform notes on the Release page. The macOS release workflow requires Developer ID signing and Apple notarization, whereas Windows builds are currently unsigned and automated Windows and Linux platform tests are deferred.
 
-Editor distributions include source-availability notices for MPL-2.0-covered code—keep `LICENSE` and `NOTICE` intact when redistributing. For packaging your own games, see [production builds](/docs/en/editor/builds).
+Editor distributions include source-availability notices for MPL-2.0-covered code. Keep `LICENSE` and `NOTICE` intact when redistributing. For packaging your own games, see [production builds](/docs/en/editor/builds).

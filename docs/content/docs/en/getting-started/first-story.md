@@ -6,7 +6,7 @@ order: 2
 
 ## Replace the opening scene
 
-Open `src/game/scenes/opening.qs` in your new project and replace its contents with this complete file. It needs no images or music, so you can check the dialogue flow first.
+Open `src/game/scenes/opening.qs` in your new project and replace its contents with the file below. It uses no images or audio, so you can verify the dialogue flow first.
 
 ```qs
 <script lang="ts">
@@ -29,19 +29,19 @@ Aoi: What kind of story shall we write today?
 Aoi: Then let's write the first line.
 ```
 
-Text without a speaker prefix is narration. `Aoi:` introduces character dialogue; `Narrator:` would name a speaker called Narrator rather than create anonymous narration. Expressions inside `${...}` can use valid TypeScript.
+Lines without a speaker prefix are narration. `Aoi:` starts character dialogue; `Narrator:` creates a speaker literally named Narrator instead of anonymous narration. Expressions inside `${...}` accept standard TypeScript.
 
-The template already passes the scene's input with `engine.dialogue(opening, { playerName: 'Player' })`. Change `playerName` to see interpolation in action. The `Scope` interface declares the scene's input contract.
+The template passes scene inputs via `engine.dialogue(opening, { playerName: 'Player' })`. Change `playerName` to see interpolation update. The `Scope` interface declares the input contract expected from the host.
 
 ## Understand the choices
 
-Choices without targets wait for player input, leave the selection in the step context, and continue to the following steps. Both options above intentionally lead to the same next line, making this a small input check.
+Choices without targets pause for player input, record the selection in the step context, and continue straight to the next line. Both options above converge on the same reply so you can test the input loop first.
 
-With `- Go to the sea -> seaside`, `seaside` is a story-node target. Your story graph or jump handler must register it; writing the name alone does not create a destination. See [branching and story graphs (Chinese)](/docs/authoring/branching).
+With `- Go to the sea -> seaside`, `seaside` is treated as a story-node target. Register it in the story graph or your project's jump handler—writing the name alone does not create a destination. See [Branching and story graphs](/docs/en/authoring/branching).
 
 ## Add backgrounds and music
 
-The template enables the background and audio plugins. Add your own files at `assets/backgrounds/sunset.png` and `assets/audio/evening.ogg`, then use:
+The template already enables the background and audio plugins. Add your own files at `assets/backgrounds/sunset.png` and `assets/audio/evening.ogg`, then add:
 
 ```qs
 @SetBackground('backgrounds/sunset.png', {
@@ -51,12 +51,12 @@ The template enables the background and audio plugins. Add your own files at `as
 Sunset rests by the window. Aoi slides a pen toward you.
 ```
 
-Asset IDs are relative to the asset root. Decorators immediately before text run their staging before showing that text; a blank line creates a separate action step.
+Asset IDs are relative to the `assets/` root, not OS filesystem paths. Decorators placed directly above text run before that line appears; inserting a blank line turns them into a standalone action step.
 
-Browsers may require a click before playing audio. An autoplay block should wait for user activation rather than fail the story.
+Browsers usually block audio until the player interacts with the page. An autoplay block should stay pending until user activation rather than fail the story.
 
 ## Check the result
 
-Run `pnpm typecheck`, then advance through the dialogue and choices in the preview. Check asset loading, audio after user activation, and console errors after refreshing. Once you add saving or chapter jumps, also check that restoring keeps the same story state.
+Run `pnpm typecheck`, then click through the dialogue and choices in the preview. Confirm the background loads, music starts after a click, and refreshing leaves no asset errors in the console. When you later add saves or chapter jumps, verify that loading restores the exact same story state.
 
-Continue with [characters and staging (Chinese)](/docs/authoring/characters) when you are ready to add sprites.
+Continue with [Characters and staging](/docs/en/authoring/characters) when you are ready to add sprites.

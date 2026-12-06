@@ -7,7 +7,7 @@ description: Maintain QuaEngine's svedocs site, creator tutorials, generated pac
 
 ## Responsibility
 
-`docs/` is an independent pnpm workspace on svedocs/svedocs-cli 0.2.4. It produces static output without building engine, Electron or Rust packages. Use the installed use-svedocs, configure-svedocs, customize-svedocs-theme and build-svedocs-landing skills when changing the corresponding surfaces.
+`docs/` is an independent pnpm workspace on svedocs/svedocs-cli 0.4.0. It produces static output without building engine, Electron or Rust packages. Use the installed use-svedocs, configure-svedocs, customize-svedocs-theme, localize-svedocs and build-svedocs-landing skills when changing the corresponding surfaces.
 
 ## Content and source ownership
 
@@ -63,7 +63,7 @@ Keep the README visually aligned with the docs using the illustrated scriptbook,
 
 `README.md` is English and `README.zh-CN.md` is Simplified Chinese. Keep capability claims, commands, dates and license boundaries in sync. Each README uses its own localized cover and actual tutorial screenshot, including alt text and caption. Bake transparent, antialiased rounded corners into every cover and the homepage print. The covers carry the name, localized engine descriptor and script languages. Keep platform and status details in selectable README text. Use `scripts/brand/readme.py` to export only these covers, with local Latin and CJK fonts.
 
-The docs deliberately have partial English coverage: `content/docs/en/` mirrors the handbook index, quick start, first-scene tutorial and complete Editor section. Chinese default routes stay unprefixed. Custom shell text uses `context.t`, navigation uses localized links, and search is scoped to the current locale. Keep untranslated guide links explicitly labeled Chinese. Use the built-in language selector and fallback routing; never manufacture an English screenshot by replacing DOM text. Extend real translations before linking them. Full strict translation coverage is not an acceptance claim for this partial rollout.
+The docs maintain complete Simplified Chinese (`zh`, unprefixed default routes) and English (`en`, `/en` and `/docs/en/*`) parity, enforced by `checks.translations: true` in `svedocs.config.ts` (`svedocs check --strict` fails on any missing locale counterpart). Authored docs under `content/docs/` and standalone pages under `content/pages/` mirror 1:1 under `en/`. Synced package READMEs, engine docs, and `docs/design|guides|security` documents pair English `.md` sources with `.zh-CN.md` Simplified Chinese counterparts in `prepare-content.mjs`; dated historical reviews under `docs/reviews/` preserve their original single canonical file and mount under both locales with localized titles, descriptions, and archive notices. Keep custom shell text on `context.t`, `Landing.svelte` bilingual, navigation free of `(Chinese)` labels, and search scoped to the current locale. Write direct, grounded technical prose in both languages without AI filler phrases (`按领域精编`, `按架构分层`, `全量`, `优雅降级`, `无缝`, `comprehensive`, `seamlessly`, `delve`, `leverage`, etc.). Never manufacture a localized screenshot by replacing DOM text.
 
 Capture real docs previews through `node scripts/brand/capture-docs.mjs` with a production preview running. It captures both actual locale routes and records build version, locale, route, dimensions, browser, date and image hashes in `assets/brand/readme-previews.json`. Rebuild and restart preview before capture; inspect all four resulting screenshots. Do not imply these prove editor or renderer parity. Check images, local links, anchor navigation, collapsed reference sections, and mobile overflow in light/dark Markdown previews. README-only changes do not require rebuilding engine or native packages.
 
@@ -107,7 +107,7 @@ Keep every `/docs/editor/*` route paired with `/docs/en/editor/*`, including the
 
 Check product instructions against current source. Statement Properties is a separate dock view, not the removed code/split/visual modes. Fixed navigation cannot dock. Native embedding is macOS-only; Cocos/Godot are separate toolchains rather than embedded preview/build-dialog options. Preview storage is temporary where documented; apply-to-source still requires normal saving. Novel Writer export includes approved and draft, excluding needs_review/rejected; exported drafts are not approved. Translate menu instructions while retaining Chinese application labels where useful; English docs do not imply an English Editor UI.
 
-Run `test:editor` with production preview for locale coverage, cross-language switching, scoped search, deep mobile routes, internal links/anchors and no-JS metadata; also run the normal Markdown, strict content, build, smoke and SEO gates. The full site remains intentionally partially translated outside Editor. Use ignored `.generated/qa/editor/` for evidence and refresh README screenshots if shared navigation changes.
+Run `test:editor` with production preview for locale coverage, cross-language switching, scoped search, deep mobile routes, internal links/anchors and no-JS metadata; also run the normal Markdown, strict content (including `checks.translations: true`), build, smoke and SEO gates. Use ignored `.generated/qa/editor/` for evidence and refresh README screenshots if shared navigation changes.
 
 ## Embedded module delivery
 

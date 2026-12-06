@@ -39,6 +39,6 @@ order: 2
 
 ## 运行期扩展章节
 
-新增的 Runtime QPK 可以无缝接续同一个场景、路线、主角或时间线。为了能正确恢复现场，节点、检查点、存档和回看条目必须记录 `contentPackageId` 以及所需的运行期包列表，不能只靠场景 ID 来判断依赖是否齐全。
+新增的 Runtime QPK 可以承接同一个场景、路线、主角或时间线。为了正确恢复现场，节点、检查点、存档和回看条目必须记录 `contentPackageId` 及所需的运行期包列表，不能只凭场景 ID 判断依赖是否齐全。
 
 下一步阅读 [Runtime QPK](/docs/guides/runtime-packages) 与 [故事图参考](/docs/reference/story-graph)。

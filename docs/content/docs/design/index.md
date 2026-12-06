@@ -8,19 +8,19 @@ order: 8
 ## 运行期与资产
 
 - [动态 Runtime QPK](/docs/design/dynamic-runtime-qpk)
-- [Web 资源加载](/docs/design/web-asset-loading)
+- [Web 资源加载流程](/docs/design/web-asset-loading)
 - [JavaScriptCore 运行时](/docs/design/native-jsc-runtime)
 
 ## 画面与坐标
 
 - [逻辑舞台与屏幕适配](/docs/design/mobile-rendering-adaptation)
-- [背景合成动画](/docs/design/background-composition-animation)
+- [背景合成与动画](/docs/design/background-composition-animation)
 - [背景转场](/docs/design/background-transitions)
-- [Native 文字布局](/docs/design/native-text-layout)
+- [Native 文字排版](/docs/design/native-text-layout)
 - [Cocos 集成审查](/docs/design/cocos-integration-audit)
 
 ## 编辑器扩展
 
 - [编辑器插件契约](/docs/design/editor-plugins)
 
-设计文档保留了完整的原始技术设计记录。阅读时请结合文档日期、当前代码以及测试情况来判断实现进度，设计方案中的规划本身并不代表所有平台都已全部落地。
+本节保留原始技术设计文档。阅读时请结合文档日期、当前源码和测试结果核对进度，方案中的设计目标并不等同于各平台均已完成落地。

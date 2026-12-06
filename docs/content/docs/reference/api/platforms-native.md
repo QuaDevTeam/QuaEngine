@@ -4,11 +4,11 @@ description: "资源、存储、安全适配器，共享 SceneHost 与 scene-run
 order: 4
 ---
 
-QuaEngine 将所有宿主平台能力（文件系统、网络拉取、IndexedDB、加密验签、原生渲染节点、音频句柄与移动端存储）隔离在平台适配器与宿主包中，使核心引擎保持零平台假设。
+QuaEngine 将宿主平台能力（文件系统、网络请求、IndexedDB、加密验签、原生渲染节点、音频句柄与移动端存储）隔离在平台适配器与宿主包中，使核心引擎本身不依赖具体运行平台。
 
 ---
 
-## 资源适配器（Assets Adapters）
+## 资源适配器
 
 所有资源适配器均产出符合 `@quajs/assets` `AssetRuntimeAdapter` 契约的运行时对象：
 
@@ -22,7 +22,7 @@ QuaEngine 将所有宿主平台能力（文件系统、网络拉取、IndexedDB�
 
 ---
 
-## 存储后端（Store Backends）
+## 存储后端
 
 所有存储后端均实现 `@quajs/store` 的 `StorageBackend` 接口，用于存档槽、快照与预览数据持久化：
 
@@ -35,7 +35,7 @@ QuaEngine 将所有宿主平台能力（文件系统、网络拉取、IndexedDB�
 
 ---
 
-## 安全与信任策略（Security & Trust Policies）
+## 安全与信任策略
 
 生产环境启用 Runtime QPK 或静态包完整性校验时，应向引擎注入对应平台的安全策略与模块加载器：
 
@@ -61,7 +61,7 @@ Cocos、Godot 与 Unity 共用一套平台中立宿主契约（`@quajs/scene-hos
 
 纯 TypeScript 契约包（零运行时依赖）。顶层组合接口 `SceneHost`（别名 `SceneRuntimeHostBundle`）包含 10 个子宿主域：
 
-| 域字段 | 接口名 | 核心能力 |
+| 字段 | 接口名 | 职责 |
 | --- | --- | --- |
 | `runtime` | `SceneRuntimeHost` | `now()`、`setTargetFrameRate?`、`warn?`、`error?` |
 | `nodes` | `SceneNodeHost` | 节点增删改显隐、逻辑坐标变换（`setNodeTransform`）、文本/富文本度量与设置、精灵与九宫格（`setNodeSprite`）、控件（`setNodeControl?`）、盒模型样式、元数据、命中测试（`hitTest?`）、容器尺寸与安全区监听 |
@@ -72,7 +72,7 @@ Cocos、Godot 与 Unity 共用一套平台中立宿主契约（`@quajs/scene-hos
 | `input` | `SceneInputHost` | `onInput(listener)` 订阅指针、键盘与控制输入 |
 | `capture?` | `SceneCaptureHost` | `captureBackdrop?`、`captureNode`（可选，用于存档缩略图） |
 | `scheduler` | `SceneSchedulerHost` | `requestFrame`、`cancelFrame`、`setTimeout`、`clearTimeout` |
-| `capabilities?` | `SceneHostCapabilities` | 声明宿主支持的可选能力，缺失时由渲染器优雅降级 |
+| `capabilities?` | `SceneHostCapabilities` | 声明宿主支持的可选能力，缺失时由渲染器自动回退或告警并忽略 |
 
 ### `@quajs/scene-runtime`
 
@@ -85,7 +85,7 @@ Cocos、Godot 与 Unity 共用一套平台中立宿主契约（`@quajs/scene-hos
   - `./security`：`createSceneStaticOnlyTrustPolicy`、`createUnsupportedSceneRuntimeModuleLoader`、`verifySceneBundleIntegrity`
   - `./globals`：`installSceneGlobals()`、`onSceneTick(listener)`
 
-### 目标专属宿主包
+### 各目标宿主包
 
 | 包名 | 子路径导出 | 主要导出 |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ Native 目标基于 Rust + JavaScriptCore + wgpu + QuaUI（`packages/quaui` 子�
   - 帧投影与输入桥接：`createNativeRendererViewProjection`、`createNativeRendererJsonFrameInput`、`createNativeAssetPreloadProjection`、`installNativeProductInput`、`installNativeRendererIntentBridge`、`drainNativeRendererIntentsToPipeline`、`emitNativeRendererIntentToPipeline`、`installNativeSavePreviewCaptureResponder`。
   - JSC 桥接与动态模块：`createNativeRuntimeModuleLoader`、`createNativeHostJscModuleEvaluator`、`installNativeJscPipelineBridge`、`installNativeJscRendererIntentBridge`、`callNativeJsc*`、`executeNativeJsc*`、`releaseNativeJsc*`。
 
-### `@quajs/vite-plugin-native-ui` & Native C ABI 1
+### `@quajs/vite-plugin-native-ui` 与 Native C ABI 1
 
 - **`@quajs/vite-plugin-native-ui`**：导出 `qssScssPlugin(options?: QssScssPluginOptions)`，用于在构建期将 QSS/SCSS 样式接入 Native UI 资源管线。
 - **Native C ABI 1（`qua_native.h`）**：面向父应用嵌入的 C 动态库 / 静态库接口（macOS 通过父级 `CAMetalLayer` 驱动 `tick` / `poll`，支持指针、主触控、标准手柄按钮、推进与焦点输入）。完整 C 头文件与集成方式见[Native C ABI 1 SDK 参考](/docs/reference/native-sdk)与[Native 架构与移动端说明](/docs/reference/native-stack)。

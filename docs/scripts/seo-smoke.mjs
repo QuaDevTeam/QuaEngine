@@ -18,7 +18,17 @@ const descriptions = new Set();
 const cardUrls = new Set();
 
 try {
-  for (const route of ['/', '/docs/getting-started/first-story/', '/docs/platforms/godot/', '/docs/en/getting-started/first-story/']) {
+  const isEnglish = route => /^\/(?:docs\/)?en(?:\/|$)/.test(route);
+  const normalizePath = value => value.replace(/\/$/, '') || '/';
+  const counterpartPaths = route => {
+    const clean = normalizePath(route);
+    if (clean === '/' || clean === '/en') return ['/', '/en'];
+    if (clean.startsWith('/docs/en')) return [clean.replace(/^\/docs\/en(?=\/|$)/, '/docs'), clean];
+    if (clean.startsWith('/docs')) return [clean, clean.replace(/^\/docs(?=\/|$)/, '/docs/en')];
+    if (clean.startsWith('/en/')) return [clean.replace(/^\/en(?=\/|$)/, ''), clean];
+    return [clean, `/en${clean}`];
+  };
+  for (const route of ['/', '/en/', '/brand/', '/en/brand/', '/docs/getting-started/first-story/', '/docs/platforms/godot/', '/docs/en/getting-started/first-story/', '/docs/en/platforms/godot/', '/docs/en/reference/']) {
     assert.equal((await page.goto(new URL(route, base).href)).status(), 200);
     assert.equal(await page.locator('main').count(), 1);
     assert.equal(await page.locator('h1').count(), 1);
@@ -44,13 +54,12 @@ try {
       };
     }), documents);
     for (const data of extracted) {
-      const english = data.route.startsWith('/docs/en');
+      const english = isEnglish(data.route);
       const language = english ? 'en' : 'zh-CN';
       assert.equal(data.lang, language);
-      if (data.route.endsWith('/getting-started/first-story')) {
-        for (const [lang, path] of [['zh-CN', '/docs/getting-started/first-story'], ['en', '/docs/en/getting-started/first-story']]) {
-          assert.ok(data.alternates.some(item => item.lang === lang && new URL(item.href).pathname.replace(/\/$/, '') === path), `Reciprocal translation: ${data.route} -> ${lang}`);
-        }
+      const [zhPath, enPath] = counterpartPaths(data.route);
+      for (const [lang, path] of [['zh-CN', zhPath], ['en', enPath]]) {
+        assert.ok(data.alternates.some(item => item.lang === lang && normalizePath(new URL(item.href).pathname) === path), `Reciprocal translation: ${data.route} -> ${lang} (${path})`);
       }
       assert.equal(data.titleCount, 1);
       assert.ok(!titles.has(data.title), `Unique title: ${data.route}`);
@@ -84,7 +93,7 @@ try {
       assert.equal(article?.inLanguage, language);
       assert.ok(nodes.some(node => node['@type'] === 'WebSite'));
       assert.ok(nodes.some(node => node['@type'] === 'Organization' && node.name === 'QuaDevTeam' && node.logo));
-      const scopePath = english ? data.route.replace(/^\/docs\/en(?=\/|$)/, '/docs') : data.route;
+      const scopePath = english ? normalizePath(data.route.replace(/^\/docs\/en(?=\/|$)/, '/docs').replace(/^\/en(?=\/|$)/, '')) : normalizePath(data.route);
       if (scopePath.startsWith('/docs/')) assert.ok(nodes.some(node => node['@type'] === 'BreadcrumbList'), `Breadcrumbs: ${data.route}`);
       cardUrls.add(data.image[0]);
     }

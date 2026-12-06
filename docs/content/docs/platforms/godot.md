@@ -6,13 +6,13 @@ order: 4
 
 ## 运行时结构
 
-Godot 是独立的 `godot-core` 目标：由 Rust GDExtension 内置的 QuickJS 执行引擎和剧情 JavaScript，Godot 节点负责把共享场景投影画到屏幕上。运行时不需要 Node 服务、浏览器或 WebView，它和基于 JavaScriptCore + wgpu 的[Native 目标](/docs/platforms/native)分开构建。
+Godot 是独立的 `godot-core` 目标：由 Rust GDExtension 内置的 QuickJS 执行引擎和剧情 JavaScript，Godot 节点负责把共享场景投影画到屏幕上。运行时不需要 Node 服务、浏览器或 WebView，它和基于 JavaScriptCore + wgpu 的 [Native 目标](/docs/platforms/native) 分开构建。
 
 `@quajs/renderer-scene` 和 `@quajs/scene-host` 提供 Cocos、Godot 与 Unity 共用的投影和宿主契约；`@quajs/renderer-godot` 是薄适配层，`@quajs/godot-host` 则具体实现 Godot 的资源读取、输入、媒体和持久化。故事状态依然归引擎和 store，玩家意图通过 pipeline 传回引擎。
 
 ## 先运行仓库 Demo
 
-开始前请准备好 Godot **4.7**、Rust/Cargo 以及 C 编译器。GDExtension 基于 4.7 API 编译并声明最低要求 4.7；后续 4.x 小版本更新需要回归测试，目前不支持 Godot 5，详见[宿主版本与兼容性](/docs/platforms/compatibility)。如果需要转换视频，还要准备带 **libtheora/libvorbis** 的 FFmpeg（在 macOS 上可通过 Homebrew 安装 `ffmpeg-full`，Demo 构建脚本会自动优先选用它）。
+开始前请准备好 Godot **4.7**、Rust/Cargo 以及 C 编译器。GDExtension 基于 4.7 API 编译并声明最低要求 4.7；后续 4.x 小版本更新需要回归测试，目前不支持 Godot 5，详见 [宿主版本与兼容性](/docs/platforms/compatibility)。如果需要转换视频，还要准备带 **libtheora/libvorbis** 的 FFmpeg（在 macOS 上可通过 Homebrew 安装 `ffmpeg-full`，Demo 构建脚本会自动优先选用它）。
 
 在仓库根目录执行：
 
@@ -101,7 +101,7 @@ module.stop_module()
 | 舞台与输入           | 固定比例逻辑舞台、黑边填充、逻辑坐标命中测试、键盘与指针输入                                                                                                                                                                                                                                                         |
 | 图片与文字           | PNG/WebP/JPEG、TTF/OTF 字体、CJK 行框修正、对白打字机效果                                                                                                                                                                                                                                                            |
 | 共享界面             | QUI/TSX、QSS、`<Embed>` 自定义槽位、主菜单、设置、回看记录、章节选择、存读档与存档预览                                                                                                                                                                                                                               |
-| 自定义内容与动态立绘 | `QuaEngineHost`（`host.gd`）通过 `register_embed(key, target)` / `unregister_embed(key)`（按 `src -> nodeId -> type` 匹配 `Callable` 工厂或现有 `Node`，支持原地重新挂载切换内容）接入 `<Embed>` 上屏内容；提供可选的 Live2D（`presentLive2D`）与 Spine（`presentSpine`）投影能力（需配合对应 GDExtension/宿主实现） |
+| 自定义内容与动态立绘 | `QuaEngineHost`（`host.gd`）通过 `register_embed(key, target)` / `unregister_embed(key)`（按 `src -> nodeId -> type` 匹配 `Callable` 工厂或现有 `Node`，支持原地重新挂载切换内容，交互事件通过 `emit_embed_event` / `RenderToLogicEvents.EMBED_EVENT` 回传）接入 `<Embed>` 上屏内容；内置 `GDCubismUserModel` 与 `SpineSprite` 探测及 QPK 资源字节解析，也可挂载自定义工厂接入外部 Live2D / Spine 扩展 |
 | 音频                 | WAV/MP3/Ogg Vorbis、多总线、增益、淡入淡出、循环、变速、暂停与 seek                                                                                                                                                                                                                                                  |
 | 视频                 | 读取 QPK 中的 Theora/Ogg；临时解码文件会在释放和退出时自动清理                                                                                                                                                                                                                                                       |
 | 图像效果             | 模糊、背景模糊、透明度/亮度遮罩、九宫格纹理与画面捕获                                                                                                                                                                                                                                                                |
@@ -109,7 +109,7 @@ module.stop_module()
 
 引擎和插件原有的 QuaScript 装饰器可以直接复用，不需要写 Godot 专属的剧本语法。界面和动画沿用逻辑舞台坐标，最后由宿主映射到屏幕窗口；渲染器只保存节点、媒体句柄和临时交互状态。
 
-需要特别注意，Godot 目标目前 **仅支持构建时静态 QPK**，会明确拒绝动态 Runtime Package 和可执行脚本模块。另外，参数化音频 EQ、非 `normal` 混合模式、图片 `drop-shadow` 以及带样式的富文本 span 目前还未和 Web 完全拉齐，模糊采样与字体栅格化效果也可能和浏览器略有差异。
+需要特别注意，Godot 目标目前 **仅支持构建时静态 QPK**，会明确拒绝动态 Runtime Package 和可执行脚本模块。另外，参数化音频 EQ、非 `normal` 混合模式、图片 `drop-shadow` 以及带样式的富文本 span 目前尚未与 Web 完全对齐，模糊采样与字体栅格化效果也可能和浏览器略有差异。
 
 目前 macOS 已经作为首批平台完成了真机运行验证；Windows 与 Linux 虽然具备对应的宿主构建路径，但仍需要在目标系统上实测编译、窗口、输入、字体、媒体与存档恢复。如果要导出独立桌面安装包，还需要另外安装版本匹配的 Godot export templates 与导出预设，并自行处理签名与分发。
 
@@ -120,9 +120,10 @@ module.stop_module()
 ```sh
 pnpm --dir demo test:godot:native
 pnpm --dir demo test:godot:package
+pnpm --dir demo test:godot:dynamic2d
 ```
 
-`test:godot:native` 会拉起真实的 Godot 渲染器，运行 QPK 里的确定性媒体夹具，检查音频 PCM 输出、视频推进/暂停/seek、字体度量、截图捕获和资源释放，报告写入 `demo/.generated/godot-native-smoke`。`test:godot:package` 则会把生成的工作区复制到仓库外部（不带编辑器缓存），检查目标隔离、无缓存启动以及篡改 QPK 后的拦截能力，使用独立临时存档目录并把结果记在 `demo/.generated/godot-package-smoke`。
+`test:godot:native` 会拉起真实的 Godot 渲染器，运行 QPK 里的确定性媒体夹具，检查音频 PCM 输出、视频推进/暂停/seek、字体度量、截图捕获和资源释放，报告写入 `demo/.generated/godot-native-smoke`。`test:godot:package` 则会把生成的工作区复制到仓库外部（不带编辑器缓存），检查目标隔离、无缓存启动以及篡改 QPK 后的拦截能力，使用独立临时存档目录并把结果记在 `demo/.generated/godot-package-smoke`。`test:godot:dynamic2d` 会在真实 Godot 4.7 窗口中验证 QPK 打包的 Live2D / Spine 模型资源解析、QUI / stage / 角色 `<Embed>` 挂载与在线 `src` 重绑定，以及 `wait: true` 动作结束与自定义 `embed/event` 回调，报告写入 `demo/.generated/godot-dynamic2d-smoke`。
 
 准备交付作品前，建议仍在真实游戏窗口里完整走一遍：开始或继续阅读、分支选择、存档、退出重启后读档、修改设置、打开回看以及隐藏或恢复 UI。如果要和 Web 端对比画面表现，请确保两边跑的是同一份剧情、资源与窗口尺寸。
 

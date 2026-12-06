@@ -1,0 +1,59 @@
+---
+title: "Native: Rust, JSC, and wgpu"
+description: "Architecture, QuaUI surfaces, media and shader compositing, mobile toolchains, C ABI 1 embedding, and OS verification limits for the Native target."
+order: 6
+---
+
+## Runtime architecture
+
+The Native host is written in Rust, runs JavaScript application code inside JavaScriptCore (JSC), and renders through wgpu. The UI layer comes from the standalone **`packages/quaui` (QuaUI)** Git submodule for TSX/QUI and QSS layout and drawing, while QuaEngine owns the event pipeline, overlay registration, QPK asset lookup, native draw command translation, and story state.
+
+```bash
+pnpm --dir packages/quaui install --frozen-lockfile
+pnpm dev:native
+pnpm native:e2e
+```
+
+These commands enable the JavaScriptCore feature automatically. The legacy QuickJS path on the Native target has been removed; after upgrading the host, regenerate native JS, QPK bundles, and `target-bundle-manifest.json`. The [Godot target](/docs/en/platforms/godot) and [Unity target](/docs/en/platforms/unity) use their own standalone QuickJS hosts and are not part of that migration.
+
+## Desktop and mobile dependencies
+
+| OS / Target | JavaScriptCore source | Prerequisites and baseline |
+| --- | --- | --- |
+| macOS | System JavaScriptCore framework | Rust, Xcode Command Line Tools (deployment target 11.0+) |
+| Linux | JavaScriptCoreGTK (4.1 recommended) | Matching development headers and system linker |
+| Windows x64 MSVC | Pinned bun-webkit / otter-jsc-sys | MSVC toolchain and pinned prebuilt download |
+| iOS / iOS Simulator | System JavaScriptCore framework | Xcode and iOS 15.4+ SDK; built via Quack `ios` / `ios-simulator` platforms |
+| Android | Bundled prebuilt JavaScriptCore (`prepare-android-jsc.py`) | Android NDK, API 28+ (Vulkan 1.1+); built via Quack `android` platform |
+
+When distributing on macOS with Hardened Runtime, allow JSC JIT in your signing entitlements. `nativeRuntime.jscVersion` in `target-bundle-manifest.json` must also match the signed host's JSC version. See [Native JavaScriptCore runtime](/docs/en/design/native-jsc-runtime) for module resolution, execution budgets, and sandbox limits, and [Native runtime and mobile stack](/docs/en/reference/native-stack) for desktop and mobile build instructions.
+
+## UI, media, shaders, and display features
+
+- **QuaUI and text layout**: Shared UI runs on `packages/quaui` (`@quajs/quaui`). See [Native and Web render parity check](/docs/en/reviews/native-web-render-parity), [Native UI authoring review](/docs/en/reviews/native-ui-authoring), [Native text layout and Web parity](/docs/en/design/native-text-layout), and [Native UI VS Code extension](/docs/en/reference/native-vscode). QSS supports only its documented controlled subset; arbitrary Web CSS properties are not accepted as QSS.
+- **Video backgrounds and shader compositing**: The Native renderer supports MP4 background video playback, full-frame crossfades, layer shader compositing, and scoped shaders driven by `@quajs/plugin-animation` timelines.
+- **On-demand verified packages**: `targets.native.build.startupAssets` separates initial startup assets from signed native packages loaded on demand to reduce cold-start time.
+- **Display, storage, and input**: Supports sRGB/ICC and HDR/EDR swapchains, Follow Display pacing up to 240 Hz, gamepad navigation, app-private save persistence (`resolveNativeProductStorage`), and mobile wgpu surface recreation.
+
+Launch desktop builds in borderless fullscreen with `--fullscreen`, or toggle with `F11` (for the demo: `pnpm --dir demo dev:native --fullscreen`). Frame-rate caps still honor player settings. On Windows DX12, the host selects Immediate presentation automatically only when running an opaque fullscreen window whose display matches the render adapter, the driver reports game VRR enabled, and the swapchain allows tearing; all other cases use FIFO. macOS tracks the active display's refresh range, and Wayland follows the compositor. Window diagnostics report the actual present mode, driver state, and queried refresh range; verify live display Hz through your driver overlay or monitor OSD.
+
+## Embed texture binding and CSS-driven pipeline planning
+
+- **Decoupled embed texture registration and slot binding (`RealRuntimeEmbedRegistry`)**: Native compiles `<Embed>` (QuaUI `<Embed>` / `embed().id(...)`) as a first-class element into a dedicated `DrawBatchPipeline::Embed` compositing pipeline (separate from static `Image` decoding), decoupling slot IDs from underlying content and textures:
+  - `register_embed_external_texture(content_key, external: ExternalEmbedTexture)`: zero-copy binding for caller-owned `wgpu::Texture` resources (supporting custom `TextureView`, `Sampler`, `EmbedAlphaMode::{Premultiplied, Straight, Opaque}`, `flip_y`, and `[f32; 4]` `uv_transform`).
+  - `register_embed_render_target(content_key, pixel_width, pixel_height, needs_depth_stencil, alpha_mode)` and `render_to_embed_target(content_key, |ctx: EmbedSurfaceRenderContext| ...)`: renderer-managed persistent `Rgba8Unorm` (and optional `Depth24PlusStencil8`) offscreen render targets so Live2D, Spine, 3D sub-scenes, or custom render pipelines can draw directly without CPU readback.
+  - Live content switching on the same `<Embed>` slot: rebind dynamically via `bind_embed_slot(slot_or_id, content_key)`, `unbind_embed_slot(slot_or_id)`, `unregister_embed_content(content_key)`, `backend().embed_slot_binding(slot_or_id)`, or per-frame `NativeEmbedRenderProvider` callbacks (`render_embed_surfaces` / `prepare_and_render_with_embed_provider`). Candidate lookup runs in order: `embed:slot:{slot_id}` → `embed:slot:{surface_id}` → `embed:src:{src}` → `{resource_id}` → `embed:id:{surface_id}`. Unbound slots skip GPU draw calls entirely (no 1×1 placeholder texture allocation), and swapping same-size textures reuses `stable_device_plan` without rebuilding vertex or index buffers.
+- **CSS-driven dynamic render pipeline and post-processing pruning**: The wgpu backend picks shaders and offscreen passes per layer and node based on active CSS/QSS styles:
+  - **Per-draw shader specialization**: Elements without filters, shadows, or gradients use passthrough shaders (`SolidColor`, `TexturedQuad`, `EmbedComposite`, `TextPlaceholder`). `GradientFill`, `BoxShadow`, `TexturedQuadFiltered`, `EmbedFiltered`, and `TextAtlasBlurred` are selected only when the element actively uses those effects.
+  - **Offscreen pass pruning**: When a container or layer has no `filter: blur(...)`, no multi-draw `opacity < 1`, no non-`normal` `blend-mode`, and no `mask`, `backdrop-filter`, or `LayerShader`, `Compositor` allocates `0` intermediate textures and `0` extra render passes.
+  - **Single-draw alpha folding and lightweight compositing**: Single-draw elements (such as `<Embed style={{ opacity: 0.8 }}>` and opacity-only wrappers around them) fold opacity straight into vertex alpha (`0` offscreen passes). Multi-draw groups with only `opacity < 1` or 2D affine `transform` use `COMPOSITE_FAST_WGSL`. Inactive `:hover` / `:focus` / `:active` rules incur zero GPU cost while idle, and fully transparent media box backgrounds or zero-blur zero-offset shadows are culled before vertex assembly.
+
+## Current verification boundaries
+
+- **2026-09-21 migration validation**: Covered macOS runtime, native app launch, dynamic QPK loading, demo E2E flow, and Windows cross-compile checks; see [Native JavaScriptCore migration validation (2026-09-21)](/docs/en/reviews/native-jsc-migration-2026-09-21).
+- **2026-11-21 mobile readiness review**: Covered blur pipelines, atlas budgets, and mobile performance hotspots; see [Native renderer mobile performance review (2026-11-21)](/docs/en/reviews/native-renderer-mobile-performance-2026-11-21).
+- **Not yet covered**: Real Windows linking and JIT execution, live Linux runs, and long-session iOS/Android physical-device playtests and release builds. Offscreen GPU readback, compilation checks, and real OS window presentation are separate validation tiers—always test on target hardware before release.
+
+## Export as a native library for parent apps
+
+`quack project build --target native --embedded --all` exports C ABI 1 dynamic and static libraries together with a standalone Cocoa parent-window example. The parent app owns the Metal view, main event loop, and navigation; an isolated JSC VM receives `open` and `cancel` commands, emits business results, and sends `close` / `closed` once cleanup completes. For configuration, file locking, hash pinning, signing, and input limits, see the Native parent app section of [Embedding exported modules](/docs/en/guides/exported-module) and [Native C ABI 1 SDK](/docs/en/reference/native-sdk). This embedded library target currently builds for the local macOS architecture only (the Editor's private compositor preview does not use this entry) and does not yet provide Windows, Linux, mobile embedded SDKs, or IME input support.

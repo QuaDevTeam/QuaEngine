@@ -6,7 +6,7 @@ order: 1
 
 ## 独立剧本模块
 
-`.qs` 文件编译为默认工厂，接收 `Scope` 并返回故事步骤。模块脚本用于导入与类型声明；setup 脚本在创建步骤时执行。
+`.qs` 文件编译为默认导出的工厂函数，接收 `Scope` 并返回故事步骤。模块脚本用于导入与类型声明；setup 脚本在创建步骤时执行。
 
 ```qs
 <script lang="ts">
@@ -42,7 +42,7 @@ const name = scope.playerName
 
 连续的装饰器会附着在紧随其后的台词上，在台词显示前依次执行。中间一旦空行，附着关系就会断开，变成一个独立的动作步骤，编辑器的可视化表单也遵循同一规则。要撤掉背景需要显式写 `@ClearBackground()`；不写背景装饰器则默认沿用上一幕的背景。
 
-背景、音频和动画等装饰器分别来自对应功能包的 `./script-compiler` 入口。需要注意，往引擎里启用运行时插件，和在编译阶段开启装饰器识别，是两件独立的事情——只安装功能包并不代表编译器会自动接好装饰器。
+背景、音频和动画等装饰器分别来自对应功能包的 `./script-compiler` 入口。在引擎里注册运行时插件，与在编译阶段启用装饰器解析是两件独立的事；只安装功能包不会自动让编译器识别它的装饰器。
 
 ## 选择、目标与场景导航
 
@@ -67,4 +67,4 @@ const name = scope.playerName
 
 推荐在 QuaEngine Editor 或 VS Code 扩展中编辑，获得诊断、补全、悬浮提示与定义跳转。出现编译错误时先修复最早的语法问题，再检查装饰器目录与项目配置。
 
-完整语言、配置和 TypeScript 宿主示例见 [QuaScript 参考](/docs/reference/quascript) 与 [插件与装饰器 API](/docs/reference/api/plugins)。
+语法细节、编译器配置和 TypeScript 宿主示例见 [QuaScript 参考](/docs/reference/quascript) 与 [插件与装饰器 API](/docs/reference/api/plugins)。

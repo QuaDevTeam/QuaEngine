@@ -4,7 +4,7 @@ description: "@quajs/script-compiler、@quajs/quack、@quajs/vite-plugin、@quaj
 order: 5
 ---
 
-本页覆盖 QuaEngine 的剧本编译、多目标资源与项目打包、Vite 开发集成、项目诊断、语言服务以及通用工具库 API。
+QuaEngine 的编译与工具链包涵盖剧本编译、多目标资源与项目打包、Vite 开发集成、项目静态检查、语言服务及通用工具库。
 
 ---
 
@@ -26,13 +26,13 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 
 | 函数 / 类 | 签名与核心方法 | 说明 |
 | --- | --- | --- |
-| `compileQuaScript` / `compileQuaScriptAsync` | `(source, options?) => string \| Promise<string>` | 编译内联或脚本片段为可执行 JS/TS 代码；`options` 支持 `autoCollectDecorators`、`decoratorMappings`、`projectRoot`、`hotReload`、`decoratorCompilers`、`runtimeModule` |
-| `compileQuaScriptModuleToTs` / `compileQuaScriptModuleToTsAsync` | `(source, options?) => string \| Promise<string>` | 将独立 `.qs` 模块（含 `<script lang="ts">` 与 `Scope` 声明）编译为类型完整 TypeScript 模块 |
+| `compileQuaScript` / `compileQuaScriptAsync` | `(source, options?) => string \| Promise<string>` | 将内联或脚本片段编译为可执行 JS/TS 代码；`options` 支持 `autoCollectDecorators`、`decoratorMappings`、`projectRoot`、`hotReload`、`decoratorCompilers`、`runtimeModule` |
+| `compileQuaScriptModuleToTs` / `compileQuaScriptModuleToTsAsync` | `(source, options?) => string \| Promise<string>` | 将独立 `.qs` 模块（含 `<script lang="ts">` 与 `Scope` 声明）编译为带完整类型的 TypeScript 模块 |
 | `QuaScriptParser` | `parse(source): ParsedQuaScript`、`static scanTemplateText(text)` | 词法与语法解析器 |
 | `QuaScriptTransformer` | `registerDecoratorCompilers`、`transformSource`、`transformSourceWithMap`、`transformModuleSource`、`transformModuleSourceWithMap`、`transformParsedModuleSource` | 将 AST 转换为带 Source Map 的运行时步骤代码 |
-| `PluginAwareQuaScriptTransformer` | `createPluginAwareTransformer`、`createPluginAwareTransformerAsync` | 自动整合 `@quajs/plugin-discovery` 发现的插件装饰器编译器 |
+| `PluginAwareQuaScriptTransformer` | `createPluginAwareTransformer`、`createPluginAwareTransformerAsync` | 自动加载 `@quajs/plugin-discovery` 发现的插件装饰器编译器 |
 | `HotReloadAwareTransformer` & `HotReloadManager` | `createHotReloadAwareTransformer`、`getHotReloadManager`、`resetHotReloadManager` | 开发期保留当前执行点的剧本热更新支持 |
-| `quaScriptPlugin(options?)` | Vite 插件工厂 | 单独集成 `.qs` 编译到 Vite（完整项目推荐使用 `@quajs/vite-plugin`） |
+| `quaScriptPlugin(options?)` | Vite 插件工厂 | 将 `.qs` 编译单独接入 Vite（完整项目建议使用 `@quajs/vite-plugin`） |
 
 ### 格式化、Lint、大纲与本地化工具
 
@@ -52,14 +52,14 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 
 | 符号 | 核心方法 / 职责 |
 | --- | --- |
-| `defineConfig(config: QuackConfig)` | 强类型 `quack.config.ts` 声明辅助 |
+| `defineConfig(config: QuackConfig)` | `quack.config.ts` 类型化配置辅助函数 |
 | `QuackBundler` | `bundle(manifestName?)`、`bundleWorkspace()`、`bundleWorkspaceBundle(def, wsConfig)`、`getConfig()`、`addPlugin(plugin)`、`removePlugin(name)` |
 | `QPKBundler` / `ZipBundler` / `WorkspaceManager` / `PatchGenerator` / `VersionManager` | QPK 二进制封包、ZIP 封包、多包工作区管理、增量差分补丁生成与版本对比 |
 | `buildLocalePack(options)` | 构建独立语言包 Runtime QPK |
 | 媒体与分析工具 | `AssetDetector`、`MediaMetadataExtractor`、`MetadataGenerator`、`EncryptionManager`、`PluginManager` |
 | QPK 签名与校验 | `readQpkBundle`、`readQpkSummary`、`signQpkFile`、`verifyQpkFile`、`signRuntimePackageManifest`、`verifyRuntimePackageSignature`、`createRuntimePackageSignaturePayload`、`stripRuntimePackageSignature`、`canonicalJson`、`base64UrlEncode` / `base64UrlDecode`、`readKeyFile` |
 
-### 多目标项目构建与隔离校验（`./project` & `.`）
+### 多目标项目构建与隔离校验（`./project` 与 `.`）
 
 - **项目配置加载与诊断**：`findQuaProjectConfigFile`、`loadQuaProjectConfig`、`tryLoadQuaProjectConfig`、`validateQuaProjectConfig`、`normalizeQuaProjectConfig`、`doctorQuaProjectConfig`、`createQuaHostCompatibility`。
 - **多目标生产构建**：`buildQuaProjectProduction`、`buildQuaProjectCocosWorkspace`、`buildQuaProjectGodotWorkspace`、`buildQuaProjectUnityWorkspace`、`buildQuaProjectEmbeddedModule`、`syncQuaProjectCocos`。
@@ -102,7 +102,7 @@ export default defineConfig({
 ## `@quajs/project-inspector`
 
 - **子路径导出**：`.`
-- 面向编辑器、CI 与静态分析，一次性采集整个 QuaEngine 项目的故事树、Runtime QPK 依赖图、包健康度与资源血缘。
+- 供编辑器、CI 与静态分析使用，用于采集 QuaEngine 项目的故事树、Runtime QPK 依赖图、包健康度与资源血缘。
 - **核心导出**：
   - `QuaProjectInspector` / `createQuaProjectInspector(options: QuaProjectInspectorOptions)`
   - 剧本故事分析：`collectQuaScriptStoryDiagnostics`、`getQuaScriptStoryDefinitions`、`getQuaScriptStoryTargetCompletions`
@@ -131,7 +131,7 @@ export default defineConfig({
 
 ### `@quajs/utils`（`packages/utils/common`）
 
-| 能力域 | 导出函数 |
+| 分类 | 导出函数 |
 | --- | --- |
 | **集合与对象** | `chunk`、`compact`、`difference`、`findIndex`、`findLastIndex`、`flattenArray`、`groupBy`、`intersection`、`partition`、`sample`、`sampleSize`、`shuffle`、`sortBy`、`union`、`uniq`、`uniqBy`；`deepClone`、`deepMerge`、`isPlainObject`、`omit`、`pick`、`hasPath`、`getPath`、`setPath`、`flatten`、`unflatten` |
 | **函数与 ID** | `debounce`、`throttle`、`once`、`memoize`、`curry`、`pipe`、`compose`、`partial`、`negate`、`retry`；`generateId`、`generateUUID`、`generateNanoId`、`generateTimestampId`、`generateShortId`、`generateSecureId` |
