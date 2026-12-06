@@ -4,6 +4,12 @@ export type * from './contracts/bridge.js'
 export type * from './contracts/git.js'
 export type * from './contracts/language.js'
 export type * from './contracts/project.js'
+export {
+  effectiveAssetKind,
+  isDynamicModelPath,
+  isPairedModelJsonPath,
+  isServableAssetEntry,
+} from './contracts/project.js'
 export type * from './contracts/terminal.js'
 export type * from './contracts/writing.js'
 export type * from './plugins/contracts.js'

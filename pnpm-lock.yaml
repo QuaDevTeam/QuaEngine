@@ -1831,6 +1831,9 @@ importers:
       '@quajs/assets':
         specifier: workspace:*
         version: link:../../core/assets
+      '@quajs/editor-core':
+        specifier: workspace:*
+        version: link:../../editor/core
       '@quajs/engine':
         specifier: workspace:*
         version: link:../../core/engine
@@ -1883,6 +1886,9 @@ importers:
       '@quajs/assets':
         specifier: workspace:*
         version: link:../../core/assets
+      '@quajs/editor-core':
+        specifier: workspace:*
+        version: link:../../editor/core
       '@quajs/engine':
         specifier: workspace:*
         version: link:../../core/engine

@@ -28,6 +28,7 @@ Renderer entries project `view.plugins.live2d`, `character.metadata.live2d`, `vi
 - `@quajs/plugin-live2d/contracts`: platform-neutral projection types, `parseLive2DModel3Manifest`, `resolveCharacterLive2DProjection`, `resolveModelRelativeAssetPath`, and pipeline helpers (`Live2DRenderToLogicEvents.MOTION_ENDED`, `ERROR`, `emitLive2DRenderToLogic`, `onLive2DRenderToLogic`).
 - `@quajs/plugin-live2d/animation`: `LIVE2D_ANIMATION_TARGET_KIND` (`'live2dInstance'`), `live2dInstanceTarget(id)`, `projectLive2DInstance`.
 - `@quajs/plugin-live2d/script-compiler`: `live2dDecoratorMappings`, `createLive2DDecoratorCompiler`, and script asset preloading hints.
+- `@quajs/plugin-live2d/editor`, `@quajs/plugin-live2d/indexer`, `@quajs/plugin-live2d/editor.css`: Editor devtools plugin (`live2dEditorPlugin`, `live2dEditorIndexer`) bundled in the official marketplace catalog (`catalog.json` / `official-packages.json`) for `.model3.json` / Live2D inspection and interactive preview alongside Assets Browser `'model'` entries, Character Browser `dynamicBindings`, and Animation Editor `live2dInstance:<id>` tracks.
 
 ## Apache-2.0 Driver-Injection Setup
 

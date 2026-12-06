@@ -26,7 +26,7 @@ or renderer plugin. It adds no QuaScript syntax or decorators.
   discard before automatic selection, and unrelated/newer navigation cancels
   stale switch actions. Match only existing worker metadata via `acceptsSource`
   and receive locations through `revealSource`; do not execute project source.
-- Literal names/IDs, profile array insertion/removal and JSON manifest
+- Literal names/IDs, profile array insertion/removal, dynamic bindings (`bindCharacterLive2D`, `bindCharacterSpine`, and `metadata.{live2d,spine,embed}` indexed alongside expressions/profiles), and JSON manifest
   expression/path changes become undoable Monaco drafts through `applyEdit`.
   Preserve comments/unrelated properties; reject stale revisions and dirty files.
   ID/reference refactoring is not implemented. Dynamic/shared fields open source.

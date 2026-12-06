@@ -6,6 +6,7 @@ import type {
 import type {
   CharacterAsset,
   CharacterCatalog,
+  CharacterDynamicBinding,
   CharacterField,
   CharacterRecord,
   SourceTarget,
@@ -49,7 +50,7 @@ export function createCharacterForms(context: ViewContext) {
       ${field('名称', character.displayName)}${field('ID', character.id)}
       ${character.aliases.length ? html`<p>别名：${character.aliases.join('、')}</p>` : nothing}
       ${character.warnings.map(warning => html`<p class="character-warning">${warning}</p>`)}
-      ${character.remove ? removeButton('移除角色定义', character.remove) : nothing}${context.expressionEditor}`, context.details)
+      ${character.remove ? removeButton('移除角色定义', character.remove) : nothing}${dynamicBindingsSection(character)}${context.expressionEditor}`, context.details)
     if (!character.expressions.some(expression => expression.name === context.selectedExpression))
       context.selectedExpression = character.expressions[0]?.name ?? '基础立绘'
     const selected = character.expressions.find(expression => expression.name === context.selectedExpression)
@@ -217,6 +218,51 @@ export function createCharacterForms(context: ViewContext) {
       void context.apply(target, '')
     })
     return control
+  }
+
+  function dynamicBindingsSection(character: CharacterRecord) {
+    const bindings = character.dynamicBindings
+    if (!bindings?.length)
+      return nothing
+    const root = context.project?.root
+    const generation = context.generation
+    const kindLabel: Record<CharacterDynamicBinding['kind'], string> = {
+      live2d: 'Live2D',
+      spine: 'Spine',
+      embed: 'Embed',
+    }
+    const assetLabel: Record<CharacterDynamicBinding['kind'], string> = {
+      live2d: '模型',
+      spine: '骨骼',
+      embed: '源',
+    }
+    return html`<div class="character-dynamic-section">
+      <h3>动态渲染绑定</h3>
+      ${bindings.map((binding) => {
+        let thumb: HTMLImageElement | typeof nothing = nothing
+        if (binding.previewAssetPath && root && context.visible) {
+          const img = element<HTMLImageElement>(html`<img class="character-dynamic-thumb" alt=${`${character.id.value} ${kindLabel[binding.kind]}`}>`)
+          void context.context.assetUrl(root, binding.previewAssetPath, true).then((url) => {
+            if (generation === context.generation && context.visible)
+              img.src = url
+          }).catch(() => {})
+          thumb = img
+        }
+        return html`<div class="character-dynamic-binding" data-dynamic-kind=${binding.kind}>
+          <div class="character-dynamic-head">
+            <span class="character-dynamic-badge">${kindLabel[binding.kind]}</span>
+            ${context.source(binding.source, '绑定源码')}
+          </div>
+          ${thumb}
+          ${binding.assetPath ? field(assetLabel[binding.kind], binding.assetPath) : nothing}
+          ${binding.atlasPath ? field('图集', binding.atlasPath) : nothing}
+          ${binding.skin ? html`<p class="character-dynamic-meta">皮肤：${binding.skin}</p>` : nothing}
+          ${binding.idleMotion ? html`<p class="character-dynamic-meta">待机动作：${binding.idleMotion}</p>` : nothing}
+          ${binding.expressions.length ? html`<p class="character-dynamic-meta">${binding.kind === 'spine' ? '皮肤' : '表情'}：${binding.expressions.slice(0, 8).join('、')}</p>` : nothing}
+          ${binding.motions.length ? html`<p class="character-dynamic-meta">动作：${binding.motions.slice(0, 8).join('、')}</p>` : nothing}
+        </div>`
+      })}
+    </div>`
   }
 
   function newCharacter(focus = true, registration?: string): void {

@@ -1,11 +1,13 @@
 import type {
   EditorDocument,
+  EditorFileKind as EditorFileEntryKind,
   EditorPluginIndexContext,
   EditorProjectIndexer,
 } from '@quajs/editor-core'
 import type {
   CharacterAsset,
   CharacterCatalog,
+  CharacterDynamicBinding,
   CharacterField,
   CharacterRecord,
 } from '../contracts.js'
@@ -57,6 +59,16 @@ export async function indexCharacters(
   }
   const source = new StaticSources(context.root, documents)
   const profiles: { value: StaticValue, call: ts.CallExpression }[] = []
+  interface StandaloneDynamicCall {
+    kind: 'live2d' | 'spine'
+    characterId: string
+    source: { path: string, line: number, column: number }
+    asset?: StaticValue
+    atlas?: StaticValue
+    skin?: string
+    idleMotion?: string
+  }
+  const standaloneBindings = new Map<string, StandaloneDynamicCall[]>()
   for (const file of source.files) {
     // A syntax error invalidates source edits; keep it visible instead of inventing a profile.
     const diagnostics = (
@@ -73,6 +85,36 @@ export async function indexCharacters(
       if (profiles.length >= 2000)
         return
       if (ts.isCallExpression(node)) {
+        const bindingCall = source.dynamicBindingCall(node.expression)
+        if (bindingCall) {
+          const offset = bindingCall.withEngine ? 1 : 0
+          const charArg = source.evaluate(node.arguments[offset])
+          const secondArg = source.evaluate(node.arguments[offset + 1])
+          const thirdArg = source.evaluate(node.arguments[offset + 2])
+          const characterId = typeof charArg?.scalar === 'string' ? charArg.scalar.trim() : ''
+          if (characterId) {
+            const fields = secondArg?.fields ?? thirdArg?.fields
+            const asset = bindingCall.kind === 'live2d'
+              ? (typeof secondArg?.scalar === 'string' ? secondArg : fields?.get('model'))
+              : (typeof secondArg?.scalar === 'string' ? secondArg : fields?.get('skeleton'))
+            const atlas = bindingCall.kind === 'spine' ? fields?.get('atlas') : undefined
+            const skinVal = fields?.get('skin')?.scalar
+            const idleVal = bindingCall.kind === 'live2d'
+              ? (fields?.get('idleMotion')?.scalar ?? fields?.get('motion')?.scalar)
+              : (fields?.get('idleAnimation')?.scalar ?? fields?.get('animation')?.scalar)
+            const list = standaloneBindings.get(characterId) ?? []
+            list.push({
+              kind: bindingCall.kind,
+              characterId,
+              source: source.location(node),
+              asset,
+              atlas,
+              skin: typeof skinVal === 'string' ? skinVal : undefined,
+              idleMotion: typeof idleVal === 'string' ? idleVal : undefined,
+            })
+            standaloneBindings.set(characterId, list)
+          }
+        }
         const api = source.registration(node.expression)
         if (
           api === 'registerCharacter'
@@ -315,6 +357,156 @@ export async function indexCharacters(
         'spriteBase 使用动态短名称；在源码中定义 sprites / expressions 或关联差分清单后可列出差分。',
       )
     }
+
+    const dynamicBindings: CharacterDynamicBinding[] = []
+    const metadataField = field('metadata')
+    const metaSpecs: Array<{
+      kind: 'live2d' | 'spine' | 'embed'
+      loc: { path: string, line: number, column: number }
+      asset?: StaticValue
+      atlas?: StaticValue
+      skin?: string
+      idleMotion?: string
+    }> = []
+
+    const metaLive2D = metadataField?.fields?.get('live2d')
+    if (metaLive2D) {
+      const modelVal = typeof metaLive2D.scalar === 'string' ? metaLive2D : metaLive2D.fields?.get('model')
+      const idleVal = metaLive2D.fields?.get('idleMotion')?.scalar ?? metaLive2D.fields?.get('motion')?.scalar
+      metaSpecs.push({
+        kind: 'live2d',
+        loc: source.location(metaLive2D.node),
+        asset: modelVal,
+        idleMotion: typeof idleVal === 'string' ? idleVal : undefined,
+      })
+    }
+    const metaSpine = metadataField?.fields?.get('spine')
+    if (metaSpine) {
+      const skelVal = typeof metaSpine.scalar === 'string' ? metaSpine : metaSpine.fields?.get('skeleton')
+      const skinVal = metaSpine.fields?.get('skin')?.scalar
+      const idleVal = metaSpine.fields?.get('idleAnimation')?.scalar ?? metaSpine.fields?.get('animation')?.scalar
+      metaSpecs.push({
+        kind: 'spine',
+        loc: source.location(metaSpine.node),
+        asset: skelVal,
+        atlas: metaSpine.fields?.get('atlas'),
+        skin: typeof skinVal === 'string' ? skinVal : undefined,
+        idleMotion: typeof idleVal === 'string' ? idleVal : undefined,
+      })
+    }
+    const metaEmbed = metadataField?.fields?.get('embed')
+    if (metaEmbed) {
+      const srcVal = typeof metaEmbed.scalar === 'string' ? metaEmbed : metaEmbed.fields?.get('src') ?? metaEmbed.fields?.get('nodeId') ?? metaEmbed.fields?.get('type')
+      metaSpecs.push({
+        kind: 'embed',
+        loc: source.location(metaEmbed.node),
+        asset: srcVal,
+      })
+    }
+    for (const callSpec of standaloneBindings.get(record.id.value) ?? []) {
+      metaSpecs.push({
+        kind: callSpec.kind,
+        loc: callSpec.source,
+        asset: callSpec.asset,
+        atlas: callSpec.atlas,
+        skin: callSpec.skin,
+        idleMotion: callSpec.idleMotion,
+      })
+    }
+
+    for (const spec of metaSpecs) {
+      const assetField = spec.asset ? textField(spec.asset) : undefined
+      const atlasField = spec.atlas ? textField(spec.atlas) : undefined
+      let resolvedAssetPath: string | undefined
+      let previewAssetPath: string | undefined
+      const expressions: string[] = []
+      const motions: string[] = []
+
+      if (spec.kind === 'live2d' && assetField?.value) {
+        resolvedAssetPath = dynamicAssetPath(assetField.value, context, ['document'], 'live2d')
+        if (resolvedAssetPath && resolvedAssetPath.toLowerCase().endsWith('.json')) {
+          try {
+            const doc = await readCachedDocument(resolvedAssetPath)
+            const parsed = JSON.parse(doc.text) as Record<string, unknown>
+            const refs = (parsed.FileReferences ?? {}) as Record<string, unknown>
+            const dir = resolvedAssetPath.includes('/') ? resolvedAssetPath.slice(0, resolvedAssetPath.lastIndexOf('/') + 1) : ''
+            if (Array.isArray(refs.Textures)) {
+              const firstTex = refs.Textures.find((t): t is string => typeof t === 'string')
+              if (firstTex)
+                previewAssetPath = dynamicAssetPath(dir + firstTex, context, ['image'], 'live2d')
+            }
+            if (Array.isArray(refs.Expressions)) {
+              for (const exp of refs.Expressions) {
+                const name = (exp as Record<string, unknown>)?.Name
+                if (typeof name === 'string')
+                  expressions.push(name)
+              }
+            }
+            if (refs.Motions && typeof refs.Motions === 'object' && !Array.isArray(refs.Motions)) {
+              motions.push(...Object.keys(refs.Motions as Record<string, unknown>))
+            }
+          }
+          catch {
+            // Ignore malformed model3.json during character indexing
+          }
+        }
+      }
+      else if (spec.kind === 'spine' && assetField?.value) {
+        resolvedAssetPath = dynamicAssetPath(assetField.value, context, ['document', 'model'], 'spine')
+        const resolvedAtlasPath = atlasField?.value
+          ? dynamicAssetPath(atlasField.value, context, ['document'], 'spine')
+          : resolvedAssetPath?.replace(/\.(?:json|skel)$/i, '.atlas')
+        const atlasEntry = resolvedAtlasPath && context.entries.find(e => e.path === resolvedAtlasPath)
+        if (atlasEntry) {
+          try {
+            const atlasDoc = await readCachedDocument(atlasEntry.path)
+            const firstLine = atlasDoc.text.split(/\r?\n/).find(line => line.trim() && !line.includes(':'))?.trim()
+            if (firstLine) {
+              const dir = atlasEntry.path.includes('/') ? atlasEntry.path.slice(0, atlasEntry.path.lastIndexOf('/') + 1) : ''
+              previewAssetPath = dynamicAssetPath(dir + firstLine, context, ['image'], 'spine')
+            }
+          }
+          catch {}
+        }
+        if (resolvedAssetPath && resolvedAssetPath.toLowerCase().endsWith('.json')) {
+          try {
+            const skelDoc = await readCachedDocument(resolvedAssetPath)
+            const parsed = JSON.parse(skelDoc.text) as Record<string, unknown>
+            if (Array.isArray(parsed.skins)) {
+              for (const item of parsed.skins) {
+                const name = (item as Record<string, unknown>)?.name
+                if (typeof name === 'string')
+                  expressions.push(name)
+              }
+            }
+            else if (parsed.skins && typeof parsed.skins === 'object') {
+              expressions.push(...Object.keys(parsed.skins as Record<string, unknown>))
+            }
+            if (parsed.animations && typeof parsed.animations === 'object') {
+              motions.push(...Object.keys(parsed.animations as Record<string, unknown>))
+            }
+          }
+          catch {}
+        }
+      }
+
+      dynamicBindings.push({
+        kind: spec.kind,
+        source: spec.loc,
+        assetPath: assetField,
+        resolvedAssetPath,
+        atlasPath: atlasField,
+        skin: spec.skin,
+        idleMotion: spec.idleMotion,
+        previewAssetPath,
+        expressions,
+        motions,
+      })
+    }
+
+    if (dynamicBindings.length)
+      record.dynamicBindings = dynamicBindings
+
     result.characters.push(record)
   }
   const counts = new Map<string, number>()
@@ -332,20 +524,52 @@ export async function indexCharacters(
   for (const record of result.characters) {
     if (record.id.edit && record.displayName.edit?.path === record.id.edit.path && record.displayName.edit.start === record.id.edit.start)
       record.displayName.edit = undefined
+    const dynamicFields = (record.dynamicBindings ?? []).flatMap(binding => [binding.assetPath?.edit, binding.atlasPath?.edit])
     const keys = new Set(
-      [record.id.edit, record.displayName.edit]
+      [record.id.edit, record.displayName.edit, ...dynamicFields]
         .filter(Boolean)
         .map(edit => `${edit!.path}:${edit!.start}`),
     )
     for (const key of keys) uses.set(key, (uses.get(key) ?? 0) + 1)
   }
   for (const record of result.characters) {
-    for (const field of [record.id, record.displayName]) {
+    const dynamicFields = (record.dynamicBindings ?? []).flatMap(binding => [binding.assetPath, binding.atlasPath].filter((item): item is CharacterField => Boolean(item)))
+    for (const field of [record.id, record.displayName, ...dynamicFields]) {
       if (field.edit && uses.get(`${field.edit.path}:${field.edit.start}`)! > 1)
         field.edit = undefined
     }
   }
   return result
+
+  async function readCachedDocument(path: string): Promise<EditorDocument> {
+    const cached = documents.get(path)
+    if (cached)
+      return cached
+    const doc = await context.readDocument(path)
+    documents.set(path, doc)
+    return doc
+  }
+}
+
+function dynamicAssetPath(
+  name: string,
+  context: EditorPluginIndexContext,
+  kinds: readonly EditorFileEntryKind[],
+  pluginFolder: 'live2d' | 'spine',
+): string | undefined {
+  if (/^(?:[a-z]+:|[/\\])/i.test(name) || name.split(/[\\/]/).includes('../..'))
+    return undefined
+  const clean = normalizePath(name)
+  const candidates = new Set([
+    clean,
+    `assets/${clean}`,
+    `assets/${pluginFolder}/${clean}`,
+    `assets/characters/${clean.replace(/^characters\//, '')}`,
+  ])
+  const match = context.entries.find(
+    entry => kinds.includes(entry.kind) && candidates.has(entry.path),
+  )
+  return match?.path
 }
 
 function assetPath(

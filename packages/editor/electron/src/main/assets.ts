@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { Readable } from 'node:stream'
+import { isServableAssetEntry } from '@quajs/editor-core'
 import { protocol } from 'electron'
 import { projectPath } from '../project-service/asset-files.js'
 
@@ -29,6 +30,10 @@ const MIME: Record<string, string> = {
   '.mov': 'video/quicktime',
   '.m4v': 'video/mp4',
   '.ogv': 'video/ogg',
+  '.moc3': 'application/octet-stream',
+  '.skel': 'application/octet-stream',
+  '.atlas': 'text/plain; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
 }
 
 /** Session URLs expose indexed media only, never a general-purpose file protocol. */
@@ -55,9 +60,9 @@ export class AssetProtocol {
   url(root: string, path: string, thumbnail: boolean): string {
     const project = this.current()
     const entry = project?.entries.find(entry => entry.path === path)
-    if (!project || root !== project.root || !entry || !['image', 'audio', 'video'].includes(entry.kind))
+    if (!project || root !== project.root || !isServableAssetEntry(entry, project.entries))
       throw new Error('媒体已移除或项目已切换。')
-    return `qua-asset://${this.token}/${encodeURIComponent(path)}?v=${entry.modified}&thumbnail=${thumbnail ? '1' : '0'}`
+    return `qua-asset://${this.token}/${encodeURIComponent(path)}?v=${entry!.modified}&thumbnail=${thumbnail ? '1' : '0'}`
   }
 
   private async respond(request: Request): Promise<Response> {
@@ -70,7 +75,7 @@ export class AssetProtocol {
       return new Response(null, { status: 403 })
     const path = decodeURIComponent(url.pathname.slice(1))
     const entry = project.entries.find(entry => entry.path === path)
-    if (!entry || !['image', 'audio', 'video'].includes(entry.kind))
+    if (!entry || !isServableAssetEntry(entry, project.entries))
       return new Response(null, { status: 404 })
     const canonical = await projectPath(project.root, path)
     if (token !== this.token)

@@ -2,6 +2,7 @@ import { iconButtonView } from '@quajs/editor-controls'
 import { html, render } from 'lit'
 import { unsafeHTML } from 'lit/directives/unsafe-html.js'
 import { icon } from '../../shared/icons'
+import { mountStandaloneModelPreview } from './model-preview'
 import '../theme/controller'
 import '@quajs/editor-controls/styles.scss'
 import './popout.scss'
@@ -34,15 +35,23 @@ function failed() {
   render(empty, stage)
 }
 empty.remove()
-render(source && ['image', 'audio', 'video'].includes(kind)
-  ? kind === 'image'
-    ? html`<img class="asset-preview-media" alt=${name} src=${source} @error=${failed}>`
-    : kind === 'audio'
-      ? html`<audio class="asset-preview-media" controls preload="metadata" src=${source} @error=${failed}></audio>`
-      : html`<video class="asset-preview-media" controls preload="metadata" src=${source} @error=${failed}></video>`
-  : empty, stage)
-if (!source || !['image', 'audio', 'video'].includes(kind))
-  empty.hidden = false
+if (source && kind === 'model') {
+  void mountStandaloneModelPreview(stage, { source, name }).then((ok) => {
+    if (!ok)
+      failed()
+  }).catch(failed)
+}
+else {
+  render(source && ['image', 'audio', 'video'].includes(kind)
+    ? kind === 'image'
+      ? html`<img class="asset-preview-media" alt=${name} src=${source} @error=${failed}>`
+      : kind === 'audio'
+        ? html`<audio class="asset-preview-media" controls preload="metadata" src=${source} @error=${failed}></audio>`
+        : html`<video class="asset-preview-media" controls preload="metadata" src=${source} @error=${failed}></video>`
+    : empty, stage)
+  if (!source || !['image', 'audio', 'video'].includes(kind))
+    empty.hidden = false
+}
 
 document.querySelector<HTMLButtonElement>('#asset-close')!.onclick = () => void window.quaAssetPreview?.close()
 window.addEventListener('keydown', (event) => {

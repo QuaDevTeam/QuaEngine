@@ -17,6 +17,18 @@ export interface CharacterAsset {
   source?: EditorSourceLocation
   edit?: SourceTarget
 }
+export interface CharacterDynamicBinding {
+  kind: 'live2d' | 'spine' | 'embed'
+  source: EditorSourceLocation
+  assetPath?: CharacterField
+  resolvedAssetPath?: string
+  atlasPath?: CharacterField
+  skin?: string
+  idleMotion?: string
+  previewAssetPath?: string
+  expressions: string[]
+  motions: string[]
+}
 export interface CharacterExpression {
   name: string
   source: EditorSourceLocation
@@ -33,6 +45,7 @@ export interface CharacterRecord {
   manifest?: EditorSourceLocation
   expressions: CharacterExpression[]
   base: CharacterAsset[]
+  dynamicBindings?: CharacterDynamicBinding[]
   addExpression?: SourceTarget
   remove?: SourceTarget
   warnings: string[]

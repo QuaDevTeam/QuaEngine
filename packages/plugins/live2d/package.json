@@ -34,7 +34,16 @@
     "./script-compiler": {
       "types": "./dist/script-compiler.d.ts",
       "import": "./dist/script-compiler.js"
-    }
+    },
+    "./editor": {
+      "types": "./dist/editor.d.ts",
+      "import": "./dist/editor.js"
+    },
+    "./indexer": {
+      "types": "./dist/indexer.d.ts",
+      "import": "./dist/indexer.js"
+    },
+    "./editor.css": "./dist/editor.css"
   },
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -75,6 +84,7 @@
   },
   "devDependencies": {
     "@quajs/assets": "workspace:*",
+    "@quajs/editor-core": "workspace:*",
     "@quajs/engine": "workspace:*",
     "@quajs/pipeline": "workspace:*",
     "@quajs/plugin-animation": "workspace:*",
@@ -89,6 +99,14 @@
       "title": "Live2D",
       "runtime": {
         "entry": "."
+      },
+      "devtools": {
+        "apiVersion": 1,
+        "entry": "./dist/editor.js",
+        "export": "live2dEditorPlugin",
+        "indexer": "./dist/indexer.js",
+        "indexerExport": "live2dEditorIndexer",
+        "style": "./dist/editor.css"
       }
     },
     "type": "plugin",

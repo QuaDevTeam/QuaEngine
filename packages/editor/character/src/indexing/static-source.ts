@@ -156,7 +156,10 @@ export class StaticSources {
     )
   }
 
-  registration(node: ts.Expression): string | undefined {
+  resolveModuleImport(
+    node: ts.Expression,
+    modules: readonly string[],
+  ): { module: string, name: string } | undefined {
     let symbol = this.checker.getSymbolAtLocation(
       ts.isPropertyAccessExpression(node) ? node.name : node,
     )
@@ -169,9 +172,12 @@ export class StaticSources {
         !declaration.isTypeOnly
         && !declaration.parent.parent.isTypeOnly
         && ts.isStringLiteral(statement.moduleSpecifier)
-        && statement.moduleSpecifier.text === '@quajs/character'
+        && modules.includes(statement.moduleSpecifier.text)
       ) {
-        return (declaration.propertyName ?? declaration.name).text
+        return {
+          module: statement.moduleSpecifier.text,
+          name: (declaration.propertyName ?? declaration.name).text,
+        }
       }
     }
     if (ts.isPropertyAccessExpression(node)) {
@@ -182,11 +188,31 @@ export class StaticSources {
         if (
           !declaration.parent.isTypeOnly
           && ts.isStringLiteral(statement.moduleSpecifier)
-          && statement.moduleSpecifier.text === '@quajs/character'
+          && modules.includes(statement.moduleSpecifier.text)
         ) {
-          return node.name.text
+          return {
+            module: statement.moduleSpecifier.text,
+            name: node.name.text,
+          }
         }
       }
+    }
+    return undefined
+  }
+
+  registration(node: ts.Expression): string | undefined {
+    return this.resolveModuleImport(node, ['@quajs/character'])?.name
+  }
+
+  dynamicBindingCall(node: ts.Expression): { kind: 'live2d' | 'spine', withEngine: boolean } | undefined {
+    const resolved = this.resolveModuleImport(node, ['@quajs/plugin-live2d', '@quajs/plugin-spine'])
+    if (!resolved)
+      return undefined
+    if (resolved.module === '@quajs/plugin-live2d' && (resolved.name === 'bindCharacterLive2D' || resolved.name === 'bindCharacterLive2DWithEngine')) {
+      return { kind: 'live2d', withEngine: resolved.name === 'bindCharacterLive2DWithEngine' }
+    }
+    if (resolved.module === '@quajs/plugin-spine' && (resolved.name === 'bindCharacterSpine' || resolved.name === 'bindCharacterSpineWithEngine')) {
+      return { kind: 'spine', withEngine: resolved.name === 'bindCharacterSpineWithEngine' }
     }
     return undefined
   }

@@ -115,4 +115,67 @@ add({id: 'hidden', ...getProfile()})` })
     expect(result.characters[0].base[0].path).toBe('assets/characters/a/smile.png')
     expect(result.characters[1].displayName.edit).toBeUndefined()
   })
+
+  it('indexes Live2D, Spine, and Embed metadata and standalone plugin bindings with literal edit targets', async () => {
+    const modelJson = JSON.stringify({
+      Version: 3,
+      FileReferences: {
+        Moc: 'haru.moc3',
+        Textures: ['haru.2048/texture_00.png'],
+        Expressions: [{ Name: 'F01', File: 'F01.exp3.json' }],
+        Motions: { Idle: [{ File: 'idle.motion3.json' }] },
+      },
+    })
+    const spineAtlas = 'boy.png\nsize:512,512\nhead\n  bounds: 0, 0, 64, 64\n'
+    const spineJson = JSON.stringify({
+      skeleton: { spine: '4.2.00' },
+      skins: [{ name: 'default' }],
+      animations: { walk: {} },
+    })
+    const source = [
+      `import { registerCharacters } from '@quajs/character'`,
+      `import { bindCharacterLive2D } from '@quajs/plugin-live2d'`,
+      `import { bindCharacterSpineWithEngine } from '@quajs/plugin-spine'`,
+      `registerCharacters([`,
+      `  { id: 'haru', displayName: 'Haru', metadata: { live2d: { model: 'haru/haru.model3.json', idleMotion: 'Idle' } } },`,
+      `  { id: 'boy', displayName: 'Boy', metadata: { embed: { src: 'embed://boy-cam' } } },`,
+      `])`,
+      `bindCharacterLive2D('haru', { model: 'haru/haru.model3.json' })`,
+      `bindCharacterSpineWithEngine(engine, 'boy', 'boy/boy.json', { atlas: 'boy/boy.atlas', skin: 'default' })`,
+    ].join('\n')
+
+    const result = await inspect({
+      'characters.ts': source,
+      'assets/live2d/haru/haru.model3.json': modelJson,
+      'assets/live2d/haru/haru.2048/texture_00.png': '',
+      'assets/spine/boy/boy.atlas': spineAtlas,
+      'assets/spine/boy/boy.json': spineJson,
+      'assets/spine/boy/boy.png': '',
+    })
+
+    const haru = result.characters.find(c => c.id.value === 'haru')!
+    expect(haru.dynamicBindings?.length).toBe(2)
+    expect(haru.dynamicBindings?.[0]).toMatchObject({
+      kind: 'live2d',
+      resolvedAssetPath: 'assets/live2d/haru/haru.model3.json',
+      previewAssetPath: 'assets/live2d/haru/haru.2048/texture_00.png',
+      idleMotion: 'Idle',
+      expressions: ['F01'],
+      motions: ['Idle'],
+    })
+    // Both bindings share the same string literal only by value (separate occurrences), so both stay editable!
+    expect(haru.dynamicBindings?.[0]?.assetPath?.edit?.expectedText).toBe('\'haru/haru.model3.json\'')
+
+    const boy = result.characters.find(c => c.id.value === 'boy')!
+    expect(boy.dynamicBindings?.map(b => b.kind)).toEqual(['embed', 'spine'])
+    expect(boy.dynamicBindings?.[0]?.assetPath?.value).toBe('embed://boy-cam')
+    expect(boy.dynamicBindings?.[1]).toMatchObject({
+      kind: 'spine',
+      resolvedAssetPath: 'assets/spine/boy/boy.json',
+      previewAssetPath: 'assets/spine/boy/boy.png',
+      skin: 'default',
+      expressions: ['default'],
+      motions: ['walk'],
+    })
+  })
 })

@@ -31,7 +31,7 @@ schema, publisher setup, contribution API and lifecycle.
   explicit enable. Changed versions require enable again. Built-in IDs are reserved.
   Disable disposes panels/styles and revokes resource URLs. Game imports do not activate
   editor code; runtime install does not rewrite game bootstrap.
-- Built-in animation tooling reserves package `@quajs/editor-animation` and ID `qua.animation`, alongside the character and writing contributions. Its panel/indexer are explicit built-ins, never game runtime plugins or QPK renderer entries.
+- Built-in animation tooling reserves package `@quajs/editor-animation` and ID `qua.animation`, alongside the character and writing contributions. Its panel/indexer are explicit built-ins, never game runtime plugins or QPK renderer entries. Official runtime+devtools packages `@quajs/plugin-live2d` and `@quajs/plugin-spine` are listed in the bundled catalog (`packages/editor/electron/src/plugins/catalog.json`) and Registry allowlist (`packages/services/plugin-registry/src/official-packages.json`) with separate runtime entries and Editor `./editor`, `./indexer`, and `./editor.css` contributions.
 - Third-party devtools are trusted code, not a sandbox. Node indexers run in disposable
   workers with a timeout/heap budget. Bound responses, canonical package resources and
   project identity; keep errors local. Never imply that the small plugin context removes

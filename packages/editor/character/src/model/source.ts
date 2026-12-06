@@ -13,6 +13,13 @@ export function characterForSource(catalog: CharacterCatalog | undefined, source
       ?? definitions.find(character => character.key === selected)
       ?? definitions[0]
   }
-  const manifests = catalog?.characters.filter(character => character.manifest?.path === source.path) ?? []
+  const manifests = catalog?.characters.filter(character =>
+    character.manifest?.path === source.path
+    || character.dynamicBindings?.some(binding =>
+      binding.source.path === source.path
+      || binding.resolvedAssetPath === source.path
+      || binding.previewAssetPath === source.path,
+    ),
+  ) ?? []
   return manifests.find(character => character.key === selected) ?? manifests[0]
 }

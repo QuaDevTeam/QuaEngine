@@ -3,6 +3,7 @@ import type {
 } from '@quajs/editor-core'
 import type { MainServices } from './services.js'
 import { fileURLToPath } from 'node:url'
+import { effectiveAssetKind, isServableAssetEntry } from '@quajs/editor-core'
 import {
   BrowserWindow,
   dialog,
@@ -68,6 +69,10 @@ export function registerAssetsIpc(context: Pick<MainServices, 'handle' | 'assets
             'woff2',
             'qpk',
             'zip',
+            'moc3',
+            'skel',
+            'atlas',
+            'json',
           ],
         },
       ],
@@ -89,9 +94,10 @@ export function registerAssetsIpc(context: Pick<MainServices, 'handle' | 'assets
     if (!context.currentProject || root !== context.currentProject.root)
       throw new Error('项目已切换。')
     const entry = context.currentProject.entries.find(item => item.path === path)
-    if (!entry || !['image', 'audio', 'video'].includes(entry.kind))
+    if (!entry || !isServableAssetEntry(entry, context.currentProject.entries))
       throw new Error('该素材不支持独立预览。')
     const source = context.assets.url(root, path, false)
+    const resolvedKind = effectiveAssetKind(entry, context.currentProject.entries)
     const preview = new BrowserWindow({
       parent: context.window,
       width: 1120,
@@ -114,7 +120,7 @@ export function registerAssetsIpc(context: Pick<MainServices, 'handle' | 'assets
     preview.once('closed', () => context.assetPreviewWindows.delete(previewContentsId))
     await preview.loadFile(
       fileURLToPath(new URL('./ui/asset.html', import.meta.url)),
-      { query: { src: source, name: path, kind: entry.kind } },
+      { query: { src: source, name: path, kind: resolvedKind } },
     )
     if (!preview.isDestroyed())
       preview.show()

@@ -1,7 +1,8 @@
 import type { EditorImportResult } from '@quajs/editor-core'
 import { constants } from 'node:fs'
 import { copyFile, realpath, stat } from 'node:fs/promises'
-import { basename, isAbsolute, relative, resolve } from 'node:path'
+import { basename, extname, isAbsolute, relative, resolve } from 'node:path'
+import { isDynamicModelPath } from '@quajs/editor-core'
 import { fileKind, ignoredPath } from './files.js'
 
 export async function projectPath(root: string, path: string, directory = false): Promise<string> {
@@ -22,7 +23,9 @@ export async function importAssetFiles(root: string, directory: string, sources:
   const result: EditorImportResult = { imported: [], skipped: [] }
   for (const source of sources.slice(0, 500)) {
     const name = basename(source)
-    if (ignoredPath(name) || ['document', 'other'].includes(fileKind(name))) {
+    const kind = fileKind(name)
+    const allowedDocument = isDynamicModelPath(name) || extname(name).toLowerCase() === '.json'
+    if (ignoredPath(name) || kind === 'other' || (kind === 'document' && !allowedDocument)) {
       result.skipped.push(name)
       continue
     }

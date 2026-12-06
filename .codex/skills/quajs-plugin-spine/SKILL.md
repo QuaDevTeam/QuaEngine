@@ -28,6 +28,7 @@ Renderer entries project `view.plugins.spine`, `character.metadata.spine`, dialo
 - `@quajs/plugin-spine/contracts`: projection types, `inferSpineAtlasPath`, `parseSpineAtlasPages`, `resolveSpineRelativeAssetPath`, `resolveCharacterSpineProjection`, and pipeline helpers (`SpineRenderToLogicEvents.ANIMATION_ENDED`, `ERROR`, `emitSpineRenderToLogic`, `onSpineRenderToLogic`).
 - `@quajs/plugin-spine/animation`: `SPINE_ANIMATION_TARGET_KIND` (`'spineInstance'`), `spineInstanceTarget(id)`, `projectSpineInstance`.
 - `@quajs/plugin-spine/script-compiler`: `spineDecoratorMappings`, `createSpineDecoratorCompiler`, and script asset preloading hints.
+- `@quajs/plugin-spine/editor`, `@quajs/plugin-spine/indexer`, `@quajs/plugin-spine/editor.css`: Editor devtools plugin (`spineEditorPlugin`, `spineEditorIndexer`) bundled in the official marketplace catalog (`catalog.json` / `official-packages.json`) for Spine `.json`/`.skel`/`.atlas` inspection and preview alongside Assets Browser `'model'` entries, Character Browser `dynamicBindings`, and Animation Editor `spineInstance:<id>` tracks.
 
 ## Apache-2.0 Driver-Injection Setup
 

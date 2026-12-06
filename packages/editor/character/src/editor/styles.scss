@@ -264,3 +264,40 @@
   line-height: 1.5;
   font-size: 11px;
 }
+.character-dynamic-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--editor-divider);
+}
+.character-dynamic-binding {
+  padding: 8px;
+  margin-top: 6px;
+  border: 1px solid var(--editor-divider);
+  border-radius: 6px;
+  background: var(--editor-surface);
+}
+.character-dynamic-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.character-dynamic-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--editor-accent);
+  color: var(--editor-text);
+}
+.character-dynamic-thumb {
+  display: block;
+  max-width: 100%;
+  max-height: 72px;
+  margin: 4px auto 6px;
+  object-fit: contain;
+}
+.character-dynamic-meta {
+  font-size: 10px;
+  color: var(--editor-muted);
+}

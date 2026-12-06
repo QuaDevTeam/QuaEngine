@@ -1,5 +1,6 @@
 import type { EditorBridge, EditorFileEntry, EditorProject } from '@quajs/editor-core'
 import { button, element, nothing, styleMap } from '@quajs/editor-controls'
+import { effectiveAssetKind, isServableAssetEntry } from '@quajs/editor-core'
 import { html, render } from 'lit'
 import { unsafeHTML } from 'lit/directives/unsafe-html.js'
 import { workbenchEmpty } from '../../shared/empty-state'
@@ -7,8 +8,9 @@ import { icon } from '../../shared/icons'
 import { VirtualList } from '../../shared/virtual-list'
 import { fuzzyScore } from '../explorer/model'
 import { FileTree } from '../explorer/tree'
+import { mountModelAssetPreview } from './model-preview'
 
-const labels = { document: '文档', image: '图片', audio: '音频', video: '视频', font: '字体', package: '资源包', other: '其他' }
+const labels = { document: '文档', image: '图片', audio: '音频', video: '视频', font: '字体', package: '资源包', model: '动态模型', other: '其他' }
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 function sizeLabel(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
@@ -169,7 +171,15 @@ export class AssetsBrowser {
         scores.set(entry.path, fuzzyScore(entry.path, query))
       return scores.get(entry.path)!
     }
-    this.filtered = (this.project?.entries || []).filter(entry => entry.kind !== 'document' && (!type || entry.kind === type) && (!this.directory || entry.path.startsWith(`${this.directory}/`)) && (recursive || !entry.path.slice(this.directory.length + (this.directory ? 1 : 0)).includes('/')) && score(entry) >= 0)
+    const allEntries = this.project?.entries || []
+    this.filtered = allEntries.filter((entry) => {
+      const kind = effectiveAssetKind(entry, allEntries)
+      return kind !== 'document'
+        && (!type || kind === type)
+        && (!this.directory || entry.path.startsWith(`${this.directory}/`))
+        && (recursive || !entry.path.slice(this.directory.length + (this.directory ? 1 : 0)).includes('/'))
+        && score(entry) >= 0
+    })
     this.filtered.sort((a, b) => (query ? score(b) - score(a) : 0) || (sort === 'modified' ? b.modified - a.modified : sort === 'size' ? b.size - a.size : 0) || collator.compare(a.path, b.path))
     this.host.querySelector('#asset-path')!.textContent = this.directory ? ` / ${this.directory}` : ' /'
     this.host.querySelector('#asset-count')!.textContent = `${this.filtered.length} 个资源${this.directory ? `，${this.directory}` : ''}`
@@ -194,28 +204,30 @@ export class AssetsBrowser {
   }
 
   private renderRow(entries: EditorFileEntry[]): HTMLElement {
+    const allEntries = this.project?.entries || []
     const row = element(html`<div class=${`asset-row ${this.mode}`} style=${styleMap({ gridTemplateColumns: `repeat(${this.columns}, minmax(0, 1fr))` })}>
       ${entries.map((entry) => {
+        const kind = effectiveAssetKind(entry, allEntries)
         let image: HTMLImageElement | undefined
-        if (this.mode === 'grid' && entry.kind === 'image') {
+        if (this.mode === 'grid' && kind === 'image') {
           image = element(html`<img alt="" decoding="async" hidden>`)
           this.thumbnails.push({ image, entry, root: this.project!.root })
           if (this.thumbnails.length > 128)
             this.thumbnails.splice(0, this.thumbnails.length - 128)
         }
         return html`<button type="button" id=${`asset-item-${this.filtered.indexOf(entry)}`} class=${`asset-card${entry.path === this.selected ? ' selected' : ''}`}
-          tabindex="-1" role="option" aria-selected=${String(entry.path === this.selected)} title=${`${entry.path}\n${labels[entry.kind]}，${sizeLabel(entry.size)}`} data-path=${entry.path}
+          tabindex="-1" role="option" aria-selected=${String(entry.path === this.selected)} title=${`${entry.path}\n${labels[kind]}，${sizeLabel(entry.size)}`} data-path=${entry.path}
           @click=${() => {
             this.viewport.focus()
             this.select(entry)
           }} @dblclick=${() => {
-            if (['image', 'audio', 'video'].includes(entry.kind))
+            if (isServableAssetEntry(entry, allEntries))
               void this.bridge.openAssetPreview(this.project!.root, entry.path).catch(this.error)
             else this.reveal(entry.path)
           }}>
-          <span class=${`asset-thumb kind-${entry.kind}`}>${unsafeHTML(icon(entry.kind))}${image ?? nothing}</span>
+          <span class=${`asset-thumb kind-${kind}`}>${unsafeHTML(icon(kind))}${image ?? nothing}</span>
           <span class="asset-name">${entry.path.slice(entry.path.lastIndexOf('/') + 1)}</span>
-          <span class="asset-file-meta">${this.mode === 'grid' ? labels[entry.kind] : `${labels[entry.kind]}，${sizeLabel(entry.size)}，${entry.path}`}</span>
+          <span class="asset-file-meta">${this.mode === 'grid' ? labels[kind] : `${labels[kind]}，${sizeLabel(entry.size)}，${entry.path}`}</span>
         </button>`
       })}
     </div>`)
@@ -287,11 +299,13 @@ export class AssetsBrowser {
     this.selectedVersion = entry.modified
     const generation = this.generation
     const root = this.project!.root
-    const info = element(html`<p class="asset-info">${`${labels[entry.kind]}，${sizeLabel(entry.size)}\n${entry.path}\n${new Date(entry.modified).toLocaleString()}`}</p>`)
-    const format = entry.path.includes('.') ? entry.path.slice(entry.path.lastIndexOf('.') + 1).toUpperCase() : labels[entry.kind]
+    const allEntries = this.project?.entries || []
+    const kind = effectiveAssetKind(entry, allEntries)
+    const info = element(html`<p class="asset-info">${`${labels[kind]}，${sizeLabel(entry.size)}\n${entry.path}\n${new Date(entry.modified).toLocaleString()}`}</p>`)
+    const format = entry.path.includes('.') ? entry.path.slice(entry.path.lastIndexOf('.') + 1).toUpperCase() : labels[kind]
     const tooltip = `${entry.path}\n${entry.size.toLocaleString()} 字节\n修改于 ${new Date(entry.modified).toLocaleString()}`
-    this.assetStatus(`${format}，${sizeLabel(entry.size)}${entry.kind === 'image' ? '，正在读取尺寸…' : ''}`, tooltip)
-    if (entry.kind === 'image') {
+    this.assetStatus(`${format}，${sizeLabel(entry.size)}${kind === 'image' ? '，正在读取尺寸…' : ''}`, tooltip)
+    if (kind === 'image') {
       void this.bridge.imageMetadata(root, entry.path).then((metadata) => {
         if (generation !== this.generation || !this.visible)
           return
@@ -311,8 +325,20 @@ export class AssetsBrowser {
         <button type="button" @click=${() => this.reveal(entry.path)}>在项目树中定位</button>
         <button type="button" @click=${() => void this.bridge.revealFile(root, entry.path).catch(this.error)}>在文件管理器中显示</button>
       </div>`, this.details)
-    if (!['image', 'audio', 'video'].includes(entry.kind)) {
-      render(unsafeHTML(icon(entry.kind)), mediaHost)
+    if (kind === 'model') {
+      await mountModelAssetPreview({
+        container: mediaHost,
+        bridge: this.bridge,
+        root,
+        entry,
+        entries: allEntries,
+        isActive: () => generation === this.generation && this.visible,
+        statusSummary: summary => this.assetStatus(summary, tooltip),
+      })
+      return
+    }
+    if (!['image', 'audio', 'video'].includes(kind)) {
+      render(unsafeHTML(icon(kind)), mediaHost)
       return
     }
     if (entry.kind === 'image' && entry.size > 32 * 1024 * 1024) {

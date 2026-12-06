@@ -9,6 +9,8 @@
     { "name": "@quajs/plugin-audio", "title": "Audio", "description": "背景音乐、语音和音效。", "tags": ["runtime", "音频"] },
     { "name": "@quajs/plugin-animation", "title": "Animation", "description": "角色与场景时间线动画。", "tags": ["runtime", "动画"] },
     { "name": "@quajs/plugin-gallery", "title": "Gallery", "description": "游戏内 CG 鉴赏。", "tags": ["runtime", "界面"] },
-    { "name": "@quajs/plugin-backlog", "title": "Backlog", "description": "对话回溯与语音重播。", "tags": ["runtime", "界面"] }
+    { "name": "@quajs/plugin-backlog", "title": "Backlog", "description": "对话回溯与语音重播。", "tags": ["runtime", "界面"] },
+    { "name": "@quajs/plugin-live2d", "title": "Live2D", "description": "Live2D Cubism 动态立绘、表情口型同步与 Editor 模型检查器。", "tags": ["runtime", "devtools", "角色", "动画"] },
+    { "name": "@quajs/plugin-spine", "title": "Spine", "description": "Spine 骨骼动画、多轨道皮肤控制与 Editor 图集检查器。", "tags": ["runtime", "devtools", "角色", "动画"] }
   ]
 }

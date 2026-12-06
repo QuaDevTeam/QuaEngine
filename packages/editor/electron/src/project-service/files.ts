@@ -2,11 +2,13 @@ import type { EditorFileEntry, EditorFileKind } from '@quajs/editor-core'
 import { readdir, stat } from 'node:fs/promises'
 import { extname, join, relative } from 'node:path'
 
-export const TEXT_EXTENSIONS = new Set(['.qs', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.qui', '.qss', '.json', '.jsonc', '.yaml', '.yml', '.css', '.scss', '.vue', '.svelte', '.html', '.md', '.txt', '.toml'])
+export const TEXT_EXTENSIONS = new Set(['.qs', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.qui', '.qss', '.json', '.jsonc', '.atlas', '.yaml', '.yml', '.css', '.scss', '.vue', '.svelte', '.html', '.md', '.txt', '.toml'])
 export function fileKind(path: string): EditorFileKind {
   const extension = extname(path).toLowerCase()
   if (TEXT_EXTENSIONS.has(extension))
     return 'document'
+  if (['.moc3', '.skel'].includes(extension))
+    return 'model'
   if (['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.svg', '.bmp', '.ico'].includes(extension))
     return 'image'
   if (['.mp3', '.wav', '.ogg', '.flac', '.m4a', '.aac', '.opus'].includes(extension))

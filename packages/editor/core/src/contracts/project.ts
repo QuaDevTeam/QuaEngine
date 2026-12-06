@@ -12,12 +12,52 @@ export interface EditorRuntimeState {
   log: string
   dependenciesChanged?: boolean
 }
-export type EditorFileKind = 'document' | 'image' | 'audio' | 'video' | 'font' | 'package' | 'other'
+export type EditorFileKind = 'document' | 'image' | 'audio' | 'video' | 'font' | 'package' | 'model' | 'other'
 export interface EditorFileEntry {
   path: string
   kind: EditorFileKind
   size: number
   modified: number
+}
+
+const DYNAMIC_MODEL_PATH_PATTERN = /\.(?:moc3|skel|atlas|(?:model3|exp3|motion3|physics3|cdi3)\.json)$/i
+const MAX_MODEL_PREVIEW_BYTES = 64 * 1024 * 1024
+
+export function isDynamicModelPath(path: string): boolean {
+  return DYNAMIC_MODEL_PATH_PATTERN.test(path)
+}
+
+export function isPairedModelJsonPath(path: string, entries: readonly Pick<EditorFileEntry, 'path'>[]): boolean {
+  if (!path.toLowerCase().endsWith('.json') || DYNAMIC_MODEL_PATH_PATTERN.test(path))
+    return false
+  const dirIndex = path.lastIndexOf('/')
+  const directory = dirIndex >= 0 ? path.slice(0, dirIndex + 1) : ''
+  return entries.some((entry) => {
+    const lower = entry.path.toLowerCase()
+    return entry.path.startsWith(directory)
+      && (lower.endsWith('.atlas') || lower.endsWith('.moc3') || lower.endsWith('.skel'))
+  })
+}
+
+export function effectiveAssetKind(
+  entry: Pick<EditorFileEntry, 'path' | 'kind'>,
+  entries: readonly Pick<EditorFileEntry, 'path'>[],
+): EditorFileKind {
+  if (entry.kind === 'model' || isDynamicModelPath(entry.path) || isPairedModelJsonPath(entry.path, entries))
+    return 'model'
+  return entry.kind
+}
+
+export function isServableAssetEntry(
+  entry: Pick<EditorFileEntry, 'path' | 'kind' | 'size'> | undefined,
+  entries: readonly Pick<EditorFileEntry, 'path'>[],
+): boolean {
+  if (!entry)
+    return false
+  if (['image', 'audio', 'video', 'model'].includes(entry.kind))
+    return true
+  return (isDynamicModelPath(entry.path) || isPairedModelJsonPath(entry.path, entries))
+    && entry.size <= MAX_MODEL_PREVIEW_BYTES
 }
 export interface EditorImageMetadata {
   /** Original frame dimensions after applying EXIF orientation, before preview resizing. */

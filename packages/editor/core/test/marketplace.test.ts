@@ -1,9 +1,12 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   isExactPackageVersion,
   isNpmPackageName,
   parsePluginMetadata,
 } from '../src/plugins/marketplace'
+import { declaredPlugin, validateEntrypoints } from '../src/plugins/package'
 
 describe('plugin package metadata', () => {
   const metadata = (extension: unknown) =>
@@ -68,5 +71,35 @@ describe('plugin package metadata', () => {
     for (const version of ['latest', '^1.0.0', '1.0', '1.0.0 --global'])
       expect(isExactPackageVersion(version)).toBe(false)
     expect(isExactPackageVersion('1.0.0-beta.1+build.1')).toBe(true)
+  })
+  it('validates official live2d and spine plugin manifests and standalone devtools bundles', () => {
+    const repoRoot = resolve(import.meta.dirname, '../../../..')
+    for (const pluginDir of ['packages/plugins/live2d', 'packages/plugins/spine']) {
+      const root = resolve(repoRoot, pluginDir)
+      const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as Record<string, unknown>
+      const declared = declaredPlugin(String(manifest.name), manifest)
+      expect(declared.devtools?.apiVersion).toBe(1)
+      expect(declared.devtools?.entry).toBe('./dist/editor.js')
+      expect(declared.devtools?.indexer).toBe('./dist/indexer.js')
+      expect(declared.devtools?.style).toBe('./dist/editor.css')
+
+      const files = new Set<string>([
+        'dist/index.js',
+        'dist/editor.js',
+        'dist/indexer.js',
+        'dist/editor.css',
+      ])
+      for (const rel of files)
+        expect(existsSync(resolve(root, rel)), `${pluginDir}/${rel} missing`).toBe(true)
+      validateEntrypoints(manifest, files, String(manifest.name))
+
+      for (const rel of ['dist/editor.js', 'dist/indexer.js']) {
+        const js = readFileSync(resolve(root, rel), 'utf8')
+        expect(js).not.toMatch(/\bchild_process\b|\bnode:vm\b|\beval\s*\(|\bnew\s+Function\s*\(/)
+        expect(js).not.toMatch(/\.npmrc|\.ssh|AWS_SECRET_ACCESS_KEY|NPM_TOKEN|id_rsa/)
+        // Devtools bundles loaded over qua-plugin:// must not retain unbundled bare imports.
+        expect(js).not.toMatch(/^\s*import\s[^\n'"]*from\s*['"][^./]/m)
+      }
+    }
   })
 })

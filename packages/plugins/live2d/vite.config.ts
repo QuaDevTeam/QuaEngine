@@ -1,3 +1,4 @@
+import { copyFile, mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import dts from 'vite-plugin-dts'
@@ -9,8 +10,15 @@ export default defineConfig({
       exclude: ['src/**/*.test.ts', 'src/**/*.spec.ts'],
       outDir: 'dist',
       insertTypesEntry: true,
-      rollupTypes: true,
+      rollupTypes: false,
     }),
+    {
+      name: 'copy-editor-style',
+      async writeBundle() {
+        await mkdir(resolve(import.meta.dirname, 'dist'), { recursive: true })
+        await copyFile(resolve(import.meta.dirname, 'src/editor.css'), resolve(import.meta.dirname, 'dist/editor.css'))
+      },
+    },
   ],
   build: {
     lib: {
@@ -19,6 +27,8 @@ export default defineConfig({
         'animation': resolve(import.meta.dirname, 'src/animation.ts'),
         'contracts': resolve(import.meta.dirname, 'src/contracts.ts'),
         'script-compiler': resolve(import.meta.dirname, 'src/script-compiler.ts'),
+        'editor': resolve(import.meta.dirname, 'src/editor.ts'),
+        'indexer': resolve(import.meta.dirname, 'src/indexer.ts'),
       },
       name: 'pluginLive2D',
       fileName: (_format, entryName) => `${entryName}.js`,
