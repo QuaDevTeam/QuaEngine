@@ -36,8 +36,6 @@ targets:
       name: godot-demo
       platform: godot
       staticOnly: true
-      pipeline:
-        video: { format: ogv, rewriteExtension: false, extraArgs: ["-q:v", "9"] }
   cocos:
     enabled: true
     creatorVersion: 3.8.8

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, extname, join, relative } from 'node:path'
 import { createLogger } from '@quajs/logger'
+import { isQuaLix, QLX_MIME_TYPE } from '@quajs/qualix/header'
 import { isString } from '@quajs/utils'
 import { glob } from 'glob'
 import { lookup } from 'mime-types'
@@ -72,7 +73,7 @@ const ASSET_PATTERNS = {
     },
   },
   video: {
-    extensions: ['.mp4', '.webm', '.avi', '.mov', '.mkv', '.m4v', '.wmv', '.flv'],
+    extensions: ['.mp4', '.webm', '.avi', '.mov', '.mkv', '.m4v', '.wmv', '.flv', '.qlx'],
     subTypes: {
       cutscenes: ['cutscene', 'cutscenes', 'movie', 'cinema'],
       effects: ['effect', 'effects', 'fx', 'particle'],
@@ -187,7 +188,7 @@ export class AssetDetector {
     const hash = this.calculateHash(buffer)
 
     // Get MIME type
-    const mimeType = lookup(extension) || undefined
+    const mimeType = lookup(extension) || (extension === '.qlx' ? QLX_MIME_TYPE : undefined)
 
     // Extract media metadata for supported types
     let mediaMetadata: MediaMetadata | undefined
@@ -602,6 +603,8 @@ function validateVideoBuffer(buffer: Buffer, extension: string): boolean {
       ]))
     case '.flv':
       return buffer.length >= 9 && buffer.subarray(0, 3).equals(Buffer.from('FLV'))
+    case '.qlx':
+      return isQuaLix(buffer)
     default:
       return false
   }

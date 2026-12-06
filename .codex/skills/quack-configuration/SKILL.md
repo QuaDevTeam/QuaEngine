@@ -5,7 +5,7 @@ description: Configure, review, or update @quajs/quack asset bundling. Covers Qu
 
 # Quack Configuration
 
-Godot export is `quack project build --target godot --all`, configured by `targets.godot.build.entry`. Its resolver emits a standalone project with exact-hash static QPKs, bundled JS, current-host GDExtension and Rust sources. Preserve logical media names with `video: { format: ogv, rewriteExtension: false }`; `ogv` uses Theora/Vorbis and requires a capable FFmpeg build. Keep Godot bootstrap adapters out of ordinary Quack plugin lists and Runtime Package dependencies. See [qua-godot-renderer](../qua-godot-renderer/SKILL.md).
+Godot export is `quack project build --target godot --all`, configured by `targets.godot.build.entry`. Its resolver emits a standalone project with exact-hash static QPKs, bundled JS, current-host GDExtension and Rust sources. Video uses cleanroom QuaLix `.qlx` v8 by default in QPK (decoded natively by `QuaLixVideoClip`); explicit `video: { format: ogv, rewriteExtension: false }` (Theora/Vorbis) remains available when targeting custom FFmpeg pipelines. Keep Godot bootstrap adapters out of ordinary Quack plugin lists and Runtime Package dependencies. See [qua-godot-renderer](../qua-godot-renderer/SKILL.md).
 
 Use this skill when creating, reviewing, or changing `@quajs/quack` configuration, Quack CLI usage, runtime QPK manifests, workspace bundles, asset target builds, or Quack plugin integration.
 
@@ -271,7 +271,7 @@ Pipeline domains:
 
 - `images` / `characters`: `source`, `png`, `jpeg`, `webp`, `avif`, `jxl`.
 - `audio`: `source`, `mp3`, `ogg`, `opus`, `aac`, `m4a`, `flac`, `wav`, `qaa` (cleanroom QuaAudio: enabled by default for QPK bundles in spectral `lossless` mode with blank/silence elision, sharded cross-track `.qaab` solid banks, and standalone seekable `.qaa` streams for long `>= 15s` tracks; opt out via `solidAudio: false` or selecting another `pipeline.audio.format`; supports `mode: 'lossy'` VBR with `targetRatio`).
-- `video`: `source`, `mp4`, `webm`, `mov`, `mkv`.
+- `video`: `source`, `mp4`, `webm`, `mov`, `mkv`, `ogv`, `qlx` (cleanroom QuaLix v8: enabled by default for QPK bundles in `vbr` mode with `profile: 'fast'`, preserving logical asset paths and passing through muxed A/V containers unless `stripAudio: true`; opt out via `qualixVideo: false` or selecting another `pipeline.video.format`).
 - `fonts`: `source`, `woff2`, `woff`, `ttf`, `otf`.
 
 ## Plugins

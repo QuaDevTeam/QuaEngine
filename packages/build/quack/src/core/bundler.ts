@@ -16,6 +16,7 @@ import type {
   QuaAudioSolidOptions,
   QuackConfig,
   QuackPlugin,
+  QuaLixVideoOptions,
   RuntimePackageManifest,
   WorkspaceConfig,
 } from './types'
@@ -308,6 +309,12 @@ export class QuackBundler extends EventEmitter {
         assets = await packAudioAssetsIntoSolidBank(assets, solidAudioOptions)
       }
 
+      const qualixVideoOptions = resolveQuaLixVideoOptions(normalizedConfig, options.workspaceBundle)
+      if (qualixVideoOptions) {
+        const { packVideoAssetsWithQuaLix } = await import('@quajs/qualix/quack')
+        assets = await packVideoAssetsWithQuaLix(assets, qualixVideoOptions)
+      }
+
       const textureOptions = normalizedConfig.assetTarget?.nativeTextures
       if (textureOptions) {
         if (normalizedConfig.assetTarget?.platform !== 'native' || normalizedConfig.format !== 'qpk')
@@ -401,7 +408,7 @@ export class QuackBundler extends EventEmitter {
           assets.map(asset => [asset.relativePath, {
             hash: asset.hash,
             path: asset.path,
-            qpkAssetType: (textureOptions || solidAudioOptions) ? asset.type : undefined,
+            qpkAssetType: (textureOptions || solidAudioOptions || qualixVideoOptions) ? asset.type : undefined,
             size: asset.size,
             version: asset.version || 1,
             mtime: asset.mtime || Date.now(),
@@ -572,6 +579,7 @@ export class QuackBundler extends EventEmitter {
       assetTargets: config.assetTargets || [],
       assetTarget,
       solidAudio: assetTarget?.solidAudio ?? config.solidAudio,
+      qualixVideo: assetTarget?.qualixVideo ?? config.qualixVideo,
     }
   }
 
@@ -952,6 +960,7 @@ function applyAssetTargetToConfig(config: BundleOptions, target: AssetBundleTarg
     assetTargets: [],
     assetTarget: target,
     solidAudio: target.solidAudio ?? config.solidAudio,
+    qualixVideo: target.qualixVideo ?? config.qualixVideo,
   }
 }
 
@@ -1011,6 +1020,69 @@ function resolveSolidAudioOptions(
     solid: true,
     solidBank: true,
     allowPassthroughOnDecodeError: true,
+  }
+}
+
+function resolveQuaLixVideoOptions(
+  config: BundleOptions,
+  workspaceBundle?: BundleDefinition,
+): QuaLixVideoOptions | undefined {
+  const explicit = config.assetTarget?.qualixVideo ?? workspaceBundle?.qualixVideo ?? config.qualixVideo
+  if (explicit === false) {
+    return undefined
+  }
+  if (explicit === true) {
+    return { enabled: true, mode: 'vbr', bitrate: '700k', profile: 'fast', allowPassthroughWithAudio: true }
+  }
+  if (explicit && typeof explicit === 'object') {
+    if (explicit.enabled === false) {
+      return undefined
+    }
+    return {
+      mode: 'vbr',
+      bitrate: '700k',
+      profile: 'fast',
+      allowPassthroughWithAudio: true,
+      ...explicit,
+    }
+  }
+  const videoPipe = config.assetTarget?.pipeline?.video
+  if (videoPipe) {
+    if (videoPipe.format === 'qlx') {
+      return {
+        enabled: true,
+        mode: videoPipe.mode ?? 'vbr',
+        quality: videoPipe.quality,
+        profile: videoPipe.profile ?? 'fast',
+        bitrate: videoPipe.bitrate ?? videoPipe.videoBitrate ?? '700k',
+        keyInterval: videoPipe.keyInterval,
+        stripAudio: videoPipe.stripAudio,
+        allowPassthroughWithAudio: videoPipe.allowPassthroughWithAudio ?? true,
+        allowPassthroughOnEncodeError: videoPipe.allowPassthroughOnEncodeError,
+        rewriteExtension: videoPipe.rewriteExtension,
+        paths: videoPipe.paths,
+        cliBinary: videoPipe.cliBinary,
+        ffmpegBinary: videoPipe.externalTool?.binary,
+      }
+    }
+    return undefined
+  }
+  if (config.format !== 'qpk') {
+    return undefined
+  }
+  if (config.runtimePackage?.localePack) {
+    return undefined
+  }
+  if (config.assetTarget && isCocosAssetTarget(config.assetTarget) && resolveCocosHybridAssetManifest(config.assetTarget).domains.video === 'cocos-bundle') {
+    return undefined
+  }
+  return {
+    enabled: true,
+    mode: 'vbr',
+    bitrate: '700k',
+    profile: 'fast',
+    allowPassthroughWithAudio: true,
+    allowPassthroughOnEncodeError: true,
   }
 }
 

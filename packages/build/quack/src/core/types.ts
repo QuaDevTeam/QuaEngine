@@ -16,7 +16,7 @@ export type EncryptionAlgorithm = 'none' | 'xor' | 'custom'
 export type AssetPipelineDomain = 'images' | 'characters' | 'audio' | 'video' | 'fonts'
 export type ImagePipelineFormat = 'source' | 'png' | 'jpeg' | 'webp' | 'avif' | 'jxl'
 export type AudioPipelineFormat = 'source' | 'mp3' | 'ogg' | 'opus' | 'aac' | 'm4a' | 'flac' | 'wav' | 'qaa'
-export type VideoPipelineFormat = 'source' | 'mp4' | 'webm' | 'mov' | 'mkv' | 'ogv'
+export type VideoPipelineFormat = 'source' | 'mp4' | 'webm' | 'mov' | 'mkv' | 'ogv' | 'qlx'
 export type FontPipelineFormat = 'source' | 'woff2' | 'woff' | 'ttf' | 'otf'
 
 export type PatchOperation = 'added' | 'modified' | 'deleted'
@@ -396,8 +396,54 @@ export interface AudioPipelineOptions {
   externalTool?: AssetPipelineExternalTool
 }
 
+export interface QuaLixVideoOptions {
+  enabled?: boolean
+  /** QuaLix compression mode (defaults to `'vbr'` with adaptive game-tuned bitrate). */
+  mode?: 'lossless' | 'perceptual' | 'vbr' | 'cbr'
+  /** Fixed RGB quantization (`0..4`) when `mode` is omitted or `'lossless'`. */
+  quality?: number
+  /** Encoder search profile (`'compact' | 'dense' | 'fast' | 'playback' | 'raw-keys'`). Defaults to `'fast'`. */
+  profile?: 'compact' | 'dense' | 'fast' | 'playback' | 'raw-keys'
+  /** Target average bitrate (`'700k'`, `'1.5M'`, or bits/sec number) for `'vbr'` / `'cbr'`. */
+  bitrate?: string | number
+  /** Keyframe group interval (`1..240`, defaults to `24`). */
+  keyInterval?: number
+  /** Strip container audio streams instead of preserving muxed A/V containers. Defaults to `false`. */
+  stripAudio?: boolean
+  /** Pass through muxed A/V containers untouched when `stripAudio !== true`. Defaults to `true`. */
+  allowPassthroughWithAudio?: boolean
+  /** Keep undecodable mock/placeholder video inputs untouched rather than aborting (defaults to `true` for implicit QPK default). */
+  allowPassthroughOnEncodeError?: boolean
+  /** Rewrite extension to `.qlx`. Defaults to `false`. */
+  rewriteExtension?: boolean
+  /** Optional source-relative directory/file prefixes to include. */
+  paths?: string[]
+  /** Explicit `qualix` CLI binary path. */
+  cliBinary?: string
+  /** Optional `ffmpeg` binary path. */
+  ffmpegBinary?: string
+  /** Optional `ffprobe` binary path. */
+  ffprobeBinary?: string
+}
+
 export interface VideoPipelineOptions {
   format?: VideoPipelineFormat
+  /** QuaLix compression mode when `format === 'qlx'`. */
+  mode?: 'lossless' | 'perceptual' | 'vbr' | 'cbr'
+  /** QuaLix fixed RGB quantization (`0..4`). */
+  quality?: number
+  /** QuaLix search profile when `format === 'qlx'`. */
+  profile?: 'compact' | 'dense' | 'fast' | 'playback' | 'raw-keys'
+  /** QuaLix target bitrate when `format === 'qlx'`. */
+  bitrate?: string | number
+  /** QuaLix keyframe interval when `format === 'qlx'`. */
+  keyInterval?: number
+  /** Strip embedded audio when `format === 'qlx'`. */
+  stripAudio?: boolean
+  allowPassthroughWithAudio?: boolean
+  allowPassthroughOnEncodeError?: boolean
+  paths?: string[]
+  cliBinary?: string
   codec?: string
   audioCodec?: string
   crf?: number
@@ -503,6 +549,7 @@ export interface NativeTextureOptions {
 export interface AssetBundleTarget {
   nativeTextures?: NativeTextureOptions
   solidAudio?: boolean | QuaAudioSolidOptions
+  qualixVideo?: boolean | QuaLixVideoOptions
   name: string
   platform?: 'web' | 'cocos' | 'native' | 'godot' | 'unity' | (string & {})
   displayName?: string
@@ -606,6 +653,7 @@ export interface BundleDefinition {
   assetTargets?: AssetBundleTarget[]
   assetTarget?: AssetBundleTarget
   solidAudio?: boolean | QuaAudioSolidOptions
+  qualixVideo?: boolean | QuaLixVideoOptions
 }
 
 // Multi-bundle index for workspace
@@ -700,6 +748,7 @@ export interface QuackConfig {
   assetTargets?: AssetBundleTarget[]
   assetTarget?: AssetBundleTarget
   solidAudio?: boolean | QuaAudioSolidOptions
+  qualixVideo?: boolean | QuaLixVideoOptions
   projectConfig?: string | false
 
   // Workspace mode (multi-bundle)
@@ -790,6 +839,7 @@ export interface BundleOptions {
   assetTargets: AssetBundleTarget[]
   assetTarget?: AssetBundleTarget
   solidAudio?: boolean | QuaAudioSolidOptions
+  qualixVideo?: boolean | QuaLixVideoOptions
 }
 
 export interface QuackQuaScriptBundleOptions {

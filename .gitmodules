@@ -4,3 +4,6 @@
 [submodule "QuaAudio"]
 	path = packages/quaaudio
 	url = https://github.com/QuaDevTeam/QuaAudio.git
+[submodule "packages/qualix"]
+	path = packages/qualix
+	url = https://github.com/QuaDevTeam/QuaLix.git

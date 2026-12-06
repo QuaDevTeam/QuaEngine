@@ -211,7 +211,7 @@ export class PatchGenerator {
     if (['mp3', 'wav', 'ogg', 'flac'].includes(ext || '')) {
       return 'audio'
     }
-    if (['mp4', 'webm', 'avi', 'mov'].includes(ext || '')) {
+    if (['mp4', 'webm', 'avi', 'mov', 'qlx'].includes(ext || '')) {
       return 'video'
     }
     if (['woff2', 'woff', 'ttf', 'otf', 'ttc'].includes(ext || '')) {

@@ -19,3 +19,10 @@ export {
   type QuaAudioQuackOptions,
   transcodeAudioBufferToQaa,
 } from '@quajs/quaaudio/quack'
+export {
+  packVideoAssetsWithQuaLix,
+  QLX_MIME_TYPE,
+  QuaLixPlugin,
+  type QuaLixQuackOptions,
+  transcodeVideoBufferToQlx,
+} from '@quajs/qualix/quack'

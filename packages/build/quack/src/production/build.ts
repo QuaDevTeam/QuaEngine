@@ -215,7 +215,7 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
       while (buildOrder.some(bundle => bundle.name === startupName))
         startupName += '-startup'
       const directory = join(stage, 'startup-bundle')
-      await new QuackBundler({ source: startSource, projectConfig: false, output: join(directory, 'startup.qpk'), format: 'qpk', solidAudio: false, compression: { algorithm: 'none' }, versioning: { bundleVersion: 1, incrementVersion: false, versionFile: join(stage, 'startup-version.json') } }).bundle(startupName)
+      await new QuackBundler({ source: startSource, projectConfig: false, output: join(directory, 'startup.qpk'), format: 'qpk', solidAudio: false, qualixVideo: false, compression: { algorithm: 'none' }, versioning: { bundleVersion: 1, incrementVersion: false, versionFile: join(stage, 'startup-version.json') } }).bundle(startupName)
       const files = (await readdir(directory)).filter(path => path.endsWith('.qpk'))
       if (files.length !== 1)
         throw new Error('Expected one startup QPK.')

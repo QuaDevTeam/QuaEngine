@@ -20,6 +20,7 @@ packages:
   - packages/game/*
   - packages/native/*
   - packages/quaaudio
+  - packages/qualix
   - packages/quaui
   - packages/platform/*
   - packages/plugins/*
@@ -93,6 +94,7 @@ catalog:
   '@quajs/plugin-spine': ^0.1.0
   '@quajs/plugin-sprite': ^0.1.0
   '@quajs/quaaudio': ^0.1.0
+  '@quajs/qualix': ^0.1.0
   '@quajs/quack': ^0.1.0
   '@quajs/render-core': ^0.1.0
   '@quajs/renderer-vue': ^0.1.0

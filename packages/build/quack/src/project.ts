@@ -543,7 +543,7 @@ export function createQuaProjectAssetTargets(project: NormalizedQuaProjectConfig
 
   const unity = project.targets.unity
   if (unity?.enabled) {
-    targets.push({ ...unity.assetTarget, name: unity.assetTarget?.name || 'unity', suffix: unity.assetTarget?.suffix || 'unity', platform: 'unity', staticOnly: true, pipeline: { ...unity.assetTarget?.pipeline, images: { format: 'png', rewriteExtension: false, ...unity.assetTarget?.pipeline?.images }, characters: { format: 'png', rewriteExtension: false, ...unity.assetTarget?.pipeline?.characters }, ...(unity.assetTarget?.pipeline?.audio ? { audio: unity.assetTarget.pipeline.audio } : {}), video: { format: 'mp4', rewriteExtension: false, ...unity.assetTarget?.pipeline?.video } } })
+    targets.push({ ...unity.assetTarget, name: unity.assetTarget?.name || 'unity', suffix: unity.assetTarget?.suffix || 'unity', platform: 'unity', staticOnly: true, pipeline: { ...unity.assetTarget?.pipeline, images: { format: 'png', rewriteExtension: false, ...unity.assetTarget?.pipeline?.images }, characters: { format: 'png', rewriteExtension: false, ...unity.assetTarget?.pipeline?.characters }, ...(unity.assetTarget?.pipeline?.audio ? { audio: unity.assetTarget.pipeline.audio } : {}), ...(unity.assetTarget?.pipeline?.video ? { video: unity.assetTarget.pipeline.video } : {}) } })
   }
   const godot = project.targets.godot
   if (godot?.enabled) {

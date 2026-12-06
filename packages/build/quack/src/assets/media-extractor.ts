@@ -4,6 +4,7 @@ import { open, readFile, stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { createLogger } from '@quajs/logger'
 import { inspectQuaAudio, isQuaAudio, isQuaAudioPointer, parseQuaAudioPointer } from '@quajs/quaaudio'
+import { inspectQuaLix, isQuaLix } from '@quajs/qualix/header'
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny'
 
 const logger = createLogger('quack:media-extractor')
@@ -51,7 +52,7 @@ export class MediaMetadataExtractor {
    * Check if file is a video file
    */
   private isVideoFile(ext: string): boolean {
-    return ['.mp4', '.webm', '.avi', '.mov', '.mkv', '.m4v', '.wmv', '.flv'].includes(ext)
+    return ['.mp4', '.webm', '.avi', '.mov', '.mkv', '.m4v', '.wmv', '.flv', '.qlx'].includes(ext)
   }
 
   /**
@@ -180,6 +181,36 @@ export class MediaMetadataExtractor {
   private async extractVideoMetadata(filePath: string): Promise<VideoMetadata> {
     const ext = extname(filePath).toLowerCase()
     const metadata = this.createVideoMetadata(ext)
+
+    try {
+      const head = await open(filePath, 'r')
+      try {
+        const probe = Buffer.alloc(64)
+        const { bytesRead } = await head.read(probe, 0, 64, 0)
+        const slice = probe.subarray(0, bytesRead)
+        if (isQuaLix(slice) && bytesRead >= 32) {
+          const fileSize = await getFileSize(filePath)
+          const info = inspectQuaLix(slice)
+          return {
+            width: info.width,
+            height: info.height,
+            aspectRatio: info.height > 0 ? info.width / info.height : 0,
+            duration: info.durationSeconds,
+            format: 'QLX',
+            frameRate: info.fps,
+            bitrate: fileSize && info.durationSeconds > 0 ? Math.round((fileSize * 8) / info.durationSeconds) : undefined,
+            hasAudio: false,
+            codec: 'qlx',
+          }
+        }
+      }
+      finally {
+        await head.close()
+      }
+    }
+    catch {
+      // Fall through to container probes
+    }
 
     if (isLegacyVideoExtension(ext)) {
       return await this.extractLegacyVideoMetadata(filePath, metadata)
@@ -344,6 +375,7 @@ export class MediaMetadataExtractor {
       '.m4v': 'M4V',
       '.wmv': 'WMV',
       '.flv': 'FLV',
+      '.qlx': 'QLX',
     }
     return formats[ext] || ext.substring(1).toUpperCase()
   }

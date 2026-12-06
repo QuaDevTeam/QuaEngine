@@ -198,7 +198,7 @@ function getAssetTypeByExtension(path: string): DevAssetType {
     return 'images'
   if (['.mp3', '.wav', '.ogg', '.flac', '.m4a'].includes(extension))
     return 'audio'
-  if (['.mp4', '.webm', '.avi', '.mov', '.mkv', '.wmv', '.flv'].includes(extension))
+  if (['.mp4', '.webm', '.avi', '.mov', '.mkv', '.wmv', '.flv', '.qlx'].includes(extension))
     return 'video'
   if (['.woff2', '.woff', '.ttf', '.otf', '.ttc'].includes(extension))
     return 'fonts'
@@ -268,6 +268,7 @@ function getMimeType(path: string): string {
     '.mp4': 'video/mp4',
     '.ogg': 'audio/ogg',
     '.png': 'image/png',
+    '.qlx': 'video/x-qualix',
     '.svg': 'image/svg+xml',
     '.ts': 'text/typescript',
     '.txt': 'text/plain',

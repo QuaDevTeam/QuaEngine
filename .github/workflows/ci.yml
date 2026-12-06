@@ -27,11 +27,12 @@ jobs:
           node-version: 22.x
           cache: pnpm
 
-      - name: Install engine, QuaUI, and QuaAudio workspaces before parallel tasks
+      - name: Install engine, QuaUI, QuaAudio, and QuaLix workspaces before parallel tasks
         run: |
           pnpm install --frozen-lockfile
           pnpm --dir packages/quaui install --frozen-lockfile
           pnpm --dir packages/quaaudio install --frozen-lockfile
+          pnpm --dir packages/qualix install --frozen-lockfile
 
       - name: Check Unity native VM independently of Unity Editor acceptance
         run: |
@@ -53,7 +54,7 @@ jobs:
           --filter=@quajs/godot-host --filter=@quajs/renderer-godot
           --filter=@quajs/unity-host --filter=@quajs/renderer-unity
           --filter=@quajs/scene-runtime --filter=@quajs/plugin-embedded
-          --filter=@quajs/quaui --filter=@quajs/quaaudio --filter=@quajs/renderer-scene --filter=@quajs/native-contracts
+          --filter=@quajs/quaui --filter=@quajs/quaaudio --filter=@quajs/qualix --filter=@quajs/renderer-scene --filter=@quajs/native-contracts
           --filter=@quajs/renderer-web --filter=@quajs/renderer-vue
           --filter=@quajs/plugin-audio --filter=@quajs/plugin-background
           --filter=@quajs/quack --filter=@quajs/script-compiler
@@ -79,11 +80,12 @@ jobs:
         with:
           node-version: 22.x
           cache: pnpm
-      - name: Install engine, QuaUI, and QuaAudio workspaces before parallel tasks
+      - name: Install engine, QuaUI, QuaAudio, and QuaLix workspaces before parallel tasks
         run: |
           pnpm install --frozen-lockfile
           pnpm --dir packages/quaui install --frozen-lockfile
           pnpm --dir packages/quaaudio install --frozen-lockfile
+          pnpm --dir packages/qualix install --frozen-lockfile
       - name: Build native resolver public inputs
         run: >-
           pnpm exec turbo run build --filter=@quajs/quack...

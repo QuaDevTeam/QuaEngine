@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { createLogger } from '@quajs/logger'
 import { QAA_MIME_TYPE, transcodeAudioBufferToQaa } from '@quajs/quaaudio/quack'
+import { QLX_MIME_TYPE, transcodeVideoBufferToQlx } from '@quajs/qualix/quack'
 import { MediaMetadataExtractor } from '../assets/media-extractor'
 import { QuackPlugin } from '../core/types'
 import { ImageOptimizationPlugin } from './image-optimization'
@@ -80,6 +81,7 @@ const VIDEO_MIME_TYPES: Record<Exclude<VideoPipelineFormat, 'source'>, string> =
   webm: 'video/webm',
   mov: 'video/quicktime',
   mkv: 'video/x-matroska',
+  qlx: QLX_MIME_TYPE,
 }
 
 const FONT_MIME_TYPES: Record<Exclude<FontPipelineFormat, 'source'>, string> = {
@@ -91,7 +93,7 @@ const FONT_MIME_TYPES: Record<Exclude<FontPipelineFormat, 'source'>, string> = {
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.jxl'])
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.ogg', '.opus', '.aac', '.m4a', '.flac', '.wav', '.qaa'])
-const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.ogv', '.mov', '.mkv', '.avi', '.m4v', '.wmv', '.flv'])
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.ogv', '.mov', '.mkv', '.avi', '.m4v', '.wmv', '.flv', '.qlx'])
 const FONT_EXTENSIONS = new Set(['.woff2', '.woff', '.ttf', '.otf', '.ttc'])
 
 export class AssetPipelinePlugin extends QuackPlugin {
@@ -262,6 +264,46 @@ export class AssetPipelinePlugin extends QuackPlugin {
   private async processVideo(context: AssetContext, options: VideoPipelineOptions): Promise<void> {
     const format = options.format ?? 'webm'
     if (format === 'source') {
+      return
+    }
+
+    if (format === 'qlx') {
+      if (this.bundleFormat === 'qpk') {
+        // Defer encoding to QuackBundler's QuaLix pass so videos are never transcoded twice.
+        return
+      }
+      const converted = await transcodeVideoBufferToQlx(context.buffer, extname(context.asset.name) || '.video', {
+        mode: options.mode ?? 'vbr',
+        quality: options.quality,
+        profile: options.profile ?? 'fast',
+        bitrate: options.bitrate ?? options.videoBitrate,
+        keyInterval: options.keyInterval,
+        stripAudio: options.stripAudio,
+        allowPassthroughWithAudio: options.allowPassthroughWithAudio,
+        allowPassthroughOnEncodeError: options.allowPassthroughOnEncodeError,
+        cliBinary: options.cliBinary,
+        ffmpegBinary: (options.externalTool ?? this.options.tools?.video)?.binary,
+      })
+      if (converted.passthrough || !converted.info) {
+        return
+      }
+      this.applyTransformedAsset(context, converted.buffer, {
+        format: 'qlx',
+        mimeType: QLX_MIME_TYPE,
+        extension: '.qlx',
+        rewriteExtension: options.rewriteExtension ?? false,
+        metadata: {
+          width: converted.info.width,
+          height: converted.info.height,
+          aspectRatio: converted.info.height > 0 ? converted.info.width / converted.info.height : 0,
+          duration: converted.info.durationSeconds,
+          frameRate: converted.info.fps,
+          codec: 'qlx',
+          format: 'QLX',
+          hasAudio: false,
+        },
+        tool: 'qualix',
+      })
       return
     }
 
