@@ -40,6 +40,7 @@ import {
   getWebAssetMemoryEntries,
   getWebAssetMemoryStats,
   mountUnsupportedPlatformUi,
+  observeStageViewportEnvironment,
   projectAudioProjection,
   readCssSafeAreaInsets,
   rendererRootStyle,
@@ -622,6 +623,25 @@ describe('@quajs/renderer-web', () => {
     expect(root.textContent).toContain('Yes')
 
     await renderer.unmount()
+  })
+
+  it('tracks successive display densities at a fixed CSS stage size', () => {
+    const stage = document.createElement('div')
+    const owner = stage.ownerDocument.defaultView!
+    const ratio = vi.spyOn(owner, 'devicePixelRatio', 'get').mockReturnValue(1)
+    const media = vi.spyOn(owner, 'matchMedia').mockImplementation(query =>
+      Object.assign(new EventTarget(), { media: query }) as MediaQueryList)
+    const changed = vi.fn()
+    const stop = observeStageViewportEnvironment(stage, changed)
+    for (const scale of [2, 1.25, 3]) {
+      ratio.mockReturnValue(scale)
+      media.mock.results.at(-1)!.value.dispatchEvent(new Event('change'))
+      expect(media).toHaveBeenLastCalledWith(`(resolution: ${scale}dppx)`)
+    }
+    stop()
+    for (const call of media.mock.results)
+      call.value.dispatchEvent(new Event('change'))
+    expect(changed).toHaveBeenCalledTimes(3)
   })
 
   it('rerenders native DOM layout when the mobile visual viewport changes', async () => {

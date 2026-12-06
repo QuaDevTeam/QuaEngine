@@ -200,6 +200,20 @@ export function observeStageViewportEnvironment(
   addListener(win.visualViewport || undefined, 'scroll')
   addListener(element?.ownerDocument, 'visibilitychange')
 
+  // Moving a window between screens can change DPR while the CSS stage keeps its size.
+  if (typeof win.matchMedia === 'function') {
+    const currentDensity = () => win.matchMedia(`(resolution: ${positiveNumber(win.devicePixelRatio, 1)}dppx)`)
+    let density = currentDensity()
+    const densityChanged = () => {
+      density.removeEventListener('change', densityChanged)
+      density = currentDensity()
+      density.addEventListener('change', densityChanged)
+      callback()
+    }
+    density.addEventListener('change', densityChanged)
+    disposers.push(() => density.removeEventListener('change', densityChanged))
+  }
+
   return () => {
     while (disposers.length > 0) {
       disposers.pop()?.()
