@@ -266,16 +266,19 @@ function bumpPackages(cli: CliOptions): void {
   const enginePackages = discoverWorkspacePackages().filter(pkg => !INDEPENDENT_SUBMODULE_PATHS.has(pkg.relativePath))
   const packages = selectPackages(enginePackages, cli, { includePrivate: false })
   const rootPackageJson = readJsonFile<PackageJson>(rootPackageJsonPath)
-  const currentVersion = rootPackageJson.version ?? packages[0]?.version
-
-  if (!currentVersion) {
-    throw new Error('Could not determine current version from the root package or workspace packages')
-  }
-
-  const nextVersion = resolveNextVersion(currentVersion, release, getOption(cli, 'preid', 'alpha') ?? 'alpha')
-  const rangeSpec = versionRange(nextVersion, getOption(cli, 'range', 'caret') ?? 'caret')
   const includeRoot = getFlag(cli, 'include-root') || (filters.length === 0 && excludes.length === 0)
   const updateRoot = includeRoot && !cli.negated.has('root')
+  const versions = packages.map(pkg => pkg.version)
+  if (updateRoot && rootPackageJson.version) {
+    versions.push(rootPackageJson.version)
+  }
+  const currentVersion = versions.reduce((highest, version) => compareSemver(version, highest) > 0 ? version : highest)
+
+  const nextVersion = resolveNextVersion(currentVersion, release, getOption(cli, 'preid', 'alpha') ?? 'alpha')
+  if (compareSemver(nextVersion, currentVersion) < 0) {
+    throw new Error(`Requested version ${nextVersion} is below ${currentVersion}, the highest version in this release selection`)
+  }
+  const rangeSpec = versionRange(nextVersion, getOption(cli, 'range', 'caret') ?? 'caret')
   const packageNames = new Set(packages.map(pkg => pkg.name))
 
   printPackageSelection('Bumping', packages)
@@ -845,6 +848,44 @@ function parseSemver(version: string): { major: number, minor: number, patch: nu
     patch: Number(match[3]),
     prerelease: match[4],
   }
+}
+
+function compareSemver(left: string, right: string): number {
+  const a = parseSemver(left)
+  const b = parseSemver(right)
+  if (!a || !b) {
+    throw new Error(`Cannot compare invalid semver versions: ${left}, ${right}`)
+  }
+
+  const core = a.major - b.major || a.minor - b.minor || a.patch - b.patch
+  if (core || a.prerelease === b.prerelease) {
+    return core
+  }
+  if (!a.prerelease || !b.prerelease) {
+    return a.prerelease ? -1 : 1
+  }
+
+  const aIdentifiers = a.prerelease.split('.')
+  const bIdentifiers = b.prerelease.split('.')
+  for (const [index, aIdentifier] of aIdentifiers.entries()) {
+    const bIdentifier = bIdentifiers[index]
+    if (bIdentifier === undefined) {
+      return 1
+    }
+    if (aIdentifier === bIdentifier) {
+      continue
+    }
+    const aNumeric = /^\d+$/.test(aIdentifier)
+    const bNumeric = /^\d+$/.test(bIdentifier)
+    if (aNumeric && bNumeric) {
+      return Number(aIdentifier) - Number(bIdentifier)
+    }
+    if (aNumeric !== bNumeric) {
+      return aNumeric ? -1 : 1
+    }
+    return aIdentifier < bIdentifier ? -1 : 1
+  }
+  return -1
 }
 
 function incrementPrerelease(prerelease: string, preid: string): string {
