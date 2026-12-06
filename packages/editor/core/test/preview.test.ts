@@ -1,6 +1,6 @@
 import type { PreviewDriver, PreviewStart, PreviewState } from '../src/index.js'
 import { describe, expect, it, vi } from 'vitest'
-import { PreviewController } from '../src/index.js'
+import { PreviewController, validateAnimationSample } from '../src/index.js'
 
 function fixture(driver: PreviewDriver) {
   let id = 0
@@ -154,5 +154,26 @@ describe('preview lifecycle', () => {
     await controller.start(request)
     expect(controller.getSnapshot().phase).toBe('running')
     await controller.stop()
+  })
+  it('validates live2dInstance and spineInstance animation preview samples', () => {
+    expect(() => validateAnimationSample({
+      duration: 1000,
+      time: 250,
+      playbackRate: 1,
+      hideDialogue: true,
+      tracks: [
+        { target: 'live2dInstance:haru', property: 'x', keyframes: [{ at: 0, value: 400 }, { at: 1000, value: 800 }] },
+        { target: 'spineInstance:boy', property: 'timeScale', keyframes: [{ at: 0, value: 1 }, { at: 1000, value: 1.5 }] },
+      ],
+    })).not.toThrow()
+    expect(() => validateAnimationSample({
+      duration: 1000,
+      time: 0,
+      playbackRate: 1,
+      hideDialogue: false,
+      tracks: [
+        { target: 'unknown:foo', property: 'x', keyframes: [{ at: 0, value: 1 }] },
+      ],
+    })).toThrow('不支持的动画目标或属性')
   })
 })

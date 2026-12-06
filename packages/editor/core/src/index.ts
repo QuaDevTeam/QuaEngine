@@ -22,7 +22,11 @@ export { declaredPlugin, inspectTar, validateEntrypoints } from './plugins/packa
 export type * from './plugins/publishing.js'
 export { indexEditorPlugins, validateEditorPlugins } from './plugins/registry.js'
 export type * from './preview/animation.js'
-export { validateAnimationSample } from './preview/animation.js'
+export {
+  EDITOR_ANIMATION_PROPERTIES,
+  EDITOR_ANIMATION_TARGET_PATTERN,
+  validateAnimationSample,
+} from './preview/animation.js'
 export type * from './preview/contracts.js'
 export { EDITOR_PREVIEW_PROTOCOL_VERSION } from './preview/contracts.js'
 export { PreviewController } from './preview/controller.js'

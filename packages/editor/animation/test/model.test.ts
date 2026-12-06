@@ -108,4 +108,37 @@ describe('animation source and shared renderer sampling', () => {
     expect(result.issues).toHaveLength(1)
     expect(result.issues[0]).toContain('bad.animation.json')
   })
+
+  it('supports live2dInstance and spineInstance targets and dynamic 2D transform properties', () => {
+    const timeline = parseTimeline(JSON.stringify({
+      id: 'dynamic2d-enter',
+      duration: 800,
+      tracks: [
+        {
+          target: 'live2dInstance:haru',
+          property: 'x',
+          keyframes: [{ at: 0, value: 420 }, { at: 800, value: 960 }],
+        },
+        {
+          target: 'spineInstance:raptor',
+          property: 'scaleX',
+          keyframes: [{ at: 0, value: 0.8 }, { at: 800, value: 1.2 }],
+        },
+        {
+          target: 'spineInstance:raptor',
+          property: 'timeScale',
+          keyframes: [{ at: 0, value: 1 }, { at: 800, value: 2 }],
+        },
+      ],
+    }))
+    const projection = previewProjection(timeline, 400)
+    expect(projection.resolvedTracks.map(t => t.target)).toEqual([
+      'live2dInstance:haru',
+      'spineInstance:raptor',
+      'spineInstance:raptor',
+    ])
+    expect(sampleTrack(timeline, 0, 400)).toBe(690)
+    expect(sampleTrack(timeline, 1, 400)).toBe(1)
+    expect(sampleTrack(timeline, 2, 400)).toBe(1.5)
+  })
 })

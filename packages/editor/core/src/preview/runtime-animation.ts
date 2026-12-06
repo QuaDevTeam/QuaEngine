@@ -22,11 +22,17 @@ export function createAnimationSceneRuntime(engine: QuaEngine) {
         name: character.name || character.id,
       }))
     const speaker = (dialogue ?? view.dialogue).characterId
+    const live2dProjection = view.plugins?.live2d as { instances?: Record<string, unknown> } | undefined
+    const spineProjection = view.plugins?.spine as { instances?: Record<string, unknown> } | undefined
+    const live2dInstances = Object.keys(live2dProjection?.instances ?? {})
+    const spineInstances = Object.keys(spineProjection?.instances ?? {})
     return {
       characters,
       self: characters.some(character => character.id === speaker)
         ? speaker
         : characters[0]?.id,
+      ...(live2dInstances.length ? { live2dInstances } : {}),
+      ...(spineInstances.length ? { spineInstances } : {}),
     }
   }
   return {
@@ -39,13 +45,29 @@ export function createAnimationSceneRuntime(engine: QuaEngine) {
         throw new Error('剧情位置已变化，请重新载入动画预览场景。')
       const state = describe()
       const self = sample.self ?? state.self
-      const targets = new Set(
-        engine.getViewState().characters.map(character => character.id),
-      )
+      const viewState = engine.getViewState()
+      const targets = new Set(viewState.characters.map(character => character.id))
+      const live2dIds = new Set(Object.keys((viewState.plugins?.live2d as { instances?: Record<string, unknown> } | undefined)?.instances ?? {}))
+      const spineIds = new Set(Object.keys((viewState.plugins?.spine as { instances?: Record<string, unknown> } | undefined)?.instances ?? {}))
       const tracks = sample.tracks.map((track) => {
         const target
           = track.target === 'self' ? self && `character:${self}` : track.target
-        if (!target || !targets.has(target.slice('character:'.length))) {
+        if (!target) {
+          throw new Error(
+            `场景中没有动画目标 ${track.target}，请选择 self 绑定或其他场景。`,
+          )
+        }
+        if (target.startsWith('live2dInstance:')) {
+          if (!live2dIds.has(target.slice('live2dInstance:'.length))) {
+            throw new Error(`场景中没有 Live2D 实例 ${target}。`)
+          }
+        }
+        else if (target.startsWith('spineInstance:')) {
+          if (!spineIds.has(target.slice('spineInstance:'.length))) {
+            throw new Error(`场景中没有 Spine 实例 ${target}。`)
+          }
+        }
+        else if (!targets.has(target.slice('character:'.length))) {
           throw new Error(
             `场景中没有动画目标 ${track.target}，请选择 self 绑定或其他场景。`,
           )

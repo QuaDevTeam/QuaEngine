@@ -117,10 +117,18 @@ export function createAnimationViews(context: ViewContext) {
       return
     }
     const target = track.target ?? 'self'
-    const assets = [{ value: '', title: '占位形状' }, ...(context.project?.entries ?? []).filter(item => item.kind === 'image').slice(0, 2000).map(item => ({ value: item.path, title: item.path }))]
-    const trackSection = section('选中轨道', field('目标', input(target, value => context.change((draft) => {
+    const live2dData = context.project?.plugins?.['qua.live2d.runtime']?.data as { models?: Array<{ name?: string }> } | undefined
+    const spineData = context.project?.plugins?.['qua.spine.runtime']?.data as { skeletons?: Array<{ name?: string }> } | undefined
+    const dynamicTargets = [
+      ...(live2dData?.models ?? []).map(m => m.name).filter((n): n is string => Boolean(n)).map(n => `live2dInstance:${n}`),
+      ...(spineData?.skeletons ?? []).map(s => s.name).filter((n): n is string => Boolean(n)).map(n => `spineInstance:${n}`),
+    ]
+    const targetInput = input(target, value => context.change((draft) => {
       draft.tracks[context.track].target = value.trim()
-    }))), field('属性', select(Object.entries(properties).map(([value, data]) => ({ value, title: data.title })), track.property, value => context.change((draft) => {
+    }))
+    targetInput.setAttribute('list', 'qua-animation-targets')
+    const assets = [{ value: '', title: '占位形状' }, ...(context.project?.entries ?? []).filter(item => item.kind === 'image').slice(0, 2000).map(item => ({ value: item.path, title: item.path }))]
+    const trackSection = section('选中轨道', field('目标', targetInput), element(html`<datalist id="qua-animation-targets"><option value="self"></option>${dynamicTargets.map(idOption => html`<option value=${idOption}></option>`)}</datalist>`), field('属性', select(Object.entries(properties).map(([value, data]) => ({ value, title: data.title })), track.property, value => context.change((draft) => {
       draft.tracks[context.track].property = value
       for (const key of draft.tracks[context.track].keyframes) key.value = properties[value as Property].initial
     }))), field('插值', select([{ value: 'number', title: '连续插值' }, { value: 'step', title: '阶梯' }, { value: 'discrete', title: '离散' }], track.interpolation ?? 'number', value => context.change((draft) => {
@@ -140,7 +148,7 @@ export function createAnimationViews(context: ViewContext) {
         draft.tracks[context.track].keyframes[context.key].at = Number(value)
       }), 'number'), { unit: 'ms', accessibleName: '时间 ms' }), field('数值', input(Number(key.value), value => context.change((draft) => {
         draft.tracks[context.track].keyframes[context.key].value = Number(value)
-      }), 'number'), { unit: track.property === 'position.rotation' ? '°' : ['position.x', 'position.y'].includes(track.property) ? 'px' : track.property === 'position.scale' ? '×' : undefined }), field('缓动', easing), element(html`<datalist id="qua-animation-easings">${easings.map(value => html`<option value=${value}></option>`)}</datalist>`))
+      }), 'number'), { unit: ['position.rotation', 'rotation'].includes(track.property) ? '°' : ['position.x', 'position.y', 'x', 'y'].includes(track.property) ? 'px' : ['position.scale', 'scale', 'scaleX', 'scaleY', 'timeScale'].includes(track.property) ? '×' : undefined }), field('缓动', easing), element(html`<datalist id="qua-animation-easings">${easings.map(value => html`<option value=${value}></option>`)}</datalist>`))
     }
     render(html`${animation}${trackSection}${keySection ?? nothing}<div class="animation-inline-actions editor-actions">
       <button type="button" class="editor-button" data-variant="danger" ?disabled=${track.keyframes.length <= 1} @click=${() => context.change((draft) => {

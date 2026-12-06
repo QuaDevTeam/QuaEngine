@@ -4,6 +4,7 @@ import type {
   AnimationTrack,
 } from '@quajs/plugin-animation'
 import type { ActiveAnimationProjection } from '@quajs/render-core'
+import { EDITOR_ANIMATION_TARGET_PATTERN } from '@quajs/editor-core'
 import { collectTrackValues } from '@quajs/render-core'
 
 export const properties = {
@@ -12,6 +13,13 @@ export const properties = {
   'position.scale': { title: '缩放', initial: 1 },
   'position.rotation': { title: '旋转', initial: 0 },
   'opacity': { title: '透明度', initial: 1 },
+  'x': { title: '实例 X (Live2D/Spine)', initial: 960 },
+  'y': { title: '实例 Y (Live2D/Spine)', initial: 540 },
+  'scale': { title: '实例缩放 (Live2D/Spine)', initial: 1 },
+  'scaleX': { title: '实例水平缩放', initial: 1 },
+  'scaleY': { title: '实例垂直缩放', initial: 1 },
+  'rotation': { title: '实例旋转 (Live2D/Spine)', initial: 0 },
+  'timeScale': { title: '实例倍速 (Spine)', initial: 1 },
 } as const
 export const easings = [
   'linear',
@@ -113,15 +121,15 @@ export function parseTimeline(text: string): AnimationTimeline {
     if (
       track.target !== undefined
       && (typeof track.target !== 'string'
-        || (track.target !== 'self' && !/^character:.{1,160}$/.test(track.target)))
+        || (track.target !== 'self' && !EDITOR_ANIMATION_TARGET_PATTERN.test(track.target)))
     ) {
-      throw new Error('当前预览支持 self 与 character:<id> 目标。')
+      throw new Error('当前预览支持 self、character:<id>、live2dInstance:<id> 与 spineInstance:<id> 目标。')
     }
     if (
       typeof track.property !== 'string'
       || !Object.hasOwn(properties, track.property)
     ) {
-      throw new Error('当前预览支持角色位置、缩放、旋转与透明度。')
+      throw new Error('当前预览支持位置、缩放、旋转、透明度与 Live2D/Spine 实例属性。')
     }
     const pair = `${track.target ?? 'self'}/${track.property}`
     if (pairs.has(pair))
@@ -226,11 +234,13 @@ export function previewProjection(
     startedAt: 0,
     pausedAt: time,
     playbackRate: timeline.playbackRate ?? 1,
-    resolvedTracks: timeline.tracks.map(track => ({
-      ...track,
+    resolvedTracks: timeline.tracks.map((track) => {
+      const target = track.target ?? 'self'
+      if (target.startsWith('live2dInstance:') || target.startsWith('spineInstance:') || target.startsWith('character:'))
+        return { ...track, target }
       // Keep self and a real character named self distinct inside the isolated preview.
-      target: `character:${track.target ?? 'self'}`,
-    })),
+      return { ...track, target: `character:${target}` }
+    }),
   }
 }
 

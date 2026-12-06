@@ -11,6 +11,20 @@ import { QuaWebDomRenderer } from '@quajs/renderer-web'
 import { createCharacterWebRendererPlugin } from '@quajs/renderer-web/plugins/character'
 import { authoredProjection, previewProjection } from '../model/timeline.js'
 
+function isolatedSubjectId(target: string): string {
+  if (target.startsWith('character:'))
+    return target.slice('character:'.length)
+  return target
+}
+
+function isolatedSubjectProperty(property: string): string {
+  if (property === 'x' || property === 'y' || property === 'scale' || property === 'rotation')
+    return `position.${property}`
+  if (property === 'scaleX' || property === 'scaleY')
+    return 'position.scale'
+  return property
+}
+
 /** An isolated authoring projection, never the running game's pipeline or state. */
 export class AnimationPreview {
   private readonly pipeline = new Pipeline()
@@ -64,9 +78,17 @@ export class AnimationPreview {
   show(timeline: AnimationTimeline, time: number, playback: boolean): void {
     if (this.disposed)
       return
-    const animation = playback
+    const raw = playback
       ? previewProjection(timeline, time)
       : authoredProjection(timeline, time)
+    const animation = {
+      ...raw,
+      resolvedTracks: raw.resolvedTracks.map(track => ({
+        ...track,
+        target: `character:${isolatedSubjectId(track.target)}`,
+        property: isolatedSubjectProperty(track.property),
+      })),
+    }
     const ids = [
       ...new Set(
         animation.resolvedTracks.map(track =>

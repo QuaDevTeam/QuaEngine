@@ -22,9 +22,27 @@ export interface EditorAnimationScene {
   stepIndex: number
 }
 
+export const EDITOR_ANIMATION_TARGET_PATTERN = /^(?:character|live2dInstance|spineInstance):.{1,160}$/u
+export const EDITOR_ANIMATION_PROPERTIES = [
+  'position.x',
+  'position.y',
+  'position.scale',
+  'position.rotation',
+  'opacity',
+  'x',
+  'y',
+  'scale',
+  'scaleX',
+  'scaleY',
+  'rotation',
+  'timeScale',
+] as const
+
 export interface EditorAnimationSceneResult {
   characters: { id: string, name: string }[]
   self?: string
+  live2dInstances?: string[]
+  spineInstances?: string[]
 }
 
 export interface EditorAnimationScenePreview {
@@ -89,14 +107,8 @@ export function validateAnimationSample(value: EditorAnimationSample): void {
       !track
       || typeof track.target !== 'string'
       || (track.target !== 'self'
-        && !/^character:.{1,160}$/u.test(track.target))
-      || ![
-        'position.x',
-        'position.y',
-        'position.scale',
-        'position.rotation',
-        'opacity',
-      ].includes(track.property)
+        && !EDITOR_ANIMATION_TARGET_PATTERN.test(track.target))
+      || !(EDITOR_ANIMATION_PROPERTIES as readonly string[]).includes(track.property)
     ) {
       throw new Error('不支持的动画目标或属性。')
     }
