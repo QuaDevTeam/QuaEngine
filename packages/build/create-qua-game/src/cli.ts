@@ -4,8 +4,10 @@
 
 import type { PackageManager } from './package-manager'
 import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline/promises'
+import { fileURLToPath } from 'node:url'
 import { detectPackageManager, isPackageManager } from './package-manager'
 import { inferProjectName, scaffoldProject } from './scaffold'
 import { DEFAULT_TEMPLATE_NAME, getTemplate, listTemplates } from './templates'
@@ -24,20 +26,10 @@ interface ParsedArgs {
 }
 
 function readPackageVersion(): string {
-  try {
-    const raw = readFileSync(new URL('../package.json', import.meta.url), 'utf8')
-    const parsed = JSON.parse(raw) as { version?: unknown }
-    if (typeof parsed.version === 'string' && parsed.version.trim()) {
-      return parsed.version.trim()
-    }
-  }
-  catch {
-    // Fall back to default package version if package.json cannot be read.
-  }
-  return '0.1.0'
+  const manifestPath = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'package.json')
+  const { version } = JSON.parse(readFileSync(manifestPath, 'utf8')) as { version: string }
+  return version
 }
-
-const VERSION = readPackageVersion()
 
 interface ResolvedOptions {
   projectName: string
@@ -56,7 +48,7 @@ async function main(): Promise<void> {
     return
   }
   if (options.version) {
-    console.log(VERSION)
+    console.log(readPackageVersion())
     return
   }
   if (options.listTemplates) {
@@ -244,7 +236,7 @@ function ensureOptionValue(value: string | undefined, option: string): string {
 function showHelp(): void {
   const templates = listTemplates().map(template => `  ${template.name} - ${template.description}`).join('\n')
   console.log(`
-create-qua-game v${VERSION}
+create-qua-game v${readPackageVersion()}
 
 Usage:
   create-qua-game [project-name] [options]

@@ -199,6 +199,9 @@ describe('create-qua-game scaffold', () => {
     const versionResult = await execFileAsync(process.execPath, [cliBinPath, '--version'])
     expect(versionResult.stdout.trim()).toBe(manifest.version)
 
+    const helpResult = await execFileAsync(process.execPath, [cliBinPath, '--help'])
+    expect(helpResult.stdout).toContain(`create-qua-game v${manifest.version}`)
+
     const listResult = await execFileAsync(process.execPath, [cliBinPath, '--list-templates'])
     expect(listResult.stdout).toContain('visual-novel-vue')
     expect(listResult.stdout).toContain('plugin')
