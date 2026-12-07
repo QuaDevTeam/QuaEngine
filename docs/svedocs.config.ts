@@ -14,6 +14,7 @@ export default defineConfig({
   markdown: { rehypePlugins: [quaCodeBlocks, quaTables] },
   theme: {
     defaultMode: 'system',
+    pageTransition: true,
     palette: { accent: '#ba5676', neutral: '#65585d' },
     fonts: { sans: 'Nunito Variable, ui-rounded, "PingFang SC", "Microsoft YaHei", sans-serif', mono: '"SFMono-Regular", Consolas, monospace', display: 'Nunito Variable, ui-rounded, "PingFang SC", sans-serif' },
     radius: '16px',
@@ -69,7 +70,7 @@ export default defineConfig({
     'nav.primary': '主导航', 'nav.docs': '文档', 'nav.footer': '页脚', 'nav.social': '社区',
     'nav.mobile.open': '打开导航', 'nav.mobile.close': '关闭导航', 'nav.skipToContent': '跳到正文',
     'scope.group': '文档范围', 'scope.locale': '语言', 'scope.localeOptions': '选择语言', 'scope.langShort': '语言',
-    'search.trigger': '搜索', 'search.dialog': '搜索文档', 'search.query': '搜索关键词',
+    'search.trigger': '搜索', 'search.dialog': '搜索文档', 'search.close': '关闭搜索', 'search.query': '搜索关键词',
     'search.results': '搜索结果', 'search.loading': '正在搜索…', 'search.loadingIndex': '正在载入搜索索引…',
     'search.indexError': '搜索索引加载失败，请重试。', 'search.empty': '没有找到相关内容，试试其他关键词。',
     'search.failed': '搜索失败，请重试。', 'search.requestError': '搜索返回错误 {status}。',

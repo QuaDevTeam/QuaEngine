@@ -27,7 +27,9 @@
     const _key = `${page.routePath}:${showFirstStoryNote}`;
     if (!scroller || typeof window === 'undefined') return;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const supportsScrollTimeline = typeof CSS !== 'undefined' && CSS.supports('animation-timeline', 'scroll(self block)');
+    const supportsScrollTimeline = typeof CSS !== 'undefined'
+      && CSS.supports('animation-timeline', '--qua-sidebar-scroll')
+      && CSS.supports('timeline-scope', '--qua-sidebar-scroll');
     let observer: IntersectionObserver | undefined;
     let start: HTMLDivElement | undefined;
     let end: HTMLDivElement | undefined;
@@ -72,15 +74,17 @@
 </script>
 
 <div class="qua-docs-shell">
-  <aside class="qua-docs-sidebar" bind:this={sidebarEl} aria-label={context.t('nav.documentation')}>
-    <a class="sidebar-home" href={resolveLocalizedHref('/docs', context)}><BookOpen size={17} /> {context.t('qua.handbook')} <span>0.1</span></a>
-    <nav><Sidebar items={navigationTree} currentPath={page.routePath} /></nav>
-    {#if showFirstStoryNote}
-      <a class="sidebar-note" href={firstStoryHref}><span aria-hidden="true">✦</span> {context.t('qua.firstStory')} <ArrowUpRight size={14} /></a>
-    {/if}
-  </aside>
+  <div class="qua-docs-sidebar-frame">
+    <aside class="qua-docs-sidebar" bind:this={sidebarEl} aria-label={context.t('nav.documentation')}>
+      <a class="sidebar-home" href={resolveLocalizedHref('/docs', context)}><BookOpen size={17} /> {context.t('qua.handbook')} <span>0.1</span></a>
+      <nav><Sidebar items={navigationTree} currentPath={page.routePath} /></nav>
+      {#if showFirstStoryNote}
+        <a class="sidebar-note" href={firstStoryHref}><span aria-hidden="true">✦</span> {context.t('qua.firstStory')} <ArrowUpRight size={14} /></a>
+      {/if}
+    </aside>
+  </div>
   <main id="content" class="qua-docs-main">
-    <Article {page} {content} {context} {themeComponents} />
+    <Article {page} {content} {context} {themeComponents} framed={false} />
     {#if sourceUrl}<a class="qua-source-link" href={sourceUrl}>{context.t('qua.editSource')} <ArrowUpRight size={14} /></a>{/if}
   </main>
   <div class="qua-docs-toc"><TableOfContents {page} controller={tocController} {context} /></div>

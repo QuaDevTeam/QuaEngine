@@ -150,8 +150,8 @@ importers:
         specifier: ^4.3.0
         version: 4.3.3(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0))
       svedocs:
-        specifier: 0.4.0
-        version: 0.4.0(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(svelte@5.59.2)(typescript@6.0.3)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(@types/node@25.9.8)(supports-color@10.2.2)(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0))
+        specifier: 0.5.0
+        version: 0.5.0(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(svelte@5.59.2)(typescript@6.0.3)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(@types/node@25.9.8)(supports-color@10.2.2)(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0))
       svelte:
         specifier: ^5.59.2
         version: 5.59.2
@@ -175,8 +175,8 @@ importers:
         specifier: 4.6.0
         version: 4.6.0
       svedocs-cli:
-        specifier: 0.4.0
-        version: 0.4.0(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(svelte@5.59.2)(typescript@6.0.3)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(@types/node@25.9.8)(supports-color@10.2.2)(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0))
+        specifier: 0.5.0
+        version: 0.5.0(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(svelte@5.59.2)(typescript@6.0.3)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(@types/node@25.9.8)(supports-color@10.2.2)(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0))
       svelte-check:
         specifier: ^4.7.8
         version: 4.7.8(picomatch@4.0.7)(svelte@5.59.2)(typescript@6.0.3)
@@ -1412,17 +1412,11 @@ packages:
   hast-util-raw@9.1.0:
     resolution: {integrity: sha512-Y8/SBAHkZGoNkpzqqfCldijcuUKh7/su31kEBp67cFY09Wy0mTRgtsLYsiIxMJxlu0f6AA5SUTbDR8K0rxnbUw==, tarball: https://registry.npmjs.org/hast-util-raw/-/hast-util-raw-9.1.0.tgz}
 
-  hast-util-to-html@9.0.5:
-    resolution: {integrity: sha512-OguPdidb+fbHQSU4Q4ZiLKnzWo8Wwsf5bZfbvu7//a9oTYoqD/fWpe96NuHkoS9h0ccGOTe0C4NGXdtS0iObOw==, tarball: https://registry.npmjs.org/hast-util-to-html/-/hast-util-to-html-9.0.5.tgz}
-
   hast-util-to-html@9.0.7:
     resolution: {integrity: sha512-HYNDA3qdnzUPitY/LcQm1nWs8z0cWFNH1Nz09jdI/tXifAqF7h3+jrLl4S/b9Mi4VSjn0Dsn54ctuTV6zhBthA==, tarball: https://registry.npmjs.org/hast-util-to-html/-/hast-util-to-html-9.0.7.tgz}
 
   hast-util-to-parse5@8.0.1:
     resolution: {integrity: sha512-MlWT6Pjt4CG9lFCjiz4BH7l9wmrMkfkJYCxFwKQic8+RTZgWPuWxwAfjJElsXkex7DJjfSJsQIt931ilUgmwdA==, tarball: https://registry.npmjs.org/hast-util-to-parse5/-/hast-util-to-parse5-8.0.1.tgz}
-
-  hast-util-to-string@3.0.0:
-    resolution: {integrity: sha512-OGkAxX1Ua3cbcW6EJ5pT/tslVb90uViVkcJ4ZZIMW/R33DX/AkcJcRrPebPwJkHYwlDHXz4aIwvAAaAdtrACFA==, tarball: https://registry.npmjs.org/hast-util-to-string/-/hast-util-to-string-3.0.0.tgz}
 
   hast-util-to-string@3.0.1:
     resolution: {integrity: sha512-XelQVTDWvqcl3axRfI0xSeoVKzyIFPwsAGSLIsKdJKQMXDYJS4WYrBNF/8J7RdhIcFI2BOHgAifggsvsxp/3+A==, tarball: https://registry.npmjs.org/hast-util-to-string/-/hast-util-to-string-3.0.1.tgz}
@@ -2030,13 +2024,13 @@ packages:
     resolution: {integrity: sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g==, tarball: https://registry.npmjs.org/supports-color/-/supports-color-10.2.2.tgz}
     engines: {node: '>=18'}
 
-  svedocs-cli@0.4.0:
-    resolution: {integrity: sha512-tfYBsf6Dmm0eSycf7eY4E1zL1AiEnQsFAuCUFVdZL677M0Q2eETpthPSV197km024AcL0D+Z+PMJmvVOCtngdQ==, tarball: https://registry.npmjs.org/svedocs-cli/-/svedocs-cli-0.4.0.tgz}
+  svedocs-cli@0.5.0:
+    resolution: {integrity: sha512-qZ9jJKNrLstc2TQx2EYEwNjrCkHCo5w1eQYIxFGRATpB/Vhit0aF1zyN/PLeVE5PRu30TQwSQ+bwykutylVPdg==, tarball: https://registry.npmjs.org/svedocs-cli/-/svedocs-cli-0.5.0.tgz}
     engines: {node: '>=22.17.0'}
     hasBin: true
 
-  svedocs@0.4.0:
-    resolution: {integrity: sha512-b5rZuzt7zySd9ENuwT9p5KMOtfMiqmzfvgrjh4e2kLeMi2s00uIzpGwm/1HSH1ZRFDAvXsg23G64+eUDAz9ZYw==, tarball: https://registry.npmjs.org/svedocs/-/svedocs-0.4.0.tgz}
+  svedocs@0.5.0:
+    resolution: {integrity: sha512-g48ATphaeHSMU25qJaW8+0AkimY6sV34HG94tgtRJxd7TRYs4509qXIEwxg6A5LdxIfMMmB5dulwV7u+0tMgjg==, tarball: https://registry.npmjs.org/svedocs/-/svedocs-0.5.0.tgz}
     engines: {node: '>=22.17.0'}
     peerDependencies:
       '@sveltejs/kit': '>=3.0.1'
@@ -3168,23 +3162,9 @@ snapshots:
       mdast-util-to-hast: 13.2.1
       parse5: 7.3.0
       unist-util-position: 5.0.0
-      unist-util-visit: 5.1.0
+      unist-util-visit: 5.2.0
       vfile: 6.0.3
       web-namespaces: 2.0.1
-      zwitch: 2.0.4
-
-  hast-util-to-html@9.0.5:
-    dependencies:
-      '@types/hast': 3.0.5
-      '@types/unist': 3.0.3
-      ccount: 2.0.1
-      comma-separated-tokens: 2.0.3
-      hast-util-whitespace: 3.0.0
-      html-void-elements: 3.0.0
-      mdast-util-to-hast: 13.2.1
-      property-information: 7.2.0
-      space-separated-tokens: 2.0.2
-      stringify-entities: 4.0.4
       zwitch: 2.0.4
 
   hast-util-to-html@9.0.7:
@@ -3210,10 +3190,6 @@ snapshots:
       space-separated-tokens: 2.0.2
       web-namespaces: 2.0.1
       zwitch: 2.0.4
-
-  hast-util-to-string@3.0.0:
-    dependencies:
-      '@types/hast': 3.0.5
 
   hast-util-to-string@3.0.1:
     dependencies:
@@ -3399,7 +3375,7 @@ snapshots:
       '@types/mdast': 4.0.4
       escape-string-regexp: 5.0.0
       unist-util-is: 6.0.1
-      unist-util-visit-parents: 6.0.2
+      unist-util-visit-parents: 6.1.0
 
   mdast-util-from-markdown@2.0.3(supports-color@10.2.2):
     dependencies:
@@ -3513,7 +3489,7 @@ snapshots:
       mdast-util-to-string: 4.0.0
       micromark-util-classify-character: 2.0.1
       micromark-util-decode-string: 2.0.1
-      unist-util-visit: 5.1.0
+      unist-util-visit: 5.2.0
       zwitch: 2.0.4
 
   mdast-util-to-string@4.0.0:
@@ -3838,7 +3814,7 @@ snapshots:
       hast-util-from-html-isomorphic: 2.0.0
       hast-util-to-text: 4.0.2
       katex: 0.16.47
-      unist-util-visit-parents: 6.0.2
+      unist-util-visit-parents: 6.1.0
       vfile: 6.0.3
 
   rehype-raw@7.0.0:
@@ -3852,13 +3828,13 @@ snapshots:
       '@types/hast': 3.0.5
       github-slugger: 2.0.0
       hast-util-heading-rank: 3.0.0
-      hast-util-to-string: 3.0.0
-      unist-util-visit: 5.1.0
+      hast-util-to-string: 3.0.1
+      unist-util-visit: 5.2.0
 
   rehype-stringify@10.0.1:
     dependencies:
       '@types/hast': 3.0.5
-      hast-util-to-html: 9.0.5
+      hast-util-to-html: 9.0.7
       unified: 11.0.5
 
   remark-gfm@4.0.1(supports-color@10.2.2):
@@ -4068,11 +4044,11 @@ snapshots:
 
   supports-color@10.2.2: {}
 
-  svedocs-cli@0.4.0(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(svelte@5.59.2)(typescript@6.0.3)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(@types/node@25.9.8)(supports-color@10.2.2)(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)):
+  svedocs-cli@0.5.0(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(svelte@5.59.2)(typescript@6.0.3)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(@types/node@25.9.8)(supports-color@10.2.2)(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)):
     dependencies:
       commander: 15.1.0
       cross-spawn: 8.0.0
-      svedocs: 0.4.0(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(svelte@5.59.2)(typescript@6.0.3)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(@types/node@25.9.8)(supports-color@10.2.2)(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0))
+      svedocs: 0.5.0(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(svelte@5.59.2)(typescript@6.0.3)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(@types/node@25.9.8)(supports-color@10.2.2)(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0))
     transitivePeerDependencies:
       - '@sveltejs/kit'
       - '@types/node'
@@ -4080,7 +4056,7 @@ snapshots:
       - svelte
       - vite
 
-  svedocs@0.4.0(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(svelte@5.59.2)(typescript@6.0.3)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(@types/node@25.9.8)(supports-color@10.2.2)(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)):
+  svedocs@0.5.0(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(svelte@5.59.2)(typescript@6.0.3)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(@types/node@25.9.8)(supports-color@10.2.2)(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)):
     dependencies:
       '@resvg/resvg-js': 2.6.2
       '@sveltejs/kit': 3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.59.2)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0)))(svelte@5.59.2)(typescript@6.0.3)(vite@8.4.0(@types/node@25.9.8)(esbuild@0.28.1)(jiti@2.7.0))
@@ -4211,7 +4187,7 @@ snapshots:
   unist-util-remove-position@5.0.0:
     dependencies:
       '@types/unist': 3.0.3
-      unist-util-visit: 5.1.0
+      unist-util-visit: 5.2.0
 
   unist-util-stringify-position@2.0.3:
     dependencies:

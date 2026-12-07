@@ -53,7 +53,7 @@ pnpm --dir docs test:sidebar
 pnpm --dir docs test:editor
 ```
 
-`pnpm docs:check` 依次执行内容准备、`svelte-kit sync`、`svelte-check` 与 `svedocs check --strict`（校验资源引用与 `checks.translations: true` 双语完整性；当前工作区使用 **svedocs 0.4.0** 与 **SvelteKit 3**）。内容准备生成 PNG 分享卡片时需要 Chrome 或 Playwright Chromium，可用 `CHROME_PATH` 指定浏览器路径；首次生成后按模板、文案与素材哈希复用图片。Linux CI 使用 `playwright install --with-deps chromium` 安装浏览器及中文字体依赖。浏览器冒烟测试要求 `preview` 服务已启动。
+`pnpm docs:check` 依次执行内容准备、`svelte-kit sync`、`svelte-check` 与 `svedocs check --strict`（校验资源引用与 `checks.translations: true` 双语完整性；当前工作区使用 **svedocs 0.5.0** 与 **SvelteKit 3**）。内容准备生成 PNG 分享卡片时需要 Chrome 或 Playwright Chromium，可用 `CHROME_PATH` 指定浏览器路径；首次生成后按模板、文案与素材哈希复用图片。Linux CI 使用 `playwright install --with-deps chromium` 安装浏览器及中文字体依赖。浏览器冒烟测试要求 `preview` 服务已启动。
 
 ## 使用 Wrangler 部署
 

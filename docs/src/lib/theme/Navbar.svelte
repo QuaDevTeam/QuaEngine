@@ -4,7 +4,7 @@
   import type { SvedocsNavbarProps } from 'svedocs/theme/types';
   import { CodeXml, Menu, X } from '@lucide/svelte';
   import Sidebar from './Sidebar.svelte';
-  let { context, mobileTree = [], mobileCurrentPath = '', mobileMenuId = 'qua-menu', mobileMenuOpen = false, onToggleMobileMenu, onCloseMobileMenu }: SvedocsNavbarProps = $props();
+  let { context, mobileTree = [], mobileCurrentPath = '', mobileMenuId = 'qua-menu', mobileMenuOpen = false, themeComponents = {}, onToggleMobileMenu, onCloseMobileMenu }: SvedocsNavbarProps = $props();
 </script>
 
 <header class="qua-header">
@@ -20,7 +20,7 @@
       {/each}
     </nav>
     <div class="qua-nav-tools">
-      <SearchDialog records={context.search} loadRecords={context.loadSearch} scope={context.searchScope} provider={context.config.search.provider} buildMode={context.config.build.mode} {context} />
+      <SearchDialog records={context.search} loadRecords={context.loadSearch} scope={context.searchScope} provider={context.config.search.provider} buildMode={context.config.build.mode} {context} {themeComponents} />
       <ScopeSwitcher page={context.page} pages={context.pages} locales={context.config.i18n.locales} {context} />
       <span class="nav-divider" aria-hidden="true"></span>
       <ThemeToggle defaultMode={context.config.theme.defaultMode} {context} />

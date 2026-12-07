@@ -21,13 +21,14 @@ order: 1
 | Authoring toolchain         | QuaScript compiler and HMR, Quack multi-target bundler, Vite plugin, `create-qua-game` scaffolder (end-to-end verified), project diagnostics, language server, and Native UI VS Code extension                                                                           |
 | Standalone Editor           | Electron + Lit/SCSS workbench, Monaco, dockable panels, startup rehearsal, visual scene navigation, character/animation and Live2D/Spine inspection & preview, Git, production builds, plugin marketplace, Web/Native preview, Inspector, and performance/storage panels |
 | AI writing assistant        | Built-in Novel Writer with project context, staged review, and guarded script draft writeback                                                                                                                                                                            |
-| Docs site                   | Built on **svedocs 0.4.0** and SvelteKit 3 with full Chinese/English handbook coverage, architecture diagrams, API Reference, package references, locale-scoped search, machine-readable Markdown, and generated social cards                                            |
+| Docs site                   | Built on **svedocs 0.5.0** and SvelteKit 3 with page transitions, full Chinese/English handbook coverage, architecture diagrams, API Reference, package references, locale-scoped search, machine-readable Markdown, and generated social cards                                            |
 
 ## Recent milestones (2026-12-07)
 
 - **QuaUI / QuaAudio / QuaLix ecosystem integration**: Alongside `packages/quaui` (`@quajs/quaui`), integrated the standalone audio codec and solid audio bank submodule **[QuaAudio](https://github.com/QuaDevTeam/QuaAudio)** (`packages/quaaudio`) and the game video codec and multi-engine runtime **[QuaLix](https://qualix.quaengine.com/en/)** (`packages/qualix`), wired through Quack across Web, Cocos, Godot, Unity, and Native.
 - **Live2D / Spine dynamic models across targets and Editor**: Added `@quajs/plugin-live2d` and `@quajs/plugin-spine`, routed character and overlay embed events through `@quajs/renderer-scene`, enabled dynamic scene node binding and QuaLix frame decoding in Cocos, Godot, and Unity, and added Live2D/Spine asset inspection and dynamic model tracks in the Editor.
 - **Public npm release**. QuaEngine, QuaUI, QuaAudio, and QuaLix released 61 package versions, including the update to `@quajs/store@0.2.0`. Both templates install and build with the public CLI and SDK. The Vue production preview loads the QPK, advances dialogue, and opens settings. [create-qua-game](https://www.npmjs.com/package/create-qua-game) · [QuaJS npm organization](https://www.npmjs.com/org/quajs)
+- **Docs upgraded to svedocs 0.5.0**: Enabled client-side page transitions (`pageTransition`), aligned `SearchPopup`, single-wrapper scrollable tables, and the sidebar scroll fade mask, verified across all four browser smoke suites.
 
 ## Milestones (2026-11-30)
 

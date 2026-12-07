@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { quaCodeBlocks } from '../src/lib/markdown/qua-code.ts';
+import { quaTables } from '../src/lib/markdown/qua-tables.ts';
 
 const text = node => node.value ?? (node.children ?? []).map(text).join('');
 const descendants = node => [node, ...(node.children ?? []).flatMap(descendants)];
@@ -77,4 +78,39 @@ test('svedocs 0.4 raw QuaScript blocks are re-highlighted and keep Svelte-safe b
   assert.match(raw.value, /--shiki-light:.*--shiki-dark:/);
   assert.ok(!raw.value.includes('{name}'), 'Curly braces remain escaped for Svelte');
   assert.ok(raw.value.includes('&#123;') && raw.value.includes('&#125;'));
+});
+
+test('quaTables keeps a single keyboard-scrollable wrapper before or after svedocs table wrapping', () => {
+  const bareTable = { type: 'element', tagName: 'table', children: [] };
+  const htmlTree = { type: 'root', children: [bareTable] };
+  quaTables()(htmlTree);
+  assert.equal(htmlTree.children.length, 1);
+  const wrapped = htmlTree.children[0];
+  assert.equal(wrapped.tagName, 'div');
+  assert.deepEqual(wrapped.properties.className, ['sd-table-scroll', 'qua-table-scroll']);
+  assert.equal(wrapped.properties.tabIndex, 0);
+  assert.equal(wrapped.properties.role, 'region');
+  assert.equal(wrapped.properties['aria-label'], '表格');
+  assert.equal(wrapped.children.length, 1);
+  assert.equal(wrapped.children[0].tagName, 'table');
+
+  const preWrapped = {
+    type: 'element',
+    tagName: 'div',
+    properties: { className: ['sd-table-scroll'] },
+    children: [{ type: 'element', tagName: 'table', children: [] }]
+  };
+  const mdsvexTree = {
+    type: 'root',
+    children: [{ type: 'element', tagName: 'div', properties: { lang: 'en' }, children: [preWrapped] }]
+  };
+  quaTables()(mdsvexTree);
+  const enhanced = mdsvexTree.children[0].children[0];
+  assert.equal(enhanced.tagName, 'div');
+  assert.deepEqual(enhanced.properties.className, ['sd-table-scroll', 'qua-table-scroll']);
+  assert.equal(enhanced.properties.tabIndex, 0);
+  assert.equal(enhanced.properties.role, 'region');
+  assert.equal(enhanced.properties['aria-label'], 'Table');
+  assert.equal(enhanced.children.length, 1);
+  assert.equal(enhanced.children[0].tagName, 'table');
 });

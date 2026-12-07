@@ -41,8 +41,8 @@ declare module 'virtual:svedocs/search' {
 }
 
 declare module 'virtual:svedocs/search-loader' {
-  import type { SvedocsSearchRecord } from 'svedocs/core';
-  const loadSearch: () => Promise<SvedocsSearchRecord[]>;
+  import type { SvedocsRecordLoader } from 'svedocs/theme/types';
+  const loadSearch: SvedocsRecordLoader;
   export default loadSearch;
 }
 

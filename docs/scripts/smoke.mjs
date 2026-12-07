@@ -111,6 +111,7 @@ try {
   check('QuaScript copy, content anchors and reading layout');
 
   await open('/docs/');
+  assert.equal(await page.locator('.sd-table-scroll .qua-table-scroll, .qua-table-scroll .sd-table-scroll').count(), 0, 'Tables use a single scroll wrapper');
   const entryTable = page.getByRole('table').first();
   assert.equal(await entryTable.getByRole('columnheader').count(), 2);
   const tableBounds = await entryTable.boundingBox();
@@ -396,6 +397,48 @@ try {
     assert.ok((await response.text()).includes(needle), route);
   }
   check(`All ${sources.length} content routes, markdown twins, llms and SEO endpoints`);
+
+  {
+    const motionContext = await browser.newContext({ viewport: { width: 1440, height: 1050 }, colorScheme: 'light', reducedMotion: 'no-preference' });
+    const motionPage = await motionContext.newPage();
+    motionPage.setDefaultTimeout(15000);
+    motionPage.on('pageerror', error => errors.push(error.message));
+    await motionPage.addInitScript(() => {
+      const seen = [];
+      window.__quaPageTransitions = seen;
+      const originalAnimate = Element.prototype.animate;
+      Element.prototype.animate = function (keyframes, options) {
+        if (options && typeof options === 'object' && options.id === 'svedocs-page') {
+          seen.push({ id: this.id, tag: this.tagName, path: location.pathname, duration: options.duration });
+        }
+        return originalAnimate.call(this, keyframes, options);
+      };
+    });
+    await motionPage.goto(new URL('/', base).href, { waitUntil: 'networkidle' });
+    await motionPage.waitForFunction(() => !!document.documentElement.dataset.svedocsRoute);
+    await motionPage.locator('.qua-desktop-nav a[href="/docs/"], .qua-desktop-nav a[href="/docs"]').first().click();
+    await motionPage.waitForURL(url => /^\/docs\/?$/.test(url.pathname));
+    await motionPage.waitForFunction(() => window.__quaPageTransitions.length === 1);
+    await motionPage.evaluate(() => scrollTo(0, 600));
+    await motionPage.locator('.qua-docs-sidebar a[href="/docs/getting-started/"], .qua-docs-sidebar a[href="/docs/getting-started"]').first().click();
+    await motionPage.waitForURL(url => /^\/docs\/getting-started\/?$/.test(url.pathname));
+    await motionPage.waitForFunction(() => window.__quaPageTransitions.length === 2);
+    await motionPage.waitForFunction(() => !document.documentElement.classList.contains('sd-restoring-scroll') && scrollY <= 1);
+    await motionPage.waitForFunction(() => getComputedStyle(document.getElementById('content')).opacity === '1');
+    const transitions = await motionPage.evaluate(() => window.__quaPageTransitions);
+    assert.deepEqual(transitions.map(item => item.id), ['content', 'content']);
+    assert.equal(transitions[0].duration, 140);
+    assert.equal(transitions[1].duration, 140);
+    const samePageAnchor = motionPage.locator('.sd-toc a').first();
+    if (await samePageAnchor.count()) {
+      await samePageAnchor.click();
+      await pause(50);
+      assert.equal(await motionPage.evaluate(() => window.__quaPageTransitions.length), 2, 'Same-page anchor jump skips page transition');
+    }
+    await motionContext.close();
+    check('Client page transitions fade #content cleanly and skip same-page anchors');
+  }
+
   assert.deepEqual(errors, [], 'No browser runtime errors');
   await writeFile(new URL('summary.json', out), JSON.stringify({ base, pages: sources.length, checks, errors }, null, 2) + '\n');
   console.log(`Completed ${checks.length} browser checks across ${sources.length} pages.`);

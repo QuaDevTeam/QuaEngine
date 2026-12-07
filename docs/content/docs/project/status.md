@@ -21,13 +21,14 @@ order: 1
 | 创作工具链        | QuaScript 编译与 HMR、Quack 多目标打包、Vite 集成、`create-qua-game` 脚手架（已通过端到端构建与预览验证）、项目诊断、语言服务与 Native UI VS Code 扩展                             |
 | 独立编辑器        | Electron + Lit/SCSS 工作台、Monaco、停靠面板、启动流程预演、可视化场景导航、角色/动画与 Live2D/Spine 检查预览、Git、生产打包、插件市场、Web/Native 预览、Inspector 与性能/存储检查 |
 | AI 写作辅助       | 编辑器内置 Novel Writer，支持项目上下文联动、分阶段审核与受保护的剧本草稿回写                                                                                                      |
-| 文档站            | 基于 **svedocs 0.4.0** 与 SvelteKit 3 构建，提供中英文双语手册、架构总览图、API Reference、包参考、按语言搜索、机器可读文本与分享卡片                                              |
+| 文档站            | 基于 **svedocs 0.5.0** 与 SvelteKit 3 构建，提供中英文双语手册、页面过渡、架构总览图、API Reference、包参考、按语言搜索、机器可读文本与分享卡片                                              |
 
 ## 2026-12-07 近期里程碑
 
 - **QuaUI / QuaAudio / QuaLix 生态整合**：除 `packages/quaui`（`@quajs/quaui`）外，已集成独立音频编解码与固实音库子模块 **[QuaAudio](https://github.com/QuaDevTeam/QuaAudio)**（`packages/quaaudio`）以及游戏视频编解码与多引擎运行时 **[QuaLix](https://qualix.quaengine.com/)**（`packages/qualix`），通过 Quack 默认管线接入 Web、Cocos、Godot、Unity 与 Native。
 - **Live2D / Spine 动态模型与全目标联调**：新增 `@quajs/plugin-live2d` 与 `@quajs/plugin-spine`，打通 `@quajs/renderer-scene` 的角色/覆盖层嵌入事件路由，在 Cocos、Godot 与 Unity 中完成动态节点绑定和 QuaLix 帧解码，并在编辑器中支持 Live2D/Spine 资源检查预览与动画编辑器的动态模型轨道。
 - **公共 npm 首发**。QuaEngine、QuaUI、QuaAudio 和 QuaLix 共上线 61 个版本，其中 `@quajs/store` 更新至 `0.2.0`。已用公开版 CLI 和 SDK 验证两个模板的安装和构建，并在 Vue 模板的生产预览中验证了 QPK 加载、对白和设置面板。[create-qua-game](https://www.npmjs.com/package/create-qua-game) · [QuaJS npm 组织](https://www.npmjs.com/org/quajs)
+- **文档站升级至 svedocs 0.5.0**：启用客户端页面过渡（`pageTransition`），适配 `SearchPopup`、单层滚动表格与侧边栏渐隐遮罩，并通过四套浏览器冒烟测试。
 
 ## 2026-11-30 里程碑
 

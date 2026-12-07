@@ -1,6 +1,6 @@
 # QuaEngine documentation
 
-The project website and creator handbook, built with **svedocs 0.4.0**, **SvelteKit 3**, and **Svelte 5**. The site owns its landing page, navigation, reading layout, brand artwork, and light/dark theme; svedocs owns content compilation, routing, search, code tools, metadata, and agent endpoints.
+The project website and creator handbook, built with **svedocs 0.5.0**, **SvelteKit 3**, and **Svelte 5**. The site owns its landing page, navigation, reading layout, brand artwork, and light/dark theme; svedocs owns content compilation, routing, page transitions, search, code tools, metadata, and agent endpoints.
 
 ## Run
 
