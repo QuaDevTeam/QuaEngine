@@ -1,7 +1,7 @@
 {
   "name": "@quajs/unity-host",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1-rc.0",
   "description": "Unity native host and QuickJS platform services for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

@@ -1,7 +1,7 @@
 {
   "name": "@quajs/plugin-fonts",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1-rc.0",
   "description": "Font face projection and renderer font registration helpers for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

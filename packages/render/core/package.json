@@ -1,7 +1,7 @@
 {
   "name": "@quajs/render-core",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1-rc.0",
   "description": "Renderer event contracts and stateless helpers for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

@@ -1,7 +1,7 @@
 {
   "name": "@quajs/plugin-story-graph",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1-rc.0",
   "description": "Story graph plugin with multi-lane narrative cursors and QuaScript metadata decorators for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

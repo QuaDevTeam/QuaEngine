@@ -1,7 +1,7 @@
 {
   "name": "@quajs/security-cocos",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1-rc.0",
   "description": "Cocos static-only security helpers for QuaEngine runtime packages and bundle integrity",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

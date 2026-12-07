@@ -1,7 +1,7 @@
 {
   "name": "@quajs/native-language-server",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1-rc.0",
   "description": "Language server for QuaEngine QSS stylesheet authoring",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

@@ -1,7 +1,7 @@
 {
   "name": "@quajs/security-web",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1-rc.0",
   "description": "Web security helpers for QuaEngine CSP, runtime package trust, and dynamic module loading",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",
