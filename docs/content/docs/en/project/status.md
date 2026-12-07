@@ -1,28 +1,35 @@
 ---
 title: "Project status"
-description: "Repository status as of November 30, 2026, covering all five render targets, the QuaUI submodule, mobile builds, embedded exports, and test limits."
+description: "Repository status as of December 7, 2026, covering all five render targets, QuaUI/QuaAudio/QuaLix ecosystem, Live2D/Spine, CLI publishing, and test limits."
 order: 1
 ---
 
 ## Implemented capabilities
 
-| Area | Current status |
-| --- | --- |
-| Narrative & state | Scenes, resumable scene stack (`@PushScene` / `@PopScene` / `@GotoScene`), dialogue, choices, characters, checkpoints, save/load, story graph, and chapter selection |
-| Web | Shared DOM/WebAudio runtime, logical stage scaling, plus Vue, React, and Svelte thin adapters |
-| Cocos | Standalone Creator 3.8.8 workspace generation, shared QuaUI (QUI/TSX), Web/macOS builds, persistence, and media projection; generic host falls back or warns and ignores unsupported capabilities |
-| Godot | Standalone Godot 4.7.x project, GDExtension/QuickJS, shared scene projection, QuaUI, media, and persistence; build-time static QPK only |
-| Unity (initial integration) | Unity 6.3 LTS (6000.3.28f1) project and local UPM embedded package, QuickJS VM, and shared scene projection; pending real Editor and Player verification |
-| Native | Rust + JavaScriptCore + wgpu + standalone QuaUI submodule, with MP4 video backgrounds, shader layer compositing, on-demand loading verification bundle, HDR/240 Hz display output, and iOS/Android mobile builds |
-| Embedded module export | `--embedded` exports story submodules and session protocols for Web, Godot, Creator, Unity, and macOS Native C ABI 1 |
-| Feature plugins | Background, audio, animation (including scoped shader timelines), sprite/UI skin, fonts, backlog, gallery, achievement, inventory, settings, startup asset loading, and embedded sessions |
-| Dynamic content | Side-by-side Runtime QPK mounting, signature and hash checks, script and plugin activation, story graph deltas, idempotent migrations, and guarded unload (subject to target support) |
-| Authoring toolchain | QuaScript compiler and HMR, Quack multi-target bundler, Vite plugin, project diagnostics, language server, and Native UI VS Code extension |
-| Standalone Editor | Electron + Lit/SCSS workbench, Monaco, dockable panels, startup rehearsal, visual scene navigation, character/animation panels, Git, production builds, plugin marketplace, Web/Native preview, Inspector, and performance/storage panels |
-| AI writing assistant | Built-in Novel Writer with project context, staged review, and guarded script draft writeback |
-| Docs site | Built on **svedocs 0.4.0** and SvelteKit 3 with full Chinese/English handbook coverage, API Reference, package references, locale-scoped search, machine-readable Markdown, and generated social cards |
+| Area                        | Current status                                                                                                                                                                                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Narrative & state           | Scenes, resumable scene stack (`@PushScene` / `@PopScene` / `@GotoScene`), dialogue, choices, characters, checkpoints, save/load, story graph, and chapter selection                                                                                                     |
+| Web                         | Shared DOM/WebAudio runtime, logical stage scaling, plus Vue, React, and Svelte thin adapters                                                                                                                                                                            |
+| Cocos                       | Standalone Creator 3.8.8 workspace generation, shared QuaUI (QUI/TSX), dynamic character projection and QuaLix decoding, Web/macOS builds, persistence, and media projection; generic host falls back or warns and ignores unsupported capabilities                      |
+| Godot                       | Standalone Godot 4.7.x project, GDExtension/QuickJS, shared scene projection, QuaUI, dynamic scene nodes and QuaLix playback, persistence; build-time static QPK only                                                                                                    |
+| Unity (initial integration) | Unity 6.3 LTS (6000.3.28f1) project and local UPM embedded package, QuickJS VM, shared scene projection, dynamic node binding, and QuaLix frame decoding; pending real Editor and Player verification                                                                    |
+| Native                      | Rust + JavaScriptCore + wgpu + standalone QuaUI submodule, with MP4/QuaLix video backgrounds, shader layer compositing, on-demand loading verification bundle, HDR/240 Hz display output, and iOS/Android mobile builds                                                  |
+| Shared ecosystem            | **QuaUI** (TSX/QUI and QSS cross-platform UI), **QuaAudio** (`.qaa`/`.qaab` lossless and spatial VBR audio codec + solid banks), and **QuaLix** (`.qlx` lossless RGBA / VBR / CBR / HDR10 game video)                                                                    |
+| Embedded module export      | `--embedded` exports story submodules and session protocols for Web, Godot, Creator, Unity, and macOS Native C ABI 1                                                                                                                                                     |
+| Feature plugins             | Background, audio, animation (including scoped shader and dynamic model timelines), sprite/UI skin, Live2D, Spine, fonts, backlog, gallery, achievement, inventory, settings, startup asset loading, and embedded sessions                                               |
+| Dynamic content             | Side-by-side Runtime QPK mounting, signature and hash checks, script and plugin activation, story graph deltas, idempotent migrations, and guarded unload (subject to target support)                                                                                    |
+| Authoring toolchain         | QuaScript compiler and HMR, Quack multi-target bundler, Vite plugin, `create-qua-game` scaffolder (end-to-end verified), project diagnostics, language server, and Native UI VS Code extension                                                                           |
+| Standalone Editor           | Electron + Lit/SCSS workbench, Monaco, dockable panels, startup rehearsal, visual scene navigation, character/animation and Live2D/Spine inspection & preview, Git, production builds, plugin marketplace, Web/Native preview, Inspector, and performance/storage panels |
+| AI writing assistant        | Built-in Novel Writer with project context, staged review, and guarded script draft writeback                                                                                                                                                                            |
+| Docs site                   | Built on **svedocs 0.4.0** and SvelteKit 3 with full Chinese/English handbook coverage, architecture diagrams, API Reference, package references, locale-scoped search, machine-readable Markdown, and generated social cards                                            |
 
-## Recent milestones (2026-11-30)
+## Recent milestones (2026-12-07)
+
+- **QuaUI / QuaAudio / QuaLix ecosystem integration**: Alongside `packages/quaui` (`@quajs/quaui`), integrated the standalone audio codec and solid audio bank submodule **[QuaAudio](https://github.com/QuaDevTeam/QuaAudio)** (`packages/quaaudio`) and the game video codec and multi-engine runtime **[QuaLix](https://qualix.quaengine.com/en/)** (`packages/qualix`), wired through Quack across Web, Cocos, Godot, Unity, and Native.
+- **Live2D / Spine dynamic models across targets and Editor**: Added `@quajs/plugin-live2d` and `@quajs/plugin-spine`, routed character and overlay embed events through `@quajs/renderer-scene`, enabled dynamic scene node binding and QuaLix frame decoding in Cocos, Godot, and Unity, and added Live2D/Spine asset inspection and dynamic model tracks in the Editor.
+- **Public npm release**. QuaEngine, QuaUI, QuaAudio, and QuaLix released 61 package versions, including the update to `@quajs/store@0.2.0`. Both templates install and build with the public CLI and SDK. The Vue production preview loads the QPK, advances dialogue, and opens settings. [create-qua-game](https://www.npmjs.com/package/create-qua-game) · [QuaJS npm organization](https://www.npmjs.com/org/quajs)
+
+## Milestones (2026-11-30)
 
 - **Standalone QuaUI submodule**: `packages/quaui` (`@quajs/quaui`) now lives in its own Git submodule and ships inside Editor SDK archives, owning TSX/QUI and QSS layout and drawing. QuaEngine keeps pipeline wiring, overlay registration, QPK asset lookup, and narrative state.
 - **Native mobile, media, and display upgrades**: Added standalone iOS (15.4+) and Android (API 28+ / Vulkan 1.1) build paths, app-private save persistence, and wgpu surface recovery. Also added MP4 background video, full-frame crossfades, shader layer compositing, animation-timeline scoped shaders, the `startupAssets` on-demand loading verification bundle, HDR/EDR and Follow Display (up to 240 Hz), gamepad navigation, and a mobile blur/atlas performance review (see [2026-11-21 performance review](/docs/en/reviews/native-renderer-mobile-performance-2026-11-21)).

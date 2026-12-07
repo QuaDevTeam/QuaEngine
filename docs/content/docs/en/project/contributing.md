@@ -1,34 +1,116 @@
 ---
 title: "Contributing"
-description: "Build QuaEngine from source, follow repository architecture boundaries, and submit reproducible issues or pull requests."
+description: "Contributor guide for QuaEngine: workspace setup, architecture boundaries, verification, PR conventions, and licensing."
 order: 2
 ---
 
-## Working from source
+Contributions to QuaEngine—across runtime behavior, platform targets, plugins, CLI tooling, editor workflows, tests, and documentation—are very welcome. Before opening a pull request, review the setup steps and architectural boundaries below.
+
+## 1. Prerequisites and workspace setup
+
+Repository development requires **Node.js 22.12+** and **pnpm 12.3.4**.
+
+- For **Native, Godot, Unity VM, or QuaLix** work: install Rust/Cargo and a C compiler. QuaLix media integration tests also require FFmpeg 9.
+- For building **QuaEngine Editor** from source on macOS: install Xcode Command Line Tools and Node-API headers matching the repository's Electron version.
+
+Clone with submodules and install the root workspace plus the three companion ecosystem submodules:
 
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
-pnpm install
+pnpm install --frozen-lockfile
 pnpm --dir packages/quaui install --frozen-lockfile
+pnpm --dir packages/quaaudio install --frozen-lockfile
+pnpm --dir packages/qualix install --frozen-lockfile
+```
+
+> If you already cloned without submodules, run `git submodule update --init --recursive` before installing.
+
+## 2. Repository layout and submodule ownership
+
+| Directory                                                | Responsibility & where to contribute                                                                                                                                                                                                                            |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core/`                                         | Platform-neutral core (`@quajs/engine`, `store`, `pipeline`, `assets`, `plugin-discovery`)                                                                                                                                                                      |
+| `packages/game/`, `packages/plugins/`                    | Character APIs and composable feature plugins (background, audio, animation, sprites, Live2D, Spine, story graph, embedded sessions, etc.)                                                                                                                      |
+| `packages/render/`, `packages/platform/`                 | Renderer contracts, Web/Vue/React/Svelte, shared scene projection, and Cocos / Godot / Unity adapters and hosts                                                                                                                                                 |
+| `packages/native/`                                       | Rust + JavaScriptCore + wgpu native stack, mobile targets, C ABI 1, and native authoring tools                                                                                                                                                                  |
+| `packages/build/`                                        | Quack bundler, QuaScript compiler, Vite plugin, `create-qua-game`, project inspector, and language server                                                                                                                                                       |
+| `packages/editor/`                                       | Standalone Electron workbench, character/animation tools, and Novel Writer (**MPL-2.0**)                                                                                                                                                                        |
+| `packages/quaui`, `packages/quaaudio`, `packages/qualix` | Independent Git submodules ([QuaUI](https://github.com/QuaDevTeam/QuaUI), [QuaAudio](https://github.com/QuaDevTeam/QuaAudio), [QuaLix](https://github.com/QuaDevTeam/QuaLix)); open PRs in their own repositories first, then update the submodule pointer here |
+| `docs/`                                                  | Bilingual svedocs documentation site (independent pnpm workspace)                                                                                                                                                                                               |
+| `demo/`                                                  | Shared multi-target visual novel demo (creative assets have proprietary terms)                                                                                                                                                                                  |
+
+## 3. Architecture guardrails
+
+Before changing runtime or renderer code, review [Architecture and design](/docs/en/design) and [AGENTS.md](https://github.com/QuaDevTeam/QuaEngine/blob/main/AGENTS.md):
+
+- **Engine owns state**: Narrative progression, choices, dialogue, characters, audio intent, and save state belong in `@quajs/engine` and `@quajs/store`. Renderers are stateless projections that hold only transient handles (DOM refs, textures, object URLs, timers).
+- **Single event pipeline**: All logic-to-render projections and render-to-logic intents travel through `@quajs/pipeline`. Do not introduce a second event bus or renderer-side state mutation APIs.
+- **Platform-neutral core**: `@quajs/engine`, `@quajs/assets`, `@quajs/store`, and `@quajs/render-core` must never import DOM APIs, `Blob`, WebCrypto, or host-specific APIs.
+- **Logical stage coordinates**: Author positions, cameras, and animation tracks in logical stage space (`1920 × 1080` landscape or `1080 × 2340` portrait). DPR and container sizes stay at the projection boundary.
+- **Target core isolation**: Web, Cocos, Godot, Unity, and Native are five mutually exclusive target core families. Each build activates exactly one target resolver; ordinary plugins and Runtime QPKs must not pull in target bootstrap code.
+- **Package-based dynamic content**: Runtime and AI-generated content ships exclusively as Quack-built Runtime QPKs with production hash and signature verification.
+
+## 4. Local development and verification
+
+Use `--filter` during day-to-day work to build and test only affected packages, then run full checks before pushing:
+
+```bash
+# Workspace build, typecheck, test, and lint
 pnpm run build
 pnpm run typecheck
 pnpm run test
 pnpm run lint
+
+# Focused package checks
+pnpm --filter @quajs/engine test -- --run
+pnpm --filter create-qua-game exec vitest run
+
+# End-to-end verification of create-qua-game CLI and starter templates
+pnpm run verify:create-qua-game
+
+# Documentation checks and build (edit docs/content/ or package READMEs; never edit docs/.generated/)
+pnpm --dir docs install --frozen-lockfile
+pnpm docs:check
+pnpm --dir docs run test:markdown
+pnpm docs:build
 ```
 
-During day-to-day work, use `--filter` to target only the packages you touched instead of rebuilding the whole repository every time. Keep verification boundaries explicit: mocked unit tests, browser runs, offscreen GPU readbacks, and real window runs test different things and do not substitute for one another.
+Keep verification claims honest: mocked unit tests, headless browser runs, offscreen GPU readbacks, and real desktop windows / Unity Editor / physical device runs validate different guarantees and do not substitute for one another.
 
-Follow [Third-party dependencies](/docs/en/project/dependencies) when updating packages, check workspace status with `pnpm deps:report`, and update [Host versions and compatibility](/docs/en/platforms/compatibility) whenever platform SDK versions change.
+When upgrading third-party dependencies, follow [Third-party dependencies](/docs/en/project/dependencies) and run `pnpm deps:report`. Update [Host versions and compatibility](/docs/en/platforms/compatibility) whenever platform SDK pins change.
 
-## Architecture rules
+## 5. Issues and pull requests
 
-Engine and store own game logic and authoritative state; all module communication goes through `@quajs/pipeline`. Non-core features belong in plugins. Shared core packages must not depend on DOM APIs, `Blob`, or platform-specific storage. Dynamic runtime content ships as QPK packages, and every target build activates only the core family for that target.
+### Filing an issue
 
-Read [AGENTS.md](https://github.com/QuaDevTeam/QuaEngine/blob/main/AGENTS.md) at the repository root and the relevant package README before making changes. When you change a user-facing feature, update the matching skill and both Chinese and English documentation in the same change.
+Use the GitHub Issue templates (Bug report, Feature request, or Documentation) and include:
 
-## Submitting issues and pull requests
+- Affected area or target platform (Web / Cocos / Godot / Unity / Native / Editor / CLI / Docs)
+- OS, Node.js / pnpm, and host engine versions
+- Minimal reproduction steps, expected vs. actual behavior, and relevant logs
+- Never attach secrets, personal data, or unlicensed private assets
 
-Describe the concrete problem you hit, the updated behavior, the verification commands you ran, and what remains untested. Include a minimal reproduction, target platform, and version numbers. Never attach sensitive logs or unlicensed private assets.
+### Opening a pull request
 
-The standalone Editor is licensed under MPL-2.0; read its [contributing guidelines](https://github.com/QuaDevTeam/QuaEngine/blob/main/packages/editor/CONTRIBUTING.md) before changing files under `packages/editor/`. For documentation fixes, edit source files under `docs/content/` or the relevant package README and `.zh-CN.md` counterpart directly—do not edit `.generated/`.
+1. **Keep changes focused**: Branch off up-to-date `main` and scope each PR to one clear concern. Open an issue first for large design or public API changes.
+2. **Use a Conventional Commits PR title (enforced by CI)**: e.g. `feat(unity): bind dynamic scene nodes`, `fix(create-qua-game): load production QPK manifest in bootstrap`, or `docs(design): add layered system architecture diagram`. Allowed types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `perf`, `ci`, `build`, `style`, `revert`.
+3. **Sync docs and project skills**: User-facing changes must update matching bilingual documentation (`README.md` / `README.zh-CN.md`, `docs/content/`) and the relevant `.codex/skills/*/SKILL.md` in the same PR.
+4. **Complete the PR template**: Document behavior changes, exact verification commands run, and any untested targets or platforms.
+5. **Pass automated PR checks**: CI validates Conventional Commits PR titles, zero-warning ESLint, TypeScript typechecks, targeted unit/integration suites, end-to-end `create-qua-game` template builds, and documentation checks when docs files change.
+
+## 6. Licensing and brand boundaries
+
+- **Engine & core packages**: First-party source outside `packages/editor/` is licensed under **Apache-2.0** unless stated otherwise.
+- **Standalone Editor**: First-party source under `packages/editor/` is licensed under **MPL-2.0**. Read the [Editor contributing guide](https://github.com/QuaDevTeam/QuaEngine/blob/main/packages/editor/CONTRIBUTING.md) before modifying IDE code.
+- **Demo content & brand**: Creative assets under `demo/` are proprietary evaluation material, and logos/mascot artwork are reserved under [TRADEMARKS.md](https://github.com/QuaDevTeam/QuaEngine/blob/main/TRADEMARKS.md). Do not copy or redistribute them in plugins or fixtures.
+
+## 7. Maintainer releases (npm Trusted Publishing)
+
+Public npm releases for `@quajs/*` and `create-qua-game` run through `.github/workflows/npm-publish.yml` using **npm Trusted Publishing (GitHub Actions OIDC + Sigstore provenance)** with no long-lived `NPM_TOKEN` secrets:
+
+- Inspect all packages published from this repository (automatically excluding independent submodules and VS Code extensions): `pnpm npm:packages:publishable`
+- Bump versions and synchronize template dependency ranges: `pnpm npm:bump <patch|minor|major|version>`
+- Trigger a release by pushing `create-qua-game-v<version>` (CLI only) or `v<version>` (all publishable engine packages), or via manual `workflow_dispatch` (defaults to `dry_run: true`).
+- Bind each package to `npm-publish.yml` in its source repository. QuaUI, QuaAudio, and QuaLix publish from their own repositories using `npm-v<version>` tags.
+- Run the workflow with `verify_oidc` enabled in QuaEngine or select `verify-oidc` in an independent repository to check that npm accepts the GitHub Actions identity. A new binding still needs its first OIDC publish within two days. See the [npm Trusted Publishing documentation](https://docs.npmjs.com/trusted-publishers/).

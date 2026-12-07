@@ -1,0 +1,44 @@
+# Contributing to QuaEngine
+
+Thank you for your interest in contributing to **QuaEngine**!
+
+For the full, always-up-to-date contributor guide, read our documentation:
+
+- **English:** [Contributing Guide](https://quaengine.com/docs/en/project/contributing/) ([source](docs/content/docs/en/project/contributing.md))
+- **简体中文:** [参与共建指南](https://quaengine.com/docs/project/contributing/) ([source](docs/content/docs/project/contributing.md))
+- **Architecture & guardrails:** [Architecture Overview](https://quaengine.com/docs/en/design/) · [AGENTS.md](AGENTS.md)
+- **Standalone Editor (`packages/editor/`, MPL-2.0):** [packages/editor/CONTRIBUTING.md](packages/editor/CONTRIBUTING.md)
+
+## Quick Start
+
+Requires **Node.js 22.12+** and **pnpm 12.3.4**.
+
+```bash
+git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
+cd QuaEngine
+pnpm install --frozen-lockfile
+pnpm --dir packages/quaui install --frozen-lockfile
+pnpm --dir packages/quaaudio install --frozen-lockfile
+pnpm --dir packages/qualix install --frozen-lockfile
+
+pnpm run build
+pnpm run typecheck
+pnpm run lint
+pnpm run test
+```
+
+## Submodule Repositories
+
+The following packages are maintained in their own repositories and linked here as Git submodules. Please submit code changes for them upstream first:
+
+- **QuaUI** (`packages/quaui`): [QuaDevTeam/QuaUI](https://github.com/QuaDevTeam/QuaUI)
+- **QuaAudio** (`packages/quaaudio`): [QuaDevTeam/QuaAudio](https://github.com/QuaDevTeam/QuaAudio)
+- **QuaLix** (`packages/qualix`): [QuaDevTeam/QuaLix](https://github.com/QuaDevTeam/QuaLix)
+
+## Pull Request Checklist
+
+- **PR title** follows [Conventional Commits](https://www.conventionalcommits.org/) (enforced by CI), e.g. `feat(engine): ...`, `fix(create-qua-game): ...`, `docs(design): ...`.
+- **Architecture boundaries** from [AGENTS.md](AGENTS.md) are respected (engine owns state, `@quajs/pipeline` is the sole bus, target cores stay mutually exclusive).
+- **Verification** commands you actually ran (and any untested target platforms) are listed clearly in the PR description.
+- **Docs & skills** are updated together for user-facing changes (edit `docs/content/` or package READMEs; never edit `docs/.generated/`).
+- **Licensing** is respected: Apache-2.0 for core/engine packages, MPL-2.0 for `packages/editor/`, and proprietary/reserved terms for `demo/` creative assets and brand artwork.

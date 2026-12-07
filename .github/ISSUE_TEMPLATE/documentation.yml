@@ -1,0 +1,38 @@
+name: Documentation Issue
+description: Report missing, unclear, or outdated documentation in the handbook or READMEs.
+title: 'docs(scope): '
+labels: [documentation]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page URL or File Path
+      description: Link to the page on quaengine.com or file path under `docs/content/` or `packages/`.
+      placeholder: https://quaengine.com/docs/en/design/
+    validations:
+      required: true
+
+  - type: dropdown
+    id: locale
+    attributes:
+      label: Affected Locale
+      options:
+        - Both (English & Simplified Chinese)
+        - English
+        - Simplified Chinese (简体中文)
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: What needs improvement?
+      description: Describe what is inaccurate, confusing, or missing.
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested Improvement (Optional)
+      description: Share proposed wording, examples, or links if you have them.

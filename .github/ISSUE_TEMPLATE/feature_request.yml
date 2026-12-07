@@ -1,0 +1,49 @@
+name: Feature Request
+description: Propose a new capability, plugin, target improvement, or developer-experience enhancement.
+title: 'feat(scope): '
+labels: [enhancement, triage]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Core Engine / Store / Pipeline / Assets
+        - QuaScript / Compiler / Tooling
+        - Quack / Runtime QPK
+        - create-qua-game CLI / Templates
+        - Renderers & Target Platforms (Web / Cocos / Godot / Unity / Native)
+        - Feature Plugins
+        - QuaEngine Editor
+        - Ecosystem Integration (QuaUI / QuaAudio / QuaLix)
+        - Documentation / DX
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement / Use Case
+      description: What creator workflow or runtime scenario are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the desired API, UX, or architecture change.
+    validations:
+      required: true
+
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Architecture & Platform Considerations (Optional)
+      description: Note any impact on engine-owned state, `@quajs/pipeline` contracts, logical stage coordinates, target core isolation, or Runtime QPK boundaries.
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered (Optional)
+      description: Describe any workarounds or alternative designs you considered.

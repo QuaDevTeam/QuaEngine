@@ -1,34 +1,120 @@
 ---
 title: "参与共建"
-description: "从源码构建 QuaEngine、遵守架构边界并提交可复现 Issue 或 PR 的工作流说明。"
+description: "QuaEngine 贡献指南：环境搭建、仓库结构、架构边界、测试范围、PR 与提交规范以及许可说明。"
 order: 2
 ---
 
-## 从源码工作
+欢迎参与 QuaEngine 的开发、平台适配、插件生态、测试与文档建设。无论是修复一个小问题、补齐某平台的媒体一致性，还是完善文档示例，都请先快速浏览下面的工作流与边界约定。
+
+## 1. 环境准备与工作区初始化
+
+仓库开发要求 **Node.js 22.12+** 与 **pnpm 12.3.4**。
+
+- 如需改动 **Native、Godot、Unity 原生 VM 或 QuaLix**：另需安装 Rust / Cargo 与 C 编译器；运行 QuaLix 媒体集成测试需准备 FFmpeg 9。
+- 如需在 macOS 上从源码构建 **QuaEngine Editor**：另需 Xcode Command Line Tools 及对应 Electron 版本的 Node-API 头文件。
+
+首次克隆请拉取全部子模块，并安装主工作区与三个生态子模块依赖：
 
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
-pnpm install
+pnpm install --frozen-lockfile
 pnpm --dir packages/quaui install --frozen-lockfile
+pnpm --dir packages/quaaudio install --frozen-lockfile
+pnpm --dir packages/qualix install --frozen-lockfile
+```
+
+> 已有克隆若缺少子模块，可先执行 `git submodule update --init --recursive`。
+
+## 2. 仓库结构与子模块归属
+
+| 目录                                                     | 职责与贡献去向                                                                                                                                                                                                       |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core/`                                         | 平台中立核心（`@quajs/engine`、`store`、`pipeline`、`assets`、`plugin-discovery`）                                                                                                                                   |
+| `packages/game/`、`packages/plugins/`                    | 角色 API 与可组合游戏功能插件（背景、音频、动画、立绘、Live2D、Spine、故事图、嵌入会话等）                                                                                                                           |
+| `packages/render/`、`packages/platform/`                 | 渲染契约、Web/Vue/React/Svelte、共享场景投影，以及 Cocos / Godot / Unity 适配器与宿主                                                                                                                                |
+| `packages/native/`                                       | Rust + JavaScriptCore + wgpu 原生运行时、移动端构建、C ABI 1 与语言工具                                                                                                                                              |
+| `packages/build/`                                        | Quack、QuaScript 编译器、Vite 插件、`create-qua-game` 脚手架、项目检查与语言服务                                                                                                                                     |
+| `packages/editor/`                                       | Electron 创作工作区、角色/动画工具与 Novel Writer（**MPL-2.0**）                                                                                                                                                     |
+| `packages/quaui`、`packages/quaaudio`、`packages/qualix` | 独立 Git 子模块（[QuaUI](https://github.com/QuaDevTeam/QuaUI)、[QuaAudio](https://github.com/QuaDevTeam/QuaAudio)、[QuaLix](https://github.com/QuaDevTeam/QuaLix)）；请直接向对应仓库提 PR，再在主仓库更新子模块指针 |
+| `docs/`                                                  | 基于 svedocs 的中英文双语文档站（独立 pnpm 工作区）                                                                                                                                                                  |
+| `demo/`                                                  | 跨 Web / Cocos / Godot / Unity / Native 的共享示例工程（创作素材受专有条款限制）                                                                                                                                     |
+
+## 3. 架构约定与硬性边界
+
+动手修改前，请结合[架构与设计总览](/docs/design)和仓库根目录的 [AGENTS.md](https://github.com/QuaDevTeam/QuaEngine/blob/main/AGENTS.md) 确认以下底线：
+
+- **状态归属**：剧情进度、角色、对白、选项、音频意图与存档状态由 `@quajs/engine` 与 `@quajs/store` 持有；渲染器只能做无状态投影，只保留 DOM 引用、纹理句柄、对象 URL 等临时实现细节。
+- **唯一事件管线**：逻辑与渲染之间只通过 `@quajs/pipeline` 通信，禁止引入第二套事件总线或旁路状态修改 API。
+- **核心平台中立**：`@quajs/engine`、`@quajs/assets`、`@quajs/store`、`@quajs/render-core` 等通用核心不得依赖 DOM、`Blob`、WebCrypto 或特定宿主 API。
+- **逻辑舞台坐标**：所有面向引擎的坐标、相机与动画轨道都在逻辑舞台空间（`1920 × 1080` 或 `1080 × 2340`）编写，DPR 与屏幕尺寸仅在渲染边界换算。
+- **目标核心隔离**：Web、Cocos、Godot、Unity、Native 五套目标核心彼此互斥，每次构建只能激活当前目标的 resolver，严禁在普通插件或 Runtime QPK 中携带跨平台启动代码。
+- **动态内容包化**：运行期增量或 AI 生成内容必须通过 Quack 构建为 Runtime QPK 交付，生产环境需经哈希/签名校验。
+
+## 4. 本地开发与验证
+
+日常改动优先使用 `--filter` 只运行受影响的包，提交前再补全相关检查：
+
+```bash
+# 全仓构建、类型检查、测试与代码规范检查
 pnpm run build
 pnpm run typecheck
 pnpm run test
 pnpm run lint
+
+# 按包聚焦检查示例
+pnpm --filter @quajs/engine test -- --run
+pnpm --filter create-qua-game exec vitest run
+
+# 端到端验证 create-qua-game 脚手架与两套模板
+pnpm run verify:create-qua-game
+
+# 文档站检查与构建（仅编辑 docs/content/ 或包 README，不要手动修改 docs/.generated/）
+pnpm --dir docs install --frozen-lockfile
+pnpm docs:check
+pnpm --dir docs run test:markdown
+pnpm docs:build
 ```
 
-日常改动时用 `--filter` 只运行受影响的包，不必每次都重新构建整个仓库。注意区分不同测试的覆盖边界：mock 单元测试、浏览器测试、GPU 离屏读回与真实物理窗口测试验证的问题各不相同，不能互相替代。
+请如实区分测试覆盖边界：Mock 单元测试、无头浏览器验证、GPU 离屏读回与真实桌面窗口 / Unity Editor / 真机实测覆盖的是不同问题，不可互相替代。
 
-升级第三方依赖时请遵循 [第三方依赖维护](/docs/project/dependencies)，用 `pnpm deps:report` 检查工作区依赖状态；涉及平台 SDK 版本变动时，记得同步更新 [宿主版本与兼容性](/docs/platforms/compatibility)。
+升级第三方依赖时请遵循[第三方依赖维护](/docs/project/dependencies)，用 `pnpm deps:report` 检查工作区状态；涉及宿主版本要求变化时同步更新[宿主版本与兼容性](/docs/platforms/compatibility)。
 
-## 架构约定
+## 5. Issue 与 Pull Request 规范
 
-游戏逻辑和权威状态由 engine 与 store 持有，模块间通信统一走 `@quajs/pipeline`；非核心能力通过插件扩展；通用核心不能依赖 DOM、`Blob` 或平台特定存储；动态内容以 QPK 包形式交付，且每次打包只激活当前所选平台的核心。
+### 提交 Issue
 
-开始修改前，请先阅读仓库根目录的 [AGENTS.md](https://github.com/QuaDevTeam/QuaEngine/blob/main/AGENTS.md) 和对应包的 README。修改面向用户的特性时，请在同一次改动中同步更新对应的 skill 和中英文文档。
+请优先选用仓库提供的 GitHub Issue 模板（Bug 报告、功能建议或文档反馈），写明：
 
-## 提交规范
+- 影响的区域或目标平台（Web / Cocos / Godot / Unity / Native / Editor / CLI / 文档）
+- 操作系统、Node.js / pnpm 与目标引擎版本
+- 最小复现步骤、预期行为与实际报错日志
+- 切勿上传密钥、个人隐私数据或无权再分发的私有素材
 
-提交 Issue 或 PR 时，请写清楚实际遇到的问题、改动后的行为、已执行的验证命令，以及尚未覆盖的测试范围。同时附上最小复现工程、具体平台与版本信息，不要提交敏感日志或未授权的私有素材。
+### 提交 Pull Request
 
-Editor 源码采用 MPL-2.0 协议，提交编辑器改动前请先阅读其[贡献约定](https://github.com/QuaDevTeam/QuaEngine/blob/main/packages/editor/CONTRIBUTING.md)。如果只是修改文档，直接编辑 `docs/content/` 下的源文件，或修改对应的包 README 与 `.zh-CN.md` 译文，不要编辑 `.generated` 目录。
+1. **分支与聚焦**：从最新的 `main` 切出特性或修复分支，尽量让一个 PR 聚焦解决一个清晰的问题；较大的架构或公共 API 变更请先通过 Issue 讨论。
+2. **PR 标题格式（CI 强制检查）**：遵循 [Conventional Commits](https://www.conventionalcommits.org/) 规范，例如：
+   - `feat(unity): bind dynamic scene nodes`
+   - `fix(create-qua-game): load production QPK manifest in bootstrap`
+   - `docs(design): add layered system architecture diagram`
+   - 允许类型：`feat`、`fix`、`docs`、`chore`、`refactor`、`test`、`perf`、`ci`、`build`、`style`、`revert`。
+3. **文档与 Skill 同步**：改动面向用户的能力时，请在同一个 PR 中同步更新对应包的中英文文档（`README.md` / `README.zh-CN.md`、`docs/content/`）以及 `.codex/skills/` 下的项目技能说明。
+4. **填写 PR 清单**：完整填写 PR 模板中的改动说明、已执行的验证命令，以及尚未覆盖的平台或真机测试范围。
+5. **通过 PR Checks**：CI 会自动校验 PR 标题规范、Lint（零警告）、TypeScript 类型检查、相关单元/集成测试、`create-qua-game` 模板端到端构建以及文档检查（如涉及文档改动）。
+
+## 6. 开源许可与品牌边界
+
+- **引擎与核心包**：`packages/editor/` 之外的第一方源码默认采用 **Apache-2.0** 许可。
+- **独立编辑器**：`packages/editor/` 下的第一方源码采用 **MPL-2.0** 许可；修改编辑器前请阅读[编辑器贡献指南](https://github.com/QuaDevTeam/QuaEngine/blob/main/packages/editor/CONTRIBUTING.md)。
+- **Demo 素材与品牌**：`demo/` 中的剧情、角色与美术为专有评估素材；项目名称、徽标与角色形象保留权利（见 [TRADEMARKS.md](https://github.com/QuaDevTeam/QuaEngine/blob/main/TRADEMARKS.md)），切勿复制到测试夹具或第三方包中再分发。
+
+## 7. 维护者发布说明（npm Trusted Publishing）
+
+`@quajs/*` 与 `create-qua-game` 的 npm 发布由 `.github/workflows/npm-publish.yml` 驱动，采用 **npm Trusted Publishing（GitHub Actions OIDC + Sigstore provenance）**，无需长期静态 `NPM_TOKEN`：
+
+- 查看所有通过本仓库发布的 npm 包（自动排除三个独立子模块与 VS Code 扩展）：`pnpm npm:packages:publishable`
+- 统一升级版本号并同步模板依赖范围：`pnpm npm:bump <patch|minor|major|version>`
+- 触发发布：推送 `create-qua-game-v<version>`（单发脚手架）或 `v<version>`（批量发布），或在 GitHub Actions 中手动触发 `Publish npm packages`（默认开启 `dry_run` 预演）。
+- 每个包都要在 npm 绑定其源码仓库的 `npm-publish.yml`。QuaUI、QuaAudio 和 QuaLix 在各自仓库发布，通过 `npm-v<version>` 标签触发。
+- 手动启用 QuaEngine 的 `verify_oidc`，或在独立仓库选择 `verify-oidc`，可核对 npm 是否接受对应 GitHub Actions 的身份。新绑定仍需在两天内完成首次 OIDC 发布。参见 [npm Trusted Publishing 文档](https://docs.npmjs.com/trusted-publishers/)。

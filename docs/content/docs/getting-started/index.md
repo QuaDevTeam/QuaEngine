@@ -15,17 +15,19 @@ pnpm --version
 
 ## 从源码启动编辑器
 
-截至 2026-11-30，`create-qua-game` 尚未发布到 npm，编辑器也暂未提供公开的成品安装包。目前需要从源码启动编辑器；它内置了项目模板和本地 SDK 压缩包，可以直接创建新项目，不需要从 npm 拉取未发布的 QuaEngine 包。
+在终端运行 `pnpm create qua-game my-game` 即可创建项目。CLI 和 SDK 依赖均已发布到公共 npm，用法见[项目脚手架参考](/docs/reference/create-qua-game)。源码构建的编辑器内置项目模板和便携式 SDK，也可以在工作台中创建项目。
 
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
 pnpm install --frozen-lockfile
 pnpm --dir packages/quaui install --frozen-lockfile
+pnpm --dir packages/quaaudio install --frozen-lockfile
+pnpm --dir packages/qualix install --frozen-lockfile
 pnpm dev:editor
 ```
 
-`packages/quaui` 是独立的 Git 子模块，首次克隆后需要单独安装它的依赖，编辑器、SDK 打包和 Native UI 构建才会正常工作。`dev:editor` 会先构建编辑器依赖、模板和 SDK，随后打开工作区。在菜单里点击「文件 → 新建项目」，选好父目录和项目名称，再选择 Vue / QuaScript 游戏模板。
+`packages/quaui`、`packages/quaaudio` 与 `packages/qualix` 是独立的 Git 子模块，首次克隆后安装各自的依赖，即可确保编辑器、SDK 打包、多媒体编解码与各目标构建正常工作。`dev:editor` 会先构建编辑器依赖、模板和 SDK，随后打开工作区。在菜单里点击「文件 → 新建项目」，选好父目录和项目名称，再选择 Vue / QuaScript 游戏模板。
 
 默认模板为 `visual-novel-vue`，已经配好引擎、Vue 渲染器、QuaScript 编译、开发期资源加载和构建脚本。编辑器会把 SDK 压缩包复制到新项目的 `vendor/quajs` 目录并作为本地依赖引用，所以新项目可以自由移出源码仓库；安装第三方依赖时仍需要连接 npm 源。
 
@@ -44,14 +46,14 @@ pnpm dev
 
 ## 找到要修改的文件
 
-| 文件 | 作用 |
-| --- | --- |
-| `src/game/scenes/opening.qs` | 第一段故事 |
-| `src/game/bootstrap.ts` | 引擎、插件、初始场景和渲染器接线 |
-| `qua.project.yaml` | 游戏名称、标识、图标和发布目标 |
-| `assets/` | 背景、立绘、音频等原始资源 |
-| `src/game/styles.css` | 项目自己的视觉样式 |
-| `vite.config.ts` | QuaScript、资源与 Web 构建集成 |
+| 文件                         | 作用                             |
+| ---------------------------- | -------------------------------- |
+| `src/game/scenes/opening.qs` | 第一段故事                       |
+| `src/game/bootstrap.ts`      | 引擎、插件、初始场景和渲染器接线 |
+| `qua.project.yaml`           | 游戏名称、标识、图标和发布目标   |
+| `assets/`                    | 背景、立绘、音频等原始资源       |
+| `src/game/styles.css`        | 项目自己的视觉样式               |
+| `vite.config.ts`             | QuaScript、资源与 Web 构建集成   |
 
 ## 确认项目可以构建
 

@@ -1,0 +1,85 @@
+name: PR Checks
+
+on:
+  pull_request:
+    branches: [main, develop]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  pr-metadata:
+    name: PR title & hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate Conventional Commits PR title and body
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          node -e '
+            const title = (process.env.PR_TITLE || "").trim();
+            const body = (process.env.PR_BODY || "").replace(/<!--[\s\S]*?-->/g, "").trim();
+            const author = process.env.PR_AUTHOR || "";
+            const isBot = /\[bot\]$/.test(author) || author === "renovate" || author === "dependabot";
+
+            const pattern = /^(feat|fix|docs|chore|refactor|test|perf|ci|build|style|revert)(\([a-z0-9][a-z0-9._/-]*\))?!?: [^\s].{2,}$/;
+            if (!pattern.test(title)) {
+              console.error("Invalid PR title:", JSON.stringify(title));
+              console.error("PR titles must follow Conventional Commits: <type>(<optional-scope>): <summary>");
+              console.error("Allowed types: feat, fix, docs, chore, refactor, test, perf, ci, build, style, revert");
+              console.error("Examples: feat(unity): bind dynamic scene nodes | fix(create-qua-game): load production QPK manifest");
+              process.exit(1);
+            }
+            if (title.endsWith(".")) {
+              console.error("PR title should not end with a trailing period:", JSON.stringify(title));
+              process.exit(1);
+            }
+            if (!isBot && body.length === 0) {
+              console.error("PR description cannot be empty. Please summarize your changes and verification steps.");
+              process.exit(1);
+            }
+            console.log("PASS PR metadata check:", title);
+          '
+
+  create-qua-game:
+    name: create-qua-game CLI & templates
+    if: github.event.action != 'edited'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6.0.2
+        with:
+          submodules: true
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6.0.7
+        with:
+          version: 12.3.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6.4.0
+        with:
+          node-version: 22.x
+          cache: pnpm
+
+      - name: Install workspace and submodule dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --dir packages/quaui install --frozen-lockfile
+          pnpm --dir packages/quaaudio install --frozen-lockfile
+          pnpm --dir packages/qualix install --frozen-lockfile
+
+      - name: Lint, typecheck, and unit-test create-qua-game
+        run: |
+          pnpm --filter create-qua-game build
+          pnpm --filter create-qua-game lint
+          pnpm --filter create-qua-game typecheck
+          pnpm --filter create-qua-game exec vitest run
+
+      - name: Verify scaffolded visual-novel-vue and plugin boilerplates end to end
+        run: pnpm run verify:create-qua-game

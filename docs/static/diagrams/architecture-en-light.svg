@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 768" width="1080" height="768" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">QuaEngine System Architecture</title>
+  <desc id="arch-desc">State-owned logic · Single event pipeline · Shared ecosystem · Five isolated target cores</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#9c7c87"/>
+    </marker>
+  </defs>
+
+  <style>
+    text { font-family: 'Nunito Variable', ui-rounded, system-ui, -apple-system, sans-serif; }
+  </style>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="1080" height="768" rx="20" fill="#fffaf6" stroke="#e6d8d1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="540" y="38" text-anchor="middle" font-size="20" font-weight="800" fill="#3a3036">QuaEngine System Architecture</text>
+  <text x="540" y="60" text-anchor="middle" font-size="12.5" fill="#73646c">State-owned logic · Single event pipeline · Shared ecosystem · Five isolated target cores</text>
+
+  <!-- Layer 1: Authoring & Toolchain -->
+  <rect x="28" y="80" width="1024" height="112" rx="16" fill="#f4f0fb" stroke="#c4b3e0" stroke-width="1.25"/>
+  <text x="46" y="101" font-size="11" font-weight="800" letter-spacing="0.06em" fill="#5a4483">1 · AUTHORING &amp; TOOLCHAIN</text>
+  
+    <rect x="44" y="114" width="320" height="62" rx="12" fill="#fffefd" stroke="#c4b3e0" stroke-width="1.25"/>
+    <text x="204" y="139" text-anchor="middle" font-size="14" font-weight="750" fill="#3a3036">QuaScript &amp; TypeScript</text>
+    <text x="204" y="160" text-anchor="middle" font-size="11.5" fill="#73646c">.qs stories · decorators · scene scripts</text>
+    <rect x="380" y="114" width="320" height="62" rx="12" fill="#fffefd" stroke="#c4b3e0" stroke-width="1.25"/>
+    <text x="540" y="139" text-anchor="middle" font-size="14" font-weight="750" fill="#3a3036">QuaEngine Editor</text>
+    <text x="540" y="160" text-anchor="middle" font-size="11.5" fill="#73646c">Electron · Monaco · Character / Anim · Novel Writer</text>
+    <rect x="716" y="114" width="320" height="62" rx="12" fill="#fffefd" stroke="#c4b3e0" stroke-width="1.25"/>
+    <text x="876" y="139" text-anchor="middle" font-size="14" font-weight="750" fill="#3a3036">Build &amp; CLI Tooling</text>
+    <text x="876" y="160" text-anchor="middle" font-size="11.5" fill="#73646c">Quack bundler · Vite plugin · create-qua-game</text>
+
+  <!-- Connectors L1 -> L2 -->
+  <line x1="360" y1="192" x2="360" y2="215" stroke="#9c7c87" stroke-width="1.75" marker-end="url(#arrow)"/>
+  <line x1="880" y1="192" x2="880" y2="215" stroke="#9c7c87" stroke-width="1.75" marker-end="url(#arrow)"/>
+
+  <!-- Layer 2 Left: Logic Layer -->
+  <rect x="28" y="218" width="668" height="148" rx="16" fill="#fdf0f3" stroke="#df9db3" stroke-width="1.35"/>
+  <text x="46" y="239" font-size="11" font-weight="800" letter-spacing="0.06em" fill="#9e3f5f">2 · LOGIC LAYER (PLATFORM-NEUTRAL, AUTHORITATIVE STATE)</text>
+
+  <rect x="44" y="250" width="310" height="48" rx="10" fill="#fffefd" stroke="#df9db3" stroke-width="1.25"/>
+  <text x="199" y="271" text-anchor="middle" font-size="13.5" font-weight="800" fill="#3a3036" font-family="'SFMono-Regular', ui-monospace, Consolas, monospace">@quajs/engine</text>
+  <text x="199" y="289" text-anchor="middle" font-size="11" fill="#73646c">SceneManager · GameStep · RuntimeContentManager</text>
+
+  <rect x="370" y="250" width="310" height="48" rx="10" fill="#fffefd" stroke="#df9db3" stroke-width="1.25"/>
+  <text x="525" y="271" text-anchor="middle" font-size="13.5" font-weight="800" fill="#3a3036" font-family="'SFMono-Regular', ui-monospace, Consolas, monospace">@quajs/store</text>
+  <text x="525" y="289" text-anchor="middle" font-size="11" fill="#73646c">Authoritative state · saves · checkpoints · migrations</text>
+
+  <rect x="44" y="308" width="636" height="44" rx="10" fill="#fffefd" stroke="#df9db3" stroke-width="1.25"/>
+  <text x="362" y="326" text-anchor="middle" font-size="12.5" font-weight="750" fill="#3a3036">Composable Feature Plugins</text>
+  <text x="362" y="343" text-anchor="middle" font-size="11" fill="#73646c">Background · Audio · Animation · Sprite · Live2D · Spine · Backlog · Gallery · StoryGraph · Embedded</text>
+
+  <!-- Connector Assets -> Logic -->
+  <line x1="716" y1="292" x2="699" y2="292" stroke="#9c7c87" stroke-width="1.75" marker-end="url(#arrow)"/>
+
+  <!-- Layer 2 Right: Asset & Package Delivery -->
+  <rect x="716" y="218" width="336" height="148" rx="16" fill="#fcf3e8" stroke="#dfb88e" stroke-width="1.35"/>
+  <text x="734" y="239" font-size="11" font-weight="800" letter-spacing="0.06em" fill="#8b5524">ASSET &amp; PACKAGE DELIVERY</text>
+
+  <rect x="732" y="250" width="304" height="46" rx="10" fill="#fffefd" stroke="#dfb88e" stroke-width="1.25"/>
+  <text x="884" y="270" text-anchor="middle" font-size="13" font-weight="750" fill="#3a3036">@quajs/assets (QuaAssets)</text>
+  <text x="884" y="287" text-anchor="middle" font-size="11" fill="#73646c">Bytes-first providers &amp; platform adapters</text>
+
+  <rect x="732" y="306" width="304" height="46" rx="10" fill="#fffefd" stroke="#dfb88e" stroke-width="1.25"/>
+  <text x="884" y="326" text-anchor="middle" font-size="13" font-weight="750" fill="#3a3036">Static &amp; Runtime QPKs</text>
+  <text x="884" y="343" text-anchor="middle" font-size="11" fill="#73646c">Quack bundles · signature/hash trust · provenance</text>
+
+  <!-- Connectors L2 <-> L3 -->
+  <line x1="340" y1="366" x2="340" y2="389" stroke="#9c7c87" stroke-width="1.75" marker-end="url(#arrow)"/>
+  <line x1="384" y1="392" x2="384" y2="369" stroke="#9c7c87" stroke-width="1.75" marker-end="url(#arrow)"/>
+
+  <!-- Layer 3: Single Pipeline -->
+  <rect x="28" y="392" width="1024" height="48" rx="14" fill="#f9e0e8" stroke="#ba5676" stroke-width="1.6"/>
+  <text x="540" y="413" text-anchor="middle" font-size="13.5" font-weight="800" fill="#9e3f5f" font-family="'SFMono-Regular', ui-monospace, Consolas, monospace">3 · @quajs/pipeline  +  @quajs/render-core</text>
+  <text x="540" y="431" text-anchor="middle" font-size="11.5" fill="#3a3036">Readonly View Projections &amp; Logical Stage (1920×1080 / 1080×2340) ↓   ·   ↑ Player &amp; Host Intents</text>
+
+  <!-- Connectors L3 <-> L4 -->
+  <line x1="516" y1="440" x2="516" y2="459" stroke="#9c7c87" stroke-width="1.75" marker-end="url(#arrow)"/>
+  <line x1="564" y1="460" x2="564" y2="442" stroke="#9c7c87" stroke-width="1.75" marker-end="url(#arrow)"/>
+
+  <!-- Layer 4: Shared Ecosystem Submodules & Scene Layer -->
+  <rect x="28" y="460" width="1024" height="102" rx="16" fill="#eef7f1" stroke="#9ec8b0" stroke-width="1.25"/>
+  <text x="46" y="478" font-size="11" font-weight="800" letter-spacing="0.06em" fill="#2f6d4f">4 · SHARED ECOSYSTEM SUBMODULES &amp; SCENE LAYER</text>
+  
+    <rect x="44" y="486" width="238" height="62" rx="11" fill="#fffefd" stroke="#9ec8b0" stroke-width="1.25"/>
+    <text x="163" y="511" text-anchor="middle" font-size="13" font-weight="750" fill="#3a3036">QuaUI (@quajs/quaui)</text>
+    <text x="163" y="532" text-anchor="middle" font-size="10.4" fill="#73646c">TSX/QUI &amp; QSS layout · DOM / Scene / wgpu</text>
+    <rect x="296" y="486" width="238" height="62" rx="11" fill="#fffefd" stroke="#9ec8b0" stroke-width="1.25"/>
+    <text x="415" y="511" text-anchor="middle" font-size="13" font-weight="750" fill="#3a3036">QuaAudio (@quajs/quaaudio)</text>
+    <text x="415" y="532" text-anchor="middle" font-size="10.4" fill="#73646c">Lossless &amp; spatial VBR · .qaa / .qaab banks</text>
+    <rect x="548" y="486" width="238" height="62" rx="11" fill="#fffefd" stroke="#9ec8b0" stroke-width="1.25"/>
+    <text x="667" y="511" text-anchor="middle" font-size="13" font-weight="750" fill="#3a3036">QuaLix (@quajs/qualix)</text>
+    <text x="667" y="532" text-anchor="middle" font-size="10.4" fill="#73646c">Lossless RGBA / VBR / HDR10 video (.qlx)</text>
+    <rect x="800" y="486" width="238" height="62" rx="11" fill="#fffefd" stroke="#9ec8b0" stroke-width="1.25"/>
+    <text x="919" y="511" text-anchor="middle" font-size="13" font-weight="750" fill="#3a3036">Shared Scene Layer</text>
+    <text x="919" y="532" text-anchor="middle" font-size="10.4" fill="#73646c">renderer-scene · scene-host · runtime</text>
+
+  <!-- Connectors L4 -> L5 -->
+  <line x1="138" y1="562" x2="138" y2="583" stroke="#9c7c87" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="339" y1="562" x2="339" y2="583" stroke="#9c7c87" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="540" y1="562" x2="540" y2="583" stroke="#9c7c87" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="741" y1="562" x2="741" y2="583" stroke="#9c7c87" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="942" y1="562" x2="942" y2="583" stroke="#9c7c87" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Layer 5: Five Isolated Target Cores -->
+  <rect x="28" y="586" width="1024" height="132" rx="16" fill="#fffefd" stroke="#e6d8d1" stroke-width="1.35"/>
+  <text x="46" y="604" font-size="11" font-weight="800" letter-spacing="0.06em" fill="#73646c">5 · FIVE MUTUALLY EXCLUSIVE TARGET CORE FAMILIES (STATELESS PROJECTIONS)</text>
+  
+    <rect x="44" y="612" width="188" height="92" rx="12" fill="#fffefd" stroke="#d7c8c2" stroke-width="1.35"/>
+    <rect x="44" y="612" width="188" height="28" rx="12" fill="#f6ebe6"/>
+    <rect x="44" y="628" width="188" height="12" fill="#f6ebe6"/>
+    <text x="138" y="631" text-anchor="middle" font-size="13.5" font-weight="800" fill="#9e3f5f">Web</text>
+    <text x="138" y="658" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3a3036" font-family="'SFMono-Regular', ui-monospace, Consolas, monospace">renderer-web</text>
+    <text x="138" y="676" text-anchor="middle" font-size="11" fill="#73646c">Vue / React / Svelte</text>
+    <text x="138" y="693" text-anchor="middle" font-size="11" fill="#73646c">DOM + WebAudio</text>
+    <rect x="245" y="612" width="188" height="92" rx="12" fill="#fffefd" stroke="#d7c8c2" stroke-width="1.35"/>
+    <rect x="245" y="612" width="188" height="28" rx="12" fill="#f6ebe6"/>
+    <rect x="245" y="628" width="188" height="12" fill="#f6ebe6"/>
+    <text x="339" y="631" text-anchor="middle" font-size="13.5" font-weight="800" fill="#9e3f5f">Cocos</text>
+    <text x="339" y="658" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3a3036" font-family="'SFMono-Regular', ui-monospace, Consolas, monospace">renderer-cocos</text>
+    <text x="339" y="676" text-anchor="middle" font-size="11" fill="#73646c">Creator 3.8.8</text>
+    <text x="339" y="693" text-anchor="middle" font-size="11" fill="#73646c">Web &amp; macOS</text>
+    <rect x="446" y="612" width="188" height="92" rx="12" fill="#fffefd" stroke="#d7c8c2" stroke-width="1.35"/>
+    <rect x="446" y="612" width="188" height="28" rx="12" fill="#f6ebe6"/>
+    <rect x="446" y="628" width="188" height="12" fill="#f6ebe6"/>
+    <text x="540" y="631" text-anchor="middle" font-size="13.5" font-weight="800" fill="#9e3f5f">Godot</text>
+    <text x="540" y="658" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3a3036" font-family="'SFMono-Regular', ui-monospace, Consolas, monospace">renderer-godot</text>
+    <text x="540" y="676" text-anchor="middle" font-size="11" fill="#73646c">Godot 4.7.x</text>
+    <text x="540" y="693" text-anchor="middle" font-size="11" fill="#73646c">GDExtension + QuickJS</text>
+    <rect x="647" y="612" width="188" height="92" rx="12" fill="#fffefd" stroke="#d7c8c2" stroke-width="1.35"/>
+    <rect x="647" y="612" width="188" height="28" rx="12" fill="#f6ebe6"/>
+    <rect x="647" y="628" width="188" height="12" fill="#f6ebe6"/>
+    <text x="741" y="631" text-anchor="middle" font-size="13.5" font-weight="800" fill="#9e3f5f">Unity</text>
+    <text x="741" y="658" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3a3036" font-family="'SFMono-Regular', ui-monospace, Consolas, monospace">renderer-unity</text>
+    <text x="741" y="676" text-anchor="middle" font-size="11" fill="#73646c">Unity 6.3 LTS UPM</text>
+    <text x="741" y="693" text-anchor="middle" font-size="11" fill="#73646c">C# uGUI + QuickJS</text>
+    <rect x="848" y="612" width="188" height="92" rx="12" fill="#fffefd" stroke="#d7c8c2" stroke-width="1.35"/>
+    <rect x="848" y="612" width="188" height="28" rx="12" fill="#f6ebe6"/>
+    <rect x="848" y="628" width="188" height="12" fill="#f6ebe6"/>
+    <text x="942" y="631" text-anchor="middle" font-size="13.5" font-weight="800" fill="#9e3f5f">Native</text>
+    <text x="942" y="658" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3a3036" font-family="'Nunito Variable', ui-rounded, system-ui, -apple-system, sans-serif">Rust + wgpu + JSC</text>
+    <text x="942" y="676" text-anchor="middle" font-size="11" fill="#73646c">macOS / Win / Linux</text>
+    <text x="942" y="693" text-anchor="middle" font-size="11" fill="#73646c">iOS / Android / C ABI</text>
+
+  <!-- Footer Note -->
+  <rect x="28" y="728" width="1024" height="28" rx="9" fill="#f7efe9"/>
+  <text x="540" y="746" text-anchor="middle" font-size="11.2" font-weight="600" fill="#73646c">Target Core Isolation: each build activates exactly one target resolver and emits target-bundle-manifest.json without cross-target leakage.</text>
+</svg>

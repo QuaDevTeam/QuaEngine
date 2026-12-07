@@ -36,4 +36,6 @@ order: 3
 
 每次构建只激活 Web、Cocos、Godot、Unity、Native 五套目标核心中的一套。普通功能插件和 Runtime QPK 不能携带其他平台的启动代码。打包产物中的 `target-bundle-manifest.json` 是启动壳和平台打包器读取的唯一目标清单。
 
+同时，界面与多媒体底层能力由三个独立生态子模块跨平台共享：**[QuaUI](https://ui.quaengine.com/)**（TSX/QUI 与 QSS 界面渲染）、**[QuaAudio](https://github.com/QuaDevTeam/QuaAudio)**（无损与空间 VBR 音频编解码及固实音库）以及 **[QuaLix](https://qualix.quaengine.com/)**（无损 RGBA / VBR / HDR10 游戏视频）。完整的系统分层架构图见[架构与设计总览](/docs/design)。
+
 接下来可以阅读[功能插件](/docs/plugins)、[追加章节与 Runtime QPK](/docs/guides/runtime-packages) 与 [API Reference](/docs/reference/api)。

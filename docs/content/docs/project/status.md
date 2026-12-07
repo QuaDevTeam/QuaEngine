@@ -1,28 +1,35 @@
 ---
 title: "项目当前进展"
-description: "截至 2026 年 11 月 30 日的仓库能力快照，涵盖五大目标平台、QuaUI 子模块、移动端构建、模块导出与实测边界。"
+description: "截至 2026 年 12 月 7 日的仓库能力快照，涵盖五大目标平台、QuaUI/QuaAudio/QuaLix 生态、Live2D/Spine、CLI 发布管线与实测边界。"
 order: 1
 ---
 
 ## 已有实现
 
-| 领域 | 当前能力 |
-| --- | --- |
-| 叙事与状态 | 场景、可恢复场景栈（`@PushScene` / `@PopScene` / `@GotoScene`）、对白、选择、角色、检查点、存读档、故事图与章节选择 |
-| Web | 共用 DOM/WebAudio 运行时、逻辑舞台适配，以及 Vue、React、Svelte 适配器 |
-| Cocos | 生成独立 Creator 3.8.8 工作区、共享 QuaUI（QUI/TSX）、Web/macOS 构建、持久化与媒体投影；通用 Host 对不支持的能力自动回退或告警并忽略 |
-| Godot | Godot 4.7.x 独立项目、GDExtension/QuickJS、共享场景投影、QuaUI、媒体与持久化；仅支持构建时静态 QPK |
-| Unity（初始适配） | Unity 6.3 LTS（6000.3.28f1）工程与 UPM 嵌入包、QuickJS VM、共享场景投影；待真实 Editor 与 Player 验收 |
-| Native | Rust + JavaScriptCore + wgpu + 独立 QuaUI 子模块，支持 MP4 背景视频、着色器图层合成、按需加载验证包、HDR/240 Hz 显示与 iOS/Android 移动构建 |
-| 嵌入模块导出 | `--embedded` 统一导出 Web、Godot、Creator、Unity 及 macOS Native C ABI 1 剧情子模块与业务协议 |
-| 功能插件 | 背景、音频、动画（含作用域着色器时间轴）、Sprite/UI skin、字体、回看、图库、成就、物品、设置、启动加载编排与嵌入会话 |
-| 动态内容 | Runtime QPK 并列挂载、签名与哈希校验、脚本与插件激活、故事图增量、幂等迁移与受保护卸载（视宿主能力开放） |
-| 创作工具链 | QuaScript 编译与 HMR、Quack 多目标打包、Vite 集成、项目诊断、语言服务与 Native UI VS Code 扩展 |
-| 独立编辑器 | Electron + Lit/SCSS 工作台、Monaco、停靠面板、启动流程预演、可视化场景导航、角色/动画面板、Git、生产打包、插件市场、Web/Native 预览、Inspector 与性能/存储检查 |
-| AI 写作辅助 | 编辑器内置 Novel Writer，支持项目上下文联动、分阶段审核与受保护的剧本草稿回写 |
-| 文档站 | 基于 **svedocs 0.4.0** 与 SvelteKit 3 构建，提供中英文双语手册、API Reference、包参考、按语言搜索、机器可读文本与分享卡片 |
+| 领域              | 当前能力                                                                                                                                                                           |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 叙事与状态        | 场景、可恢复场景栈（`@PushScene` / `@PopScene` / `@GotoScene`）、对白、选择、角色、检查点、存读档、故事图与章节选择                                                                |
+| Web               | 共用 DOM/WebAudio 运行时、逻辑舞台适配，以及 Vue、React、Svelte 适配器                                                                                                             |
+| Cocos             | 生成独立 Creator 3.8.8 工作区、共享 QuaUI（QUI/TSX）、动态角色投影与 QuaLix 解码、Web/macOS 构建、持久化与媒体投影；通用 Host 对不支持的能力自动回退或告警并忽略                   |
+| Godot             | Godot 4.7.x 独立项目、GDExtension/QuickJS、共享场景投影、QuaUI、动态节点与 QuaLix 播放、持久化；仅支持构建时静态 QPK                                                               |
+| Unity（初始适配） | Unity 6.3 LTS（6000.3.28f1）工程与 UPM 嵌入包、QuickJS VM、共享场景投影、动态节点绑定与 QuaLix 帧解码；待真实 Editor 与 Player 验收                                                |
+| Native            | Rust + JavaScriptCore + wgpu + 独立 QuaUI 子模块，支持 MP4/QuaLix 背景视频、着色器图层合成、按需加载验证包、HDR/240 Hz 显示与 iOS/Android 移动构建                                 |
+| 共享生态组件      | **QuaUI**（TSX/QUI 与 QSS 跨平台界面）、**QuaAudio**（`.qaa`/`.qaab` 频谱无损与空间 VBR 音频编解码及固实音库）、**QuaLix**（`.qlx` 无损 RGBA / VBR / CBR / HDR10 游戏视频）        |
+| 嵌入模块导出      | `--embedded` 统一导出 Web、Godot、Creator、Unity 及 macOS Native C ABI 1 剧情子模块与业务协议                                                                                      |
+| 功能插件          | 背景、音频、动画（含作用域着色器与动态模型轨道）、Sprite/UI skin、Live2D、Spine、字体、回看、图库、成就、物品、设置、启动加载编排与嵌入会话                                        |
+| 动态内容          | Runtime QPK 并列挂载、签名与哈希校验、脚本与插件激活、故事图增量、幂等迁移与受保护卸载（视宿主能力开放）                                                                           |
+| 创作工具链        | QuaScript 编译与 HMR、Quack 多目标打包、Vite 集成、`create-qua-game` 脚手架（已通过端到端构建与预览验证）、项目诊断、语言服务与 Native UI VS Code 扩展                             |
+| 独立编辑器        | Electron + Lit/SCSS 工作台、Monaco、停靠面板、启动流程预演、可视化场景导航、角色/动画与 Live2D/Spine 检查预览、Git、生产打包、插件市场、Web/Native 预览、Inspector 与性能/存储检查 |
+| AI 写作辅助       | 编辑器内置 Novel Writer，支持项目上下文联动、分阶段审核与受保护的剧本草稿回写                                                                                                      |
+| 文档站            | 基于 **svedocs 0.4.0** 与 SvelteKit 3 构建，提供中英文双语手册、架构总览图、API Reference、包参考、按语言搜索、机器可读文本与分享卡片                                              |
 
-## 2026-11-30 近期里程碑
+## 2026-12-07 近期里程碑
+
+- **QuaUI / QuaAudio / QuaLix 生态整合**：除 `packages/quaui`（`@quajs/quaui`）外，已集成独立音频编解码与固实音库子模块 **[QuaAudio](https://github.com/QuaDevTeam/QuaAudio)**（`packages/quaaudio`）以及游戏视频编解码与多引擎运行时 **[QuaLix](https://qualix.quaengine.com/)**（`packages/qualix`），通过 Quack 默认管线接入 Web、Cocos、Godot、Unity 与 Native。
+- **Live2D / Spine 动态模型与全目标联调**：新增 `@quajs/plugin-live2d` 与 `@quajs/plugin-spine`，打通 `@quajs/renderer-scene` 的角色/覆盖层嵌入事件路由，在 Cocos、Godot 与 Unity 中完成动态节点绑定和 QuaLix 帧解码，并在编辑器中支持 Live2D/Spine 资源检查预览与动画编辑器的动态模型轨道。
+- **公共 npm 首发**。QuaEngine、QuaUI、QuaAudio 和 QuaLix 共上线 61 个版本，其中 `@quajs/store` 更新至 `0.2.0`。已用公开版 CLI 和 SDK 验证两个模板的安装和构建，并在 Vue 模板的生产预览中验证了 QPK 加载、对白和设置面板。[create-qua-game](https://www.npmjs.com/package/create-qua-game) · [QuaJS npm 组织](https://www.npmjs.com/org/quajs)
+
+## 2026-11-30 里程碑
 
 - **独立 QuaUI 子模块**：`packages/quaui`（`@quajs/quaui`）已独立为 Git 子模块并随编辑器 SDK 归档打包，承载 TSX/QUI 与 QSS 的共享布局与绘制；Engine 侧继续持有管线、覆盖层注册、QPK 资源解析与剧情状态。
 - **Native 移动端、媒体与显示升级**：新增 iOS（15.4+）与 Android（API 28+ / Vulkan 1.1）独立构建路径、应用私有目录持久化存档与 wgpu Surface 恢复；支持 MP4 背景视频、完整画面交叉淡化、着色器图层合成、动画时间轴作用域着色器、`startupAssets` 按需加载验证包、HDR/EDR 与 Follow Display（最高 240 Hz）以及手柄导航，并完成了移动端模糊与图集性能评估（见 [2026-11-21 性能评审](/docs/reviews/native-renderer-mobile-performance-2026-11-21)）。

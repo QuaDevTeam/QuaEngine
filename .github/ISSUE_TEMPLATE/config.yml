@@ -1,0 +1,17 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation Handbook
+    url: https://quaengine.com/docs/
+    about: Read guides, architecture overview, and API references before filing an issue.
+  - name: QuaUI Repository
+    url: https://github.com/QuaDevTeam/QuaUI/issues
+    about: Report standalone QuaUI (TSX/QUI & QSS) layout or renderer issues upstream.
+  - name: QuaAudio Repository
+    url: https://github.com/QuaDevTeam/QuaAudio/issues
+    about: Report standalone QuaAudio (.qaa/.qaab) codec or CLI issues upstream.
+  - name: QuaLix Repository
+    url: https://github.com/QuaDevTeam/QuaLix/issues
+    about: Report standalone QuaLix (.qlx) video codec or decoder issues upstream.
+  - name: Report a Security Vulnerability
+    url: https://github.com/QuaDevTeam/QuaEngine/security/advisories/new
+    about: Please report security vulnerabilities privately via GitHub Security Advisories.

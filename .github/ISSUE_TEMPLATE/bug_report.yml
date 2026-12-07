@@ -1,0 +1,90 @@
+name: Bug Report
+description: Report a reproducible bug in QuaEngine, CLI, Editor, or a target platform.
+title: 'fix(scope): '
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! Please fill in the details below so maintainers can reproduce and verify it quickly.
+        If the issue belongs strictly to a standalone submodule (**QuaUI**, **QuaAudio**, or **QuaLix**), please open it in that repository instead.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area / Target Platform
+      description: Select the primary area where the bug occurs.
+      options:
+        - Core Engine / Store / Pipeline / Assets
+        - QuaScript Compiler / Language Server / VS Code Extension
+        - Quack Bundler / Static or Runtime QPK
+        - create-qua-game CLI / Starter Templates
+        - Web Renderer (Web / Vue / React / Svelte)
+        - Cocos Creator Target
+        - Godot Target
+        - Unity Target
+        - Native Target (Desktop / iOS / Android / C ABI)
+        - QuaEngine Editor (Electron / Character / Animation / Novel Writer)
+        - Feature Plugins (Background / Audio / Sprite / Live2D / Spine / etc.)
+        - Ecosystem Integration (QuaUI / QuaAudio / QuaLix)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Bug Description
+      description: A clear and concise summary of what went wrong.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Exact commands, QuaScript/TypeScript snippets, or link to a minimal reproduction repository.
+      placeholder: |
+        1. Run `...`
+        2. Open `...`
+        3. Observe error `...`
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Describe what you expected to happen and what actually happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment & Versions
+      description: Include OS, architecture, Node.js, pnpm, QuaEngine commit/version, and target host version (browser, Creator, Godot, Unity, Xcode/Android SDK).
+      placeholder: |
+        - OS / Arch: macOS 15 (arm64)
+        - Node.js / pnpm: 22.14.0 / 12.3.4
+        - QuaEngine version or commit: 0.1.0 / <sha>
+        - Target host version (if applicable): e.g. Chrome 136 / Creator 3.8.8 / Godot 4.7 / Unity 6000.3.28f1
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Screenshots
+      description: Paste relevant console output, build logs, or stack traces (omit any secrets or tokens).
+      render: shell
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submission Checklist
+      options:
+        - label: I searched existing issues and confirmed this is not a duplicate.
+          required: true
+        - label: I removed secrets, credentials, personal data, and any unlicensed or proprietary demo assets.
+          required: true

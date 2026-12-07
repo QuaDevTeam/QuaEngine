@@ -6,8 +6,8 @@
 </h1>
 
 <p align="center">
-  <strong>A TypeScript visual novel engine with an Electron authoring workspace.</strong><br />
-  QuaScript stories · Plugin-based staging · Web / Cocos / Godot / Native
+  <strong>A TypeScript visual novel engine with an Electron authoring workspace and a cross-engine media ecosystem.</strong><br />
+  QuaScript stories · Plugin-based staging · Web / Cocos / Godot / Unity / Native
 </p>
 
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
@@ -15,58 +15,46 @@
 <p align="center">
   <a href="#current-progress"><img src="https://img.shields.io/badge/version-0.1.0-b45172?style=flat&amp;labelColor=40363c" alt="Version 0.1.0" /></a>
   <a href="https://github.com/QuaDevTeam/QuaEngine/actions/workflows/ci.yml"><img src="https://github.com/QuaDevTeam/QuaEngine/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://quaengine.com/docs/en/"><img src="https://img.shields.io/badge/docs-quaengine.com-7d9ec0?style=flat&amp;labelColor=40363c" alt="Documentation" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/engine-Apache--2.0-92b8a3?style=flat&amp;labelColor=40363c" alt="Engine license: Apache 2.0" /></a>
   <a href="packages/editor/LICENSE"><img src="https://img.shields.io/badge/editor-MPL--2.0-b6a2ce?style=flat&amp;labelColor=40363c" alt="Editor license: MPL 2.0" /></a>
 </p>
 
 <p align="center">
-  <a href="#start-creating">Quick start</a> &nbsp;·&nbsp;
+  <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
+  <a href="#ecosystem">Ecosystem</a> &nbsp;·&nbsp;
+  <a href="#render-targets">Targets</a> &nbsp;·&nbsp;
   <a href="https://quaengine.com/docs/en/">Documentation</a> &nbsp;·&nbsp;
-  <a href="#your-creative-workspace">Editor</a> &nbsp;·&nbsp;
-  <a href="#try-the-demo">Demo</a> &nbsp;·&nbsp;
-  <a href="#current-progress">Progress</a>
+  <a href="#current-progress">Progress</a> &nbsp;·&nbsp;
+  <a href="#contributing">Contributing</a>
 </p>
 
-QuaEngine brings dialogue, branching stories, characters, and audiovisual staging into one project. Write in **QuaScript**, add behavior in **TypeScript**, and choose a **Web, Cocos, Godot, or Native** renderer. The engine owns the story; plugins and renderers bring it to life.
+QuaEngine separates **engine-owned narrative state** from **stateless multi-target renderers**. Write stories in **QuaScript** and **TypeScript**, compose features through plugins, and deploy the same project to **Web, Cocos Creator, Godot, Unity, or Native**—backed by an integrated Electron Editor and a dedicated UI, audio, and video ecosystem.
 
 <table>
   <tr>
-    <td width="33%" valign="top">
+    <td width="25%" valign="top">
       <h3>Write</h3>
-      <p>Dialogue and choices. Powered by TypeScript.</p>
-      <a href="docs/content/docs/authoring/quascript.md">QuaScript →</a>
+      <p>QuaScript dialogue, branching, embedded TypeScript, and plugin decorators.</p>
+      <a href="https://quaengine.com/docs/en/authoring/quascript/">QuaScript →</a>
     </td>
-    <td width="33%" valign="top">
+    <td width="25%" valign="top">
       <h3>Stage</h3>
-      <p>Art, music, and motion. One logical stage.</p>
-      <a href="docs/content/docs/authoring/staging.md">Scenes →</a>
+      <p>One fixed logical stage for art, sprites, Live2D, Spine, audio, video, and shaders.</p>
+      <a href="https://quaengine.com/docs/en/platforms/">Platforms →</a>
     </td>
-    <td width="33%" valign="top">
+    <td width="25%" valign="top">
+      <h3>Author</h3>
+      <p>Standalone Editor with Monaco, Character/Animation tools, preview, and Novel Writer.</p>
+      <a href="https://quaengine.com/docs/en/editor/">Editor →</a>
+    </td>
+    <td width="25%" valign="top">
       <h3>Extend</h3>
-      <p>Plugins and QPK. Room for new chapters.</p>
-      <a href="docs/content/docs/guides/runtime-packages.md">Packages →</a>
+      <p>Composable plugins, <code>--embedded</code> modules, and verified Runtime QPKs.</p>
+      <a href="https://quaengine.com/docs/en/guides/runtime-packages/">Runtime QPK →</a>
     </td>
   </tr>
 </table>
-
-## Start creating
-
-Use **Node.js 22.12+** and **pnpm 12.3.4**, then start the editor from source:
-
-The workspace uses the QuaUI submodule at `packages/quaui` for TSX and QSS rendering. In an existing clone, run `git submodule update --init` before installing dependencies.
-
-```bash
-git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
-cd QuaEngine
-pnpm install --frozen-lockfile
-pnpm dev:editor
-```
-
-Choose **File → New Project** (文件 → 新建项目 in the current Chinese editor UI) to create a Vue + QuaScript game. The editor supplies portable SDK archives in the project, including the engine, renderer, script compiler, asset loading, and configuration. As of October 27, 2026, `create-qua-game` is not published on npm and public Editor releases are not available. See the [quick start](docs/content/docs/en/getting-started/index.md), then [write your first scene](docs/content/docs/en/getting-started/first-story.md). macOS editor builds require Xcode Command Line Tools and Node-API headers; Native/Godot game targets also require Rust.
-
-## Write with QuaScript
-
-QuaScript combines dialogue, choices, story metadata, and package-local decorators. For example, with the background and audio plugins enabled:
 
 ```qs
 @SetBackground('images/bg/station-night.png', { transition: { type: 'fade', duration: 400 } })
@@ -74,194 +62,109 @@ QuaScript combines dialogue, choices, story metadata, and package-local decorato
 The station lights come back one row at a time.
 ```
 
-Asset paths above are illustrative. Feature packages publish decorators through their own `./script-compiler` entries; the compiler handles import wiring and async narrative steps. See the [compiler guide](packages/build/script-compiler/README.md) and [Vue starter](packages/build/create-qua-game/README.md).
+<sub>Feature packages contribute decorators via <code>./script-compiler</code>; the compiler wires imports and async steps automatically. See the <a href="https://quaengine.com/docs/en/authoring/quascript/">QuaScript guide</a>.</sub>
 
-## Your creative workspace
+## Ecosystem
 
-The standalone **QuaEngine Editor** brings project files, authoring tools, and previews together:
+QuaEngine pairs its narrative core with three standalone, cross-engine companion modules (linked as Git submodules and integrated into Quack and all render targets):
 
-- **Write and navigate:** Monaco completion, diagnostics, definitions, story outlines, and visual QuaScript editing.
-- **Arrange the scene:** character profiles, sprite resources, and animation timelines.
-- **Preview and inspect:** embedded Web/Native previews, source navigation, Inspector, performance, and storage/resource inspection.
-- **Manage the project:** movable docked panels, asset browsing, integrated terminals, Git changes, and target packaging.
-- **Develop the idea:** built-in Novel Writer with project context and reviewed script drafts.
+| Project       | Package / Runtime                                                    | Role                                                                                                   | Links                                                                                                  |
+| ------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| **QuaEngine** | `@quajs/engine`, `@quajs/quack`, `create-qua-game`, Editor           | Platform-neutral visual novel runtime, plugin system, bundler, CLI, and Electron IDE                   | [Docs](https://quaengine.com/docs/en/) · [API Reference](https://quaengine.com/docs/en/reference/api/) |
+| **QuaUI**     | [`packages/quaui`](packages/quaui) (`@quajs/quaui` / Rust)           | Cross-platform UI authored in TSX/QUI or Rust with QSS, rendered to DOM, scene graphs, and `wgpu`      | [Website](https://ui.quaengine.com/en/) · [Repo](https://github.com/QuaDevTeam/QuaUI)                  |
+| **QuaAudio**  | [`packages/quaaudio`](packages/quaaudio) (`@quajs/quaaudio` / Rust)  | Cleanroom spectral lossless & perceptual spatial VBR audio codec with `.qaa`/`.qaab` solid audio banks | [Repo](https://github.com/QuaDevTeam/QuaAudio) · [README](packages/quaaudio/README.md)                 |
+| **QuaLix**    | [`packages/qualix`](packages/qualix) (`@quajs/qualix` / Rust & WASM) | Game video codec (`.qlx`) with bit-exact lossless RGBA, perceptual VBR, strict CBR, and 10-bit HDR     | [Website](https://qualix.quaengine.com/en/) · [Repo](https://github.com/QuaDevTeam/QuaLix)             |
+
+## Render Targets
+
+Each build activates exactly one mutually exclusive target core family via `target-bundle-manifest.json`, with no cross-target core leakage:
+
+| Target     | Stack                                                      | Output & Status                                                                                                                                         | Guide                                                           |
+| ---------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| **Web**    | `@quajs/renderer-web` + Vue / React / Svelte thin adapters | Shared DOM & WebAudio runtime, logical stage scaling, hash CSP/SRI, Runtime QPKs                                                                        | [Web guide](https://quaengine.com/docs/en/platforms/web/)       |
+| **Cocos**  | `@quajs/renderer-cocos` + `@quajs/cocos-host`              | Standalone Creator 3.8.8 workspaces, shared QuaUI, QuaLix decoding, Web & macOS verified                                                                | [Cocos guide](https://quaengine.com/docs/en/platforms/cocos/)   |
+| **Godot**  | `@quajs/renderer-godot` + `@quajs/godot-host`              | Standalone Godot 4.7.x projects, Rust GDExtension + QuickJS, shared QuaUI & QuaLix; macOS verified, static QPK                                          | [Godot guide](https://quaengine.com/docs/en/platforms/godot/)   |
+| **Unity**  | `@quajs/renderer-unity` + `@quajs/unity-host`              | Unity 6.3 LTS (`6000.3.28f1`) standalone & UPM embedded package, C# uGUI + QuickJS + QuaLix; initial integration, real Editor/Player validation pending | [Unity guide](https://quaengine.com/docs/en/platforms/unity/)   |
+| **Native** | Rust + JavaScriptCore + `wgpu` + QuaUI                     | Desktop, iOS/Android mobile builds, HDR/240 Hz, shaders, Runtime QPKs, and macOS C ABI 1 embedded library                                               | [Native guide](https://quaengine.com/docs/en/platforms/native/) |
+
+Need to embed a visual novel inside an existing app or game? See the [embedding guide](https://quaengine.com/docs/en/guides/embedding/), [exported module guide](https://quaengine.com/docs/en/guides/exported-module/), and [host compatibility matrix](https://quaengine.com/docs/en/platforms/compatibility/).
+
+## Quick Start
+
+### Option 1: Project Scaffolding CLI (`create-qua-game`)
 
 ```bash
-# From a checkout, after installing workspace dependencies:
-pnpm dev:editor
+pnpm create qua-game my-game
+# Or scaffold a QuaEngine plugin:
+pnpm create qua-game my-plugin --template plugin
 ```
 
-[Editor setup and capabilities](packages/editor/README.en.md) · [Character editor](packages/editor/character/README.md) · [Animation editor](packages/editor/animation/README.md)
+`create-qua-game` and the QuaEngine SDK are available on public npm. The CLI includes verified `visual-novel-vue` and `plugin` templates. The source-built Editor also scaffolds projects with its portable SDK archives in `vendor/quajs`. See [create-qua-game on npm](https://www.npmjs.com/package/create-qua-game) and the [CLI reference](packages/build/create-qua-game/README.md).
 
-The plugin marketplace connects to the Cloudflare Workers + D1 registry at `registry.quaengine.com`. It includes npm ownership verification, automatic system / optional Jev review, scheduled sync, and editor publication. See the [publisher guide](packages/services/plugin-registry/README.md) and [editor plugin contracts](docs/design/editor-plugins.md).
+### Option 2: Run the Editor or Demo from Source
 
-## Documentation
+Requires **Node.js 22.12+** and **pnpm 12.3.4** (plus Rust/Cargo for Native/Godot/Unity VM targets, and Xcode CLT + Node-API headers on macOS for Editor builds).
 
-A creator handbook with tutorials, searchable package references, architecture guides, and machine-readable pages, built with **svedocs 0.2.4**. The quick start, first-scene tutorial, and Editor handbook are available in English and Chinese; other creator guides are currently Chinese, and references retain their source language.
+```bash
+git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
+cd QuaEngine
+pnpm install --frozen-lockfile
+pnpm --dir packages/quaui install --frozen-lockfile
+pnpm --dir packages/quaaudio install --frozen-lockfile
+pnpm --dir packages/qualix install --frozen-lockfile
 
-**[Visit quaengine.com](https://quaengine.com)** · **[Read the handbook](https://quaengine.com/docs/en/)**
+# Launch the standalone Editor (use File → New Project to create a runnable game):
+pnpm dev:editor
+
+# Or run the cross-target sample story on Web:
+pnpm --filter demo dev
+```
+
+For step-by-step setup, first-scene walkthrough, and multi-target demo commands (Cocos, Godot, Unity, Native), see the **[Quick Start](https://quaengine.com/docs/en/getting-started/)** and **[Sample Story Guide](https://quaengine.com/docs/en/getting-started/demo/)**.
+
+## Documentation & Architecture
+
+Full tutorials, the **layered system architecture diagram**, platform guides, design specs, and searchable package/API references live in the bilingual **svedocs** handbook (English & Simplified Chinese, with Markdown twins and `llms.txt`).
+
+**[Visit quaengine.com](https://quaengine.com)** · **[Read the Handbook](https://quaengine.com/docs/en/)** · **[Architecture Diagram](https://quaengine.com/docs/en/design/)** · **[API Reference](https://quaengine.com/docs/en/reference/api/)**
 
 <a href="https://quaengine.com/docs/en/getting-started/first-story/">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/quaengine-docs-en-dark.png" />
-    <img src="assets/brand/quaengine-docs-en-light.png" alt="The QuaEngine handbook: English navigation, the first-scene tutorial, highlighted QuaScript code, and a page outline. Actual documentation site screenshot." width="960" />
+    <img src="assets/brand/quaengine-docs-en-light.png" alt="The QuaEngine handbook: English navigation, the first-scene tutorial, highlighted QuaScript code, and a page outline." width="960" />
   </picture>
 </a>
 
-<p align="center"><sub>English handbook, captured from the current production build in light and dark themes.</sub></p>
+- **Engine owns state.** Story progress, choices, audio intent, and saves belong to `@quajs/engine` and `@quajs/store`; renderers are stateless projections.
+- **Single communication bus.** All projections and user intents flow through `@quajs/pipeline` over fixed logical stage coordinates (`1920×1080` / `1080×2340`).
+- **One target core per build.** Web, Cocos, Godot, Unity, and Native bootstrap families stay strictly isolated.
 
-[Quick start](docs/content/docs/en/getting-started/index.md) · [First scene](docs/content/docs/en/getting-started/first-story.md) · [Authoring (Chinese)](docs/content/docs/authoring/index.md) · [Editor](docs/content/docs/en/editor/index.md) · [Platforms](docs/content/docs/platforms/index.md) · [Reference](docs/content/docs/reference/index.md)
+## Current Progress
 
-```bash
-pnpm --dir docs install --frozen-lockfile
-pnpm docs:dev
-# Check and produce the static site:
-pnpm docs:check
-pnpm docs:build
-```
+**December 7, 2026 · Version `0.1.0`.** Public APIs and package boundaries may still evolve; validate target platforms before shipping. For detailed milestone notes and verification boundaries, see **[Project Status](https://quaengine.com/docs/en/project/status/)**.
 
-The site has its own pnpm workspace and builds without Rust or Electron. It supports local search, code copying, responsive layouts, dark mode, Markdown twins, and `llms.txt`. Tutorials live in `docs/content`; package references are generated from their original sources.
+| Area                    | Status Today                                                                                                                                                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Narrative & plugins** | Scenes, resumable scene stack, dialogue, choices, characters, saves/checkpoints, story graph, background, audio, animation (shaders & dynamic tracks), sprites, Live2D, Spine, backlog, gallery, achievements, inventory, settings, startup orchestration, and `--embedded` sessions |
+| **5 render targets**    | Web (Vue/React/Svelte), Cocos Creator 3.8.8, Godot 4.7.x (macOS verified), Unity 6.3 LTS (initial UPM & QuickJS integration; Editor/Player validation pending), and Native (Rust/JSC/wgpu desktop, iOS/Android builds, C ABI 1)                                                      |
+| **Shared ecosystem**    | QuaUI (`@quajs/quaui`), QuaAudio (`@quajs/quaaudio`), and QuaLix (`@quajs/qualix`) integrated via Quack and cross-target hosts                                                                                                                                                       |
+| **Dynamic Runtime QPK** | Side-by-side mounting, hash/signature trust verification, dynamic scripts/plugins, graph deltas, migrations, and guarded unload (subject to target capability)                                                                                                                       |
+| **Editor & tooling**    | Electron + Lit/SCSS IDE, Monaco, Character/Animation/Live2D/Spine tools, Web/Native preview, Inspector, plugin marketplace, Novel Writer, QuaScript compiler/LSP, Quack, and `create-qua-game` + npm Trusted Publishing CI                                                           |
+| **Documentation**       | Bilingual Chinese/English svedocs 0.4.0 handbook, architecture diagrams, API Reference, and `llms.txt`                                                                                                                                                                               |
 
-Static output is written to `docs/build/` and published to `quaengine.com` with Wrangler. See [site maintenance and deployment](docs/README.md) for local preview, production deployment, and live verification commands.
+## Contributing
 
-<details>
-<summary><strong>Looking for a specific API or design document?</strong></summary>
+Contributions across core runtime, target parity, plugins, tooling, and documentation are welcome!
 
-| Topic                 | Start here                                                                                                                                                                                                                        |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Narrative and plugins | [Engine API](packages/core/engine/docs/global-api.md) · [Plugin system](packages/core/engine/docs/plugin-system.md) · [Story graph](packages/plugins/story-graph/README.md)                                                          |
-| Rendering             | [Web](packages/render/web/README.md) · [Vue](packages/render/vue/README.md) · [React](packages/render/react/README.md) · [Svelte](packages/render/svelte/README.md)                                                               |
-| Cocos and Godot       | [Cocos workspace](docs/content/docs/platforms/cocos.md) · [Godot project](docs/content/docs/platforms/godot.md) · [Shared scene renderer](packages/render/scene/README.md) · [Godot host](packages/platform/godot-host/README.md) |
-| Assets and authoring  | [Quack](packages/build/quack/README.md) · [QuaScript](packages/build/script-compiler/README.md) · [PSD workflow](docs/guides/psd-sprite-ui-skin.md)                                                                               |
-| Dynamic content       | [Runtime QPKs](docs/design/dynamic-runtime-qpk.md) · [Web security](docs/security/web-security.md)                                                                                                                                |
-| Native                | [JavaScriptCore runtime](docs/design/native-jsc-runtime.md) · [UI authoring](docs/reviews/native-ui-authoring.md) · [Migration verification](docs/reviews/native-jsc-migration-2026-09-21.md)                                     |
+- Read the **[Contributing Guide](https://quaengine.com/docs/en/project/contributing/)** (or [`CONTRIBUTING.md`](CONTRIBUTING.md)) for workspace setup, PR conventions (Conventional Commits), and verification commands.
+- Follow **[AGENTS.md](AGENTS.md)** for architecture guardrails, and **[packages/editor/CONTRIBUTING.md](packages/editor/CONTRIBUTING.md)** for IDE contributions.
+- Submit changes for **QuaUI**, **QuaAudio**, or **QuaLix** in their own repositories first.
 
-</details>
+## Brand & License
 
-## Try the demo
-
-[**明天，请再一次呼唤我 — Call Me Again Tomorrow**](demo/README.md) is the in-development demo: a near-future coastal mystery about a sound archive, a radio station, and a broadcast arriving before it has been recorded.
-
-The story and its staging are actively being revised. It has Web/Vue, Cocos, Godot, and Native entry points; the targets share a TSX/QUI + QSS product UI for the title menu, dialogue tools, chapter navigation, save/load, settings, and backlog. Artwork and full audiovisual staging remain in progress, and the gallery is not yet open. Targeted regression checks do not establish acceptance of every story branch.
-
-```bash
-pnpm install --frozen-lockfile
-pnpm --filter demo dev
-```
-
-For the native development window, use `pnpm dev:native` after setting up the Rust/native prerequisites. See the [demo development guide](demo/README.md#开发) for build and validation commands.
-
-To generate and run the standalone **Godot 4.7.x** demo, install Rust/Cargo, a C compiler, and FFmpeg with libtheora/libvorbis for video conversion, then run from the checkout:
-
-```bash
-pnpm exec turbo run build --filter=demo^...
-pnpm --dir demo build:godot
-pnpm --dir demo run:godot
-# Open the generated project in the Godot editor:
-pnpm --dir demo edit:godot
-```
-
-The relocatable project is written to `demo/dist/godot/workspace`. Its Rust GDExtension runs JavaScript in QuickJS and projects through Godot, without Node or a WebView at runtime. The current-host library is built locally; Windows/Linux still need runtime acceptance on those systems. Godot currently supports **static QPKs only**. See the [Godot guide](docs/content/docs/platforms/godot.md) for configuration, media/effect limits, validation and export prerequisites.
-
-The demo's story, characters, artwork, and other creative content are proprietary evaluation material; see [demo/LICENSE](demo/LICENSE).
-
-## Current progress
-
-**October 27, 2026 · Version 0.1.0.** These capabilities are implemented in the repository. APIs and package boundaries may still change; validate your game's target platforms before release.
-
-| Area            | Available today                                                                                                                                                             |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Story runtime   | Scenes, dialogue, choices, characters, checkpoints, save/load, story graphs, and chapter selection                                                                          |
-| Web             | Shared DOM/WebAudio runtime, logical stage scaling, Vue reference adapter, and thin React/Svelte adapters                                                                   |
-| Cocos           | Portable Creator 3.8.8 workspaces, shared QUI, Web/macOS builds, persistent saves, and media projection; optional host capabilities degrade gracefully                      |
-| Godot           | Standalone Godot 4.7.x projects, Rust GDExtension + QuickJS, shared Cocos/Godot scene projection, QUI, media and durable saves; first runtime validation on macOS            |
-| Native          | Rust + JavaScriptCore + wgpu, QUI/TSX and QSS, sprite/atlas rendering, nine-slice borders, rich text, and layer animation                                                   |
-| Feature plugins | Backgrounds, audio, animation, sprite/UI skins, fonts, backlog, gallery, achievements, inventory, settings, and asset loading                                               |
-| Runtime QPKs    | Side-by-side packages, trust verification, dynamic scripts/plugins, graph deltas, migrations, and save dependencies where supported by the target; Godot is static-QPK-only |
-| Creator tools   | Electron + Lit/SCSS workbench, Monaco, docked panels, character/animation tools, Web/Native preview, Inspector, Git, packaging, marketplace, and Svelte-based Novel Writer  |
-| Build and docs  | QuaScript compiler, HMR, Quack, Vite, project inspection, language tools, Vue starter, and searchable svedocs handbook                                                      |
-
-The Rust/wgpu Native target uses **JavaScriptCore** for both the resident engine and dynamic QPK modules; its old QuickJS paths have been removed. Godot uses a separate QuickJS host. The [Native migration report](docs/reviews/native-jsc-migration-2026-09-21.md) records macOS runtime/product checks and Windows cross-target checks. It distinguishes those results from Windows linking/JIT, Linux execution, visible-window acceptance, and Web/native visual parity. GPU readback alone does not prove complete parity.
-
-[Current capability overview](docs/content/docs/project/status.md) · [Platform support](docs/content/docs/platforms/index.md)
-
-## Architecture
-
-```mermaid
-flowchart LR
-  Author["QuaScript / TypeScript"] --> Engine["QuaEngine + feature plugins"]
-  Engine <--> Store[("Engine-owned state")]
-  Engine <--> Pipeline["@quajs/pipeline"]
-  Pipeline <--> Renderer["Active renderer: Web / Cocos / Godot / Native"]
-  QPK["Quack-built QPK"] --> Assets["QuaAssets"]
-  Assets --> Engine
-```
-
-- **Logic owns state.** Scenes, progress, choices, audio intent, and feature projections belong to the engine/store. Renderers draw those projections and return user intents through `@quajs/pipeline`.
-- **Web behavior is shared.** DOM projection, object URLs, WebAudio, stage math, and Web plugin factories live in `@quajs/renderer-web`; Vue, React, and Svelte adapt that runtime. Visual styles are explicitly imported.
-- **Product UI can be shared.** The demo defines menus and panels once in TSX/QUI and QSS; Web, Cocos, Godot, and Native project the same UI. Web-only games can still use their own framework UI.
-- **Scene projection is shared.** Cocos and Godot adapt `@quajs/renderer-scene` and `@quajs/scene-host`; each host owns its transient native nodes, media handles and input transport.
-- **Packages extend the story.** Dynamic and AI-generated content travels through QPK Runtime Packages. Production executable content requires verification; activation, migrations, save dependencies, and unload are engine-owned.
-- **Each build selects one target.** Web, Cocos, Godot, and Native have isolated bootstrap families. A target's bundle manifest drives its generated project and startup shell.
-
-See the [Runtime QPK design](docs/design/dynamic-runtime-qpk.md) and [stage layout contract](docs/design/mobile-rendering-adaptation.md).
-
-See the [Unity integration guide](docs/content/docs/platforms/unity.md) (Chinese) for the exact Editor pin, static-QPK boundary, parent Canvas lifecycle and unqualified scopes.
-
-## Development
-
-Use **Node.js 22.12+** and **pnpm `12.3.4`** for repository development. Individual runtime packages may declare a lower Node minimum; that is not the workspace toolchain baseline. Native work also requires Rust and the relevant platform build tools.
-
-For integration into an existing application, read the [embedding guide](docs/content/docs/guides/embedding.md) and [host compatibility matrix](docs/content/docs/platforms/compatibility.md) (Chinese). Generated Creator/Godot projects are standalone outputs. Unity 6.3 LTS now has an experimental desktop adapter and generated UPM embedding package; Unity Editor/Player validation remains pending.
-
-Run `pnpm deps:report` for updates, deprecations and npm advisories across the three independent workspaces. The [maintenance guide](docs/content/docs/project/dependencies.md) (Chinese) covers grouped upgrades, native dependencies and validation. Weekly reporting and Renovate configuration are included; bot activation and remote execution are separate from local configuration.
-
-```bash
-pnpm install --frozen-lockfile
-pnpm run build
-pnpm run test
-pnpm run lint
-pnpm run typecheck
-```
-
-For focused work:
-
-```bash
-pnpm --filter demo build
-pnpm --filter create-qua-game test -- --run
-pnpm --filter @quajs/renderer-vue test -- --run
-pnpm native:verify
-```
-
-Contributions to runtime behavior, platform parity, plugins, examples, and documentation are welcome. Read [AGENTS.md](AGENTS.md) for architecture and validation rules. Feature changes should keep the matching package documentation and project skill current.
-
-<details>
-<summary><strong>Workspace map</strong></summary>
-
-| Directory                               | Responsibility                                                                              |
-| --------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [packages/core](packages/core/)         | Engine, store, pipeline, platform-neutral assets, and plugin discovery                      |
-| [packages/game](packages/game/)         | Character APIs and story graph                                                              |
-| [packages/plugins](packages/plugins/)   | Independent game feature plugins                                                            |
-| [packages/render](packages/render/)     | Universal render contracts; Web/framework renderers and shared Cocos/Godot scene projection |
-| [packages/platform](packages/platform/) | Web, Node, memory, Cocos and Godot adapters and host contracts                              |
-| [packages/native](packages/native/)     | Native contracts/adapters, JavaScriptCore runtime, wgpu renderer, UI compiler, and tooling  |
-| [packages/build](packages/build/)       | Quack, QuaScript compiler, Vite plugin, project inspector, starter, and language tooling    |
-| [docs](docs/)                           | svedocs site, tutorials, generated package references, and theme                            |
-| [demo](demo/)                           | Shared Web/Cocos/Godot/Native visual novel demo                                             |
-| [packages/editor](packages/editor/)     | Electron authoring workspace, creative plugins, and built-in Novel Writer                   |
-
-</details>
-
-## Brand and license
-
-QuaEngine’s emblem is a pink scriptbook with a Q inside a cherry blossom. A cream pencil rests across the Editor edition. The pink-haired portrait belongs to QuaDevTeam. See the [brand kit](assets/brand/README.md) for artwork and export instructions.
-
-The standalone IDE's first-party source under `packages/editor/`, including its built-in Character Editor and Novel Writer, uses **[MPL-2.0](packages/editor/LICENSE)**. Other source packages use **Apache-2.0** unless stated otherwise. These are directory-specific licenses, not a choice of either license for IDE code.
-
-We welcome [community contributions to the IDE](packages/editor/CONTRIBUTING.md). MPL permits commercial use and forks, while requiring distributed covered files and their modifications to remain available in source form under MPL. Contributing changes upstream is encouraged, not a license requirement. See the [IDE licensing guide](packages/editor/README.md#开源许可与社区共建) for scope and distribution obligations.
-
-Names and brand artwork are reserved; the software licenses do not grant rights to reuse the mascot or logos. Demo creative content has its own proprietary terms. See [LICENSE](LICENSE), [NOTICE](NOTICE), [TRADEMARKS.md](TRADEMARKS.md), and [LEGAL.md](LEGAL.md).
+- **Engine & core packages:** **[Apache-2.0](LICENSE)** unless stated otherwise.
+- **Standalone Editor (`packages/editor/`):** **[MPL-2.0](packages/editor/LICENSE)** (directory-specific license; covers the IDE, Character Editor, and Novel Writer).
+- **Demo content & brand:** Demo story/art assets are proprietary evaluation material ([`demo/LICENSE`](demo/LICENSE)); brand names, logos, and mascot artwork are reserved ([`TRADEMARKS.md`](TRADEMARKS.md), [`assets/brand/README.md`](assets/brand/README.md)). See [`NOTICE`](NOTICE) and [`LEGAL.md`](LEGAL.md).
 
 <hr />
 

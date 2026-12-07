@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main, develop]
   pull_request:
-    branches: [ main, develop ]
+    branches: [main, develop]
 
 jobs:
   quality:
@@ -65,7 +65,7 @@ jobs:
           --filter=@quajs/quaui --filter=@quajs/quaaudio --filter=@quajs/qualix --filter=@quajs/renderer-scene --filter=@quajs/native-contracts
           --filter=@quajs/renderer-web --filter=@quajs/renderer-vue
           --filter=@quajs/plugin-audio --filter=@quajs/plugin-background
-          --filter=@quajs/quack --filter=@quajs/script-compiler
+          --filter=@quajs/quack --filter=@quajs/script-compiler --filter=create-qua-game
           --filter=@quajs/native-language-server --filter=@quajs/native-benchmarks
           --filter=qua-native-authoring
 
