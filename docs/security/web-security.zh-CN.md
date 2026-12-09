@@ -4,13 +4,13 @@ QuaEngine 的 Web 构建应当配套严格的 CSP、静态资源 SRI 以及经�
 
 ## Runtime QPK 信任校验
 
-运行时资源包以整个包为单位进行信任校验。默认签名算法为 `ecdsa-p256-sha256`，签名值为经 base64url 编码的 64 字节 WebCrypto/IEEE-P1363 格式 ECDSA 签名。
+运行时资源包以整个包为单位进行信任校验。全局统一签名算法为 `ecdsa-p384-sha384`，签名值为经 base64url 编码的 96 字节 WebCrypto/IEEE-P1363 格式 ECDSA P-384 签名。
 
 签名负载为规范化 JSON，包含以下字段：
 
-- `schema: "quajs.runtime-package-signature.v1"`
+- `schema: "quajs.runtime-package-signature.v2"`
 - 移除 `signature` 字段后的 `runtimePackage`
-- `bundle.format`、`bundle.bundleVersion` 和 `bundle.merkleRoot`
+- 完整的包元数据，包括资源目录及各资源内容哈希
 
 这意味着运行时脚本、场景、插件、迁移脚本、剧情图增量与运行时元数据都直接受资源包签名保护，而所有资源与脚本字节则通过清单哈希与 `merkleRoot` 纳入校验范围。
 

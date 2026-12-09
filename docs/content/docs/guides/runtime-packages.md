@@ -1,38 +1,69 @@
 ---
 title: "追加章节与 Runtime QPK"
-description: "用签名校验的并列 QPK 包交付新章节、资源、插件与幂等状态迁移。"
+description: "用 ECDSA P-384 签名的并列 QPK 包交付新章节、生成式玩法、QuaUI 界面、可逆禁用、热升级与 ACP/MCP 生成管线。"
 order: 3
 ---
 
 ## 适用场景
 
-追加后续章节、替换运行期剧情能力，或向运行中的游戏接入 AI 生成的剧本与素材，都应通过 Quack 打成 QPK Runtime Package。运行期包与基础包并列挂载，不需要每次重新打包基础大包。
+追加后续章节、替换运行期剧情能力，或向运行中的游戏持续推送 AI 生成的剧情、自定义玩法、QuaUI 界面与素材，都应通过 Quack 打成 QPK Runtime Package。运行期包与基础包并列挂载，不需要每次重新打包基础大包，也不引入绕过包体系的零散资源推送路径。
 
-## 生命周期
+## 生命周期与驻留模型
 
-1. 用 Quack 构建资源包，生成对应的 `runtimePackage` 清单。
-2. QuaAssets 读取包字节并校验包身份、哈希与签名。
-3. 引擎的 `RuntimeContentManager` 解析依赖，激活脚本、插件以及故事图增量。
+1. 用 Quack（`QuackBundler` 或纯内存 `buildRuntimePackageBuffer`）构建包，生成对应的 `runtimePackage` 清单与合约声明。
+2. QuaAssets 读取包字节，经 O(1) 资源路由索引注册并校验包身份、哈希与 `ecdsa-p384-sha384` 签名。
+3. 引擎的 `RuntimeContentManager` 按信任级别路由执行模式，解析依赖与版本兼容约束，激活脚本、场景、引擎插件、QuaUI 表面（`@quajs/plugin-ui-surface`）以及故事图增量。
 4. 只执行清单中声明过的幂等数据迁移，不覆写玩家当前进度。
 5. 当前视图投影、故事点与存档同步记录所依赖的运行期包。
-6. 卸载前检查当前故事点、检查点、活跃投影以及其他包是否仍在引用它。
+6. 为支持大量增量包长期挂载，引擎采用四级驻留状态（`indexed` → `dormant` → `loaded` / `active`）：默认先建轻量索引，首次进入或调用 `wakeRuntimePackage` 时才加载模块；可用 `evictDormantPackages` 主动释放不活跃包的模块内存并保留索引和作用域状态。
 
-`loadRuntimePackage`、`activateRuntimePackage`、`unloadRuntimePackage`、`getRuntimePackages`、`registerScriptModule` 与 `runScriptModule` 均由引擎直接暴露。参数与完整 manifest 结构见[动态 Runtime QPK](/docs/design/dynamic-runtime-qpk)。
+引擎暴露 `loadRuntimePackage`、`activateRuntimePackage`、`upgradeRuntimePackage`、`wakeRuntimePackage`、`evictDormantPackages`、`unloadRuntimePackage`、`getRuntimePackages`、`registerScriptModule` 与 `runScriptModule`。完整 manifest 与扩展字段见[动态 Runtime QPK](/docs/design/dynamic-runtime-qpk)。
 
-## 在同一场景中续写
+## 扩展动作、UI 与作用域状态
 
-多个 QPK 可以接续同一个场景、路线、主角或时间线。已读进度、动画清理、背景差分与语音回看都按包来源分开记录：`contentPackageId` 标明内容归属；当画面同时依赖多个包时，系统合并记录 `requiredRuntimePackages`。
+- **保持事件驱动架构**：所有视觉状态仍归属引擎与 `@quajs/store`，逻辑到渲染与用户意图回传只走 `@quajs/pipeline`。
+- **自定义 QuaUI 界面**：动态包通过 `@quajs/plugin-ui-surface` 在逻辑层编写 TSX 与 QSS，由插件编译为 `NativeUiSurfaceProjection` 写入 `view.ui.overlays`，跨 Web、Native（wgpu）、Cocos、Godot 与 Unity 统一绘制；包与包之间通过 `<UiSlot id="..." />` 和 `slotTarget` 组合界面。
+- **跨包数据与扩展动作**：
+  - 通过 `engine.defineScope` 声明带版本和 `externalAccess`（`private` / `read-only` / `read-write`）的作用域状态，增量包 B 可在契约允许下读取或扩展增量包 A 的数据；
+  - 宿主通过 `registerHostAction` 暴露受控领域动作，包内代码经 `requestHostAction` 调用；
+  - 上游包通过 `registerPackageApi` 暴露版本化 API 并在 `contract.d.ts` 中发布类型，下游包通过 `callPackageApi` 安全调用。
 
-## 信任校验与平台边界
+## 可逆禁用（`disable ≠ unload`）与 Fault Boundary
 
-在生产环境中，动态加载的 JavaScript 和插件模块必须通过完整性与签名校验后才能运行。浏览器里的 `Blob`、对象 URL、动态 `import()` 和 WebCrypto 细节集中在 Web 适配器中；引擎核心只接收注入的 `runtimeModuleLoader` 和 `trustPolicy`。
+在生成式与持续运营场景中，需要下线某个旧玩法、旧界面或剧情分支时，推荐使用**可逆禁用**而不是物理卸载，以保持增量演进并保留历史存档依赖：
 
-一个包可以在元数据里声明多个平台的兼容性，但激活时只校验当前构建目标对应的配置块；运行期包不能跨平台安装其他目标的 core，也不能篡改 Native 宿主的运行时能力声明。
+- 可在后续包的清单中声明 `disables` / `enables`，或直接调用 `engine.disableRuntimeTarget` / `engine.enableRuntimeTarget`（支持 `package`、`story-node`、`script`、`scene`、`plugin`、`ui-surface`、`slot-contribution` 七类目标）。
+- 禁用记录保存在引擎状态与存档中，不会删除包字节或作用域历史；一旦重新启用即可恢复。
+- **四层 Fault Boundary**：运行期包的步骤执行、插件生命周期、QuaUI 渲染与交互回调、定时器与跨包 API 均被故障边界包裹。任意一个包抛出未捕获异常时，引擎自动调用 `quarantineRuntimePackage` 隔离该包（关闭其界面、清理其定时器、标记故障记录）而不影响主线或其余已挂载包；必要时可用 `recoverFromFaultedPackage` 恢复。
 
-[Godot 目标](/docs/platforms/godot)目前只支持构建时静态 QPK，会拒绝动态 Runtime Package 和可执行模块；更新剧情或素材后需要重新生成项目。引擎提供这套生命周期接口，不代表所有宿主平台都开放了动态代码执行。
+## 信任分级、签名与平台边界
+
+- 签名载荷 v2 在挂载前验证资源名、对应的内容哈希和运行时清单。使用 v1 载荷签名的包需要重新签名。沙箱模式的可执行模块需要宿主注入隔离的 `sandboxEvaluator`。
+- 生产环境统一使用 **ECDSA P-384 + SHA-384**（`ecdsa-p384-sha384`，96 字节原始 R‖S 签名）验签。
+- 信任策略（`RuntimeTrustPolicy`）根据签名密钥的 `trustLevel` 自动决定执行模式：
+  - `trusted` → `executionMode: 'direct'`（直接运行在常驻 JS 域，复用宿主共享模块）；
+  - `sandboxed` → `executionMode: 'sandboxed'`（交由 `sandboxEvaluator` 隔离执行），配合 `contentPolicy: 'additive'` 与 `sideEffectLimits` 约束副作用（不设置会误杀正常游戏交互的默认执行时长硬上限）。
+- 浏览器里的 `Blob`、对象 URL、动态 `import()` 和 WebCrypto 细节集中在 `@quajs/security-web` 与 Web 适配器中；引擎核心只接收注入的 `runtimeModuleLoader` 和 `trustPolicy`。
+- 一个包可以在元数据里声明多个平台的兼容性，但激活时只校验当前构建目标对应的配置块；运行期包不能跨平台安装其他目标的 core，也不能篡改 Native 宿主的运行时能力声明。
+- [Godot 目标](/docs/platforms/godot)目前只支持构建时静态 QPK，会拒绝动态 Runtime Package 和可执行模块；更新剧情或素材后需要重新生成项目。
+
+## 游戏本体升级与原地热迁移
+
+当游戏本体或引擎合约版本升级后，旧的个性化小包可能与新版接口不再兼容：
+
+- 加载旧包时传入 `{ suspendIfIncompatible: true }`，不兼容的包会进入 `incompatible-suspended` 挂起状态而不阻断启动。
+- 宿主可在 `EngineConfig.compatibilityShims` 中提供轻量兼容垫片（`assetAliases`、`scopeAdapters`、`apiShims`、`slotAliases`）。
+- 若需对旧包做结构升级，可使用包内打包的 `sourceSnapshot`（`data/<pkg>/source-snapshot.json`）交给 [`@quajs/generative`](/docs/reference/generative) 的 `migrateRuntimePackage` / `migratePackageGraph` 生成新版 QPK，再调用 `engine.upgradeRuntimePackage(packageId, nextBuffer)` 原地原子替换，自动保留作用域数据和原有 `packageId` 依赖。
+
+## 标准化生成管线（ACP + MCP）与零源码披露
+
+[`@quajs/generative`](/docs/reference/generative) 提供基于 **ACP + MCP** 的标准化生成与迁移编排（不自建 Agent Harness），允许项目注入自定义上下文提供者、素材生成器和验证钩子：
+
+- 使用 `@quajs/quack` 的 `buildHostSdkArtifact` 在构建期生成公开的 `host-sdk.json`（只包含公共 `.d.ts`、Host Actions、公开作用域 Schema、UI Slot 与非剧透素材目录）。
+- 玩家侧本地生成时启用 `disclosurePolicy: 'player-safe'`，仅向外部 Agent 暴露 `host-sdk.json` 与玩家已到达的进度前沿，不披露游戏源码或未解锁剧情；签名可按需选择本地设备 P-384 密钥或远程证明签发服务。
 
 ## 保存与卸载
 
-存档时会自动记下当前用到的动态包依赖，读档前引擎也会先确认这些包可用。默认的 `unloadRuntimePackage` 会拒绝卸载仍被当前剧情或投影引用的包；`{ force: true }` 只用于销毁、回滚或明确的状态清理场景，不要在普通切章时用它绕过依赖检查。
+存档时会自动记下当前用到的动态包依赖、作用域快照与禁用记录，读档前引擎先确认所需包可用；如需为自定义玩法定制存读档或回退行为，见[自定义存档、读档与回退](/docs/guides/custom-lifecycle)。
 
-正式接入生成内容前，先用测试包跑通加载、跳转、存档、缺包提示与卸载流程。
+默认的 `unloadRuntimePackage` 会拒绝卸载仍被当前剧情、检查点、活跃投影或其他包引用的包；`{ force: true }` 只用于销毁、回滚或明确的状态清理场景，不要在普通切章时绕过依赖检查。

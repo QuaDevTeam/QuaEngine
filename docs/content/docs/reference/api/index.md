@@ -4,7 +4,7 @@ description: "QuaEngine 公开包的 TypeScript API 目录、子路径导出表�
 order: 0
 ---
 
-本节汇总 QuaEngine 公开包的 TypeScript API，涵盖核心运行时、渲染契约与各目标渲染器、15 个官方功能插件与 QuaScript 装饰器、平台适配器与 Native 栈，以及编译和打包工具链。
+本节汇总 QuaEngine 公开包的 TypeScript API，涵盖核心运行时、渲染契约与各目标渲染器、16 个官方功能插件与 QuaScript 装饰器、平台适配器与 Native 栈，以及编译、生成与打包工具链。
 
 > 各公开包目前处于 `0.1.0` 演进阶段。符号名称、子路径导出与参数类型均核对自各包 `package.json` 与 TypeScript 源码；具体安装与打包限制请结合[宿主版本与兼容性](/docs/platforms/compatibility)及[项目当前进展](/docs/project/status)阅读。
 
@@ -14,9 +14,9 @@ order: 0
 | --- | --- | --- |
 | [核心运行时 API](/docs/reference/api/core) | `@quajs/engine`、`@quajs/store`、`@quajs/pipeline`、`@quajs/assets`、`@quajs/plugin-discovery` | 游戏逻辑开发、引擎集成、自定义插件作者 |
 | [渲染契约与渲染器 API](/docs/reference/api/render) | `@quajs/render-core` 事件与逻辑舞台、`@quajs/renderer-web`、Vue / React / Svelte 适配器、共享场景与 Cocos / Godot / Unity 渲染器 | UI 定制、自研渲染器、跨平台接入 |
-| [功能插件与 QuaScript 装饰器 API](/docs/reference/api/plugins) | 15 个官方功能插件 + `@quajs/character` + QuaScript 装饰器列表 | 剧本创作者、演出系统与功能扩展开发 |
+| [功能插件与 QuaScript 装饰器 API](/docs/reference/api/plugins) | 16 个官方功能插件 + `@quajs/character` + QuaScript 装饰器列表 | 剧本创作者、演出系统与功能扩展开发 |
 | [平台适配器与 Native API](/docs/reference/api/platforms-native) | Web / Node / Memory / Cocos / Native 资源与存储适配器、安全信任策略、共享 `SceneHost` / `scene-runtime`、Cocos / Godot / Unity / Native 宿主与 C ABI 1 | 多端构建、宿主桥接、原生嵌入开发 |
-| [编译、打包与工具链 API](/docs/reference/api/tooling) | `@quajs/script-compiler`、`@quajs/quack`、`@quajs/vite-plugin`、`@quajs/project-inspector`、`@quajs/language-server`、`create-qua-game`、`@quajs/utils`、`@quajs/logger` | 构建管线定制、编辑器集成、CI 自动化 |
+| [编译、打包与工具链 API](/docs/reference/api/tooling) | `@quajs/script-compiler`、`@quajs/quack`、`@quajs/generative`、`@quajs/vite-plugin`、`@quajs/project-inspector`、`@quajs/language-server`、`create-qua-game`、`@quajs/utils`、`@quajs/logger` | 构建管线定制、生成式包管线、编辑器集成、CI 自动化 |
 
 ## 架构边界
 
@@ -73,9 +73,10 @@ order: 0
 | `@quajs/plugin-spine` | `spine` | 11 个（`@ShowSpine`、`@BindCharacterSpine`、`@PlaySpineAnimation` 等） | [插件 API](/docs/reference/api/plugins#quajsplugin-spine) |
 | `@quajs/plugin-sprite` | `sprite`（构建与契约包） | 无（PSD/九宫格皮肤清单与 Vite/Quack 插件） | [插件 API](/docs/reference/api/plugins#quajsplugin-sprite) · [功能文档](/docs/plugins/sprite) |
 | `@quajs/plugin-story-graph` | `storyGraph` | 12 个（`@Chapter`、`@Scene`、`@Node`、`@ChapterSelect` 等） | [插件 API](/docs/reference/api/plugins#quajsplugin-story-graph) · [包 README](/docs/reference/story-graph) |
+| `@quajs/plugin-ui-surface` | `ui-surface` | 3 个（`@OpenUiSurface`、`@UpdateUiSurface`、`@CloseUiSurface`） | [插件 API](/docs/reference/api/plugins#quajsplugin-ui-surface) · [功能文档](/docs/plugins/ui-surface) |
 
 ### 平台适配、Native 与构建工具（`packages/platform/*`、`packages/native/*`、`packages/build/*`、`packages/utils/*`）
 
 - **资源、存储与安全适配器**：`@quajs/assets-web`、`@quajs/assets-node`、`@quajs/assets-memory`、`@quajs/assets-cocos`、`@quajs/assets-native`；`@quajs/store-web`、`@quajs/store-node`、`@quajs/store-cocos`、`@quajs/store-native`；`@quajs/security-web`、`@quajs/security-cocos` → 见[平台适配器与 Native API](/docs/reference/api/platforms-native)。
 - **多端宿主与 Native 栈**：`@quajs/scene-host`、`@quajs/scene-runtime`、`@quajs/cocos-host`、`@quajs/godot-host`、`@quajs/unity-host`、`@quajs/native-contracts`、`@quajs/engine-native`、`@quajs/vite-plugin-native-ui`、Native C ABI 1（`qua_native.h`） → 见[平台适配器与 Native API](/docs/reference/api/platforms-native)。
-- **编译、打包与工具库**：`@quajs/script-compiler`、`@quajs/quack`、`@quajs/vite-plugin`、`@quajs/project-inspector`、`@quajs/language-server`、`create-qua-game`、`@quajs/utils`、`@quajs/logger` → 见[编译、打包与工具链 API](/docs/reference/api/tooling)。
+- **编译、打包与生成服务**：`@quajs/script-compiler`、`@quajs/quack`、`@quajs/generative`、`@quajs/vite-plugin`、`@quajs/project-inspector`、`@quajs/language-server`、`create-qua-game`、`@quajs/utils`、`@quajs/logger` → 见[编译、打包与工具链 API](/docs/reference/api/tooling)。

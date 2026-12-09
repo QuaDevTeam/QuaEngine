@@ -1,6 +1,6 @@
 ---
 title: "功能插件与 QuaScript 装饰器 API"
-description: "15 个官方功能插件、@quajs/character 角色运行时与 QuaScript 装饰器的参数、事件及投影参考。"
+description: "16 个官方功能插件、@quajs/character 角色运行时与 QuaScript 装饰器的参数、事件及投影参考。"
 order: 3
 ---
 
@@ -39,6 +39,7 @@ QuaEngine 将非内核叙事功能拆分为独立的官方插件。基于 `BaseE
 | `@quajs/plugin-spine`       | `@BindCharacterSpine` / `@UnbindCharacterSpine` / `@PlaySpineAnimation` / `@ClearSpineTrack` / `@SetSpineSkin` / `@SetSpineLipSync`         | `(target?, ...args)`                                                                                       | 绑定角色 Spine 骨骼、控制多轨道动画、切换皮肤与口型同步      |
 | `@quajs/plugin-story-graph` | `@Chapter` / `@Scene` / `@Entry` / `@Node` / `@Interaction` / `@Label` / `@Lane` / `@Route` / `@StoryTimeline` / `@Protagonist`             | `(id, metadata?)`                                                                                          | 标记当前故事点元数据并注册到故事图                           |
 | `@quajs/plugin-story-graph` | `@EmitStoryEvent` / `@ChapterSelect`                                                                                                        | `(type, payload?)` / `(options?)`                                                                          | 记录故事事件或将当前节点暴露到章节选择                       |
+| `@quajs/plugin-ui-surface`  | `@OpenUiSurface` / `@UpdateUiSurface` / `@CloseUiSurface`                                                                                   | `(surfaceId, props?)` / `(surfaceId, propsPatch)` / `(surfaceId)`                                          | 打开、更新或关闭逻辑层 QuaUI TSX/QSS 界面                    |
 
 ---
 
@@ -243,3 +244,19 @@ QuaEngine 将非内核叙事功能拆分为独立的官方插件。基于 `BaseE
 - **核心方法（及 `*WithEngine` 助手）**：`getProjection`、`registerGraph`、`registerDelta`、`clearRuntimePackage`、`enterPoint`、`jumpToPoint`、`emitEvent`、`unlockNode`、`lockNode`、`isNodeUnlocked`、`setChapterSelect`、`getChapterSelectProjection`、`jumpToChapterSelectNode`、`recordChoiceEdge`、`recordChoiceEdges`、`resolveTarget`（自动注册到引擎 `registerStoryTargetResolver`）、`setMetadata`、`createInitialStoryGraphProjection`。
 - **管线事件（监听）**：核心 `DIALOGUE_CHOICE` 与 `USER_CHOICE_SELECT`（自动记录玩家选项边与路径解锁）。
 - **投影位置**：`view.plugins.storyGraph`（`StoryGraphProjection`，含 `graphs`、`cursors`、`unlockedNodes`、`events` 与 `chapterSelect.nodes`）。
+
+---
+
+## `@quajs/plugin-ui-surface`
+
+- **子路径导出**：`.`
+- **补充阅读**：[UI 表面与 QuaUI 插件](/docs/plugins/ui-surface)
+- **插件标识**：`UiSurfacePlugin`，`id = 'ui-surface'`（`UI_SURFACE_PLUGIN_ID`）。
+- **核心导出与方法（及 `*WithEngine` 助手）**：
+  - 声明与组合：`defineUiSurface(definition)`、`<UiSlot id="..." />`（兼容 `name="..."`）
+  - 表面管理：`registerSurface(definition, options?)`、`getRegisteredSurfaces()`、`openSurface(surfaceId, props?)`、`updateSurface(surfaceId, propsPatch)`、`closeSurface(surfaceId)`、`projectSurface(surfaceId)`、`getProjection()`
+  - 跨包槽位：`registerSlotContribution(slotId, contribution)`、`getSlotContributions(slotId)`
+  - 运行期包集成：`activatePackageSurfaces(...)`、`deactivatePackageSurfaces(packageId)`、`clearRuntimePackage(packageId)`
+  - 引擎辅助函数：`openUiSurfaceWithEngine`、`updateUiSurfaceWithEngine`、`closeUiSurfaceWithEngine`
+- **管线事件与生命周期**：监听 `RenderToLogicEvents.UI_INTENT` 并按表面动作绑定表派发回逻辑层回调；实现 `onRuntimePackageDisable`、`onRuntimePackageEnable`、`onAfterLoad`、`onAfterRollback`、`onAfterJump` 与自动 Fault Boundary 隔离。
+- **投影位置**：表面打开状态与 `props` 持久化在 `view.plugins['ui-surface']`（`UiSurfacePluginProjection`），编译后的 `NativeUiSurfaceProjection` 写入 `view.ui.overlays[openRecord.overlayId]`。

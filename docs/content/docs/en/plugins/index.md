@@ -34,6 +34,7 @@ Follow your target platform template for registration order, renderer presets, a
 | Items, categories, and quantities | [Inventory](/docs/en/plugins/inventory) |
 | Player and developer settings | [Settings](/docs/en/plugins/settings) |
 | Loading progress and retries | [Asset loading](/docs/en/plugins/asset-loading) |
+| QuaUI TSX/QSS surfaces and cross-package slots | [UI surface](/docs/en/plugins/ui-surface) |
 | Story routes and chapter selection | [Story graph](/docs/en/reference/story-graph) |
 
 ## Build your own plugin

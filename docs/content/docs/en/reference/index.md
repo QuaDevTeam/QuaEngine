@@ -12,9 +12,9 @@ Look up public TypeScript exports, subpath entries, event enums, plugin options,
 - [API reference overview](/docs/en/reference/api): Public package index, subpath exports, and architectural boundaries.
 - [Core runtime API](/docs/en/reference/api/core): `@quajs/engine`, `@quajs/store`, `@quajs/pipeline`, `@quajs/assets`, and `@quajs/plugin-discovery`.
 - [Render contracts and renderer API](/docs/en/reference/api/render): `@quajs/render-core` events and logical stage layout, `@quajs/renderer-web`, Vue/React/Svelte adapters, and the shared scene renderer.
-- [Feature plugins and QuaScript decorators API](/docs/en/reference/api/plugins): All 15 official feature plugins, `@quajs/character`, and QuaScript decorators.
+- [Feature plugins and QuaScript decorators API](/docs/en/reference/api/plugins): All 16 official feature plugins, `@quajs/character`, and QuaScript decorators.
 - [Platform adapters and Native API](/docs/en/reference/api/platforms-native): Asset, storage, and security adapters, `SceneHost` / `scene-runtime`, Cocos/Godot/Unity hosts, and Native C ABI 1.
-- [Compiler, bundler, and tooling API](/docs/en/reference/api/tooling): `@quajs/script-compiler`, `@quajs/quack`, `@quajs/vite-plugin`, `@quajs/project-inspector`, `@quajs/language-server`, and utilities.
+- [Compiler, bundler, and tooling API](/docs/en/reference/api/tooling): `@quajs/script-compiler`, `@quajs/quack`, `@quajs/generative`, `@quajs/vite-plugin`, `@quajs/project-inspector`, `@quajs/language-server`, and utilities.
 
 ## Engine core
 
@@ -31,7 +31,8 @@ The package pages below are synced from repository READMEs. Examples assume a so
 ## Build and language tools
 
 - [QuaScript syntax and compiler](/docs/en/reference/quascript): Script syntax, compiler options, and configuration.
-- [Quack bundler reference](/docs/en/reference/quack): Asset bundling, manifests, platform targets, and incremental patches.
+- [Quack bundler reference](/docs/en/reference/quack): Asset bundling, manifests, platform targets, Host SDK artifacts, and incremental patches.
+- [Generative ACP/MCP pipeline](/docs/en/reference/generative): Standardized ACP + MCP generative Runtime QPK orchestration, five-stage verification, and version migration.
 - [Vite integration](/docs/en/reference/vite): Development server and build wiring for Vite projects.
 - [Project scaffolding CLI](/docs/en/reference/create-qua-game): Starter project initialization tool.
 - [QuaScript language server](/docs/en/reference/language-server) and [VS Code QuaScript extension](/docs/en/reference/vscode).

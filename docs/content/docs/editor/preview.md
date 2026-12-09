@@ -32,17 +32,27 @@ Cocos、Godot 和 Unity 使用各自的生成工程和宿主工具链，说明�
 
 ## Inspector 与场景调试
 
-底部的 Inspector 面板可以只读查看 Web DOM 或 Native QUI 的元素树、属性、坐标尺寸与计算样式，支持关键字筛选、折叠展开、键盘导航与手动刷新（它定位为轻量结构检查器，不是完整的 Chrome DevTools 或样式编辑器）。
+底部的 Inspector 面板可以只读查看 Web DOM 或 Native QUI 的元素树、属性、坐标尺寸与计算样式，支持关键字筛选、折叠展开、键盘导航与手动刷新（它定位为轻量结构检查器，不是完整的 Chrome DevTools 或样式编辑器）。节点属性栏会优先展示 QuaUI 的运行期溯源属性（`data-qua-surface-key`、`data-qua-package-id`、`data-qua-slot`、`data-qua-action`），便于定位动态界面和跨包槽位归属。
 
 针对 Web 目标，「场景调试」面板会记录已经跑过的对白轨迹以及 voice、BGM、SFX 和 ambient 的音频意图区间，支持单步推进、切换自动或手动阅读，或者点击重播某一句对白。这里展示的音频区间是根据指令生成的意图范围，不等于解码后的真实音频波形时长；暂停自动阅读也不会冻结已经派发出去的演出动作。关于如何在画面上点击拾取源码位置，见[在运行画面中修改](/docs/editor/authoring#在运行画面中修改)。
 
 ## 存储与资源
 
-「存储」面板读取当前预览会话的数据：Web 端展示 Local Storage、Session Storage、IndexedDB 和 Cache Storage；Native 端展示引擎存档、Host 命名空间记录、已挂载 QPK 与驻留资源。支持筛选、分页、查看 JSON、原文或有界十六进制预览并一键复制，其中绿色高亮行表示当前正驻留在内存中的资源。
+「存储」面板读取当前预览会话的数据：Web 端展示 Local Storage、Session Storage、IndexedDB 和 Cache Storage；Native 端展示引擎存档、Host 命名空间记录、已挂载 QPK 与驻留资源。接入开发期预览运行时后，还会额外列出四张引擎状态表：`engine:scopes`（作用域状态）、`engine:runtime-packages`（运行期包记录）、`engine:disabled-targets`（禁用目标表）与 `engine:faults`（故障隔离记录）。支持筛选、分页、查看 JSON、原文或有界十六进制预览并一键复制，其中绿色高亮行表示当前正驻留在内存中的资源。
 
 Web 开发预览使用临时隔离的浏览器分区，停止预览就会清空；Native 开发预览会话默认也运行在 `MemoryBackend` 和 `InMemory Host` 上，关闭会话后数据同样会清空（正式打包发行的独立 Native 应用会通过 `resolveNativeProductStorage` 将存档与设置持久化到应用私有数据目录）。把鼠标悬停在存储位置上可以查看当前后端类型，不要把预览里的临时存档当成正式备份。
 
 Web 端若想在存储面板里看到渲染器句柄、引用计数与估算字节数，需要由项目注入资源查询回调（该估算值不包含浏览器内部缓存和 GPU 显存分配）；Native 端查看引擎存档同样需要接入开发 runtime。切换或停止会话后会清空上一轮的记录。
+
+## 运行时包调试
+
+Web 预览运行中可打开底部的「运行时包」面板，直接检查当前会话挂载的 Runtime QPK、活跃 QuaUI 表面、作用域、禁用表与故障记录，并触发以下实时调试操作：
+
+- 选择本地 QPK 文件或输入 URL 或 Base64 来加载测试包，或对已有包执行原地热升级；
+- 禁用某个包，或从禁用目标列表中选择要恢复的对象。
+- 手动唤醒休眠包或按阈值驱逐休眠包以测试驻留回收；
+- 模拟故障隔离与故障恢复，验证 Fault Boundary 表现；
+- 按 `full` 或 `player-safe` 策略查看当前引擎上下文。玩家视角会过滤私有作用域。
 
 ## Performance 与日志
 

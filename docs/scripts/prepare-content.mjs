@@ -63,6 +63,7 @@ const packages = [
   ['native', 'native-stack', 'Native 架构与移动端指南', 'Native runtime and mobile stack', 'Rust + wgpu + JavaScriptCore 原生运行时的架构、依赖与移动端接入说明。', 'Rust + wgpu + JavaScriptCore native stack architecture, dependencies, and mobile host notes.'],
   ['native/sdk', 'native-sdk', 'Native C ABI 1 开发套件', 'Native C ABI 1 SDK', '将 QuaEngine 原生运行时作为共享库嵌入外部宿主应用的 C ABI 1 接口。', 'C ABI 1 shared-library interface for embedding the native QuaEngine runtime in host apps.'],
   ['native/vscode', 'native-vscode', 'Native UI 编辑扩展', 'Native UI VS Code extension', '在 VS Code 中编辑 QuaUI TSX/QSS 文件的语法支持与调试工具。', 'VS Code extension for authoring QuaUI TSX and QSS files.'],
+  ['services/generative', 'generative', 'Generative ACP/MCP 生成服务', 'Generative ACP/MCP pipeline', '面向生成式 Runtime QPK 的 ACP + MCP 编排、内存验证、零源码 Host SDK 与版本迁移管线。', 'Standardized ACP + MCP orchestration, in-memory verification, zero-source Host SDK, and migration pipeline for generative Runtime QPKs.'],
 ];
 
 for (const [dir, slug, zhTitle, enTitle, zhDesc, enDesc] of packages) {
@@ -80,7 +81,8 @@ const featurePlugins = [
   ['gallery', '图库插件', 'Gallery plugin', 'CG / 场景解锁记录、分类筛选、鉴赏模式与持久化存储说明。', 'CG and scene unlock tracking, category filtering, gallery viewer intents, and persistence.'],
   ['inventory', '物品插件', 'Inventory plugin', '物品定义、增减数量、条件判定与 QuaScript 道具装饰器参考。', 'Item definitions, quantity mutations, conditions, and QuaScript inventory decorators.'],
   ['settings', '设置插件', 'Settings plugin', '基于 Schema 的用户设置作用域、文字速度、音量与持久化同步接口。', 'Schema-driven settings scopes, text speed, audio volume controls, and persisted state.'],
-  ['sprite', '立绘与 UI 皮肤插件', 'Sprite and UI skin plugin', 'PSD 立绘差分、九宫格 UI 皮肤清单以及 Vite / Quack 构建管线集成。', 'PSD sprite layers, nine-slice UI skin manifests, and Vite/Quack build integration.']
+  ['sprite', '立绘与 UI 皮肤插件', 'Sprite and UI skin plugin', 'PSD 立绘差分、九宫格 UI 皮肤清单以及 Vite / Quack 构建管线集成。', 'PSD sprite layers, nine-slice UI skin manifests, and Vite/Quack build integration.'],
+  ['ui-surface', 'UI 表面与 QuaUI 插件', 'UI surface plugin', '逻辑层 QuaUI TSX/QSS 界面编译、响应式作用域投影、跨包 UiSlot 组合与 Fault Boundary。', 'Logic-layer QuaUI TSX/QSS surface compilation, reactive scope projections, cross-package UiSlot composition, and Fault Boundary.'],
 ];
 
 for (const [feature, zhTitle, enTitle, zhDesc, enDesc] of featurePlugins) {

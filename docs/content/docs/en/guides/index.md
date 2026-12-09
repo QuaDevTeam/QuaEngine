@@ -15,6 +15,7 @@ order: 6
 | Integrate into an existing app | [Embedding in existing apps](/docs/en/guides/embedding) |
 | Hand exported artifacts to a parent project | [Embedding exported modules](/docs/en/guides/exported-module) |
 | Load incremental content at runtime | [Runtime QPK packages](/docs/en/guides/runtime-packages) |
+| Customize save, load, and rollback | [Custom save, load, and rollback](/docs/en/guides/custom-lifecycle) |
 | Build and verify deployments | [Building and releasing](/docs/en/guides/releasing) |
 | Diagnose common issues | [Runtime and build troubleshooting](/docs/en/guides/troubleshooting) |
 | Maintain toolchains and host baselines | [Third-party dependencies](/docs/en/project/dependencies) · [Host compatibility](/docs/en/platforms/compatibility) |

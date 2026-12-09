@@ -1,38 +1,69 @@
 ---
 title: "Runtime QPK packages"
-description: "Deliver new chapters, assets, plugins, and idempotent migrations in signed side-by-side QPK packages."
+description: "Deliver new chapters, generative gameplay, QuaUI surfaces, reversible disables, hot upgrades, and ACP/MCP pipelines in P-384 signed QPK packages."
 order: 3
 ---
 
 ## When to use runtime packages
 
-Deliver extra chapters, replacement runtime story modules, or AI-generated scripts and assets as Quack-built QPK Runtime Packages. Runtime packages mount side by side with base bundles, so you do not need to rebuild a monolithic base bundle for incremental updates.
+Deliver extra chapters, replacement story modules, or AI-generated storylines, mechanics, QuaUI surfaces, and assets as Quack-built QPK Runtime Packages. Runtime packages mount side by side with base bundles without rebuilding a monolithic base bundle or introducing loose single-resource push paths.
 
-## Lifecycle
+## Lifecycle and residency
 
-1. Build the package with Quack to emit its `runtimePackage` manifest.
-2. QuaAssets loads the bundle bytes and checks package identity, hashes, and signatures.
-3. `RuntimeContentManager` resolves dependencies and activates script modules, plugins, and story graph deltas.
+1. Build the package with Quack (`QuackBundler` or in-memory `buildRuntimePackageBuffer`) to emit its `runtimePackage` manifest and contract declarations.
+2. QuaAssets loads the bundle bytes, indexes assets through an O(1) routing index, and verifies package identity, hashes, and `ecdsa-p384-sha384` signatures.
+3. `RuntimeContentManager` routes execution mode by trust level, evaluates dependencies and version compatibility, and activates script modules, scenes, engine plugins, QuaUI surfaces (`@quajs/plugin-ui-surface`), and story graph deltas.
 4. Only idempotent store or plugin migrations declared in the manifest run; player progress is never overwritten arbitrarily.
 5. Active view projections, story points, and save slots record their required runtime packages.
-6. Before unloading, the engine checks whether the current story point, checkpoints, active projections, or other active packages still reference the package.
+6. To scale cleanly as packages accumulate, packages move through four residency tiers (`indexed` → `dormant` → `loaded` / `active`). Packages can stay indexed until first accessed or woken via `wakeRuntimePackage`, and `evictDormantPackages` reclaims inactive module memory while keeping indexes and scope state intact.
 
-The engine exposes `loadRuntimePackage`, `activateRuntimePackage`, `unloadRuntimePackage`, `getRuntimePackages`, `registerScriptModule`, and `runScriptModule`. See [Dynamic Runtime QPK architecture](/docs/en/design/dynamic-runtime-qpk) for arguments and the full manifest schema.
+The engine exposes `loadRuntimePackage`, `activateRuntimePackage`, `upgradeRuntimePackage`, `wakeRuntimePackage`, `evictDormantPackages`, `unloadRuntimePackage`, `getRuntimePackages`, `registerScriptModule`, and `runScriptModule`. See [Dynamic Runtime QPK architecture](/docs/en/design/dynamic-runtime-qpk) for arguments and the full manifest schema.
 
-## Continuing the same scene
+## Extensible actions, UI surfaces, and scoped state
 
-Multiple QPKs can continue the same scene, route, protagonist, or timeline. Read progress, animation cleanup, background diffs, and voice replay stay package-aware: `contentPackageId` tracks content ownership, and views depending on multiple packages merge their dependencies into `requiredRuntimePackages`.
+- **Event-driven architecture stays intact**: All authoritative state stays in `@quajs/engine` and `@quajs/store`, and logic-render communication flows only through `@quajs/pipeline`.
+- **Custom QuaUI surfaces**: Runtime packages author TSX and QSS surfaces through `@quajs/plugin-ui-surface`. The plugin compiles projections in the logic layer into `view.ui.overlays` for Web, Native (wgpu), Cocos, Godot, and Unity renderers, and supports cross-package UI composition with `<UiSlot id="..." />` and `slotTarget`.
+- **Cross-package data and actions**:
+  - Declare versioned state scopes with `engine.defineScope` and `externalAccess` (`private`, `read-only`, or `read-write`) so downstream packages can inspect or extend upstream package data safely.
+  - Hosts expose controlled domain actions with `registerHostAction`, invoked via `requestHostAction`.
+  - Upstream packages register typed APIs with `registerPackageApi` (declared in `contract.d.ts`), invoked via `callPackageApi`.
 
-## Trust checks and target boundaries
+## Reversible disables (`disable ≠ unload`) and Fault Boundary
 
-In production, dynamically loaded JavaScript and plugin modules run only after integrity and signature verification passes. Browser `Blob`, object URL, dynamic `import()`, and WebCrypto code stays in the Web adapter; engine core receives `runtimeModuleLoader` and `trustPolicy` by injection.
+When retiring an earlier mechanic, UI panel, or branch in a live or generative game, prefer **reversible disable** over unloading so incremental history and save dependencies stay intact:
 
-A package manifest may declare compatibility for multiple platforms, but activation evaluates only the block for the active build target. Runtime packages cannot install another target's core or override Native host capability declarations.
+- Declare `disables` / `enables` in a newer package manifest or call `engine.disableRuntimeTarget` / `engine.enableRuntimeTarget` for `package`, `story-node`, `script`, `scene`, `plugin`, `ui-surface`, or `slot-contribution` targets.
+- Disabled records persist in engine state and saves without deleting bundle bytes or scope history, and can be re-enabled later.
+- **Four-layer Fault Boundary**: Step execution, plugin hooks, QuaUI rendering/intent callbacks, timers, and package APIs are isolated per package. An uncaught error calls `quarantineRuntimePackage`, closing the faulting package's surfaces, clearing its timers, and recording the fault while keeping the host game and other packages running. Call `recoverFromFaultedPackage` to lift quarantine when appropriate.
 
-The [Godot target](/docs/en/platforms/godot) currently supports build-time static QPKs only and rejects dynamic Runtime Packages and executable modules; regenerate the project after content updates. Engine lifecycle APIs do not mean every host target permits dynamic code execution.
+## Trust routing, signing, and target boundaries
+
+- Signature payload v2 authenticates resource names, their content hashes, and the runtime manifest before mounting. Re-sign packages created with payload v1. Supply an isolated `sandboxEvaluator` for sandboxed executable modules.
+- Production verification uses **ECDSA P-384 + SHA-384** (`ecdsa-p384-sha384`, 96-byte raw R‖S signatures) across all targets.
+- `RuntimeTrustPolicy` routes execution mode from the verifying key's `trustLevel`:
+  - `trusted` → `executionMode: 'direct'` (runs in the resident JS realm with configured `sharedModules`);
+  - `sandboxed` → `executionMode: 'sandboxed'` (isolated through `sandboxEvaluator`) paired with `contentPolicy: 'additive'` and `sideEffectLimits` (without a hard default execution-time kill switch that would interrupt interactive gameplay).
+- Browser `Blob`, object URL, dynamic `import()`, and WebCrypto handling stays in `@quajs/security-web` and Web adapters; engine core receives `runtimeModuleLoader` and `trustPolicy` by injection.
+- A manifest may declare compatibility for multiple platforms, but activation evaluates only the block for the active build target. Runtime packages cannot install another target's core or override Native host capability declarations.
+- The [Godot target](/docs/en/platforms/godot) currently supports build-time static QPKs only and rejects dynamic Runtime Packages and executable modules; regenerate the project after content updates.
+
+## Base-game upgrades and in-place hot migration
+
+When a base-game or engine contract update breaks older personalized packages:
+
+- Pass `{ suspendIfIncompatible: true }` to `loadRuntimePackage` so incompatible packages enter `incompatible-suspended` instead of failing startup.
+- Configure lightweight `EngineConfig.compatibilityShims` (`assetAliases`, `scopeAdapters`, `apiShims`, `slotAliases`) for backward-compatible remapping.
+- When code or schema migration is needed, pass the package's embedded `sourceSnapshot` (`data/<pkg>/source-snapshot.json`) to [`@quajs/generative`](/docs/en/reference/generative) (`migrateRuntimePackage` or topological `migratePackageGraph`), then apply the migrated buffer in place with `engine.upgradeRuntimePackage(packageId, nextBuffer)` while preserving scope state and package identity.
+
+## Standardized ACP + MCP pipeline and zero-source disclosure
+
+[`@quajs/generative`](/docs/en/reference/generative) provides an **ACP + MCP** generation and migration pipeline (without shipping a custom agent harness) with hooks for project context contributors, asset generators, and domain validation:
+
+- Emit a public `host-sdk.json` artifact at build time via `buildHostSdkArtifact` in `@quajs/quack`, containing only public `.d.ts` declarations, Host Actions, public scope schemas, UI slots, and non-spoiler asset catalogs.
+- For player-side generation, set `disclosurePolicy: 'player-safe'` so external agents see only `host-sdk.json` and the player's already-unlocked frontier without exposing game source files or unreached story content. Pair with either a local device P-384 signer or a remote attestation signer.
 
 ## Saving and unloading
 
-Saves record active runtime package dependencies automatically, and loading checks that required packages are available. By default, `unloadRuntimePackage` rejects packages still referenced by the current story point, checkpoints, active projections, or dependent packages. Reserve `{ force: true }` for teardown, rollback, or deliberate state eviction rather than bypassing dependency checks during normal chapter switches.
+Saves record required runtime package dependencies, scope snapshots, and disabled target records automatically. To customize save, load, or rollback behavior for custom systems, see [Custom save, load, and rollback](/docs/en/guides/custom-lifecycle).
 
-Before wiring generated content in production, run a test package through loading, jumping, saving, missing-package errors, and guarded unloading.
+By default, `unloadRuntimePackage` rejects packages still referenced by the current story point, checkpoints, active projections, or dependent packages. Reserve `{ force: true }` for teardown, rollback, or deliberate state eviction rather than bypassing dependency checks during normal chapter switches.

@@ -27,6 +27,8 @@ Build your plugin and run Pack and Inspect Files (**打包并检查文件**) to 
 
 Once the package is live under npm's `latest` tag, submit it to Registry. Claims expire after 24 hours and are consumed on initial registration (routine updates do not require re-registering). Pre-releases normally publish under `next`, so promote a stable release to `latest` before submitting. Any manifest change requires repacking; if you cancel a publish near completion, check npm first before retrying in case npm already accepted the tarball.
 
+Packages that include `"quaengine-plugin"` in `package.json.keywords` alongside a valid `quajs.extension` declaration are also automatically discovered from npm by the Registry cron job and listed once they pass all integrity, tarball, and automatic review checks. Authors can still claim ownership at any time through the editor's claim workflow.
+
 ## Review and recovery
 
 If a package is hidden after review, read the reason shown in the UI, fix the issue, and publish a new version for automatic re-review. Routine updates work automatically, though changing npm maintainers can require publishing a fresh claim. If login fails, check your OS secure storage (Keychain / Credential Manager), Registry URL, and network. The editor never falls back to plaintext credentials.

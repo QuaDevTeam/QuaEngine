@@ -4,13 +4,13 @@ QuaEngine Web builds should ship with a narrow CSP, static asset SRI, and signed
 
 ## Runtime QPK Trust
 
-Runtime packages are trusted as a package unit. The default signature algorithm is `ecdsa-p256-sha256`; the signature value is a base64url encoded 64-byte WebCrypto/IEEE-P1363 ECDSA signature.
+Runtime packages are trusted as a package unit. The global standard signature algorithm is `ecdsa-p384-sha384`; the signature value is a base64url encoded 96-byte WebCrypto/IEEE-P1363 ECDSA P-384 signature.
 
 The signed payload is canonical JSON containing:
 
-- `schema: "quajs.runtime-package-signature.v1"`
+- `schema: "quajs.runtime-package-signature.v2"`
 - `runtimePackage` with `signature` removed
-- `bundle.format`, `bundle.bundleVersion`, and `bundle.merkleRoot`
+- the complete bundle metadata, including the asset catalog and its content hashes
 
 That means runtime scripts, scenes, plugins, migrations, story graph deltas, and runtime metadata are covered directly by the package signature; all asset and script bytes are covered through the manifest hashes and `merkleRoot`.
 

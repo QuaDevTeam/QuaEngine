@@ -8,6 +8,7 @@
   <div class="footer-brand"><span>QuaEngine</span><p>{context.t('qua.footer.tagline')}</p></div>
   <nav aria-label={context.t('nav.footer')}>
     <a href={resolveLocalizedHref('/docs', context)}>{context.t('qua.footer.docs')}</a>
+    <a href={resolveLocalizedHref('/docs/editor/downloads', context)}>{context.t('qua.footer.download')}</a>
     <a href={resolveLocalizedHref('/brand', context)}>{context.t('qua.footer.brand')}</a>
     <a href={resolveLocalizedHref('/docs/project/contributing', context)}>{context.t('qua.footer.contribute')}</a>
     <a href={resolveLocalizedHref('/docs/project/license', context)}>{context.t('qua.footer.license')}</a>

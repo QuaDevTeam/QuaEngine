@@ -41,9 +41,9 @@ When enabling Runtime QPK verification or static bundle integrity checks in prod
 
 ### `@quajs/security-web`
 
-- **Algorithm constants**: `QUA_RUNTIME_SIGNATURE_ALGORITHM` (Ed25519), `QUA_RUNTIME_SIGNATURE_SCHEMA`.
-- **Signature verification and trust policy**: `createWebRuntimeTrustPolicy(options)`, `verifyRuntimePackageSignature`, `createRuntimePackageSignaturePayload`, `stripRuntimePackageSignature`, `canonicalJson`.
-- **Dynamic module loading**: `createWebRuntimeModuleLoader(options)`, `createWebRuntimeRendererPluginLoader(options)` (encapsulates browser `Blob`, Object URL, and dynamic `import()` handling).
+- **Algorithm constants**: `QUA_RUNTIME_SIGNATURE_ALGORITHM` (`ecdsa-p384-sha384`), `QUA_RUNTIME_SIGNATURE_RAW_BYTES` (96 bytes), `QUA_RUNTIME_SIGNATURE_SCHEMA`.
+- **Signature verification and trust policy**: `createWebRuntimeTrustPolicy(options)`, `verifyRuntimePackageSignature`, `createRuntimePackageSignaturePayload`, `stripRuntimePackageSignature`, `canonicalJson` (each key supports `trustLevel: 'trusted' | 'sandboxed'`, `contentPolicy`, `writableExternalScopes`, and `sideEffectLimits`).
+- **Dynamic module loading**: `createWebRuntimeModuleLoader(options)`, `createWebRuntimeRendererPluginLoader(options)` (encapsulates browser `Blob`, Object URL, and dynamic `import()` handling; supports `sharedModules` for `direct` packages and `sandboxEvaluator` for isolated `sandboxed` packages).
 - **CSP generation**: `createQuaCspPolicy(options)`, `serializeCspPolicy(policy)`.
 
 ### Static-Bundle Target Trust Policies

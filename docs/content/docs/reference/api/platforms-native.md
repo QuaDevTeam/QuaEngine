@@ -41,9 +41,9 @@ QuaEngine 将宿主平台能力（文件系统、网络请求、IndexedDB、加�
 
 ### `@quajs/security-web`
 
-- **算法常量**：`QUA_RUNTIME_SIGNATURE_ALGORITHM`（Ed25519）、`QUA_RUNTIME_SIGNATURE_SCHEMA`。
-- **验签与信任策略**：`createWebRuntimeTrustPolicy(options)`、`verifyRuntimePackageSignature`、`createRuntimePackageSignaturePayload`、`stripRuntimePackageSignature`、`canonicalJson`。
-- **动态模块加载**：`createWebRuntimeModuleLoader(options)`、`createWebRuntimeRendererPluginLoader(options)`（封装浏览器 `Blob` / Object URL / 动态 `import()` 细节）。
+- **算法常量**：`QUA_RUNTIME_SIGNATURE_ALGORITHM`（`ecdsa-p384-sha384`）、`QUA_RUNTIME_SIGNATURE_RAW_BYTES`（96 字节）、`QUA_RUNTIME_SIGNATURE_SCHEMA`。
+- **验签与信任策略**：`createWebRuntimeTrustPolicy(options)`、`verifyRuntimePackageSignature`、`createRuntimePackageSignaturePayload`、`stripRuntimePackageSignature`、`canonicalJson`（每把公钥支持 `trustLevel: 'trusted' | 'sandboxed'`、`contentPolicy`、`writableExternalScopes` 与 `sideEffectLimits`）。
+- **动态模块加载**：`createWebRuntimeModuleLoader(options)`、`createWebRuntimeRendererPluginLoader(options)`（封装浏览器 `Blob` / Object URL / 动态 `import()` 细节；支持 `sharedModules` 暴露宿主单例给 `direct` 包，以及 `sandboxEvaluator` 隔离执行 `sandboxed` 包）。
 - **CSP 策略生成**：`createQuaCspPolicy(options)`、`serializeCspPolicy(policy)`。
 
 ### 静态包目标信任策略

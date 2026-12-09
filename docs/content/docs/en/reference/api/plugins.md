@@ -1,6 +1,6 @@
 ---
 title: "Feature Plugins and QuaScript Decorators API"
-description: "API reference for the 15 official feature plugins, @quajs/character, and QuaScript decorators covering options, events, and view projections."
+description: "API reference for the 16 official feature plugins, @quajs/character, and QuaScript decorators covering options, events, and view projections."
 order: 3
 ---
 
@@ -39,6 +39,7 @@ QuaEngine splits non-core narrative features into standalone official plugins. E
 | `@quajs/plugin-spine` | `@BindCharacterSpine` / `@UnbindCharacterSpine` / `@PlaySpineAnimation` / `@ClearSpineTrack` / `@SetSpineSkin` / `@SetSpineLipSync` | `(target?, ...args)` | Bind character Spine skeletons, control multi-track animations, switch skins, and drive lip sync |
 | `@quajs/plugin-story-graph` | `@Chapter` / `@Scene` / `@Entry` / `@Node` / `@Interaction` / `@Label` / `@Lane` / `@Route` / `@StoryTimeline` / `@Protagonist` | `(id, metadata?)` | Tag current story-point metadata and register it in the story graph |
 | `@quajs/plugin-story-graph` | `@EmitStoryEvent` / `@ChapterSelect` | `(type, payload?)` / `(options?)` | Record a story event or expose the current node to chapter select |
+| `@quajs/plugin-ui-surface` | `@OpenUiSurface` / `@UpdateUiSurface` / `@CloseUiSurface` | `(surfaceId, props?)` / `(surfaceId, propsPatch)` / `(surfaceId)` | Open, patch, or close logic-layer QuaUI TSX/QSS surfaces |
 
 ---
 
@@ -243,3 +244,19 @@ QuaEngine splits non-core narrative features into standalone official plugins. E
 - **Core methods (and `*WithEngine` helpers)**: `getProjection`, `registerGraph`, `registerDelta`, `clearRuntimePackage`, `enterPoint`, `jumpToPoint`, `emitEvent`, `unlockNode`, `lockNode`, `isNodeUnlocked`, `setChapterSelect`, `getChapterSelectProjection`, `jumpToChapterSelectNode`, `recordChoiceEdge`, `recordChoiceEdges`, `resolveTarget` (automatically registered via `registerStoryTargetResolver`), `setMetadata`, `createInitialStoryGraphProjection`.
 - **Pipeline events (listened)**: Core `DIALOGUE_CHOICE` and `USER_CHOICE_SELECT` (automatically records player choice edges and path unlocks).
 - **Projection location**: `view.plugins.storyGraph` (`StoryGraphProjection`, containing `graphs`, `cursors`, `unlockedNodes`, `events`, and `chapterSelect.nodes`).
+
+---
+
+## `@quajs/plugin-ui-surface`
+
+- **Subpath exports**: `.`
+- **See also**: [UI surface plugin](/docs/en/plugins/ui-surface)
+- **Plugin identifier**: `UiSurfacePlugin`, `id = 'ui-surface'` (`UI_SURFACE_PLUGIN_ID`).
+- **Core exports and methods (and `*WithEngine` helpers)**:
+  - Authoring and composition: `defineUiSurface(definition)`, `<UiSlot id="..." />` (alias `name="..."`)
+  - Surface management: `registerSurface(definition, options?)`, `getRegisteredSurfaces()`, `openSurface(surfaceId, props?)`, `updateSurface(surfaceId, propsPatch)`, `closeSurface(surfaceId)`, `projectSurface(surfaceId)`, `getProjection()`
+  - Cross-package slots: `registerSlotContribution(slotId, contribution)`, `getSlotContributions(slotId)`
+  - Runtime QPK integration: `activatePackageSurfaces(...)`, `deactivatePackageSurfaces(packageId)`, `clearRuntimePackage(packageId)`
+  - Helpers: `openUiSurfaceWithEngine`, `updateUiSurfaceWithEngine`, `closeUiSurfaceWithEngine`
+- **Pipeline events and lifecycle**: Subscribes to `RenderToLogicEvents.UI_INTENT` and dispatches bound callbacks in the logic layer; implements `onRuntimePackageDisable`, `onRuntimePackageEnable`, `onAfterLoad`, `onAfterRollback`, `onAfterJump`, and Fault Boundary isolation.
+- **Projection location**: Open surface records and `props` live in `view.plugins['ui-surface']` (`UiSurfacePluginProjection`); compiled `NativeUiSurfaceProjection` trees are written to `view.ui.overlays[openRecord.overlayId]`.

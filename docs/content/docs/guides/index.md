@@ -15,6 +15,7 @@ order: 6
 | 作为已有产品的剧情模块 | [嵌入已有应用](/docs/guides/embedding) |
 | 将导出成品交给父工程 | [把导出产物嵌入父工程](/docs/guides/exported-module) |
 | 运行期追加内容 | [追加章节与 Runtime QPK](/docs/guides/runtime-packages) |
+| 定制存读档与回退 | [自定义存档、读档与回退](/docs/guides/custom-lifecycle) |
 | 构建并验证部署 | [构建与发布](/docs/guides/releasing) |
 | 排查常见问题 | [常见问题与排查](/docs/guides/troubleshooting) |
 | 维护第三方工具与兼容基线 | [依赖维护](/docs/project/dependencies) · [宿主版本](/docs/platforms/compatibility) |

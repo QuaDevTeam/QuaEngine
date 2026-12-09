@@ -24,6 +24,7 @@ export default defineConfig({
     nav: [
       { label: '文档', labelKey: 'qua.nav.docs', href: '/docs' },
       { label: '创作工具', labelKey: 'qua.nav.editor', href: '/docs/editor' },
+      { label: '下载编辑器', labelKey: 'qua.nav.download', href: '/docs/editor/downloads' },
       { label: '参考手册', labelKey: 'qua.nav.reference', href: '/docs/reference' },
       { label: '项目进展', labelKey: 'qua.nav.status', href: '/docs/project/status' }
     ],
@@ -31,13 +32,13 @@ export default defineConfig({
     footer: { text: 'Made with care, by QuaDevTeam.' }
   },
   i18n: { defaultLocale: 'zh', locales: [{ code: 'zh', label: '简体中文', hreflang: 'zh-CN' }, { code: 'en', label: 'English', hreflang: 'en', ogLocale: 'en_US' }], messages: { en: {
-    'qua.nav.docs': 'Docs', 'qua.nav.editor': 'Editor',
+    'qua.nav.docs': 'Docs', 'qua.nav.editor': 'Editor', 'qua.nav.download': 'Download',
     'qua.nav.reference': 'Reference', 'qua.nav.status': 'Progress',
     'qua.brand.home': 'QuaEngine home', 'qua.source': 'GitHub source',
     'qua.handbook': 'Creator handbook', 'qua.firstStory': 'Start with your first line',
     'qua.editSource': 'View / edit this page on GitHub',
     'qua.footer.tagline': 'Every good story deserves to be seen.',
-    'qua.footer.docs': 'Read the docs', 'qua.footer.brand': 'Brand assets',
+    'qua.footer.docs': 'Read the docs', 'qua.footer.download': 'Download Editor', 'qua.footer.brand': 'Brand assets',
     'qua.footer.contribute': 'Contribute', 'qua.footer.license': 'Licensing',
     'qua.error.search': 'Try searching docs, APIs, or guides',
     'qua.error.explore': 'Keep exploring',
@@ -49,12 +50,12 @@ export default defineConfig({
     'qua.error.link.reference.detail': 'APIs, configuration, and package docs',
     'home.primaryAction': 'Start writing'
   }, zh: {
-    'qua.nav.docs': '文档', 'qua.nav.editor': '创作工具', 'qua.nav.reference': '参考手册', 'qua.nav.status': '项目进展',
+    'qua.nav.docs': '文档', 'qua.nav.editor': '创作工具', 'qua.nav.download': '下载编辑器', 'qua.nav.reference': '参考手册', 'qua.nav.status': '项目进展',
     'qua.brand.home': 'QuaEngine 首页', 'qua.source': 'GitHub 源码',
     'qua.handbook': '创作者手册', 'qua.firstStory': '从第一句对白开始',
     'qua.editSource': '在 GitHub 查看或修改源文件',
     'qua.footer.tagline': '每个好故事，都值得被看见。',
-    'qua.footer.docs': '阅读文档', 'qua.footer.brand': '品牌素材',
+    'qua.footer.docs': '阅读文档', 'qua.footer.download': '下载编辑器', 'qua.footer.brand': '品牌素材',
     'qua.footer.contribute': '参与共建', 'qua.footer.license': '开源许可',
     'qua.error.search': '试试搜索文档、API 或指南',
     'qua.error.explore': '继续探索',

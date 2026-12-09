@@ -179,6 +179,18 @@ Runtime QPK 只能通过声明式、幂等的迁移变更状态。
 - 面向剧情点、检查点元数据与视图投影的卸载保护
 - backlog、settings、animation、audio、background、inventory、sprite/character、story graph/chapter select 和 renderer plugins 的插件状态清理
 
+## 生成式 Runtime QPK 扩展
+
+QuaEngine 将 Runtime QPK 扩展为支持“千人千面”生成式玩法体验的完整载体，同时严格保持渲染层无状态与 `@quajs/pipeline` 单一事件总线边界：
+
+- **全局统一签名标准（`ecdsa-p384-sha384`）**：所有签名 Runtime QPK 统一采用 NIST P-384（`secp384r1`）+ SHA-384 与 96 字节 IEEE P1363 base64url 签名（`QUA_RUNTIME_SIGNATURE_ALGORITHM = 'ecdsa-p384-sha384'`）。`@quajs/quack`、`@quajs/security-web`、`@quajs/engine-native` 与 Rust `quajs_native_runtime` 均拒绝旧版 P-256 与 Ed25519 签名。
+- **基于信任等级的执行路由（默认不做硬执行时间强杀）**：通过 P-384 验签的可信包/本机设备签名包直接在宿主常驻 JS 引擎（`executionMode: 'direct'`）执行，零 JSON 序列化开销，并通过零拷贝能力门面约束副作用上限（`allowSaveMutations`、`allowDisableTargets`、`maxActiveOverlays`、`maxActiveTimers`、`maxEventListeners`、`maxScopeBytes`）；仅不可信/UGC 包路由至 `executionMode: 'sandboxed'`。Native JSC 默认 `maxExecutionTimeMs: 0`（无硬超时）。
+- **完整 QuaUI TSX + QSS 动态界面（`@quajs/plugin-ui-surface`）**：动态包可声明 `uiSurfaces[]`，TSX 中的回调（如 `onClick={() => ...}`）在逻辑层经 `createQuiActions()` 降级为纯 JSON `{ event: 'ui/intent', action: 'cb.<scope>.<nodeId>.<slot>' }`，表面键采用无冒号斜杠格式 `runtime/<packageId>/<surfaceId>`。跨包界面组合通过 `<UiSlot id/name="..." />` 实现，自动合并 `requiredRuntimePackages` 溯源并提供逐贡献者的 Fault Boundary。
+- **一等自定义 Save / Load / Rewind 生命周期钩子（常规开发与动态包通用）**：支持通过 `EngineConfig.lifecycle`、`engine.registerLifecycleHooks(...)`、`Scene.rollbackPolicy`/`onRollback`/`onBeforeSave`/`onAfterSave`/`onBeforeLoad`/`onRestore`、`EnginePlugin` 钩子及按 Scope 定义的 `lifecycle` 定制回退与存读档策略；玩家主权原则保证 `loadFromSlot(..., { force: true })` 始终可强制覆盖动态包发起的 `block`。
+- **增量可逆禁用（`disable ≠ unload`）与四层 Fault Boundary**：支持通过 `disables[]` / `enables[]` 可逆禁用过往包、脚本、场景、插件、UI 表面、Slot 贡献或剧情节点，保留历史与存档兼容性；渲染/回调/定时器/API 等运行期异常会自动隔离故障包（`quarantineRuntimePackage`、`RUNTIME_PACKAGE_FAULT`）而不击穿游戏本体。
+- **海量包性能与本体升级迁移**：`QuaAssets` 提供 O(1) `AssetRoutingIndex` 与缓存优先加载；`RuntimeContentManager` 支持 4 级驻留态（`dormant`/`active`/`disabled`/`incompatible-suspended`）、按需唤醒（`activationMode: 'on-demand'`、`wakeRuntimePackage`、`evictDormantPackages`）、`compatibilityShims` 以及保留玩家作用域数据的原子同 ID 升级 `upgradeRuntimePackage`。
+- **标准化 ACP + MCP 生成与迁移管线（`@quajs/generative`）**：不自研私有 Agent Harness，基于标准 ACP JSON-RPC 2.0 + QuaEngine MCP Server（`qua_inspect_context`、`qua_validate_draft`、`qua_generate_asset`、`qua_finalize_package`）；玩家侧零源码披露依赖构建期 `.d.ts` 专用 `host-sdk.json`（`buildHostSdkArtifact`）与受限 `fs/*` 沙盒门卫；提供 5 阶段内存 Dry-Run（含 wgpu 投影校验）、双模式 P-384 签名与拓扑 DAG 迁移（`migratePackageGraph` 先迁 `A@1->2` 再向 `B@1->2` 注入更新后的 `contract.d.ts`）。
+
 ## 审查清单
 
 - 所有权威状态变更是否都通过引擎/状态库 API 执行？

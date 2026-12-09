@@ -12,9 +12,9 @@ order: 7
 - [API 参考总览](/docs/reference/api)：公开包清单、子路径导出与核心架构约束。
 - [核心运行时 API](/docs/reference/api/core)：`@quajs/engine`、`@quajs/store`、`@quajs/pipeline`、`@quajs/assets`、`@quajs/plugin-discovery`。
 - [渲染契约与渲染器 API](/docs/reference/api/render)：`@quajs/render-core` 事件与逻辑舞台、`@quajs/renderer-web`、Vue / React / Svelte 适配器与共享场景渲染器。
-- [功能插件与 QuaScript 装饰器 API](/docs/reference/api/plugins)：15 个官方插件、`@quajs/character` 以及 QuaScript 装饰器列表。
+- [功能插件与 QuaScript 装饰器 API](/docs/reference/api/plugins)：16 个官方插件、`@quajs/character` 以及 QuaScript 装饰器列表。
 - [平台适配器与 Native API](/docs/reference/api/platforms-native)：资源 / 存储 / 安全适配器、`SceneHost` / `scene-runtime`、Cocos / Godot / Unity 宿主与 Native C ABI 1。
-- [编译、打包与工具链 API](/docs/reference/api/tooling)：`@quajs/script-compiler`、`@quajs/quack`、`@quajs/vite-plugin`、`@quajs/project-inspector`、`@quajs/language-server` 与工具库。
+- [编译、打包与工具链 API](/docs/reference/api/tooling)：`@quajs/script-compiler`、`@quajs/quack`、`@quajs/generative`、`@quajs/vite-plugin`、`@quajs/project-inspector`、`@quajs/language-server` 与工具库。
 
 ## 引擎核心
 
@@ -31,7 +31,8 @@ order: 7
 ## 构建与语言工具
 
 - [QuaScript 语法与编译器](/docs/reference/quascript)：剧本语法、编译选项与配置。
-- [Quack 打包参考](/docs/reference/quack)：资源打包、清单、平台目标与增量补丁。
+- [Quack 打包参考](/docs/reference/quack)：资源打包、清单、平台目标、Host SDK 与增量补丁。
+- [Generative ACP/MCP 生成服务](/docs/reference/generative)：标准化 ACP + MCP 生成式 Runtime QPK 编排、5 阶段验证与版本迁移。
 - [Vite 集成](/docs/reference/vite)：项目开发与构建接入。
 - [项目脚手架](/docs/reference/create-qua-game)：模板项目初始化工具。
 - [QuaScript 语言服务](/docs/reference/language-server) 与 [VS Code 剧本扩展](/docs/reference/vscode)。

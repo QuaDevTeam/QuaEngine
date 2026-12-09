@@ -32,17 +32,27 @@ Popout (**独立窗口**), fullscreen, and redocking preserve the active session
 
 ## Inspector and scene debugging
 
-Inspector shows the live Web DOM or Native QUI hierarchy along with properties, bounds, and computed styles. You can filter, collapse nodes, navigate by keyboard, or refresh manually. It is a read-only structural inspector, not a full Chrome DevTools or style editor.
+Inspector shows the live Web DOM or Native QUI hierarchy along with properties, bounds, and computed styles. You can filter, collapse nodes, navigate by keyboard, or refresh manually. It is a read-only structural inspector, not a full Chrome DevTools or style editor. Node attribute summaries prioritize QuaUI provenance attributes (`data-qua-surface-key`, `data-qua-package-id`, `data-qua-slot`, `data-qua-action`) so you can trace which runtime package owns a dynamic surface or slot item.
 
 Web Scene Debugging logs executed dialogue and `voice`, `BGM`, `SFX`, and `ambient` intent intervals. You can single-step, toggle auto or manual reading, or replay a selected line. Intent intervals represent scripted durations rather than decoded audio waveforms, and pausing auto-read does not freeze already-dispatched actions. See [edit from the running scene](/docs/en/editor/authoring#edit-from-the-running-scene) for source property picking.
 
 ## Storage and resources
 
-Storage (**存储**) inspects the active session: Web shows Local Storage, Session Storage, IndexedDB, and Cache Storage; Native shows engine saves, Host namespaces, mounted QPKs, and resident resources. You can filter, paginate, inspect JSON, raw text, or bounded hex previews, and copy values. Green rows highlight resources currently resident in memory.
+Storage (**存储**) inspects the active session: Web shows Local Storage, Session Storage, IndexedDB, and Cache Storage; Native shows engine saves, Host namespaces, mounted QPKs, and resident resources. When the preview runtime is connected, Storage also lists four engine state tables: `engine:scopes`, `engine:runtime-packages`, `engine:disabled-targets`, and `engine:faults`. You can filter, paginate, inspect JSON, raw text, or bounded hex previews, and copy values. Green rows highlight resources currently resident in memory.
 
 Web previews run in a temporary isolated partition that clears on stop, and Native development preview sessions also use session-only `MemoryBackend` and `InMemory Host` storage (packaged standalone Native builds persist saves and settings to the app's private data directory via `resolveNativeProductStorage`). Hover over a storage source to see its backend type, and do not rely on temporary preview storage for real game saves.
 
 Web resource inspection requires injecting the project's resource-query callback (handle counts, references, and estimated bytes exclude browser-internal caches and GPU memory), and Native engine-save inspection requires the development runtime. Stopping or replacing a session clears previous entries.
+
+## Runtime packages debugging
+
+While a Web preview session is running, open the **Runtime Packages** (**运行时包**) bottom panel to inspect mounted Runtime QPKs, active QuaUI overlays, scopes, disabled targets, and fault records, and run live preview actions:
+
+- Choose a local QPK file or enter a URL or base64 payload, or run an in-place upgrade on an existing package;
+- Disable a package or enable a target listed under disabled targets.
+- Wake dormant packages or evict dormant packages under a residency threshold;
+- Simulate and clear package faults to verify Fault Boundary recovery;
+- Inspect the current engine context under either `full` or `player-safe` disclosure. Player-safe export omits private scopes.
 
 ## Performance and logs
 

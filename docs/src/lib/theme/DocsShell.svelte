@@ -4,8 +4,10 @@
   import { normalizePath, resolveLocalizedHref } from 'svedocs/theme/headless';
   import { BookOpen, ArrowUpRight } from '@lucide/svelte';
   import Sidebar from './Sidebar.svelte';
+  import EditorDownloads from './EditorDownloads.svelte';
 
   const FIRST_STORY_SCOPE = '/docs/getting-started/first-story';
+  const EDITOR_DOWNLOADS_SCOPE = '/docs/editor/downloads';
 
   let { page, navigationTree = [], content, context, tocController, themeComponents = {} }: SvedocsDocsShellProps = $props();
   let sidebarEl: HTMLElement | undefined = $state();
@@ -19,6 +21,7 @@
       || normalizePath(page.routePath) === normalizePath(firstStoryHref);
     return inOnboarding && !onFirstStory;
   });
+  const isEditorDownloads = $derived(normalizePath(page.scopePath) === EDITOR_DOWNLOADS_SCOPE);
 
   // Fallback for browsers without scroll-driven animations, and for reduced-motion
   // mode where global CSS disables animations while static scroll fades remain useful.
@@ -84,7 +87,26 @@
     </aside>
   </div>
   <main id="content" class="qua-docs-main">
-    <Article {page} {content} {context} {themeComponents} framed={false} />
+    <Article {page} {content} {context} {themeComponents} framed={false} hasDocHeaderSlot={isEditorDownloads}>
+      <svelte:fragment slot="doc-header" let:breadcrumbs>
+        <header class="sd-doc-header">
+          <nav class="sd-doc-eyebrow" aria-label={context.t('article.breadcrumb')}>
+            <span class="sd-doc-eyebrow-mark" aria-hidden="true"></span>
+            {#each breadcrumbs as item, i}
+              {#if i > 0}<span class="sd-doc-eyebrow-sep" aria-hidden="true">/</span>{/if}
+              <a href={item.path}>{item.label}</a>
+            {/each}
+          </nav>
+          <h1>{page.title}</h1>
+          {#if page.description}
+            <p class="sd-doc-lede">{page.description}</p>
+          {/if}
+        </header>
+        {#if isEditorDownloads}
+          <EditorDownloads {context} />
+        {/if}
+      </svelte:fragment>
+    </Article>
     {#if sourceUrl}<a class="qua-source-link" href={sourceUrl}>{context.t('qua.editSource')} <ArrowUpRight size={14} /></a>{/if}
   </main>
   <div class="qua-docs-toc"><TableOfContents {page} controller={tocController} {context} /></div>

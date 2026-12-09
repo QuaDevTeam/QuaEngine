@@ -1,10 +1,22 @@
 <script lang="ts">
   import { SearchDialog, ThemeToggle, ScopeSwitcher } from 'svedocs/theme';
-  import { resolveLocalizedHref } from 'svedocs/theme/headless';
+  import { resolveLocalizedHref, normalizePath } from 'svedocs/theme/headless';
   import type { SvedocsNavbarProps } from 'svedocs/theme/types';
   import { CodeXml, Menu, X } from '@lucide/svelte';
   import Sidebar from './Sidebar.svelte';
   let { context, mobileTree = [], mobileCurrentPath = '', mobileMenuId = 'qua-menu', mobileMenuOpen = false, themeComponents = {}, onToggleMobileMenu, onCloseMobileMenu }: SvedocsNavbarProps = $props();
+
+  function isNavActive(itemHref: string, resolvedHref: string): boolean {
+    const current = normalizePath(context.page?.routePath ?? '');
+    const target = normalizePath(resolvedHref);
+    if (current === target) return true;
+    if (itemHref === '/docs' || !current.startsWith(target + '/')) return false;
+    return !context.config.theme.nav.some(other => {
+      if (other.href === itemHref) return false;
+      const otherTarget = normalizePath(resolveLocalizedHref(other.href, context));
+      return otherTarget.length > target.length && (current === otherTarget || current.startsWith(otherTarget + '/'));
+    });
+  }
 </script>
 
 <header class="qua-header">
@@ -16,7 +28,7 @@
     <nav class="qua-desktop-nav" aria-label={context.t('nav.primary')}>
       {#each context.config.theme.nav as item}
         {@const href = resolveLocalizedHref(item.href, context)}
-        <a {href} class:active={context.page?.routePath === href || (item.href !== '/docs' && context.page?.routePath.startsWith(href + '/'))}>{item.labelKey ? context.t(item.labelKey) : item.label}</a>
+        <a {href} class:active={isNavActive(item.href, href)}>{item.labelKey ? context.t(item.labelKey) : item.label}</a>
       {/each}
     </nav>
     <div class="qua-nav-tools">

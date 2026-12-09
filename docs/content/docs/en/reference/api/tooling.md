@@ -1,6 +1,6 @@
 ---
 title: "Compiler, Bundler, and Tooling API"
-description: "API reference for @quajs/script-compiler, @quajs/quack, @quajs/vite-plugin, @quajs/project-inspector, @quajs/language-server, create-qua-game, and utility packages."
+description: "API reference for @quajs/script-compiler, @quajs/quack, @quajs/generative, @quajs/vite-plugin, @quajs/project-inspector, @quajs/language-server, create-qua-game, and utility packages."
 order: 5
 ---
 
@@ -57,7 +57,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 | `QPKBundler` / `ZipBundler` / `WorkspaceManager` / `PatchGenerator` / `VersionManager` | Binary QPK packaging, ZIP packaging, multi-bundle workspaces, incremental diff patches, and version comparisons |
 | `buildLocalePack(options)` | Builds standalone locale pack Runtime QPKs |
 | Media and analysis helpers | `AssetDetector`, `MediaMetadataExtractor`, `MetadataGenerator`, `EncryptionManager`, `PluginManager` |
-| QPK signing and verification | `readQpkBundle`, `readQpkSummary`, `signQpkFile`, `verifyQpkFile`, `signRuntimePackageManifest`, `verifyRuntimePackageSignature`, `createRuntimePackageSignaturePayload`, `stripRuntimePackageSignature`, `canonicalJson`, `base64UrlEncode` / `base64UrlDecode`, `readKeyFile` |
+| QPK signing, in-memory builder, and Host SDK | `readQpkBundle`, `readQpkSummary`, `readQpkBuffer`, `readQpkBufferSummary`, `buildRuntimePackageBuffer`, `validateRuntimePackage`, `buildHostSdkArtifact`, `generateP384KeyPair`, `signQpkFile`, `verifyQpkFile`, `verifyQpkBuffer`, `signRuntimePackageManifest`, `verifyRuntimePackageSignature`, `QUA_RUNTIME_SIGNATURE_ALGORITHM` (`ecdsa-p384-sha384`), `createRuntimePackageSignaturePayload`, `stripRuntimePackageSignature`, `canonicalJson`, `base64UrlEncode` / `base64UrlDecode`, `readKeyFile` |
 
 ### Multi-Target Project Builds and Isolation Checks (`./project` and `.`)
 
@@ -68,7 +68,21 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 ### Built-in Plugins and QPK Reader Subpaths
 
 - **`@quajs/quack/plugins`**: `QuackPlugin`, `EncryptionPlugin`, `AssetPipelinePlugin`, `BundleAnalyzerPlugin`, `ImageOptimizationPlugin`, `AESEncryptionPlugin`, `MultiLayerEncryptionPlugin`, `SimpleRotationPlugin`.
-- **`@quajs/quack/qpk-reader`**: `readQpkSummary`, `readQpkBundle`, `readQpkEntries` (side-effect-free QPK header and entry inspection for build checks, inspectors, and tools).
+- **`@quajs/quack/qpk-reader`**: `readQpkSummary`, `readQpkBundle`, `readQpkEntries`, `readQpkBuffer`, `readQpkBufferSummary` (side-effect-free QPK header and entry inspection for build checks, inspectors, and in-memory pipelines).
+
+---
+
+## `@quajs/generative`
+
+- **Subpath exports**: `.`
+- **See also**: [Generative ACP/MCP pipeline README](/docs/en/reference/generative) · [Runtime QPK packages](/docs/en/guides/runtime-packages)
+- Standardized **ACP + MCP** orchestration, in-memory verification, and cross-version migration service for generative Runtime QPKs, supporting both server-side and zero-source-disclosure player-side runs.
+- **Key exports**:
+  - **Context extraction and verification**: `extractGenerativeContext(options)` (`disclosurePolicy: 'full' | 'player-safe'`), `verifyDraftInMemory(draft, options?)` (five-stage offline verifier), `validateUiSurfaceForWgpu(projection)`.
+  - **ACP client and workspace gatekeeper**: `AcpJsonRpcClient`, `createScopedWorkspaceFsGatekeeper(rootDir)`.
+  - **MCP server**: `QuaGenerativeMcpServer`, `QUA_MCP_TOOL_DEFINITIONS` (`qua_inspect_context`, `qua_validate_draft`, `qua_generate_asset`, `qua_finalize_package`).
+  - **Signers**: `createLocalDeviceP384Signer` (local P-384 device signing), `createRemoteAttestationSigner` (remote attestation signing service).
+  - **Orchestration and DAG migration**: `createAcpGenerativeOrchestrator(options)` (`generatePackage`, `migrateRuntimePackage`, `migratePackageGraph`).
 
 ---
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowRight, ArrowUpRight, BookOpen, Braces, GitBranch, Layers, Monitor, Sparkles, Terminal, PencilLine, Package, Check, Copy } from '@lucide/svelte';
+  import { ArrowRight, ArrowUpRight, BookOpen, Braces, Download, GitBranch, Layers, Monitor, Sparkles, Terminal, PencilLine, Package, Check, Copy } from '@lucide/svelte';
   import { resolveLocalizedHref } from 'svedocs/theme/headless';
   import type { SvedocsThemeContext } from 'svedocs/theme/types';
   let { context }: { context: SvedocsThemeContext } = $props();
@@ -17,6 +17,7 @@
     heroIntro2Prefix: 'Turn the story in your head into a playable visual novel with ',
     heroIntro2Suffix: '.',
     readDocs: 'Read the docs',
+    downloadEditor: 'Download Editor',
     copyLabel: 'Copy source clone command',
     copiedLabel: 'Source clone command copied',
     copyError: 'Select the command above and copy it manually.',
@@ -73,6 +74,7 @@
     heroIntro2Prefix: '用 ',
     heroIntro2Suffix: '，把心里的故事变成可以相遇的视觉小说。',
     readDocs: '翻开文档',
+    downloadEditor: '下载编辑器',
     copyLabel: '复制源码命令',
     copiedLabel: '已复制源码命令',
     copyError: '请选中上方命令手动复制。',
@@ -135,7 +137,7 @@
     <div class="hero-copy">
       <h1 id="hero-title">{copy.heroLine1}<br /><span>{copy.heroLine2}</span><span class="title-period">{copy.heroPeriod}</span><span class="title-sparkle" aria-hidden="true">✦</span></h1>
       <p class="hero-intro">{copy.heroIntro1}<br />{copy.heroIntro2Prefix}<strong>QuaEngine</strong>{copy.heroIntro2Suffix}</p>
-      <div class="hero-actions"><a class="qua-button primary" href={href('/docs/getting-started')}>{context.t('home.primaryAction')} <ArrowRight size={18} /></a><a class="qua-button secondary" href={href('/docs')}><BookOpen size={17} /> {copy.readDocs}</a></div>
+      <div class="hero-actions"><a class="qua-button primary" href={href('/docs/getting-started')}>{context.t('home.primaryAction')} <ArrowRight size={18} /></a><a class="qua-button secondary" href={href('/docs/editor/downloads')}><Download size={17} /> {copy.downloadEditor}</a><a class="qua-button secondary" href={href('/docs')}><BookOpen size={17} /> {copy.readDocs}</a></div>
       <div class="install-command"><Terminal size={15} /><code>{sourceCommand}</code><button onclick={copyCommand} aria-label={copied ? copy.copiedLabel : copy.copyLabel}>{#if copied}<Check size={15} />{:else}<Copy size={15} />{/if}</button></div>
       <span class="copy-feedback" aria-live="polite">{copyError ? copy.copyError : copied ? copy.copyDone : ''}</span>
     </div>

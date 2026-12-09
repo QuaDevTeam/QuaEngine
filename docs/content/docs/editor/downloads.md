@@ -1,10 +1,12 @@
 ---
 title: "获取 QuaEngine Editor"
-description: "查看编辑器发行状态，从源码启动，并了解稳定版和测试版的发布方式。"
+description: "下载稳定版或测试版 QuaEngine Editor 桌面端安装包，或从源码构建启动，了解自动更新与校验机制。"
 order: 2
 ---
 
-QuaEngine Editor 与引擎各包采用独立发版节奏。截至 **2026-11-30**，仓库尚无公开 Editor Release，暂无现成的稳定版或测试版安装包下载。后续发行动态可关注 [GitHub Releases](https://github.com/QuaDevTeam/QuaEngine/releases)。
+QuaEngine Editor 与引擎 npm 包采用独立发版节奏。上方下载面板会自动查询 [GitHub Releases](https://github.com/QuaDevTeam/QuaEngine/releases) 上的 `editor-stable-latest`（稳定版）与 `editor-beta-latest`（测试版）频道并展示各平台直链与校验信息；若当前频道尚无公开 Editor Release，可先按下方步骤从源码启动。
+
+<span id="source-setup"></span>
 
 ## 当前从源码启动
 

@@ -1,10 +1,12 @@
 ---
 title: "Get QuaEngine Editor"
-description: "Check Editor release availability, run from source, and understand stable/beta updates and platform verification."
+description: "Download Stable or Beta QuaEngine Editor desktop builds, run from source, and understand auto-updates and signing."
 order: 2
 ---
 
-QuaEngine Editor ships on its own release cycle, separate from the engine packages. As of **November 30, 2026**, there are no public Editor releases or prebuilt stable or beta installers yet. Check [GitHub Releases](https://github.com/QuaDevTeam/QuaEngine/releases) for future availability.
+QuaEngine Editor ships on its own release cycle, separate from the engine npm packages. The download panel above queries `editor-stable-latest` and `editor-beta-latest` on [GitHub Releases](https://github.com/QuaDevTeam/QuaEngine/releases) for direct archive links, file sizes, and SHA-256 digests; when no public release is published yet on a channel, use the source setup below.
+
+<span id="source-setup"></span>
 
 ## Run from source
 

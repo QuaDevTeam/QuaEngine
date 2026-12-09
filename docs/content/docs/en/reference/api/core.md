@@ -68,9 +68,15 @@ Abstract `Scene` base class:
 ```ts
 export abstract class Scene {
   abstract readonly name: string;
+  readonly rollbackPolicy?: 'allow' | 'block' | 'custom';
   abstract init(ctx?: SceneEnterContext): void | Promise<void>;
   captureState?(): JsonSerializableRecord;
   abstract run(ctx?: SceneEnterContext): void | Promise<void>;
+  onRollback?(ctx: RollbackResolveContext): RollbackResolution | void | Promise<RollbackResolution | void>;
+  onBeforeSave?(ctx: SaveLifecycleContext): SaveResolution | void | Promise<SaveResolution | void>;
+  onAfterSave?(ctx: SaveLifecycleContext): void | Promise<void>;
+  onBeforeLoad?(ctx: LoadLifecycleContext): LoadResolution | void | Promise<LoadResolution | void>;
+  onRestore?(ctx: LoadLifecycleContext): void | Promise<void>;
   destroy?(): void | Promise<void>;
 }
 ```
@@ -127,13 +133,17 @@ const choices = [
 | Group | Methods | Notes |
 | --- | --- | --- |
 | **Rollback** | `getRollbackConfig()`, `setRollbackConfig(patch)`, `getRollbackTargets()`, `canRollback()`, `canRollForward()`, `rollback(target?, options?)`, `rollForward(target?, options?)`, `createRollbackAnchor(reason?, metadata?)`, `markRollbackBoundary(reason?, metadata?)`, `fixRollback(metadata?)`, `registerRollbackStore(name, store)`, `unregisterRollbackStore(name)` | Manages rollback window, history anchors, irreversible boundaries, and custom-store rollback synchronization |
-| **Save slots** | `saveToSlot(slotId, metadata?, options?)`, `loadFromSlot(slotId, options?)`, `quickSave(metadata?, options?)`, `quickLoad()`, `autoSave(metadata?, options?)`, `listSaveSlots()`, `deleteSaveSlot(slotId)` | Persists and restores save slots (automatically tracks `requiredRuntimePackages` and optional preview thumbnail capture) |
+| **Save slots** | `saveToSlot(slotId, metadata?, options?)`, `loadFromSlot(slotId, options?)`, `quickSave(metadata?, options?)`, `quickLoad()`, `autoSave(metadata?, options?)`, `listSaveSlots()`, `deleteSaveSlot(slotId)` | Persists and restores save slots (automatically tracks `requiredRuntimePackages`, scope snapshots, disabled records, and optional preview capture) |
+| **Custom lifecycle hooks** | `registerLifecycleHooks(hooks: EngineLifecycleHooks)` (and `EngineConfig.lifecycle`) | Shared custom Save, Load, and Rollback hooks for both regular games and Runtime QPKs; see [Custom save, load, and rollback](/docs/en/guides/custom-lifecycle) |
+| **Scopes, timers, and RNG** | `defineScope`, `getScopeState`, `getScopeValue`, `setScopeState`, `patchScopeState`, `appendScopeEntry`, `onScopeChange`, `getScopeDescriptors`, `timers`, `createScopedRandom` | Managed scopes with `externalAccess` and `ScopeLifecycleOptions`, engine-owned timers with deterministic `advance()`, and save-synchronized RNG streams |
+| **Extensible actions and package APIs** | `registerHostAction`, `requestHostAction`, `registerPackageApi`, `callPackageApi` | Host-governed domain actions and versioned cross-package API dispatch |
 
 ### Runtime QPK, script modules, localization, and system accessors
 
 | Group | Methods | Notes |
 | --- | --- | --- |
-| **Runtime QPK** | `loadRuntimePackage(source, options?)`, `activateRuntimePackage(packageId)`, `unloadRuntimePackage(packageId, options?)`, `getRuntimePackages()`, `ensureRuntimePackages(packageIds)`, `getCurrentRuntimePackageId()`, `withRuntimePackageContext(packageId, operation)`, `getRuntimeViewRequiredPackageIds()`, `clearRuntimePackageViewState(packageId)` | Handles trust checks, mounting, plugin activation, provenance tracking, and guarded unloading of dynamic QPKs (rejects unloading referenced packages by default; pass `{ force: true }` only for explicit teardown or eviction) |
+| **Runtime QPK** | `loadRuntimePackage(source, options?)`, `activateRuntimePackage(packageId)`, `upgradeRuntimePackage(packageId, nextSource, options?)`, `wakeRuntimePackage(packageId)`, `evictDormantPackages(options?)`, `unloadRuntimePackage(packageId, options?)`, `getRuntimePackages()`, `getRuntimePackageManifest(packageId)`, `getPackageSourceSnapshot(packageId)`, `ensureRuntimePackages(packageIds)`, `getCurrentRuntimePackageId()`, `withRuntimePackageContext(packageId, operation)`, `getRuntimeViewRequiredPackageIds()`, `clearRuntimePackageViewState(packageId)`, `getCompatibilityContext()`, `getCompatibilityShims()` | Handles trust checks, four-tier residency, in-place atomic upgrades, incompatible suspension, provenance tracking, and guarded unloading of dynamic QPKs (rejects unloading referenced packages by default; pass `{ force: true }` only for explicit teardown or eviction) |
+| **Reversible disables & Fault Boundary** | `disableRuntimeTarget(directive, options?)`, `enableRuntimeTarget(directive, options?)`, `isRuntimeTargetDisabled(kind, id)`, `getDisabledTargets()`, `quarantineRuntimePackage(packageId, phase, error, metadata?)`, `recoverFromFaultedPackage(packageId)`, `getRuntimePackageFaults()` | Target-scoped reversible disable/enable (`disable ≠ unload`) and per-package fault quarantine/recovery |
 | **Script modules** | `registerScriptModule(record)`, `runScriptModule(moduleId, scope?, options?)`, `runScriptModuleFrom(moduleId, options?)` | Registers and runs compiled QuaScript modules from a given entry point |
 | **Localization (i18n)** | `getLocale()`, `setLocale(locale, options?)`, `ensureLocalePacks(locale, options?)`, `translate(key, options?)` | Switches locale, loads locale packs on demand, and resolves translated strings |
 | **State and system** | `getStore()`, `getAssets()`, `getPipeline()`, `getViewState()`, `getRuntimeStateSnapshot()`, `getAppVersion()`, `getProjectInfo()`, `getAssetMetadata(type, assetName)`, `resolveStoryAssetRef(ref)`, `getPlaytimeMs()`, `getPlaytimeState()`, `pausePlaytime(reason?)`, `resumePlaytime(reason?)`, `getGameOverState()`, `endGame(options?)`, `waitFor`, `reportError(error, options?)` | Accesses underlying subsystems, playtime tracking, game-over state, event awaiting, and structured error reporting |
@@ -247,7 +257,8 @@ const bytes = await assets.getBytes('images', 'backgrounds/sunset.png');
 | --- | --- | --- |
 | **Lifecycle** | `initialize()`, `cleanup()` | Initializes storage, runtime adapter, and registered asset plugins |
 | **Static and workspace bundles** | `checkLatest(indexFile?)`, `loadBundle(bundleName, options?)`, `loadWorkspaceBundles(index, names?, options?)`, `getBundleManifest(name)`, `getBundleStatus(name)`, `getAllBundleStatuses()` | Loads and validates standard QPK/ZIP bundles and multi-bundle workspace indexes |
-| **Dynamic Runtime QPK** | `loadDynamicBundle(bundleNameOrUrl, options?)`, `unloadDynamicBundle(bundleNameOrPackageId)` | Mounts and unmounts side-by-side runtime bundles (ranked by priority, version, and load time) |
+| **Dynamic Runtime QPK** | `loadDynamicBundle(bundleNameOrUrl, options?)`, `unloadDynamicBundle(bundleNameOrPackageId)`, `setAssetAliases(aliases)`, `addAssetAlias(from, to)`, `getAssetAliases()` | Mounts and unmounts side-by-side runtime bundles with an O(1) asset routing index, cache-first lookup, and compatibility aliases |
+| **Signing and compatibility helpers** | `QUA_RUNTIME_SIGNATURE_ALGORITHM` (`ecdsa-p384-sha384`), `QUA_RUNTIME_SIGNATURE_RAW_BYTES` (`96`), `createRuntimePackageSignaturePayload`, `createRuntimePackageSignatureBytes`, `createRuntimeSurfaceKey`, `isValidRuntimeSurfaceKey`, `detectAdditiveAssetCollisions`, `evaluateCompatibility`, `satisfiesSemverConstraint` | Shared P-384 canonical payload encoding, colon-free `surfaceKey` checks, `additive` asset collision detection, and semver compatibility evaluation |
 | **Incremental patches** | `applyPatch(patch, targetBundle, options?)`, `previewPatch(patch, targetBundle)`, `getAvailablePatches(bundle, version?)`, `canApplyPatch(patch, targetBundle)` | Applies binary diff patches to existing static bundles |
 | **Byte and structured reads** | `getAsset(type, name, options?)`, `getBytes(type, name, options?)`, `getText(type, name, options?)`, `getJSON<T>(type, name, options?)`, `hasAsset(type, name, options?)`, `getMediaMetadata(type, name, options?)`, `getAssetBatch(type, names, options?)`, `getAssetManifestRecord(type, name, options?)`, `preloadAssets(requests)` | Supports package-scoped resolution via `contentPackageId` and `requiredRuntimePackages` |
 | **Localization** | `setLocale(locale)`, `getLocale()`, `getI18nCatalog(namespace?, options?)`, `translate(key, input?)` | Built-in locale fallback chain (`createLocaleFallbackChain`) and catalog merging |

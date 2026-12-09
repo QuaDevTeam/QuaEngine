@@ -34,6 +34,7 @@ engine.use(new BackgroundPlugin()).use(new AudioPlugin())
 | 道具、分类与数量 | [Inventory](/docs/plugins/inventory) |
 | 玩家与开发者设置 | [Settings](/docs/plugins/settings) |
 | 资源等待与重试 | [Asset loading](/docs/plugins/asset-loading) |
+| QuaUI TSX/QSS 表面与跨包槽位 | [UI surface](/docs/plugins/ui-surface) |
 | 故事路线与章节选择 | [Story graph](/docs/reference/story-graph) |
 
 ## 编写自己的插件
