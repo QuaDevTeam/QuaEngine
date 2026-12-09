@@ -1,0 +1,42 @@
+---
+name: quaengine-plugin-ui-surface
+description: Use when building, opening, composing, or debugging logic-layer QuaUI TSX surfaces (`@quajs/plugin-ui-surface`) in QuaEngine or dynamic runtime QPK packages.
+---
+
+# QuaEngine UI Surface Plugin (`@quajs/plugin-ui-surface`)
+
+## Responsibility
+- Compiles full QuaUI TSX (`@quajs/quaui`) + QSS on the **logic layer** into pure JSON `NativeUiSurfaceProjection` payloads published via `@quajs/engine` (`showUI` / `updateUI` / `hideUI`) and `@quajs/pipeline`.
+- Lowers direct TSX callbacks (`onClick`, `onChange`, `onSubmit`, `onPointerMove`, `onKeyDown`, etc.) via `createQuiActions()` from `@quajs/quaui/runtime` so callbacks NEVER cross the pipeline boundary.
+- Reactively re-projects open surfaces when watched `state.engine.scopes` change (microtask-batched), on rollback, load, jump, or locale change.
+- Supports cross-package UI composition via `<UiSlot id="..." />` / `registerSlotContribution`, automatically merging `requiredRuntimePackages` provenance and wrapping each slot contribution and intent callback in a per-package Fault Boundary.
+
+## Setup
+```ts
+import { QuaEngine, UiOverlayPlugin } from '@quajs/engine'
+import { UiSurfacePlugin } from '@quajs/plugin-ui-surface'
+
+const engine = new QuaEngine({ /* ... */ })
+engine.use(new UiOverlayPlugin())
+engine.use(new UiSurfacePlugin())
+await engine.init()
+```
+
+## Runtime API & QuaScript Decorators
+- `uiSurface.registerSurface(definition)` / `defineUiSurface(...)`
+- `uiSurface.openSurface(surfaceId, props?)` / `@OpenUiSurface`
+- `uiSurface.updateSurface(surfaceId, propsPatch)` / `@UpdateUiSurface`
+- `uiSurface.closeSurface(surfaceId)` / `@CloseUiSurface`
+- `uiSurface.registerSlotContribution(slotId, contribution)` & `<UiSlot id="..." fallback={...} />`
+
+## Renderer & State Boundary
+- Renderers receive only pure JSON `NativeUiSurfaceProjection` overlays with canonical slash keys (`runtime/<packageId>/<surfaceId>`, never colons so Rust wgpu validation passes).
+- Non-modal HUD surfaces (`slot: 'hud'` or `modal: false` or `hostMode: 'none'`) do not hijack the active scene into `UiOverlayHostSceneShell`.
+- Open surface records live in engine plugin projection (`state.engine.view.plugins['ui-surface']`) so save/load/rewind restore open surfaces automatically.
+
+## Validation
+```bash
+pnpm --filter @quajs/plugin-ui-surface build
+pnpm --filter @quajs/plugin-ui-surface typecheck
+pnpm --filter @quajs/plugin-ui-surface exec vitest run
+```

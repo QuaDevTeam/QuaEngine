@@ -1,5 +1,6 @@
 import type { ViewChoiceProjection } from '@quajs/engine'
 import type { QuaNativeHostInfo } from '@quajs/native-contracts'
+import { createHash } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -260,7 +261,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
         },
       },
       integrity: { hash: 'native-character-animation-hash', algorithm: 'sha256' },
-      signature: { value: 'signed-character-animation', algorithm: 'ed25519' },
+      signature: { value: 'signed-character-animation', algorithm: 'ecdsa-p384-sha384' },
     })
     const qpk = createQpkBundle(manifest, new Map([
       ['assets/scripts/character-animation.js', utf8(storyCode)],
@@ -365,7 +366,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
       const settledCharacter = (settled.view.characters as Record<string, unknown>[])[0]
       delete settledCharacter.spriteLayerAnimationValues
       const baseline = await runNativeRendererSmokeFrame(settled)
-      expect(baseline.commandGraphSignature).toBe('fnv1a64:b7865ef4c9229a17')
+      expect(baseline.commandGraphSignature).toBe('fnv1a64:7234e2ec08023626')
       settledCharacter.spriteBase = { asset: 'mira/focus.png', offsetX: 50 }
       const expected = await runNativeRendererSmokeFrame(settled)
       expect(rendererSummary.commandGraphSignature).toBe(expected.commandGraphSignature)
@@ -469,7 +470,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
         },
       },
       integrity: { hash: 'native-story-hash', algorithm: 'sha256' },
-      signature: { value: 'signed', algorithm: 'ed25519' },
+      signature: { value: 'signed', algorithm: 'ecdsa-p384-sha384' },
     })
     const qpk = createQpkBundle(manifest, new Map([
       ['assets/scripts/story.js', utf8(storyCode)],
@@ -516,7 +517,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
         priority: 7,
       }))
       expect(verifySignature).toHaveBeenCalledWith(expect.objectContaining({
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: undefined,
       }))
 
@@ -758,7 +759,7 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
         },
       },
       integrity: { hash: 'native-qs-story-hash', algorithm: 'sha256' },
-      signature: { value: 'signed-qs', algorithm: 'ed25519' },
+      signature: { value: 'signed-qs', algorithm: 'ecdsa-p384-sha384' },
     })
     const qpk = createQpkBundle(manifest, new Map([
       ['assets/scripts/compiled-story.js', utf8(storyCode)],
@@ -823,7 +824,7 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
         priority: 8,
       }))
       expect(verifySignature).toHaveBeenCalledWith(expect.objectContaining({
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: undefined,
       }))
       expect(choices).toEqual([
@@ -1085,8 +1086,8 @@ function createMemoryAdapter(files: Record<string, Uint8Array> = {}, hash = '') 
       },
     },
     crypto: {
-      async sha256() {
-        return hash
+      async sha256(bytes: Uint8Array) {
+        return bytes[0] === 0x51 && bytes[1] === 0x50 && bytes[2] === 0x4B ? hash : createHash('sha256').update(bytes).digest('hex')
       },
     },
   }
@@ -1163,7 +1164,14 @@ function createScriptAssetInfo(name: string) {
   }
 }
 
-function createQpkBundle(manifest: Record<string, unknown>, files: Map<string, Uint8Array>): Uint8Array {
+function createQpkBundle(manifest: ReturnType<typeof createRuntimeBundleManifest>, files: Map<string, Uint8Array>): Uint8Array {
+  for (const records of Object.values(manifest.assets)) {
+    for (const asset of Object.values(records || {})) {
+      const bytes = files.get(`assets/${asset.relativePath}`)
+      if (bytes && !asset.hash)
+        asset.hash = createHash('sha256').update(bytes).digest('hex')
+    }
+  }
   const entries = Array.from(files.entries()).map(([path, data]) => {
     const pathBytes = utf8(path)
     const entry = new Uint8Array(4 + pathBytes.byteLength + 4 + data.byteLength)

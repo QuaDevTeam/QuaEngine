@@ -1,0 +1,81 @@
+{
+  "name": "@quajs/plugin-ui-surface",
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Logic-layer QuaUI TSX surface composition, reactive scope projection, cross-package UiSlot, and Fault Boundary plugin for QuaEngine",
+  "author": "QuaDevTeam",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/QuaDevTeam/QuaEngine.git",
+    "directory": "packages/plugins/ui-surface"
+  },
+  "keywords": [
+    "quaengine",
+    "plugin",
+    "quaui",
+    "ui-surface",
+    "tsx"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch",
+    "test": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@quajs/engine": "workspace:*",
+    "@quajs/quaui": "workspace:*"
+  },
+  "dependencies": {
+    "@quajs/assets": "workspace:*",
+    "@quajs/quaui": "workspace:*"
+  },
+  "devDependencies": {
+    "@quajs/engine": "workspace:*",
+    "@quajs/pipeline": "workspace:*",
+    "@quajs/store": "workspace:*"
+  },
+  "quajs": {
+    "type": "plugin",
+    "category": "ui",
+    "description": "Dynamic QuaUI TSX surface lifecycle, reactive scope projection, and cross-package slot composition",
+    "decorators": {
+      "OpenUiSurface": {
+        "function": "openUiSurfaceWithEngine",
+        "module": "@quajs/plugin-ui-surface"
+      },
+      "CloseUiSurface": {
+        "function": "closeUiSurfaceWithEngine",
+        "module": "@quajs/plugin-ui-surface"
+      },
+      "UpdateUiSurface": {
+        "function": "updateUiSurfaceWithEngine",
+        "module": "@quajs/plugin-ui-surface"
+      }
+    },
+    "extension": {
+      "schemaVersion": 1,
+      "id": "qua.ui-surface.runtime",
+      "title": "UI Surface",
+      "runtime": {
+        "entry": "."
+      }
+    }
+  }
+}

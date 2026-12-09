@@ -237,6 +237,6 @@ fn render_pixel(
         .map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     rx.recv().unwrap().unwrap();
-    let pixels = readback.slice(..).get_mapped_range();
+    let pixels = readback.slice(..).get_mapped_range().unwrap();
     pixels.to_vec()
 }

@@ -1,35 +1,85 @@
 import type { NativeHostApiRequest } from '@quajs/native-contracts'
+import { createRuntimePackageSignatureBytes, QUA_RUNTIME_SIGNATURE_ALGORITHM } from '@quajs/assets'
 import { createNativeHostApiFromBridge } from '@quajs/native-contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { createNativeRuntimeTrustPolicy, NativeHostPlugin } from '../../src'
 import { createHost, createHostInfo, createTrustContext } from '../fixtures'
 
 describe('@quajs/engine-native runtime trust policy signature verification', () => {
-  it('forwards signed package verification to the native host', async () => {
+  it('forwards canonical P-384 signed package verification to the native host and routes trust levels', async () => {
     const host = {
       ...createHost(),
       verifySignature: vi.fn(async () => true),
     }
-    const policy = createNativeRuntimeTrustPolicy(host)
+    const policy = createNativeRuntimeTrustPolicy(host, {
+      keyPolicies: {
+        'test-key': {
+          trustLevel: 'trusted',
+          contentPolicy: 'additive',
+          sideEffectLimits: { maxActiveOverlays: 4 },
+        },
+        'ugc-key': {
+          trustLevel: 'sandboxed',
+        },
+      },
+    })
 
-    await expect(policy.verifyPackage!(createTrustContext({
+    const ctx = createTrustContext({
       integrity: {
         hash: 'abc123',
-        algorithm: 'sha256',
+        algorithm: 'sha384',
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: QUA_RUNTIME_SIGNATURE_ALGORITHM,
         keyId: 'test-key',
       },
-    }))).resolves.toBe(true)
+    })
+    const expectedBytes = createRuntimePackageSignatureBytes({
+      ...ctx.bundle.manifest,
+      runtimePackage: ctx.package,
+    })
+
+    await expect(policy.verifyPackage!(ctx)).resolves.toMatchObject({
+      trusted: true,
+      keyId: 'test-key',
+      trustLevel: 'trusted',
+      executionMode: 'direct',
+      contentPolicy: 'additive',
+      sideEffectLimits: { maxActiveOverlays: 4 },
+    })
 
     expect(host.verifySignature).toHaveBeenCalledWith({
-      bytes: new TextEncoder().encode('abc123'),
+      bytes: expectedBytes,
       signature: new Uint8Array([1, 2, 3]),
       keyId: 'test-key',
-      algorithm: 'ed25519',
+      algorithm: QUA_RUNTIME_SIGNATURE_ALGORITHM,
     })
+
+    await expect(policy.verifyPackage!(createTrustContext({
+      signature: { value: 'base64:AQID', algorithm: QUA_RUNTIME_SIGNATURE_ALGORITHM },
+    }))).rejects.toThrow(/identify its signing key/)
+
+    await expect(policy.verifyPackage!(createTrustContext({
+      signature: {
+        value: 'base64:AQID',
+        algorithm: QUA_RUNTIME_SIGNATURE_ALGORITHM,
+        keyId: 'ugc-key',
+      },
+    }))).resolves.toMatchObject({
+      trusted: true,
+      keyId: 'ugc-key',
+      trustLevel: 'sandboxed',
+      executionMode: 'sandboxed',
+    })
+
+    await expect(policy.verifyPackage!(createTrustContext({
+      signature: {
+        value: 'base64:AQID',
+        algorithm: 'ecdsa-p256-sha256',
+        keyId: 'test-key',
+      },
+    }))).rejects.toThrow(/ecdsa-p384-sha384/)
   })
 
   it('uses the host bridge dispatcher for host info and package signature verification', async () => {
@@ -54,19 +104,28 @@ describe('@quajs/engine-native runtime trust policy signature verification', () 
     })
     const plugin = new NativeHostPlugin({ host })
     const policy = createNativeRuntimeTrustPolicy(host)
-
-    await plugin.init({} as any)
-    await expect(policy.verifyPackage!(createTrustContext({
+    const ctx = createTrustContext({
       integrity: {
         hash: 'abc123',
-        algorithm: 'sha256',
+        algorithm: 'sha384',
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: QUA_RUNTIME_SIGNATURE_ALGORITHM,
         keyId: 'bridge-key',
       },
-    }))).resolves.toBe(true)
+    })
+    const expectedBytes = Array.from(createRuntimePackageSignatureBytes({
+      ...ctx.bundle.manifest,
+      runtimePackage: ctx.package,
+    }))
+
+    await plugin.init({} as any)
+    await expect(policy.verifyPackage!(ctx)).resolves.toMatchObject({
+      trusted: true,
+      keyId: 'bridge-key',
+      executionMode: 'direct',
+    })
 
     expect(plugin.getHostInfo()).toBe(hostInfo)
     expect(requests).toEqual([
@@ -74,10 +133,10 @@ describe('@quajs/engine-native runtime trust policy signature verification', () 
       {
         method: 'verifySignature',
         params: {
-          bytes: [97, 98, 99, 49, 50, 51],
+          bytes: expectedBytes,
           signature: [1, 2, 3],
           keyId: 'bridge-key',
-          algorithm: 'ed25519',
+          algorithm: QUA_RUNTIME_SIGNATURE_ALGORITHM,
         },
       },
     ])

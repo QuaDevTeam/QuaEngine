@@ -57,6 +57,7 @@ pub(in crate::projection::ui::surface) fn surface_border_edge_commands(
         node.kind,
         UiSurfaceNodeKind::Backdrop
             | UiSurfaceNodeKind::Box
+            | UiSurfaceNodeKind::Canvas
             | UiSurfaceNodeKind::Button
             | UiSurfaceNodeKind::Embed
             | UiSurfaceNodeKind::Panel

@@ -180,6 +180,22 @@ impl JsonProjectionValidator {
         if let Some(intent) = &node.intent {
             self.validate_ui_intent(&format!("{path}.intent"), intent);
         }
+        if !node.events.is_empty() {
+            let events = &node.events;
+            for (field, intent) in [
+                ("keyDown", events.key_down.as_ref()),
+                ("pointerDown", events.pointer_down.as_ref()),
+                ("pointerUp", events.pointer_up.as_ref()),
+                ("pointerMove", events.pointer_move.as_ref()),
+                ("pointerEnter", events.pointer_enter.as_ref()),
+                ("pointerLeave", events.pointer_leave.as_ref()),
+                ("scroll", events.scroll.as_ref()),
+            ] {
+                if let Some(intent) = intent {
+                    self.validate_ui_intent(&format!("{path}.events.{field}"), intent);
+                }
+            }
+        }
         if let Some(control) = &node.control {
             self.validate_ui_control(control, &format!("{path}.control"));
         }
@@ -265,10 +281,33 @@ impl JsonProjectionValidator {
                     parts.value.as_str(),
                 ],
             ),
-            UiSurfaceControlProjection::TextField { .. }
-            | UiSurfaceControlProjection::Checkbox { .. }
-            | UiSurfaceControlProjection::Radio { .. }
-            | UiSurfaceControlProjection::Progress { .. } => return,
+            UiSurfaceControlProjection::TextField {
+                value,
+                placeholder,
+                change,
+                submit,
+                ..
+            } => {
+                self.validate_ui_text(&format!("{path}.value"), value);
+                if let Some(placeholder) = placeholder {
+                    self.validate_ui_text(&format!("{path}.placeholder"), placeholder);
+                }
+                if let Some(change) = change {
+                    self.validate_ui_intent(&format!("{path}.change"), change);
+                }
+                if let Some(submit) = submit {
+                    self.validate_ui_intent(&format!("{path}.submit"), submit);
+                }
+                return;
+            }
+            UiSurfaceControlProjection::Checkbox { change, .. }
+            | UiSurfaceControlProjection::Radio { change, .. } => {
+                if let Some(change) = change {
+                    self.validate_ui_intent(&format!("{path}.change"), change);
+                }
+                return;
+            }
+            UiSurfaceControlProjection::Progress { .. } => return,
         };
 
         if options.is_empty() || options.len() > 512 || selected_index >= options.len() {

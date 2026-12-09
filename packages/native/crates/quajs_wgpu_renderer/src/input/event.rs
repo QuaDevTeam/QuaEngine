@@ -62,7 +62,18 @@ pub struct NativePointerEventResolution {
     pub event: NativePointerEvent,
     pub pointer: PointerIntentResolution,
     pub intent_to_dispatch: Option<RendererIntentHit>,
+    pub additional_intents: Vec<RendererIntentHit>,
     pub visual_state_changed: bool,
+}
+
+impl NativePointerEventResolution {
+    pub(crate) fn push_intent(&mut self, hit: RendererIntentHit) {
+        if self.intent_to_dispatch.is_none() {
+            self.intent_to_dispatch = Some(hit);
+        } else {
+            self.additional_intents.push(hit);
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -300,6 +311,7 @@ pub fn resolve_pointer_event_with_interaction(
         event,
         pointer,
         intent_to_dispatch,
+        additional_intents: Vec::new(),
         visual_state_changed,
     }
 }

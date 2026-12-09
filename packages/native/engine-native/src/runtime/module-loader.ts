@@ -4,11 +4,14 @@ import type {
   RuntimeLoadedPluginModule,
   RuntimeLoadedSceneModule,
   RuntimeLoadedScriptModule,
+  RuntimeLoadedUiSurfaceModule,
   RuntimeModuleLoadContext,
   RuntimeModuleLoader,
+  RuntimePackageExecutionMode,
   RuntimePackagePluginManifest,
   RuntimePackageSceneManifest,
   RuntimePackageStoreMigrationManifest,
+  RuntimePackageUiSurfaceManifest,
   RuntimeScriptModuleRecord,
   StepContext,
 } from '@quajs/engine'
@@ -62,6 +65,7 @@ export type NativeRuntimeModuleRecord
     | RuntimePackageSceneManifest
     | RuntimePackagePluginManifest
     | RuntimePackageStoreMigrationManifest
+    | RuntimePackageUiSurfaceManifest
 
 interface NativeRuntimeModuleVariantRecord {
   assetName?: string
@@ -88,20 +92,25 @@ export interface NativeRuntimeModuleEvaluationContext {
   bundleName: string
   bytes: Uint8Array
   code: string
+  executionMode: RuntimePackageExecutionMode
   kind: NativeRuntimeModuleKind
   packageId: string
   request: NativeJscEvaluationRequest
   record: NativeRuntimeModuleRecord
 }
 
-export type NativeRuntimeModuleKind = 'script' | 'scene' | 'engine-plugin' | 'store-migration'
+export type NativeRuntimeModuleKind = 'script' | 'scene' | 'engine-plugin' | 'store-migration' | 'ui-surface'
 
 export type NativeRuntimeModuleEvaluator = (
   ctx: NativeRuntimeModuleEvaluationContext,
 ) => unknown | Promise<unknown>
 
 export interface NativeRuntimeModuleLoaderOptions {
-  evaluator: NativeRuntimeModuleEvaluator
+  evaluator?: NativeRuntimeModuleEvaluator
+  /** Optional resident JS evaluator used when trust verification grants `executionMode: 'direct'` (zero JSON serialization). */
+  directEvaluator?: NativeRuntimeModuleEvaluator
+  /** Optional isolated JSC sandbox evaluator used when trust verification grants `executionMode: 'sandboxed'`. */
+  sandboxEvaluator?: NativeRuntimeModuleEvaluator
   limits?: Partial<NativeJscSandboxLimits>
   moduleKinds?: readonly NativeRuntimeModuleKind[]
 }
@@ -548,7 +557,7 @@ export async function getNativeJscPackageNamespaceSummary(
 
 export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoaderOptions): RuntimeModuleLoader {
   const enabledKinds = new Set<NativeRuntimeModuleKind>(
-    options.moduleKinds || ['script', 'scene', 'engine-plugin', 'store-migration'],
+    options.moduleKinds || ['script', 'scene', 'engine-plugin', 'store-migration', 'ui-surface'],
   )
   const loadModule = async <TLoaded>(
     kind: NativeRuntimeModuleKind,
@@ -558,11 +567,13 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
     const assetName = getNativeRuntimeModuleAssetName(record, kind)
     const asset = await ctx.assets.getAsset('scripts', assetName, {
       bundleName: ctx.bundle.bundleName,
+      ...(ctx.bundle.bundleVersionKey && { bundleVersionKey: ctx.bundle.bundleVersionKey }),
       targetPackageId: ctx.package.id,
       locale: ctx.locale,
     })
     const code = new TextDecoder().decode(asset.data)
     const moduleGraph = await loadNativeJscModuleGraph(record, kind, ctx)
+    const executionMode: RuntimePackageExecutionMode = ctx.executionMode || 'direct'
     const request = createNativeJscEvaluationRequest({
       assetName,
       bundleName: ctx.bundle.bundleName,
@@ -573,11 +584,19 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
       moduleGraph,
       packageId: ctx.package.id,
     })
-    const loaded = await options.evaluator({
+    const evaluator = executionMode === 'direct' && options.directEvaluator
+      ? options.directEvaluator
+      : executionMode === 'sandboxed' && options.sandboxEvaluator
+        ? options.sandboxEvaluator
+        : options.evaluator
+    if (!evaluator)
+      throw new Error(`Native runtime requires an evaluator for ${executionMode} execution.`)
+    const loaded = await evaluator({
       assetName,
       bundleName: ctx.bundle.bundleName,
       bytes: asset.data,
       code,
+      executionMode,
       kind,
       packageId: ctx.package.id,
       request,
@@ -599,6 +618,9 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
     ...(enabledKinds.has('store-migration')
       ? { loadStoreMigrationModule: (record, ctx) => loadModule<RuntimeLoadedMigrationModule>('store-migration', record, ctx) }
       : {}),
+    ...(enabledKinds.has('ui-surface')
+      ? { loadUiSurfaceModule: (record, ctx) => loadModule<RuntimeLoadedUiSurfaceModule>('ui-surface', record, ctx) }
+      : {}),
   }
 }
 
@@ -619,6 +641,7 @@ async function loadNativeJscModuleGraph(
     seen.add(assetName)
     const asset = await ctx.assets.getAsset('scripts', assetName, {
       bundleName: ctx.bundle.bundleName,
+      ...(ctx.bundle.bundleVersionKey && { bundleVersionKey: ctx.bundle.bundleVersionKey }),
       targetPackageId: ctx.package.id,
       locale: ctx.locale,
     })
@@ -654,6 +677,8 @@ function toJscRuntimeModuleKind(kind: NativeRuntimeModuleKind): NativeJscRuntime
       return 'enginePlugin'
     case 'store-migration':
       return 'storeMigration'
+    case 'ui-surface':
+      return 'uiSurface'
     case 'scene':
     case 'script':
       return kind

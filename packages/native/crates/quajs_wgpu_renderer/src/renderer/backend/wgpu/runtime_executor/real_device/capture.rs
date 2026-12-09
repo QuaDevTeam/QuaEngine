@@ -116,7 +116,11 @@ impl RealWgpuNativeRenderRuntimeDevice {
                 ))
             })?;
 
-        let mapped = slice.get_mapped_range();
+        let mapped = slice.get_mapped_range().map_err(|error| {
+            RealWgpuFrameCaptureError::new(format!(
+                "native frame capture buffer mapped range failed: {error}",
+            ))
+        })?;
         let mut rgba8 = Vec::with_capacity(
             usize::try_from(u64::from(unpadded_bytes_per_row) * u64::from(extent.height))
                 .unwrap_or(0),

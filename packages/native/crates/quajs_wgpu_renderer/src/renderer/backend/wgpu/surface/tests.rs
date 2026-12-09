@@ -201,6 +201,7 @@ fn capabilities(
         present_modes,
         alpha_modes,
         usages,
+        format_capabilities: vec![],
     }
 }
 

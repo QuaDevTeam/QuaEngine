@@ -1,7 +1,8 @@
 use crate::projection::common::{is_safe_native_dispatch_identifier, PackageProvenance};
 use crate::render_graph::{
     DrawCommand, LogicalRect, RendererIntent, UiControlDrawParam, UiControlOptionDrawParam,
-    UiControlPartsDrawParam,
+    UiControlPartsDrawParam, UiNodeEventsDrawParam, UiTextFieldDrawParam, UiToggleDrawParam,
+    UiToggleKind,
 };
 
 use super::super::types::{
@@ -94,6 +95,117 @@ pub(super) fn renderer_control(
         parts,
         selected_index: control.selected_index(),
     })
+}
+
+pub(super) fn renderer_text_field(
+    overlay: &UiOverlayProjection,
+    node: &UiSurfaceNodeProjection,
+) -> Option<UiTextFieldDrawParam> {
+    let UiSurfaceControlProjection::TextField {
+        value,
+        placeholder,
+        max_length,
+        multiline,
+        change,
+        submit,
+    } = node.control.as_ref()?
+    else {
+        return None;
+    };
+    Some(UiTextFieldDrawParam {
+        value: value.clone(),
+        placeholder: placeholder.clone(),
+        max_length: *max_length,
+        multiline: *multiline,
+        change: change
+            .as_ref()
+            .and_then(|intent| renderer_intent(overlay, node, intent)),
+        submit: submit
+            .as_ref()
+            .and_then(|intent| renderer_intent(overlay, node, intent)),
+    })
+}
+
+pub(super) fn renderer_toggle(
+    overlay: &UiOverlayProjection,
+    node: &UiSurfaceNodeProjection,
+) -> Option<UiToggleDrawParam> {
+    match node.control.as_ref()? {
+        UiSurfaceControlProjection::Checkbox {
+            checked,
+            indeterminate,
+            change,
+        } => Some(UiToggleDrawParam {
+            kind: UiToggleKind::Checkbox,
+            checked: *checked,
+            indeterminate: *indeterminate,
+            change: change
+                .as_ref()
+                .and_then(|intent| renderer_intent(overlay, node, intent)),
+        }),
+        UiSurfaceControlProjection::Radio {
+            checked, change, ..
+        } => Some(UiToggleDrawParam {
+            kind: UiToggleKind::Radio,
+            checked: *checked,
+            indeterminate: false,
+            change: change
+                .as_ref()
+                .and_then(|intent| renderer_intent(overlay, node, intent)),
+        }),
+        _ => None,
+    }
+}
+
+pub(super) fn renderer_node_events(
+    overlay: &UiOverlayProjection,
+    node: &UiSurfaceNodeProjection,
+) -> Option<UiNodeEventsDrawParam> {
+    if node.events.is_empty() {
+        return None;
+    }
+    let events = &node.events;
+    let mapped = UiNodeEventsDrawParam {
+        key_down: events
+            .key_down
+            .as_ref()
+            .and_then(|intent| renderer_intent(overlay, node, intent)),
+        pointer_down: events
+            .pointer_down
+            .as_ref()
+            .and_then(|intent| renderer_intent(overlay, node, intent)),
+        pointer_up: events
+            .pointer_up
+            .as_ref()
+            .and_then(|intent| renderer_intent(overlay, node, intent)),
+        pointer_move: events
+            .pointer_move
+            .as_ref()
+            .and_then(|intent| renderer_intent(overlay, node, intent)),
+        pointer_enter: events
+            .pointer_enter
+            .as_ref()
+            .and_then(|intent| renderer_intent(overlay, node, intent)),
+        pointer_leave: events
+            .pointer_leave
+            .as_ref()
+            .and_then(|intent| renderer_intent(overlay, node, intent)),
+        scroll: events
+            .scroll
+            .as_ref()
+            .and_then(|intent| renderer_intent(overlay, node, intent)),
+    };
+    if mapped.key_down.is_none()
+        && mapped.pointer_down.is_none()
+        && mapped.pointer_up.is_none()
+        && mapped.pointer_move.is_none()
+        && mapped.pointer_enter.is_none()
+        && mapped.pointer_leave.is_none()
+        && mapped.scroll.is_none()
+    {
+        return None;
+    }
+    Some(mapped)
 }
 
 fn is_projectable_native_ui_intent_event(event: &str) -> bool {

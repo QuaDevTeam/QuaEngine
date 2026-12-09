@@ -175,6 +175,7 @@ fn supports_background_image(kind: UiSurfaceNodeKind) -> bool {
             | UiSurfaceNodeKind::Embed
             | UiSurfaceNodeKind::SafeArea
             | UiSurfaceNodeKind::Box
+            | UiSurfaceNodeKind::Canvas
             | UiSurfaceNodeKind::Backdrop
             | UiSurfaceNodeKind::Button
             | UiSurfaceNodeKind::Panel

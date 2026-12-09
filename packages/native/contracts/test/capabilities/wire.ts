@@ -40,12 +40,12 @@ describe('native host wire contracts', () => {
       bytes: new Uint8Array([1, 2, 3]),
       signature: new Uint8Array([4, 5, 6]),
       keyId: 'release-key',
-      algorithm: 'ed25519',
+      algorithm: 'ecdsa-p384-sha384',
     })).toEqual({
       bytes: [1, 2, 3],
       signature: [4, 5, 6],
       keyId: 'release-key',
-      algorithm: 'ed25519',
+      algorithm: 'ecdsa-p384-sha384',
     })
   })
 

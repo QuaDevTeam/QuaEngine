@@ -120,6 +120,8 @@ export enum LogicToRenderEvents {
   ASSET_CHANGED = 'asset/changed',
   RUNTIME_PACKAGE_PLUGIN = 'runtime_package/plugin',
   RUNTIME_PACKAGE_UNLOAD = 'runtime_package/unload',
+  RUNTIME_PACKAGE_FAULT = 'runtime_package/fault',
+  RUNTIME_PACKAGE_UPGRADE_REQUIRED = 'runtime_package/upgrade_required',
   SYSTEM_MESSAGE = 'system/message',
   SYSTEM_ERROR = 'system/error',
 }
@@ -1378,6 +1380,59 @@ export interface RuntimePackageUnloadPayload {
   bundleName?: string
 }
 
+export interface RuntimePackageFaultPayload {
+  packageId: string
+  phase: 'activate' | 'ui-render' | 'ui-intent' | 'plugin-hook' | 'scene' | 'script' | 'timer' | 'api' | (string & {})
+  message: string
+  quarantined: boolean
+  surfaceId?: string
+  timestamp: number
+  metadata?: Readonly<Record<string, unknown>>
+}
+
+export interface RuntimePackageUpgradeRequiredPayload {
+  packageId: string
+  currentVersion: string
+  appVersion?: string
+  reasons: readonly string[]
+  hasSourceSnapshot: boolean
+  suspended: boolean
+  timestamp: number
+}
+
+export interface QuiSurfaceKeyMatchOptions {
+  surfaceKeys?: readonly string[]
+  surfaceKeyPrefixes?: readonly string[]
+  allowRuntimeSurfaces?: boolean
+  contentPackageId?: string
+}
+
+/**
+ * Shared dynamic QuaUI surface matching rule across Web, Scene, and Native renderers.
+ * Static surfaceKeys and surfaceKeyPrefixes always match. Runtime surfaces using the
+ * canonical `runtime/<packageId>/<surfaceId>` slash format match when
+ * `allowRuntimeSurfaces` is not explicitly `false` (default true).
+ */
+export function matchesQuiSurfaceKey(
+  surfaceKey: string,
+  options: QuiSurfaceKeyMatchOptions = {},
+): boolean {
+  if (!surfaceKey) {
+    return false
+  }
+  if (options.surfaceKeys && options.surfaceKeys.includes(surfaceKey)) {
+    return true
+  }
+  if (options.surfaceKeyPrefixes?.some(prefix => prefix.length > 0 && surfaceKey.startsWith(prefix))) {
+    return true
+  }
+  const allowRuntime = options.allowRuntimeSurfaces !== false
+  if (surfaceKey.startsWith('runtime/')) {
+    return allowRuntime
+  }
+  return options.surfaceKeys === undefined && options.surfaceKeyPrefixes === undefined
+}
+
 export interface LogicToRenderEventPayloadMap {
   [LogicToRenderEvents.SCENE_INIT]: SceneInitPayload
   [LogicToRenderEvents.SCENE_CHANGE]: SceneChangePayload
@@ -1412,6 +1467,8 @@ export interface LogicToRenderEventPayloadMap {
   [LogicToRenderEvents.ASSET_CHANGED]: unknown
   [LogicToRenderEvents.RUNTIME_PACKAGE_PLUGIN]: RuntimePackagePluginPayload
   [LogicToRenderEvents.RUNTIME_PACKAGE_UNLOAD]: RuntimePackageUnloadPayload
+  [LogicToRenderEvents.RUNTIME_PACKAGE_FAULT]: RuntimePackageFaultPayload
+  [LogicToRenderEvents.RUNTIME_PACKAGE_UPGRADE_REQUIRED]: RuntimePackageUpgradeRequiredPayload
   [LogicToRenderEvents.SYSTEM_MESSAGE]: { type?: string, message: string }
   [LogicToRenderEvents.SYSTEM_ERROR]: QuaErrorPayload
 }

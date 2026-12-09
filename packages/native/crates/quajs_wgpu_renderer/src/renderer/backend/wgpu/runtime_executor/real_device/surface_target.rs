@@ -206,6 +206,7 @@ async fn select_surface_adapter(
             power_preference: request.power_preference,
             force_fallback_adapter: request.force_fallback_adapter,
             compatible_surface: Some(surface),
+            apply_limit_buckets: false,
         })
         .await
         .map_err(|error| {

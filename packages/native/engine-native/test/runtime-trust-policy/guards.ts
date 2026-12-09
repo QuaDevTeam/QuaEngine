@@ -31,7 +31,7 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
     }))).rejects.toThrow(/forbidden asset reference "https:\/\/cdn\.example\.invalid\/opening\.js"/)
@@ -63,7 +63,7 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
     }))).rejects.toThrow(/Required native capability "native-wgpu\.audio@1" is not available/)
@@ -98,7 +98,7 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
     }))).rejects.toThrow(/Required native capability "native-wgpu\.audio@1" is not available/)
@@ -137,7 +137,7 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
     }))).rejects.toThrow(/Required native QSS feature "flex-direction" is not available/)
@@ -176,7 +176,7 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
     }))).rejects.toThrow(/Required native QSS feature "flex-direction" is not available.*Required native QUI component "VirtualList" is not available/)
@@ -216,7 +216,7 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
     }))).rejects.toThrow(/Required native asset kind "shader" is not available/)
@@ -261,7 +261,7 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
     }))).rejects.toThrow(/Required native capability "native-wgpu\.audio@1" is not available/)
@@ -294,7 +294,7 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
     }))).rejects.toThrow(/Required native asset kind "shader" is not available/)
@@ -327,10 +327,10 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
-    }))).resolves.toBe(true)
+    }))).resolves.toMatchObject({ trusted: true })
 
     expect(host.getHostInfo).not.toHaveBeenCalled()
     expect(host.verifySignature).toHaveBeenCalledTimes(1)
@@ -362,7 +362,7 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
     }))).rejects.toThrow(/Required native QSS feature "flex-direction" is not available.*Required native QUI component "VirtualList" is not available/)
@@ -396,10 +396,10 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
-    }))).resolves.toBe(true)
+    }))).resolves.toMatchObject({ trusted: true })
 
     expect(host.getHostInfo).not.toHaveBeenCalled()
     expect(host.verifySignature).toHaveBeenCalledTimes(1)
@@ -430,7 +430,7 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
     }))).rejects.toThrow(/must explicitly declare nativeCode: false/)
@@ -458,7 +458,7 @@ describe('@quajs/engine-native runtime trust policy guards', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
     }))).rejects.toThrow(/must explicitly declare nativeCode: false/)

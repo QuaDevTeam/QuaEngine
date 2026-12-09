@@ -3,7 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::resources::ResourceId;
 use crate::stage_layout::StageSafeArea;
 
-use super::style::{DrawCommandParams, DrawTransition, RendererIntent, UiControlDrawParam};
+use super::style::{
+    DrawCommandParams, DrawTransition, RendererIntent, UiControlDrawParam, UiNodeEventsDrawParam,
+    UiTextFieldDrawParam, UiToggleDrawParam,
+};
 use super::DrawCompositeGroup;
 
 #[derive(
@@ -273,6 +276,9 @@ pub struct DrawCommand {
     pub required_package_ids: BTreeSet<String>,
     pub interactive: bool,
     pub control: Option<UiControlDrawParam>,
+    pub text_field: Option<UiTextFieldDrawParam>,
+    pub toggle: Option<UiToggleDrawParam>,
+    pub node_events: Option<UiNodeEventsDrawParam>,
     pub label: Option<String>,
     pub interaction_group_id: Option<String>,
     pub interaction_variants: BTreeMap<DrawInteractionState, DrawCommandVariant>,
@@ -303,6 +309,9 @@ impl DrawCommand {
             required_package_ids: BTreeSet::new(),
             interactive: false,
             control: None,
+            text_field: None,
+            toggle: None,
+            node_events: None,
             label: None,
             interaction_group_id: None,
             interaction_variants: BTreeMap::new(),
@@ -358,6 +367,21 @@ impl DrawCommand {
 
     pub fn control(mut self, control: UiControlDrawParam) -> Self {
         self.control = Some(control);
+        self
+    }
+
+    pub fn text_field(mut self, text_field: UiTextFieldDrawParam) -> Self {
+        self.text_field = Some(text_field);
+        self
+    }
+
+    pub fn toggle(mut self, toggle: UiToggleDrawParam) -> Self {
+        self.toggle = Some(toggle);
+        self
+    }
+
+    pub fn node_events(mut self, events: UiNodeEventsDrawParam) -> Self {
+        self.node_events = Some(events);
         self
     }
 

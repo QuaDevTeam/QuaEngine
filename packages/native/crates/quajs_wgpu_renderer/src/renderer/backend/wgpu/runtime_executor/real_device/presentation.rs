@@ -101,7 +101,7 @@ impl RealWgpuNativeRenderRuntimeDevice {
     ) -> Result<RealWgpuFrameCopyReport, WgpuNativeRenderRuntimeError> {
         let report = self.write_surface_frame(&surface_texture.texture)?;
         before_present();
-        surface_texture.present();
+        self.target.queue().present(surface_texture);
         Ok(report)
     }
 

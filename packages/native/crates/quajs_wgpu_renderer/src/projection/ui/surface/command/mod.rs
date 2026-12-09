@@ -9,10 +9,11 @@ use crate::render_graph::{
 };
 
 use super::super::types::{UiOverlayProjection, UiSurfaceNodeKind, UiSurfaceNodeProjection};
-use crate::projection::safety::is_transparent_native_color_literal;
 use super::helpers::{
-    apply_provenance, node_rect, renderer_control, renderer_intent, SurfaceNodeOffset,
+    apply_provenance, node_rect, renderer_control, renderer_intent, renderer_node_events,
+    renderer_text_field, renderer_toggle, SurfaceNodeOffset,
 };
+use crate::projection::safety::is_transparent_native_color_literal;
 use nodes::{button_node_command, embed_node_command, image_node_command, text_node_command};
 
 pub(super) use background::{
@@ -46,6 +47,7 @@ pub(super) fn surface_box_shadow_commands(
             | UiSurfaceNodeKind::Image
             | UiSurfaceNodeKind::Embed
             | UiSurfaceNodeKind::Box
+            | UiSurfaceNodeKind::Canvas
             | UiSurfaceNodeKind::Button
             | UiSurfaceNodeKind::Panel
             | UiSurfaceNodeKind::Scroll
@@ -205,6 +207,14 @@ pub(super) fn surface_node_command(
             "rgba(0,0,0,0.0)",
             surface_node_intent(overlay, node),
         ),
+        UiSurfaceNodeKind::Canvas => surface_panel_node_command(
+            node,
+            command_id,
+            bounds,
+            "ui-canvas",
+            "rgba(0,0,0,0.0)",
+            surface_node_intent(overlay, node),
+        ),
         UiSurfaceNodeKind::Backdrop => surface_panel_node_command(
             node,
             command_id,
@@ -286,6 +296,15 @@ pub(super) fn surface_node_command(
 
     if let Some(control) = renderer_control(overlay, node) {
         command = command.interactive(true).control(control);
+    }
+    if let Some(text_field) = renderer_text_field(overlay, node) {
+        command = command.interactive(true).text_field(text_field);
+    }
+    if let Some(toggle) = renderer_toggle(overlay, node) {
+        command = command.interactive(true).toggle(toggle);
+    }
+    if let Some(node_events) = renderer_node_events(overlay, node) {
+        command = command.interactive(true).node_events(node_events);
     }
 
     command = command

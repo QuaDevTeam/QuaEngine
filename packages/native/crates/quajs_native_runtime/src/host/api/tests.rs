@@ -19,7 +19,7 @@ fn serializes_host_api_contracts_with_ts_field_names() {
         bytes: vec![1, 2],
         signature: vec![3, 4],
         key_id: Some("test-key".to_string()),
-        algorithm: Some("ed25519".to_string()),
+        algorithm: Some("ecdsa-p384-sha384".to_string()),
     };
     let intent = NativeRendererIntent {
         r#type: "ui/intent".to_string(),
@@ -113,8 +113,16 @@ fn in_memory_host_rejects_missing_assets_empty_storage_keys_and_unwired_crypto()
         host.write_storage(" ", vec![1]).unwrap_err(),
         NativeHostApiError::InvalidRequest("Native storage key must not be empty.".to_string())
     );
+    assert_eq!(
+        host.hash_bytes(b"hello", "sha256").unwrap(),
+        "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    );
+    assert_eq!(
+        host.hash_bytes(b"hello", "sha384").unwrap(),
+        "59e1748777448c69de6b800d7a33bbfb9ff1b463e44354c3553bcdb9c666fa90125a3c79f90397bdf5f6a13de828684f"
+    );
     assert!(matches!(
-        host.hash_bytes(&[1, 2, 3], "sha256").unwrap_err(),
+        host.hash_bytes(&[1, 2, 3], "md5").unwrap_err(),
         NativeHostApiError::UnsupportedOperation(_)
     ));
     assert!(matches!(
@@ -126,6 +134,70 @@ fn in_memory_host_rejects_missing_assets_empty_storage_keys_and_unwired_crypto()
         })
         .unwrap_err(),
         NativeHostApiError::UnsupportedOperation(_)
+    ));
+}
+
+#[test]
+fn in_memory_host_verifies_ecdsa_p384_sha384_signatures_and_rejects_tampering_or_legacy_alg() {
+    use p384::ecdsa::{signature::Signer, Signature, SigningKey};
+    use p384::pkcs8::EncodePublicKey;
+
+    // Deterministic non-zero 48-byte test scalar (never used in production).
+    let mut scalar = [0u8; 48];
+    scalar[47] = 7;
+    let signing_key = SigningKey::from_slice(&scalar).expect("valid test P-384 signing key");
+    let verifying_key = signing_key.verifying_key();
+    let spki_pem = verifying_key
+        .to_public_key_pem(p384::pkcs8::LineEnding::LF)
+        .expect("SPKI PEM");
+
+    let payload = b"{\"id\":\"pkg.gen\",\"version\":\"1.0.0\"}";
+    let signature: Signature = signing_key.sign(payload);
+    let raw_sig = signature.to_bytes().to_vec();
+    assert_eq!(raw_sig.len(), 96);
+
+    let host =
+        InMemoryNativeHostApi::new(host_info()).with_trusted_public_key("prod-p384", spki_pem);
+
+    assert!(host
+        .verify_signature(&NativeSignatureVerifyRequest {
+            bytes: payload.to_vec(),
+            signature: raw_sig.clone(),
+            key_id: Some("prod-p384".to_string()),
+            algorithm: Some("ecdsa-p384-sha384".to_string()),
+        })
+        .unwrap());
+
+    // Tampered payload fails verification.
+    assert!(!host
+        .verify_signature(&NativeSignatureVerifyRequest {
+            bytes: b"tampered".to_vec(),
+            signature: raw_sig.clone(),
+            key_id: Some("prod-p384".to_string()),
+            algorithm: Some("ecdsa-p384-sha384".to_string()),
+        })
+        .unwrap());
+
+    // Unknown key id returns false.
+    assert!(!host
+        .verify_signature(&NativeSignatureVerifyRequest {
+            bytes: payload.to_vec(),
+            signature: raw_sig.clone(),
+            key_id: Some("unknown-key".to_string()),
+            algorithm: Some("ecdsa-p384-sha384".to_string()),
+        })
+        .unwrap());
+
+    // Legacy P-256 or Ed25519 algorithms are strictly rejected.
+    assert!(matches!(
+        host.verify_signature(&NativeSignatureVerifyRequest {
+            bytes: payload.to_vec(),
+            signature: raw_sig,
+            key_id: Some("prod-p384".to_string()),
+            algorithm: Some("ecdsa-p256-sha256".to_string()),
+        })
+        .unwrap_err(),
+        NativeHostApiError::InvalidRequest(_)
     ));
 }
 

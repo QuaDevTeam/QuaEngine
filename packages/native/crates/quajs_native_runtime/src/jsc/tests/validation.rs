@@ -5,7 +5,21 @@ use super::support::request_for_asset;
 fn accepts_package_relative_runtime_module_assets_under_limits() {
     let request = request_for_asset("scripts/opening.js", vec![1, 2, 3]);
 
+    assert_eq!(request.limits.max_execution_time_ms, 0);
     assert_eq!(validate_jsc_evaluation_request(&request), Ok(()));
+
+    let mut ui_surface_request = request_for_asset("ui/hud.js", vec![1, 2, 3]);
+    ui_surface_request.module.kind = JscRuntimeModuleKind::UiSurface;
+    assert_eq!(validate_jsc_evaluation_request(&ui_surface_request), Ok(()));
+
+    let mut over_limit = request_for_asset("scripts/opening.js", vec![1]);
+    over_limit.limits.max_execution_time_ms = 60_001;
+    assert_eq!(
+        validate_jsc_evaluation_request(&over_limit)
+            .unwrap_err()
+            .code,
+        JscEvaluationErrorCode::InvalidArguments
+    );
 
     for asset_name in [
         "scripts/opening.mjs",

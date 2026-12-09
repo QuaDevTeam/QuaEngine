@@ -58,6 +58,7 @@ pub(super) fn plan_for_adapter(
             desired_maximum_frame_latency: request.desired_maximum_frame_latency.max(1),
             alpha_mode,
             view_formats: vec![],
+            color_space: wgpu::SurfaceColorSpace::Auto,
         },
         sdr_white_scale: request.sdr_white_scale,
         requested_present_mode,

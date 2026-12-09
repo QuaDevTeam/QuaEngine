@@ -158,13 +158,18 @@ impl Context {
         if depth != 0 {
             return;
         }
-        unsafe {
-            JSContextGroupSetExecutionTimeLimit(
-                ffi::JSContextGetGroup(self.0.raw),
-                self.0.timeout_ms.get().max(1) as f64 / 1000.0,
-                None,
-                ptr::null_mut(),
-            );
+        let timeout_ms = self.0.timeout_ms.get();
+        if timeout_ms > 0 {
+            unsafe {
+                JSContextGroupSetExecutionTimeLimit(
+                    ffi::JSContextGetGroup(self.0.raw),
+                    timeout_ms as f64 / 1000.0,
+                    None,
+                    ptr::null_mut(),
+                );
+            }
+        } else {
+            self.clear_execution_time_limit();
         }
     }
     fn leave(&self) {

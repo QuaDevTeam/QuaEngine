@@ -730,6 +730,26 @@ impl Session {
                 self.input = controller;
                 result?;
             }
+            Some(kind @ ("key" | "text")) => {
+                let window = self
+                    .window
+                    .as_mut()
+                    .ok_or("Keyboard input requires a surface")?;
+                let (renderer, host) = window.renderer_and_host_mut();
+                if kind == "text" {
+                    let text = input["text"].as_str().ok_or("Missing committed text")?;
+                    renderer
+                        .emit_focused_input(host, "", "", Some(text), true)
+                        .map_err(err)?;
+                } else {
+                    let key = input["key"].as_str().ok_or("Invalid logical key")?;
+                    let code = input["code"].as_str().unwrap_or("");
+                    let pressed = input["pressed"].as_bool().ok_or("Invalid pressed flag")?;
+                    renderer
+                        .emit_focused_input(host, key, code, None, pressed)
+                        .map_err(err)?;
+                }
+            }
             Some("advance") => {
                 self.dispatch_intent(&NativeRendererIntent {
                             r#type: "user/input_command".into(),

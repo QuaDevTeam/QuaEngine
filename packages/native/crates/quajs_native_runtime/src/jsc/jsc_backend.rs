@@ -662,9 +662,140 @@ export function image(name, options = {}) {
 }
 "#;
 
+const NATIVE_JSC_QUAUI_JSX_RUNTIME_SOURCE: &str = r#"
+export const Fragment = Symbol.for('qua.ui.fragment');
+
+function normalizeChildren(children) {
+  if (children === undefined || children === null || typeof children === 'boolean') {
+    return [];
+  }
+  if (Array.isArray(children)) {
+    const flattened = [];
+    for (const child of children) {
+      if (child === undefined || child === null || typeof child === 'boolean') continue;
+      if (Array.isArray(child)) {
+        flattened.push(...normalizeChildren(child));
+      } else {
+        flattened.push(child);
+      }
+    }
+    return flattened;
+  }
+  return [children];
+}
+
+export function jsx(type, props = {}, key) {
+  const host = globalThis.__quaNativeSharedModules?.['@quajs/quaui/jsx-runtime'];
+  if (host && typeof host.jsx === 'function') {
+    return host.jsx(type, props, key);
+  }
+  const { children, ...rest } = props || {};
+  return {
+    $$typeof: Symbol.for('qua.ui.element'),
+    type,
+    key: key ?? null,
+    props: rest,
+    children: normalizeChildren(children),
+  };
+}
+
+export const jsxs = jsx;
+export const jsxDEV = jsx;
+"#;
+
+const NATIVE_JSC_QUAUI_RUNTIME_SOURCE: &str = r#"
+export const Fragment = Symbol.for('qua.ui.fragment');
+
+export function quiElement(type, props = {}, ...children) {
+  const host = globalThis.__quaNativeSharedModules?.['@quajs/quaui'];
+  if (host && typeof host.quiElement === 'function') {
+    return host.quiElement(type, props, ...children);
+  }
+  return {
+    $$typeof: Symbol.for('qua.ui.element'),
+    type,
+    key: props?.key ?? null,
+    props: props || {},
+    children: children.flat(Infinity).filter(c => c !== undefined && c !== null && typeof c !== 'boolean'),
+  };
+}
+
+export function createQuiActions(options = {}) {
+  const host = globalThis.__quaNativeSharedModules?.['@quajs/quaui']
+    || globalThis.__quaNativeSharedModules?.['@quajs/quaui/runtime'];
+  if (host && typeof host.createQuiActions === 'function') {
+    return host.createQuiActions(typeof options === 'string' ? { scope: options } : options);
+  }
+  const rawScope = typeof options === 'string' ? options : (options?.scope ?? 'default');
+  const callbacks = new Map();
+  let counter = 0;
+  return {
+    bind(nodeId, slot, callback) {
+      const safeScope = String(rawScope).replace(/[^A-Za-z0-9._-]/g, '_');
+      const safeNode = String(nodeId).replace(/[^A-Za-z0-9._-]/g, '_');
+      const safeSlot = String(slot).replace(/[^A-Za-z0-9._-]/g, '_');
+      const action = `cb.${safeScope}.${safeNode}.${safeSlot}.${++counter}`;
+      callbacks.set(action, callback);
+      return { event: 'ui/intent', action };
+    },
+    async dispatch(action, payload) {
+      const fn = callbacks.get(action);
+      if (!fn) return false;
+      await fn(payload);
+      return true;
+    },
+    has(action) {
+      return callbacks.has(action);
+    },
+    clear() {
+      callbacks.clear();
+    },
+    get size() {
+      return callbacks.size;
+    },
+  };
+}
+"#;
+
+const NATIVE_JSC_UI_SURFACE_HELPER_SOURCE: &str = r#"
+const createNativeHelper = (moduleName, exportName) => async (engine, ...args) => {
+  const bridge = globalThis.__quaNativeStepHelperCall;
+  if (typeof bridge !== 'function') {
+    throw new Error(`Native JavaScriptCore helper ${moduleName}.${exportName} requires an active GameStep bridge.`);
+  }
+  return await bridge(moduleName, exportName, engine, args);
+};
+
+export function defineUiSurface(definition) {
+  return definition;
+}
+
+export function UiSlot(props) {
+  const host = globalThis.__quaNativeSharedModules?.['@quajs/plugin-ui-surface'];
+  if (host && typeof host.UiSlot === 'function') {
+    return host.UiSlot(props);
+  }
+  return {
+    $$typeof: Symbol.for('qua.ui.slot'),
+    type: 'UiSlot',
+    props: props || {},
+    children: [],
+  };
+}
+
+export const openUiSurfaceWithEngine = createNativeHelper('@quajs/plugin-ui-surface', 'openUiSurfaceWithEngine');
+export const closeUiSurfaceWithEngine = createNativeHelper('@quajs/plugin-ui-surface', 'closeUiSurfaceWithEngine');
+export const updateUiSurfaceWithEngine = createNativeHelper('@quajs/plugin-ui-surface', 'updateUiSurfaceWithEngine');
+"#;
+
 fn native_jsc_builtin_helper_source(name: &str) -> Option<String> {
     match name {
         "@quajs/engine" => Some(NATIVE_JSC_ENGINE_HELPERS_SOURCE.to_string()),
+        "@quajs/quaui/jsx-runtime" => Some(NATIVE_JSC_QUAUI_JSX_RUNTIME_SOURCE.to_string()),
+        "@quajs/quaui" | "@quajs/quaui/runtime" => {
+            Some(NATIVE_JSC_QUAUI_RUNTIME_SOURCE.to_string())
+        }
+        "@quajs/plugin-ui-surface" => Some(NATIVE_JSC_UI_SURFACE_HELPER_SOURCE.to_string()),
         _ => native_jsc_bridge_helper_exports(name)
             .map(|exports| native_jsc_bridge_helper_source(name, exports)),
     }
@@ -1128,13 +1259,14 @@ impl JavaScriptCoreEvaluator {
     }
 
     fn apply_timer_limit(&self) {
-        self.context.set_execution_time_limit(
-            self.execution_limits
-                .values()
-                .copied()
-                .min()
-                .unwrap_or(1000),
-        );
+        let min_positive = self
+            .execution_limits
+            .values()
+            .copied()
+            .filter(|millis| *millis > 0)
+            .min()
+            .unwrap_or(0);
+        self.context.set_execution_time_limit(min_positive);
     }
 
     fn clear_interrupt_handler(&self) {

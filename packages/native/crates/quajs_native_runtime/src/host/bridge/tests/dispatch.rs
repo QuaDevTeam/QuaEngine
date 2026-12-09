@@ -152,11 +152,20 @@ fn dispatches_structured_errors_without_panicking() {
         Some("missing.png".to_string())
     );
 
+    let sha384 = dispatch_native_host_api_request(
+        &mut host,
+        NativeHostApiRequest::HashBytes(NativeHostApiHashBytesRequest {
+            bytes: b"hello".to_vec(),
+            algorithm: "sha384".to_string(),
+        }),
+    );
+    assert!(sha384.ok);
+
     let hash = dispatch_native_host_api_request(
         &mut host,
         NativeHostApiRequest::HashBytes(NativeHostApiHashBytesRequest {
             bytes: vec![1, 2, 3],
-            algorithm: "sha256".to_string(),
+            algorithm: "md5".to_string(),
         }),
     );
     assert!(!hash.ok);

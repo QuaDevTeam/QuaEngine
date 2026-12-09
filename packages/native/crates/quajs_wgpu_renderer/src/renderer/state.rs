@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::audio::AudioBackendTrackStateMap;
 use crate::fonts::FontBackendFaceStateMap;
@@ -20,6 +20,8 @@ pub struct NativeRendererState {
     frame: Option<PreparedNativeFrame>,
     resources: NativeResourceLedger,
     pointer_interaction: NativePointerInteractionState,
+    active_interactive_presses: BTreeMap<u64, String>,
+    hovered_interactive_commands: BTreeMap<u64, String>,
     active_audio_resource_ids: BTreeSet<crate::resources::ResourceId>,
     active_font_resource_ids: BTreeSet<crate::resources::ResourceId>,
     audio_backend_tracks: AudioBackendTrackStateMap,

@@ -5,7 +5,7 @@ import {
 } from '../package-guard'
 import { nativeBytesToWire } from './capabilities'
 
-export type NativeJscRuntimeModuleKind = 'script' | 'scene' | 'enginePlugin' | 'storeMigration'
+export type NativeJscRuntimeModuleKind = 'script' | 'scene' | 'enginePlugin' | 'storeMigration' | 'uiSurface'
 
 export const NATIVE_JSC_GAME_STEP_ENGINE_COMMAND_METHODS = [
   'showDialogue',
@@ -70,7 +70,11 @@ export interface NativeJscRuntimeModuleRecord {
 
 export interface NativeJscSandboxLimits {
   maxModuleBytes: number
-  /** CPU execution budget per entry into JSC. JSC manages heap and stack internally. */
+  /**
+   * Optional CPU execution budget per entry into JSC in milliseconds.
+   * `0` disables the hard execution-time watchdog (recommended default for trusted/generative runtime packages).
+   * Positive integers (`1..=60_000`) enforce a hard interrupt limit for untrusted sandboxes.
+   */
   maxExecutionTimeMs: number
 }
 
@@ -255,7 +259,7 @@ export interface ValidateNativeJscEvaluationRequestOptions {
 
 export const DEFAULT_NATIVE_JSC_SANDBOX_LIMITS: NativeJscSandboxLimits = {
   maxModuleBytes: 4 * 1024 * 1024,
-  maxExecutionTimeMs: 1_000,
+  maxExecutionTimeMs: 0,
 }
 
 export interface CreateNativeJscEvaluationRequestInput {
@@ -638,8 +642,8 @@ export function validateNativeJscEvaluationRequest(
     }
   }
 
-  if (!Number.isSafeInteger(request.limits.maxExecutionTimeMs) || request.limits.maxExecutionTimeMs <= 0 || request.limits.maxExecutionTimeMs > 60_000) {
-    errors.push({ code: 'invalidArguments', assetName, message: 'Native JavaScriptCore maxExecutionTimeMs must be an integer between 1 and 60000.' })
+  if (!Number.isSafeInteger(request.limits.maxExecutionTimeMs) || request.limits.maxExecutionTimeMs < 0 || request.limits.maxExecutionTimeMs > 60_000) {
+    errors.push({ code: 'invalidArguments', assetName, message: 'Native JavaScriptCore maxExecutionTimeMs must be an integer between 0 and 60000 (0 = unlimited).' })
   }
 
   const maxModuleBytes = request.limits.maxModuleBytes

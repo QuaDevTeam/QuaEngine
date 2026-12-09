@@ -215,6 +215,7 @@ pub struct InMemoryNativeHostApi {
     mounted_bundles: Vec<NativeMountedBundleInfo>,
     storage: BTreeMap<String, Vec<u8>>,
     renderer_intents: Vec<NativeRendererIntent>,
+    trusted_public_keys: BTreeMap<String, String>,
 }
 
 impl InMemoryNativeHostApi {
@@ -227,7 +228,32 @@ impl InMemoryNativeHostApi {
             mounted_bundles: Vec::new(),
             storage: BTreeMap::new(),
             renderer_intents: Vec::new(),
+            trusted_public_keys: BTreeMap::new(),
         }
+    }
+
+    /// Register an ECDSA P-384 trusted public key (SPKI PEM, JWK JSON, SPKI DER, or SEC1).
+    pub fn with_trusted_public_key(
+        mut self,
+        key_id: impl Into<String>,
+        public_key_material: impl Into<String>,
+    ) -> Self {
+        self.trusted_public_keys
+            .insert(key_id.into(), public_key_material.into());
+        self
+    }
+
+    pub fn register_trusted_public_key(
+        &mut self,
+        key_id: impl Into<String>,
+        public_key_material: impl Into<String>,
+    ) {
+        self.trusted_public_keys
+            .insert(key_id.into(), public_key_material.into());
+    }
+
+    pub fn remove_trusted_public_key(&mut self, key_id: &str) -> bool {
+        self.trusted_public_keys.remove(key_id).is_some()
     }
 
     pub fn with_asset(mut self, url: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
@@ -402,21 +428,39 @@ impl NativeHostApi for InMemoryNativeHostApi {
             .collect())
     }
 
-    fn hash_bytes(&self, _bytes: &[u8], algorithm: &str) -> NativeHostApiResult<String> {
-        Err(NativeHostApiError::UnsupportedOperation(format!(
-            "Native host hash algorithm \"{}\" is not wired in this host implementation.",
-            algorithm
-        )))
+    fn hash_bytes(&self, bytes: &[u8], algorithm: &str) -> NativeHostApiResult<String> {
+        super::crypto::hash_bytes_hex(bytes, algorithm)
     }
 
     fn verify_signature(
         &self,
-        _request: &NativeSignatureVerifyRequest,
+        request: &NativeSignatureVerifyRequest,
     ) -> NativeHostApiResult<bool> {
-        Err(NativeHostApiError::UnsupportedOperation(
-            "Native host signature verification is not wired in this host implementation."
-                .to_string(),
-        ))
+        if self.trusted_public_keys.is_empty() {
+            return Err(NativeHostApiError::UnsupportedOperation(
+                "No trusted ECDSA P-384 public keys are registered on this native host."
+                    .to_string(),
+            ));
+        }
+        let key_material = if let Some(key_id) = request.key_id.as_deref() {
+            match self.trusted_public_keys.get(key_id) {
+                Some(material) => material,
+                None => return Ok(false),
+            }
+        } else if let Some(material) = self.trusted_public_keys.get("default") {
+            material
+        } else if self.trusted_public_keys.len() == 1 {
+            self.trusted_public_keys.values().next().unwrap()
+        } else {
+            return Ok(false);
+        };
+        let verifying_key = super::crypto::parse_p384_verifying_key(key_material)?;
+        super::crypto::verify_p384_signature(
+            &verifying_key,
+            &request.bytes,
+            &request.signature,
+            request.algorithm.as_deref(),
+        )
     }
 
     fn emit_renderer_intent(&mut self, event: NativeRendererIntent) -> NativeHostApiResult<()> {

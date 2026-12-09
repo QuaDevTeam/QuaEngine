@@ -25,10 +25,10 @@ describe('@quajs/engine-native runtime trust policy host info', () => {
       },
       signature: {
         value: 'base64:AQID',
-        algorithm: 'ed25519',
+        algorithm: 'ecdsa-p384-sha384',
         keyId: 'test-key',
       },
-    }))).resolves.toBe(true)
+    }))).resolves.toMatchObject({ trusted: true })
 
     expect(host.getHostInfo).toHaveBeenCalledTimes(1)
     expect(host.verifySignature).toHaveBeenCalledTimes(1)
@@ -52,7 +52,7 @@ describe('@quajs/engine-native runtime trust policy host info', () => {
             nativeCode: false,
           },
         },
-      }))).resolves.toBe(true)
+      }))).resolves.toMatchObject({ trusted: true })
     }
 
     expect(host.getHostInfo).toHaveBeenCalledTimes(1)

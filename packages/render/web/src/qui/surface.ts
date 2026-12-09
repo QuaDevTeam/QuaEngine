@@ -11,6 +11,7 @@ export interface QuiWebSurfaceOptions {
   pipeline: Pipeline
   assets?: QuaAssets
   elementId: string
+  surfaceKey?: string
   /** Host-owned address when several windows share one pipeline. */
   windowId?: string
   embeds?: Readonly<Record<string, DomEmbedBinding>>
@@ -19,7 +20,7 @@ export interface QuiWebSurfaceOptions {
 
 /** Bind a QuaUI DOM surface to the engine's pipeline and package-aware assets. */
 export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
-  const { assets, container, embeds, elementId, pipeline, resolveEmbed, windowId } = options
+  const { assets, container, embeds, elementId, pipeline, resolveEmbed, surfaceKey, windowId } = options
   const report = (error: unknown) => {
     void pipeline.emit('render/error', { message: String(error), source: 'qui', error })
   }
@@ -29,9 +30,18 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
     resolveEmbed,
     onError: report,
     onIntent(intent) {
-      const metadata = { ...intent.metadata }
-      delete metadata.windowId
-      const payload = { ...metadata, ...(windowId === undefined ? {} : { windowId }), elementId, action: intent.action, choiceId: intent.choiceId }
+      const metadata = intent.metadata ? { ...intent.metadata } : undefined
+      if (metadata) {
+        delete metadata.windowId
+      }
+      const payload = {
+        ...(metadata || {}),
+        ...(windowId === undefined ? {} : { windowId }),
+        ...(surfaceKey ? { surfaceKey } : {}),
+        elementId,
+        action: intent.action,
+        choiceId: intent.choiceId,
+      }
       void pipeline.emit(intent.event === 'choice/select' ? RenderToLogicEvents.USER_CHOICE_SELECT : intent.event, payload).catch(report)
     },
     acquireAsset(image, provenance, revision, onChange) {

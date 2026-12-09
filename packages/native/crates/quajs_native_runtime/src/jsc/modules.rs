@@ -12,6 +12,57 @@ use swc_ecma_parser::{lexer::Lexer, EsSyntax, Parser, StringInput, Syntax};
 use swc_ecma_transforms_base::{fixer::fixer, hygiene::hygiene, resolver};
 use swc_ecma_transforms_module::{path::Resolver, system_js::system_js};
 
+/// Lower a single ESM source string to a System.register module string via SWC.
+pub fn transpile_esm_to_system_js(source: &str, name: &str) -> Result<String> {
+    compile(source, name)
+}
+
+/// Compile a validated multi-module ESM package graph into a direct-execution System.register
+/// script that resolves bare `@quajs/*` specifiers against `globalThis.__quaDirectSharedModules`
+/// (zero JSON serialization overhead for trusted P-384 signed packages inside the resident JSC context).
+pub fn compile_direct_module_bundle(
+    entry_asset: &str,
+    sources: &BTreeMap<String, String>,
+) -> Result<String> {
+    let mut compiled = BTreeMap::new();
+    for (name, source) in sources {
+        compiled.insert(name.clone(), compile(source, name)?);
+    }
+    let mut script = String::from("(() => {\n");
+    script.push_str(include_str!("module-loader.js"));
+    script.push_str(
+        r#"
+const sharedModules = globalThis.__quaDirectSharedModules || globalThis.__quaNativeSharedModules || Object.create(null);
+for (const [specifier, mod] of Object.entries(sharedModules)) {
+  if (!records.has(specifier)) {
+    register(specifier, [], (exportFn) => ({
+      setters: [],
+      execute() {
+        if (mod && typeof mod === 'object') {
+          exportFn(mod);
+          if (!Object.prototype.hasOwnProperty.call(mod, 'default')) {
+            exportFn('default', mod);
+          }
+        }
+      },
+    }));
+  }
+}
+"#,
+    );
+    for (name, source) in &compiled {
+        script.push_str("\nFunction('System', ");
+        script.push_str(&serde_json::to_string(source).unwrap());
+        script.push_str(")(Object.freeze({ register: (deps, declare) => register(");
+        script.push_str(&serde_json::to_string(name).unwrap());
+        script.push_str(", deps, declare) }));\n");
+    }
+    script.push_str("return evaluate(");
+    script.push_str(&serde_json::to_string(entry_asset).unwrap());
+    script.push_str("); })()");
+    Ok(script)
+}
+
 fn compile(source: &str, name: &str) -> Result<String> {
     GLOBALS.set(&Globals::new(), || {
         let cm: Lrc<SourceMap> = Default::default();
@@ -123,4 +174,8 @@ const HELPERS: &[&str] = &[
     "@quajs/plugin-live2d",
     "@quajs/plugin-spine",
     "@quajs/plugin-story-graph",
+    "@quajs/plugin-ui-surface",
+    "@quajs/quaui",
+    "@quajs/quaui/jsx-runtime",
+    "@quajs/quaui/runtime",
 ];

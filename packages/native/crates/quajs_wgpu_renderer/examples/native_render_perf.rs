@@ -165,6 +165,7 @@ fn create_gpu(profile: Profile) -> Result<Gpu, String> {
         },
         force_fallback_adapter: false,
         compatible_surface: None,
+        apply_limit_buckets: false,
     }))
     .map_err(|error| format!("adapter: {error}"))?;
     let info = adapter.get_info();

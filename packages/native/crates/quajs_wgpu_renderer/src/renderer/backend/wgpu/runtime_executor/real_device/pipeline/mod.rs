@@ -80,13 +80,13 @@ pub(super) fn create_real_pipeline(
             shader_location: 5,
         },
     ];
-    let vertex_buffers = [wgpu::VertexBufferLayout {
+    let vertex_buffers = [Some(wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<
             crate::renderer::backend::wgpu::buffer::WgpuNativeRenderBufferVertex,
         >() as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
         attributes: &attributes,
-    }];
+    })];
     let color_targets = [Some(wgpu::ColorTargetState {
         format: target.frame_color_format(),
         blend: blend_state(key.blend),

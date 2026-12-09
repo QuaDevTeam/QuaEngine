@@ -41,6 +41,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@quajs/assets": "workspace:*",
     "@quajs/engine": "workspace:*",
     "@quajs/native-contracts": "workspace:*",
     "@quajs/render-core": "workspace:*"

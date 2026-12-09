@@ -20,7 +20,7 @@ export default defineConfig({
       formats: ['es'],
     },
     rollupOptions: {
-      external: ['@quajs/engine', '@quajs/native-contracts'],
+      external: ['@quajs/assets', '@quajs/engine', '@quajs/native-contracts'],
       output: {
         globals: {},
       },

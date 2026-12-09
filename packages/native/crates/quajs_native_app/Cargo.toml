@@ -64,7 +64,7 @@ serde_json.workspace = true
 sha2.workspace = true
 sha1 = { version = "0.10", optional = true }
 tungstenite = { version = "0.26", optional = true, default-features = false, features = ["handshake"] }
-wgpu = { version = "29.0.3", optional = true, default-features = false, features = ["std", "wgsl"] }
+wgpu = { version = "30", optional = true, default-features = false, features = ["std", "wgsl"] }
 winit = { version = "0.30.12", optional = true }
 wuff = { version = "0.2.6", optional = true }
 

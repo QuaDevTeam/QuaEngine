@@ -190,7 +190,7 @@ describe('native host bridge adapter contracts', () => {
     await expect(host.verifySignature?.({
       bytes: new Uint8Array([1]),
       signature: new Uint8Array([2]),
-      algorithm: 'ed25519',
+      algorithm: 'ecdsa-p384-sha384',
     })).resolves.toBe(true)
     await expect(host.evaluateJscModule?.(createNativeJscEvaluationRequest({
       assetName: 'scripts/opening.js',

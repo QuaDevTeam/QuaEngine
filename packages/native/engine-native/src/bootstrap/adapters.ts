@@ -1,4 +1,12 @@
-import type { RuntimeModuleLoader, RuntimeTrustPolicy } from '@quajs/engine'
+import type { BundleManifest } from '@quajs/assets'
+import type {
+  RuntimeModuleLoader,
+  RuntimePackageContentMode,
+  RuntimePackageExecutionMode,
+  RuntimePackageSideEffectLimits,
+  RuntimeTrustPolicy,
+  RuntimeTrustVerificationResult,
+} from '@quajs/engine'
 import type {
   NativeGuardDynamicBundleRecord,
   NativeGuardRuntimePackageManifest,
@@ -11,6 +19,11 @@ import type { UiFeatureSurfaceEntry } from '@quajs/render-core'
 import type { NativeJscRendererIntentBridge } from '../bridge/renderer'
 import type { NativeSavePreviewCaptureProvider } from '../renderer/save-preview-capture'
 import type { NativeJscHelperCallExecutor, NativeJscHelperModuleRegistry, NativeJscModuleNamespaceResolver, NativeJscPipelineSubscriptionBridge, NativeJscStepContextSerializer, NativeRuntimeModuleEvaluator } from '../runtime/module-loader'
+import {
+  base64UrlDecode,
+  createRuntimePackageSignatureBytes,
+  QUA_RUNTIME_SIGNATURE_ALGORITHM,
+} from '@quajs/assets'
 import { assertNativeRuntimePackageGuard } from '@quajs/native-contracts'
 import { assertNativeRuntimePackageCompatibility } from '../runtime/compatibility'
 import { createNativeHostJscGameStepModuleNamespaceResolver, createNativeHostJscModuleEvaluator, createNativeJscPipelineSubscriptionBridge, createNativeRuntimeModuleLoader } from '../runtime/module-loader'
@@ -32,11 +45,23 @@ export interface NativeEngineBootstrap {
   plugin: NativeHostPlugin
 }
 
+export interface NativeRuntimeKeyTrustPolicy {
+  trustLevel?: 'trusted' | 'sandboxed'
+  contentPolicy?: RuntimePackageContentMode
+  writableExternalScopes?: readonly string[]
+  sideEffectLimits?: RuntimePackageSideEffectLimits
+}
+
 export interface NativeRuntimeAdaptersOptions {
   allowUnsignedInDevelopment?: boolean
   captureSavePreview?: NativeSavePreviewCaptureProvider
+  defaultContentPolicy?: RuntimePackageContentMode
+  defaultExecutionMode?: RuntimePackageExecutionMode
+  defaultSideEffectLimits?: RuntimePackageSideEffectLimits
+  directModuleEvaluator?: NativeRuntimeModuleEvaluator
   featureSurfaces?: readonly UiFeatureSurfaceEntry[]
   hostInfo?: QuaNativeHostInfo
+  keyPolicies?: Readonly<Record<string, NativeRuntimeKeyTrustPolicy>>
   moduleEvaluator?: NativeRuntimeModuleEvaluator
   moduleNamespaceResolver?: NativeJscModuleNamespaceResolver
   jscHelperCallExecutor?: NativeJscHelperCallExecutor
@@ -47,6 +72,7 @@ export interface NativeRuntimeAdaptersOptions {
   jscStepContextSerializer?: NativeJscStepContextSerializer
   requireSignature?: boolean
   runtimeModuleLoader?: RuntimeModuleLoader
+  sandboxModuleEvaluator?: NativeRuntimeModuleEvaluator
   targetBootstrapPackages?: readonly string[]
   targetBundleManifest?: TargetBundleManifest
 }
@@ -73,9 +99,11 @@ export function createNativeRuntimeAdapters(host: QuaNativeHostApi, options: Nat
   return {
     host,
     jscPipelineSubscriptionBridge: pipelineSubscriptionBridge,
-    runtimeModuleLoader: options.runtimeModuleLoader || (moduleEvaluator
+    runtimeModuleLoader: options.runtimeModuleLoader || ((moduleEvaluator || options.directModuleEvaluator || options.sandboxModuleEvaluator)
       ? createNativeRuntimeModuleLoader({
           evaluator: moduleEvaluator,
+          directEvaluator: options.directModuleEvaluator,
+          sandboxEvaluator: options.sandboxModuleEvaluator,
           moduleKinds: moduleNamespaceResolver === options.moduleNamespaceResolver
             ? undefined
             : ['script'],
@@ -105,7 +133,16 @@ export function createNativeEngineBootstrap(host: QuaNativeHostApi, options: Nat
 
 export function createNativeRuntimeTrustPolicy(
   host: QuaNativeHostApi,
-  options: Pick<NativeRuntimeAdaptersOptions, 'allowUnsignedInDevelopment' | 'hostInfo' | 'requireSignature'> = {},
+  options: Pick<
+    NativeRuntimeAdaptersOptions,
+    | 'allowUnsignedInDevelopment'
+    | 'defaultContentPolicy'
+    | 'defaultExecutionMode'
+    | 'defaultSideEffectLimits'
+    | 'hostInfo'
+    | 'keyPolicies'
+    | 'requireSignature'
+  > = {},
 ): RuntimeTrustPolicy {
   let resolvedHostInfo = options.hostInfo
   const getHostInfo = async () => {
@@ -116,7 +153,7 @@ export function createNativeRuntimeTrustPolicy(
   return {
     allowUnsignedInDevelopment: options.allowUnsignedInDevelopment,
     requireSignature: options.requireSignature,
-    async verifyPackage(ctx) {
+    async verifyPackage(ctx): Promise<boolean | RuntimeTrustVerificationResult> {
       const runtimePackage = ctx.package as unknown as NativeGuardRuntimePackageManifest
       assertNativeRuntimePackageGuard({
         package: runtimePackage,
@@ -129,20 +166,57 @@ export function createNativeRuntimeTrustPolicy(
           assertNativeRuntimePackageCompatibility(hostInfo, compatibilityBlock)
         }
       }
-      if (!ctx.package.signature?.value)
-        return true
+      if (!ctx.package.signature?.value) {
+        return {
+          trusted: true,
+          trustLevel: 'trusted',
+          executionMode: options.defaultExecutionMode ?? 'direct',
+          contentPolicy: options.defaultContentPolicy ?? ctx.package.contentMode ?? 'unrestricted',
+          sideEffectLimits: options.defaultSideEffectLimits,
+        }
+      }
+      if (ctx.package.signature.algorithm && ctx.package.signature.algorithm !== QUA_RUNTIME_SIGNATURE_ALGORITHM) {
+        throw new Error(
+          `Runtime package "${ctx.package.id}" uses unsupported signature algorithm "${ctx.package.signature.algorithm}"; QuaEngine requires "${QUA_RUNTIME_SIGNATURE_ALGORITHM}".`,
+        )
+      }
       if (!host.verifySignature)
         throw new Error(`Runtime package "${ctx.package.id}" is signed but the native host does not provide signature verification.`)
-      if (!ctx.package.integrity?.hash)
-        throw new Error(`Runtime package "${ctx.package.id}" is signed but missing integrity metadata for native verification.`)
+      if (!ctx.package.signature.keyId && options.keyPolicies && Object.keys(options.keyPolicies).length > 0)
+        throw new Error(`Runtime package "${ctx.package.id}" must identify its signing key when per-key trust policies are configured.`)
       const signature = decodeSignature(ctx.package.signature.value)
-      const bytes = new TextEncoder().encode(ctx.package.integrity.hash)
-      return await host.verifySignature({
+      const manifestToVerify: BundleManifest = {
+        ...ctx.bundle.manifest,
+        runtimePackage: ctx.package,
+      }
+      const bytes = createRuntimePackageSignatureBytes(manifestToVerify)
+      const verified = await host.verifySignature({
         bytes,
         signature,
         keyId: ctx.package.signature.keyId,
-        algorithm: ctx.package.signature.algorithm,
+        algorithm: ctx.package.signature.algorithm || QUA_RUNTIME_SIGNATURE_ALGORITHM,
       })
+      if (!verified) {
+        return false
+      }
+      const keyPolicy = ctx.package.signature.keyId
+        ? options.keyPolicies?.[ctx.package.signature.keyId]
+        : undefined
+      const trustLevel = keyPolicy?.trustLevel ?? 'trusted'
+      return {
+        trusted: true,
+        keyId: ctx.package.signature.keyId,
+        trustLevel,
+        executionMode: trustLevel === 'sandboxed'
+          ? 'sandboxed'
+          : (options.defaultExecutionMode ?? 'direct'),
+        contentPolicy: keyPolicy?.contentPolicy ?? options.defaultContentPolicy ?? ctx.package.contentMode ?? 'unrestricted',
+        writableExternalScopes: keyPolicy?.writableExternalScopes,
+        sideEffectLimits: {
+          ...(options.defaultSideEffectLimits || {}),
+          ...(keyPolicy?.sideEffectLimits || {}),
+        },
+      }
     },
   }
 }
@@ -194,8 +268,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function decodeSignature(value: string): Uint8Array {
   if (value.startsWith('base64:'))
     return base64ToBytes(value.slice('base64:'.length))
+  if (value.startsWith('base64url:'))
+    return base64UrlDecode(value.slice('base64url:'.length))
   if (/^[0-9a-f]+$/i.test(value) && value.length % 2 === 0)
     return hexToBytes(value)
+  const trimmed = value.trim()
+  if (/^[\w-]+={0,2}$/i.test(trimmed) && trimmed.replace(/=+$/g, '').length % 4 !== 1)
+    return base64UrlDecode(trimmed)
   return new TextEncoder().encode(value)
 }
 

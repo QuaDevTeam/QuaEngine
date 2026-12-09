@@ -73,6 +73,14 @@ export function collectRuntimePackageAssetNames(runtimePackage: NativeGuardRunti
     addAssetName(names, migration.assetName)
     addRuntimeModuleVariantAssetNames(names, migration.variants)
   }
+  for (const surface of runtimePackage.uiSurfaces || []) {
+    addAssetName(names, surface.assetName)
+    for (const qssAsset of surface.qssAssets || []) {
+      addAssetName(names, qssAsset)
+    }
+  }
+  addAssetName(names, runtimePackage.sourceSnapshotAssetName)
+  addAssetName(names, runtimePackage.contract?.typesAssetName)
   for (const assetsByName of Object.values(bundleManifest?.assets || {})) {
     for (const asset of Object.values(assetsByName || {})) {
       addAssetName(names, asset.path)

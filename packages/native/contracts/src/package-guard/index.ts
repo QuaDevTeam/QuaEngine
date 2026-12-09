@@ -70,6 +70,14 @@ export interface NativeGuardAssetInfo {
   [key: string]: unknown
 }
 
+export interface NativeGuardRuntimePackageUiSurfaceManifest {
+  id: string
+  surfaceKey?: string
+  assetName: string
+  qssAssets?: string[]
+  [key: string]: unknown
+}
+
 export interface NativeGuardRuntimePackageManifest {
   id: string
   executableDependencies?: NativeGuardPackageReference[]
@@ -77,7 +85,17 @@ export interface NativeGuardRuntimePackageManifest {
   scripts?: NativeGuardRuntimePackageScriptManifest[]
   scenes?: NativeGuardRuntimePackageSceneManifest[]
   plugins?: NativeGuardRuntimePackagePluginManifest[]
+  uiSurfaces?: NativeGuardRuntimePackageUiSurfaceManifest[]
   storeMigrations?: NativeGuardRuntimePackageStoreMigrationManifest[]
+  contentMode?: string
+  activationMode?: string
+  disables?: unknown[]
+  enables?: unknown[]
+  contract?: {
+    typesAssetName?: string
+    [key: string]: unknown
+  }
+  sourceSnapshotAssetName?: string
   metadata?: Record<string, unknown>
   [key: string]: unknown
 }

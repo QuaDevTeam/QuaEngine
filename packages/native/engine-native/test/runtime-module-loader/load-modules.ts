@@ -13,6 +13,7 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
       'scenes/opening.js': 'export const Scene = {}',
       'plugins/settings.js': 'export class Plugin {}',
       'migrations/save.js': 'export default function migrate() {}',
+      'ui/hud.js': 'export default { id: "hud", render() {} }',
     })
     const evaluated: unknown[] = []
     const loader = createNativeRuntimeModuleLoader({
@@ -47,6 +48,10 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
       id: 'save-v2',
       assetName: 'migrations/save.js',
     }, ctx)).resolves.toEqual(expect.objectContaining({ marker: 'store-migration' }))
+    await expect(loader.loadUiSurfaceModule?.({
+      id: 'hud',
+      assetName: 'ui/hud.js',
+    }, ctx)).resolves.toEqual(expect.objectContaining({ marker: 'ui-surface' }))
 
     expect(calls).toEqual(expect.arrayContaining([
       {
@@ -101,6 +106,40 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
         }),
       }),
     ]))
+  })
+
+  it('routes direct vs sandboxed execution modes to dedicated evaluators', async () => {
+    const { ctx } = createModuleLoadContext({
+      'scripts/opening.js': 'export default function opening() {}',
+    })
+    const calls: string[] = []
+    const loader = createNativeRuntimeModuleLoader({
+      evaluator: () => ({ mode: 'fallback' }),
+      directEvaluator: () => {
+        calls.push('direct')
+        return { mode: 'direct' }
+      },
+      sandboxEvaluator: () => {
+        calls.push('sandboxed')
+        return { mode: 'sandboxed' }
+      },
+    })
+
+    await expect(loader.loadScriptModule?.({
+      id: 'opening',
+      packageId: 'runtime.chapter.native-ui',
+      bundleName: 'runtime.chapter.native-ui',
+      assetName: 'scripts/opening.js',
+    }, { ...ctx, executionMode: 'direct' })).resolves.toEqual({ mode: 'direct' })
+
+    await expect(loader.loadScriptModule?.({
+      id: 'opening',
+      packageId: 'runtime.chapter.native-ui',
+      bundleName: 'runtime.chapter.native-ui',
+      assetName: 'scripts/opening.js',
+    }, { ...ctx, executionMode: 'sandboxed' })).resolves.toEqual({ mode: 'sandboxed' })
+
+    expect(calls).toEqual(['direct', 'sandboxed'])
   })
 
   it('wires a native module evaluator into createNativeRuntimeAdapters', async () => {

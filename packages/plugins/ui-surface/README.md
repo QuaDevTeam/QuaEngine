@@ -1,0 +1,102 @@
+# @quajs/plugin-ui-surface
+
+Logic-layer QuaUI TSX surface plugin for QuaEngine. It compiles TSX and QSS in the logic layer into immutable `NativeUiSurfaceProjection` records written to `view.ui.overlays`, allowing Web, Native (wgpu), Cocos, Godot, and Unity renderers to draw from the same pipeline-driven projection without owning game state.
+
+## Installation and setup
+
+```ts
+import { QuaEngine } from '@quajs/engine'
+import { UiSurfacePlugin } from '@quajs/plugin-ui-surface'
+
+const engine = new QuaEngine()
+const uiSurfaces = new UiSurfacePlugin()
+
+engine.use(uiSurfaces)
+await engine.init()
+```
+
+The plugin ID is `ui-surface` (`UI_SURFACE_PLUGIN_ID`). Retrieve the instance with `engine.getPluginById<UiSurfacePlugin>(UI_SURFACE_PLUGIN_ID)`.
+
+## Defining and opening surfaces
+
+Use `defineUiSurface` for host or runtime-package UI surfaces. Callback props (`onClick`, `onChange`, `onSubmit`, etc.) are bound through QuaUI's `createQuiActions` into `ui/intent` events and dispatched back in the logic layer:
+
+```tsx
+import { Button, Column, Text } from '@quajs/quaui'
+import { defineUiSurface, UiSlot } from '@quajs/plugin-ui-surface'
+
+const statusPanel = defineUiSurface({
+  id: 'status-panel',
+  slot: 'panel',
+  modal: true,
+  watchScopes: ['player:stats'],
+  qss: `
+    .panel { padding: 24px; gap: 12px; background-color: #1c1f26; border-radius: 12px; }
+    .title { font-size: 28px; color: #f5f2eb; }
+  `,
+  render(ctx) {
+    const hp = ctx.getScopeValue<number>('player:stats', 'hp') ?? 100
+    return (
+      <Column id="status-root" className="panel">
+        <Text className="title">{`HP: ${hp}`}</Text>
+        <UiSlot id="status:badges" fallback={<Text>No active effects</Text>} />
+        <Button onClick={() => ctx.close()}>Close</Button>
+      </Column>
+    )
+  },
+})
+
+uiSurfaces.registerSurface(statusPanel)
+await uiSurfaces.openSurface('status-panel')
+```
+
+### Reactive scope subscriptions
+
+- Surfaces can declare scope dependencies via `watchScopes`, or automatically track scopes read through `ctx.getScope(scopeId)` and `ctx.getScopeValue(scopeId, path)` during `render(ctx)`.
+- Whenever a watched scope mutates, locale assets change, slot contributions change, or load/rollback completes, the plugin re-compiles the projection and swaps the callback table atomically only after compilation succeeds.
+
+## Cross-package slot composition (`<UiSlot>`)
+
+Host surfaces and upstream runtime packages can expose extension points with `<UiSlot id="..." />` (alias `name="..."`). Downstream packages either call `registerSlotContribution(slotId, contribution)` or declare `slotTarget` and `order` in `runtimePackage.uiSurfaces[]`:
+
+```tsx
+uiSurfaces.registerSlotContribution('status:badges', {
+  id: 'buff-badge',
+  ownerPackageId: 'dlc-alchemy',
+  priority: 10,
+  watchScopes: ['pkg:dlc-alchemy:buffs'],
+  render(ctx) {
+    const active = ctx.getScopeValue<boolean>('pkg:dlc-alchemy:buffs', 'shield')
+    return active ? <Text>Shield active</Text> : null
+  },
+})
+```
+
+- Contributions are ordered by descending `priority` / `order`.
+- Compiling the tree merges contributor QSS documents and `requiredRuntimePackages`, and tags nodes with `data-qua-surface-key`, `data-qua-package-id`, `data-qua-slot`, and `data-qua-action` provenance metadata.
+- When `compatibilityShims.slotAliases` is configured on the engine, legacy slot IDs resolve to the canonical slot ID.
+
+## Runtime QPK integration and Fault Boundary
+
+- Runtime package surface keys must use slash format `runtime/<packageId>/<surfaceId>` without colons (`createRuntimeSurfaceKey` from `@quajs/assets`).
+- `RuntimeContentManager` invokes `activatePackageSurfaces` during package activation and prevents `additive` packages from overwriting existing surfaces owned by another package or the host.
+- If a runtime package surface throws during `render` or an action callback, the plugin catches the failure and calls `engine.quarantineRuntimePackage(packageId, 'ui-render' | 'ui-intent', error)` instead of crashing the frame. A failing slot contributor is quarantined in isolation while the host surface and remaining contributors stay visible.
+- Disabling a package, surface, or slot contribution via `disableRuntimeTarget` hides it without unloading the package; `enableRuntimeTarget` restores it.
+
+## Save, load, and rollback
+
+Open surface IDs and serializable `props` live in `view.plugins['ui-surface']` (`UiSurfacePluginProjection`). `UiSurfacePlugin` implements `onAfterLoad`, `onAfterRollback`, and `onAfterJump` so active surface runtimes stay aligned with restored state.
+
+## QuaScript decorators and engine helpers
+
+| Decorator | Helper | Arguments | Purpose |
+| --- | --- | --- | --- |
+| `@OpenUiSurface` | `openUiSurfaceWithEngine` | `(surfaceId, props?)` | Open a registered surface with initial `props` |
+| `@UpdateUiSurface` | `updateUiSurfaceWithEngine` | `(surfaceId, propsPatch)` | Patch `props` on an open surface and re-project |
+| `@CloseUiSurface` | `closeUiSurfaceWithEngine` | `(surfaceId)` | Close the surface and clean up subscriptions |
+
+```qs
+@OpenUiSurface("status-panel", { tab: "overview" })
+@UpdateUiSurface("status-panel", { tab: "buffs" })
+@CloseUiSurface("status-panel")
+```

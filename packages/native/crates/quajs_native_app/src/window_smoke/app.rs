@@ -916,10 +916,32 @@ impl NativeWindowSmokeApp {
             return Ok(());
         };
 
-        let result = self.input.dispatch_keyboard_event(
-            product_shell.window_loop_mut().runtime_mut().host_mut(),
-            event,
-        );
+        let (renderer, host) = product_shell
+            .window_loop_mut()
+            .runtime_mut()
+            .renderer_and_host_mut();
+        let key = match &event.logical_key {
+            winit::keyboard::Key::Named(named) => format!("{named:?}"),
+            winit::keyboard::Key::Character(text) => text.to_string(),
+            _ => String::new(),
+        };
+        let code = match event.physical_key {
+            winit::keyboard::PhysicalKey::Code(code) => format!("{code:?}"),
+            _ => String::new(),
+        };
+        let text = event
+            .text
+            .as_deref()
+            .filter(|value| !value.chars().any(char::is_control));
+        let projected = renderer
+            .emit_focused_input(host, &key, &code, text, event.state.is_pressed())
+            .map_err(|error| NativeWindowSmokeError::new(error.message().to_owned()))?;
+        let result = if projected {
+            self.input.record_keyboard_event(event);
+            Ok(())
+        } else {
+            self.input.dispatch_keyboard_event(host, event)
+        };
         self.flush_dev_renderer_intents()?;
         result
     }
@@ -933,10 +955,24 @@ impl NativeWindowSmokeApp {
             return Ok(());
         };
 
-        let result = self.input.dispatch_ime_event(
-            product_shell.window_loop_mut().runtime_mut().host_mut(),
-            event,
-        );
+        let (renderer, host) = product_shell
+            .window_loop_mut()
+            .runtime_mut()
+            .renderer_and_host_mut();
+        let text = if let winit::event::Ime::Commit(text) = event {
+            Some(text.as_str())
+        } else {
+            None
+        };
+        let projected = renderer
+            .emit_focused_input(host, "", "", text, true)
+            .map_err(|error| NativeWindowSmokeError::new(error.message().to_owned()))?;
+        let result = if projected {
+            self.input.record_ime_event(event);
+            Ok(())
+        } else {
+            self.input.dispatch_ime_event(host, event)
+        };
         self.flush_dev_renderer_intents()?;
         result
     }

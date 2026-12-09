@@ -160,6 +160,7 @@ fn output_only_reconfiguration_preserves_the_composited_frame() {
         present_modes: vec![wgpu::PresentMode::Fifo],
         alpha_modes: vec![wgpu::CompositeAlphaMode::Opaque],
         usages: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format_capabilities: vec![],
     };
     let before = device.frame_target_snapshot();
     for hdr in [true, false] {

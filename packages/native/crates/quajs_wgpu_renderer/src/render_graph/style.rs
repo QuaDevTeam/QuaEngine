@@ -371,6 +371,41 @@ pub struct UiControlDrawParam {
     pub selected_index: usize,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UiNodeEventsDrawParam {
+    pub key_down: Option<RendererIntent>,
+    pub pointer_down: Option<RendererIntent>,
+    pub pointer_up: Option<RendererIntent>,
+    pub pointer_move: Option<RendererIntent>,
+    pub pointer_enter: Option<RendererIntent>,
+    pub pointer_leave: Option<RendererIntent>,
+    pub scroll: Option<RendererIntent>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UiTextFieldDrawParam {
+    pub value: String,
+    pub placeholder: Option<String>,
+    pub max_length: Option<u32>,
+    pub multiline: bool,
+    pub change: Option<RendererIntent>,
+    pub submit: Option<RendererIntent>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiToggleKind {
+    Checkbox,
+    Radio,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UiToggleDrawParam {
+    pub kind: UiToggleKind,
+    pub checked: bool,
+    pub indeterminate: bool,
+    pub change: Option<RendererIntent>,
+}
+
 impl UiControlDrawParam {
     pub fn selected_option(&self) -> Option<&UiControlOptionDrawParam> {
         self.options.get(self.selected_index)

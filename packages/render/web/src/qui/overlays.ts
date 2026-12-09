@@ -3,7 +3,7 @@ import type { Pipeline } from '@quajs/pipeline'
 import type { NativeUiSurfaceEmbedProjection, NativeUiSurfaceNodeProjection } from '@quajs/quaui/runtime'
 import type { DomEmbedBinding, DomEmbedMountContext } from '@quajs/quaui/web'
 import type { QuaViewProjection, UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
-import { createUiFeatureSurfaceOverlays, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
+import { createUiFeatureSurfaceOverlays, matchesQuiSurfaceKey, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { registerQuiGamepadHost } from './gamepad'
 import { createQuiWebSurface } from './surface'
 
@@ -12,8 +12,12 @@ export interface QuiWebOverlayHostOptions {
   windowId?: string
   pipeline: Pipeline
   assets?: QuaAssets
-  /** Explicit opt-in. Unregistered surface keys are left to other renderer plugins. */
-  surfaceKeys: readonly string[]
+  /** Explicit opt-in for static surface keys. Unregistered static keys are left to other renderer plugins. */
+  surfaceKeys?: readonly string[]
+  /** Optional prefix opt-ins (e.g. `['custom/']`). */
+  surfaceKeyPrefixes?: readonly string[]
+  /** Allow dynamic QPK runtime surfaces (`runtime/<packageId>/<surfaceId>`). Defaults to `true`. */
+  allowRuntimeSurfaces?: boolean
   features?: readonly UiFeatureSurfaceEntry[]
   embeds?: Readonly<Record<string, DomEmbedBinding>>
   resolveEmbed?: (embed: Readonly<NativeUiSurfaceEmbedProjection>, context: DomEmbedMountContext) => DomEmbedBinding | undefined
@@ -24,8 +28,16 @@ export function createQuiWebOverlayHost(options: QuiWebOverlayHostOptions) {
   const unregisterGamepadHost = registerQuiGamepadHost(options.pipeline, options.container)
   const surfaces = new Map<string, { host: HTMLElement, renderer: ReturnType<typeof createQuiWebSurface> }>()
   const embedOverrides = new Map<string, DomEmbedBinding | undefined>()
+  const dynamicSurfaceKeys = new Set<string>(options.surfaceKeys || [])
   let clearedAllEmbeds = false
   return {
+    registerSurfaceKey(key: string) {
+      if (key)
+        dynamicSurfaceKeys.add(key)
+    },
+    unregisterSurfaceKey(key: string) {
+      dynamicSurfaceKeys.delete(key)
+    },
     setEmbed(key: string, binding: DomEmbedBinding | undefined) {
       embedOverrides.set(key, binding)
       for (const surface of surfaces.values())
@@ -38,9 +50,15 @@ export function createQuiWebOverlayHost(options: QuiWebOverlayHostOptions) {
         surface.renderer.clearEmbeds()
     },
     update(view: Readonly<QuaViewProjection>) {
+      const effectiveKeys = Array.from(dynamicSurfaceKeys)
       const overlays: UiFeatureSurfaceOverlay[] = [
         ...Object.entries(view.ui.overlays || {}).flatMap(([elementId, overlay]) =>
-          overlay.surface && options.surfaceKeys.includes(overlay.surface.key)
+          overlay.surface && matchesQuiSurfaceKey(overlay.surface.key, {
+            surfaceKeys: effectiveKeys.length > 0 ? effectiveKeys : options.surfaceKeys,
+            surfaceKeyPrefixes: options.surfaceKeyPrefixes,
+            allowRuntimeSurfaces: options.allowRuntimeSurfaces,
+            contentPackageId: typeof overlay.contentPackageId === 'string' ? overlay.contentPackageId : undefined,
+          })
             ? [{ ...overlay, renderMode: 'render-only' as const, elementId, surface: overlay.surface }]
             : []),
         ...createUiFeatureSurfaceOverlays(view as unknown as Record<string, unknown>, options.features),
@@ -55,12 +73,17 @@ export function createQuiWebOverlayHost(options: QuiWebOverlayHostOptions) {
           const container = options.container.ownerDocument.createElement('div')
           container.style.cssText = 'position:absolute;inset:0;pointer-events:none;'
           container.dataset.quiSurface = overlay.elementId
+          container.dataset.quaSurfaceKey = overlay.surface.key
+          if (typeof overlay.contentPackageId === 'string') {
+            container.dataset.quaPackageId = overlay.contentPackageId
+          }
           options.container.append(container)
           const renderer = createQuiWebSurface({
             ...options,
             embeds: clearedAllEmbeds ? undefined : options.embeds,
             container,
             elementId: overlay.elementId,
+            surfaceKey: overlay.surface.key,
           })
           for (const [key, binding] of embedOverrides)
             renderer.setEmbed(key, binding)

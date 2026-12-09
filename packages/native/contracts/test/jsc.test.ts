@@ -46,20 +46,40 @@ describe('native JavaScriptCore contracts', () => {
   })
 
   it('allows sandbox limit overrides while preserving defaults', () => {
+    expect(DEFAULT_NATIVE_JSC_SANDBOX_LIMITS.maxExecutionTimeMs).toBe(0)
     expect(createNativeJscEvaluationRequest({
       assetName: 'scripts/opening.js',
       bundleName: 'runtime.chapter.native-ui',
       packageId: 'runtime.chapter.native-ui',
-      kind: 'script',
+      kind: 'uiSurface',
       code: '',
       bytes: new Uint8Array(),
       limits: {
         maxModuleBytes: 1024,
+        maxExecutionTimeMs: 500,
       },
     }).limits).toEqual({
       ...DEFAULT_NATIVE_JSC_SANDBOX_LIMITS,
       maxModuleBytes: 1024,
+      maxExecutionTimeMs: 500,
     })
+
+    const invalid = validateNativeJscEvaluationRequest({
+      ...createNativeJscEvaluationRequest({
+        assetName: 'scripts/opening.js',
+        bundleName: 'runtime.chapter.native-ui',
+        packageId: 'runtime.chapter.native-ui',
+        kind: 'script',
+        code: '',
+        bytes: new Uint8Array(),
+      }),
+      limits: {
+        maxModuleBytes: 1024,
+        maxExecutionTimeMs: -1,
+      },
+    })
+    expect(invalid.ok).toBe(false)
+    expect(invalid.errors.map(error => error.code)).toContain('invalidArguments')
   })
 
   it('creates and validates package-local JavaScriptCore module graphs', () => {

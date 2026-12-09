@@ -1,0 +1,353 @@
+/** @jsxImportSource @quajs/quaui */
+import type { AssetRuntimeAdapter, BundleManifest } from '@quajs/assets'
+import type { RuntimeModuleLoader } from '@quajs/engine'
+import { MemoryAssetStorage } from '@quajs/assets'
+import {
+  getUiOverlayHostProjection,
+  LogicToRenderEvents,
+  QuaEngine,
+  RenderToLogicEvents,
+  UiOverlayPlugin,
+} from '@quajs/engine'
+import { Button, Column, Text } from '@quajs/quaui'
+import { afterEach, describe, expect, it } from 'vitest'
+import { defineUiSurface, UiSlot, UiSurfacePlugin } from '../src/index'
+
+async function sha256Hex(data: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(data))
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+}
+
+function createQpkBytes(manifest: BundleManifest, files: Record<string, Uint8Array>): Uint8Array {
+  const encoder = new TextEncoder()
+  const chunks: Uint8Array[] = []
+  let assetBytesTotal = 0
+  for (const [path, data] of Object.entries(files)) {
+    const pathBytes = encoder.encode(path)
+    const entry = new Uint8Array(4 + pathBytes.length + 4 + data.length)
+    const view = new DataView(entry.buffer)
+    view.setUint32(0, pathBytes.length, true)
+    entry.set(pathBytes, 4)
+    view.setUint32(4 + pathBytes.length, data.length, true)
+    entry.set(data, 8 + pathBytes.length)
+    chunks.push(entry)
+    assetBytesTotal += entry.length
+  }
+  const manifestBytes = encoder.encode(JSON.stringify(manifest))
+  const header = new Uint8Array(32)
+  const headerView = new DataView(header.buffer)
+  header.set([0x51, 0x50, 0x4B, 0x00], 0)
+  headerView.setUint32(4, 1, true)
+  headerView.setUint32(8, 0, true)
+  headerView.setUint32(12, 32, true)
+  headerView.setBigUint64(16, BigInt(32 + assetBytesTotal), true)
+  headerView.setBigUint64(24, BigInt(manifestBytes.length), true)
+  const out = new Uint8Array(32 + assetBytesTotal + manifestBytes.length)
+  out.set(header, 0)
+  let offset = 32
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.length
+  }
+  out.set(manifestBytes, offset)
+  return out
+}
+
+function createMemoryAdapter(): AssetRuntimeAdapter {
+  return {
+    name: 'ui-surface-test',
+    storage: new MemoryAssetStorage(),
+    crypto: { sha256: sha256Hex },
+  }
+}
+
+describe('@quajs/plugin-ui-surface', () => {
+  const engines: QuaEngine[] = []
+
+  afterEach(async () => {
+    while (engines.length > 0) {
+      await engines.pop()?.destroy().catch(() => {})
+    }
+    QuaEngine.resetInstance()
+  })
+
+  it('compiles TSX surfaces with direct onClick callbacks, projects pure JSON via pipeline, reacts to scope updates, composes cross-package UiSlots, and isolates slot/intent faults', async () => {
+    const qssBytes = new TextEncoder().encode('.hud-root { padding: 12px; }')
+    const qssHash = await sha256Hex(qssBytes)
+
+    const pkgABytes = createQpkBytes({
+      name: 'pkg-a',
+      version: '1.0.0',
+      bundler: 'quack',
+      created: '2026-01-01T00:00:00Z',
+      format: 'qpk',
+      bundleVersion: 1,
+      buildNumber: 'b1',
+      locales: ['default'],
+      defaultLocale: 'default',
+      assets: {
+        data: {
+          'hud.qss': {
+            name: 'hud.qss',
+            path: 'assets/data/hud.qss',
+            relativePath: 'data/hud.qss',
+            size: qssBytes.byteLength,
+            hash: qssHash,
+            type: 'data',
+            locales: ['default'],
+          },
+        },
+      },
+      runtimePackage: {
+        id: 'pkg-a',
+        version: '1.0.0',
+        uiSurfaces: [{
+          id: 'status-hud',
+          assetName: 'ui/status-hud.js',
+          qssAssets: ['hud.qss'],
+          slot: 'hud',
+          modal: false,
+          watchScopes: ['player:stats'],
+          openOnActivate: true,
+        }],
+      },
+    }, { 'assets/data/hud.qss': qssBytes })
+
+    const pkgBBytes = createQpkBytes({
+      name: 'pkg-b',
+      version: '1.0.0',
+      bundler: 'quack',
+      created: '2026-01-01T00:00:00Z',
+      format: 'qpk',
+      bundleVersion: 1,
+      buildNumber: 'b1',
+      locales: ['default'],
+      defaultLocale: 'default',
+      assets: {},
+      runtimePackage: {
+        id: 'pkg-b',
+        version: '1.0.0',
+      },
+    }, {})
+
+    let throwInCallback = false
+    const faults: any[] = []
+    const loader: RuntimeModuleLoader = {
+      async loadUiSurfaceModule() {
+        return {
+          default: defineUiSurface({
+            id: 'status-hud',
+            render(ctx) {
+              const gold = ctx.getScopeValue<number>('player:stats', 'gold') ?? 0
+              return (
+                <Column id="hud-root" class="hud-root" width={360} height={180}>
+                  <Text id="gold-label">{`Gold: ${gold}`}</Text>
+                  <Button
+                    id="add-gold"
+                    onClick={() => {
+                      if (throwInCallback) {
+                        throw new Error('bad-button-handler')
+                      }
+                      ctx.engine.patchScopeState('player:stats', { gold: gold + 10 })
+                    }}
+                  >
+                    +10
+                  </Button>
+                  <UiSlot id="hud:badges" />
+                </Column>
+              )
+            },
+          }),
+        }
+      },
+    }
+
+    const engine = new QuaEngine({
+      appVersion: '1.0.0',
+      assets: { adapter: createMemoryAdapter() },
+      saves: { preview: { defaults: { mode: 'disabled' } } },
+      runtimeModuleLoader: loader,
+      trustPolicy: { allowUnsignedInDevelopment: true },
+    })
+    engines.push(engine)
+    const uiSurface = new UiSurfacePlugin()
+    engine.use(new UiOverlayPlugin())
+    engine.use(uiSurface)
+    await engine.init()
+    engine.getPipeline().on(LogicToRenderEvents.RUNTIME_PACKAGE_FAULT, (c: any) => faults.push(c.event.payload))
+
+    engine.defineScope('player:stats', { initialState: { gold: 50 }, externalAccess: 'write' })
+
+    // Load pkg-a (opens status-hud automatically as a non-modal HUD without hijacking scene!)
+    await engine.loadRuntimePackageFromBytes(pkgABytes, 'pkg-a.qpk')
+    expect(getUiOverlayHostProjection(engine)).toBeUndefined()
+
+    // Check projected pure-JSON overlay uses canonical slash key `runtime/pkg-a/status-hud`
+    const overlay1 = engine.getViewState().ui.overlays?.['ui-surface-status-hud'] as any
+    expect(overlay1.surface.key).toBe('runtime/pkg-a/status-hud')
+    expect(overlay1.contentPackageId).toBe('pkg-a')
+    const buttonNode = overlay1.surface.projection.root.children.find((n: any) => n.id === 'add-gold')
+    expect(buttonNode.intent.event).toBe('ui/intent')
+    expect(buttonNode.intent.action).toMatch(/^cb\./)
+    expect(buttonNode.intent.action).not.toContain(':')
+
+    // Simulate renderer emitting pure JSON ui/intent over @quajs/pipeline -> triggers TSX callback!
+    await engine.getPipeline().receive({
+      type: RenderToLogicEvents.UI_INTENT,
+      payload: {
+        surfaceKey: overlay1.surface.key,
+        action: buttonNode.intent.action,
+      },
+    })
+    // Wait a microtask for reactive watchScopes re-projection
+    await new Promise(resolve => queueMicrotask(resolve))
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(engine.getScopeValue('player:stats', 'gold')).toBe(60)
+    const overlay2 = engine.getViewState().ui.overlays?.['ui-surface-status-hud'] as any
+    expect(overlay2.surface.projection.root.children.find((n: any) => n.id === 'gold-label').text).toBe('Gold: 60')
+
+    // Cross-package UiSlot contribution from pkg-b merges provenance into requiredRuntimePackages
+    await engine.loadRuntimePackageFromBytes(pkgBBytes, 'pkg-b.qpk')
+    let throwInSlot = false
+    uiSurface.registerSlotContribution('hud:badges', {
+      id: 'pkg-b-vip-badge',
+      ownerPackageId: 'pkg-b',
+      render() {
+        if (throwInSlot) {
+          throw new Error('slot-render-crash')
+        }
+        return <Text id="vip-badge">VIP</Text>
+      },
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    const overlay3 = engine.getViewState().ui.overlays?.['ui-surface-status-hud'] as any
+    expect(overlay3.requiredRuntimePackages).toContain('pkg-a')
+    expect(overlay3.requiredRuntimePackages).toContain('pkg-b')
+    expect(overlay3.surface.projection.root.children.some((n: any) => n.id === 'vip-badge')).toBe(true)
+
+    // Fault Boundary for <UiSlot>: pkg-b throws during render -> ONLY pkg-b quarantined, pkg-a HUD stays alive!
+    throwInSlot = true
+    await uiSurface.projectSurface('status-hud')
+    expect(engine.isRuntimeTargetDisabled('package', 'pkg-b')).toBe(true)
+    expect(engine.isRuntimeTargetDisabled('package', 'pkg-a')).toBe(false)
+    expect(faults.some(f => f.packageId === 'pkg-b' && f.phase === 'ui-render')).toBe(true)
+
+    // Fault Boundary for ui/intent callback: pkg-a button throws -> pkg-a quarantined & overlay hidden!
+    throwInCallback = true
+    const latestBtn = (engine.getViewState().ui.overlays?.['ui-surface-status-hud'] as any).surface.projection.root.children.find((n: any) => n.id === 'add-gold')
+    await engine.getPipeline().receive({
+      type: RenderToLogicEvents.UI_INTENT,
+      payload: {
+        surfaceKey: 'runtime/pkg-a/status-hud',
+        action: latestBtn.intent.action,
+      },
+    })
+    expect(engine.isRuntimeTargetDisabled('package', 'pkg-a')).toBe(true)
+    expect(engine.getViewState().ui.overlays?.['ui-surface-status-hud']).toBeUndefined()
+  })
+
+  it('re-projects on locale change, unpacks flat metadata on ui/intent, and quarantines ONLY the slot contributor when its callback throws', async () => {
+    const pkgBBytes = createQpkBytes({
+      name: 'pkg-slot-fault',
+      version: '1.0.0',
+      bundler: 'quack',
+      created: '2026-01-01T00:00:00Z',
+      format: 'qpk',
+      bundleVersion: 1,
+      buildNumber: 'b1',
+      locales: ['default'],
+      defaultLocale: 'default',
+      assets: {},
+      runtimePackage: {
+        id: 'pkg-slot-fault',
+        version: '1.0.0',
+      },
+    }, {})
+
+    const engine = new QuaEngine({
+      appVersion: '1.0.0',
+      assets: { adapter: createMemoryAdapter() },
+      saves: { preview: { defaults: { mode: 'disabled' } } },
+      trustPolicy: { allowUnsignedInDevelopment: true },
+    })
+    engines.push(engine)
+    const uiSurface = new UiSurfacePlugin()
+    engine.use(new UiOverlayPlugin())
+    engine.use(uiSurface)
+    await engine.init()
+
+    const receivedMeta: unknown[] = []
+    uiSurface.registerSurface({
+      id: 'host-panel',
+      render(ctx) {
+        return (
+          <Column id="host-root" width={300} height={200}>
+            <Text id="loc-text">{`Locale: ${ctx.locale}`}</Text>
+            <Button
+              id="meta-btn"
+              onClick={(payload) => {
+                receivedMeta.push(payload.metadata)
+              }}
+            >
+              Inspect
+            </Button>
+            <UiSlot id="host:actions" />
+          </Column>
+        )
+      },
+    })
+    await uiSurface.openSurface('host-panel')
+
+    // Locale change re-projects open surface automatically.
+    await engine.setLocale('ja-JP')
+    await new Promise(resolve => setTimeout(resolve, 10))
+    const locOverlay = engine.getViewState().ui.overlays?.['ui-surface-host-panel'] as any
+    expect(locOverlay.surface.projection.root.children.find((n: any) => n.id === 'loc-text').text).toBe('Locale: ja-jp')
+
+    // Top-level spread metadata on ui/intent (Web/WGPU style) reaches TSX callback as payload.metadata.
+    const metaBtn = locOverlay.surface.projection.root.children.find((n: any) => n.id === 'meta-btn')
+    await engine.getPipeline().receive({
+      type: RenderToLogicEvents.UI_INTENT,
+      payload: {
+        surfaceKey: locOverlay.surface.key,
+        action: metaBtn.intent.action,
+        value: 'typed-text',
+        checked: true,
+      },
+    })
+    expect(receivedMeta).toEqual([{ value: 'typed-text', checked: true }])
+
+    // Slot contribution button callback throwing inside Host surface quarantines ONLY pkg-slot-fault!
+    await engine.loadRuntimePackageFromBytes(pkgBBytes, 'pkg-slot-fault.qpk')
+    uiSurface.registerSlotContribution('host:actions', {
+      id: 'bad-slot-btn',
+      ownerPackageId: 'pkg-slot-fault',
+      render() {
+        return (
+          <Button
+            id="crash-btn"
+            onClick={() => {
+              throw new Error('contributor-callback-crash')
+            }}
+          >
+            Boom
+          </Button>
+        )
+      },
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    const withSlotOverlay = engine.getViewState().ui.overlays?.['ui-surface-host-panel'] as any
+    const crashBtn = withSlotOverlay.surface.projection.root.children.find((n: any) => n.id === 'crash-btn')
+    expect(crashBtn).toBeDefined()
+
+    await engine.getPipeline().receive({
+      type: RenderToLogicEvents.UI_INTENT,
+      payload: {
+        surfaceKey: withSlotOverlay.surface.key,
+        action: crashBtn.intent.action,
+      },
+    })
+    expect(engine.isRuntimeTargetDisabled('package', 'pkg-slot-fault')).toBe(true)
+    expect(engine.getViewState().ui.overlays?.['ui-surface-host-panel']).toBeDefined()
+  })
+})

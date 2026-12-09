@@ -4,7 +4,7 @@ import type { ScenePaintState } from '@quajs/quaui/scene'
 import type { UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
 import type { SceneHostNode } from '@quajs/scene-host'
 import { paintSceneNode, renderSceneSurface } from '@quajs/quaui/scene'
-import { clientPointToStageLogical, createUiFeatureSurfaceOverlays, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
+import { clientPointToStageLogical, createUiFeatureSurfaceOverlays, matchesQuiSurfaceKey, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { defineSceneRendererPlugin } from './plugins/core'
 import { createSceneProjectionTask } from './plugins/projection-task'
 import { createSceneSurfaceEmbed } from './qui-embed'
@@ -13,7 +13,10 @@ import { createSceneSelectPopup } from './qui-select'
 import { runtimePackageCandidatesFromMetadata } from './utils'
 
 export interface QuiSceneRendererOptions {
-  surfaceKeys: readonly string[]
+  surfaceKeys?: readonly string[]
+  surfaceKeyPrefixes?: readonly string[]
+  /** Allow dynamic QPK runtime surfaces (`runtime/<packageId>/<surfaceId>`). Defaults to `true`. */
+  allowRuntimeSurfaces?: boolean
   features?: readonly UiFeatureSurfaceEntry[]
 }
 interface ScrollAxis {
@@ -31,6 +34,7 @@ interface QuiSceneEntry {
   node: Node
   hostNode: SceneHostNode
   elementId: string
+  surfaceKey: string
   x: number
   y: number
   parentId: string
@@ -100,7 +104,15 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }
         const visibleScrollKeys = new Set<string>()
         const overlays: UiFeatureSurfaceOverlay[] = [
-          ...Object.entries(view.ui.overlays || {}).flatMap(([elementId, overlay]) => overlay.surface && options.surfaceKeys.includes(overlay.surface.key) ? [{ ...overlay, renderMode: 'render-only' as const, elementId, surface: overlay.surface }] : []),
+          ...Object.entries(view.ui.overlays || {}).flatMap(([elementId, overlay]) =>
+            overlay.surface && matchesQuiSurfaceKey(overlay.surface.key, {
+              surfaceKeys: options.surfaceKeys,
+              surfaceKeyPrefixes: options.surfaceKeyPrefixes,
+              allowRuntimeSurfaces: options.allowRuntimeSurfaces,
+              contentPackageId: typeof overlay.contentPackageId === 'string' ? overlay.contentPackageId : undefined,
+            })
+              ? [{ ...overlay, renderMode: 'render-only' as const, elementId, surface: overlay.surface }]
+              : []),
           ...createUiFeatureSurfaceOverlays(view as unknown as Record<string, unknown>, options.features),
         ]
         for (const overlay of overlays) {
@@ -122,7 +134,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
             nodes: scene.host.nodes,
             stateFor: node => focus?.elementId === overlay.elementId && focus.nodeId === node.id ? 'focus-visible' : undefined,
             onNode(node, hostNode, parentNode, origin, style, placement) {
-              const entry = { node, hostNode, elementId: overlay.elementId, ...origin, ...placement, parentId: parentNode.id }
+              const entry = { node, hostNode, elementId: overlay.elementId, surfaceKey: overlay.surface.key, ...origin, ...placement, parentId: parentNode.id }
               entries.set(hostNode.id, entry)
               states.set(entry, isFocused(entry) ? 'focus-visible' : undefined)
               setMetadata(entry, style)
@@ -168,9 +180,25 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
             scrollPositions.delete(key)
         }
       })
-      const dispatch = async (intent: Intent | undefined, elementId: string) => {
-        if (intent)
-          await context.getPipeline().emit(intent.event, { ...intent.metadata, elementId, action: intent.action, choiceId: intent.choiceId })
+      const dispatch = async (
+        intent: Intent | undefined,
+        elementId: string,
+        surfaceKey?: string,
+        extraMetadata?: Record<string, boolean | null | number | string>,
+      ) => {
+        if (intent) {
+          const mergedMetadata = extraMetadata
+            ? { ...(intent.metadata || {}), ...extraMetadata }
+            : intent.metadata
+          await context.getPipeline().emit(intent.event, {
+            ...(mergedMetadata || {}),
+            metadata: mergedMetadata,
+            elementId,
+            ...(surfaceKey ? { surfaceKey } : {}),
+            action: intent.action,
+            choiceId: intent.choiceId,
+          })
+        }
       }
       const displayedBounds = (entry: QuiSceneEntry) => {
         const bounds = { ...entry.node.bounds, x: 0, y: 0 }
@@ -289,10 +317,61 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           clearHover()
           pressed = undefined
         }
+        if (event.kind === 'keyboard' && event.phase === 'down' && context.getViewState().ui.visible !== false) {
+          const focusedEntry = focus && [...entries.values()].find(isFocused)
+          if (focusedEntry && !focusedEntry.node.accessibility?.disabled) {
+            const key = typeof event.key === 'string' ? event.key : String(event.metadata?.key ?? '')
+            const code = typeof event.code === 'string' ? event.code : String(event.metadata?.code ?? key)
+            if (focusedEntry.node.events?.keyDown) {
+              await dispatch(focusedEntry.node.events.keyDown, focusedEntry.elementId, focusedEntry.surfaceKey, { key, code })
+            }
+            const control = focusedEntry.node.control
+            if (control?.kind === 'textField') {
+              const chars = Array.from(control.value)
+              const imeText = typeof event.metadata?.text === 'string' ? event.metadata.text : undefined
+              if (imeText && control.change) {
+                const combined = Array.from(`${control.value}${imeText}`)
+                const truncated = control.maxLength !== undefined ? combined.slice(0, control.maxLength).join('') : combined.join('')
+                await dispatch(control.change, focusedEntry.elementId, focusedEntry.surfaceKey, { value: truncated })
+              }
+              else if (key === 'Enter' && !control.multiline) {
+                if (control.submit)
+                  await dispatch(control.submit, focusedEntry.elementId, focusedEntry.surfaceKey, { value: control.value })
+              }
+              else if (key === 'Backspace') {
+                if (control.change) {
+                  chars.pop()
+                  await dispatch(control.change, focusedEntry.elementId, focusedEntry.surfaceKey, { value: chars.join('') })
+                }
+              }
+              else if (key === 'Enter' && control.multiline && control.change) {
+                const next = control.maxLength === undefined || chars.length < control.maxLength
+                  ? `${control.value}\n`
+                  : control.value
+                await dispatch(control.change, focusedEntry.elementId, focusedEntry.surfaceKey, { value: next })
+              }
+              else if (key.length === 1 && control.change) {
+                const next = control.maxLength === undefined || chars.length < control.maxLength
+                  ? `${control.value}${key}`
+                  : control.value
+                await dispatch(control.change, focusedEntry.elementId, focusedEntry.surfaceKey, { value: next })
+              }
+            }
+          }
+          return
+        }
         if (event.kind !== 'pointer' || event.x === undefined || event.y === undefined || context.getViewState().ui.visible === false)
           return
         const point = clientPointToStageLogical(context.scene.getStageLayout(), { clientX: event.x, clientY: event.y })
         if (!point.insideStage) {
+          const prevEntry = hovered ? entries.get(hovered) : undefined
+          if (prevEntry?.node.events?.pointerLeave) {
+            const prevBounds = displayedBounds(prevEntry)
+            await dispatch(prevEntry.node.events.pointerLeave, prevEntry.elementId, prevEntry.surfaceKey, {
+              x: point.x - prevBounds.x,
+              y: point.y - prevBounds.y,
+            })
+          }
           clearHover()
           if (event.phase === 'up')
             pressed = undefined
@@ -312,24 +391,62 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           const scale = context.scene.getStageLayout().scale
           const dx = Number(event.metadata?.deltaX || 0) / scale
           const dy = Number(event.metadata?.deltaY || 0) / scale
-          if (Number.isFinite(dx) && Number.isFinite(dy))
+          if (Number.isFinite(dx) && Number.isFinite(dy)) {
             scrollTo(scroll, state.x.offset + dx, state.y.offset + dy)
+            if (scroll.node.events?.scroll) {
+              await dispatch(scroll.node.events.scroll, scroll.elementId, scroll.surfaceKey, {
+                scrollX: state.x.offset,
+                scrollY: state.y.offset,
+              })
+            }
+          }
           return
         }
         if (hovered && hovered !== hit?.node.id) {
           const previous = entries.get(hovered)
-          if (previous)
+          if (previous) {
             paint(previous)
+            if (previous.node.events?.pointerLeave && !previous.node.accessibility?.disabled) {
+              const prevBounds = displayedBounds(previous)
+              await dispatch(previous.node.events.pointerLeave, previous.elementId, previous.surfaceKey, {
+                x: point.x - prevBounds.x,
+                y: point.y - prevBounds.y,
+              })
+            }
+          }
         }
+        const enteredNew = entry && hovered !== hit?.node.id
         hovered = hit?.node.id
+        if (enteredNew && entry.node.events?.pointerEnter && !entry.node.accessibility?.disabled) {
+          const entryBounds = displayedBounds(entry)
+          await dispatch(entry.node.events.pointerEnter, entry.elementId, entry.surfaceKey, {
+            x: point.x - entryBounds.x,
+            y: point.y - entryBounds.y,
+          })
+        }
         if (event.phase === 'down') {
-          setFocus()
+          setFocus(entry?.node.control?.kind === 'textField' ? entry : undefined)
           pressed = entry?.hostNode.id
         }
         if (!entry || entry.node.accessibility?.disabled) {
           if (event.phase === 'up')
             pressed = undefined
           return
+        }
+        const entryBounds = displayedBounds(entry)
+        const pointerMeta = {
+          x: point.x - entryBounds.x,
+          y: point.y - entryBounds.y,
+          button: Number(event.metadata?.button ?? 0),
+        }
+        if (event.phase === 'move' && entry.node.events?.pointerMove) {
+          await dispatch(entry.node.events.pointerMove, entry.elementId, entry.surfaceKey, pointerMeta)
+        }
+        if (event.phase === 'down' && entry.node.events?.pointerDown) {
+          await dispatch(entry.node.events.pointerDown, entry.elementId, entry.surfaceKey, pointerMeta)
+        }
+        if (event.phase === 'up' && entry.node.events?.pointerUp) {
+          await dispatch(entry.node.events.pointerUp, entry.elementId, entry.surfaceKey, pointerMeta)
         }
         paint(entry, event.phase === 'down' ? 'active' : 'hover')
         if (event.phase !== 'up')
@@ -338,10 +455,13 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         pressed = undefined
         if (!clicked)
           return
-        const bounds = displayedBounds(entry)
+        const bounds = entryBounds
         const control = entry.node.control
         if (!control) {
-          await dispatch(entry.node.intent, entry.elementId)
+          await dispatch(entry.node.intent, entry.elementId, entry.surfaceKey)
+        }
+        else if (control.kind === 'textField') {
+          setFocus(entry)
         }
         else if (control.kind === 'select') {
           const chevron = [...entries.values()].find(child => child.node.id === control.parts?.chevron && child.elementId === entry.elementId)
@@ -353,17 +473,17 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           setChevron('chevron-up')
         }
         else if (control.kind === 'switch') {
-          await dispatch(control.options[control.selectedIndex === 1 ? 0 : 1]?.intent, entry.elementId)
+          await dispatch(control.options[control.selectedIndex === 1 ? 0 : 1]?.intent, entry.elementId, entry.surfaceKey)
         }
         else if (control.kind === 'range') {
           const index = Math.round(Math.max(0, Math.min(1, (point.x - bounds.x) / bounds.width)) * (control.options.length - 1))
-          await dispatch(control.options[index]?.intent, entry.elementId)
+          await dispatch(control.options[index]?.intent, entry.elementId, entry.surfaceKey)
         }
         else if (control.kind === 'checkbox' && control.change) {
-          await dispatch({ ...control.change, metadata: { ...control.change.metadata, checked: !control.checked } }, entry.elementId)
+          await dispatch(control.change, entry.elementId, entry.surfaceKey, { checked: !control.checked })
         }
         else if (control.kind === 'radio' && !control.checked && control.change) {
-          await dispatch({ ...control.change, metadata: { ...control.change.metadata, checked: true } }, entry.elementId)
+          await dispatch(control.change, entry.elementId, entry.surfaceKey, { checked: true })
         }
       }))
       context.addDisposer(() => {

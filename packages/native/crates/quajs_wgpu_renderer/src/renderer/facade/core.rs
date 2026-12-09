@@ -496,6 +496,48 @@ where
         self.state.cancel_pointer_interaction(pointer_id)
     }
 
+    /// Route physical keys or committed IME text to the focused declarative control.
+    pub fn emit_focused_input<H: NativeHostApi>(
+        &self,
+        host: &mut H,
+        key: &str,
+        code: &str,
+        text: Option<&str>,
+        pressed: bool,
+    ) -> NativeHostApiResult<bool> {
+        let field = self.state.focused_text_field();
+        if !pressed {
+            return Ok(field);
+        }
+        let mut intents = if key.is_empty() {
+            Vec::new()
+        } else {
+            self.dispatch_key_event(key, code)
+        };
+        if let Some(text) = text.filter(|value| !value.is_empty()) {
+            intents.extend(self.dispatch_text_input(text));
+        }
+        let consumed = field || !intents.is_empty();
+        for intent in intents {
+            host.emit_renderer_intent(crate::input::native_renderer_intent_from_renderer_intent(
+                &intent,
+            ))?;
+        }
+        Ok(consumed)
+    }
+
+    pub fn dispatch_text_input(&self, text: &str) -> Vec<crate::render_graph::RendererIntent> {
+        self.state.dispatch_text_input(text)
+    }
+
+    pub fn dispatch_key_event(
+        &self,
+        key: &str,
+        code: &str,
+    ) -> Vec<crate::render_graph::RendererIntent> {
+        self.state.dispatch_key_event(key, code)
+    }
+
     pub fn pointer_event_and_emit_intent<H>(
         &mut self,
         event: NativePointerEvent,
@@ -515,6 +557,10 @@ where
         } else {
             None
         };
+
+        for hit in &resolution.additional_intents {
+            host.emit_renderer_intent(native_renderer_intent_from_hit(hit))?;
+        }
 
         Ok(Some(NativeRendererPointerEventDispatch {
             resolution,

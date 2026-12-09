@@ -122,6 +122,7 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
       bundleName: 'runtime.chapter.native-ui',
       bytes: new Uint8Array(),
       code: '',
+      executionMode: 'sandboxed',
       kind: 'script',
       packageId: 'runtime.chapter.native-ui',
       record: {

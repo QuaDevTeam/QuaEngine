@@ -1,0 +1,102 @@
+# @quajs/plugin-ui-surface
+
+QuaEngine 的逻辑层 QuaUI TSX 界面插件。它在逻辑层将 TSX 与 QSS 编译为不可变的 `NativeUiSurfaceProjection` 并写入 `view.ui.overlays`，让 Web、Native（wgpu）、Cocos、Godot 与 Unity 五类渲染器以同一套管线事件驱动绘制，不在渲染器侧引入额外状态。
+
+## 安装与注册
+
+```ts
+import { QuaEngine } from '@quajs/engine'
+import { UiSurfacePlugin } from '@quajs/plugin-ui-surface'
+
+const engine = new QuaEngine()
+const uiSurfaces = new UiSurfacePlugin()
+
+engine.use(uiSurfaces)
+await engine.init()
+```
+
+插件 ID 为 `ui-surface`（常量 `UI_SURFACE_PLUGIN_ID`）。运行时可从 `engine.getPluginById<UiSurfacePlugin>(UI_SURFACE_PLUGIN_ID)` 获取实例。
+
+## 定义与打开界面
+
+使用 `defineUiSurface` 声明常规或运行期界面。交互回调通过 QuaUI 的 `createQuiActions` 自动绑定为语义化 `ui/intent` 事件，由插件在逻辑层派发回组件回调：
+
+```tsx
+import { Button, Column, Text } from '@quajs/quaui'
+import { defineUiSurface, UiSlot } from '@quajs/plugin-ui-surface'
+
+const statusPanel = defineUiSurface({
+  id: 'status-panel',
+  slot: 'panel',
+  modal: true,
+  watchScopes: ['player:stats'],
+  qss: `
+    .panel { padding: 24px; gap: 12px; background-color: #1c1f26; border-radius: 12px; }
+    .title { font-size: 28px; color: #f5f2eb; }
+  `,
+  render(ctx) {
+    const hp = ctx.getScopeValue<number>('player:stats', 'hp') ?? 100
+    return (
+      <Column id="status-root" className="panel">
+        <Text className="title">{`HP: ${hp}`}</Text>
+        <UiSlot id="status:badges" fallback={<Text>暂无状态效果</Text>} />
+        <Button onClick={() => ctx.close()}>关闭</Button>
+      </Column>
+    )
+  },
+})
+
+uiSurfaces.registerSurface(statusPanel)
+await uiSurfaces.openSurface('status-panel')
+```
+
+### 响应式作用域订阅
+
+- 界面可以通过 `watchScopes` 显式声明依赖的作用域，或在 `render(ctx)` 内调用 `ctx.getScope(scopeId)` / `ctx.getScopeValue(scopeId, path)` 自动建立依赖追踪。
+- 当依赖的 `state.engine.scopes` 变化，或语言包切换、槽位贡献增减、读档/回退完成时，插件自动重新编译投影并原子替换回调绑定表（渲染报错不会破坏上一次有效绑定）。
+
+## 跨包槽位组合（`<UiSlot>`）
+
+宿主界面或上游运行期包可以通过 `<UiSlot id="..." />`（也接受别名 `name="..."`）暴露扩展点。下游运行期包既可以调用 `registerSlotContribution(slotId, contribution)`，也可以在 `runtimePackage.uiSurfaces[]` 中设置 `slotTarget` 与 `order` 自动挂入槽位：
+
+```tsx
+uiSurfaces.registerSlotContribution('status:badges', {
+  id: 'buff-badge',
+  ownerPackageId: 'dlc-alchemy',
+  priority: 10,
+  watchScopes: ['pkg:dlc-alchemy:buffs'],
+  render(ctx) {
+    const active = ctx.getScopeValue<boolean>('pkg:dlc-alchemy:buffs', 'shield')
+    return active ? <Text>护盾生效中</Text> : null
+  },
+})
+```
+
+- 槽位贡献按 `priority` / `order` 降序排列。
+- 编译整棵树时，插件会自动合并宿主界面和所有贡献者的 `qss` 与 `requiredRuntimePackages`，并在每个节点上打上 `data-qua-surface-key`、`data-qua-package-id`、`data-qua-slot` 与 `data-qua-action` 溯源属性。
+- 若启用了 `compatibilityShims.slotAliases`，旧槽位名会自动映射到新的规范槽位名。
+
+## Runtime QPK 与 Fault Boundary
+
+- 运行期包的 `surfaceKey` 必须使用不含冒号的斜杠格式 `runtime/<packageId>/<surfaceId>`（可通过 `@quajs/assets` 的 `createRuntimeSurfaceKey` 生成）。
+- `RuntimeContentManager` 在激活包时调用 `activatePackageSurfaces`，按包策略拒绝 `additive` 包覆写已有界面 ID。
+- 当某个运行期包的界面在 `render` 或 `onIntent` / 回调中抛出异常，插件不会让整屏渲染崩溃，而是调用 `engine.quarantineRuntimePackage(packageId, 'ui-render' | 'ui-intent', error)` 隔离该包并关闭其界面；如果是槽位贡献者出错，只隔离该贡献者包，其余界面与贡献继续显示。
+- 包或单个界面/槽位贡献被 `disableRuntimeTarget` 禁用后会自动关闭或跳过投影；重新 `enableRuntimeTarget` 后按需恢复。
+
+## 存档、读档与回退
+
+当前打开的界面 ID 与 `props` 持久化在插件投影 `view.plugins['ui-surface']`（`UiSurfacePluginProjection`）中。插件实现了 `onAfterLoad`、`onAfterRollback` 与 `onAfterJump`，在读档、回退或跳转后自动将活动运行时表面同步回快照记录。
+
+## QuaScript 装饰器与引擎辅助函数
+
+| 装饰器 | 辅助函数 | 参数 | 说明 |
+| --- | --- | --- | --- |
+| `@OpenUiSurface` | `openUiSurfaceWithEngine` | `(surfaceId, props?)` | 打开已注册界面并传入初始 `props` |
+| `@UpdateUiSurface` | `updateUiSurfaceWithEngine` | `(surfaceId, propsPatch)` | 增量合并已打开界面的 `props` 并重新投影 |
+| `@CloseUiSurface` | `closeUiSurfaceWithEngine` | `(surfaceId)` | 关闭界面并清理绑定与订阅 |
+
+```qs
+@OpenUiSurface("status-panel", { tab: "overview" })
+@UpdateUiSurface("status-panel", { tab: "buffs" })
+@CloseUiSurface("status-panel")
+```

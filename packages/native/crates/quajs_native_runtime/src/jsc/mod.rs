@@ -12,6 +12,8 @@ mod value;
 
 #[cfg(feature = "javascriptcore")]
 pub use jsc_backend::{jsc_runtime_backend_version, JavaScriptCoreEvaluator, JSC_BACKEND_VERSION};
+#[cfg(feature = "javascriptcore")]
+pub use modules::{compile_direct_module_bundle, transpile_esm_to_system_js};
 pub use registry::{
     jsc_module_namespace_id, JscModuleNamespaceRecord, JscModuleNamespaceRegistry,
     JscModuleNamespaceSummary,
@@ -45,6 +47,7 @@ pub enum JscRuntimeModuleKind {
     Scene,
     EnginePlugin,
     StoreMigration,
+    UiSurface,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -69,7 +72,7 @@ impl Default for JscSandboxLimits {
     fn default() -> Self {
         Self {
             max_module_bytes: 4 * 1024 * 1024,
-            max_execution_time_ms: 1_000,
+            max_execution_time_ms: 0,
         }
     }
 }

@@ -8,10 +8,12 @@ pub fn validate_jsc_evaluation_request(
     request: &JscEvaluationRequest,
 ) -> Result<(), JscEvaluationError> {
     let asset_name = request.module.asset_name.as_str();
-    if !(1..=60_000).contains(&request.limits.max_execution_time_ms) {
+    if request.limits.max_execution_time_ms > 60_000 {
         return Err(JscEvaluationError {
             code: JscEvaluationErrorCode::InvalidArguments,
-            message: "JavaScriptCore maxExecutionTimeMs must be between 1 and 60000.".into(),
+            message:
+                "JavaScriptCore maxExecutionTimeMs must be between 0 and 60000 (0 = unlimited)."
+                    .into(),
             asset_name: Some(asset_name.into()),
             detail: None,
         });

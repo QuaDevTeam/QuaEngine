@@ -2,19 +2,21 @@ pub mod host;
 pub mod jsc;
 
 #[cfg(feature = "javascriptcore")]
-pub use jsc::JavaScriptCoreEvaluator;
+pub use jsc::{compile_direct_module_bundle, transpile_esm_to_system_js, JavaScriptCoreEvaluator};
 
 pub use host::{
     capability_manifest_hash, current_platform, current_profile, dispatch_native_host_api_request,
     dispatch_native_host_api_request_with_jsc, dispatch_native_host_api_request_with_jsc_registry,
-    InMemoryNativeHostApi, NativeAppInfo, NativeAssetReadRequest, NativeHostApi,
-    NativeHostApiError, NativeHostApiErrorCode, NativeHostApiErrorInfo,
-    NativeHostApiHashBytesRequest, NativeHostApiListStorageKeysRequest, NativeHostApiRequest,
-    NativeHostApiResponse, NativeHostApiResponsePayload, NativeHostApiResult,
-    NativeHostApiStorageKeyRequest, NativeHostApiWriteStorageRequest, NativeHostInfo,
-    NativeHostInfoBuilder, NativeJscReleaseNamespaceRequest, NativeJscReleasePackageRequest,
-    NativeMountedBundleInfo, NativePlatform, NativeProfile, NativeRendererInfo,
-    NativeRendererIntent, NativeRuntimeInfo, NativeSignatureVerifyRequest, RendererCapability,
+    hash_bytes_hex, parse_p384_verifying_key, verify_p384_signature, InMemoryNativeHostApi,
+    NativeAppInfo, NativeAssetReadRequest, NativeHostApi, NativeHostApiError,
+    NativeHostApiErrorCode, NativeHostApiErrorInfo, NativeHostApiHashBytesRequest,
+    NativeHostApiListStorageKeysRequest, NativeHostApiRequest, NativeHostApiResponse,
+    NativeHostApiResponsePayload, NativeHostApiResult, NativeHostApiStorageKeyRequest,
+    NativeHostApiWriteStorageRequest, NativeHostInfo, NativeHostInfoBuilder,
+    NativeJscReleaseNamespaceRequest, NativeJscReleasePackageRequest, NativeMountedBundleInfo,
+    NativePlatform, NativeProfile, NativeRendererInfo, NativeRendererIntent, NativeRuntimeInfo,
+    NativeSignatureVerifyRequest, RendererCapability, QUA_RUNTIME_SIGNATURE_ALGORITHM,
+    QUA_RUNTIME_SIGNATURE_RAW_BYTES,
 };
 pub use jsc::{
     call_jsc_game_step_factory, call_jsc_game_step_run, call_jsc_module_export,
