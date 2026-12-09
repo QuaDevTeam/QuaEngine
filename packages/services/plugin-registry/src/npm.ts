@@ -12,10 +12,61 @@ import { boundedBytes, fail, hash, HttpError } from './http'
 export const NPM = 'https://registry.npmjs.org/'
 export const MAX_TARBALL = 8 * 1024 * 1024
 export const MAX_UNPACKED = 32 * 1024 * 1024
+export interface NpmSearchHit {
+  name: string
+  version: string
+}
 const decoder = new TextDecoder()
 export class NpmSource {
   constructor(private readonly network: Network = fetch) {
     this.network = network.bind(globalThis)
+  }
+
+  async searchByKeyword(
+    keyword: string,
+    limit = 50,
+    from = 0,
+  ): Promise<NpmSearchHit[]> {
+    const normalized = keyword.trim()
+    if (!/^[a-z0-9][\w.-]{1,63}$/i.test(normalized))
+      return []
+    const size = Math.max(1, Math.min(50, Math.floor(limit)))
+    const offset = Math.max(0, Math.floor(from))
+    const query = new URLSearchParams({
+      text: `keywords:${normalized}`,
+      size: String(size),
+      from: String(offset),
+    })
+    const response = await this.network(`${NPM}-/v1/search?${query}`, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15000),
+      headers: { Accept: 'application/json' },
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      fail(502, 'npm_search', 'npm 搜索暂不可用。')
+    }
+    const payload = pluginRecord(
+      JSON.parse(decoder.decode(await boundedBytes(response, 512 * 1024))),
+    )
+    if (!Array.isArray(payload?.objects))
+      return []
+    const seen = new Set<string>()
+    const hits: NpmSearchHit[] = []
+    for (const entry of payload.objects) {
+      const pkg = pluginRecord(pluginRecord(entry)?.package)
+      if (
+        !pkg
+        || !isNpmPackageName(pkg.name)
+        || !isExactPackageVersion(pkg.version)
+        || seen.has(pkg.name)
+      ) {
+        continue
+      }
+      seen.add(pkg.name)
+      hits.push({ name: pkg.name, version: pkg.version })
+    }
+    return hits
   }
 
   async fetch(name: string, previous?: Candidate): Promise<Candidate> {

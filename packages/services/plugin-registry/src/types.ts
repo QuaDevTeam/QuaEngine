@@ -25,6 +25,7 @@ export interface Env {
   TYPESAFE_API_KEY?: string
   TYPESAFE_MODEL?: string
   JEV_DAILY_LIMIT?: string
+  DISCOVERY_KEYWORD?: string
 }
 export interface Account {
   id: string

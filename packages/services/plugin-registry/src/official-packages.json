@@ -13,5 +13,6 @@
   "@quajs/plugin-settings",
   "@quajs/plugin-spine",
   "@quajs/plugin-sprite",
-  "@quajs/plugin-story-graph"
+  "@quajs/plugin-story-graph",
+  "@quajs/plugin-ui-surface"
 ]

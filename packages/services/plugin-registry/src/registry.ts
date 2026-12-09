@@ -16,8 +16,235 @@ import {
 import officialPackages from './official-packages.json'
 import { automaticReview } from './review'
 
+export const OFFICIAL_SYSTEM_ACCOUNT = {
+  id: 'system:official',
+  login: 'qua-official',
+} as const
+export const DISCOVERY_SYSTEM_ACCOUNT = {
+  id: 'system:npm-discovery',
+  login: 'npm-discovery',
+} as const
+export const DEFAULT_DISCOVERY_KEYWORD = 'quaengine-plugin'
+const MAX_OFFICIAL_SEED_PER_SYNC = 10
+const MAX_DISCOVERY_PER_SYNC = 5
+const MAX_DISCOVERED_PACKAGES = 500
+const OFFICIAL_RETRY_TTL = 6 * 3600
+const DISCOVERY_RETRY_TTL = 24 * 3600
+const TRANSIENT_RETRY_TTL = 900
+
 export function isOfficialPackage(name: string) {
   return officialPackages.includes(name)
+}
+async function ensureSystemAccount(
+  env: Env,
+  account: { id: string, login: string },
+): Promise<void> {
+  await env.DB.prepare(
+    'INSERT OR IGNORE INTO accounts(id, login, created_at, blocked) VALUES (?1, ?2, ?3, 0)',
+  )
+    .bind(account.id, account.login, now())
+    .run()
+}
+async function hasCacheEntry(env: Env, key: string): Promise<boolean> {
+  const row = await env.DB.prepare(
+    'SELECT 1 AS hit FROM review_cache WHERE key = ?1 AND expires_at > ?2',
+  )
+    .bind(key, now())
+    .first<{ hit: number }>()
+  return Boolean(row)
+}
+async function writeCacheEntry(
+  env: Env,
+  key: string,
+  reason: string,
+  ttlSeconds: number,
+): Promise<void> {
+  await env.DB.prepare(
+    'INSERT INTO review_cache(key, result_json, expires_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET result_json = excluded.result_json, expires_at = excluded.expires_at',
+  )
+    .bind(key, JSON.stringify({ reason }), now() + ttlSeconds)
+    .run()
+}
+export async function syncOfficialPackages(
+  env: Env,
+  npm: NpmSource,
+  network: Network = fetch,
+): Promise<number> {
+  const existingRows = await env.DB.prepare('SELECT name FROM packages').all<{
+    name: string
+  }>()
+  const existing = new Set(existingRows.results.map(row => row.name))
+  let attempted = 0
+  let seeded = 0
+  for (const name of officialPackages) {
+    if (existing.has(name) || attempted >= MAX_OFFICIAL_SEED_PER_SYNC)
+      continue
+    const cacheKey = `seed:official:${name}`
+    if (await hasCacheEntry(env, cacheKey))
+      continue
+    attempted++
+    try {
+      const candidate = await npm.fetch(name)
+      const decision = await automaticReview(env, candidate, undefined, network)
+      const approved = decision.status === 'approved'
+      const created = now()
+      await ensureSystemAccount(env, OFFICIAL_SYSTEM_ACCOUNT)
+      const inserted = await env.DB.prepare(
+        `INSERT INTO packages(name, owner_id, status, candidate_json, review_hash, checked_at, next_sync, approved_json, official, reason, owner_maintainers_json, created_at, updated_at)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?6, ?6)
+        ON CONFLICT(name) DO NOTHING RETURNING name`,
+      )
+        .bind(
+          name,
+          OFFICIAL_SYSTEM_ACCOUNT.id,
+          decision.status,
+          JSON.stringify(candidate),
+          candidate.hash,
+          created,
+          created + (approved ? 12 * 3600 : 3600),
+          approved ? JSON.stringify(candidate) : null,
+          approved && isOfficialPackage(name) ? 1 : 0,
+          decision.reason,
+          JSON.stringify(candidate.maintainers),
+        )
+        .first()
+      if (inserted) {
+        seeded++
+        existing.add(name)
+        await audit(
+          env,
+          name,
+          'cron',
+          'official-seed',
+          JSON.stringify({
+            version: candidate.version,
+            integrity: candidate.integrity,
+            ...decision,
+          }),
+        )
+      }
+    }
+    catch (error) {
+      const ttl
+        = error instanceof HttpError && error.status === 422
+          ? OFFICIAL_RETRY_TTL
+          : TRANSIENT_RETRY_TTL
+      const message = error instanceof Error ? error.message : '官方包同步失败。'
+      await writeCacheEntry(env, cacheKey, message.slice(0, 500), ttl)
+    }
+  }
+  return seeded
+}
+export async function discoverNpmPackages(
+  env: Env,
+  npm: NpmSource,
+  network: Network = fetch,
+): Promise<number> {
+  const keyword = (
+    env.DISCOVERY_KEYWORD === undefined
+      ? DEFAULT_DISCOVERY_KEYWORD
+      : env.DISCOVERY_KEYWORD
+  ).trim()
+  if (!keyword)
+    return 0
+  const currentCount = await env.DB.prepare(
+    'SELECT count(*) AS count FROM packages WHERE owner_id = ?1',
+  )
+    .bind(DISCOVERY_SYSTEM_ACCOUNT.id)
+    .first<{ count: number }>()
+  if ((currentCount?.count ?? 0) >= MAX_DISCOVERED_PACKAGES)
+    return 0
+  const hits: { name: string, version: string }[] = []
+  try {
+    const firstPage = await npm.searchByKeyword(keyword, 50, 0)
+    hits.push(...firstPage)
+    if (firstPage.length === 50) {
+      const secondPage = await npm.searchByKeyword(keyword, 50, 50)
+      const seen = new Set(hits.map(item => item.name))
+      for (const hit of secondPage) {
+        if (!seen.has(hit.name))
+          hits.push(hit)
+      }
+    }
+  }
+  catch {
+    return 0
+  }
+  if (!hits.length)
+    return 0
+  const existingRows = await env.DB.prepare('SELECT name FROM packages').all<{
+    name: string
+  }>()
+  const existing = new Set(existingRows.results.map(row => row.name))
+  let remainingBudget = MAX_DISCOVERED_PACKAGES - (currentCount?.count ?? 0)
+  let attempted = 0
+  let discovered = 0
+  for (const hit of hits) {
+    if (
+      remainingBudget <= 0
+      || attempted >= MAX_DISCOVERY_PER_SYNC
+      || existing.has(hit.name)
+      || isOfficialPackage(hit.name)
+    ) {
+      continue
+    }
+    const cacheKey = `discover:${hit.name}@${hit.version}`
+    if (await hasCacheEntry(env, cacheKey))
+      continue
+    attempted++
+    try {
+      const candidate = await npm.fetch(hit.name)
+      const decision = await automaticReview(env, candidate, undefined, network)
+      if (decision.status !== 'approved') {
+        await writeCacheEntry(env, cacheKey, decision.reason, DISCOVERY_RETRY_TTL)
+        continue
+      }
+      const created = now()
+      await ensureSystemAccount(env, DISCOVERY_SYSTEM_ACCOUNT)
+      const inserted = await env.DB.prepare(
+        `INSERT INTO packages(name, owner_id, status, candidate_json, review_hash, checked_at, next_sync, approved_json, official, reason, owner_maintainers_json, created_at, updated_at)
+        VALUES (?1, ?2, 'approved', ?3, ?4, ?5, ?6, ?3, 0, ?7, ?8, ?5, ?5)
+        ON CONFLICT(name) DO NOTHING RETURNING name`,
+      )
+        .bind(
+          candidate.name,
+          DISCOVERY_SYSTEM_ACCOUNT.id,
+          JSON.stringify(candidate),
+          candidate.hash,
+          created,
+          created + 12 * 3600,
+          decision.reason,
+          JSON.stringify(candidate.maintainers),
+        )
+        .first()
+      if (inserted) {
+        discovered++
+        remainingBudget--
+        existing.add(candidate.name)
+        await audit(
+          env,
+          candidate.name,
+          'cron',
+          'npm-discover',
+          JSON.stringify({
+            keyword,
+            version: candidate.version,
+            integrity: candidate.integrity,
+            ...decision,
+          }),
+        )
+      }
+    }
+    catch (error) {
+      const ttl
+        = error instanceof HttpError && error.status >= 400 && error.status < 500
+          ? DISCOVERY_RETRY_TTL
+          : TRANSIENT_RETRY_TTL
+      const message = error instanceof Error ? error.message : 'npm 发现校验失败。'
+      await writeCacheEntry(env, cacheKey, message.slice(0, 500), ttl)
+    }
+  }
+  return discovered
 }
 export async function findPackage(
   env: Env,
@@ -297,7 +524,7 @@ export async function synchronize(
   env: Env,
   npm: NpmSource,
   network: Network = fetch,
-): Promise<{ synced: number }> {
+): Promise<{ synced: number, seeded: number, discovered: number }> {
   const time = now()
   // Atomic, bounded leases keep overlapping Cron invocations from fetching the same packages.
   const claimed = await env.DB.prepare(
@@ -376,6 +603,8 @@ export async function synchronize(
         .run()
     }
   }
+  const seeded = await syncOfficialPackages(env, npm, network)
+  const discovered = await discoverNpmPackages(env, npm, network)
   await env.DB.batch([
     ...[
       'sessions',
@@ -391,5 +620,5 @@ export async function synchronize(
       time - 180 * 86400,
     ),
   ])
-  return { synced: claimed.results.length }
+  return { synced: claimed.results.length, seeded, discovered }
 }

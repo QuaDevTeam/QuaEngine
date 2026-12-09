@@ -1,10 +1,19 @@
+import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { authRoute } from '../src/auth'
 import { hash, now } from '../src/http'
 import { createRegistry } from '../src/index'
 import { NpmSource } from '../src/npm'
-import { findPackage, review, synchronize } from '../src/registry'
-import { fixture } from './fixtures'
+import {
+  discoverNpmPackages,
+  DISCOVERY_SYSTEM_ACCOUNT,
+  findPackage,
+  OFFICIAL_SYSTEM_ACCOUNT,
+  review,
+  synchronize,
+  syncOfficialPackages,
+} from '../src/registry'
+import { archive, fixture } from './fixtures'
 
 const cleanup: (() => void)[] = []
 afterEach(() => cleanup.splice(0).forEach(close => close()))
@@ -300,5 +309,193 @@ describe('cloudflare registry policies with real SQLite and tarballs', () => {
     await value.DB.prepare('UPDATE sessions SET expires_at = ?1')
       .bind(now() - 1)
       .run()
+  })
+  it('auto-seeds published official allowlist packages and caches unpublished misses', async () => {
+    const value = await setup()
+    const { env, request } = value
+    const published = new Map<string, { manifest: Record<string, unknown>, tarball: Uint8Array }>()
+    for (const [name, id, title] of [
+      ['@quajs/character', 'qua.character.runtime', 'Character'],
+      ['@quajs/plugin-background', 'qua.background.runtime', 'Background'],
+    ] as const) {
+      const manifest = {
+        name,
+        version: '0.1.0',
+        type: 'module',
+        description: `${title} plugin`,
+        maintainers: [{ name: 'backrunner' }],
+        quajs: {
+          extension: {
+            schemaVersion: 1,
+            id,
+            title,
+            runtime: { entry: './dist/index.js' },
+          },
+        },
+      }
+      const tarball = archive({
+        'package.json': JSON.stringify(manifest),
+        'dist/index.js': 'export const plugin = {}',
+      })
+      published.set(name, { manifest, tarball })
+    }
+    const fetched = new Map<string, number>()
+    const network: typeof fetch = async (input) => {
+      const url = new URL(String(input instanceof Request ? input.url : input))
+      expect(url.origin).toBe('https://registry.npmjs.org')
+      if (url.pathname === '/-/v1/search')
+        return Response.json({ objects: [] })
+      for (const [name, entry] of published) {
+        const encoded = encodeURIComponent(name)
+        if (url.pathname === `/${name}/-/0.1.0.tgz`)
+          return new Response(new Uint8Array(entry.tarball))
+        if (url.pathname === `/${encoded}/latest` || url.pathname === `/${encoded}`) {
+          fetched.set(name, (fetched.get(name) ?? 0) + 1)
+          return Response.json({
+            ...entry.manifest,
+            dist: {
+              integrity: `sha512-${createHash('sha512').update(entry.tarball).digest('base64')}`,
+              tarball: `https://registry.npmjs.org/${name}/-/0.1.0.tgz`,
+            },
+          })
+        }
+      }
+      const missingName = decodeURIComponent(url.pathname.slice(1).split('/')[0])
+      fetched.set(missingName, (fetched.get(missingName) ?? 0) + 1)
+      return new Response('{}', { status: 404 })
+    }
+    const npm = new NpmSource(network)
+    const worker = createRegistry(network)
+    const seededFirst = await syncOfficialPackages(env, npm, network)
+    expect(seededFirst).toBe(2)
+    const missingBefore = fetched.get('@quajs/editor-character') ?? 0
+    expect(missingBefore).toBeGreaterThan(0)
+    // Second run skips cached unpublished misses and already-seeded official packages.
+    const seededSecond = await syncOfficialPackages(env, npm, network)
+    expect(seededSecond).toBe(0)
+    expect(fetched.get('@quajs/editor-character')).toBe(missingBefore)
+
+    const row = await findPackage(env, '@quajs/plugin-background')
+    expect(row?.owner_id).toBe(OFFICIAL_SYSTEM_ACCOUNT.id)
+    expect(row?.status).toBe('approved')
+    expect(row?.official).toBe(1)
+
+    const catalogResponse = await worker.fetch(request('/api/catalog', undefined, false), env)
+    const catalog = (await catalogResponse.json()) as { plugins: { name: string, official: boolean }[] }
+    expect(catalog.plugins.map(item => item.name)).toEqual(['@quajs/character', '@quajs/plugin-background'])
+    expect(catalog.plugins.every(item => item.official)).toBe(true)
+  })
+  it('auto-discovers community npm plugins by keyword, skips unsafe/invalid hits, and lets the publisher claim ownership later', async () => {
+    const value = await setup()
+    const { env, request } = value
+    env.DISCOVERY_KEYWORD = 'quaengine-plugin'
+    const makePkg = (
+      name: string,
+      version: string,
+      options: { unsafe?: boolean, claim?: string, noExt?: boolean } = {},
+    ) => {
+      const manifest: Record<string, unknown> = {
+        name,
+        version,
+        type: 'module',
+        description: `Community ${name}`,
+        keywords: ['quaengine-plugin'],
+        maintainers: [{ name: 'community-dev' }],
+        ...(options.noExt
+          ? {}
+          : {
+              quajs: {
+                extension: {
+                  schemaVersion: 1,
+                  id: `community.${name.replace(/[^a-z0-9]/g, '')}`,
+                  title: name,
+                  runtime: { entry: './dist/index.js' },
+                },
+                ...(options.claim ? { registry: { claim: options.claim } } : {}),
+              },
+            }),
+      }
+      const tarball = archive({
+        'package.json': JSON.stringify(manifest),
+        'dist/index.js': options.unsafe
+          ? 'import { exec } from "node:child_process"; export const plugin = exec'
+          : 'export const plugin = {}',
+      })
+      return { manifest, tarball, version }
+    }
+    const packages = new Map<string, ReturnType<typeof makePkg>>([
+      ['qua-plugin-weather', makePkg('qua-plugin-weather', '1.0.0')],
+      ['qua-plugin-unsafe', makePkg('qua-plugin-unsafe', '1.0.0', { unsafe: true })],
+      ['qua-plugin-plain', makePkg('qua-plugin-plain', '1.0.0', { noExt: true })],
+    ])
+    const fetchCounts = new Map<string, number>()
+    const network: typeof fetch = async (input) => {
+      const url = new URL(String(input instanceof Request ? input.url : input))
+      expect(url.origin).toBe('https://registry.npmjs.org')
+      if (url.pathname === '/-/v1/search') {
+        expect(url.searchParams.get('text')).toBe('keywords:quaengine-plugin')
+        return Response.json({
+          objects: [...packages.entries()].map(([name, entry]) => ({
+            package: { name, version: entry.version },
+          })),
+        })
+      }
+      for (const [name, entry] of packages) {
+        const encoded = encodeURIComponent(name)
+        if (url.pathname === `/${name}/-/${entry.version}.tgz`)
+          return new Response(new Uint8Array(entry.tarball))
+        if (url.pathname === `/${encoded}/latest` || url.pathname === `/${encoded}`) {
+          fetchCounts.set(name, (fetchCounts.get(name) ?? 0) + 1)
+          return Response.json({
+            ...entry.manifest,
+            dist: {
+              integrity: `sha512-${createHash('sha512').update(entry.tarball).digest('base64')}`,
+              tarball: `https://registry.npmjs.org/${name}/-/${entry.version}.tgz`,
+            },
+          })
+        }
+      }
+      return new Response('{}', { status: 404 })
+    }
+    const npm = new NpmSource(network)
+    const worker = createRegistry(network)
+    expect(await discoverNpmPackages(env, npm, network)).toBe(1)
+
+    const weather = await findPackage(env, 'qua-plugin-weather')
+    expect(weather?.owner_id).toBe(DISCOVERY_SYSTEM_ACCOUNT.id)
+    expect(weather?.status).toBe('approved')
+    expect(weather?.official).toBe(0)
+    // Unsafe and non-extension packages are never inserted into the packages table.
+    expect(await findPackage(env, 'qua-plugin-unsafe')).toBeNull()
+    expect(await findPackage(env, 'qua-plugin-plain')).toBeNull()
+
+    const unsafeFetchesBefore = fetchCounts.get('qua-plugin-unsafe') ?? 0
+    const plainFetchesBefore = fetchCounts.get('qua-plugin-plain') ?? 0
+    // Second run uses negative cache for unchanged versions.
+    expect(await discoverNpmPackages(env, npm, network)).toBe(0)
+    expect(fetchCounts.get('qua-plugin-unsafe')).toBe(unsafeFetchesBefore)
+    expect(fetchCounts.get('qua-plugin-plain')).toBe(plainFetchesBefore)
+
+    // Without a claim, submitting does NOT transfer ownership from system:npm-discovery.
+    expect(
+      (await worker.fetch(request('/api/submissions', { name: 'qua-plugin-weather' }), env)).status,
+    ).toBe(422)
+
+    // Publisher claims ownership by embedding the claim in a newly published version.
+    const claimRes = (await (
+      await worker.fetch(request('/api/claims', { name: 'qua-plugin-weather' }), env)
+    ).json()) as { claim: string }
+    packages.set('qua-plugin-weather', makePkg('qua-plugin-weather', '1.0.1', { claim: claimRes.claim }))
+    const claimed = await worker.fetch(request('/api/submissions', { name: 'qua-plugin-weather' }), env)
+    expect(claimed.status).toBe(200)
+    const owned = await findPackage(env, 'qua-plugin-weather')
+    expect(owned?.owner_id).toBe(value.owner.id)
+    expect(owned?.official).toBe(0)
+
+    // Setting DISCOVERY_KEYWORD to empty disables discovery.
+    env.DISCOVERY_KEYWORD = ''
+    packages.set('qua-plugin-disabled', makePkg('qua-plugin-disabled', '1.0.0'))
+    expect(await discoverNpmPackages(env, npm, network)).toBe(0)
+    expect(await findPackage(env, 'qua-plugin-disabled')).toBeNull()
   })
 })

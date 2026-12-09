@@ -58,8 +58,12 @@ Decisions cache for seven days (failures for 15 minutes), with model, probabilit
 and usage in the audit log. These initial thresholds need labeled real-package
 calibration. Tests use deterministic API fixtures, not paid/live Jev inference.
 
-Cron runs every 15 minutes, leases at most 20 due packages, and normally checks
-each package every 12 hours. Pending reviews retry hourly; transient npm failures
+Cron runs every 15 minutes, leases at most 20 due packages, and also performs two bounded discovery passes:
+
+- **Official allowlist seeding**: checks unlisted packages from [`official-packages.json`](src/official-packages.json) (up to 10 per run) through full npm `latest`, SHA-512, tarball, and automatic review checks, granting the official badge only after verification. Unpublished allowlist entries are negatively cached for 6 hours in `review_cache`.
+- **npm keyword discovery**: queries `https://registry.npmjs.org/-/v1/search?text=keywords:<DISCOVERY_KEYWORD>` (default `quaengine-plugin`; set `DISCOVERY_KEYWORD=""` to disable) and evaluates up to 5 newly seen packages per run (capped at 500 auto-discovered rows). Only `approved` packages enter the catalog (never as official); invalid or flagged `name@version` hits are cached for 24 hours until a new version is published. The real publisher can later claim ownership via the normal published `claim` flow.
+
+For listed packages, Cron normally checks each package every 12 hours. Pending reviews retry hourly; transient npm failures
 back off from 15 minutes to 24 hours. Changed releases are re-inspected and reviewed;
 immutable unchanged archives reuse their verified scan. Current npm maintainers
 come from the package document, separately from the version document. A maintainer

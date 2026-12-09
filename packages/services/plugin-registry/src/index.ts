@@ -28,7 +28,7 @@ export function createRegistry(network: Network = fetch) {
         const response
           = (await authRoute(request, env, network))
             ?? (await registryRoute(request, env, npm, network))
-            ?? (await adminRoute(request, env, npm))
+            ?? (await adminRoute(request, env, npm, network))
         if (response)
           return response
         fail(404, 'not_found', '接口不存在。')

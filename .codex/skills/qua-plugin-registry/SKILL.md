@@ -42,6 +42,12 @@ engine feature plugins. Run its workspace scripts with `pnpm --filter
 - Official status comes from src/official-packages.json exact allowlist after normal
   verification, never npm-authored fields, broad scope matching or custom JSON.
   Official feature packages declare runtime entry '.'; core target packages stay excluded.
+- Cron also runs bounded official allowlist seeding (under system:official, up to 10/run,
+  6h negative cache for unpublished entries) and npm keyword discovery via
+  `/-/v1/search?text=keywords:<DISCOVERY_KEYWORD>` (default `quaengine-plugin`, under
+  system:npm-discovery, up to 5/run, capped at 500 discovered packages, 24h `name@version`
+  negative cache). Auto-discovery only inserts `approved` listings with `official = 0`;
+  human publishers can take ownership later only by proving a fresh published claim.
 - Editor publication is explicit staged npm/pnpm packing + file/hash preview + publish
   action. Registration retry must not republish. Do not live-publish during validation.
 - Update service README, metadata docs and relevant skills alongside user-facing changes.

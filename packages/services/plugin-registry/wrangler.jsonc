@@ -28,7 +28,8 @@
     "ADMIN_GITHUB_IDS": "[]",
     "REVIEW_MODE": "system",
     "TYPESAFE_MODEL": "jev-latest",
-    "JEV_DAILY_LIMIT": "100"
+    "JEV_DAILY_LIMIT": "100",
+    "DISCOVERY_KEYWORD": "quaengine-plugin"
   },
   "d1_databases": [
     {

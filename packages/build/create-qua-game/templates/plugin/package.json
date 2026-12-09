@@ -4,6 +4,9 @@
   "description": "__PROJECT_TITLE__ \u2014 QuaEngine plugin",
   "type": "module",
   "license": "MIT",
+  "keywords": [
+    "quaengine-plugin"
+  ],
   "files": [
     "dist",
     "README.md"
