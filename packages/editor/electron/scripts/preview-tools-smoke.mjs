@@ -39,6 +39,13 @@ try {
     await page.locator('#run').click()
     await ready(900000)
     await assertMuted(target, true)
+    if (target === 'web') {
+      await page.locator('#tab-runtime-packages').click()
+      const packages = page.locator('#panel-runtime-packages')
+      await packages.getByRole('status').filter({ hasText: '运行时包快照已更新' }).waitFor()
+      await packages.getByRole('button', { name: /Player-Safe/ }).click()
+      await packages.getByRole('status').filter({ hasText: '已导出生成上下文 (player-safe)' }).waitFor()
+    }
     await page.evaluate(async ({ path }) => {
       const state = await window.quaEditor.previewState()
       await window.quaEditor.previewCommand(state.identity.sessionId, { action: 'seek', path, stepIndex: 5 })

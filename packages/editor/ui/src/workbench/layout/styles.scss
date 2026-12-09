@@ -1,3 +1,23 @@
+@property --dock-tabs-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --dock-tabs-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes dock-tabs-reveal-start {
+  to {
+    --dock-tabs-fade-start: var(--dock-tabs-fade-size);
+  }
+}
+@keyframes dock-tabs-hide-end {
+  from {
+    --dock-tabs-fade-end: var(--dock-tabs-fade-size);
+  }
+}
 qua-workbench-shell {
   display: contents;
 }
@@ -5,7 +25,7 @@ qua-workbench-shell {
   grid-template-rows: 36px minmax(0, 1fr) minmax(26px, max-content);
   min-width: 720px;
   .workspace {
-    grid-template-columns: 44px var(--sidebar-width) 4px minmax(0, 1fr);
+    grid-template-columns: 44px var(--sidebar-width) 1px minmax(0, 1fr);
   }
   #cursor-position,
   #editor-update,
@@ -31,15 +51,15 @@ qua-workbench-shell {
 .dock-split {
   display: grid;
   &[data-axis='horizontal'] {
-    grid-template-columns: minmax(0, var(--dock-ratio)) 4px minmax(0, var(--dock-rest));
+    grid-template-columns: minmax(0, var(--dock-ratio)) 1px minmax(0, var(--dock-rest));
   }
   &[data-axis='vertical'] {
-    grid-template-rows: minmax(0, var(--dock-ratio)) 4px minmax(0, var(--dock-rest));
+    grid-template-rows: minmax(0, var(--dock-ratio)) 1px minmax(0, var(--dock-rest));
   }
 }
 .dock-group {
   display: grid;
-  grid-template-rows: 33px minmax(0, 1fr);
+  grid-template-rows: 34px minmax(0, 1fr);
   background: var(--editor-surface);
   overflow: hidden;
 }
@@ -47,7 +67,7 @@ qua-workbench-shell {
   display: flex;
   min-width: 0;
   background: var(--editor-bg);
-  border-bottom: 1px solid var(--editor-divider);
+  box-shadow: inset 0 -1px 0 var(--editor-divider);
 }
 .dock-tabs {
   display: flex;
@@ -55,31 +75,75 @@ qua-workbench-shell {
   min-width: 0;
   overflow: auto hidden;
   scrollbar-width: none;
+  scroll-padding-inline: 24px;
+  --dock-tabs-fade-size: 24px;
+  mask:
+    linear-gradient(black, black) no-clip subtract,
+    linear-gradient(to right, black, transparent) 0 0 / var(--dock-tabs-fade-start) 100% no-repeat no-clip,
+    linear-gradient(to right, transparent, black) 100% 0 / var(--dock-tabs-fade-end) 100% no-repeat no-clip;
+  animation:
+    dock-tabs-reveal-start linear both,
+    dock-tabs-hide-end linear both;
+  animation-timeline: scroll(self inline);
+  animation-range:
+    0 var(--dock-tabs-fade-size),
+    calc(100% - var(--dock-tabs-fade-size)) 100%;
 }
 .dock-tab {
+  position: relative;
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  border-bottom: 2px solid transparent;
-  padding: 0 2px 0 8px;
+  height: 100%;
+  padding: 0 4px 0 10px;
+  color: var(--editor-muted);
+  transition:
+    background-color var(--editor-control-transition) ease,
+    color var(--editor-control-transition) ease;
   &.active {
-    background: var(--editor-accent-bg);
-    border-bottom-color: var(--editor-accent);
+    background: var(--editor-surface);
+    color: var(--editor-text);
+    border-right: 1px solid var(--editor-divider);
+    &:not(:first-child) {
+      border-left: 1px solid var(--editor-divider);
+    }
+    &::after {
+      content: '';
+      position: absolute;
+      inset: auto 0 0;
+      border-block-end: 2px solid var(--editor-accent);
+      pointer-events: none;
+    }
   }
-  &:hover {
-    background: var(--editor-button-bg);
+  &:not(.active):hover {
+    color: var(--editor-text);
+    background: color-mix(in srgb, var(--editor-surface) 55%, transparent);
   }
   .dock-tab-button {
     border: 0;
+    border-radius: 0;
     background: transparent;
+    color: inherit;
     padding: 0 4px;
-    height: 29px;
+    height: 100%;
     white-space: nowrap;
+    &:hover {
+      background: transparent;
+    }
+    &:focus-visible {
+      outline: 1.5px solid var(--editor-accent);
+      outline-offset: -2px;
+      border-radius: 3px;
+    }
   }
   .dock-tab-close {
     --editor-icon-button-size: 20px;
     opacity: 0;
     margin: 0 2px;
+    color: var(--editor-muted);
+    &:hover {
+      color: var(--editor-text);
+    }
   }
   &.active .dock-tab-close,
   &:hover .dock-tab-close,
@@ -91,7 +155,7 @@ qua-workbench-shell {
   display: flex;
   align-items: center;
   gap: 3px;
-  padding: 0 4px;
+  padding: 0 5px;
   flex-shrink: 0;
   .icon-button {
     --editor-icon-button-size: 24px;
@@ -120,19 +184,48 @@ qua-workbench-shell {
   flex-direction: column;
 }
 .dock-separator {
+  position: relative;
   display: block;
-  background: var(--editor-button-bg);
+  background: var(--editor-divider);
   touch-action: none;
-  z-index: 2;
+  z-index: 4;
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+  }
+  &::after {
+    background: var(--editor-accent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--editor-control-transition) ease;
+  }
   &[aria-orientation='vertical'] {
     cursor: col-resize;
+    &::before {
+      inset: 0 -3px;
+      cursor: col-resize;
+    }
+    &::after {
+      inset: 0 -1px;
+    }
   }
   &[aria-orientation='horizontal'] {
     cursor: row-resize;
+    &::before {
+      inset: -3px 0;
+      cursor: row-resize;
+    }
+    &::after {
+      inset: -1px 0;
+    }
   }
-  &:hover,
+  &:hover::after,
+  &:focus-visible::after,
+  &:active::after {
+    opacity: 1;
+  }
   &:focus-visible {
-    background: var(--editor-accent);
     outline: none;
   }
 }

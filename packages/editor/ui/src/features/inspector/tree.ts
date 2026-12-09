@@ -128,7 +128,13 @@ export function renderInspectorLabel(row: InspectorRow, web: boolean): HTMLEleme
 }
 
 function attributePriority(name: string): number {
-  return name === 'id' ? 0 : name === 'class' ? 1 : 2
+  if (name === 'id')
+    return 0
+  if (name === 'class')
+    return 1
+  if (name === 'data-qua-surface-key' || name === 'data-qua-package-id' || name === 'data-qua-slot' || name === 'data-qua-action')
+    return 2
+  return 3
 }
 
 function previewText(value: string): string {

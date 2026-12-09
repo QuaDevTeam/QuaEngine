@@ -11,6 +11,9 @@ import { FileTree } from '../explorer/tree'
 import { mountModelAssetPreview } from './model-preview'
 
 const labels = { document: '文档', image: '图片', audio: '音频', video: '视频', font: '字体', package: '资源包', model: '动态模型', other: '其他' }
+const GRID_ROW_HEIGHT = 120
+const GRID_COLUMN_WIDTH = 112
+const LIST_ROW_HEIGHT = 30
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 function sizeLabel(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
@@ -45,9 +48,9 @@ export class AssetsBrowser {
       this.directory = path
       this.refresh(true)
     }, true)
-    this.list = new VirtualList(this.viewport, 112, entries => this.renderRow(entries))
+    this.list = new VirtualList(this.viewport, GRID_ROW_HEIGHT, entries => this.renderRow(entries))
     new ResizeObserver(() => {
-      const columns = this.mode === 'grid' ? Math.max(1, Math.floor(this.viewport.clientWidth / 112)) : 1
+      const columns = this.mode === 'grid' ? Math.max(1, Math.floor(this.viewport.clientWidth / GRID_COLUMN_WIDTH)) : 1
       if (columns !== this.columns) {
         this.columns = columns
         this.renderList()
@@ -62,8 +65,8 @@ export class AssetsBrowser {
     for (const mode of ['grid', 'list'] as const) {
       host.querySelector<HTMLButtonElement>(`#asset-${mode}`)!.onclick = () => {
         this.mode = mode
-        this.list.setHeight(mode === 'grid' ? 112 : 30)
-        this.columns = mode === 'grid' ? Math.max(1, Math.floor(this.viewport.clientWidth / 112)) : 1
+        this.list.setHeight(mode === 'grid' ? GRID_ROW_HEIGHT : LIST_ROW_HEIGHT)
+        this.columns = mode === 'grid' ? Math.max(1, Math.floor(this.viewport.clientWidth / GRID_COLUMN_WIDTH)) : 1
         for (const name of ['grid', 'list']) host.querySelector(`#asset-${name}`)!.setAttribute('aria-pressed', String(mode === name))
         this.renderList(true)
       }

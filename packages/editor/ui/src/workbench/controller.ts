@@ -23,6 +23,7 @@ import { PreviewInspector } from '../features/inspector/panel'
 import { StoryOutline } from '../features/outline/panel'
 import { PerformancePanel } from '../features/performance/panel'
 import { AnimationScenePreviewHost } from '../features/preview/animation-scene'
+import { RuntimePackagesPanel } from '../features/runtime-packages/panel'
 import { SceneDebugger } from '../features/scene-debugger/controller'
 import { SearchPanel } from '../features/search/panel'
 import { QuickOpen } from '../features/search/quick-open'
@@ -58,6 +59,7 @@ export class Workbench {
   private readonly sceneDebugger: SceneDebugger
   private readonly performance: PerformancePanel
   private readonly storage: PreviewStorage
+  private readonly runtimePackages: RuntimePackagesPanel
   private readonly inspector: PreviewInspector
   private readonly outline: StoryOutline
   private readonly tree: FileTree
@@ -116,6 +118,7 @@ export class Workbench {
     this.sceneDebugger = new SceneDebugger(element('panel-scene-debugger'), bridge, openPreviewSource)
     this.inspector = new PreviewInspector(element('panel-inspector'), bridge)
     this.storage = new PreviewStorage(element('panel-storage'), bridge)
+    this.runtimePackages = new RuntimePackagesPanel(element('panel-runtime-packages'), bridge)
     this.tree = new FileTree(element('files'), (entry: EditorFileEntry) => {
       if (entry.kind === 'document') {
         open(entry.path)
@@ -224,6 +227,7 @@ export class Workbench {
       'terminal',
       'assets',
       'storage',
+      'runtime-packages',
       'inspector',
       'scene-debugger',
       'performance',
@@ -246,9 +250,9 @@ export class Workbench {
     this.dock.register({ id: 'extensions', title: '插件', content: element('plugin-marketplace'), home: 'source' })
     const consoleActions = createElement(html`<div></div>`)
     consoleActions.append(element('clear-log'))
-    for (const id of ['properties', 'problems', 'console', 'terminal', 'assets', 'inspector', 'storage', 'performance', 'scene-debugger']) {
+    for (const id of ['properties', 'problems', 'console', 'terminal', 'assets', 'inspector', 'storage', 'runtime-packages', 'performance', 'scene-debugger']) {
       const tab = element<HTMLButtonElement>(`tab-${id}`)
-      this.dock.register({ id, title: tab.textContent!.replace(/0$/u, ''), tab, content: element(`panel-${id}`), actions: id === 'console' ? consoleActions : undefined, available: !['inspector', 'storage'].includes(id) })
+      this.dock.register({ id, title: tab.textContent!.replace(/0$/u, ''), tab, content: element(`panel-${id}`), actions: id === 'console' ? consoleActions : undefined, available: !['inspector', 'storage', 'runtime-packages'].includes(id) })
     }
     this.syncPluginViews()
     for (const id of ['writer', 'extensions']) {
@@ -282,6 +286,7 @@ export class Workbench {
       ['assets', this.assets],
       ['inspector', this.inspector],
       ['storage', this.storage],
+      ['runtime-packages', this.runtimePackages],
       ['performance', this.performance],
       ['scene-debugger', this.sceneDebugger],
     ] as const) {
@@ -465,8 +470,10 @@ export class Workbench {
     this.sceneDebugger.setState(state)
     this.inspector.setState(state)
     this.storage.setState(state)
+    this.runtimePackages.setState(state)
     this.dock.available('inspector', Boolean(state.identity))
     this.dock.available('storage', Boolean(state.identity))
+    this.dock.available('runtime-packages', state.identity?.target === 'web')
   }
 
   documentOpened(path: string, line = 1, column = 1): void {

@@ -9,6 +9,7 @@ import type {
 } from '@quajs/editor-core'
 import { element, html, nothing, render, repeat } from '@quajs/editor-controls'
 import { unsafeHTML } from 'lit/directives/unsafe-html.js'
+import { workbenchEmpty } from '../../shared/empty-state'
 import { icon } from '../../shared/icons'
 import { PluginPublisherView } from './publisher'
 import './styles.scss'
@@ -39,6 +40,7 @@ export class MarketplaceWorkspace {
   private readonly source = element<HTMLInputElement>(html`<input>`)
   private readonly registry = element<HTMLInputElement>(html`<input>`)
   private readonly publisher: PluginPublisherView
+  private readonly emptyPlaceholder = workbenchEmpty('extensions', '选择一个插件', '从列表查看插件详情、版本与启用状态。')
   private readonly modes: HTMLButtonElement[] = []
 
   constructor(
@@ -226,7 +228,8 @@ export class MarketplaceWorkspace {
 
   private emptyDetail(): void {
     this.detailGeneration++
-    render(nothing, this.detail)
+    this.detail.classList.add('is-empty')
+    render(html`<div class="market-empty-detail">${this.emptyPlaceholder.element}</div>`, this.detail)
   }
 
   private async select(
@@ -239,6 +242,7 @@ export class MarketplaceWorkspace {
     const installed = this.snapshot?.installed.find(
       plugin => plugin.name === item.name,
     )
+    this.detail.classList.remove('is-empty')
     render(nothing, this.detail)
     const content = element(html`<div></div>`)
     render(html`<header class="market-plugin-header"><div class="market-detail-mark">${unsafeHTML(icon('extensions'))}</div>

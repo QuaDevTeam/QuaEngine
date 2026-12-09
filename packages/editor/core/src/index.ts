@@ -35,6 +35,12 @@ export { validateDebugRequest } from './preview/debug.js'
 export type * from './preview/inspector.js'
 export type * from './preview/performance.js'
 export { resolveReloadStep } from './preview/reload-position.js'
+export type * from './preview/runtime-packages.js'
+export {
+  executeRuntimePackageCommand,
+  readRuntimePackageSnapshot,
+  validateRuntimePackageRequest,
+} from './preview/runtime-packages.js'
 export type * from './preview/storage.js'
 
 export { validateStorageRequest } from './preview/storage.js'

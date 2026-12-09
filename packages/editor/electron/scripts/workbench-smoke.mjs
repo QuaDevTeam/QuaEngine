@@ -158,6 +158,23 @@ try {
   await page.locator('#asset-items').focus()
   await page.keyboard.press('End')
   await page.locator('.asset-card[aria-selected=true]').filter({ hasText: 'background-299.png' }).waitFor()
+  const assetGridLayout = await page.evaluate(() => {
+    const card = document.querySelector('.asset-card[aria-selected=true]')
+    const name = card?.querySelector('.asset-name')
+    const meta = card?.querySelector('.asset-file-meta')
+    const thumb = card?.querySelector('.asset-thumb')
+    const selects = [...document.querySelectorAll('.assets-toolbar select')]
+    return {
+      name: name ? { clientHeight: name.clientHeight, scrollHeight: name.scrollHeight, lineHeight: Number.parseFloat(getComputedStyle(name).lineHeight) } : null,
+      meta: meta ? { clientHeight: meta.clientHeight, scrollHeight: meta.scrollHeight, lineHeight: Number.parseFloat(getComputedStyle(meta).lineHeight) } : null,
+      thumbHeight: thumb ? thumb.getBoundingClientRect().height : 0,
+      selectPaddingRight: selects.map(select => Number.parseFloat(getComputedStyle(select).paddingRight)),
+    }
+  })
+  assert.ok(assetGridLayout.name && assetGridLayout.name.clientHeight >= assetGridLayout.name.lineHeight && assetGridLayout.name.scrollHeight <= assetGridLayout.name.clientHeight, `Asset card name must not clip vertically: ${JSON.stringify(assetGridLayout.name)}`)
+  assert.ok(assetGridLayout.meta && assetGridLayout.meta.clientHeight >= assetGridLayout.meta.lineHeight && assetGridLayout.meta.scrollHeight <= assetGridLayout.meta.clientHeight, `Asset card meta must not clip vertically: ${JSON.stringify(assetGridLayout.meta)}`)
+  assert.ok(assetGridLayout.thumbHeight >= 50, `Asset card thumbnail box must retain vertical space: ${assetGridLayout.thumbHeight}`)
+  assert.ok(assetGridLayout.selectPaddingRight.length === 2 && assetGridLayout.selectPaddingRight.every(padding => padding >= 24), `Asset toolbar selects must reserve space for the dropdown arrow: ${JSON.stringify(assetGridLayout.selectPaddingRight)}`)
   await page.locator('#asset-details img').waitFor()
   await page.waitForFunction(() => document.querySelector('#asset-details img')?.naturalWidth === 1280)
   await page.locator('.asset-card[aria-selected=true] .asset-thumb img').evaluate((image) => {
@@ -202,6 +219,16 @@ try {
   await page.waitForFunction(() => document.querySelector('.asset-thumb img')?.naturalWidth === 160)
   await page.locator('#asset-list').click()
   assert.equal(await page.locator('.asset-row.list').count(), 1)
+  const assetListLayout = await page.evaluate(() => {
+    const thumb = document.querySelector('.asset-row.list .asset-thumb')
+    const name = document.querySelector('.asset-row.list .asset-name')
+    return {
+      thumb: thumb ? { width: Math.round(thumb.getBoundingClientRect().width), height: Math.round(thumb.getBoundingClientRect().height) } : null,
+      nameClipped: name ? name.scrollHeight > name.clientHeight : true,
+    }
+  })
+  assert.deepEqual(assetListLayout.thumb, { width: 20, height: 20 }, 'Asset list thumbnails stay 20x20')
+  assert.equal(assetListLayout.nameClipped, false, 'Asset list filenames do not clip vertically')
   await page.locator('#asset-grid').click()
   await page.locator('#asset-search').fill('tone')
   await page.locator('.asset-card').click()

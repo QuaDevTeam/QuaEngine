@@ -22,6 +22,7 @@
     "@quajs/editor-core": "workspace:*",
     "@quajs/editor-novel-writer": "workspace:*",
     "@quajs/editor-ui": "workspace:*",
+    "@quajs/editor-voice-studio": "workspace:*",
     "@quajs/engine": "workspace:*",
     "@quajs/language-server": "workspace:*",
     "@quajs/project-inspector": "workspace:*",

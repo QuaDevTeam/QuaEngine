@@ -5,6 +5,7 @@ import type { PreviewMemoryResource } from './storage.js'
 import { LogicToRenderEvents, onLogicToRender, RenderToLogicEvents } from '@quajs/engine'
 import { createAnimationSceneRuntime } from './runtime-animation.js'
 import { createPreviewDebugger, readPreviewScene } from './runtime-debug.js'
+import { executeRuntimePackageCommand } from './runtime-packages.js'
 import { readEngineStorage } from './runtime-storage.js'
 
 export { readPreviewScene } from './runtime-debug.js'
@@ -48,6 +49,10 @@ export async function createEditorPreviewRuntime(engine: QuaEngine, options: Edi
       throw new Error('预览控制已释放。')
     if (command.action === 'storage')
       return { message: '存储快照', storage: await readEngineStorage(engine, command.request, options.getResources) }
+    if (command.action === 'runtime-packages') {
+      const runtimePackages = await executeRuntimePackageCommand(engine, command.request)
+      return { message: runtimePackages.message, runtimePackages }
+    }
     if (command.action === 'debug') {
       if (command.request.kind === 'read' || command.request.kind === 'reply')
         return { message: '场景调试', debug: await debuggerRuntime.request(command.request) }

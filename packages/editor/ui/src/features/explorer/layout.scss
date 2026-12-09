@@ -4,6 +4,8 @@
 
 #files {
   flex: 1;
+  padding: 4px 2px 4px 6px;
+  outline: none;
 }
 
 .explorer-empty {
@@ -17,7 +19,7 @@
 }
 
 .file-filter {
-  padding: 2px 8px 6px;
+  padding: 8px 8px 6px;
   flex-shrink: 0;
 }
 
@@ -31,7 +33,7 @@
   align-items: center;
   gap: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: 5px;
   background: transparent;
   text-align: left;
   padding: 0 6px;
@@ -39,7 +41,7 @@
 }
 
 .tree-row:hover {
-  background: var(--editor-button-bg);
+  background: color-mix(in srgb, var(--editor-text) 6%, transparent);
 }
 
 .tree-row.selected {
@@ -47,9 +49,12 @@
 }
 
 [role='tree']:focus-within .tree-row.selected {
-  background: var(--editor-accent-bg);
-  outline: 1px solid var(--editor-accent);
-  outline-offset: -1px;
+  background: var(--editor-selection);
+}
+
+[role='tree']:focus-visible .tree-row.selected {
+  outline: 1.5px solid var(--editor-accent);
+  outline-offset: -1.5px;
 }
 
 .tree-row.active-file .tree-label {

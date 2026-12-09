@@ -15,6 +15,7 @@
     "@quajs/editor-controls": "workspace:*",
     "@quajs/editor-core": "workspace:*",
     "@quajs/editor-novel-writer": "workspace:*",
+    "@quajs/editor-voice-studio": "workspace:*",
     "@quajs/language-server": "workspace:*",
     "@xterm/addon-fit": "catalog:",
     "@xterm/xterm": "catalog:",

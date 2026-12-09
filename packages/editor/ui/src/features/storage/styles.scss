@@ -238,12 +238,6 @@
 #storage-table tr[data-resident='true'].selected {
   background: var(--storage-resident-selected);
 }
-#storage-table tr[data-resident='true'] td:first-child {
-  box-shadow: inset 2px 0 var(--editor-success);
-}
-#storage-table tr.selected td:first-child {
-  box-shadow: inset 2px 0 var(--editor-accent);
-}
 .storage-value {
   display: flex;
   flex-direction: column;

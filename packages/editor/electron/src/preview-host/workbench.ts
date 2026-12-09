@@ -80,7 +80,8 @@ export class PreviewWorkbench {
 
   async command(id: string, command: PreviewCommand): Promise<PreviewCommandResult> {
     // Sampling and edit acknowledgements must not contend with playback commands.
-    if (command.action === 'status' || (command.action === 'debug' && (command.request.kind === 'read' || command.request.kind === 'reply'))) {
+    const inspectPackages = command.action === 'runtime-packages' && (command.request.kind === 'snapshot' || command.request.kind === 'extract-context')
+    if (command.action === 'status' || inspectPackages || (command.action === 'debug' && (command.request.kind === 'read' || command.request.kind === 'reply'))) {
       if (this.activity.reloading)
         throw new Error('正在更新预览，请稍候。')
       const handle = this.getHandle(id)
@@ -102,14 +103,14 @@ export class PreviewWorkbench {
       const result = await handle.command(command)
       if (!this.isCurrentSession(id))
         throw new Error('预览已切换。')
-      if (command.action !== 'debug')
+      if (command.action !== 'debug' && command.action !== 'runtime-packages')
         this.position = result
       if (result.path && this.source?.path !== result.path)
         this.source = await this.readSteps(result.path)
       return result
     }
     catch (error) {
-      if (epoch === this.epoch && command.action !== 'debug' && !command.action.startsWith('animation-')) {
+      if (epoch === this.epoch && command.action !== 'debug' && command.action !== 'runtime-packages' && !command.action.startsWith('animation-')) {
         this.activity.renderError = message(error)
         this.publish()
       }

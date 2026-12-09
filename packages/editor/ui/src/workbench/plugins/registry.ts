@@ -6,10 +6,17 @@ import { animationEditorPlugin } from '@quajs/editor-animation'
 import { characterEditorPlugin } from '@quajs/editor-character'
 import { validateEditorPlugins } from '@quajs/editor-core'
 import { novelWriterEditorPlugin } from '@quajs/editor-novel-writer'
+import { voiceStudioEditorPlugin } from '@quajs/editor-voice-studio'
 import '@quajs/editor-character/styles.scss'
 import '@quajs/editor-animation/styles.scss'
+import '@quajs/editor-voice-studio/styles.scss'
 
-export const editorPlugins: readonly EditorPlugin[] = [characterEditorPlugin, animationEditorPlugin, novelWriterEditorPlugin]
+export const editorPlugins: readonly EditorPlugin[] = [
+  characterEditorPlugin,
+  animationEditorPlugin,
+  novelWriterEditorPlugin,
+  voiceStudioEditorPlugin,
+]
 
 /** Installed devtools are trusted code, enabled explicitly per project and version. */
 export async function loadEditorPlugin(

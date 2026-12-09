@@ -100,6 +100,7 @@ const bridge: EditorBridge = {
   previewPointer: (sessionId, event) => ipcRenderer.invoke('editor:preview-pointer', sessionId, event),
   onPreviewState: listener => subscribe('editor:preview-changed', listener),
   onLog: listener => subscribe('editor:log', listener),
+  voiceStudioRequest: (path, body) => ipcRenderer.invoke('editor:voice-studio-request', path, body),
 }
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const handler = (_event: unknown, value: T): void => listener(value)

@@ -319,11 +319,17 @@ Authoring smoke 使用临时项目验证角色着色与跨文件一致性、未�
 
 ### Inspector 元素树
 
-底部 Inspector 以类似 Chrome DevTools Elements 的方式显示真实 Web DOM / Native QUI 层级：20px 紧凑行、语法分色的标签与属性、闭合标签、短文本行内显示，以及注释、文档类型、Shadow Root。右侧可切换计算样式与属性，底部路径可点击返回父元素。
+底部 Inspector 以类似 Chrome DevTools Elements 的方式显示真实 Web DOM / Native QUI 层级：20px 紧凑行、语法分色的标签与属性、闭合标签、短文本行内显示，以及注释、文档类型、Shadow Root。属性行优先高亮 QuaUI 溯源属性（`data-qua-surface-key`、`data-qua-package-id`、`data-qua-slot`、`data-qua-action`）。右侧可切换计算样式与属性，底部路径可点击返回父元素。
 
 方向键展开、折叠和定位父子节点，Home/End 跳到首尾，Alt+箭头或 Alt+点击展开箭头递归操作；筛选保留父级上下文。选择和折叠绑定 CDP 节点 ID，刷新或插入兄弟节点后保持身份。树行虚拟化，仅可见时定时刷新，属性读取串行并合并快速选择请求。当前为只读检查，不提供样式编辑或预览元素拾取。
 
 `node packages/editor/electron/scripts/inspector-smoke.mjs`（加 `--native` 验证 Native）覆盖真实 Demo 与独立大树测试数据，截图保存在 `.codex-tmp/editor-inspector-smoke/`。
+
+### 运行时包与引擎状态表
+
+启动接入 `editor-core/runtime` 的 Web 预览会话后，底部面板提供「运行时包」（`panel-runtime-packages`）调试视图，并在「存储」面板额外公开四张引擎只读表：`engine:scopes`、`engine:runtime-packages`、`engine:disabled-targets` 与 `engine:faults`。
+
+- **运行时包面板**：查看已挂载 QPK 的驻留状态、依赖、UI Surface、契约与迁移谱系，支持热挂载（URL 或 Base64 QPK）、热升级（`upgrade`）、可逆禁用/恢复（`disable`/`enable`）、唤醒（`wake`）、驱逐休眠包（`evict`）、模拟/恢复故障隔离（`simulate-fault`/`recover-fault`），以及按 `full` 或 `player-safe` 策略导出上下文快照预览（`extract-context`）。所有操作都转发给引擎原生 API，不把状态托管到编辑器侧。
 
 ### 集成终端
 

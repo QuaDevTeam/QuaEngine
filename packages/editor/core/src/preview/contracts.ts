@@ -1,6 +1,7 @@
 import type { PreviewTarget } from '../contracts/project.js'
 import type { PreviewDebugRequest, PreviewDebugSnapshot, PreviewSceneState } from './debug.js'
 import type { PreviewPerformanceReading } from './performance.js'
+import type { PreviewRuntimePackageRequest, PreviewRuntimePackageResult } from './runtime-packages.js'
 import type { PreviewStorageRequest, PreviewStorageResult } from './storage.js'
 
 export const EDITOR_PREVIEW_PROTOCOL_VERSION = 2
@@ -48,11 +49,13 @@ export interface PreviewPointer {
 }
 export type PreviewCommand = { action: 'status' | 'step' } | { action: 'seek', path: string, stepIndex: number } | { action: 'storage', request: PreviewStorageRequest }
   | { action: 'debug', request: PreviewDebugRequest }
+  | { action: 'runtime-packages', request: PreviewRuntimePackageRequest }
   | { action: 'animation-scene' | 'animation-release' }
   | { action: 'animation-sample', sample: import('./animation.js').EditorAnimationSample }
 export interface PreviewCommandResult {
   scene?: PreviewSceneState
   debug?: PreviewDebugSnapshot
+  runtimePackages?: PreviewRuntimePackageResult
   animationScene?: import('./animation.js').EditorAnimationSceneResult
   storage?: PreviewStorageResult
   message: string

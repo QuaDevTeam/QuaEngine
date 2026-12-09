@@ -25,8 +25,16 @@
 .assets-toolbar input:not([type='checkbox']),
 .assets-toolbar select {
   height: var(--editor-control-height);
-  padding: 3px 6px;
   font-size: 11px;
+}
+
+.assets-toolbar input:not([type='checkbox']) {
+  padding: 3px 6px;
+}
+
+.assets-toolbar select {
+  padding-block: 3px;
+  padding-inline: 6px 26px;
 }
 
 #asset-root {
@@ -71,8 +79,10 @@
 }
 
 #asset-folders {
+  padding: 4px 2px 4px 6px;
   border-right: 1px solid var(--editor-divider);
-  background: var(--editor-surface);
+  background: color-mix(in srgb, var(--editor-bg) 42%, var(--editor-surface));
+  outline: none;
 }
 
 .asset-center {
@@ -112,6 +122,7 @@
   border: 1px solid transparent;
   border-radius: 3px;
   padding: 5px;
+  min-inline-size: 0;
   overflow: hidden;
   color: var(--editor-text);
   display: flex;
@@ -134,8 +145,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 62px;
-  width: 100%;
+}
+
+.grid .asset-thumb {
+  flex: 1 1 0;
+  min-block-size: 0;
+  min-inline-size: 0;
+  inline-size: 100%;
 }
 
 .asset-thumb .icon {
@@ -144,6 +160,7 @@
 }
 
 .asset-thumb img {
+  display: block;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
@@ -151,7 +168,8 @@
 
 .asset-name {
   font-size: 11px;
-  max-width: 100%;
+  line-height: 16px;
+  max-inline-size: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -159,11 +177,17 @@
 
 .asset-file-meta {
   font-size: 10px;
+  line-height: 14px;
   color: var(--editor-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 100%;
+  max-inline-size: 100%;
+}
+
+.grid .asset-name,
+.grid .asset-file-meta {
+  flex: 0 0 auto;
 }
 
 .asset-row.list {
@@ -179,9 +203,8 @@
 }
 
 .list .asset-thumb {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
+  flex: 0 0 20px;
+  block-size: 20px;
 }
 
 .list .asset-thumb .icon {
@@ -190,19 +213,19 @@
 }
 
 .list .asset-name {
-  width: 210px;
-  flex-shrink: 0;
+  flex: 0 0 210px;
 }
 
 .list .asset-file-meta {
-  flex: 1;
+  flex: 1 1 0;
+  min-inline-size: 0;
 }
 
 #asset-details {
   border-left: 1px solid var(--editor-divider);
   overflow: auto;
   padding: 10px 12px;
-  background: var(--editor-surface);
+  background: color-mix(in srgb, var(--editor-bg) 42%, var(--editor-surface));
 }
 
 #asset-details strong {
@@ -314,8 +337,8 @@
 .assets-toolbar {
   flex-wrap: wrap;
   height: auto;
-  min-height: 36px;
-  padding-block: 5px;
+  min-height: 34px;
+  padding-block: 4px;
 }
 #asset-search {
   flex: 1 1 140px;
@@ -335,7 +358,7 @@
     grid-template-columns: 140px minmax(0, 1fr);
   }
   .list .asset-name {
-    width: min(160px, 50%);
+    flex-basis: min(160px, 50%);
   }
   #asset-path {
     max-width: 100px;
@@ -352,6 +375,6 @@
   #asset-details {
     max-height: 140px;
     border-left: 0;
-    border-top: 1px solid var(--editor-border);
+    border-top: 1px solid var(--editor-divider);
   }
 }

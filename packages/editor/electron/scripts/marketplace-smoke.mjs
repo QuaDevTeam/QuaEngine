@@ -115,6 +115,25 @@ try {
     .waitFor({ state: 'visible' })
   await page.locator('#activity-extensions').click()
   const market = page.locator('#plugin-marketplace')
+  await market.locator('.market-item').first().waitFor({ timeout: 15000 })
+  const initialMarketLayout = await page.evaluate(() => {
+    const host = document.querySelector('#plugin-marketplace')
+    const tab = host.querySelector('.market-tabs [aria-selected="true"]')
+    const list = host.querySelector('.market-list')
+    const detail = host.querySelector('.market-detail')
+    return {
+      width: host.getBoundingClientRect().width,
+      tabRadius: getComputedStyle(tab).borderBottomLeftRadius,
+      listHeight: list.getBoundingClientRect().height,
+      detailDisplay: getComputedStyle(detail).display,
+    }
+  })
+  assert.equal(initialMarketLayout.tabRadius, '0px', 'Marketplace tab underline must not inherit rounded button corners')
+  if (initialMarketLayout.width < 640) {
+    assert.equal(initialMarketLayout.detailDisplay, 'none', 'Empty marketplace detail must collapse in narrow docked view')
+    assert.ok(initialMarketLayout.listHeight > 160, `Marketplace list must expand to full height when detail is empty: ${initialMarketLayout.listHeight}`)
+  }
+  await page.screenshot({ path: join(artifacts, 'marketplace-initial.png') })
   await market.getByRole('tab', { name: '插件市场', exact: true }).click()
   await market
     .getByLabel('搜索插件或输入 npm 包名')

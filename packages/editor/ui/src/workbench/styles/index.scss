@@ -25,7 +25,7 @@ body {
 }
 #app {
   display: grid;
-  grid-template-rows: 36px minmax(0, 1fr) 4px var(--panel-height) 26px;
+  grid-template-rows: 36px minmax(0, 1fr) 1px var(--panel-height) 26px;
   height: 100vh;
   min-width: 1000px;
 }
@@ -146,7 +146,7 @@ body {
 }
 .workspace {
   display: grid;
-  grid-template-columns: 44px var(--sidebar-width) 4px minmax(0, 1fr);
+  grid-template-columns: 44px var(--sidebar-width) 1px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
@@ -178,7 +178,7 @@ body {
 }
 .content {
   display: grid;
-  grid-template-columns: minmax(220px, var(--editor-fraction)) 4px minmax(240px, var(--preview-fraction));
+  grid-template-columns: minmax(220px, var(--editor-fraction)) 1px minmax(240px, var(--preview-fraction));
   min-width: 0;
   min-height: 0;
 }
@@ -200,10 +200,11 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 38px;
+  height: 34px;
   flex-shrink: 0;
   padding: 0 12px;
   border-bottom: 1px solid var(--editor-divider);
+  background: var(--editor-surface);
   color: var(--editor-text);
 }
 .panel-toolbar > span:first-child {
@@ -271,8 +272,8 @@ body {
 #logs .log-line {
   display: block;
   min-height: 1.45em;
-  padding: 1px 8px 1px 10px;
-  border-left: 2px solid transparent;
+  padding: 1px 10px;
+  border-radius: 3px;
   white-space: pre-wrap;
 }
 #logs .log-line::before {
@@ -294,12 +295,10 @@ body {
 }
 #logs .log-error {
   color: var(--editor-danger);
-  border-left-color: var(--editor-danger);
   background: var(--editor-danger-bg);
 }
 #logs .log-warning {
   color: var(--editor-warning);
-  border-left-color: var(--editor-warning);
   background: var(--editor-warning-bg);
 }
 #logs .log-success {
@@ -429,48 +428,67 @@ footer #context-status > .context-status-entry > :has(> button) {
 .activity-bar {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 5px;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
-  background: var(--editor-surface);
+  background: var(--editor-bg);
   border-right: 1px solid var(--editor-divider);
 }
 .activity-bar button {
+  position: relative;
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 100%;
-  aspect-ratio: 1;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border: 0;
-  border-left: 2px solid transparent;
-  border-radius: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--editor-muted);
+  transition:
+    background-color var(--editor-control-transition) ease,
+    color var(--editor-control-transition) ease,
+    transform var(--editor-control-transition) ease;
 }
 .activity-bar button .icon {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
 }
 .activity-bar button:hover {
   color: var(--editor-text);
-  background: var(--editor-button-bg);
+  background: var(--editor-hover);
+}
+.activity-bar button:active {
+  transform: scale(0.95);
 }
 .activity-bar button[aria-selected='true'] {
-  border-left-color: var(--editor-accent);
-  color: var(--editor-text);
+  color: var(--editor-accent);
+  background: var(--editor-accent-bg);
+}
+.activity-bar button[aria-selected='true']:hover {
+  background: var(--editor-selection);
+  color: var(--editor-accent);
+}
+.activity-bar button:focus-visible {
+  outline: 1.5px solid var(--editor-accent);
+  outline-offset: 1px;
 }
 .sidebar-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 38px;
-  padding: 0 12px 0 16px;
+  height: 34px;
+  padding: 0 8px 0 14px;
   flex-shrink: 0;
+  border-bottom: 1px solid var(--editor-divider);
   font-size: 11px;
-  letter-spacing: 0.5px;
-  color: var(--editor-muted);
+  font-weight: 500;
+  letter-spacing: 0.3px;
+  color: var(--editor-text);
 }
 .sidebar-view {
   position: relative;
@@ -514,20 +532,49 @@ footer #context-status > .context-status-entry > :has(> button) {
   color: var(--editor-muted);
 }
 .splitter {
-  background: var(--editor-button-bg);
-  z-index: 2;
+  position: relative;
+  background: var(--editor-divider);
+  z-index: 4;
   touch-action: none;
 }
-.splitter:hover,
-.splitter:focus-visible {
+.splitter::before,
+.splitter::after {
+  content: '';
+  position: absolute;
+}
+.splitter::after {
   background: var(--editor-accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--editor-control-transition) ease;
+}
+.splitter:hover::after,
+.splitter:focus-visible::after,
+.splitter:active::after {
+  opacity: 1;
+}
+.splitter:focus-visible {
   outline: 0;
 }
 .splitter.vertical {
   cursor: col-resize;
 }
+.splitter.vertical::before {
+  inset: 0 -3px;
+  cursor: col-resize;
+}
+.splitter.vertical::after {
+  inset: 0 -1px;
+}
 .splitter.horizontal {
   cursor: row-resize;
+}
+.splitter.horizontal::before {
+  inset: -3px 0;
+  cursor: row-resize;
+}
+.splitter.horizontal::after {
+  inset: -1px 0;
 }
 .resizing {
   user-select: none;
@@ -616,6 +663,9 @@ footer #context-status > .context-status-entry > :has(> button) {
   #editor-update[data-phase='checking'] .icon,
   #editor-update[data-phase='downloading'] .icon {
     animation: none;
+  }
+  .activity-bar button:active {
+    transform: none;
   }
 }
 .empty-message {
@@ -785,7 +835,8 @@ mark {
 }
 #settings-button {
   margin-top: auto;
-  font-size: 21px;
+  font-size: 19px;
+  line-height: 1;
 }
 .preview-pane .panel-toolbar {
   gap: 4px;
@@ -829,7 +880,7 @@ mark {
   .preview-pane .panel-toolbar {
     flex-wrap: wrap;
     height: auto;
-    min-height: 38px;
+    min-height: 34px;
     padding-block: 4px;
   }
   .preview-pane .panel-toolbar > span:first-child {
@@ -915,7 +966,7 @@ mark {
   height: 31px;
   padding: 0 8px;
   flex-shrink: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--editor-divider);
   font-size: 11px;
 }
 .inspector-heading {
@@ -977,13 +1028,13 @@ mark {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--editor-divider);
 }
 .inspector-detail-tabs {
   display: flex;
   height: 27px;
   flex-shrink: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--editor-divider);
 }
 .inspector-detail-tabs button {
   background: transparent;
@@ -1135,7 +1186,7 @@ mark {
   overflow: auto;
   min-height: 24px;
   height: 24px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--editor-divider);
   scrollbar-width: none;
 }
 #inspector-breadcrumb button {
@@ -1146,7 +1197,7 @@ mark {
   white-space: nowrap;
   padding: 0 8px;
   border: 0;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--editor-divider);
   border-radius: 0;
   font:
     11px ui-monospace,

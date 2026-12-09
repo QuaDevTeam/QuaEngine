@@ -106,9 +106,11 @@ Popout/fullscreen/redocking retain the session. Preview mute persists across sto
 
 ## Inspector, storage, performance, and scene tools
 
-Inspector reads actual Web DOM or Native QUI through CDP, with read-only filtering, tree navigation, bounds, and styles. Polling runs only while visible. It is not a full DevTools/style editor.
+Inspector reads actual Web DOM or Native QUI through CDP, with read-only filtering, tree navigation, bounds, and styles. Attribute previews prioritize QuaUI provenance attributes (`data-qua-surface-key`, `data-qua-package-id`, `data-qua-slot`, `data-qua-action`). Polling runs only while visible. It is not a full DevTools/style editor.
 
-Storage reads session Local/Session Storage, IndexedDB, Cache Storage, Native saves/Host namespaces, QPKs, and resident resources. Binary data is bounded. Native saves need the development runtime; Web renderer handle estimates need resource-query injection and exclude internal browser/GPU memory. Current Native Demo uses in-memory backends; production persistence is project-specific.
+Storage reads session Local/Session Storage, IndexedDB, Cache Storage, Native saves/Host namespaces, QPKs, and resident resources. When connected through `editor-core/runtime`, it also exposes four engine state tables (`engine:scopes`, `engine:runtime-packages`, `engine:disabled-targets`, `engine:faults`). Binary data is bounded. Native saves need the development runtime; Web renderer handle estimates need resource-query injection and exclude internal browser/GPU memory. Current Native Demo uses in-memory backends; production persistence is project-specific.
+
+During a running Web preview, the **Runtime Packages** (**运行时包**) bottom panel inspects mounted runtime QPKs, active UI surfaces, scopes, disabled targets, and faults, and dispatches live test commands (`load`, `upgrade`, `disable`/`enable`, `wake`, `evict`, `simulate-fault`/`recover-fault`, and `extract-context` under `full` or `player-safe` disclosure) directly through the engine preview runtime.
 
 Performance samples 5 times/second over 60 seconds and pauses when hidden. Web FPS is rAF frequency; Native FPS/draw calls are submitted render telemetry. CPU/RSS covers the preview renderer rather than all build/editor services, with 100% per logical core. macOS GPU utilization is system-wide; unavailable OS/allocator metrics show `—`.
 

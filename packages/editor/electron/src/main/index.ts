@@ -12,6 +12,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EditorHostPlugins } from '@quajs/editor-core'
 import { novelWriterHostPlugin, WritingAuthoring } from '@quajs/editor-novel-writer/host'
+import { voiceStudioHostPlugin } from '@quajs/editor-voice-studio/host'
 import {
   app,
   BrowserWindow,
@@ -287,6 +288,7 @@ async function main(): Promise<void> {
   const hostPlugins = new EditorHostPlugins()
   const authoring = new WritingAuthoring(window, () => currentProject, root => project.request('writingContext', root))
   writer = hostPlugins.activate(novelWriterHostPlugin, { window, changed: state => send('editor:novel-writer-state', state), authoring: authoring.bridge, environment: editorNetworkEnvironment() })
+  const voiceStudio = hostPlugins.activate(voiceStudioHostPlugin, {})
   const presentation = new PreviewPresentation(window, () => publishPreview(), () => currentProject?.name ?? 'QuaEngine')
   function publishPreview(): void {
     const state = {
@@ -349,6 +351,12 @@ async function main(): Promise<void> {
     if (!preview)
       throw new Error('素材预览窗口已关闭。')
     preview.close()
+  })
+  handle('editor:voice-studio-request', (path: string, body?: string) => {
+    const root = currentProject?.root
+    if (!root)
+      throw new Error('请先打开配音工程。')
+    return voiceStudio.request(root, path, body)
   })
   const writerBounds = (value: EditorBounds): EditorBounds => {
     if (

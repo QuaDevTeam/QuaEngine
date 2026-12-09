@@ -7,7 +7,7 @@ import type {
 } from '@quajs/editor-core'
 import type { MainServices } from './services.js'
 import { randomUUID } from 'node:crypto'
-import { validateAnimationSample, validateDebugRequest, validateStorageRequest } from '@quajs/editor-core'
+import { validateAnimationSample, validateDebugRequest, validateRuntimePackageRequest, validateStorageRequest } from '@quajs/editor-core'
 
 import { inspectNode, inspectTree } from '../../preview-host/inspector.js'
 
@@ -41,7 +41,7 @@ export function registerPreviewIpc(context: Pick<MainServices, 'handle' | 'curre
     async (id: string, command: PreviewCommand) => {
       if (
         !command
-        || !['status', 'step', 'seek', 'debug', 'animation-scene', 'animation-sample', 'animation-release'].includes(command.action)
+        || !['status', 'step', 'seek', 'debug', 'runtime-packages', 'animation-scene', 'animation-sample', 'animation-release'].includes(command.action)
         || (command.action === 'seek'
           && (typeof command.path !== 'string'
             || command.path.length > 4096
@@ -58,6 +58,11 @@ export function registerPreviewIpc(context: Pick<MainServices, 'handle' | 'curre
         if (context.previews.getSnapshot().identity?.target !== 'web')
           throw new Error('场景调试仅支持 Web。')
         command = { action: 'debug', request: validateDebugRequest(command.request) }
+      }
+      if (command.action === 'runtime-packages') {
+        if (context.previews.getSnapshot().identity?.target !== 'web')
+          throw new Error('运行时包检查需要 Web 预览。')
+        command = { action: 'runtime-packages', request: validateRuntimePackageRequest(command.request) }
       }
       return context.previews.command(id, command)
     },

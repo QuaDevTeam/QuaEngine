@@ -43,9 +43,9 @@
 
 .document-bar {
   display: flex;
-  min-height: 36px;
+  min-height: 34px;
   background: var(--editor-bg);
-  border-bottom: 1px solid var(--editor-divider);
+  box-shadow: inset 0 -1px 0 var(--editor-divider);
 }
 
 #document-tabs {
@@ -60,12 +60,10 @@
   display: flex;
   flex-shrink: 0;
   border-right: 1px solid var(--editor-divider);
-  border-top: 2px solid transparent;
   color: var(--editor-muted);
 }
 
 .document-tab.active {
-  border-top-color: var(--editor-accent);
   background: var(--editor-code-bg);
   color: var(--editor-text);
 }

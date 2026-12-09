@@ -1,0 +1,47 @@
+{
+  "name": "@quajs/editor-voice-studio",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "description": "QuaTTS Drama 3 Voice Casting, Sculptor, Script Voice Director, and Re-Roll Studio plugin for QuaEngine Editor.",
+  "license": "MPL-2.0",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./host": {
+      "types": "./dist/host/supervisor.d.ts",
+      "import": "./dist/host/supervisor.js"
+    },
+    "./styles.scss": "./src/editor/styles.scss"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node ../scripts/build-styles.mjs src/editor/styles.scss dist/styles.css",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@quajs/editor-controls": "workspace:*",
+    "@quajs/editor-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "sass-embedded": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "quajs": {
+    "extension": {
+      "schemaVersion": 1,
+      "id": "qua.voice-studio",
+      "title": "Voice Studio",
+      "devtools": {
+        "apiVersion": 1,
+        "entry": "./dist/index.js",
+        "export": "voiceStudioEditorPlugin",
+        "style": "./dist/styles.css"
+      }
+    }
+  }
+}

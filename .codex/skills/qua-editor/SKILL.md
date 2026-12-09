@@ -20,6 +20,7 @@ controls and `--editor-*` tokens; panel CSS should only arrange them.
 - Run `pnpm dev:editor` from the repository root. It builds workspace prerequisites before launching Electron. Open a Qua project folder such as `demo`.
 - `packages/editor/core` contains portable document and preview contracts plus lifecycle coordination. `ui` contains the host-neutral workbench. `electron` contains main/preload, Node worker services, files and child processes.
 - Project inspection and QuaScript diagnostics reuse `@quajs/project-inspector` and `@quajs/language-server`; CPU-intensive project work belongs in the worker, not Electron main or UI.
+- Runtime QPK debugging in preview flows through `PreviewCommand` (`action: 'runtime-packages'`) in `@quajs/editor-core`, `readEngineStorage` tables (`engine:scopes`, `engine:runtime-packages`, `engine:disabled-targets`, `engine:faults`), `RuntimePackagesPanel` in `@quajs/editor-ui`, and prioritized provenance attributes (`data-qua-surface-key`, `data-qua-package-id`, `data-qua-slot`, `data-qua-action`) in `PreviewInspector`.
 
 ## Electron end-to-end validation
 
@@ -55,7 +56,10 @@ Use `node packages/editor/electron/scripts/e2e.mjs --coverage <group or group/sc
   component; it must never change a user's project dependencies silently.
 - Stable and beta caches are separate. Do not use a generic “latest” directory
   or allow a beta component to satisfy a stable manifest. The svedocs download
-  page points to the channel-specific Release assets.
+  page (`docs/src/lib/theme/EditorDownloads.svelte` on `/docs/editor/downloads`)
+  queries GitHub Releases (`editor-stable-latest` / `editor-beta-latest`) live,
+  never renders broken `/releases/download/` links before a release exists, and
+  exposes top-nav, hero, and footer entry points on `quaengine.com`.
 - Stable and beta use separate application identities and profiles. Never prune
   template `src` or configuration files from packaged dependencies. Build each
   native distribution on its own OS/architecture; root engine publishing is unrelated.
@@ -397,3 +401,9 @@ The launch selector passes the preview-only project/startup/script intent to the
 The bilingual handbook lives under `docs/content/docs/editor` and `docs/content/docs/en/editor`. Maintain paired workflow pages for projects, workspace, authoring, preview, marketplace, builds and troubleshooting alongside downloads/writing and feature references. `packages/editor/README.en.md` is the English development reference; character/animation and Registry Chinese references live in package `README.zh-CN.md` sources. Keep application labels, shortcut focus rules, draft/apply/save distinctions and actual platform boundaries aligned with source. Documentation localization is separate from application UI localization; documentation-only validation uses the independent docs workspace.
 
 When a refresh replaces the Native process, clear errors from the retiring session at handoff. Preserve diagnostics subsequently reported by the new process. Exercise runtime-error recovery with preview-tools-smoke and the retiring-session regression in preview-workbench.test.ts.
+
+## Runtime packages and Voice Studio
+
+The Runtime Packages panel uses the running Web preview's validated IPC commands. Snapshot reads and player-safe context export preserve the current script position. Exercise QPK file loading, same-ID upgrades, disabling and enabling through the actual Electron workbench.
+
+Voice Studio sends project-scoped requests through the main process. The supervisor owns the loopback daemon endpoint and bearer token. Resolve audio, seed and scene paths against the current project, invalidate pending responses when the panel or project changes, and play returned audio bytes with a temporary media URL.

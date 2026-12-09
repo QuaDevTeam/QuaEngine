@@ -123,4 +123,5 @@ export interface EditorBridge {
     identity: PreviewIdentity
     message: string
   }) => void) => () => void
+  voiceStudioRequest?: (path: string, body?: string) => Promise<{ status: number, contentType: string, bytes: ArrayBuffer }>
 }

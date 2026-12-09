@@ -82,7 +82,7 @@ export class PluginManager {
     const { packages, issues } = await installedPlugins(root)
     const enabled = preferences.enabled[this.key(root)] ?? {}
     const installed: EditorInstalledPlugin[] = packages
-      .filter(item => !['@quajs/editor-character', '@quajs/editor-animation', '@quajs/editor-novel-writer'].includes(item.name))
+      .filter(item => !['@quajs/editor-character', '@quajs/editor-animation', '@quajs/editor-novel-writer', '@quajs/editor-voice-studio'].includes(item.name))
       .map(({ directory: _directory, ...item }) => ({
         ...item,
         enabled: enabled[item.name] === item.version,
@@ -107,6 +107,7 @@ export class PluginManager {
     })
     installed.unshift({ name: '@quajs/editor-animation', version: '0.1.0', description: '可视化关键帧时间轴与 Web renderer 预览', metadata: { schemaVersion: 1, id: 'qua.animation', title: 'Animation Editor', devtools: { apiVersion: 1, entry: './dist/index.js' } }, enabled: true, builtin: true })
     installed.unshift({ name: '@quajs/editor-novel-writer', version: '0.1.0', description: '项目 AI 写作、Story Tree 设定提取与 QS 联动编辑', metadata: { schemaVersion: 1, id: 'qua.novel-writer', title: 'Novel Writer', devtools: { apiVersion: 1, entry: './dist/editor/index.js' } }, enabled: true, builtin: true })
+    installed.unshift({ name: '@quajs/editor-voice-studio', version: '0.1.0', description: 'QuaTTS Drama 3 声线捏脸、剧本配音导演台与重抽卡工作流 (Built with Fish Audio)', metadata: { schemaVersion: 1, id: 'qua.voice-studio', title: 'Voice Studio', devtools: { apiVersion: 1, entry: './dist/index.js' } }, enabled: true, builtin: true })
     let catalog: EditorMarketplaceSnapshot['catalog'] = []
     try {
       catalog = preferences.catalogUrl
@@ -195,7 +196,7 @@ export class PluginManager {
     if (
       typeof enabled !== 'boolean'
       || !isNpmPackageName(name)
-      || ['@quajs/editor-character', '@quajs/editor-animation', '@quajs/editor-novel-writer'].includes(name)
+      || ['@quajs/editor-character', '@quajs/editor-animation', '@quajs/editor-novel-writer', '@quajs/editor-voice-studio'].includes(name)
     ) {
       throw new Error('无效的插件启用请求。')
     }
