@@ -21,6 +21,7 @@ const externalPackages = [
   '@babel/traverse',
   '@babel/types',
   // QuaJS packages
+  '@quajs/assets',
   '@quajs/logger',
   '@quajs/native-contracts',
   '@quajs/quaaudio',
@@ -29,6 +30,8 @@ const externalPackages = [
   '@quajs/qualix',
   '@quajs/qualix/header',
   '@quajs/qualix/quack',
+  '@quajs/quaui',
+  '@quajs/quaui/runtime',
   '@quajs/quack',
   '@quajs/quack/plugins',
   '@quajs/script-compiler',

@@ -51,6 +51,48 @@ export interface CocosAssetTargetManifestMetadata {
 
 export interface VersionCompatibility {
   minGameVersion?: string
+  /** Optional inclusive upper bound on compatible host game version. */
+  maxGameVersion?: string
+  /** Semver version or range for `@quajs/engine` runtime contract (e.g. `^1.0.0`). */
+  engineContractVersion?: string
+  /** Semver version or range for project-defined host SDK contract. */
+  hostContractVersion?: string
+  /** Required semver versions/ranges for engine/feature plugins (e.g. `{ 'ui-surface': '^1.0.0' }`). */
+  pluginContracts?: Record<string, string>
+}
+
+export interface RuntimeCompatibilityContext {
+  appVersion?: string
+  engineContractVersion?: string
+  hostContractVersion?: string
+  pluginContracts?: Record<string, string>
+}
+
+export type CompatibilityFailureReason
+  = | 'invalid-min-game-version'
+    | 'invalid-max-game-version'
+    | 'invalid-app-version'
+    | 'missing-app-version'
+    | 'game-version-too-old'
+    | 'game-version-too-new'
+    | 'engine-contract-mismatch'
+    | 'host-contract-mismatch'
+    | 'plugin-contract-mismatch'
+    | 'invalid-contract-constraint'
+
+export interface CompatibilityFailure {
+  reason: CompatibilityFailureReason
+  message: string
+  contract?: string
+  expected?: string
+  actual?: string
+}
+
+export interface CompatibilityEvaluation {
+  compatible: boolean
+  /** True when incompatibility is caused by the host game/contracts being newer than the package (migration candidate). */
+  upgradeCandidate: boolean
+  failures: CompatibilityFailure[]
 }
 
 export interface AssetBundleTargetManifest {
@@ -504,6 +546,142 @@ export interface RuntimeLocalePackManifest {
   fallbackLocales?: AssetLocale[]
 }
 
+export type RuntimePackageContentMode = 'additive' | 'unrestricted'
+export type RuntimePackageActivationMode = 'eager' | 'on-demand'
+export type ScopeExternalAccess = 'private' | 'read' | 'append' | 'write'
+
+export type RuntimePackageDisableTargetKind
+  = | 'package'
+    | 'script'
+    | 'scene'
+    | 'plugin'
+    | 'ui-surface'
+    | 'slot-contribution'
+    | 'story-node'
+
+export interface RuntimePackageDisableDirective {
+  targetKind: RuntimePackageDisableTargetKind
+  targetId: string
+  targetPackageId?: string
+  reason?: string
+  replacedBy?: string
+  graceful?: boolean
+}
+
+export interface RuntimePackageEnableDirective {
+  targetKind: RuntimePackageDisableTargetKind
+  targetId: string
+  targetPackageId?: string
+  reason?: string
+}
+
+export interface RuntimePackageUiSurfaceManifest {
+  id: string
+  /** Canonical surface key in slash format (`runtime/<packageId>/<surfaceId>`, no colons). */
+  surfaceKey?: string
+  assetName: string
+  exportName?: string
+  qssAssets?: string[]
+  slot?: 'overlay' | 'hud' | 'dialog' | 'panel' | 'custom'
+  /** Optional cross-package `<UiSlot>` target name when registering a slot contribution surface. */
+  slotTarget?: string
+  /** Ordering priority for `<UiSlot>` contributions (higher renders first). */
+  order?: number
+  modal?: boolean
+  hostMode?: 'none' | 'overlay' | 'scene'
+  overlayStack?: 'hud' | 'modal' | 'toast' | 'custom'
+  zIndex?: number
+  watchScopes?: string[]
+  openOnActivate?: boolean
+  metadata?: Record<string, unknown>
+}
+
+export interface RuntimePackageScopeContractManifest {
+  scopeId?: string
+  schemaVersion?: number
+  externalAccess: ScopeExternalAccess
+  schema?: Record<string, unknown>
+  description?: string
+}
+
+export interface RuntimePackageApiContractManifest {
+  apiName?: string
+  version?: string
+  description?: string
+  signature?: string
+  paramsSchema?: Record<string, unknown>
+  returnSchema?: Record<string, unknown>
+}
+
+export interface RuntimePackageEventContractManifest {
+  description?: string
+  payloadSchema?: Record<string, unknown>
+}
+
+export interface RuntimePackageUiSlotContractManifest {
+  slotName?: string
+  surfaceId?: string
+  description?: string
+  propsSchema?: Record<string, unknown>
+  maxContributions?: number
+}
+
+export interface RuntimePackageContractExportsManifest {
+  scopes?: Array<{
+    scopeId: string
+    schemaVersion: number
+    access: ScopeExternalAccess
+    description?: string
+    schema?: Record<string, unknown>
+  }>
+  apis?: Array<{
+    apiName: string
+    version: string
+    description?: string
+    signature?: string
+  }>
+  uiSlots?: Array<{
+    slotName: string
+    description?: string
+    propsSchema?: Record<string, unknown>
+  }>
+  quascriptDecorators?: Array<{
+    name: string
+    module: string
+    helper: string
+    description?: string
+  }>
+  storyHooks?: string[]
+}
+
+export interface RuntimePackageContractConsumerManifest {
+  packageId: string
+  contractVersionRange: string
+  scopes?: string[]
+  apis?: string[]
+  uiSlots?: string[]
+}
+
+export interface RuntimePackageContractManifest {
+  contractVersion?: string
+  typesAssetName?: string
+  exports?: RuntimePackageContractExportsManifest
+  consumes?: RuntimePackageContractConsumerManifest[]
+  scopes?: Record<string, RuntimePackageScopeContractManifest>
+  apis?: Record<string, RuntimePackageApiContractManifest>
+  events?: Record<string, RuntimePackageEventContractManifest>
+  uiSlots?: Record<string, RuntimePackageUiSlotContractManifest>
+  publicAssets?: Array<{ type: AssetType, name: string, description?: string }>
+}
+
+export interface RuntimePackageMigrationLineage {
+  migratedFromVersion: string
+  migratedFromGameVersion?: string
+  migratedAt: string
+  reason?: string
+  acpSessionId?: string
+}
+
 export interface RuntimePackageManifest {
   id: string
   version: string
@@ -515,8 +693,16 @@ export interface RuntimePackageManifest {
   scripts?: RuntimePackageScriptManifest[]
   scenes?: RuntimePackageSceneManifest[]
   plugins?: RuntimePackagePluginManifest[]
+  uiSurfaces?: RuntimePackageUiSurfaceManifest[]
   storyGraphDeltas?: RuntimePackageStoryGraphDeltaManifest[]
   storeMigrations?: RuntimePackageStoreMigrationManifest[]
+  contentMode?: RuntimePackageContentMode
+  activationMode?: RuntimePackageActivationMode
+  disables?: RuntimePackageDisableDirective[]
+  enables?: RuntimePackageEnableDirective[]
+  contract?: RuntimePackageContractManifest
+  sourceSnapshotAssetName?: string
+  migrationLineage?: RuntimePackageMigrationLineage
   integrity?: RuntimePackageIntegrityManifest
   signature?: RuntimePackageSignatureManifest
   metadata?: Record<string, unknown>
@@ -644,6 +830,8 @@ export interface LoadAssetOptions {
   bundleVersionKey?: string
   targetPackageId?: string
   appVersion?: string
+  /** Bypass compatibility filtering (used internally to read source snapshots of incompatible-suspended packages). */
+  ignoreCompatibility?: boolean
   enableCache?: boolean
   priority?: 'high' | 'normal' | 'low'
 }
@@ -686,8 +874,16 @@ export interface LoadWorkspaceBundlesOptions extends LoadBundleOptions {
 }
 
 export interface LoadDynamicBundleOptions extends LoadBundleOptions {
+  /** Runs after decoding and checking bytes, before publishing or activating any version. */
+  beforeMount?: (record: DynamicBundleRecord) => void | Promise<void>
   bundleName?: string
   priority?: number
+  /**
+   * When true, mount the bundle even if `compatibility` checks fail so the caller
+   * (e.g. `RuntimeContentManager`) can inspect `sourceSnapshot` and trigger migration
+   * or mark the package `incompatible-suspended`.
+   */
+  allowIncompatible?: boolean
 }
 
 export interface AssetQueryResult {

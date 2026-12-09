@@ -105,7 +105,7 @@ describe('quackBundler', () => {
           storyGraphDeltas: [{ id: 'runtime.story.delta', graphId: 'main', nodes: [{ id: 'runtime-start', point: { stepId: 'runtime-step' } }] }],
           storeMigrations: [{ id: 'runtime.story.defaults', version: '1', scope: 'story', assetName: 'migration.js' }],
           integrity: { hash: 'runtime-hash', algorithm: 'sha256' },
-          signature: { value: 'runtime-signature', algorithm: 'ed25519', keyId: 'test-key' },
+          signature: { value: 'runtime-signature', algorithm: 'ecdsa-p384-sha384', keyId: 'test-key' },
         },
       })
 
@@ -121,7 +121,7 @@ describe('quackBundler', () => {
         sequence: 3,
         priority: 20,
         dependencies: ['runtime.base'],
-        signature: { value: 'runtime-signature', algorithm: 'ed25519', keyId: 'test-key' },
+        signature: { value: 'runtime-signature', algorithm: 'ecdsa-p384-sha384', keyId: 'test-key' },
       }))
       expect(manifest.runtimePackage?.integrity).toEqual({ hash: manifest.merkleRoot, algorithm: 'sha256' })
       expect(manifest.runtimePackage?.scripts).toEqual([expect.objectContaining({ id: 'runtime.story.scene', assetName: 'scene.js' })])

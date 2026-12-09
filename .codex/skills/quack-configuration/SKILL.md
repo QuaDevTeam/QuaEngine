@@ -48,8 +48,9 @@ Nested asset records must retain their path relative to the type directory in bo
 - `plugins`: `QuackPlugin[]`.
 - `ignore`: glob patterns.
 - `verbose`: diagnostic output.
-- `runtimePackage`: runtime QPK package metadata.
-- `signing`: `{ key?, keyId? }`.
+- `runtimePackage`: runtime QPK package metadata (including `uiSurfaces`, `disables`, `enables`, `contract`, `contentMode`, `activationMode`, `sourceSnapshotAssetName`, `migrationLineage`, and extended `compatibility`).
+- `signing`: `{ key?, keyId? }` using global ECDSA P-384 + SHA-384 (`ecdsa-p384-sha384`, 96-byte raw IEEE P1363 base64url; legacy P-256/Ed25519 keys are rejected). Use `generateP384KeyPair`, `buildRuntimePackageBuffer`, `validateRuntimePackage`, `readQpkBuffer`, `verifyQpkBuffer`, and `buildHostSdkArtifact` (`.d.ts`-only zero-source-disclosure SDK generator) for generative runtime package pipelines.
+- Verify signed output with `verifyQpkBuffer(buffer, { publicKey, requireSignature: true })`. The v2 payload includes the full asset catalog and runtime metadata. Existing v1 signatures need to be regenerated.
 - `quascript`: QuaScript compile/story declaration config.
 - `assetTargets` / `assetTarget`: platform or format-specific target outputs.
 

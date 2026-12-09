@@ -26,7 +26,9 @@
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "engines": {
     "node": ">=20"
   },
@@ -42,6 +44,7 @@
   "dependencies": {
     "@quajs/assets": "workspace:*",
     "@quajs/engine": "workspace:*",
-    "@quajs/render-core": "workspace:*"
+    "@quajs/render-core": "workspace:*",
+    "es-module-lexer": "^2.1.0"
   }
 }

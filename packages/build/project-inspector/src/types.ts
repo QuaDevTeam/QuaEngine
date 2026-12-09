@@ -148,12 +148,18 @@ export interface QuaRuntimePackageAssetRef {
 }
 
 export interface QuaRuntimePackageRef {
+  activationMode?: string
   assetCount: number
   assets: QuaRuntimePackageAssetRef[]
+  contentMode?: string
+  contract?: Record<string, unknown>
   dependencies: string[]
+  disables: Array<Record<string, unknown>>
+  enables: Array<Record<string, unknown>>
   integrity?: Record<string, unknown>
   locked?: boolean
   manifest?: BundleManifest
+  migrationLineage?: Record<string, unknown>
   migrations: Array<Record<string, unknown>>
   plugins: Array<Record<string, unknown>>
   risks: QuaInspectorRisk[]
@@ -161,7 +167,9 @@ export interface QuaRuntimePackageRef {
   scripts: Array<Record<string, unknown>>
   signature?: Record<string, unknown>
   sourcePath?: string
+  sourceSnapshotAssetName?: string
   storyGraphDeltas: Array<Record<string, unknown>>
+  uiSurfaces: Array<Record<string, unknown>>
   version?: string
   id: string
 }
@@ -179,9 +187,13 @@ export interface QuaInspectorRiskCounts {
 
 export interface QuaPackageHealthPackageRef {
   assetCount: number
+  contentMode?: string
   dependencyCount: number
+  disableDirectiveCount: number
+  hasContract: boolean
   hasIntegrity: boolean
   hasSignature: boolean
+  hasSourceSnapshot: boolean
   id: string
   locked?: boolean
   migrationCount: number
@@ -193,9 +205,11 @@ export interface QuaPackageHealthPackageRef {
   risks: QuaInspectorRisk[]
   sceneCount: number
   scriptCount: number
+  signatureAlgorithm?: string
   sourcePath?: string
   storyGraphDeltaCount: number
   storyPointCount: number
+  uiSurfaceCount: number
   version?: string
 }
 

@@ -164,8 +164,14 @@ CLI、Vite、语言服务器与 VS Code 扩展共用同一套装饰器解析优�
 - `onRuntimePackageActivate`
 - `onRuntimePackageUnload`
 - `onRuntimePackageMigrate`
+- `onRuntimePackageDisable`
+- `onRuntimePackageEnable`
+- `onRuntimePackageFault`
 
-`EnginePlugin` / `BaseEnginePlugin` 还按需支持执行与导航相关的生命周期钩子：`onStep`、`onStepStart`、`onStepComplete`、`onBeforeCheckpoint`、`onAfterCheckpoint`、`onBeforeJump`、`onAfterJump`、`onBeforeRollback`、`onAfterRollback` 和 `destroy`。
+`EnginePlugin` / `BaseEnginePlugin` 还支持执行、存读档与导航生命周期钩子：
+
+- 执行与跳转：`onStep`、`onStepStart`、`onStepComplete`、`onBeforeCheckpoint`、`onAfterCheckpoint`、`onBeforeJump`、`onAfterJump`、`destroy`
+- 回退与存读档自定义：`onResolveRollback`、`onBeforeRollback`、`onAfterRollback`、`onBeforeSave`、`onAfterSave`、`onBeforeLoad`、`onAfterLoad`（其中 `onResolveRollback`、`onBeforeSave`、`onBeforeLoad` 可返回阻断、重定向或自定义处理结果，与 `Scene` 实例钩子及 `engine.registerLifecycleHooks` 协同工作）
 
 卸载时必须只移除归属于该资源包或依赖该资源包的状态。长期保留的档案记录（例如画廊解锁状态或物品栏数量）应当保留；若其对应的当前定义已被移除，只需在派生视图投影中变为不可用即可。
 
@@ -184,5 +190,6 @@ CLI、Vite、语言服务器与 VS Code 扩展共用同一套装饰器解析优�
 - `@quajs/plugin-settings`
 - `@quajs/plugin-sprite`
 - `@quajs/plugin-story-graph`
+- `@quajs/plugin-ui-surface`
 
 引擎核心依然只包含通用基础设施，例如 `BaseEnginePlugin`、`PluginFramework`、API 注册机制、`UiOverlayPlugin` 和 `ScreenshotModePlugin`。产品级 UI 行为应保留在各自的功能包或渲染器插件子入口中。

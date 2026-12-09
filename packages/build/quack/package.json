@@ -75,9 +75,11 @@
   "dependencies": {
     "@babel/parser": "catalog:",
     "@babel/traverse": "catalog:",
+    "@quajs/assets": "workspace:*",
     "@quajs/native-contracts": "workspace:*",
     "@quajs/quaaudio": "workspace:*",
     "@quajs/qualix": "workspace:*",
+    "@quajs/quaui": "workspace:*",
     "@quajs/script-compiler": "workspace:*",
     "commander": "catalog:",
     "glob": "catalog:",

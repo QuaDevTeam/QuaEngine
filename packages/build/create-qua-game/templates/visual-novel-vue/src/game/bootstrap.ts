@@ -31,7 +31,7 @@ const STORAGE_PREFIX = quaProject.bundleId
 const TRUSTED_RUNTIME_KEYS: WebRuntimeTrustKey[] = [
   // Production runtime QPKs should be signed with a private key whose public key is registered here.
   // Example:
-  // { id: 'release-2026-01', key: { kty: 'EC', crv: 'P-256', x: '...', y: '...', ext: true } },
+  // { id: 'release-2026-01', key: { kty: 'EC', crv: 'P-384', x: '...', y: '...', ext: true } },
 ]
 
 async function loadProductionBundle(): Promise<{ bundleFile: string, bundleIdentity: BundleIdentity }> {

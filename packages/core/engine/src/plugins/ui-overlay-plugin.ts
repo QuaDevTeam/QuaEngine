@@ -33,6 +33,7 @@ export interface UiOverlayHostReleaseOptions {
 
 interface UiOverlayHostRuntimeState {
   activeSources: Set<string>
+  retainedElements: Set<string>
   unregisterScene?: () => void
   originalShowUI?: QuaEngineInterface['showUI']
   originalHideUI?: QuaEngineInterface['hideUI']
@@ -275,6 +276,7 @@ function getOrCreateUiOverlayHostRuntimeState(engine: QuaEngineInterface): UiOve
 
   const created: UiOverlayHostRuntimeState = {
     activeSources: new Set<string>(),
+    retainedElements: new Set<string>(),
   }
   uiOverlayHostState.set(key, created)
   return created
@@ -308,16 +310,20 @@ function wrapEngineUiMethods(engine: QuaEngineInterface, runtimeState: UiOverlay
 
   mutableEngine.showUI = async (elementId, config = {}) => {
     await runtimeState.originalShowUI!(elementId, config)
-    if (engine.getStore().state.engine.runtime.sceneRoute)
+    if (engine.getStore().state.engine.runtime.sceneRoute || !shouldRetainOverlaySceneHost(config))
       return
+    runtimeState.retainedElements.add(elementId)
     await retainUiOverlayHostWithEngine(engine, uiOverlayElementSource(elementId), {
       reason: `ui:${elementId}:open`,
     })
   }
 
   mutableEngine.hideUI = async (elementId) => {
+    const existingConfig = engine.getViewState().ui.overlays?.[elementId]
+    const wasRetained = runtimeState.retainedElements.delete(elementId)
+      || (existingConfig !== undefined && shouldRetainOverlaySceneHost(existingConfig))
     await runtimeState.originalHideUI!(elementId)
-    if (engine.getStore().state.engine.runtime.sceneRoute)
+    if (engine.getStore().state.engine.runtime.sceneRoute || !wasRetained)
       return
     await releaseUiOverlayHostWithEngine(engine, uiOverlayElementSource(elementId), {
       reason: `ui:${elementId}:close`,
@@ -328,6 +334,10 @@ function wrapEngineUiMethods(engine: QuaEngineInterface, runtimeState: UiOverlay
     await runtimeState.originalUpdateUI!(elementId, config)
     if (engine.getStore().state.engine.runtime.sceneRoute)
       return
+    const mergedConfig = engine.getViewState().ui.overlays?.[elementId] ?? config
+    if (!shouldRetainOverlaySceneHost(mergedConfig))
+      return
+    runtimeState.retainedElements.add(elementId)
     await retainUiOverlayHostWithEngine(engine, uiOverlayElementSource(elementId), {
       reason: `ui:${elementId}:update`,
     })
@@ -354,9 +364,24 @@ function restoreEngineUiMethods(engine: QuaEngineInterface, runtimeState: UiOver
   runtimeState.originalUpdateUI = undefined
 }
 
+function shouldRetainOverlaySceneHost(config?: Readonly<Record<string, unknown>>): boolean {
+  if (!config) {
+    return true
+  }
+  if (config.hostMode === 'none' || config.modal === false) {
+    return false
+  }
+  if (config.overlayStack === 'hud' || config.overlayStack === 'toast') {
+    return false
+  }
+  return true
+}
+
 function syncUiOverlayHostRuntimeSources(engine: QuaEngineInterface, runtimeState: UiOverlayHostRuntimeState): void {
   const projection = getUiOverlayHostProjection(engine)
-  const overlaySources = Object.keys(engine.getViewState().ui.overlays || {}).map(uiOverlayElementSource)
+  const overlaySources = Object.entries(engine.getViewState().ui.overlays || {})
+    .filter(([, config]) => shouldRetainOverlaySceneHost(config))
+    .map(([elementId]) => uiOverlayElementSource(elementId))
   runtimeState.activeSources = new Set<string>([
     ...(projection?.sources || []),
     ...overlaySources,

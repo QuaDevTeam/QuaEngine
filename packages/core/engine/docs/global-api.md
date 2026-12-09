@@ -286,7 +286,8 @@ Additional global save helpers exported by `@quajs/engine` include `quickSave`, 
 `@quajs/engine` also exports global singleton shortcuts for:
 
 - **Scene & Script Modules**: `registerScene`, `registerScriptModule`, `runScriptModule`, `runScriptModuleFrom`
-- **Runtime QPK Packages**: `loadRuntimePackage`, `activateRuntimePackage`, `unloadRuntimePackage`, `getRuntimePackages`
+- **Runtime QPK Packages**: `loadRuntimePackage`, `activateRuntimePackage`, `unloadRuntimePackage`, `getRuntimePackages` (with instance methods `upgradeRuntimePackage`, `wakeRuntimePackage`, `evictDormantPackages`, `disableRuntimeTarget`, `enableRuntimeTarget`, `isRuntimeTargetDisabled`, `getDisabledTargets`, `quarantineRuntimePackage`, `recoverFromFaultedPackage`, `getRuntimePackageFaults` on `QuaEngine`)
+- **Scoped State, Timers & Extensible Actions**: `QuaEngine` instances expose `defineScope` / `getScopeState` / `getScopeValue` / `setScopeState` / `patchScopeState` / `appendScopeEntry` / `onScopeChange` / `getScopeDescriptors`, `timers` (`setTimeout`/`setInterval`/`clearByOwner`/`advance`), `createScopedRandom`, `registerHostAction` / `requestHostAction`, `registerPackageApi` / `callPackageApi`, and `registerLifecycleHooks`
 - **Story Points, Checkpoints & Jumping**: `getStoryPoint`, `setStoryPoint`, `createCheckpoint`, `getCheckpoint`, `jumpTo`, `jumpToChoice`, `resolveStoryTarget`, `registerStoryTargetResolver`, `resolveStoryAssetRef`
 - **Rollback**: `getRollbackConfig`, `setRollbackConfig`, `getRollbackTargets`, `canRollback`, `canRollForward`, `rollback`, `rollForward`, `createRollbackAnchor`, `fixRollback`, `registerRollbackStore`, `unregisterRollbackStore` (instance method `engine.markRollbackBoundary()` is also available on `QuaEngine`)
 - **Dialogue, Choices & Flow Control**: `showDialogue`, `hideDialogue`, `showChoices`, `clearChoices`, `setDialogueOptions`, `getFlowControlState`, `resetFlowControlPolicy`, `startAuto`/`stopAuto`, `startSkip`/`stopSkip`, `startFastForward`/`stopFastForward`
@@ -357,5 +358,6 @@ The global API uses several TypeScript interfaces:
 - `Audio` behavior: use `@quajs/plugin-audio` and `setPluginProjection('audio', ...)`
 - `Story graph` behavior: use `@quajs/plugin-story-graph`
 - `Inventory` behavior: use `@quajs/plugin-inventory`
+- `UI Surface` behavior: use `@quajs/plugin-ui-surface` for logic-layer QuaUI TSX/QSS surface projections
 
 These types are exported from the core engine types module.

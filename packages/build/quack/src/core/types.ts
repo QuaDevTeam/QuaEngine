@@ -1,4 +1,41 @@
+import type {
+  RuntimePackageActivationMode,
+  RuntimePackageApiContractManifest,
+  RuntimePackageContentMode,
+  RuntimePackageContractConsumerManifest,
+  RuntimePackageContractExportsManifest,
+  RuntimePackageContractManifest,
+  RuntimePackageDisableDirective,
+  RuntimePackageDisableTargetKind,
+  RuntimePackageEnableDirective,
+  RuntimePackageEventContractManifest,
+  RuntimePackageMigrationLineage,
+  RuntimePackageScopeContractManifest,
+  RuntimePackageUiSlotContractManifest,
+  RuntimePackageUiSurfaceManifest,
+  ScopeExternalAccess,
+} from '@quajs/assets'
+
 import type { DecoratorMapping } from '@quajs/script-compiler'
+
+export type {
+  RuntimePackageDisableTargetKind as RuntimeDisableTargetKind,
+  RuntimePackageActivationMode,
+  RuntimePackageApiContractManifest,
+  RuntimePackageContentMode,
+  RuntimePackageContractConsumerManifest,
+  RuntimePackageContractExportsManifest,
+  RuntimePackageContractManifest,
+  RuntimePackageDisableDirective,
+  RuntimePackageDisableTargetKind,
+  RuntimePackageEnableDirective,
+  RuntimePackageEventContractManifest,
+  RuntimePackageMigrationLineage,
+  RuntimePackageScopeContractManifest,
+  RuntimePackageUiSlotContractManifest,
+  RuntimePackageUiSurfaceManifest,
+  ScopeExternalAccess,
+}
 
 export type AssetType = 'images' | 'characters' | 'audio' | 'video' | 'fonts' | 'scripts' | 'data'
 export type AssetSubType
@@ -23,6 +60,10 @@ export type PatchOperation = 'added' | 'modified' | 'deleted'
 
 export interface VersionCompatibility {
   minGameVersion?: string
+  maxGameVersion?: string
+  engineContractVersion?: string
+  hostContractVersion?: string
+  pluginContracts?: Record<string, string>
 }
 
 export interface VersionedBundleRecord {
@@ -269,12 +310,20 @@ export interface RuntimePackageManifest {
   priority?: number
   compatibility?: VersionCompatibility
   dependencies?: string[]
+  contentMode?: RuntimePackageContentMode
+  activationMode?: RuntimePackageActivationMode
   localePack?: RuntimeLocalePackManifest
   scripts?: RuntimePackageScriptManifest[]
   scenes?: RuntimePackageSceneManifest[]
   plugins?: RuntimePackagePluginManifest[]
+  uiSurfaces?: RuntimePackageUiSurfaceManifest[]
   storyGraphDeltas?: RuntimePackageStoryGraphDeltaManifest[]
   storeMigrations?: RuntimePackageStoreMigrationManifest[]
+  disables?: RuntimePackageDisableDirective[]
+  enables?: RuntimePackageEnableDirective[]
+  contract?: RuntimePackageContractManifest
+  sourceSnapshotAssetName?: string
+  migrationLineage?: RuntimePackageMigrationLineage
   integrity?: RuntimePackageIntegrityManifest
   signature?: RuntimePackageSignatureManifest
   metadata?: Record<string, unknown>

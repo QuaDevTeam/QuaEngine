@@ -1,7 +1,23 @@
 import type { QuaAssets } from '@quajs/assets'
 import type { Pipeline } from '@quajs/pipeline'
 import type { QuaStore } from '@quajs/store'
-import type { EngineCheckpoint, JumpContext, QuaEngineInterface, RollbackContext, RuntimePackageContext, RuntimePackageStoreMigrationManifest, StoryPoint } from '../../core/types'
+import type {
+  DisabledTargetRecord,
+  EngineCheckpoint,
+  JumpContext,
+  LoadLifecycleContext,
+  LoadResolution,
+  QuaEngineInterface,
+  RollbackContext,
+  RollbackResolution,
+  RollbackResolveContext,
+  RuntimePackageContext,
+  RuntimePackageFaultRecord,
+  RuntimePackageStoreMigrationManifest,
+  SaveLifecycleContext,
+  SaveResolution,
+  StoryPoint,
+} from '../../core/types'
 import type { PluginAPIRegistration } from './registry'
 import { getPluginRegistry } from './registry'
 
@@ -84,11 +100,27 @@ export interface EnginePlugin {
 
   onAfterRollback?: (ctx: EngineContext) => void | Promise<void>
 
+  onResolveRollback?: (ctx: RollbackResolveContext) => RollbackResolution | void | Promise<RollbackResolution | void>
+
+  onBeforeSave?: (ctx: SaveLifecycleContext) => SaveResolution | void | Promise<SaveResolution | void>
+
+  onAfterSave?: (ctx: SaveLifecycleContext) => void | Promise<void>
+
+  onBeforeLoad?: (ctx: LoadLifecycleContext) => LoadResolution | void | Promise<LoadResolution | void>
+
+  onAfterLoad?: (ctx: LoadLifecycleContext) => void | Promise<void>
+
   onRuntimePackageActivate?: (ctx: EngineContext) => void | Promise<void>
 
   onRuntimePackageUnload?: (ctx: EngineContext) => void | Promise<void>
 
   onRuntimePackageMigrate?: (ctx: EngineContext) => void | Promise<void>
+
+  onRuntimePackageDisable?: (record: DisabledTargetRecord) => void | Promise<void>
+
+  onRuntimePackageEnable?: (target: { targetKind: DisabledTargetRecord['targetKind'], targetId: string }) => void | Promise<void>
+
+  onRuntimePackageFault?: (fault: RuntimePackageFaultRecord) => void | Promise<void>
 
   /**
    * Called when the engine is destroyed
@@ -174,11 +206,27 @@ export abstract class BaseEnginePlugin implements EnginePlugin {
 
   async onAfterRollback?(ctx: EngineContext): Promise<void>
 
+  onResolveRollback?(ctx: RollbackResolveContext): RollbackResolution | void | Promise<RollbackResolution | void>
+
+  onBeforeSave?(ctx: SaveLifecycleContext): SaveResolution | void | Promise<SaveResolution | void>
+
+  onAfterSave?(ctx: SaveLifecycleContext): void | Promise<void>
+
+  onBeforeLoad?(ctx: LoadLifecycleContext): LoadResolution | void | Promise<LoadResolution | void>
+
+  onAfterLoad?(ctx: LoadLifecycleContext): void | Promise<void>
+
   async onRuntimePackageActivate?(ctx: EngineContext): Promise<void>
 
   async onRuntimePackageUnload?(ctx: EngineContext): Promise<void>
 
   async onRuntimePackageMigrate?(ctx: EngineContext): Promise<void>
+
+  onRuntimePackageDisable?(record: DisabledTargetRecord): void | Promise<void>
+
+  onRuntimePackageEnable?(target: { targetKind: DisabledTargetRecord['targetKind'], targetId: string }): void | Promise<void>
+
+  onRuntimePackageFault?(fault: RuntimePackageFaultRecord): void | Promise<void>
 
   /**
    * Register plugin APIs and decorators (optional)

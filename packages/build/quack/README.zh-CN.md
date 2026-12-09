@@ -518,6 +518,15 @@ await plugins.initialize(config)
 await plugins.processAsset(context)
 ```
 
+### 生成式 Runtime QPK、P-384 签名与 Host SDK
+
+`@quajs/quack` 提供纯内存的 Runtime QPK 构建、静态门禁校验、ECDSA P-384 签名与零源码披露的 `host-sdk.json` 导出接口，供服务端或玩家侧生成管线（如 `@quajs/generative`）直接调用：
+
+- **内存封包与读取**：`buildRuntimePackageBuffer(input)` 直接将脚本、TSX/QSS UI 表面、作用域迁移、契约 `.d.ts`、来源快照 `source-snapshot.json` 与媒体字节打包为 QPK `Buffer`；`readQpkBuffer(buffer)` / `readQpkBufferSummary(buffer)` 无需落盘即可读取清单与条目。
+- **静态门禁校验**：`validateRuntimePackage(input)` 检查 `additive` 资产冲突、非法冒号 `surfaceKey`、QSS 原生属性兼容性、跨目标 core 泄漏与语义化版本约束。
+- **ECDSA P-384 + SHA-384 签名**：`generateP384KeyPair()`、`signQpkFile` / `verifyQpkFile`、`verifyQpkBuffer`、`signRuntimePackageManifest` / `verifyRuntimePackageSignature` 统一采用 `ecdsa-p384-sha384`（96 字节原始 R‖S 签名，schema `qua-runtime-package-sig/v1`）。
+- **Host SDK 构建产物**：`buildHostSdkArtifact(options)` 从项目配置与公开契约生成不含游戏源码和未解锁剧情的 `host-sdk.json`，包含公共 `.d.ts`、已注册 Host Actions、公开作用域 Schema、UI Slot 与非剧透素材目录。
+
 ## 资源包格式
 
 ### ZIP 格式

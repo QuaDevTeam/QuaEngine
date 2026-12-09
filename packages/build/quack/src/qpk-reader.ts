@@ -76,6 +76,77 @@ export async function readQpkBundle(qpkPath: string, options: QpkReaderOptions =
   return { manifest: summary.manifest, assets: await readQpkEntries(qpkPath, summary.assets) }
 }
 
+export async function readQpkBufferSummary(
+  input: Buffer | Uint8Array,
+  options: QpkReaderOptions = {},
+): Promise<QpkReadSummary> {
+  const buffer = Buffer.isBuffer(input) ? input : Buffer.from(input)
+  const header = parseQpkHeader(buffer.subarray(0, QPK_HEADER_SIZE))
+  validateQpkBounds(header, buffer.length)
+
+  const assets: QpkAssetSummary[] = []
+  const seen = new Set<string>()
+  let offset = header.headerSize
+  while (offset < header.manifestOffset) {
+    if (offset + 4 > header.manifestOffset) {
+      throw new Error('Invalid QPK asset entry: missing path length')
+    }
+    const pathLength = buffer.readUInt32LE(offset)
+    offset += 4
+    if (pathLength === 0 || offset + pathLength + 4 > header.manifestOffset) {
+      throw new Error('Invalid QPK asset entry: path out of bounds')
+    }
+    const path = buffer.subarray(offset, offset + pathLength).toString('utf8')
+    if (!isSafeQpkPath(path)) {
+      throw new Error(`Unsafe QPK asset path: ${path}`)
+    }
+    if (seen.has(path)) {
+      throw new Error(`Duplicate QPK asset path: ${path}`)
+    }
+    seen.add(path)
+    offset += pathLength
+
+    const size = buffer.readUInt32LE(offset)
+    offset += 4
+    if (offset + size > header.manifestOffset) {
+      throw new Error(`Invalid QPK asset entry: ${path} data out of bounds`)
+    }
+    assets.push({ dataOffset: offset, path, size })
+    offset += size
+  }
+
+  const manifestBuffer = Buffer.from(buffer.subarray(header.manifestOffset, header.manifestOffset + header.manifestSize))
+  const manifestResult = await decodeQpkManifestBuffer(manifestBuffer, header, options)
+  return {
+    assets,
+    errors: manifestResult.errors,
+    header,
+    locked: manifestResult.locked,
+    manifest: manifestResult.manifest,
+  }
+}
+
+export async function readQpkBuffer(
+  input: Buffer | Uint8Array,
+  options: QpkReaderOptions = {},
+): Promise<{ manifest: BundleManifest, assets: Map<string, Buffer> }> {
+  const buffer = Buffer.isBuffer(input) ? input : Buffer.from(input)
+  const summary = await readQpkBufferSummary(buffer, options)
+  if (summary.errors.length > 0 && !summary.locked) {
+    throw new Error(`Invalid QPK structure: ${summary.errors.join('; ')}`)
+  }
+  if (!summary.manifest) {
+    throw new Error(summary.locked
+      ? 'QPK manifest is encrypted and could not be decrypted'
+      : `QPK manifest could not be read: ${summary.errors.join('; ') || 'unknown error'}`)
+  }
+  const assets = new Map<string, Buffer>()
+  for (const entry of summary.assets) {
+    assets.set(entry.path, Buffer.from(buffer.subarray(entry.dataOffset, entry.dataOffset + entry.size)))
+  }
+  return { manifest: summary.manifest, assets }
+}
+
 export async function readQpkEntries(qpkPath: string, entries: QpkAssetSummary[]): Promise<Map<string, Buffer>> {
   const assets = new Map<string, Buffer>()
   const file = await open(qpkPath, 'r')
@@ -216,8 +287,17 @@ async function readQpkManifest(
   header: QpkHeaderInfo,
   options: QpkReaderOptions,
 ): Promise<{ errors: string[], locked: boolean, manifest?: BundleManifest }> {
-  let manifestBuffer: Buffer = Buffer.alloc(header.manifestSize)
+  const manifestBuffer: Buffer = Buffer.alloc(header.manifestSize)
   await file.read(manifestBuffer, 0, header.manifestSize, header.manifestOffset)
+  return await decodeQpkManifestBuffer(manifestBuffer, header, options)
+}
+
+async function decodeQpkManifestBuffer(
+  rawManifestBuffer: Buffer,
+  header: QpkHeaderInfo,
+  options: QpkReaderOptions,
+): Promise<{ errors: string[], locked: boolean, manifest?: BundleManifest }> {
+  let manifestBuffer = rawManifestBuffer
 
   if (header.encrypted) {
     const algorithm = options.encryptionAlgorithm || 'none'

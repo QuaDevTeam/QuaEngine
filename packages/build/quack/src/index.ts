@@ -61,10 +61,18 @@ export type {
   QuackConfig,
   QuackSigningConfig,
   QuaLixVideoOptions,
+  RuntimeDisableTargetKind,
   RuntimeLocalePackManifest,
   RuntimeLocalePackTargetManifest,
+  RuntimePackageActivationMode,
+  RuntimePackageContentMode,
+  RuntimePackageContractManifest,
+  RuntimePackageDisableDirective,
+  RuntimePackageDisableTargetKind,
+  RuntimePackageEnableDirective,
   RuntimePackageIntegrityManifest,
   RuntimePackageManifest,
+  RuntimePackageMigrationLineage,
   RuntimePackagePluginKind,
   RuntimePackagePluginManifest,
   RuntimePackageSceneManifest,
@@ -73,6 +81,8 @@ export type {
   RuntimePackageSignatureManifest,
   RuntimePackageStoreMigrationManifest,
   RuntimePackageStoryGraphDeltaManifest,
+  RuntimePackageUiSurfaceManifest,
+  ScopeExternalAccess,
   VersionConfig,
   VideoMetadata,
   VideoPipelineFormat,
@@ -162,7 +172,7 @@ export type {
   SyncQuaProjectCocosOptions,
   SyncQuaProjectCocosResult,
 } from './project'
-export { readQpkBundle, readQpkSummary } from './qpk-reader'
+export { readQpkBuffer, readQpkBufferSummary, readQpkBundle, readQpkSummary } from './qpk-reader'
 export type {
   QpkAssetSummary,
   QpkHeaderInfo,
@@ -170,20 +180,43 @@ export type {
   QpkReadSummary,
 } from './qpk-reader'
 export {
+  buildHostSdkArtifact,
+  buildRuntimePackageBuffer,
+  resolveRuntimeAssetPath,
+  validateRuntimePackage,
+} from './runtime-package'
+export type {
+  BuildHostSdkArtifactOptions,
+  BuildRuntimePackageInput,
+  BuildRuntimePackageResult,
+  HostSdkActionContract,
+  HostSdkArtifact,
+  HostSdkAssetCatalogEntry,
+  HostSdkDecoratorContract,
+  HostSdkScopeContract,
+  HostSdkUiSlotContract,
+  RuntimePackageValidationDiagnostic,
+  RuntimePackageValidationResult,
+  UpstreamPackageBuildContext,
+} from './runtime-package'
+export {
   base64UrlDecode,
   base64UrlEncode,
   canonicalJson,
   createRuntimePackageSignaturePayload,
+  generateP384KeyPair,
   QUA_RUNTIME_SIGNATURE_ALGORITHM,
+  QUA_RUNTIME_SIGNATURE_RAW_BYTES,
   QUA_RUNTIME_SIGNATURE_SCHEMA,
   readKeyFile,
   signQpkFile,
   signRuntimePackageManifest,
   stripRuntimePackageSignature,
+  verifyQpkBuffer,
   verifyQpkFile,
   verifyRuntimePackageSignature,
 } from './security/signature'
-export type { QpkKeyInput, QpkSignatureOptions, QpkVerifyOptions, QpkVerifyResult, RuntimePackageSignaturePayload } from './security/signature'
+export type { GeneratedP384KeyPair, QpkKeyInput, QpkSignatureOptions, QpkVerifyOptions, QpkVerifyResult, RuntimePackageSignaturePayload } from './security/signature'
 export {
   assertLoadedQuackPluginTargetIsolation,
   assertQuackPluginReferencesTargetIsolation,

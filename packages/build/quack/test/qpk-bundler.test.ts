@@ -188,7 +188,7 @@ describe('qPKBundler', () => {
     })
 
     it('should sign and verify runtime QPK bundles', async () => {
-      const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+      const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'secp384r1' })
       const content = 'export default async function step() {}'
       const asset = await createTestAsset(tempDir, 'runtime.js', content)
       const hash = createHash('sha256').update(content).digest('hex')
@@ -209,7 +209,7 @@ describe('qPKBundler', () => {
     })
 
     it('should fail verification when runtime QPK asset bytes are modified', async () => {
-      const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+      const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'secp384r1' })
       const content = 'export default async function step() {}'
       const asset = await createTestAsset(tempDir, 'tamper.js', content)
       const hash = createHash('sha256').update(content).digest('hex')
@@ -240,7 +240,7 @@ describe('qPKBundler', () => {
     })
 
     it('should fail verification when expected signature keyId does not match', async () => {
-      const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+      const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'secp384r1' })
       const content = 'export default async function step() {}'
       const asset = await createTestAsset(tempDir, 'keyid.js', content)
       const hash = createHash('sha256').update(content).digest('hex')

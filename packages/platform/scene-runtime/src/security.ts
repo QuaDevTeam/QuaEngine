@@ -7,6 +7,7 @@ export interface SceneRuntimePackageManifest {
   scripts?: readonly unknown[]
   scenes?: readonly unknown[]
   plugins?: readonly unknown[]
+  uiSurfaces?: readonly unknown[]
   storeMigrations?: readonly unknown[]
 }
 
@@ -36,6 +37,7 @@ export interface SceneRuntimeModuleLoader {
   loadSceneModule?: (...args: unknown[]) => Promise<never>
   loadEnginePluginModule?: (...args: unknown[]) => Promise<never>
   loadStoreMigrationModule?: (...args: unknown[]) => Promise<never>
+  loadUiSurfaceModule?: (...args: unknown[]) => Promise<never>
 }
 
 export interface SceneBundleIntegrityInput {
@@ -99,6 +101,7 @@ export function createUnsupportedSceneRuntimeModuleLoader(): SceneRuntimeModuleL
     loadSceneModule: unsupportedRuntimeModuleLoader('scene'),
     loadScriptModule: unsupportedRuntimeModuleLoader('script'),
     loadStoreMigrationModule: unsupportedRuntimeModuleLoader('store migration'),
+    loadUiSurfaceModule: unsupportedRuntimeModuleLoader('UI surface'),
   }
 }
 
@@ -165,6 +168,7 @@ function hasDynamicRuntimeEntrypoints(runtimePackage: SceneRuntimePackageManifes
     runtimePackage.scripts?.length
     || runtimePackage.scenes?.length
     || runtimePackage.plugins?.length
+    || runtimePackage.uiSurfaces?.length
     || runtimePackage.storeMigrations?.length,
   )
 }

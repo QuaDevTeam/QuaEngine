@@ -36,8 +36,9 @@ export function findBestRankedAssetRecord<T extends RankableAssetRecord>(
   records: readonly T[],
   preferredLocale: AssetLocale,
   appVersion?: string,
+  ignoreCompatibility = false,
 ): T | undefined {
-  const compatibleRecords = filterCompatibleRecords(records, appVersion)
+  const compatibleRecords = ignoreCompatibility ? [...records] : filterCompatibleRecords(records, appVersion)
   const fallbackChain = createLocaleFallbackChain(preferredLocale)
   const localeCandidates = compatibleRecords.filter(record => fallbackChain.includes(normalizeLocale(record.locale || 'default')))
   const candidates = localeCandidates.length > 0 ? localeCandidates : compatibleRecords
@@ -48,9 +49,10 @@ export function findBestTargetRankedAssetRecord<T extends RankableAssetRecord>(
   records: readonly T[],
   preferredLocale: AssetLocale,
   appVersion?: string,
+  ignoreCompatibility = false,
 ): T | undefined {
   const fallbackChain = createLocaleFallbackChain(preferredLocale)
-  const candidates = filterCompatibleRecords(records, appVersion)
+  const candidates = (ignoreCompatibility ? [...records] : filterCompatibleRecords(records, appVersion))
     .filter(record => fallbackChain.includes(normalizeLocale(record.locale || 'default')))
   return [...candidates].sort((left, right) => compareTargetRankedAssetRecords(left, right, preferredLocale))[0]
 }

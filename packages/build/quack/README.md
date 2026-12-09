@@ -568,6 +568,15 @@ await plugins.initialize(config)
 await plugins.processAsset(context)
 ```
 
+### Runtime QPK Memory Builder, P-384 Signing, and Host SDK
+
+`@quajs/quack` exports in-memory Runtime QPK packaging, static validation, ECDSA P-384 signing, and zero-source-disclosure Host SDK helpers used by both server-side and client-side pipelines (such as `@quajs/generative`):
+
+- **In-memory packaging & inspection**: `buildRuntimePackageBuffer(input)` packs scripts, TSX/QSS UI surfaces, migrations, contract `.d.ts`, `source-snapshot.json`, and asset bytes directly into a QPK `Buffer`; `readQpkBuffer(buffer)` and `readQpkBufferSummary(buffer)` inspect manifests and entries without touching disk.
+- **Static validation gate**: `validateRuntimePackage(input)` checks `additive` asset collisions, colon-free `runtime/<packageId>/<surfaceId>` surface keys, QSS compatibility, target-core isolation, and semver constraints.
+- **ECDSA P-384 + SHA-384 signing**: `generateP384KeyPair()`, `signQpkFile` / `verifyQpkFile`, `verifyQpkBuffer`, and `signRuntimePackageManifest` / `verifyRuntimePackageSignature` standardize on `ecdsa-p384-sha384` (96-byte raw R‖S signatures under schema `qua-runtime-package-sig/v1`).
+- **Host SDK artifact**: `buildHostSdkArtifact(options)` emits a `host-sdk.json` artifact containing public `.d.ts` declarations, registered Host Actions, public scope schemas, UI slots, and non-spoiler asset catalogs without exposing game source files.
+
 ## Bundle Formats
 
 ### ZIP Format

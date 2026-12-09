@@ -4,12 +4,22 @@ import type {
   DynamicBundleRecord,
   QuaAssets,
   QuaAssetsConfig,
+  RuntimeCompatibilityContext,
   RuntimeLocalePackManifest,
+  RuntimePackageActivationMode,
+  RuntimePackageContentMode,
+  RuntimePackageContractManifest,
+  RuntimePackageDisableDirective,
+  RuntimePackageDisableTargetKind,
+  RuntimePackageEnableDirective,
   RuntimePackageManifest,
+  RuntimePackageMigrationLineage,
   RuntimePackagePluginManifest,
   RuntimePackageSceneManifest,
   RuntimePackageScriptManifest,
   RuntimePackageStoreMigrationManifest,
+  RuntimePackageUiSurfaceManifest,
+  ScopeExternalAccess,
   TranslateInput,
   VersionCompatibility,
 } from '@quajs/assets'
@@ -67,15 +77,25 @@ export type {
 } from '../events/events'
 
 export type {
+  RuntimeCompatibilityContext,
   RuntimeLocalePackManifest,
   RuntimeLocalePackTargetManifest,
+  RuntimePackageActivationMode,
+  RuntimePackageContentMode,
+  RuntimePackageContractManifest,
+  RuntimePackageDisableDirective,
+  RuntimePackageDisableTargetKind,
+  RuntimePackageEnableDirective,
   RuntimePackageManifest,
+  RuntimePackageMigrationLineage,
   RuntimePackagePluginManifest,
   RuntimePackageSceneManifest,
   RuntimePackageScriptManifest,
   RuntimePackageScriptVariantManifest,
   RuntimePackageStoreMigrationManifest,
   RuntimePackageStoryGraphDeltaManifest,
+  RuntimePackageUiSurfaceManifest,
+  ScopeExternalAccess,
   TranslateInput,
   TranslateOptions,
 } from '@quajs/assets'
@@ -341,12 +361,44 @@ export interface QuaEngineInterface {
   fixRollback: (metadata?: Record<string, unknown>) => Promise<void>
   registerRollbackStore: (name: string, store: QuaStore) => void
   unregisterRollbackStore: (name: string) => void
+  registerPluginStore: (name: string, store: QuaStore) => void
+  unregisterPluginStore: (name: string) => void
+  registerLifecycleHooks: (hooks: EngineLifecycleHooks) => () => void
   getStore: () => QuaStore
   getAssets: () => QuaAssets
   getAssetMetadata: (type: AssetType, assetName: string) => Promise<unknown>
   resolveStoryAssetRef: (ref: StoryAssetRef) => Promise<ResolvedStoryAsset>
   getPipeline: () => Pipeline
   translate: (key: string, options?: TranslateInput) => Promise<string>
+  defineScope: <T extends JsonSerializableRecord = JsonSerializableRecord>(scopeId: string, options: DefineScopeOptions<T>) => T
+  getScopeState: <T extends JsonSerializableRecord = JsonSerializableRecord>(scopeId: string) => T | undefined
+  getScopeValue: <T = unknown>(scopeId: string, path: string) => T | undefined
+  setScopeState: <T extends JsonSerializableRecord = JsonSerializableRecord>(scopeId: string, next: T) => T
+  patchScopeState: <T extends JsonSerializableRecord = JsonSerializableRecord>(scopeId: string, patch: Partial<T>) => T
+  appendScopeEntry: <T = JsonSerializable>(scopeId: string, field: string, item: T) => T[]
+  onScopeChange: <T extends JsonSerializableRecord = JsonSerializableRecord>(scopeId: string, listener: ScopeChangeListener<T>) => () => void
+  getScopeDescriptors: () => ScopeDescriptor[]
+  createScopedRandom: (scopeId: string, seed?: number) => ScopedRandom
+  readonly timers: EngineTimerManagerInterface
+  registerHostAction: (action: string, handler: HostActionHandler) => () => void
+  requestHostAction: <TResult = unknown>(action: string, payload?: unknown) => Promise<TResult>
+  registerPackageApi: (packageId: string, apiName: string, handler: PackageApiHandler) => () => void
+  callPackageApi: <TResult = unknown>(packageId: string, apiName: string, ...args: unknown[]) => Promise<TResult>
+  disableRuntimeTarget: (directive: RuntimePackageDisableDirective, options?: DisableRuntimeTargetOptions) => Promise<void>
+  enableRuntimeTarget: (directive: RuntimePackageEnableDirective, options?: EnableRuntimeTargetOptions) => Promise<void>
+  isRuntimeTargetDisabled: (targetKind: RuntimePackageDisableTargetKind, targetId: string) => boolean
+  getDisabledTargets: () => DisabledTargetRecord[]
+  quarantineRuntimePackage: (packageId: string, phase: string, error: unknown, metadata?: Record<string, unknown>) => Promise<RuntimePackageFaultRecord>
+  recoverFromFaultedPackage: (packageId: string) => Promise<void>
+  getRuntimePackageFaults: () => RuntimePackageFaultRecord[]
+  upgradeRuntimePackage: (packageId: string, nextSource: string | Uint8Array, options?: RuntimePackageUpgradeOptions) => Promise<RuntimePackageStateRecord>
+  wakeRuntimePackage: (packageId: string) => Promise<RuntimePackageStateRecord>
+  evictDormantPackages: (options?: EvictDormantPackagesOptions) => Promise<string[]>
+  getPackageSourceSnapshot: (packageId: string) => Promise<Record<string, unknown> | undefined>
+  getRuntimePackageManifest: (packageId: string) => RuntimePackageManifest | undefined
+  getRuntimePackageEngine?: (packageId?: string) => QuaEngineInterface
+  getCompatibilityContext: () => RuntimeCompatibilityContext
+  getCompatibilityShims: () => EngineCompatibilityShims | undefined
   ensureRuntimePackages: (packageIds: readonly string[]) => Promise<void>
   ensureLocalePacks: (locale: string, options?: EnsureLocalePacksOptions) => Promise<RuntimePackageStateRecord[]>
   getLocale: () => string
@@ -429,9 +481,16 @@ export type QuaEngineWaitFor = <T extends import('../events/events').LogicToRend
 
 export abstract class Scene {
   abstract readonly name: string
+  /** Optional scene-level rollback policy (`'allow'` default, `'block'`, or `'custom'`). */
+  readonly rollbackPolicy?: 'allow' | 'block' | 'custom'
   abstract init(ctx?: SceneEnterContext): void | Promise<void>
   captureState?(): JsonSerializableRecord
   abstract run(ctx?: SceneEnterContext): void | Promise<void>
+  onRollback?(ctx: RollbackResolveContext): RollbackResolution | void | Promise<RollbackResolution | void>
+  onBeforeSave?(ctx: SaveLifecycleContext): SaveResolution | void | Promise<SaveResolution | void>
+  onAfterSave?(ctx: SaveLifecycleContext): void | Promise<void>
+  onBeforeLoad?(ctx: LoadLifecycleContext): LoadResolution | void | Promise<LoadResolution | void>
+  onRestore?(ctx: LoadLifecycleContext): void | Promise<void>
   destroy?(): void | Promise<void>
 }
 
@@ -681,7 +740,190 @@ export interface LoadSlotOptions {
   reason?: string
 }
 
-export type RuntimePackageState = 'loaded' | 'active' | 'unloaded'
+export type RollbackResolution
+  = | 'default'
+    | { mode: 'block', reason?: string }
+    | { mode: 'redirect', target: RollbackTarget }
+    | { mode: 'custom', handler: (ctx: RollbackResolveContext) => void | Promise<void> }
+
+export type SaveResolution
+  = | 'allow'
+    | { mode: 'block', reason?: string }
+    | { mode: 'custom', metadataPatch?: Record<string, unknown>, extraData?: Record<string, unknown> }
+
+export type LoadResolution
+  = | 'default'
+    | { mode: 'block', reason?: string }
+    | { mode: 'custom', handler: (ctx: LoadResolveContext) => void | Promise<void> }
+
+export interface RollbackResolveContext {
+  engine: QuaEngineInterface
+  direction: 'rollback' | 'forward'
+  target?: RollbackTarget
+  options: RollbackNavigationOptions
+  currentSceneName?: string
+  currentStepId?: string
+  currentPoint?: StoryPoint
+  /** Invoke the engine's built-in default rollback execution inside a custom handler if desired. */
+  runDefault: (overrideTarget?: RollbackTarget, overrideOptions?: RollbackNavigationOptions) => Promise<void>
+}
+
+export interface SaveLifecycleContext {
+  engine: QuaEngineInterface
+  slotId: string
+  reason: string
+  metadata: SlotMetadata
+  options: SaveToSlotOptions
+  pluginSaveData: Record<string, unknown>
+}
+
+export interface LoadLifecycleContext {
+  engine: QuaEngineInterface
+  slotId: string
+  options: LoadSlotOptions
+  force: boolean
+  slotMetadata?: Record<string, unknown>
+  pluginSaveData?: Record<string, unknown>
+}
+
+export interface LoadResolveContext extends LoadLifecycleContext {
+  /** Invoke the engine's built-in default slot restore inside a custom handler if desired. */
+  runDefault: () => Promise<void>
+}
+
+export interface EngineLifecycleHooks {
+  onResolveRollback?: (ctx: RollbackResolveContext) => RollbackResolution | void | Promise<RollbackResolution | void>
+  onBeforeSave?: (ctx: SaveLifecycleContext) => SaveResolution | void | Promise<SaveResolution | void>
+  onAfterSave?: (ctx: SaveLifecycleContext) => void | Promise<void>
+  onBeforeLoad?: (ctx: LoadLifecycleContext) => LoadResolution | void | Promise<LoadResolution | void>
+  onAfterLoad?: (ctx: LoadLifecycleContext) => void | Promise<void>
+}
+
+export interface ScopeLifecycleOptions<T extends JsonSerializableRecord = JsonSerializableRecord> {
+  onRollback?: 'restore' | 'preserve' | 'reset' | ((prev: T, target: T, ctx: RollbackContext) => T)
+  onLoad?: 'restore' | 'preserve' | 'merge' | ((current: T, saved: T, ctx: LoadLifecycleContext) => T)
+  onSave?: 'include' | 'exclude' | ((current: T, ctx: SaveLifecycleContext) => JsonSerializableRecord | undefined)
+}
+
+export interface DefineScopeOptions<T extends JsonSerializableRecord = JsonSerializableRecord> {
+  initialState: T
+  version?: number
+  externalAccess?: ScopeExternalAccess
+  lifecycle?: ScopeLifecycleOptions<T>
+  schema?: Record<string, unknown>
+  description?: string
+}
+
+export interface EngineScopeRecord {
+  id: string
+  ownerPackageId?: string
+  version: number
+  externalAccess: ScopeExternalAccess
+  data: JsonSerializableRecord
+  updatedAt: number
+}
+
+export interface ScopeDescriptor {
+  id: string
+  ownerPackageId?: string
+  version: number
+  externalAccess: ScopeExternalAccess
+  schema?: Record<string, unknown>
+  description?: string
+}
+
+export type ScopeChangeListener<T extends JsonSerializableRecord = JsonSerializableRecord> = (
+  next: T,
+  previous: T | undefined,
+  scopeId: string,
+) => void
+
+export interface ScopedRandom {
+  next: () => number
+  int: (min: number, max: number) => number
+  pick: <T>(items: readonly T[]) => T | undefined
+  shuffle: <T>(items: readonly T[]) => T[]
+}
+
+export interface EngineTimerHandle {
+  readonly id: string
+  readonly ownerPackageId?: string
+  readonly kind: 'timeout' | 'interval'
+  clear: () => void
+}
+
+export interface EngineTimerManagerInterface {
+  setTimeout: (callback: () => void | Promise<void>, delayMs: number) => EngineTimerHandle
+  setInterval: (callback: () => void | Promise<void>, intervalMs: number) => EngineTimerHandle
+  clear: (idOrHandle: string | EngineTimerHandle) => void
+  clearByOwner: (ownerPackageId: string) => void
+  getActiveCount: (ownerPackageId?: string) => number
+  advance: (ms: number) => Promise<void>
+}
+
+export type HostActionHandler = (payload: unknown, ctx: { engine: QuaEngineInterface, packageId?: string }) => unknown | Promise<unknown>
+export type PackageApiHandler = (...args: unknown[]) => unknown | Promise<unknown>
+
+export type RuntimePackageState
+  = | 'indexed'
+    | 'dormant'
+    | 'loaded'
+    | 'active'
+    | 'disabled'
+    | 'incompatible-suspended'
+    | 'unloaded'
+
+export type RuntimePackageExecutionMode = 'direct' | 'sandboxed'
+
+export interface RuntimePackageSideEffectLimits {
+  allowSaveMutations?: boolean
+  allowDisableTargets?: boolean
+  maxActiveOverlays?: number
+  maxActiveTimers?: number
+  maxActiveAudioChannels?: number
+  maxEventListeners?: number
+  maxScopeBytes?: number
+}
+
+export interface RuntimeTrustVerificationResult {
+  trusted: boolean
+  keyId?: string
+  trustLevel?: 'trusted' | 'sandboxed'
+  executionMode?: RuntimePackageExecutionMode
+  contentPolicy?: RuntimePackageContentMode
+  writableExternalScopes?: readonly string[]
+  sideEffectLimits?: RuntimePackageSideEffectLimits
+  reason?: string
+}
+
+export interface DisabledTargetRecord {
+  targetKind: RuntimePackageDisableTargetKind
+  targetId: string
+  disabledBy: string
+  source: 'package-directive' | 'manual' | 'fault-quarantine' | 'incompatible'
+  reason?: string
+  replacedBy?: string
+  disabledAt: number
+}
+
+export interface DisableRuntimeTargetOptions {
+  disabledBy?: string
+  source?: DisabledTargetRecord['source']
+}
+
+export interface EnableRuntimeTargetOptions {
+  enabledBy?: string
+}
+
+export interface RuntimePackageFaultRecord {
+  packageId: string
+  phase: string
+  message: string
+  quarantined: boolean
+  surfaceId?: string
+  timestamp: number
+  metadata?: Record<string, unknown>
+}
 
 export interface RuntimePackageStateRecord {
   id: string
@@ -692,12 +934,22 @@ export interface RuntimePackageStateRecord {
   priority?: number
   loadedAt: number
   activatedAt?: number
+  lastAccessedAt?: number
+  executionMode?: RuntimePackageExecutionMode
+  contentMode?: RuntimePackageContentMode
+  activationMode?: RuntimePackageActivationMode
   dependencies: string[]
   scriptModuleIds: string[]
   sceneIds: string[]
   pluginIds: string[]
+  uiSurfaceIds?: string[]
   migrationIds: string[]
   localePack?: RuntimeLocalePackManifest
+  contract?: RuntimePackageContractManifest
+  sourceSnapshotAssetName?: string
+  migrationLineage?: RuntimePackageMigrationLineage
+  incompatibilityReasons?: string[]
+  fault?: RuntimePackageFaultRecord
 }
 
 export interface RuntimeScriptModuleRecord extends RuntimePackageScriptManifest {
@@ -732,14 +984,43 @@ export interface RuntimePackageLoadOptions {
   activate?: boolean
   bundleName?: string
   priority?: number
+  activationMode?: RuntimePackageActivationMode
+  /** When true, incompatible packages (e.g. after base-game upgrade) suspend cleanly instead of throwing. */
+  suspendIfIncompatible?: boolean
+}
+
+export interface RuntimePackageUpgradeOptions {
+  bundleName?: string
+  priority?: number
+  reason?: string
+}
+
+export interface EvictDormantPackagesOptions {
+  maxActive?: number
+  keepPackageIds?: readonly string[]
 }
 
 export interface RuntimePackageUnloadOptions {
   force?: boolean
 }
 
+export interface RuntimePackageUpgradeResolveContext {
+  engine: QuaEngineInterface
+  assets: QuaAssets
+  packageId: string
+  currentVersion: string
+  manifest: RuntimePackageManifest
+  incompatibilityReasons: readonly string[]
+  sourceSnapshot?: Record<string, unknown>
+}
+
+export interface RuntimePackageUpgradeResolution {
+  source: string | Uint8Array
+  options?: RuntimePackageUpgradeOptions
+}
+
 export interface RuntimePackageRegistryEntry {
-  source: string
+  source: string | Uint8Array
   options?: RuntimePackageLoadOptions
 }
 
@@ -779,6 +1060,10 @@ export interface RuntimePackageRegistry {
     target: ChoiceTarget,
     ctx: RuntimePackageRegistryResolveStoryTargetContext,
   ) => string | RuntimePackageRegistryEntry | Array<string | RuntimePackageRegistryEntry> | undefined | Promise<string | RuntimePackageRegistryEntry | Array<string | RuntimePackageRegistryEntry> | undefined>
+  resolvePackageUpgrade?: (
+    packageId: string,
+    ctx: RuntimePackageUpgradeResolveContext,
+  ) => string | Uint8Array | RuntimePackageUpgradeResolution | undefined | Promise<string | Uint8Array | RuntimePackageUpgradeResolution | undefined>
 }
 
 export interface RuntimeLoadedScriptModule {
@@ -804,6 +1089,13 @@ export interface RuntimeLoadedMigrationModule {
   [key: string]: unknown
 }
 
+export interface RuntimeLoadedUiSurfaceModule {
+  default?: unknown
+  surface?: unknown
+  render?: unknown
+  [key: string]: unknown
+}
+
 export interface RuntimeStoreMigrationContext {
   engine: QuaEngineInterface
   store: QuaStore
@@ -820,6 +1112,7 @@ export interface RuntimeModuleLoader {
   loadSceneModule?: (record: RuntimePackageSceneManifest, ctx: RuntimeModuleLoadContext) => Promise<RuntimeLoadedSceneModule>
   loadEnginePluginModule?: (record: RuntimePackagePluginManifest, ctx: RuntimeModuleLoadContext) => Promise<RuntimeLoadedPluginModule>
   loadStoreMigrationModule?: (record: RuntimePackageStoreMigrationManifest, ctx: RuntimeModuleLoadContext) => Promise<RuntimeLoadedMigrationModule>
+  loadUiSurfaceModule?: (record: RuntimePackageUiSurfaceManifest, ctx: RuntimeModuleLoadContext) => Promise<RuntimeLoadedUiSurfaceModule>
 }
 
 export interface RuntimeModuleLoadContext {
@@ -827,12 +1120,18 @@ export interface RuntimeModuleLoadContext {
   package: RuntimePackageManifest
   bundle: DynamicBundleRecord
   locale?: string
+  executionMode?: RuntimePackageExecutionMode
+  contentPolicy?: RuntimePackageContentMode
+  sideEffectLimits?: RuntimePackageSideEffectLimits
 }
 
 export interface RuntimeTrustPolicy {
   requireSignature?: boolean
   allowUnsignedInDevelopment?: boolean
-  verifyPackage?: (ctx: RuntimePackageTrustContext) => boolean | Promise<boolean>
+  defaultExecutionMode?: RuntimePackageExecutionMode
+  defaultContentPolicy?: RuntimePackageContentMode
+  defaultSideEffectLimits?: RuntimePackageSideEffectLimits
+  verifyPackage?: (ctx: RuntimePackageTrustContext) => boolean | RuntimeTrustVerificationResult | Promise<boolean | RuntimeTrustVerificationResult>
 }
 
 export interface RuntimePackageTrustContext {
@@ -857,11 +1156,30 @@ export interface GameSaveData {
   metadata: Record<string, unknown>
 }
 
+export interface EngineContractsConfig {
+  engineContractVersion?: string
+  hostContractVersion?: string
+  pluginContracts?: Record<string, string>
+}
+
+export interface EngineCompatibilityShims {
+  assetAliases?: Record<string, string>
+  scopeAdapters?: Record<string, (rawData: JsonSerializableRecord, fromVersion: number) => JsonSerializableRecord>
+  apiShims?: Record<string, PackageApiHandler>
+  slotAliases?: Record<string, string>
+}
+
 export interface EngineConfig {
+  /** Create an isolated engine instance that bypasses the global `QuaEngine.instance` singleton (for headless Dry-Run / tests). */
+  isolated?: boolean
   appVersion?: string
   project?: EngineProjectInfo
   layout?: ViewLayoutInput
   assets?: QuaAssetsConfig
+  contracts?: EngineContractsConfig
+  compatibilityShims?: EngineCompatibilityShims
+  lifecycle?: EngineLifecycleHooks
+  hostActions?: Record<string, HostActionHandler>
   store?: {
     persistKey?: string
     enableSnapshots?: boolean
@@ -987,6 +1305,9 @@ export interface EngineRuntimeState {
   checkpointHistory: string[]
   runtimePackages: Record<string, RuntimePackageStateRecord>
   appliedRuntimeMigrations: string[]
+  disabledTargets: Record<string, DisabledTargetRecord>
+  randomStreams: Record<string, number>
+  faults: Record<string, RuntimePackageFaultRecord>
   playtime: EnginePlaytimeState
 }
 
@@ -1015,6 +1336,7 @@ export interface EngineState {
   flowControlProgress: EngineFlowControlProgressState
   view: QuaViewProjection
   checkpoints: Record<string, EngineCheckpoint>
+  scopes: Record<string, EngineScopeRecord>
 }
 
 export interface EngineStoreState {
@@ -1051,6 +1373,9 @@ export function createInitialEngineState(layout?: ViewLayoutInput, flowControl?:
       checkpointHistory: [],
       runtimePackages: {},
       appliedRuntimeMigrations: [],
+      disabledTargets: {},
+      randomStreams: {},
+      faults: {},
       playtime: {
         startedAt: 0,
         elapsedMs: 0,
@@ -1064,6 +1389,7 @@ export function createInitialEngineState(layout?: ViewLayoutInput, flowControl?:
       readKeys: [],
     },
     checkpoints: {},
+    scopes: {},
     view: {
       layout: createViewLayoutProjection(layout),
       background: undefined,

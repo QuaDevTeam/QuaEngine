@@ -286,7 +286,8 @@ await loadFromSlot('slot1', { force: false })
 `@quajs/engine` 还为以下能力导出了全局单例快捷函数：
 
 - **场景与脚本模块**：`registerScene`、`registerScriptModule`、`runScriptModule`、`runScriptModuleFrom`
-- **Runtime QPK 资源包**：`loadRuntimePackage`、`activateRuntimePackage`、`unloadRuntimePackage`、`getRuntimePackages`
+- **Runtime QPK 资源包**：`loadRuntimePackage`、`activateRuntimePackage`、`unloadRuntimePackage`、`getRuntimePackages`（`QuaEngine` 实例还提供 `upgradeRuntimePackage`、`wakeRuntimePackage`、`evictDormantPackages`、`disableRuntimeTarget`、`enableRuntimeTarget`、`isRuntimeTargetDisabled`、`getDisabledTargets`、`quarantineRuntimePackage`、`recoverFromFaultedPackage`、`getRuntimePackageFaults`）
+- **作用域状态、计时器与扩展动作**：`QuaEngine` 实例提供 `defineScope` / `getScopeState` / `getScopeValue` / `setScopeState` / `patchScopeState` / `appendScopeEntry` / `onScopeChange` / `getScopeDescriptors`、`timers`（`setTimeout`/`setInterval`/`clearByOwner`/`advance`）、`createScopedRandom`、`registerHostAction` / `requestHostAction`、`registerPackageApi` / `callPackageApi` 与 `registerLifecycleHooks`
 - **剧情节点、检查点与跳转**：`getStoryPoint`、`setStoryPoint`、`createCheckpoint`、`getCheckpoint`、`jumpTo`、`jumpToChoice`、`resolveStoryTarget`、`registerStoryTargetResolver`、`resolveStoryAssetRef`
 - **回退（Rollback）**：`getRollbackConfig`、`setRollbackConfig`、`getRollbackTargets`、`canRollback`、`canRollForward`、`rollback`、`rollForward`、`createRollbackAnchor`、`fixRollback`、`registerRollbackStore`、`unregisterRollbackStore`（`QuaEngine` 实例上还提供了 `engine.markRollbackBoundary()` 方法）
 - **对话、选项与流程控制**：`showDialogue`、`hideDialogue`、`showChoices`、`clearChoices`、`setDialogueOptions`、`getFlowControlState`、`resetFlowControlPolicy`、`startAuto`/`stopAuto`、`startSkip`/`stopSkip`、`startFastForward`/`stopFastForward`
@@ -357,5 +358,6 @@ catch (error) {
 - `Audio` 行为：使用 `@quajs/plugin-audio` 与 `setPluginProjection('audio', ...)`
 - `Story graph` 行为：使用 `@quajs/plugin-story-graph`
 - `Inventory` 行为：使用 `@quajs/plugin-inventory`
+- `UI Surface` 行为：使用 `@quajs/plugin-ui-surface` 与 QuaUI TSX/QSS 表面投影
 
 这些类型均从引擎核心类型模块导出。

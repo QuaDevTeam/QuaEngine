@@ -151,7 +151,7 @@ describe('@quajs/project-inspector', () => {
         version: '1.2.0',
         dependencies: ['runtime.base'],
         integrity: { hash: 'abc123', algorithm: 'sha256' },
-        signature: { value: 'sig', algorithm: 'ed25519', keyId: 'dev' },
+        signature: { value: 'sig', algorithm: 'ecdsa-p384-sha384', keyId: 'dev' },
         scripts: [{
           id: 'runtime.extra.story',
           assetName: 'story.js',
@@ -259,6 +259,85 @@ describe('@quajs/project-inspector', () => {
         packageId: 'runtime.extra',
       }),
     ])
+  })
+
+  it('indexes generative runtime package contracts, uiSurfaces, disables, and reports static risks', async () => {
+    const inspector = createQuaProjectInspector({
+      extraFiles: {
+        'pkg-a.manifest.json': JSON.stringify(createManifest({
+          assets: {
+            audio: {},
+            characters: {},
+            data: {},
+            fonts: {},
+            images: { 'shared.png': { name: 'shared.png', path: 'assets/images/shared.png', relativePath: 'images/shared.png', size: 10, hash: 'h1', type: 'images', locales: ['default'] } },
+            scripts: {},
+            video: {},
+          },
+          runtimePackage: {
+            id: 'gen.pkg-a',
+            version: '1.0.0',
+            contentMode: 'additive',
+            activationMode: 'on-demand',
+            sourceSnapshotAssetName: 'gen.pkg-a/source-snapshot.json',
+            uiSurfaces: [{ id: 'hud', assetName: 'ui/hud.js' }],
+            contract: {
+              contractVersion: '1.0.0',
+              exports: {
+                apis: [{ apiName: 'addCoins', version: '1.0.0' }],
+                uiSlots: [{ slotName: 'hud.toolbar' }],
+              },
+            },
+            signature: { algorithm: 'ecdsa-p384-sha384', keyId: 'k1', value: 'sig' },
+          },
+        })),
+        'pkg-b.manifest.json': JSON.stringify(createManifest({
+          assets: {
+            audio: {},
+            characters: {},
+            data: {},
+            fonts: {},
+            images: { 'shared.png': { name: 'shared.png', path: 'assets/images/shared.png', relativePath: 'images/shared.png', size: 10, hash: 'h2', type: 'images', locales: ['default'] } },
+            scripts: {},
+            video: {},
+          },
+          runtimePackage: {
+            id: 'gen.pkg-b',
+            version: '1.0.0',
+            contentMode: 'additive',
+            dependencies: ['gen.pkg-a'],
+            uiSurfaces: [{ id: 'bad:colon', assetName: 'ui/bad.js' }],
+            disables: [{ targetKind: 'ui-surface', targetId: '' }],
+            storyGraphDeltas: [{ id: 'rm', operation: 'remove' }],
+            contract: {
+              contractVersion: '1.0.0',
+              consumes: [{ packageId: 'gen.pkg-a', contractVersionRange: '^1.0.0', apis: ['nonExistentApi'] }],
+            },
+            signature: { algorithm: 'ecdsa-p256-sha256', keyId: 'old', value: 'sig' },
+          },
+        })),
+      },
+    })
+
+    const snapshot = await inspector.refresh()
+    const pkgA = snapshot.packageGraph.packages.find(p => p.id === 'gen.pkg-a')
+    const pkgB = snapshot.packageGraph.packages.find(p => p.id === 'gen.pkg-b')
+    expect(pkgA?.uiSurfaces).toHaveLength(1)
+    expect(pkgA?.sourceSnapshotAssetName).toBe('gen.pkg-a/source-snapshot.json')
+
+    const bRiskCodes = (pkgB?.risks || []).map(r => r.code)
+    expect(bRiskCodes).toContain('package.signature_algorithm_legacy')
+    expect(bRiskCodes).toContain('package.ui_surface_key_invalid')
+    expect(bRiskCodes).toContain('package.disable_target_invalid')
+    expect(bRiskCodes).toContain('package.additive_asset_collision')
+    expect(bRiskCodes).toContain('package.additive_story_remove')
+    expect(bRiskCodes).toContain('package.contract_api_missing')
+
+    const reportPkgA = snapshot.packageHealthReport.packages.find(p => p.id === 'gen.pkg-a')
+    expect(reportPkgA?.uiSurfaceCount).toBe(1)
+    expect(reportPkgA?.hasContract).toBe(true)
+    expect(reportPkgA?.hasSourceSnapshot).toBe(true)
+    expect(reportPkgA?.signatureAlgorithm).toBe('ecdsa-p384-sha384')
   })
 })
 

@@ -182,6 +182,8 @@ async function addQpkFile(index: StoryIndex, filePath: string, options: QuaProje
           type: asset.path.split('/')[1] || 'unknown',
         })),
         dependencies: [],
+        disables: [],
+        enables: [],
         id: packageId,
         locked: true,
         migrations: [],
@@ -191,6 +193,7 @@ async function addQpkFile(index: StoryIndex, filePath: string, options: QuaProje
         scripts: [],
         sourcePath: filePath,
         storyGraphDeltas: [],
+        uiSurfaces: [],
       }
       index.packages.set(packageId, packageRecord)
       index.risks.push(...risks)
@@ -226,12 +229,18 @@ function addRuntimePackageManifest(
   const storyGraphDeltas = arrayOfRecords(runtimePackage.storyGraphDeltas)
   const packageAssets = collectRuntimePackageAssets(packageId, sourcePath, manifest, qpkAssets)
   const packageRecord: QuaRuntimePackageRef = {
+    activationMode: stringValue(runtimePackage.activationMode),
     assetCount: packageAssets.length,
     assets: packageAssets,
+    contentMode: stringValue(runtimePackage.contentMode),
+    contract: asRecord(runtimePackage.contract),
     dependencies,
+    disables: arrayOfRecords(runtimePackage.disables),
+    enables: arrayOfRecords(runtimePackage.enables),
     id: packageId,
     integrity: asRecord(runtimePackage.integrity),
     manifest: manifest as QuaRuntimePackageRef['manifest'],
+    migrationLineage: asRecord(runtimePackage.migrationLineage),
     migrations: arrayOfRecords(runtimePackage.storeMigrations),
     plugins: arrayOfRecords(runtimePackage.plugins),
     risks: [],
@@ -239,7 +248,9 @@ function addRuntimePackageManifest(
     scripts,
     signature: asRecord(runtimePackage.signature),
     sourcePath,
+    sourceSnapshotAssetName: stringValue(runtimePackage.sourceSnapshotAssetName),
     storyGraphDeltas,
+    uiSurfaces: arrayOfRecords(runtimePackage.uiSurfaces),
     version: stringValue(runtimePackage.version),
   }
   index.packages.set(packageId, packageRecord)
@@ -519,20 +530,178 @@ function finalizeAssetStatuses(index: StoryIndex, options: QuaProjectInspectorOp
 }
 
 function finalizePackageDependencyRisks(index: StoryIndex): void {
+  const assetOwners = new Map<string, string[]>()
   for (const packageRecord of index.packages.values()) {
+    for (const asset of packageRecord.assets) {
+      const normalizedKey = `${asset.type}/${asset.name}`
+      const owners = assetOwners.get(normalizedKey) || []
+      if (!owners.includes(packageRecord.id)) {
+        owners.push(packageRecord.id)
+      }
+      assetOwners.set(normalizedKey, owners)
+    }
+  }
+
+  for (const packageRecord of index.packages.values()) {
+    const pushRisk = (risk: QuaInspectorRisk) => {
+      packageRecord.risks.push(risk)
+      index.risks.push(risk)
+    }
+
     for (const dependency of packageRecord.dependencies) {
       if (index.packageIds.has(dependency)) {
         continue
       }
-      const risk: QuaInspectorRisk = {
+      pushRisk({
         code: 'package.dependency_missing',
         filePath: packageRecord.sourcePath,
         message: `Runtime package "${packageRecord.id}" depends on missing package "${dependency}".`,
         packageId: packageRecord.id,
         severity: 'error',
+      })
+    }
+
+    // Enforce global ECDSA P-384 + SHA-384 standard on signed packages
+    const sigAlgorithm = stringValue(packageRecord.signature?.algorithm)
+    if (sigAlgorithm && sigAlgorithm !== 'ecdsa-p384-sha384') {
+      pushRisk({
+        code: 'package.signature_algorithm_legacy',
+        filePath: packageRecord.sourcePath,
+        message: `Runtime package "${packageRecord.id}" uses unsupported signature algorithm "${sigAlgorithm}"; QuaEngine requires "ecdsa-p384-sha384".`,
+        packageId: packageRecord.id,
+        severity: 'error',
+      })
+    }
+
+    // Validate UI surface IDs (slash format, no colons)
+    for (const surface of packageRecord.uiSurfaces) {
+      const surfaceId = stringValue(surface.id)
+      if (!surfaceId || surfaceId.includes(':') || !/^[\w./-]+$/i.test(surfaceId)) {
+        pushRisk({
+          code: 'package.ui_surface_key_invalid',
+          filePath: packageRecord.sourcePath,
+          message: `Runtime package "${packageRecord.id}" declares invalid UI surface id "${surfaceId || '<missing>'}" (colons are forbidden).`,
+          packageId: packageRecord.id,
+          severity: 'error',
+          targetId: surfaceId,
+        })
       }
-      packageRecord.risks.push(risk)
-      index.risks.push(risk)
+    }
+
+    // Validate disable directives
+    for (const directive of packageRecord.disables) {
+      const targetKind = stringValue(directive.targetKind)
+      const targetId = stringValue(directive.targetId)
+      if (!targetKind || !targetId) {
+        pushRisk({
+          code: 'package.disable_target_invalid',
+          filePath: packageRecord.sourcePath,
+          message: `Runtime package "${packageRecord.id}" has a disable directive missing targetKind or targetId.`,
+          packageId: packageRecord.id,
+          severity: 'error',
+        })
+      }
+    }
+
+    // Validate additive-mode guarantees
+    if (packageRecord.contentMode === 'additive') {
+      for (const asset of packageRecord.assets) {
+        const key = `${asset.type}/${asset.name}`
+        const owners = assetOwners.get(key) || []
+        const otherOwners = owners.filter(owner => owner !== packageRecord.id)
+        if (otherOwners.length > 0) {
+          pushRisk({
+            assetName: asset.name,
+            assetType: asset.type,
+            code: 'package.additive_asset_collision',
+            filePath: packageRecord.sourcePath,
+            message: `Additive runtime package "${packageRecord.id}" collides with asset "${key}" also declared by ${otherOwners.join(', ')}.`,
+            packageId: packageRecord.id,
+            severity: 'error',
+          })
+        }
+      }
+      for (const delta of packageRecord.storyGraphDeltas) {
+        if (stringValue(delta.operation) === 'remove') {
+          pushRisk({
+            code: 'package.additive_story_remove',
+            filePath: packageRecord.sourcePath,
+            message: `Additive runtime package "${packageRecord.id}" uses forbidden storyGraphDelta operation "remove"; use disables[] instead.`,
+            packageId: packageRecord.id,
+            severity: 'error',
+            targetId: stringValue(delta.id),
+          })
+        }
+      }
+    }
+
+    // Validate cross-package contract consumers against target package exports
+    const consumes = arrayOfRecords(packageRecord.contract?.consumes)
+    for (const consumer of consumes) {
+      const targetPkgId = stringValue(consumer.packageId)
+      if (!targetPkgId)
+        continue
+      const targetPkg = index.packages.get(targetPkgId)
+      if (!targetPkg) {
+        pushRisk({
+          code: 'package.contract_target_missing',
+          filePath: packageRecord.sourcePath,
+          message: `Runtime package "${packageRecord.id}" consumes contract from missing package "${targetPkgId}".`,
+          packageId: packageRecord.id,
+          severity: 'error',
+          targetId: targetPkgId,
+        })
+        continue
+      }
+      const targetExports = asRecord(targetPkg.contract?.exports)
+      const exportedScopes = new Set([
+        ...arrayOfRecords(targetExports?.scopes).map(s => stringValue(s.scopeId)).filter(Boolean),
+        ...Object.keys(asRecord(targetPkg.contract?.scopes) || {}),
+      ])
+      const exportedApis = new Set([
+        ...arrayOfRecords(targetExports?.apis).map(a => stringValue(a.apiName)).filter(Boolean),
+        ...Object.keys(asRecord(targetPkg.contract?.apis) || {}),
+      ])
+      const exportedSlots = new Set([
+        ...arrayOfRecords(targetExports?.uiSlots).map(s => stringValue(s.slotName)).filter(Boolean),
+        ...Object.keys(asRecord(targetPkg.contract?.uiSlots) || {}),
+      ])
+      for (const scopeId of arrayOfStrings(consumer.scopes)) {
+        if (exportedScopes.size > 0 && !exportedScopes.has(scopeId)) {
+          pushRisk({
+            code: 'package.contract_scope_missing',
+            filePath: packageRecord.sourcePath,
+            message: `Runtime package "${packageRecord.id}" consumes scope "${scopeId}" not exported by "${targetPkgId}".`,
+            packageId: packageRecord.id,
+            severity: 'warning',
+            targetId: scopeId,
+          })
+        }
+      }
+      for (const apiName of arrayOfStrings(consumer.apis)) {
+        if (exportedApis.size > 0 && !exportedApis.has(apiName)) {
+          pushRisk({
+            code: 'package.contract_api_missing',
+            filePath: packageRecord.sourcePath,
+            message: `Runtime package "${packageRecord.id}" consumes API "${apiName}" not exported by "${targetPkgId}".`,
+            packageId: packageRecord.id,
+            severity: 'warning',
+            targetId: apiName,
+          })
+        }
+      }
+      for (const slotName of arrayOfStrings(consumer.uiSlots)) {
+        if (exportedSlots.size > 0 && !exportedSlots.has(slotName)) {
+          pushRisk({
+            code: 'package.contract_slot_missing',
+            filePath: packageRecord.sourcePath,
+            message: `Runtime package "${packageRecord.id}" consumes UI slot "${slotName}" not exported by "${targetPkgId}".`,
+            packageId: packageRecord.id,
+            severity: 'warning',
+            targetId: slotName,
+          })
+        }
+      }
     }
   }
 }

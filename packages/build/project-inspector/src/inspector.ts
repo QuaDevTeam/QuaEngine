@@ -295,9 +295,13 @@ function createPackageHealthReport(index: StoryIndex): QuaPackageHealthReportSna
 
       return {
         assetCount: packageRecord.assetCount,
+        contentMode: packageRecord.contentMode,
         dependencyCount: packageRecord.dependencies.length,
+        disableDirectiveCount: packageRecord.disables.length,
+        hasContract: Boolean(packageRecord.contract),
         hasIntegrity: Boolean(packageRecord.integrity),
         hasSignature: Boolean(packageRecord.signature),
+        hasSourceSnapshot: Boolean(packageRecord.sourceSnapshotAssetName),
         id: packageRecord.id,
         locked: packageRecord.locked,
         migrationCount: packageRecord.migrations.length,
@@ -309,9 +313,11 @@ function createPackageHealthReport(index: StoryIndex): QuaPackageHealthReportSna
         risks,
         sceneCount: packageRecord.scenes.length,
         scriptCount: packageRecord.scripts.length,
+        signatureAlgorithm: typeof packageRecord.signature?.algorithm === 'string' ? packageRecord.signature.algorithm : undefined,
         sourcePath: packageRecord.sourcePath,
         storyGraphDeltaCount: packageRecord.storyGraphDeltas.length,
         storyPointCount,
+        uiSurfaceCount: packageRecord.uiSurfaces.length,
         version: packageRecord.version,
       }
     })

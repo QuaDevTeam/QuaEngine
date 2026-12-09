@@ -209,7 +209,7 @@ export class StoryGraphPlugin extends BaseEnginePlugin {
     return registerStoryGraphWithEngine(this.getEngine(), graph)
   }
 
-  registerDelta(delta: StoryGraphDelta, options?: { packageId?: string }): Promise<void> {
+  registerDelta(delta: StoryGraphDelta, options?: { packageId?: string, contentPolicy?: 'additive' | 'unrestricted' }): Promise<void> {
     return registerStoryGraphDeltaWithEngine(this.getEngine(), delta, options)
   }
 
@@ -386,8 +386,31 @@ export async function registerStoryGraphWithEngine(
 export async function registerStoryGraphDeltaWithEngine(
   engine: QuaEngineInterface,
   delta: StoryGraphDelta,
-  options: { packageId?: string } = {},
+  options: { packageId?: string, contentPolicy?: 'additive' | 'unrestricted' } = {},
 ): Promise<void> {
+  if (options.contentPolicy === 'additive') {
+    if (delta.operation === 'remove') {
+      throw new Error(`Additive story graph delta "${delta.id}" cannot use operation "remove".`)
+    }
+    const projection = getStoryGraphProjection(engine)
+    const graphId = delta.graphId || engine.getStoryPoint()?.storyId || 'default'
+    const existingGraph = projection.graphs[graphId]
+    if (existingGraph && delta.nodes?.length) {
+      const existingById = new Map(existingGraph.nodes.map(node => [node.id, node]))
+      for (const candidate of delta.nodes) {
+        if (!candidate.id) {
+          continue
+        }
+        const existing = existingById.get(candidate.id)
+        const existingOwner = existing?.point.contentPackageId
+          ?? (typeof existing?.metadata?.contentPackageId === 'string' ? existing.metadata.contentPackageId : undefined)
+        if (existing && existingOwner !== options.packageId) {
+          throw new Error(`Additive story graph delta "${delta.id}" cannot overwrite existing node "${candidate.id}" owned by "${existingOwner || 'base'}".`)
+        }
+      }
+    }
+  }
+
   if (options.packageId) {
     const runtimeState = getRuntimeStoryGraphDeltaState(engine)
     const packageDeltas = runtimeState.packageDeltas.get(options.packageId) || []
@@ -636,6 +659,9 @@ export async function jumpToChapterSelectNodeWithEngine(
     throw new Error(`Chapter select node "${normalizedNodeId}" is ambiguous across ${candidates.length} graphs.`)
   }
   const target = candidates[0]
+  if (engine.isRuntimeTargetDisabled?.('story-node', normalizedNodeId) && !options.force) {
+    throw new Error(`Chapter select node "${normalizedNodeId}" is disabled.`)
+  }
   if (target.entryLocked && !options.force) {
     throw new Error(`Chapter select node "${normalizedNodeId}" is locked.`)
   }

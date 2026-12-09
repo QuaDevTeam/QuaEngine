@@ -821,7 +821,6 @@ function createDynamicManifest(
       plugins: [],
       storyGraphDeltas: [],
       storeMigrations: [],
-      signature: { value: `${packageId}.signature` },
     },
   })
 }

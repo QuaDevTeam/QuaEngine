@@ -13,9 +13,19 @@ import type {
   StoredAsset,
   StoredBundle,
 } from './types'
+import { getBundleLogicalName } from './bundle-identity'
 import { bytesToUtf8 } from './encoding'
 import { createLocaleFallbackChain, findBestAssetRecord, findBestRankedAssetRecord, findBestTargetRankedAssetRecord, normalizeLocale } from './providers'
 import { AssetNotFoundError } from './types'
+
+interface AssetRoutingIndex {
+  bundlesByKey: Map<string, StoredBundle>
+  bundlesByName: Map<string, StoredBundle[]>
+  activeKeys: Set<string>
+  allBundles: StoredBundle[]
+}
+
+const KNOWN_ASSET_TYPES = new Set<AssetType>(['images', 'characters', 'audio', 'video', 'fonts', 'scripts', 'data'])
 
 export class AssetManager {
   private storage: AssetStorage
@@ -24,12 +34,100 @@ export class AssetManager {
   private provider?: AssetProvider
   private providerManifest?: AssetManifest
   private appVersion?: string
+  private bundleIndex?: AssetRoutingIndex
+  private assetAliases = new Map<string, string>()
 
   constructor(storage: AssetStorage, defaultLocale: AssetLocale = 'default', provider?: AssetProvider, appVersion?: string) {
     this.storage = storage
     this.defaultLocale = defaultLocale
     this.provider = provider
     this.appVersion = appVersion
+  }
+
+  setDefaultLocale(locale: AssetLocale): void {
+    this.defaultLocale = locale
+  }
+
+  invalidateBundleIndex(): void {
+    this.bundleIndex = undefined
+  }
+
+  upsertBundleIndex(bundle: StoredBundle): void {
+    if (!this.bundleIndex) {
+      return
+    }
+    const key = bundle.versionKey || bundle.name
+    const logicalName = getBundleLogicalName(bundle)
+    const isActive = bundle.active !== false
+    if (isActive) {
+      for (const [existingKey, candidate] of this.bundleIndex.bundlesByKey.entries()) {
+        if (existingKey !== key && getBundleLogicalName(candidate) === logicalName && candidate.active) {
+          const deactivated = { ...candidate, active: false }
+          this.bundleIndex.bundlesByKey.set(existingKey, deactivated)
+          this.bundleIndex.activeKeys.delete(existingKey)
+          const idx = this.bundleIndex.allBundles.indexOf(candidate)
+          if (idx !== -1) {
+            this.bundleIndex.allBundles[idx] = deactivated
+          }
+        }
+      }
+    }
+    const normalizedBundle = { ...bundle, active: isActive }
+    const existing = this.bundleIndex.bundlesByKey.get(key)
+    this.bundleIndex.bundlesByKey.set(key, normalizedBundle)
+    if (isActive) {
+      this.bundleIndex.activeKeys.add(key)
+    }
+    else {
+      this.bundleIndex.activeKeys.delete(key)
+    }
+    if (existing) {
+      const idx = this.bundleIndex.allBundles.indexOf(existing)
+      if (idx !== -1) {
+        this.bundleIndex.allBundles[idx] = normalizedBundle
+      }
+      else {
+        this.bundleIndex.allBundles.push(normalizedBundle)
+      }
+    }
+    else {
+      this.bundleIndex.allBundles.push(normalizedBundle)
+    }
+    this.rebuildBundlesByName(this.bundleIndex)
+  }
+
+  removeBundleIndex(key: string): void {
+    if (!this.bundleIndex) {
+      return
+    }
+    const existing = this.bundleIndex.bundlesByKey.get(key)
+    if (!existing) {
+      this.bundleIndex = undefined
+      return
+    }
+    this.bundleIndex.bundlesByKey.delete(key)
+    this.bundleIndex.activeKeys.delete(key)
+    this.bundleIndex.allBundles = this.bundleIndex.allBundles.filter(b => b !== existing)
+    this.rebuildBundlesByName(this.bundleIndex)
+  }
+
+  setAssetAliases(aliases: Readonly<Record<string, string>>): void {
+    this.assetAliases.clear()
+    for (const [from, to] of Object.entries(aliases)) {
+      if (from && to && from !== to) {
+        this.assetAliases.set(from, to)
+      }
+    }
+  }
+
+  addAssetAlias(from: string, to: string): void {
+    if (from && to && from !== to) {
+      this.assetAliases.set(from, to)
+    }
+  }
+
+  getAssetAliases(): Record<string, string> {
+    return Object.fromEntries(this.assetAliases.entries())
   }
 
   registerProcessingPlugin(plugin: AssetProcessingPlugin): void {
@@ -126,7 +224,9 @@ export class AssetManager {
     }
   }
 
-  cleanup(): void {}
+  cleanup(): void {
+    this.bundleIndex = undefined
+  }
 
   getCacheStats(): Record<string, never> {
     return {}
@@ -148,25 +248,27 @@ export class AssetManager {
     type: AssetType,
     name: string,
     options: LoadAssetOptions = {},
+    aliasDepth = 0,
   ): Promise<AssetQueryResult> {
     const locale = options.locale || this.defaultLocale
     const bundleName = options.bundleName
     const appVersion = options.appVersion || this.appVersion
-    const providerRecord = await this.getProviderRecord(type, name, options)
+    const providerRecord = options.bundleVersionKey ? null : await this.getProviderRecord(type, name, options)
     let asset: StoredAsset | undefined
 
+    const ignoreCompatibility = options.ignoreCompatibility === true
     if (options.bundleVersionKey && !bundleName && !options.targetPackageId) {
       const assets = await this.storage.findAssets({
         bundleVersionKey: options.bundleVersionKey,
         type,
         name,
       })
-      asset = findBestRankedAssetRecord(assets, locale, appVersion)
+      asset = findBestRankedAssetRecord(assets, locale, appVersion, ignoreCompatibility)
     }
     else if (options.targetPackageId) {
       const assets = await this.storage.findAssets({ type, name, bundleVersionKey: options.bundleVersionKey })
-      const bundles = await this.storage.getAllBundles()
-      asset = this.findBestTargetLocaleMatch(assets, bundles, options.targetPackageId, locale, appVersion, options.bundleVersionKey)
+      const index = await this.ensureBundleIndexForAssets(assets)
+      asset = this.findBestTargetLocaleMatch(assets, index, options.targetPackageId, locale, appVersion, options.bundleVersionKey, ignoreCompatibility)
     }
     else if (bundleName) {
       const assets = await this.storage.findAssets({
@@ -175,13 +277,13 @@ export class AssetManager {
         type,
         name,
       })
-      const bundles = await this.storage.getAllBundles()
-      asset = this.findBestBundleLocaleMatch(assets, bundles, bundleName, locale, appVersion, options.bundleVersionKey)
+      const index = await this.ensureBundleIndexForAssets(assets)
+      asset = this.findBestBundleLocaleMatch(assets, index, bundleName, locale, appVersion, options.bundleVersionKey, ignoreCompatibility)
     }
     else {
       const assets = await this.storage.findAssets({ type, name })
-      const bundles = await this.storage.getAllBundles()
-      asset = this.findBestLocaleMatch(assets, bundles, locale, appVersion)
+      const index = await this.ensureBundleIndexForAssets(assets)
+      asset = this.findBestLocaleMatch(assets, index, locale, appVersion, ignoreCompatibility)
     }
 
     if (providerRecord && isProviderRecordPreferred(providerRecord, asset, locale, appVersion)) {
@@ -189,6 +291,10 @@ export class AssetManager {
     }
 
     if (!asset) {
+      const aliasTarget = !options.bundleVersionKey && aliasDepth < 4 ? this.resolveAssetAlias(type, name) : undefined
+      if (aliasTarget) {
+        return await this.getAssetQueryResult(aliasTarget.type, aliasTarget.name, options, aliasDepth + 1)
+      }
       throw new AssetNotFoundError(type, name)
     }
 
@@ -198,6 +304,82 @@ export class AssetManager {
       data: new Uint8Array(processedAsset.data),
       fromCache: true,
     }
+  }
+
+  private resolveAssetAlias(type: AssetType, name: string): { type: AssetType, name: string } | undefined {
+    const typedKey = `${type}/${name}`
+    const mapped = this.assetAliases.get(typedKey) ?? this.assetAliases.get(name)
+    if (!mapped) {
+      return undefined
+    }
+    const slashIndex = mapped.indexOf('/')
+    if (slashIndex > 0) {
+      const maybeType = mapped.slice(0, slashIndex) as AssetType
+      if (KNOWN_ASSET_TYPES.has(maybeType)) {
+        return { type: maybeType, name: mapped.slice(slashIndex + 1) }
+      }
+    }
+    return { type, name: mapped }
+  }
+
+  private async getBundleIndex(forceRefresh = false): Promise<AssetRoutingIndex> {
+    if (this.bundleIndex && !forceRefresh) {
+      return this.bundleIndex
+    }
+    const allBundles = await this.storage.getAllBundles()
+    const bundlesByKey = new Map<string, StoredBundle>()
+    const activeKeys = new Set<string>()
+    for (const bundle of allBundles) {
+      const key = bundle.versionKey || bundle.name
+      bundlesByKey.set(key, bundle)
+      if (bundle.active) {
+        activeKeys.add(key)
+      }
+    }
+    const index: AssetRoutingIndex = {
+      bundlesByKey,
+      bundlesByName: new Map(),
+      activeKeys,
+      allBundles,
+    }
+    this.rebuildBundlesByName(index)
+    this.bundleIndex = index
+    return index
+  }
+
+  private rebuildBundlesByName(index: AssetRoutingIndex): void {
+    index.bundlesByName.clear()
+    for (const bundle of index.allBundles) {
+      const keys = new Set<string>()
+      keys.add(bundle.name)
+      if (bundle.logicalName)
+        keys.add(bundle.logicalName)
+      if (bundle.versionKey)
+        keys.add(bundle.versionKey)
+      for (const nameKey of keys) {
+        const list = index.bundlesByName.get(nameKey)
+        if (list) {
+          list.push(bundle)
+        }
+        else {
+          index.bundlesByName.set(nameKey, [bundle])
+        }
+      }
+    }
+  }
+
+  private async ensureBundleIndexForAssets(assets: readonly StoredAsset[]): Promise<AssetRoutingIndex> {
+    let index = await this.getBundleIndex()
+    if (assets.length > 0) {
+      const hasUnindexedBundle = assets.some((asset) => {
+        const key = asset.bundleVersionKey || asset.bundleName
+        return Boolean(key && asset.bundleVersionKey && !index.bundlesByKey.has(key))
+      })
+      if (hasUnindexedBundle) {
+        index = await this.getBundleIndex(true)
+      }
+    }
+    return index
   }
 
   private async getProviderRecord(
@@ -278,48 +460,49 @@ export class AssetManager {
 
   private findBestLocaleMatch(
     assets: StoredAsset[],
-    bundles: StoredBundle[],
+    index: AssetRoutingIndex,
     preferredLocale: AssetLocale,
     appVersion?: string,
+    ignoreCompatibility = false,
   ): StoredAsset | undefined {
-    return findBestRankedAssetRecord(filterActiveBundleAssets(assets, bundles), preferredLocale, appVersion)
+    return findBestRankedAssetRecord(filterActiveBundleAssets(assets, index), preferredLocale, appVersion, ignoreCompatibility)
   }
 
   private findBestBundleLocaleMatch(
     assets: StoredAsset[],
-    bundles: StoredBundle[],
+    index: AssetRoutingIndex,
     bundleName: string,
     preferredLocale: AssetLocale,
     appVersion?: string,
     bundleVersionKey?: string,
+    ignoreCompatibility = false,
   ): StoredAsset | undefined {
     if (bundleVersionKey) {
-      return findBestRankedAssetRecord(assets, preferredLocale, appVersion)
+      return findBestRankedAssetRecord(assets, preferredLocale, appVersion, ignoreCompatibility)
     }
 
-    const activeBundle = this.selectActiveBundle(bundles, bundleName)
+    const activeBundle = this.selectActiveBundle(index, bundleName)
     if (activeBundle?.versionKey) {
       const activeAssets = assets.filter(asset => asset.bundleVersionKey === activeBundle.versionKey)
-      return findBestRankedAssetRecord(activeAssets, preferredLocale, appVersion)
+      return findBestRankedAssetRecord(activeAssets, preferredLocale, appVersion, ignoreCompatibility)
     }
 
-    return findBestRankedAssetRecord(assets, preferredLocale, appVersion)
+    return findBestRankedAssetRecord(assets, preferredLocale, appVersion, ignoreCompatibility)
   }
 
   private findBestTargetLocaleMatch(
     assets: StoredAsset[],
-    bundles: StoredBundle[],
+    index: AssetRoutingIndex,
     targetPackageId: string,
     preferredLocale: AssetLocale,
     appVersion?: string,
     bundleVersionKey?: string,
+    ignoreCompatibility = false,
   ): StoredAsset | undefined {
-    const bundleByName = new Map(bundles.map(bundle => [bundle.versionKey || bundle.name, bundle]))
-    const activeKeys = new Set(bundles.filter(bundle => bundle.active).map(bundle => bundle.versionKey || bundle.name))
     const fallbackChain = createLocaleFallbackChain(preferredLocale)
     const candidates = assets.filter((asset) => {
-      const bundle = bundleByName.get(asset.bundleVersionKey || asset.bundleName)
-      if (!bundleVersionKey && activeKeys.size > 0 && asset.bundleVersionKey && !activeKeys.has(asset.bundleVersionKey)) {
+      const bundle = index.bundlesByKey.get(asset.bundleVersionKey || asset.bundleName)
+      if (!bundleVersionKey && index.activeKeys.size > 0 && asset.bundleVersionKey && !index.activeKeys.has(asset.bundleVersionKey)) {
         return false
       }
       if (asset.runtimePackageId === targetPackageId) {
@@ -334,15 +517,11 @@ export class AssetManager {
         && target.id === targetPackageId,
       )
     })
-    return findBestTargetRankedAssetRecord(candidates, preferredLocale, appVersion)
+    return findBestTargetRankedAssetRecord(candidates, preferredLocale, appVersion, ignoreCompatibility)
   }
 
-  private selectActiveBundle(bundles: StoredBundle[], bundleName: string): StoredBundle | undefined {
-    const matches = bundles.filter(bundle =>
-      bundle.name === bundleName
-      || bundle.logicalName === bundleName
-      || bundle.versionKey === bundleName,
-    )
+  private selectActiveBundle(index: AssetRoutingIndex, bundleName: string): StoredBundle | undefined {
+    const matches = index.bundlesByName.get(bundleName) || []
     const active = matches.filter(bundle => bundle.active)
     return active[0] || matches[0]
   }
@@ -397,18 +576,9 @@ function isProviderRecordPreferred(
   return findBestRankedAssetRecord([providerRecord, storageAsset], locale, appVersion) === providerRecord
 }
 
-function filterActiveBundleAssets(assets: StoredAsset[], bundles: StoredBundle[]): StoredAsset[] {
-  if (bundles.length === 0) {
+function filterActiveBundleAssets(assets: StoredAsset[], index: AssetRoutingIndex): StoredAsset[] {
+  if (index.allBundles.length === 0 || index.activeKeys.size === 0) {
     return assets
   }
-
-  const activeKeys = new Set(
-    bundles
-      .filter(bundle => bundle.active)
-      .map(bundle => bundle.versionKey || bundle.name),
-  )
-  if (activeKeys.size === 0) {
-    return assets
-  }
-  return assets.filter(asset => !asset.bundleVersionKey || activeKeys.has(asset.bundleVersionKey))
+  return assets.filter(asset => !asset.bundleVersionKey || index.activeKeys.has(asset.bundleVersionKey))
 }

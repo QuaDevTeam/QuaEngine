@@ -88,12 +88,23 @@ Runtime sprite packages may be expression-only deltas. Do not require a generate
 
 Production runtime JS requires trust verification:
 
+- global signature algorithm is `ecdsa-p384-sha384` (96-byte raw IEEE P1363 base64url); reject legacy `ecdsa-p256-sha256` and `ed25519`
 - reject missing signature when required
-- verify bundle hash and manifest trust metadata
+- Verify before publishing a bundle to asset routing. Signature payload v2 covers the complete asset catalog, name-to-hash mapping and runtime metadata. Re-sign v1 packages before use. Resolve executable assets against the verified bundle version.
+- Supply an isolated `sandboxEvaluator` for sandboxed executables. The current Web and Native adapters reject sandboxed renderer entrypoints.
+- route trusted P-384 packages to `executionMode: 'direct'` (zero JSON serialization, side-effect capability limits, no default hard execution-time kill) and untrusted/UGC packages to `executionMode: 'sandboxed'`
 - unload and clean state after verification failure
-- keep actual Web module loading in injected/platform loaders
+- keep actual Web/Native module loading in injected/platform loaders
 
 Development and tests may allow unsigned packages only through an explicit policy.
+
+## Generative Extensions, Custom Lifecycle & Migration
+
+- **Dynamic UI surfaces**: Register `uiSurfaces[]` through `@quajs/plugin-ui-surface` (`runtime/<packageId>/<surfaceId>`, no colons); callbacks lower on the logic layer via `createQuiActions()`.
+- **Custom Save/Load/Rewind**: Both regular and dynamic code can customize rollback/save/load via `EngineConfig.lifecycle`, `registerLifecycleHooks`, `Scene`, `EnginePlugin`, and `defineScope(..., { lifecycle })`. `loadFromSlot(..., { force: true })` always overrides dynamic package `block` resolutions.
+- **Reversible Disable & Fault Boundary**: Use `disables[]` / `enables[]` (`disable ≠ unload`) to retire features without breaking saves; isolate runtime faults via `quarantineRuntimePackage` / `RUNTIME_PACKAGE_FAULT`.
+- **Scale & Upgrade**: Use `activationMode: 'on-demand'`, `wakeRuntimePackage`, `evictDormantPackages`, `sourceSnapshotAssetName`, `compatibilityShims`, and atomic `upgradeRuntimePackage(packageId, nextBytes)`.
+- **ACP/MCP Pipeline**: Use `@quajs/generative` and Quack `buildHostSdkArtifact` for zero-source-disclosure generation and topological DAG migration (`migratePackageGraph`).
 
 ## Required Tests
 

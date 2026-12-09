@@ -55,6 +55,39 @@ export class QPKBundler {
   }
 
   /**
+   * Create an in-memory QPK bundle Buffer from assets without touching disk.
+   */
+  async createBundleBuffer(
+    assets: AssetInfo[],
+    manifest: BundleManifest,
+    options: {
+      compress: boolean
+      encrypt: boolean
+      compressionLevel?: number
+    } = {
+      compress: manifest.compression.algorithm !== 'none',
+      encrypt: manifest.encryption.enabled,
+    },
+  ): Promise<Buffer> {
+    this.validateManifestOptions(manifest)
+
+    this.encryptionManager.logConfigurationWarnings()
+    const validation = this.encryptionManager.validateConfiguration()
+    if (options.encrypt && !validation.valid) {
+      throw new Error(`Invalid QPK encryption configuration: ${validation.errors.join('; ')}`)
+    }
+
+    const assetData = await this.processAssets(assets)
+    const manifestData = await this.processManifest(manifest, options)
+    const manifestOffset = BigInt(QPK_HEADER_SIZE + assetData.length)
+    const manifestSize = BigInt(manifestData.length)
+    const flags = this.createFlags(options)
+    const header = this.createHeader(flags, manifestOffset, manifestSize)
+
+    return Buffer.concat([header, assetData, manifestData])
+  }
+
+  /**
    * Create QPK bundle from assets
    */
   async createBundle(

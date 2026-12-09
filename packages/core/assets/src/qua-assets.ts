@@ -183,6 +183,7 @@ export class QuaAssets {
       }
       this.bundleStatuses.set(sourceName, status)
       this.bundleStatuses.set(bundle.name, status)
+      this.assetManager.upsertBundleIndex(bundle)
       this.assetManager.clearManifestCache()
       report('ready', 1, cacheHit)
       this.emit('bundle:loaded', { bundleName: bundle.name, status })
@@ -201,9 +202,10 @@ export class QuaAssets {
           assertBundleIdentity(cached.manifest, cached.hash, identity)
           assertCompatibleGameVersion(cached.compatibility, appVersion, `Bundle "${cached.name}"`)
           assertLoadNotAborted(options.signal)
-          await this.adapter.storage.storeBundle({ ...cached, active: true, loadedAt: this.now() })
+          const activatedBundle: StoredBundle = { ...cached, active: true, loadedAt: this.now() }
+          await this.adapter.storage.storeBundle(activatedBundle)
           assertLoadNotAborted(options.signal)
-          finish(cached, true)
+          finish(activatedBundle, true)
           return
         }
       }
@@ -311,19 +313,30 @@ export class QuaAssets {
       return
     }
     this.currentLocale = normalizedLocale
-    this.assetManager.cleanup()
-    this.assetManager = new AssetManager(this.adapter.storage, normalizedLocale, this.provider, this.config.appVersion)
-    for (const plugin of this.config.plugins) {
-      if (isAssetProcessingPlugin(plugin)) {
-        this.assetManager.registerProcessingPlugin(plugin)
-      }
-    }
+    this.assetManager.setDefaultLocale(normalizedLocale)
     this.emit('asset:changed', {
       type: 'changed',
       assetId: `locale:${normalizedLocale}`,
       path: 'locale',
       timestamp: this.now(),
     })
+  }
+
+  setAssetAliases(aliases: Readonly<Record<string, string>>): void {
+    this.assetManager.setAssetAliases(aliases)
+  }
+
+  addAssetAlias(from: string, to: string): void {
+    this.assetManager.addAssetAlias(from, to)
+  }
+
+  getAssetAliases(): Record<string, string> {
+    return this.assetManager.getAssetAliases()
+  }
+
+  async getMountedBundles(): Promise<StoredBundle[]> {
+    this.ensureInitialized()
+    return await this.adapter.storage.getAllBundles()
   }
 
   getLocale(): AssetLocale {
@@ -529,6 +542,7 @@ export class QuaAssets {
       appVersion: options?.appVersion || this.config.appVersion,
     })
     if (result.success) {
+      this.assetManager.invalidateBundleIndex()
       this.assetManager.clearManifestCache()
       this.emit('asset:changed', { type: 'changed', assetId: `bundle:${targetBundleName}`, timestamp: this.now() })
       this.emit('patch:applied', {
@@ -580,6 +594,67 @@ export class QuaAssets {
 
     try {
       this.emit('bundle:loading', { bundleName: sourceName })
+      const appVersion = options.appVersion || this.config.appVersion
+      assertValidAppVersion(appVersion)
+      report('checking-cache', null)
+      if (options.expected && !options.force && options.enableCache !== false && this.config.enableCache) {
+        const identity = options.expected
+        const cachedKey = createBundleVersionKey(identity.name, identity.version, identity.buildNumber, identity.target)
+        const cached = await this.adapter.storage.getBundle(cachedKey)
+        if (cached && cached.hash === identity.hash && await hasCompleteBundle(this.adapter.storage, cached)) {
+          assertBundleIdentity(cached.manifest, cached.hash, identity)
+          const cachedRuntimePackage = cached.manifest.runtimePackage
+          if (!cachedRuntimePackage) {
+            throw new BundleLoadError('Dynamic bundle manifest missing runtimePackage metadata', sourceName)
+          }
+          if (!options.allowIncompatible) {
+            assertCompatibleGameVersion(cached.manifest.compatibility, appVersion, `Bundle "${cached.name}"`)
+            assertCompatibleGameVersion(
+              cachedRuntimePackage.compatibility || cached.manifest.compatibility,
+              appVersion,
+              `Runtime package "${cachedRuntimePackage.id}"`,
+            )
+          }
+          assertLoadNotAborted(options.signal)
+          const loadedAt = cached.loadedAt || this.now()
+          const updatedBundle: StoredBundle = { ...cached, active: true, loadedAt }
+          const record: DynamicBundleRecord = {
+            packageId: cachedRuntimePackage.id,
+            bundleName: cached.name,
+            logicalBundleName: cached.logicalName || cached.name,
+            bundleVersionKey: cached.versionKey || cachedKey,
+            version: cachedRuntimePackage.version,
+            bundleVersion: cached.version,
+            hash: cached.hash,
+            priority: cached.priority || 0,
+            loadedAt,
+            assetCount: cached.assetCount,
+            manifest: cached.manifest,
+            compatibility: cached.compatibility || cached.manifest.compatibility || cachedRuntimePackage.compatibility,
+          }
+          await options.beforeMount?.(record)
+          assertLoadNotAborted(options.signal)
+          await this.adapter.storage.storeBundle(updatedBundle)
+          this.assetManager.upsertBundleIndex(updatedBundle)
+          const status = {
+            name: cached.name,
+            version: cached.version,
+            state: 'loaded' as const,
+            progress: 1,
+            assetCount: cached.assetCount,
+            loadedAssets: cached.assetCount,
+            lastUpdated: cached.lastUpdated,
+          }
+          this.bundleStatuses.delete(sourceName)
+          this.bundleStatuses.set(cached.name, status)
+          report('ready', 1, true)
+          this.emit('bundle:loaded', { bundleName: cached.name, status })
+
+          this.emit('dynamic-bundle:loaded', record)
+          return record
+        }
+      }
+
       report('downloading', null)
       const fetcher = this.ensureFetcher()
       const fetched = await fetcher.fetchBytes(this.resolveUrl(bundleNameOrUrl), {
@@ -595,141 +670,7 @@ export class QuaAssets {
         },
       })
       const bytes = fetched instanceof Uint8Array ? fetched : fetched.data
-      report('verifying', 0.8)
-      const bundleHash = await this.adapter.crypto.sha256(bytes)
-      const loaded = await this.bundleLoader.loadBundle(bytes, sourceName, options)
-      assertBundleIdentity(loaded.manifest, bundleHash, options.expected)
-      const runtimePackage = loaded.manifest.runtimePackage
-      if (!runtimePackage) {
-        throw new BundleLoadError('Dynamic bundle manifest missing runtimePackage metadata', sourceName)
-      }
-      const logicalBundleName = options.bundleName || loaded.manifest.name || runtimePackage.id || sourceName
-      const bundleVersion = loaded.manifest.bundleVersion || 1
-      const buildNumber = loaded.manifest.buildNumber || 'unknown'
-      const bundleVersionKey = createBundleVersionKey(logicalBundleName, bundleVersion, buildNumber, loaded.manifest.assetTarget?.name)
-      const appVersion = options.appVersion || this.config.appVersion
-      assertValidAppVersion(appVersion)
-      assertCompatibleGameVersion(loaded.manifest.compatibility, appVersion, `Bundle "${logicalBundleName}"`)
-      assertCompatibleGameVersion(
-        runtimePackage.compatibility || loaded.manifest.compatibility,
-        appVersion,
-        `Runtime package "${runtimePackage.id}"`,
-      )
-
-      const existingBundle = await this.adapter.storage.getBundle(bundleVersionKey)
-      if (existingBundle?.hash && existingBundle.hash !== bundleHash)
-        throw new Error(`Bundle identity is immutable; increment version/build before replacing ${bundleVersionKey}`)
-      if (!options.force && existingBundle && existingBundle.hash === bundleHash && await hasCompleteBundle(this.adapter.storage, existingBundle)) {
-        const existingRuntimePackage = existingBundle.manifest.runtimePackage || runtimePackage
-        await this.adapter.storage.storeBundle({
-          ...existingBundle,
-          active: true,
-          loadedAt: existingBundle.loadedAt || this.now(),
-        })
-        const status = {
-          name: logicalBundleName,
-          version: existingBundle.version,
-          state: 'loaded' as const,
-          progress: 1,
-          assetCount: existingBundle.assetCount,
-          loadedAssets: existingBundle.assetCount,
-          lastUpdated: existingBundle.lastUpdated,
-        }
-        this.bundleStatuses.set(sourceName, status)
-        this.bundleStatuses.set(logicalBundleName, status)
-        report('ready', 1, true)
-        this.emit('bundle:loaded', { bundleName: logicalBundleName, status })
-        return {
-          packageId: existingRuntimePackage.id,
-          bundleName: logicalBundleName,
-          logicalBundleName,
-          bundleVersionKey,
-          version: existingRuntimePackage.version,
-          bundleVersion,
-          hash: existingBundle.hash,
-          priority: existingBundle.priority || 0,
-          loadedAt: existingBundle.loadedAt || this.now(),
-          assetCount: existingBundle.assetCount,
-          manifest: existingBundle.manifest,
-          compatibility: existingBundle.compatibility || loaded.manifest.compatibility || runtimePackage.compatibility,
-        }
-      }
-      const loadedAt = this.now()
-      const priority = options.priority ?? runtimePackage.priority ?? 0
-      const compatibility = runtimePackage.compatibility || loaded.manifest.compatibility
-      const assets = loaded.assets.map((asset) => {
-        const logicalPath = asset.path || asset.name
-        return {
-          ...asset,
-          id: `${bundleVersionKey}:${asset.locale}:${asset.type}:${logicalPath}`,
-          bundleName: logicalBundleName,
-          logicalBundleName,
-          bundleVersionKey,
-          path: logicalPath,
-          runtimePackageId: runtimePackage.id,
-          bundlePriority: priority,
-          loadedAt,
-          compatibility: asset.compatibility || compatibility,
-          bundleVersion,
-        }
-      })
-
-      report('caching', 0.9)
-      assertLoadNotAborted(options.signal)
-      await commitBundle(this.adapter.storage, {
-        name: logicalBundleName,
-        logicalName: logicalBundleName,
-        versionKey: bundleVersionKey,
-        version: bundleVersion,
-        buildNumber,
-        format: loaded.manifest.format,
-        hash: bundleHash,
-        size: assets.reduce((sum, asset) => sum + asset.size, 0),
-        assetCount: assets.length,
-        locales: loaded.manifest.locales || ['default'],
-        createdAt: loadedAt,
-        lastUpdated: loadedAt,
-        manifest: loaded.manifest,
-        runtimePackageId: runtimePackage.id,
-        priority,
-        loadedAt,
-        active: true,
-        compatibility,
-      }, assets)
-      if (options.enableCache !== false && this.config.enableCache) {
-        await this.manageCacheSize()
-      }
-
-      const status = {
-        name: logicalBundleName,
-        version: bundleVersion,
-        state: 'loaded' as const,
-        progress: 1,
-        assetCount: assets.length,
-        loadedAssets: assets.length,
-        lastUpdated: loadedAt,
-      }
-      this.bundleStatuses.delete(sourceName)
-      this.bundleStatuses.set(logicalBundleName, status)
-
-      const record: DynamicBundleRecord = {
-        packageId: runtimePackage.id,
-        bundleName: logicalBundleName,
-        logicalBundleName,
-        bundleVersionKey,
-        version: runtimePackage.version,
-        bundleVersion,
-        hash: bundleHash,
-        priority,
-        loadedAt,
-        assetCount: assets.length,
-        compatibility,
-        manifest: loaded.manifest,
-      }
-      this.emit('bundle:loaded', { bundleName: logicalBundleName, status })
-      report('ready', 1)
-      this.emit('dynamic-bundle:loaded', record)
-      return record
+      return await this.commitDynamicBundleBytes(bytes, sourceName, bundleNameOrUrl, options, report)
     }
     catch (error) {
       const bundleError = error instanceof BundleLoadError
@@ -742,6 +683,202 @@ export class QuaAssets {
       this.emit('bundle:error', { bundleName: sourceName, error: bundleError })
       throw bundleError
     }
+  }
+
+  /**
+   * Mount a dynamic runtime QPK directly from in-memory bytes (for Dry-Run,
+   * Editor hot-load, player-side ACP generation, and atomic package upgrades).
+   */
+  async loadDynamicBundleFromBytes(
+    bytes: Uint8Array,
+    sourceName: string,
+    options: LoadDynamicBundleOptions = {},
+  ): Promise<DynamicBundleRecord> {
+    this.ensureInitialized()
+    const cleanSourceName = sourceName.replace(/\.(qpk|zip|bundle)$/, '')
+    this.bundleStatuses.set(cleanSourceName, createBundleStatus(cleanSourceName, 'loading'))
+    const report = (phase: BundleLoadProgress['phase'], progress: number | null, cacheHit = false) => {
+      options.onState?.({
+        bundleName: sourceName,
+        phase,
+        progress,
+        loaded: bytes.byteLength,
+        total: bytes.byteLength,
+        cacheHit,
+      })
+    }
+    try {
+      this.emit('bundle:loading', { bundleName: cleanSourceName })
+      return await this.commitDynamicBundleBytes(bytes, cleanSourceName, sourceName, options, report)
+    }
+    catch (error) {
+      const bundleError = error instanceof BundleLoadError
+        ? error
+        : new BundleLoadError(`Failed to load dynamic bundle: ${error instanceof Error ? error.message : String(error)}`, cleanSourceName)
+      this.bundleStatuses.set(cleanSourceName, {
+        ...createBundleStatus(cleanSourceName, 'error'),
+        error: bundleError,
+      })
+      this.emit('bundle:error', { bundleName: cleanSourceName, error: bundleError })
+      throw bundleError
+    }
+  }
+
+  private async commitDynamicBundleBytes(
+    bytes: Uint8Array,
+    sourceName: string,
+    _bundleNameOrUrl: string,
+    options: LoadDynamicBundleOptions,
+    report: (phase: BundleLoadProgress['phase'], progress: number | null, cacheHit?: boolean) => void,
+  ): Promise<DynamicBundleRecord> {
+    report('verifying', 0.8)
+    const bundleHash = await this.adapter.crypto.sha256(bytes)
+    const loaded = await this.bundleLoader.loadBundle(bytes, sourceName, options)
+    assertBundleIdentity(loaded.manifest, bundleHash, options.expected)
+    const runtimePackage = loaded.manifest.runtimePackage
+    if (!runtimePackage) {
+      throw new BundleLoadError('Dynamic bundle manifest missing runtimePackage metadata', sourceName)
+    }
+    const logicalBundleName = options.bundleName || loaded.manifest.name || runtimePackage.id || sourceName
+    const bundleVersion = loaded.manifest.bundleVersion || 1
+    const buildNumber = loaded.manifest.buildNumber || 'unknown'
+    const bundleVersionKey = createBundleVersionKey(logicalBundleName, bundleVersion, buildNumber, loaded.manifest.assetTarget?.name)
+    const appVersion = options.appVersion || this.config.appVersion
+    assertValidAppVersion(appVersion)
+    if (!options.allowIncompatible) {
+      assertCompatibleGameVersion(loaded.manifest.compatibility, appVersion, `Bundle "${logicalBundleName}"`)
+      assertCompatibleGameVersion(
+        runtimePackage.compatibility || loaded.manifest.compatibility,
+        appVersion,
+        `Runtime package "${runtimePackage.id}"`,
+      )
+    }
+
+    const existingBundle = await this.adapter.storage.getBundle(bundleVersionKey)
+    if (existingBundle?.hash && existingBundle.hash !== bundleHash)
+      throw new Error(`Bundle identity is immutable; increment version/build before replacing ${bundleVersionKey}`)
+    if (!options.force && existingBundle && existingBundle.hash === bundleHash && await hasCompleteBundle(this.adapter.storage, existingBundle)) {
+      const existingRuntimePackage = existingBundle.manifest.runtimePackage || runtimePackage
+      const updatedBundle: StoredBundle = {
+        ...existingBundle,
+        active: true,
+        loadedAt: existingBundle.loadedAt || this.now(),
+      }
+      const cachedRecord: DynamicBundleRecord = {
+        packageId: existingRuntimePackage.id,
+        bundleName: logicalBundleName,
+        logicalBundleName,
+        bundleVersionKey,
+        version: existingRuntimePackage.version,
+        bundleVersion,
+        hash: existingBundle.hash,
+        priority: existingBundle.priority || 0,
+        loadedAt: existingBundle.loadedAt || this.now(),
+        assetCount: existingBundle.assetCount,
+        manifest: existingBundle.manifest,
+        compatibility: existingBundle.compatibility || loaded.manifest.compatibility || runtimePackage.compatibility,
+      }
+      await options.beforeMount?.(cachedRecord)
+      assertLoadNotAborted(options.signal)
+      await this.adapter.storage.storeBundle(updatedBundle)
+      this.assetManager.upsertBundleIndex(updatedBundle)
+      const status = {
+        name: logicalBundleName,
+        version: existingBundle.version,
+        state: 'loaded' as const,
+        progress: 1,
+        assetCount: existingBundle.assetCount,
+        loadedAssets: existingBundle.assetCount,
+        lastUpdated: existingBundle.lastUpdated,
+      }
+      this.bundleStatuses.set(sourceName, status)
+      this.bundleStatuses.set(logicalBundleName, status)
+      report('ready', 1, true)
+      this.emit('bundle:loaded', { bundleName: logicalBundleName, status })
+
+      this.emit('dynamic-bundle:loaded', cachedRecord)
+      return cachedRecord
+    }
+    const loadedAt = this.now()
+    const priority = options.priority ?? runtimePackage.priority ?? 0
+    const compatibility = runtimePackage.compatibility || loaded.manifest.compatibility
+    const assets = loaded.assets.map((asset) => {
+      const logicalPath = asset.path || asset.name
+      return {
+        ...asset,
+        id: `${bundleVersionKey}:${asset.locale}:${asset.type}:${logicalPath}`,
+        bundleName: logicalBundleName,
+        logicalBundleName,
+        bundleVersionKey,
+        path: logicalPath,
+        runtimePackageId: runtimePackage.id,
+        bundlePriority: priority,
+        loadedAt,
+        compatibility: asset.compatibility || compatibility,
+        bundleVersion,
+      }
+    })
+
+    report('caching', 0.9)
+    assertLoadNotAborted(options.signal)
+    const committedBundle: StoredBundle = {
+      name: logicalBundleName,
+      logicalName: logicalBundleName,
+      versionKey: bundleVersionKey,
+      version: bundleVersion,
+      buildNumber,
+      format: loaded.manifest.format,
+      hash: bundleHash,
+      size: assets.reduce((sum, asset) => sum + asset.size, 0),
+      assetCount: assets.length,
+      locales: loaded.manifest.locales || ['default'],
+      createdAt: loadedAt,
+      lastUpdated: loadedAt,
+      manifest: loaded.manifest,
+      runtimePackageId: runtimePackage.id,
+      priority,
+      loadedAt,
+      active: true,
+      compatibility,
+    }
+    const record: DynamicBundleRecord = {
+      packageId: runtimePackage.id,
+      bundleName: logicalBundleName,
+      logicalBundleName,
+      bundleVersionKey,
+      version: runtimePackage.version,
+      bundleVersion,
+      hash: bundleHash,
+      priority,
+      loadedAt,
+      assetCount: assets.length,
+      compatibility,
+      manifest: loaded.manifest,
+    }
+    await options.beforeMount?.(record)
+    assertLoadNotAborted(options.signal)
+    await commitBundle(this.adapter.storage, committedBundle, assets)
+    this.assetManager.upsertBundleIndex(committedBundle)
+    if (options.enableCache !== false && this.config.enableCache) {
+      await this.manageCacheSize()
+    }
+
+    const status = {
+      name: logicalBundleName,
+      version: bundleVersion,
+      state: 'loaded' as const,
+      progress: 1,
+      assetCount: assets.length,
+      loadedAssets: assets.length,
+      lastUpdated: loadedAt,
+    }
+    this.bundleStatuses.delete(sourceName)
+    this.bundleStatuses.set(logicalBundleName, status)
+
+    this.emit('bundle:loaded', { bundleName: logicalBundleName, status })
+    report('ready', 1)
+    this.emit('dynamic-bundle:loaded', record)
+    return record
   }
 
   async unloadDynamicBundle(bundleNameOrPackageId: string): Promise<void> {
@@ -822,6 +959,7 @@ export class QuaAssets {
     const lookupKey = bundle.versionKey || bundle.name
     const assets = await this.adapter.storage.findAssets({ bundleName: bundle.name, bundleVersionKey: lookupKey })
     await this.adapter.storage.deleteBundle(lookupKey)
+    this.assetManager.invalidateBundleIndex()
     this.bundleStatuses.delete(bundle.name)
     this.bundleStatuses.delete(lookupKey)
     for (const asset of assets) {
@@ -837,6 +975,7 @@ export class QuaAssets {
   async clearBundleCache(bundleName: string): Promise<void> {
     this.ensureInitialized()
     await this.adapter.storage.deleteBundle(bundleName)
+    this.assetManager.invalidateBundleIndex()
     this.bundleStatuses.delete(bundleName)
   }
 

@@ -164,8 +164,14 @@ Feature plugins that own package-scoped definitions or projections should implem
 - `onRuntimePackageActivate`
 - `onRuntimePackageUnload`
 - `onRuntimePackageMigrate`
+- `onRuntimePackageDisable`
+- `onRuntimePackageEnable`
+- `onRuntimePackageFault`
 
-`EnginePlugin` / `BaseEnginePlugin` also support execution and navigation lifecycle hooks when needed: `onStep`, `onStepStart`, `onStepComplete`, `onBeforeCheckpoint`, `onAfterCheckpoint`, `onBeforeJump`, `onAfterJump`, `onBeforeRollback`, `onAfterRollback`, and `destroy`.
+`EnginePlugin` / `BaseEnginePlugin` also support execution, save/load, and navigation lifecycle hooks:
+
+- Execution and navigation: `onStep`, `onStepStart`, `onStepComplete`, `onBeforeCheckpoint`, `onAfterCheckpoint`, `onBeforeJump`, `onAfterJump`, `destroy`
+- Custom save, load, and rollback: `onResolveRollback`, `onBeforeRollback`, `onAfterRollback`, `onBeforeSave`, `onAfterSave`, `onBeforeLoad`, `onAfterLoad` (`onResolveRollback`, `onBeforeSave`, and `onBeforeLoad` can return block, redirect, or custom resolutions alongside `Scene` hooks and `engine.registerLifecycleHooks`)
 
 Unload must remove only state that belongs to or depends on the package. Long-lived profile records, such as gallery unlocks or inventory quantities, should remain and become unavailable in derived projections if their active definitions are removed.
 
@@ -184,5 +190,6 @@ Unload must remove only state that belongs to or depends on the package. Long-li
 - `@quajs/plugin-settings`
 - `@quajs/plugin-sprite`
 - `@quajs/plugin-story-graph`
+- `@quajs/plugin-ui-surface`
 
 Engine core still includes only generic infrastructure such as `BaseEnginePlugin`, `PluginFramework`, API registration, `UiOverlayPlugin`, and `ScreenshotModePlugin`. Product-level UI behavior should remain in feature packages or renderer plugin subentries.

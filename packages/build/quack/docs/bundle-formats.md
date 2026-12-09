@@ -147,7 +147,7 @@ Runtime QPKs add a `runtimePackage` object to the manifest. It describes dynamic
     "storeMigrations": [],
     "integrity": { "algorithm": "sha256", "hash": "sha256:root123..." },
     "signature": {
-      "algorithm": "ecdsa-p256-sha256",
+      "algorithm": "ecdsa-p384-sha384",
       "keyId": "release-2026-01",
       "value": "base64url-signature"
     }

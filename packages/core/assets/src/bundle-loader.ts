@@ -211,6 +211,8 @@ export class BundleLoader {
             }
 
             const data = files.get(path)!
+            if (manifest.runtimePackage?.signature && !variant.hash)
+              throw new Error(`Missing signed asset hash: ${key} (${variantLocale})`)
             if (variant.hash) {
               const actualHash = await this.crypto.sha256(data)
               if (actualHash !== variant.hash) {
@@ -256,6 +258,8 @@ export class BundleLoader {
           }
 
           const data = files.get(path)!
+          if (manifest.runtimePackage?.signature && !assetInfo.hash)
+            throw new Error(`Missing signed asset hash: ${key}`)
           if (assetInfo.hash) {
             const actualHash = await this.crypto.sha256(data)
             if (actualHash !== assetInfo.hash) {

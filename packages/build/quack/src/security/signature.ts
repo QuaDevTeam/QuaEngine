@@ -1,18 +1,42 @@
 import type { AssetInfo, BundleManifest, RuntimePackageManifest } from '../core/types'
-import { createHash, createPrivateKey, createPublicKey, sign as nodeSign, verify as nodeVerify } from 'node:crypto'
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign as nodeSign, verify as nodeVerify } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
-import { readQpkBundle } from '../qpk-reader'
+import {
+  canonicalJson,
+  QUA_RUNTIME_SIGNATURE_ALGORITHM,
+  QUA_RUNTIME_SIGNATURE_RAW_BYTES,
+  QUA_RUNTIME_SIGNATURE_SCHEMA,
+} from '@quajs/assets'
+import { readQpkBuffer, readQpkBundle } from '../qpk-reader'
 
-export const QUA_RUNTIME_SIGNATURE_ALGORITHM = 'ecdsa-p256-sha256'
-export const QUA_RUNTIME_SIGNATURE_SCHEMA = 'quajs.runtime-package-signature.v1'
+export {
+  canonicalJson,
+  QUA_RUNTIME_SIGNATURE_ALGORITHM,
+  QUA_RUNTIME_SIGNATURE_RAW_BYTES,
+  QUA_RUNTIME_SIGNATURE_SCHEMA,
+}
+
+export interface GeneratedP384KeyPair {
+  privateKeyPem: string
+  publicKeyPem: string
+  privateKeyJwk: Record<string, unknown>
+  publicKeyJwk: Record<string, unknown>
+}
+
+/** Generate an ECDSA P-384 (`secp384r1`) keypair in both PEM and JWK formats. */
+export function generateP384KeyPair(): GeneratedP384KeyPair {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'secp384r1' })
+  return {
+    privateKeyPem: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+    publicKeyPem: publicKey.export({ format: 'pem', type: 'spki' }).toString(),
+    privateKeyJwk: privateKey.export({ format: 'jwk' }) as Record<string, unknown>,
+    publicKeyJwk: publicKey.export({ format: 'jwk' }) as Record<string, unknown>,
+  }
+}
 
 export interface RuntimePackageSignaturePayload {
   schema: typeof QUA_RUNTIME_SIGNATURE_SCHEMA
-  bundle: {
-    bundleVersion?: number
-    format: BundleManifest['format']
-    merkleRoot?: string
-  }
+  bundle: Omit<BundleManifest, 'runtimePackage'>
   runtimePackage: RuntimePackageManifest
 }
 
@@ -64,22 +88,25 @@ export async function signRuntimePackageManifest(
   const payload = createRuntimePackageSignaturePayload(manifest)
   const bytes = new TextEncoder().encode(canonicalJson(payload))
   const key = createPrivateKeyObject(options.privateKey)
-  const derSignature = nodeSign('sha256', bytes, {
+  assertP384Key(key, 'private')
+  const rawSignature = nodeSign('sha384', bytes, {
     key,
     dsaEncoding: 'ieee-p1363',
   })
+  if (rawSignature.length !== QUA_RUNTIME_SIGNATURE_RAW_BYTES) {
+    throw new Error(`Expected ${QUA_RUNTIME_SIGNATURE_RAW_BYTES}-byte IEEE P1363 ECDSA P-384 signature, received ${rawSignature.length} bytes.`)
+  }
   return {
     ...manifest.runtimePackage,
     signature: {
       algorithm: QUA_RUNTIME_SIGNATURE_ALGORITHM,
       keyId: options.keyId || manifest.runtimePackage.signature?.keyId,
-      value: base64UrlEncode(derSignature),
+      value: base64UrlEncode(rawSignature),
     },
   }
 }
 
 export async function verifyQpkFile(qpkPath: string, options: QpkVerifyOptions = {}): Promise<QpkVerifyResult> {
-  const errors: string[] = []
   let bundle: Awaited<ReturnType<typeof readQpkBundle>>
   try {
     bundle = await readQpkBundle(qpkPath)
@@ -90,19 +117,50 @@ export async function verifyQpkFile(qpkPath: string, options: QpkVerifyOptions =
       errors: [`Failed to read QPK: ${error instanceof Error ? error.message : String(error)}`],
     }
   }
+  return verifyDecodedQpkBundle(bundle, options)
+}
 
+export async function verifyQpkBuffer(
+  buffer: Buffer | Uint8Array,
+  options: QpkVerifyOptions = {},
+): Promise<QpkVerifyResult> {
+  let bundle: Awaited<ReturnType<typeof readQpkBuffer>>
+  try {
+    bundle = await readQpkBuffer(buffer)
+  }
+  catch (error) {
+    return {
+      valid: false,
+      errors: [`Failed to read QPK buffer: ${error instanceof Error ? error.message : String(error)}`],
+    }
+  }
+  return verifyDecodedQpkBundle(bundle, options)
+}
+
+function verifyDecodedQpkBundle(
+  bundle: { manifest: BundleManifest, assets: Map<string, Buffer> },
+  options: QpkVerifyOptions = {},
+): QpkVerifyResult {
+  const errors: string[] = []
+  const signatureRequired = Boolean(options.requireSignature || options.publicKey || options.expectedKeyId)
   errors.push(...verifyQpkStructure(bundle.manifest, bundle.assets))
   errors.push(...verifyManifestMerkleRoot(bundle.manifest))
   if (!bundle.manifest.runtimePackage) {
-    if (options.requireSignature) {
+    if (signatureRequired) {
       errors.push('QPK bundle does not contain runtimePackage metadata required for signature verification.')
     }
   }
   else {
     errors.push(...verifyRuntimePackageIntegrity(bundle.manifest))
     const signature = bundle.manifest.runtimePackage.signature
-    if (options.requireSignature && !signature?.value) {
+    if (signatureRequired && !signature?.value) {
       errors.push(`Runtime package "${bundle.manifest.runtimePackage.id}" is missing a required signature.`)
+    }
+    if (signatureRequired && signature?.value && !options.publicKey) {
+      errors.push('A trusted public key is required to verify the runtime package signature.')
+    }
+    if (signature?.algorithm && signature.algorithm !== QUA_RUNTIME_SIGNATURE_ALGORITHM) {
+      errors.push(`Runtime package "${bundle.manifest.runtimePackage.id}" uses unsupported signature algorithm "${signature.algorithm}"; QuaEngine requires "${QUA_RUNTIME_SIGNATURE_ALGORITHM}".`)
     }
     if (signature?.value && options.expectedKeyId && signature.keyId !== options.expectedKeyId) {
       errors.push(`Runtime package "${bundle.manifest.runtimePackage.id}" signature keyId mismatch: expected ${options.expectedKeyId}, got ${signature.keyId || '<missing>'}.`)
@@ -130,13 +188,18 @@ export function verifyRuntimePackageSignature(manifest: BundleManifest, publicKe
   if (signature.algorithm && signature.algorithm !== QUA_RUNTIME_SIGNATURE_ALGORITHM) {
     return false
   }
+  const rawSignature = base64UrlDecode(signature.value)
+  if (rawSignature.length !== QUA_RUNTIME_SIGNATURE_RAW_BYTES) {
+    return false
+  }
   const payload = createRuntimePackageSignaturePayload(manifest)
   const bytes = new TextEncoder().encode(canonicalJson(payload))
   const key = createPublicKeyObject(publicKey)
-  return nodeVerify('sha256', bytes, {
+  assertP384Key(key, 'public')
+  return nodeVerify('sha384', bytes, {
     key,
     dsaEncoding: 'ieee-p1363',
-  }, base64UrlDecode(signature.value))
+  }, rawSignature)
 }
 
 function tryVerifyRuntimePackageSignature(manifest: BundleManifest, publicKey: QpkKeyInput): boolean {
@@ -152,24 +215,17 @@ export function createRuntimePackageSignaturePayload(manifest: BundleManifest): 
   if (!manifest.runtimePackage) {
     throw new Error('Bundle manifest does not contain runtimePackage metadata.')
   }
+  const { runtimePackage, ...bundle } = manifest
   return {
     schema: QUA_RUNTIME_SIGNATURE_SCHEMA,
-    bundle: {
-      bundleVersion: manifest.bundleVersion,
-      format: manifest.format,
-      merkleRoot: manifest.merkleRoot,
-    },
-    runtimePackage: stripRuntimePackageSignature(manifest.runtimePackage),
+    bundle,
+    runtimePackage: stripRuntimePackageSignature(runtimePackage),
   }
 }
 
 export function stripRuntimePackageSignature(runtimePackage: RuntimePackageManifest): RuntimePackageManifest {
   const { signature: _signature, ...rest } = runtimePackage
-  return deepCloneCanonical(rest) as RuntimePackageManifest
-}
-
-export function canonicalJson(value: unknown): string {
-  return JSON.stringify(sortCanonical(value))
+  return JSON.parse(canonicalJson(rest)) as RuntimePackageManifest
 }
 
 export function base64UrlEncode(bytes: Uint8Array | Buffer): string {
@@ -216,11 +272,14 @@ function verifyQpkStructure(manifest: BundleManifest, assets: Map<string, Buffer
       continue
     }
     matchedManifestPaths.add(path)
-    if (manifestAsset?.hash) {
+    if (manifestAsset.hash) {
       const actualHash = createHash('sha256').update(data).digest('hex')
       if (actualHash !== manifestAsset.hash) {
         errors.push(`Hash mismatch for ${path}: expected ${manifestAsset.hash}, got ${actualHash}`)
       }
+    }
+    else if (manifest.runtimePackage?.signature?.value) {
+      errors.push(`Signed runtime package asset is missing its content hash: ${path}`)
     }
   }
   for (const asset of listManifestAssets(manifest)) {
@@ -365,6 +424,15 @@ function createPublicKeyObject(key: QpkKeyInput) {
     : createPublicKey(key)
 }
 
+function assertP384Key(key: ReturnType<typeof createPrivateKey> | ReturnType<typeof createPublicKey>, kind: 'private' | 'public'): void {
+  const curve = key.asymmetricKeyDetails?.namedCurve
+  if (key.asymmetricKeyType !== 'ec' || (curve !== 'secp384r1' && curve !== 'P-384')) {
+    throw new Error(
+      `QuaEngine runtime package signing requires an ECDSA P-384 (secp384r1) ${kind} key (received type="${key.asymmetricKeyType || 'unknown'}", curve="${curve || 'none'}").`,
+    )
+  }
+}
+
 function isJwkKey(key: QpkKeyInput): key is Record<string, unknown> {
   return typeof key === 'object' && !Buffer.isBuffer(key) && 'kty' in key
 }
@@ -399,23 +467,4 @@ async function rewriteQpkFile(qpkPath: string, manifest: BundleManifest, assets:
   header.writeBigUInt64LE(BigInt(manifestData.length), 24)
 
   await writeFile(qpkPath, Buffer.concat([header, assetData, manifestData]))
-}
-
-function sortCanonical(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortCanonical)
-  }
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .filter(([, item]) => item !== undefined)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, item]) => [key, sortCanonical(item)]),
-    )
-  }
-  return value
-}
-
-function deepCloneCanonical(value: unknown): unknown {
-  return JSON.parse(canonicalJson(value))
 }

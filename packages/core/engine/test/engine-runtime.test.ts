@@ -1,6 +1,7 @@
 import type { AssetRuntimeAdapter, BundleManifest, RuntimePackageManifest } from '@quajs/assets'
 import type { RendererPlugin } from '@quajs/render-core'
 import type { EngineContext, EnginePlugin, RuntimePackageTrustContext, StepContext } from '../src'
+import { createHash } from 'node:crypto'
 import { MemoryAssetStorage } from '@quajs/assets'
 import {
   createNoopSavePreviewCaptureResponder,
@@ -4045,7 +4046,7 @@ describe('quaEngine runtime architecture', () => {
     expect(await engine.getAssets().getBundleManifest('runtime.missing-base.locale.zh-cn')).toBeUndefined()
   })
 
-  it('unloads packages that a registry resolves to the wrong id', async () => {
+  it('rejects a registry package with the wrong id before mounting it', async () => {
     const wrongManifest = createRuntimeBundleManifest({
       id: 'runtime.wrong',
       version: '1.0.0',
@@ -4067,9 +4068,7 @@ describe('quaEngine runtime architecture', () => {
     await engine.init()
 
     await expect(engine.ensureRuntimePackages(['runtime.expected'])).rejects.toThrow('resolved "runtime.expected" to package "runtime.wrong"')
-    expect(engine.getRuntimePackages().find(pkg => pkg.id === 'runtime.wrong')).toEqual(expect.objectContaining({
-      state: 'unloaded',
-    }))
+    expect(engine.getRuntimePackages().find(pkg => pkg.id === 'runtime.wrong')).toBeUndefined()
     expect(await engine.getAssets().getBundleManifest('runtime.wrong')).toBeUndefined()
   })
 
@@ -4549,8 +4548,8 @@ function createMemoryAdapter(files: Record<string, Uint8Array> = {}, hash = ''):
       },
     },
     crypto: {
-      async sha256() {
-        return hash
+      async sha256(bytes: Uint8Array) {
+        return bytes[0] === 0x51 && bytes[1] === 0x50 && bytes[2] === 0x4B ? hash : createHash('sha256').update(bytes).digest('hex')
       },
     },
   }
@@ -4660,6 +4659,13 @@ function createRegistryProjectionPlugin(): EnginePlugin {
 }
 
 function createQpkBundle(manifest: BundleManifest, files: Map<string, Uint8Array>): Uint8Array {
+  for (const records of Object.values(manifest.assets)) {
+    for (const asset of Object.values(records || {})) {
+      const bytes = files.get(`assets/${asset.relativePath}`)
+      if (bytes && !asset.hash)
+        asset.hash = createHash('sha256').update(bytes).digest('hex')
+    }
+  }
   const entries = Array.from(files.entries()).map(([path, data]) => {
     const pathBytes = utf8(path)
     const entry = new Uint8Array(4 + pathBytes.byteLength + 4 + data.byteLength)

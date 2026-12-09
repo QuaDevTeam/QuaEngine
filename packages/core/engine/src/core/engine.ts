@@ -9,6 +9,8 @@ import type {
   LogicToRenderEvents,
   QuaViewProjection,
   RenderToLogicEvents,
+  RuntimePackageFaultPayload,
+  RuntimePackageUpgradeRequiredPayload,
   SavePreviewCapturePolicy,
   SavePreviewCaptureResultPayload,
   ViewFlowControlProjection,
@@ -29,28 +31,44 @@ import type {
   ChoicePresentation,
   ChoiceTarget,
   CreateCheckpointOptions,
+  DefineScopeOptions,
   DialogueIntent,
   DialogueOptions,
+  DisabledTargetRecord,
+  DisableRuntimeTargetOptions,
   EffectIntent,
+  EnableRuntimeTargetOptions,
   EndGameOptions,
   EngineCheckpoint,
+  EngineCompatibilityShims,
   EngineConfig,
   EngineFlowControlProgressState,
   EngineGameOverState,
+  EngineLifecycleHooks,
   EnginePlaytimeState,
   EngineProjectInfo,
   EngineReportErrorOptions,
+  EngineScopeRecord,
+  EngineTimerManagerInterface,
   EnsureLocalePacksOptions,
+  EvictDormantPackagesOptions,
   FlowControlRuntimeOptions,
   GameStep,
   GameStepFactory,
   GameStepScope,
   GameStepSource,
+  HostActionHandler,
+  JsonSerializable,
+  JsonSerializableRecord,
   JumpContext,
   JumpOptions,
   JumpTarget,
+  LoadLifecycleContext,
+  LoadResolution,
+  LoadResolveContext,
   LoadSlotOptions,
   OptionalGameStepFactory,
+  PackageApiHandler,
   QuaEngineInterface,
   ResolvedStoryAsset,
   ResolvedStoryJump,
@@ -58,26 +76,40 @@ import type {
   RollbackAnchorReason,
   RollbackConfig,
   RollbackConfigPatch,
+  RollbackContext,
   RollbackEntry,
   RollbackNavigationOptions,
+  RollbackResolution,
+  RollbackResolveContext,
   RollbackSnapshotSet,
   RollbackTarget,
   RollbackTargetInfo,
+  RuntimeCompatibilityContext,
+  RuntimePackageDisableDirective,
+  RuntimePackageDisableTargetKind,
+  RuntimePackageEnableDirective,
+  RuntimePackageFaultRecord,
   RuntimePackageLoadOptions,
   RuntimePackageManifest,
   RuntimePackagePluginManifest,
   RuntimePackageStateRecord,
   RuntimePackageStoreMigrationManifest,
   RuntimePackageUnloadOptions,
+  RuntimePackageUpgradeOptions,
   RuntimeScriptModuleRecord,
   RuntimeScriptModuleRunFromOptions,
   RuntimeScriptModuleRunOptions,
+  SaveLifecycleContext,
+  SaveResolution,
   SaveToSlotOptions,
   Scene,
   SceneChoiceTarget,
   SceneEnterContext,
   SceneFactory,
   ScenePushOptions,
+  ScopeChangeListener,
+  ScopeDescriptor,
+  ScopedRandom,
   SetLocaleOptions,
   SlotMetadata,
   StepContext,
@@ -114,6 +146,18 @@ import { getPluginRegistry } from '../plugins/core/registry'
 import { RuntimeContentManager } from '../runtime-content/manager'
 import { collectUpcomingAssetHints } from './asset-hints'
 import { createRollbackConfig, isSerializedRollbackJournal, RollbackController } from './rollback'
+import {
+  assertJsonSerializableRecord,
+  cloneJsonValue,
+  createDisabledTargetKey,
+  createScopedRandomGenerator,
+  EngineTimerManager,
+  estimateJsonByteSize,
+  getScopePathValue,
+  PackageApiRegistry,
+  PackagePipelineListenerTracker,
+  ScopeRegistry,
+} from './runtime-primitives'
 import { resolveGameStepsAsync } from './script'
 import { assertSerializableSceneState, isChoiceTarget } from './story-targets'
 import { createInitialEngineState } from './types'
@@ -155,6 +199,12 @@ export class QuaEngine {
   private readonly sceneFactories = new Map<string, SceneFactory>()
   private readonly runtimeContentManager: RuntimeContentManager
   private readonly rollbackController: RollbackController
+  private readonly scopeRegistry = new ScopeRegistry()
+  private readonly timerManager: EngineTimerManager
+  private readonly packageApiRegistry = new PackageApiRegistry()
+  private readonly pipelineListenerTracker = new PackagePipelineListenerTracker()
+  private readonly hostActions = new Map<string, HostActionHandler>()
+  private readonly lifecycleHooks = new Set<EngineLifecycleHooks>()
   private readonly handledErrors = new WeakSet<object>()
   private currentStepAbortController?: AbortController
   private flowControlAdvanceTimer?: ReturnType<typeof setTimeout>
@@ -168,9 +218,10 @@ export class QuaEngine {
 
   public readonly gameManager: GameManager
   public readonly sceneManager: SceneManager
+  public readonly timers: EngineTimerManagerInterface
 
   constructor(private config: EngineConfig = {}) {
-    if (QuaEngine.instance) {
+    if (!config.isolated && QuaEngine.instance) {
       throw new Error('QuaEngine is a singleton. Use QuaEngine.getInstance() instead.')
     }
     if (!config.assets) {
@@ -196,7 +247,30 @@ export class QuaEngine {
       ...config.assets,
       appVersion: config.assets.appVersion || this.config.appVersion,
     })
+    if (config.compatibilityShims?.assetAliases) {
+      this.assets.setAssetAliases(config.compatibilityShims.assetAliases)
+    }
+    if (config.lifecycle) {
+      this.lifecycleHooks.add(config.lifecycle)
+    }
+    for (const [actionName, handler] of Object.entries(config.hostActions || {})) {
+      this.hostActions.set(actionName, handler)
+    }
     this.pipeline = new Pipeline()
+    this.timerManager = new EngineTimerManager({
+      onPackageTimerError: (packageId, error, timerId) =>
+        this.quarantineRuntimePackage(packageId, 'timer', error, { timerId }).then(() => {}),
+      onHostTimerError: (error, timerId) =>
+        this.reportErrorOnce(error, {
+          message: `Engine timer "${timerId}" failed.`,
+          source: 'engine',
+          phase: 'engine:timer',
+          metadata: { timerId },
+        }).then(() => {}),
+      getOwnerLimit: packageId => this.runtimeContentManager.getPackageTrustGrant(packageId)?.sideEffectLimits.maxActiveTimers,
+      isPackageDisabled: packageId => this.isRuntimeTargetDisabled('package', packageId),
+    })
+    this.timers = this.timerManager
     this.sceneManager = new SceneManager(this)
     this.gameManager = new GameManager(this)
     this.runtimeContentManager = new RuntimeContentManager(
@@ -318,11 +392,11 @@ export class QuaEngine {
     return this
   }
 
-  async useRuntimePlugin(plugin: EnginePlugin): Promise<boolean> {
+  async useRuntimePlugin(plugin: EnginePlugin, ownerPackageId?: string): Promise<boolean> {
     const registered = this.registerPluginInstance(plugin)
     if (registered && this.isInitialized) {
       try {
-        await this.initializePlugin(plugin)
+        await this.initializePlugin(plugin, ownerPackageId)
       }
       catch (error) {
         this.plugins.delete(plugin.name)
@@ -331,7 +405,7 @@ export class QuaEngine {
           message: `Failed to initialize runtime plugin "${plugin.name}".`,
           source: 'plugin',
           phase: 'runtime-plugin:init',
-          metadata: { pluginName: plugin.name },
+          metadata: { pluginName: plugin.name, ...(ownerPackageId ? { packageId: ownerPackageId } : {}) },
         })
         throw error
       }
@@ -365,15 +439,23 @@ export class QuaEngine {
     return this.pluginContext.hasPlugin(name)
   }
 
-  async loadRuntimePackage(source: string, options: RuntimePackageLoadOptions = {}): Promise<RuntimePackageStateRecord> {
+  async loadRuntimePackage(source: string | Uint8Array, options: RuntimePackageLoadOptions = {}): Promise<RuntimePackageStateRecord> {
     this.assertInitialized()
-    if (options.activate === false) {
+    const shouldDeferActivation = options.activate === false
+    if (shouldDeferActivation) {
       return await this.runtimeContentManager.loadRuntimePackage(source, options)
     }
     const loaded = await this.runtimeContentManager.loadRuntimePackage(source, {
       ...options,
       activate: false,
     })
+    if (loaded.state === 'incompatible-suspended' || loaded.state === 'disabled') {
+      return loaded
+    }
+    const manifestActivationMode = options.activationMode ?? loaded.activationMode ?? 'eager'
+    if (options.activate === undefined && manifestActivationMode === 'on-demand') {
+      return loaded
+    }
     try {
       return await this.activateRuntimePackage(loaded.id)
     }
@@ -383,9 +465,525 @@ export class QuaEngine {
         message: `Failed to activate runtime package "${loaded.id}".`,
         source: 'runtime',
         phase: 'runtime-package:activate',
-        metadata: { packageId: loaded.id, source },
+        metadata: { packageId: loaded.id, source: typeof source === 'string' ? source : '<bytes>' },
       })
       throw error
+    }
+  }
+
+  async loadRuntimePackageFromBytes(
+    bytes: Uint8Array,
+    sourceName: string,
+    options: RuntimePackageLoadOptions = {},
+  ): Promise<RuntimePackageStateRecord> {
+    this.assertInitialized()
+    const loaded = await this.runtimeContentManager.loadRuntimePackageFromBytes(bytes, sourceName, {
+      ...options,
+      activate: false,
+    })
+    if (options.activate === false || loaded.state === 'incompatible-suspended' || loaded.state === 'disabled') {
+      return loaded
+    }
+    const manifestActivationMode = options.activationMode ?? loaded.activationMode ?? 'eager'
+    if (options.activate === undefined && manifestActivationMode === 'on-demand') {
+      return loaded
+    }
+    try {
+      return await this.activateRuntimePackage(loaded.id)
+    }
+    catch (error) {
+      await this.runtimeContentManager.unloadRuntimePackage(loaded.id, { force: true }).catch(() => {})
+      throw error
+    }
+  }
+
+  async upgradeRuntimePackage(
+    packageId: string,
+    nextSource: string | Uint8Array,
+    options: RuntimePackageUpgradeOptions = {},
+  ): Promise<RuntimePackageStateRecord> {
+    this.assertInitialized()
+    const state = await this.runtimeContentManager.upgradeRuntimePackage(packageId, nextSource, options)
+    if (state.state === 'active') {
+      await this.markRuntimePackageRollbackBoundary('activate', packageId, [packageId])
+    }
+    return state
+  }
+
+  async wakeRuntimePackage(packageId: string): Promise<RuntimePackageStateRecord> {
+    this.assertInitialized()
+    return await this.runtimeContentManager.wakeRuntimePackage(packageId)
+  }
+
+  async evictDormantPackages(options?: EvictDormantPackagesOptions): Promise<string[]> {
+    this.assertInitialized()
+    return await this.runtimeContentManager.evictDormantPackages(options)
+  }
+
+  async getPackageSourceSnapshot(packageId: string): Promise<Record<string, unknown> | undefined> {
+    this.assertInitialized()
+    return await this.runtimeContentManager.getPackageSourceSnapshot(packageId)
+  }
+
+  getRuntimePackageManifest(packageId: string): RuntimePackageManifest | undefined {
+    return this.runtimeContentManager.getPackageManifest(packageId)
+  }
+
+  getCompatibilityContext(): RuntimeCompatibilityContext {
+    const pluginContracts: Record<string, string> = {
+      ...(this.config.contracts?.pluginContracts || {}),
+    }
+    for (const plugin of this.plugins.values()) {
+      if (plugin.version) {
+        if (plugin.id && !(plugin.id in pluginContracts)) {
+          pluginContracts[plugin.id] = plugin.version
+        }
+        if (!(plugin.name in pluginContracts)) {
+          pluginContracts[plugin.name] = plugin.version
+        }
+      }
+    }
+    return {
+      appVersion: this.config.appVersion,
+      engineContractVersion: this.config.contracts?.engineContractVersion ?? '1.0.0',
+      hostContractVersion: this.config.contracts?.hostContractVersion,
+      pluginContracts,
+    }
+  }
+
+  getCompatibilityShims(): EngineCompatibilityShims | undefined {
+    return this.config.compatibilityShims
+  }
+
+  disposePackagePipelineListeners(packageId: string): void {
+    this.pipelineListenerTracker.disposePackage(this.pipeline, packageId)
+    this.scopeRegistry.releaseOwner(packageId)
+  }
+
+  unregisterPackageApis(packageId: string): void {
+    this.packageApiRegistry.unregisterPackage(packageId)
+  }
+
+  clearPackageFaultAndIncompatibility(packageId: string): void {
+    const key = createDisabledTargetKey('package', packageId)
+    const current = this.getRuntimeState().disabledTargets?.[key]
+    if (current && (current.source === 'fault-quarantine' || current.source === 'incompatible')) {
+      this.store.commit('removeDisabledTarget', key)
+    }
+    this.store.commit('removeRuntimeFault', packageId)
+  }
+
+  async disableRuntimeTarget(
+    directive: RuntimePackageDisableDirective,
+    options: DisableRuntimeTargetOptions = {},
+  ): Promise<void> {
+    this.assertInitialized()
+    const callerPackageId = options.disabledBy && options.disabledBy !== 'host' && options.disabledBy !== 'engine:fault-boundary'
+      ? options.disabledBy
+      : this.getCurrentRuntimePackageId()
+    if (callerPackageId && directive.targetKind === 'plugin' && !this.runtimeContentManager.getPluginOwnerPackageId(directive.targetId)) {
+      throw new Error(`Runtime package "${callerPackageId}" cannot disable non-dynamic host plugin "${directive.targetId}".`)
+    }
+    const key = createDisabledTargetKey(directive.targetKind, directive.targetId)
+    const record: DisabledTargetRecord = {
+      targetKind: directive.targetKind,
+      targetId: directive.targetId,
+      disabledBy: options.disabledBy || this.getCurrentRuntimePackageId() || 'host',
+      source: options.source || 'manual',
+      ...(directive.reason ? { reason: directive.reason } : {}),
+      ...(directive.replacedBy ? { replacedBy: directive.replacedBy } : {}),
+      disabledAt: Date.now(),
+    }
+    this.store.commit('upsertDisabledTarget', { key, record })
+    if (directive.targetKind === 'package') {
+      await this.runtimeContentManager.markPackageDisabled(directive.targetId)
+    }
+    for (const plugin of this.plugins.values()) {
+      if (plugin.onRuntimePackageDisable) {
+        await Promise.resolve(plugin.onRuntimePackageDisable(record)).catch(() => {})
+      }
+    }
+  }
+
+  async enableRuntimeTarget(
+    directive: RuntimePackageEnableDirective,
+    _options: EnableRuntimeTargetOptions = {},
+  ): Promise<void> {
+    this.assertInitialized()
+    const key = createDisabledTargetKey(directive.targetKind, directive.targetId)
+    this.store.commit('removeDisabledTarget', key)
+    if (directive.targetKind === 'package') {
+      this.store.commit('removeRuntimeFault', directive.targetId)
+      await this.runtimeContentManager.markPackageEnabled(directive.targetId)
+    }
+    for (const plugin of this.plugins.values()) {
+      if (plugin.onRuntimePackageEnable) {
+        await Promise.resolve(plugin.onRuntimePackageEnable({
+          targetKind: directive.targetKind,
+          targetId: directive.targetId,
+        })).catch(() => {})
+      }
+    }
+  }
+
+  isRuntimeTargetDisabled(targetKind: RuntimePackageDisableTargetKind, targetId: string): boolean {
+    const key = createDisabledTargetKey(targetKind, targetId)
+    return Boolean(this.getRuntimeState().disabledTargets?.[key])
+  }
+
+  getDisabledTargets(): DisabledTargetRecord[] {
+    return Object.values(this.getRuntimeState().disabledTargets || {}).map(record => ({ ...record }))
+  }
+
+  async quarantineRuntimePackage(
+    packageId: string,
+    phase: string,
+    error: unknown,
+    metadata?: Record<string, unknown>,
+  ): Promise<RuntimePackageFaultRecord> {
+    const message = error instanceof Error ? error.message : String(error)
+    const fault: RuntimePackageFaultRecord = {
+      packageId,
+      phase,
+      message,
+      quarantined: true,
+      ...(typeof metadata?.surfaceId === 'string' ? { surfaceId: metadata.surfaceId } : {}),
+      timestamp: Date.now(),
+      ...(metadata ? { metadata: cloneUnknownRecord(metadata) } : {}),
+    }
+    this.store.commit('upsertRuntimeFault', fault)
+    const key = createDisabledTargetKey('package', packageId)
+    const disabledRecord: DisabledTargetRecord = {
+      targetKind: 'package',
+      targetId: packageId,
+      disabledBy: 'engine:fault-boundary',
+      source: 'fault-quarantine',
+      reason: `${phase}: ${message}`,
+      disabledAt: fault.timestamp,
+    }
+    this.store.commit('upsertDisabledTarget', { key, record: disabledRecord })
+    await this.runtimeContentManager.markPackageDisabled(packageId, fault)
+
+    for (const plugin of this.plugins.values()) {
+      if (plugin.onRuntimePackageDisable) {
+        await Promise.resolve(plugin.onRuntimePackageDisable(disabledRecord)).catch(() => {})
+      }
+      if (plugin.onRuntimePackageFault) {
+        await Promise.resolve(plugin.onRuntimePackageFault(fault)).catch(() => {})
+      }
+    }
+
+    await this.emitRuntimePackageFault({
+      packageId: fault.packageId,
+      phase: fault.phase,
+      message: fault.message,
+      quarantined: true,
+      ...(fault.surfaceId ? { surfaceId: fault.surfaceId } : {}),
+      timestamp: fault.timestamp,
+      ...(fault.metadata ? { metadata: fault.metadata } : {}),
+    })
+    await this.reportErrorOnce(error, {
+      message: `Runtime package "${packageId}" quarantined after fault in "${phase}": ${message}`,
+      source: 'runtime-package',
+      phase: `fault-quarantine:${phase}`,
+      recoverable: true,
+      metadata: {
+        packageId,
+        quarantined: true,
+        ...(metadata || {}),
+      },
+    })
+    return fault
+  }
+
+  async recoverFromFaultedPackage(packageId: string): Promise<void> {
+    this.assertInitialized()
+    await this.enableRuntimeTarget({ targetKind: 'package', targetId: packageId })
+  }
+
+  getRuntimePackageFaults(): RuntimePackageFaultRecord[] {
+    return Object.values(this.getRuntimeState().faults || {}).map(fault => ({ ...fault }))
+  }
+
+  registerLifecycleHooks(hooks: EngineLifecycleHooks): () => void {
+    this.lifecycleHooks.add(hooks)
+    return () => {
+      this.lifecycleHooks.delete(hooks)
+    }
+  }
+
+  registerHostAction(action: string, handler: HostActionHandler): () => void {
+    this.hostActions.set(action, handler)
+    return () => {
+      if (this.hostActions.get(action) === handler) {
+        this.hostActions.delete(action)
+      }
+    }
+  }
+
+  async requestHostAction<TResult = unknown>(action: string, payload?: unknown, callerPackageId?: string): Promise<TResult> {
+    const handler = this.hostActions.get(action)
+    if (!handler) {
+      throw new Error(`Host action "${action}" is not registered.`)
+    }
+    return await handler(payload, { engine: this, packageId: callerPackageId ?? this.getCurrentRuntimePackageId() }) as TResult
+  }
+
+  registerPackageApi(packageId: string, apiName: string, handler: PackageApiHandler): () => void {
+    return this.packageApiRegistry.register(packageId, apiName, handler)
+  }
+
+  async callPackageApi<TResult = unknown>(packageId: string, apiName: string, ...args: unknown[]): Promise<TResult> {
+    this.assertInitialized()
+    if (this.isRuntimeTargetDisabled('package', packageId)) {
+      throw new Error(`Cannot call API "${packageId}.${apiName}" because package "${packageId}" is disabled.`)
+    }
+    let handler = this.packageApiRegistry.resolve(packageId, apiName, this.config.compatibilityShims)
+    if (!handler) {
+      const existing = this.getRuntimePackages().find(pkg => pkg.id === packageId)
+      if (existing && (existing.state === 'dormant' || existing.state === 'loaded')) {
+        await this.wakeRuntimePackage(packageId)
+        handler = this.packageApiRegistry.resolve(packageId, apiName, this.config.compatibilityShims)
+      }
+    }
+    if (!handler) {
+      throw new Error(`Package API "${packageId}.${apiName}" is not registered.`)
+    }
+    try {
+      return await this.withRuntimePackageContext(packageId, () => handler!(...args)) as TResult
+    }
+    catch (error) {
+      if (this.runtimeContentManager.getPackageManifest(packageId)) {
+        await this.quarantineRuntimePackage(packageId, 'api', error, { apiName })
+      }
+      throw error
+    }
+  }
+
+  createScopedRandom(scopeId: string, seed?: number): ScopedRandom {
+    return createScopedRandomGenerator(
+      scopeId,
+      () => this.getRuntimeState().randomStreams?.[scopeId],
+      nextState => this.store.commit('setRandomStreamState', { scopeId, value: nextState }),
+      seed,
+    )
+  }
+
+  defineScope<T extends JsonSerializableRecord = JsonSerializableRecord>(
+    scopeId: string,
+    options: DefineScopeOptions<T>,
+    callerPackageId?: string,
+  ): T {
+    assertJsonSerializableRecord(options.initialState, `Scope "${scopeId}" initialState`)
+    const ownerPackageId = callerPackageId
+    const existing = this.getEngineState().scopes?.[scopeId]
+    if (existing && ownerPackageId && existing.ownerPackageId !== ownerPackageId) {
+      throw new Error(`Runtime package "${ownerPackageId}" cannot redefine existing scope "${scopeId}" owned by "${existing.ownerPackageId || 'host'}".`)
+    }
+    const externalAccess = options.externalAccess ?? 'private'
+    const version = options.version ?? 1
+    this.scopeRegistry.register(scopeId, {
+      id: scopeId,
+      ownerPackageId: existing?.ownerPackageId ?? ownerPackageId,
+      version,
+      initialState: cloneJsonValue(options.initialState),
+      externalAccess,
+      lifecycle: options.lifecycle as DefineScopeOptions['lifecycle'],
+      schema: options.schema,
+      description: options.description,
+    })
+
+    if (existing) {
+      let migratedData = existing.data
+      if (existing.version !== version) {
+        const adapter = this.config.compatibilityShims?.scopeAdapters?.[scopeId]
+        if (adapter) {
+          migratedData = cloneJsonValue(adapter(cloneJsonValue(existing.data), existing.version))
+          this.store.commit('upsertScope', {
+            ...existing,
+            version,
+            externalAccess,
+            data: migratedData,
+            updatedAt: Date.now(),
+          })
+        }
+      }
+      return cloneJsonValue(migratedData) as T
+    }
+
+    const record: EngineScopeRecord = {
+      id: scopeId,
+      ...(ownerPackageId ? { ownerPackageId } : {}),
+      version,
+      externalAccess,
+      data: cloneJsonValue(options.initialState),
+      updatedAt: Date.now(),
+    }
+    this.assertScopeWriteBudget(ownerPackageId, record.data)
+    this.store.commit('upsertScope', record)
+    return cloneJsonValue(record.data) as T
+  }
+
+  getScopeState<T extends JsonSerializableRecord = JsonSerializableRecord>(
+    scopeId: string,
+    callerPackageId?: string,
+  ): T | undefined {
+    const record = this.getEngineState().scopes?.[scopeId]
+    if (!record) {
+      return undefined
+    }
+    this.assertScopeReadPermission(scopeId, record, callerPackageId)
+    return cloneJsonValue(record.data) as T
+  }
+
+  getScopeValue<T = unknown>(scopeId: string, path: string, callerPackageId?: string): T | undefined {
+    const data = this.getScopeState(scopeId, callerPackageId)
+    return getScopePathValue<T>(data, path)
+  }
+
+  setScopeState<T extends JsonSerializableRecord = JsonSerializableRecord>(
+    scopeId: string,
+    next: T,
+    callerPackageId?: string,
+  ): T {
+    assertJsonSerializableRecord(next, `Scope "${scopeId}" state`)
+    const existing = this.getEngineState().scopes?.[scopeId]
+    if (!existing) {
+      return this.defineScope(scopeId, { initialState: next }, callerPackageId)
+    }
+    this.assertScopeWritePermission(scopeId, existing, 'write', callerPackageId)
+    const clonedNext = cloneJsonValue(next)
+    this.assertScopeWriteBudget(callerPackageId ?? existing.ownerPackageId, clonedNext)
+    const previous = cloneJsonValue(existing.data)
+    this.store.commit('upsertScope', {
+      ...existing,
+      data: clonedNext,
+      updatedAt: Date.now(),
+    })
+    this.scopeRegistry.notifyChange(scopeId, clonedNext, previous)
+    return cloneJsonValue(clonedNext) as T
+  }
+
+  patchScopeState<T extends JsonSerializableRecord = JsonSerializableRecord>(
+    scopeId: string,
+    patch: Partial<T>,
+    callerPackageId?: string,
+  ): T {
+    assertJsonSerializableRecord(patch, `Scope "${scopeId}" patch`)
+    const existing = this.getEngineState().scopes?.[scopeId]
+    if (!existing) {
+      throw new Error(`Scope "${scopeId}" is not defined. Call defineScope() first.`)
+    }
+    this.assertScopeWritePermission(scopeId, existing, 'write', callerPackageId)
+    const merged = cloneJsonValue({ ...existing.data, ...patch }) as JsonSerializableRecord
+    this.assertScopeWriteBudget(callerPackageId ?? existing.ownerPackageId, merged)
+    const previous = cloneJsonValue(existing.data)
+    this.store.commit('upsertScope', {
+      ...existing,
+      data: merged,
+      updatedAt: Date.now(),
+    })
+    this.scopeRegistry.notifyChange(scopeId, merged, previous)
+    return cloneJsonValue(merged) as T
+  }
+
+  appendScopeEntry<T = JsonSerializable>(
+    scopeId: string,
+    field: string,
+    item: T,
+    callerPackageId?: string,
+  ): T[] {
+    const existing = this.getEngineState().scopes?.[scopeId]
+    if (!existing) {
+      throw new Error(`Scope "${scopeId}" is not defined. Call defineScope() first.`)
+    }
+    this.assertScopeWritePermission(scopeId, existing, 'append', callerPackageId)
+    const currentField = existing.data[field]
+    if (currentField !== undefined && !Array.isArray(currentField)) {
+      throw new TypeError(`Scope "${scopeId}" field "${field}" is not an array.`)
+    }
+    const nextList = [...(Array.isArray(currentField) ? cloneJsonValue(currentField) : []), cloneJsonValue(item)]
+    const merged = {
+      ...cloneJsonValue(existing.data),
+      [field]: nextList,
+    } as JsonSerializableRecord
+    this.assertScopeWriteBudget(callerPackageId ?? existing.ownerPackageId, merged)
+    const previous = cloneJsonValue(existing.data)
+    this.store.commit('upsertScope', {
+      ...existing,
+      data: merged,
+      updatedAt: Date.now(),
+    })
+    this.scopeRegistry.notifyChange(scopeId, merged, previous)
+    return cloneJsonValue(nextList) as T[]
+  }
+
+  onScopeChange<T extends JsonSerializableRecord = JsonSerializableRecord>(
+    scopeId: string,
+    listener: ScopeChangeListener<T>,
+    callerPackageId?: string,
+  ): () => void {
+    const existing = this.getEngineState().scopes?.[scopeId]
+    if (callerPackageId) {
+      if (existing)
+        this.assertScopeReadPermission(scopeId, existing, callerPackageId)
+      return this.scopeRegistry.onChange<T>(scopeId, (next, previous, id) => {
+        const current = this.getEngineState().scopes?.[id]
+        if (current && this.canReadScope(id, current, callerPackageId))
+          listener(next, previous, id)
+      }, callerPackageId)
+    }
+    return this.scopeRegistry.onChange(scopeId, listener, callerPackageId)
+  }
+
+  getScopeDescriptors(): ScopeDescriptor[] {
+    return this.scopeRegistry.getDescriptors(this.getEngineState().scopes || {})
+  }
+
+  private assertScopeReadPermission(scopeId: string, record: EngineScopeRecord, callerPackageId?: string): void {
+    if (!this.canReadScope(scopeId, record, callerPackageId))
+      throw new Error(`Runtime package "${callerPackageId}" is not allowed to read private scope "${scopeId}".`)
+  }
+
+  private canReadScope(scopeId: string, record: EngineScopeRecord, callerPackageId?: string): boolean {
+    if (!callerPackageId || callerPackageId === record.ownerPackageId || record.externalAccess !== 'private')
+      return true
+    return this.runtimeContentManager.getPackageTrustGrant(callerPackageId)?.writableExternalScopes.includes(scopeId) === true
+  }
+
+  private assertScopeWritePermission(
+    scopeId: string,
+    record: EngineScopeRecord,
+    operation: 'write' | 'append',
+    callerPackageId?: string,
+  ): void {
+    if (!callerPackageId || callerPackageId === record.ownerPackageId) {
+      return
+    }
+    const grant = this.runtimeContentManager.getPackageTrustGrant(callerPackageId)
+    if (grant?.writableExternalScopes.includes(scopeId)) {
+      return
+    }
+    if (record.externalAccess === 'write') {
+      return
+    }
+    if (operation === 'append' && record.externalAccess === 'append') {
+      return
+    }
+    throw new Error(`Runtime package "${callerPackageId}" is not allowed to ${operation} external scope "${scopeId}" (externalAccess: "${record.externalAccess}").`)
+  }
+
+  private assertScopeWriteBudget(ownerPackageId: string | undefined, data: JsonSerializableRecord): void {
+    if (!ownerPackageId) {
+      return
+    }
+    const maxBytes = this.runtimeContentManager.getPackageTrustGrant(ownerPackageId)?.sideEffectLimits.maxScopeBytes
+    if (typeof maxBytes !== 'number') {
+      return
+    }
+    const size = estimateJsonByteSize(data)
+    if (size > maxBytes) {
+      throw new Error(`Runtime package "${ownerPackageId}" exceeded maxScopeBytes limit (${size} > ${maxBytes}).`)
     }
   }
 
@@ -491,6 +1089,14 @@ export class QuaEngine {
     await this.emitLogicToRender(L2R.RUNTIME_PACKAGE_UNLOAD, { packageId, bundleName })
   }
 
+  async emitRuntimePackageFault(payload: RuntimePackageFaultPayload): Promise<void> {
+    await this.emitLogicToRender(L2R.RUNTIME_PACKAGE_FAULT, payload)
+  }
+
+  async emitRuntimePackageUpgradeRequired(payload: RuntimePackageUpgradeRequiredPayload): Promise<void> {
+    await this.emitLogicToRender(L2R.RUNTIME_PACKAGE_UPGRADE_REQUIRED, payload)
+  }
+
   getLocale(): string {
     return this.assets.getLocale()
   }
@@ -524,8 +1130,29 @@ export class QuaEngine {
     this.assets.setLocale(normalizedLocale)
   }
 
+  getRuntimePackageEngine(packageId?: string): QuaEngineInterface {
+    return packageId ? createRuntimePackageEngineFacade(this, packageId) : this
+  }
+
   async withRuntimePackageContext<T>(packageId: string | undefined, operation: (engine: QuaEngineInterface) => T | Promise<T>): Promise<T> {
-    return await operation(packageId ? createRuntimePackageEngineFacade(this, packageId) : this)
+    return await operation(this.getRuntimePackageEngine(packageId))
+  }
+
+  getPackageTrustGrant(packageId: string) {
+    return this.runtimeContentManager.getPackageTrustGrant(packageId)
+  }
+
+  createScopedPackagePipeline(packageId: string) {
+    const grant = this.runtimeContentManager.getPackageTrustGrant(packageId)
+    return this.pipelineListenerTracker.createScopedPipeline(this.pipeline, packageId, {
+      maxEventListeners: grant?.sideEffectLimits.maxEventListeners,
+      isDisabled: () => this.isRuntimeTargetDisabled('package', packageId),
+      onError: (error, event) => this.quarantineRuntimePackage(packageId, 'pipeline-listener', error, { event }).then(() => {}),
+    })
+  }
+
+  createScopedPackageTimers(packageId: string): EngineTimerManagerInterface {
+    return this.timerManager.createScopedView(packageId)
   }
 
   async reportError(error: unknown, options: EngineReportErrorOptions = {}): Promise<ReturnType<typeof createQuaErrorPayload>> {
@@ -589,6 +1216,10 @@ export class QuaEngine {
       throw new Error('Scene navigation requires a scene target.')
     const request = ++this.sceneRequest
     const resolved = choice?.resolved ?? await this.resolveStoryTarget(target, { source: operation })
+    const targetSceneId = resolved.scene?.sceneId || target.sceneId
+    if (this.isRuntimeTargetDisabled('scene', targetSceneId)) {
+      throw new Error(`Scene "${targetSceneId}" is currently disabled.`)
+    }
     const factory = resolved.scene && this.sceneFactories.get(resolved.scene.sceneId)
     if (!factory)
       throw new Error(`Unknown scene "${target.sceneId}".`)
@@ -1305,24 +1936,227 @@ export class QuaEngine {
     return this.rollbackController.canRollForward()
   }
 
-  async rollback(target?: RollbackTarget, options?: RollbackNavigationOptions): Promise<void> {
-    this.assertInitialized()
-    this.currentStepAbortController?.abort()
-    this.navigationVersion++
-    this.clearFlowControlAdvance()
-    await this.withSuppressedRenderEvents(async () => {
-      await this.rollbackController.rollback(target, options)
-    })
+  async rollback(target?: RollbackTarget, options: RollbackNavigationOptions = {}): Promise<void> {
+    await this.executeRollbackNavigation('rollback', target, options)
   }
 
-  async rollForward(target?: RollbackTarget, options?: RollbackNavigationOptions): Promise<void> {
+  async rollForward(target?: RollbackTarget, options: RollbackNavigationOptions = {}): Promise<void> {
+    await this.executeRollbackNavigation('forward', target, options)
+  }
+
+  private async executeRollbackNavigation(
+    direction: 'rollback' | 'forward',
+    target: RollbackTarget | undefined,
+    options: RollbackNavigationOptions,
+  ): Promise<void> {
     this.assertInitialized()
-    this.currentStepAbortController?.abort()
-    this.navigationVersion++
-    this.clearFlowControlAdvance()
-    await this.withSuppressedRenderEvents(async () => {
-      await this.rollbackController.rollForward(target, options)
-    })
+
+    const runDefault = async (
+      overrideTarget: RollbackTarget | undefined = target,
+      overrideOptions: RollbackNavigationOptions = options,
+    ) => {
+      const beforeScopes = cloneJsonValue(this.getEngineState().scopes || {})
+      let rollbackContext: RollbackContext | undefined
+      const captureHook = this.registerLifecycleCaptureForRollback((ctx) => {
+        rollbackContext = ctx
+      })
+      try {
+        this.currentStepAbortController?.abort()
+        this.navigationVersion++
+        this.clearFlowControlAdvance()
+        await this.withSuppressedRenderEvents(async () => {
+          if (direction === 'rollback') {
+            await this.rollbackController.rollback(overrideTarget, overrideOptions)
+          }
+          else {
+            await this.rollbackController.rollForward(overrideTarget, overrideOptions)
+          }
+        })
+        this.applyScopeRollbackLifecycles(beforeScopes, rollbackContext)
+      }
+      finally {
+        captureHook()
+      }
+    }
+
+    const resolveContext: RollbackResolveContext = {
+      engine: this,
+      direction,
+      target,
+      options,
+      currentSceneName: this.getCurrentSceneName(),
+      currentStepId: this.getCurrentStepId(),
+      currentPoint: this.getStoryPoint(),
+      runDefault,
+    }
+
+    // 1. Check current Scene rollbackPolicy / onRollback
+    const currentScene = this.sceneManager.getCurrentScene()
+    if (currentScene) {
+      const sceneOwnerPackageId = this.runtimeContentManager.getSceneOwnerPackageId(currentScene.name)
+      if (currentScene.rollbackPolicy === 'block' && !options.force) {
+        throw new Error(`Rollback is blocked by scene "${currentScene.name}".`)
+      }
+      if (currentScene.onRollback) {
+        let sceneResolution: RollbackResolution | void
+        try {
+          sceneResolution = await currentScene.onRollback(resolveContext)
+        }
+        catch (error) {
+          if (sceneOwnerPackageId) {
+            await this.quarantineRuntimePackage(sceneOwnerPackageId, 'scene', error, { sceneName: currentScene.name, hook: 'onRollback' })
+            sceneResolution = undefined
+          }
+          else {
+            throw error
+          }
+        }
+        if (await this.applyRollbackResolution(sceneResolution, resolveContext, options.force === true, Boolean(sceneOwnerPackageId))) {
+          return
+        }
+      }
+    }
+
+    // 2. Check registered EngineConfig / registerLifecycleHooks onResolveRollback
+    for (const hookSet of this.lifecycleHooks) {
+      if (!hookSet.onResolveRollback) {
+        continue
+      }
+      const resolution = await hookSet.onResolveRollback(resolveContext)
+      if (await this.applyRollbackResolution(resolution, resolveContext, options.force === true, false)) {
+        return
+      }
+    }
+
+    // 3. Check active plugins' onResolveRollback
+    for (const plugin of this.plugins.values()) {
+      if (!plugin.onResolveRollback || this.isPluginDisabled(plugin)) {
+        continue
+      }
+      const ownerPackageId = this.runtimeContentManager.getPluginOwnerPackageId(plugin.name)
+      let resolution: RollbackResolution | void
+      try {
+        resolution = await plugin.onResolveRollback(resolveContext)
+      }
+      catch (error) {
+        if (ownerPackageId) {
+          await this.quarantineRuntimePackage(ownerPackageId, 'plugin-hook', error, { pluginName: plugin.name, hook: 'onResolveRollback' })
+          continue
+        }
+        throw error
+      }
+      if (await this.applyRollbackResolution(resolution, resolveContext, options.force === true, Boolean(ownerPackageId))) {
+        return
+      }
+    }
+
+    await runDefault()
+  }
+
+  private async applyRollbackResolution(
+    resolution: RollbackResolution | void,
+    context: RollbackResolveContext,
+    force: boolean,
+    isPackageOwned: boolean,
+  ): Promise<boolean> {
+    if (!resolution || resolution === 'default') {
+      return false
+    }
+    if (resolution.mode === 'block') {
+      if (force && isPackageOwned) {
+        return false
+      }
+      throw new Error(resolution.reason || 'Rollback is blocked by lifecycle policy.')
+    }
+    if (resolution.mode === 'redirect') {
+      await context.runDefault(resolution.target, context.options)
+      return true
+    }
+    if (resolution.mode === 'custom') {
+      await resolution.handler(context)
+      return true
+    }
+    return false
+  }
+
+  private lastRollbackCapture?: (ctx: RollbackContext) => void
+
+  private registerLifecycleCaptureForRollback(capture: (ctx: RollbackContext) => void): () => void {
+    const prev = this.lastRollbackCapture
+    this.lastRollbackCapture = capture
+    return () => {
+      this.lastRollbackCapture = prev
+    }
+  }
+
+  private applyScopeRollbackLifecycles(
+    beforeScopes: Record<string, EngineScopeRecord>,
+    rollbackContext: RollbackContext | undefined,
+  ): void {
+    const afterScopes = this.getEngineState().scopes || {}
+    for (const def of this.scopeRegistry.getAllDefinitions()) {
+      const policy = def.lifecycle?.onRollback
+      const prevRecord = beforeScopes[def.id]
+      const targetRecord = afterScopes[def.id]
+      if (!policy || policy === 'restore') {
+        const nextData = targetRecord?.data ?? def.initialState
+        if (JSON.stringify(prevRecord?.data) !== JSON.stringify(nextData)) {
+          this.scopeRegistry.notifyChange(def.id, nextData, prevRecord?.data)
+        }
+        continue
+      }
+      let nextData: JsonSerializableRecord | undefined
+      if (policy === 'preserve') {
+        nextData = prevRecord ? cloneJsonValue(prevRecord.data) : undefined
+      }
+      else if (policy === 'reset') {
+        nextData = cloneJsonValue(def.initialState)
+      }
+      else if (typeof policy === 'function') {
+        const ctx: RollbackContext = rollbackContext || {
+          direction: 'rollback',
+          target: {
+            entryIndex: 0,
+            stepId: this.getCurrentStepId() || '',
+            point: this.getStoryPoint() || this.createCurrentStoryPoint(),
+            segmentId: '',
+            fixed: false,
+            decision: false,
+            requiredRuntimePackages: [],
+          },
+          anchor: {
+            id: '',
+            entryIndex: 0,
+            replayStartEntryIndex: 0,
+            segmentId: '',
+            reason: 'rollback',
+            snapshotSet: { id: '', storeSnapshots: {}, createdAt: Date.now() },
+          },
+          replayedEntries: [],
+        }
+        nextData = cloneJsonValue(policy(
+          cloneJsonValue(prevRecord?.data ?? def.initialState),
+          cloneJsonValue(targetRecord?.data ?? def.initialState),
+          ctx,
+        ))
+      }
+      if (nextData) {
+        const baseRecord: EngineScopeRecord = targetRecord || prevRecord || {
+          id: def.id,
+          ...(def.ownerPackageId ? { ownerPackageId: def.ownerPackageId } : {}),
+          version: def.version,
+          externalAccess: def.externalAccess,
+          data: nextData,
+          updatedAt: Date.now(),
+        }
+        this.store.commit('upsertScope', {
+          ...baseRecord,
+          data: nextData,
+          updatedAt: Date.now(),
+        })
+        this.scopeRegistry.notifyChange(def.id, nextData, targetRecord?.data)
+      }
+    }
   }
 
   async createRollbackAnchor(reason: RollbackAnchorReason | string = 'developer', metadata?: Record<string, unknown>): Promise<RollbackAnchor | undefined> {
@@ -1414,6 +2248,14 @@ export class QuaEngine {
   }
 
   unregisterRollbackStore(name: string): void {
+    this.rollbackController.unregisterStore(name)
+  }
+
+  registerPluginStore(name: string, store: QuaStore): void {
+    this.rollbackController.registerStore(name, store)
+  }
+
+  unregisterPluginStore(name: string): void {
     this.rollbackController.unregisterStore(name)
   }
 
@@ -1735,6 +2577,80 @@ export class QuaEngine {
     this.assertInitialized()
     const playtime = this.syncPlaytime()
     const reason: SaveReason = options.reason || 'save'
+    const pluginSaveData: Record<string, unknown> = {}
+    let extraMetadataPatch: Record<string, unknown> = {}
+    const saveContext: SaveLifecycleContext = {
+      engine: this,
+      slotId,
+      reason,
+      metadata: { ...metadata },
+      options,
+      pluginSaveData,
+    }
+
+    const applySaveResolution = (res: SaveResolution | void, ownerKey?: string) => {
+      if (!res || res === 'allow') {
+        return
+      }
+      if (res.mode === 'block') {
+        throw new Error(res.reason || `Save to slot "${slotId}" is blocked.`)
+      }
+      if (res.mode === 'custom') {
+        if (res.metadataPatch) {
+          extraMetadataPatch = { ...extraMetadataPatch, ...cloneUnknownRecord(res.metadataPatch) }
+        }
+        if (res.extraData) {
+          if (ownerKey) {
+            pluginSaveData[ownerKey] = cloneUnknownValue(res.extraData)
+          }
+          else {
+            Object.assign(pluginSaveData, cloneUnknownRecord(res.extraData))
+          }
+        }
+      }
+    }
+
+    const currentScene = this.sceneManager.getCurrentScene()
+    const currentSceneOwnerPackageId = currentScene
+      ? this.runtimeContentManager.getSceneOwnerPackageId(currentScene.name)
+      : undefined
+    if (currentScene?.onBeforeSave) {
+      try {
+        applySaveResolution(await currentScene.onBeforeSave(saveContext), `scene:${currentScene.name}`)
+      }
+      catch (error) {
+        if (currentSceneOwnerPackageId) {
+          await this.quarantineRuntimePackage(currentSceneOwnerPackageId, 'scene', error, { sceneName: currentScene.name, hook: 'onBeforeSave' })
+        }
+        else {
+          throw error
+        }
+      }
+    }
+    for (const hookSet of this.lifecycleHooks) {
+      if (hookSet.onBeforeSave) {
+        applySaveResolution(await hookSet.onBeforeSave(saveContext))
+      }
+    }
+    for (const plugin of this.plugins.values()) {
+      if (!plugin.onBeforeSave || this.isPluginDisabled(plugin)) {
+        continue
+      }
+      const ownerPackageId = this.runtimeContentManager.getPluginOwnerPackageId(plugin.name)
+      let resolution: SaveResolution | void
+      try {
+        resolution = await plugin.onBeforeSave(saveContext)
+      }
+      catch (error) {
+        if (ownerPackageId) {
+          await this.quarantineRuntimePackage(ownerPackageId, 'plugin-hook', error, { pluginName: plugin.name, hook: 'onBeforeSave' })
+          continue
+        }
+        throw error
+      }
+      applySaveResolution(resolution, plugin.id || plugin.name)
+    }
+
     const rollbackConfig = this.rollbackController.getConfig()
     const checkpointState = this.captureCheckpointStateSnapshot()
     let checkpoint: EngineCheckpoint | undefined
@@ -1753,9 +2669,47 @@ export class QuaEngine {
       const rollbackJournal = rollbackConfig.saves.includeRollbackHistory
         ? this.rollbackController.serialize()
         : undefined
-      const rollbackStoreData = rollbackConfig.saves.includeRollbackHistory
-        ? await this.rollbackController.exportStoreSaveData(this.store.getName())
-        : undefined
+      // Decoupled from includeRollbackHistory: registered plugin/extra stores ALWAYS persist in saves.
+      const extraStoreData = await this.rollbackController.exportStoreSaveData(this.store.getName())
+      const rollbackStoreData = rollbackConfig.saves.includeRollbackHistory ? extraStoreData : undefined
+      const hasExtraStoreData = Object.keys(extraStoreData).length > 0
+
+      // Apply per-scope onSave lifecycle ('include' | 'exclude' | transform)
+      const excludedScopeIds: string[] = []
+      const scopeSaveOverrides: Record<string, JsonSerializableRecord> = {}
+      const scopePolicies = this.scopeRegistry.getAllDefinitions().filter(def => def.lifecycle?.onSave && def.lifecycle.onSave !== 'include')
+      const projectScopeSave = (serialized: ReturnType<QuaStore['serializeState']>, current = false) => {
+        if (!scopePolicies.length)
+          return serialized
+        const state = this.store.deserializeState(serialized)
+        const engine = state.engine as { scopes?: Record<string, EngineScopeRecord> } | undefined
+        if (!engine?.scopes)
+          return serialized
+        const scopes = { ...engine.scopes }
+        for (const def of scopePolicies) {
+          const record = scopes[def.id]
+          if (!record)
+            continue
+          const policy = def.lifecycle?.onSave
+          const data = typeof policy === 'function' ? policy(cloneJsonValue(record.data), saveContext) : undefined
+          if (data === undefined) {
+            delete scopes[def.id]
+            if (current)
+              excludedScopeIds.push(def.id)
+          }
+          else {
+            scopes[def.id] = { ...record, data: cloneJsonValue(data) }
+            if (current)
+              scopeSaveOverrides[def.id] = scopes[def.id].data
+          }
+        }
+        return this.store.getSerializer().serialize({ ...state, engine: { ...engine, scopes } })
+      }
+      const baseStoreData = await this.store.exportSaveData()
+      baseStoreData.state = projectScopeSave(baseStoreData.state, true)
+      if (scopePolicies.length)
+        baseStoreData.snapshots = baseStoreData.snapshots.map(snapshot => ({ ...snapshot, data: projectScopeSave(snapshot.data) }))
+
       const requiredRuntimePackages = this.getRequiredRuntimePackagesForCurrentState(this.getStoryPoint(), metadata)
       const storyPoint = this.getStoryPoint()
       const sceneRoute = this.getRuntimeState().sceneRoute
@@ -1768,8 +2722,13 @@ export class QuaEngine {
           stepId: this.currentStepAbortController ? this.getCurrentStepId() : undefined,
         } }),
         ...metadata,
+        ...extraMetadataPatch,
         ...(rollbackJournal ? { rollbackJournal } : {}),
         ...(rollbackStoreData && Object.keys(rollbackStoreData).length > 0 ? { rollbackStoreData } : {}),
+        ...(hasExtraStoreData ? { pluginStoreData: extraStoreData } : {}),
+        ...(Object.keys(pluginSaveData).length > 0 ? { pluginSaveData } : {}),
+        ...(excludedScopeIds.length > 0 ? { excludedScopeIds } : {}),
+        ...(Object.keys(scopeSaveOverrides).length > 0 ? { scopeSaveOverrides } : {}),
         sceneName: metadata.sceneName || this.getCurrentSceneName() || storyPoint?.sceneId,
         stepId: metadata.stepId || this.getCurrentStepId(),
         chapterId: metadata.chapterId || storyPoint?.chapterId,
@@ -1784,7 +2743,6 @@ export class QuaEngine {
         timestamp: Date.now(),
       }
       const slotName = metadata.name || this.createDefaultSaveSlotName(slotId, reason, mergedMetadata)
-      const baseStoreData = await this.store.exportSaveData()
       resolvedPreview = await this.resolveSavePreview(slotId, reason, options)
       savedSlot = await this.store.saveToSlot({
         slotId,
@@ -1805,6 +2763,41 @@ export class QuaEngine {
         getRollbackSnapshotSet(checkpoint?.metadata?.rollbackSnapshotSet),
       )
       throw error
+    }
+
+    if (currentScene?.onAfterSave) {
+      try {
+        await currentScene.onAfterSave(saveContext)
+      }
+      catch (error) {
+        if (currentSceneOwnerPackageId) {
+          await this.quarantineRuntimePackage(currentSceneOwnerPackageId, 'scene', error, { sceneName: currentScene.name, hook: 'onAfterSave' })
+        }
+        else {
+          throw error
+        }
+      }
+    }
+    for (const hookSet of this.lifecycleHooks) {
+      if (hookSet.onAfterSave) {
+        await hookSet.onAfterSave(saveContext)
+      }
+    }
+    for (const plugin of this.plugins.values()) {
+      if (!plugin.onAfterSave || this.isPluginDisabled(plugin)) {
+        continue
+      }
+      const ownerPackageId = this.runtimeContentManager.getPluginOwnerPackageId(plugin.name)
+      try {
+        await plugin.onAfterSave(saveContext)
+      }
+      catch (error) {
+        if (ownerPackageId) {
+          await this.quarantineRuntimePackage(ownerPackageId, 'plugin-hook', error, { pluginName: plugin.name, hook: 'onAfterSave' })
+          continue
+        }
+        throw error
+      }
     }
 
     await this.emitLogicToRender(L2R.SLOT_UPDATED, {
@@ -1844,101 +2837,328 @@ export class QuaEngine {
     this.assertInitialized()
     const slot = await this.store.getSlot(slotId)
     const slotMetadata = slot?.index.metadata
-    const slotPoint = isStoryPoint(slotMetadata?.storyPoint) ? cloneStoryPoint(slotMetadata.storyPoint) : undefined
-    const slotLocale = typeof slotMetadata?.locale === 'string'
-      ? normalizeLocale(slotMetadata.locale)
+    const savedPluginData = (slotMetadata?.pluginSaveData && typeof slotMetadata.pluginSaveData === 'object')
+      ? slotMetadata.pluginSaveData as Record<string, unknown>
       : undefined
-    const rollbackJournal = isSerializedRollbackJournal(slotMetadata?.rollbackJournal)
-      ? slotMetadata.rollbackJournal
-      : undefined
-    const rollbackStoreData = isRollbackStoreSaveDataRecord(slotMetadata?.rollbackStoreData)
-      ? slotMetadata.rollbackStoreData
-      : undefined
-    await this.ensureRuntimeDependencies(slotPoint, slotMetadata)
-    const beforeJump = slotPoint
-      ? this.createLoadJumpContext(slotPoint, options)
-      : undefined
-
-    this.currentStepAbortController?.abort()
-    this.navigationVersion++
-    const preservedReadKeys = this.getFlowControlReadKeys()
-    if (beforeJump) {
-      await this.notifyPlugins('onBeforeJump', this.createEngineContext(beforeJump.point.stepId, {
-        point: beforeJump.point,
-        checkpoint: beforeJump.checkpoint,
-        jump: beforeJump,
-      }))
+    const loadContext: LoadLifecycleContext = {
+      engine: this,
+      slotId,
+      options,
+      force: options.force === true,
+      slotMetadata: slotMetadata ? cloneUnknownRecord(slotMetadata) : undefined,
+      pluginSaveData: savedPluginData ? cloneUnknownRecord(savedPluginData) : undefined,
     }
 
-    const request = ++this.sceneRequest
-    const hadManagedScene = Boolean(this.getRuntimeState().sceneRoute)
-    this.resumeCursor = undefined
-    await this.store.loadFromSlot(slotId, options)
-    if (request !== this.sceneRequest || this.isDestroyed)
-      return
-    if (hadManagedScene)
-      await this.sceneManager.destroy()
-    this.normalizePlaytimeAfterRestore()
-    await this.rollbackController.importStoreSaveData(rollbackStoreData, options)
-    const restoredLocale = this.getRuntimeState().locale || slotLocale
-    if (restoredLocale) {
-      this.assets.setLocale(restoredLocale)
+    const executeDefaultLoad = async () => {
+      const beforeScopes = cloneJsonValue(this.getEngineState().scopes || {})
+      const slotPoint = isStoryPoint(slotMetadata?.storyPoint) ? cloneStoryPoint(slotMetadata.storyPoint) : undefined
+      const slotLocale = typeof slotMetadata?.locale === 'string'
+        ? normalizeLocale(slotMetadata.locale)
+        : undefined
+      const rollbackJournal = isSerializedRollbackJournal(slotMetadata?.rollbackJournal)
+        ? slotMetadata.rollbackJournal
+        : undefined
+      const extraStoreData = isRollbackStoreSaveDataRecord(slotMetadata?.pluginStoreData)
+        ? slotMetadata.pluginStoreData
+        : isRollbackStoreSaveDataRecord(slotMetadata?.rollbackStoreData)
+          ? slotMetadata.rollbackStoreData
+          : undefined
+      await this.ensureRuntimeDependencies(slotPoint, slotMetadata, { suspendIfIncompatible: true })
+      const beforeJump = slotPoint
+        ? this.createLoadJumpContext(slotPoint, options)
+        : undefined
+
+      this.currentStepAbortController?.abort()
+      this.navigationVersion++
+      const preservedReadKeys = this.getFlowControlReadKeys()
+      if (beforeJump) {
+        await this.notifyPlugins('onBeforeJump', this.createEngineContext(beforeJump.point.stepId, {
+          point: beforeJump.point,
+          checkpoint: beforeJump.checkpoint,
+          jump: beforeJump,
+        }))
+      }
+
+      const request = ++this.sceneRequest
+      const hadManagedScene = Boolean(this.getRuntimeState().sceneRoute)
+      this.resumeCursor = undefined
+      await this.store.loadFromSlot(slotId, options)
+      if (request !== this.sceneRequest || this.isDestroyed)
+        return
+      if (hadManagedScene)
+        await this.sceneManager.destroy()
+      this.normalizePlaytimeAfterRestore()
+      await this.rollbackController.importStoreSaveData(extraStoreData, options)
+
+      // Re-apply scopeSaveOverrides, compatibility scopeAdapters, and per-scope onLoad lifecycle
+      this.applyScopeLoadLifecycles(beforeScopes, slotMetadata, loadContext)
+
+      const restoredLocale = this.getRuntimeState().locale || slotLocale
+      if (restoredLocale) {
+        this.assets.setLocale(restoredLocale)
+      }
+      if (rollbackJournal) {
+        this.rollbackController.hydrate(rollbackJournal, Object.values(this.getEngineState().checkpoints))
+        this.rollbackController.hydrateKnownCheckpoints()
+      }
+      else {
+        this.rollbackController.hydrate(undefined)
+      }
+      this.store.commit('mergeFlowControlReadKeys', preservedReadKeys)
+      const point = this.getStoryPoint() || slotPoint
+      if (point && !this.getStoryPoint()) {
+        this.store.commit('setStoryPoint', point)
+      }
+      const checkpointId = this.getRuntimeState().currentCheckpointId
+      const checkpoint = checkpointId ? this.getCheckpoint(checkpointId) : undefined
+      const jump: JumpContext | undefined = point
+        ? this.createLoadJumpContext(point, options, checkpoint)
+        : undefined
+      if (jump) {
+        await this.notifyPlugins('onAfterJump', this.createEngineContext(jump.point.stepId, {
+          point: jump.point,
+          checkpoint: jump.checkpoint,
+          jump,
+        }))
+      }
+      await this.emitViewUpdate()
+      const route = this.getRuntimeState().sceneRoute
+      const resume = slotMetadata?.sceneResume as { sceneId?: string, state?: SceneEnterContext['initialState'], stepId?: string } | undefined
+      if (route && resume?.sceneId === route.sceneId) {
+        const factory = this.sceneFactories.get(route.sceneId)
+        if (!factory)
+          throw new Error(`Saved scene "${route.sceneId}" has no registered factory.`)
+        assertSerializableSceneState(resume.state)
+        const instance = await factory()
+        if (request !== this.sceneRequest || this.isDestroyed) {
+          await instance.destroy?.()
+          return
+        }
+        this.resumeCursor = resume.stepId ? { stepId: resume.stepId, after: false } : undefined
+        await this.sceneManager.restoreScene(instance, {
+          sceneId: route.sceneId,
+          entry: route.entry,
+          initialState: resume.state ?? route.state,
+          target: route,
+          reason: 'load',
+          requiredRuntimePackages: route.requiredRuntimePackages,
+        }, (error) => { void this.reportErrorOnce(error, { source: 'scene', phase: 'scene:restore' }) })
+        if (instance.onRestore) {
+          const restoredSceneOwner = this.runtimeContentManager.getSceneOwnerPackageId(route.sceneId)
+          try {
+            await instance.onRestore(loadContext)
+          }
+          catch (error) {
+            if (restoredSceneOwner) {
+              await this.quarantineRuntimePackage(restoredSceneOwner, 'scene-hook', error, {
+                sceneId: route.sceneId,
+                hook: 'onRestore',
+              })
+            }
+            else {
+              throw error
+            }
+          }
+        }
+      }
+
+      for (const hookSet of this.lifecycleHooks) {
+        if (hookSet.onAfterLoad) {
+          await hookSet.onAfterLoad(loadContext)
+        }
+      }
+      for (const plugin of this.plugins.values()) {
+        if (!plugin.onAfterLoad || this.isPluginDisabled(plugin)) {
+          continue
+        }
+        const ownerPackageId = this.runtimeContentManager.getPluginOwnerPackageId(plugin.name)
+        try {
+          await plugin.onAfterLoad(loadContext)
+        }
+        catch (error) {
+          if (ownerPackageId) {
+            await this.quarantineRuntimePackage(ownerPackageId, 'plugin-hook', error, { pluginName: plugin.name, hook: 'onAfterLoad' })
+            continue
+          }
+          throw error
+        }
+      }
+
+      await this.emitLogicToRender(L2R.GAME_LOAD, { slotId }).catch((error) => {
+        void this.reportErrorOnce(error, {
+          message: `Failed to emit game load event for slot "${slotId}".`,
+          source: 'engine',
+          phase: 'load:complete',
+          metadata: { slotId, reason: options.reason },
+        })
+      })
     }
-    if (rollbackJournal) {
-      this.rollbackController.hydrate(rollbackJournal, Object.values(this.getEngineState().checkpoints))
-      this.rollbackController.hydrateKnownCheckpoints()
+
+    const resolveLoadContext: LoadResolveContext = {
+      ...loadContext,
+      runDefault: executeDefaultLoad,
     }
-    else {
-      this.rollbackController.hydrate(undefined)
+
+    const handleLoadResolution = async (resolution: LoadResolution | void, isPackageOwned: boolean): Promise<boolean> => {
+      if (!resolution || resolution === 'default') {
+        return false
+      }
+      if (resolution.mode === 'block') {
+        // Player sovereignty: force: true ALWAYS overrides package-level load blocks.
+        if (options.force === true && isPackageOwned) {
+          return false
+        }
+        throw new Error(resolution.reason || `Loading slot "${slotId}" is blocked.`)
+      }
+      if (resolution.mode === 'custom') {
+        await resolution.handler(resolveLoadContext)
+        return true
+      }
+      return false
     }
-    this.store.commit('mergeFlowControlReadKeys', preservedReadKeys)
-    const point = this.getStoryPoint() || slotPoint
-    if (point && !this.getStoryPoint()) {
-      this.store.commit('setStoryPoint', point)
-    }
-    const checkpointId = this.getRuntimeState().currentCheckpointId
-    const checkpoint = checkpointId ? this.getCheckpoint(checkpointId) : undefined
-    const jump: JumpContext | undefined = point
-      ? this.createLoadJumpContext(point, options, checkpoint)
-      : undefined
-    if (jump) {
-      await this.notifyPlugins('onAfterJump', this.createEngineContext(jump.point.stepId, {
-        point: jump.point,
-        checkpoint: jump.checkpoint,
-        jump,
-      }))
-    }
-    await this.emitViewUpdate()
-    const route = this.getRuntimeState().sceneRoute
-    const resume = slotMetadata?.sceneResume as { sceneId?: string, state?: SceneEnterContext['initialState'], stepId?: string } | undefined
-    if (route && resume?.sceneId === route.sceneId) {
-      const factory = this.sceneFactories.get(route.sceneId)
-      if (!factory)
-        throw new Error(`Saved scene "${route.sceneId}" has no registered factory.`)
-      assertSerializableSceneState(resume.state)
-      const instance = await factory()
-      if (request !== this.sceneRequest || this.isDestroyed) {
-        await instance.destroy?.()
+
+    const currentScene = this.sceneManager.getCurrentScene()
+    if (currentScene?.onBeforeLoad) {
+      const sceneOwnerPackageId = this.runtimeContentManager.getSceneOwnerPackageId(currentScene.name)
+      let sceneResolution: LoadResolution | void
+      try {
+        sceneResolution = await currentScene.onBeforeLoad(loadContext)
+      }
+      catch (error) {
+        if (sceneOwnerPackageId) {
+          await this.quarantineRuntimePackage(sceneOwnerPackageId, 'scene', error, { sceneName: currentScene.name, hook: 'onBeforeLoad' })
+          sceneResolution = undefined
+        }
+        else {
+          throw error
+        }
+      }
+      if (await handleLoadResolution(sceneResolution, Boolean(sceneOwnerPackageId))) {
         return
       }
-      this.resumeCursor = resume.stepId ? { stepId: resume.stepId, after: false } : undefined
-      await this.sceneManager.restoreScene(instance, {
-        sceneId: route.sceneId,
-        entry: route.entry,
-        initialState: resume.state ?? route.state,
-        target: route,
-        reason: 'load',
-        requiredRuntimePackages: route.requiredRuntimePackages,
-      }, (error) => { void this.reportErrorOnce(error, { source: 'scene', phase: 'scene:restore' }) })
     }
-    await this.emitLogicToRender(L2R.GAME_LOAD, { slotId }).catch((error) => {
-      void this.reportErrorOnce(error, {
-        message: `Failed to emit game load event for slot "${slotId}".`,
-        source: 'engine',
-        phase: 'load:complete',
-        metadata: { slotId, reason: options.reason },
-      })
-    })
+    for (const hookSet of this.lifecycleHooks) {
+      if (hookSet.onBeforeLoad) {
+        if (await handleLoadResolution(await hookSet.onBeforeLoad(loadContext), false)) {
+          return
+        }
+      }
+    }
+    for (const plugin of this.plugins.values()) {
+      if (!plugin.onBeforeLoad || this.isPluginDisabled(plugin)) {
+        continue
+      }
+      const ownerPackageId = this.runtimeContentManager.getPluginOwnerPackageId(plugin.name)
+      let resolution: LoadResolution | void
+      try {
+        resolution = await plugin.onBeforeLoad(loadContext)
+      }
+      catch (error) {
+        if (ownerPackageId) {
+          await this.quarantineRuntimePackage(ownerPackageId, 'plugin-hook', error, { pluginName: plugin.name, hook: 'onBeforeLoad' })
+          continue
+        }
+        throw error
+      }
+      if (await handleLoadResolution(resolution, Boolean(ownerPackageId))) {
+        return
+      }
+    }
+
+    await executeDefaultLoad()
+  }
+
+  private applyScopeLoadLifecycles(
+    beforeScopes: Record<string, EngineScopeRecord>,
+    slotMetadata: Record<string, unknown> | undefined,
+    loadContext: LoadLifecycleContext,
+  ): void {
+    const scopeSaveOverrides = (slotMetadata?.scopeSaveOverrides && typeof slotMetadata.scopeSaveOverrides === 'object')
+      ? slotMetadata.scopeSaveOverrides as Record<string, JsonSerializableRecord>
+      : {}
+    const loadedScopes = this.getEngineState().scopes || {}
+
+    // 1. Apply save overrides & compatibility scopeAdapters on loaded scopes
+    for (const [scopeId, record] of Object.entries(loadedScopes)) {
+      let data = scopeSaveOverrides[scopeId] ? cloneJsonValue(scopeSaveOverrides[scopeId]) : record.data
+      const adapter = this.config.compatibilityShims?.scopeAdapters?.[scopeId]
+      const def = this.scopeRegistry.getDefinition(scopeId)
+      if (adapter && (!def || record.version !== def.version)) {
+        data = cloneJsonValue(adapter(cloneJsonValue(data), record.version))
+      }
+      if (data !== record.data || (def && record.version !== def.version)) {
+        this.store.commit('upsertScope', {
+          ...record,
+          version: def?.version ?? record.version,
+          data,
+          updatedAt: Date.now(),
+        })
+      }
+    }
+
+    // 2. Apply registered scope onLoad lifecycles ('restore' | 'preserve' | 'merge' | fn)
+    const currentLoadedScopes = this.getEngineState().scopes || {}
+    for (const def of this.scopeRegistry.getAllDefinitions()) {
+      const policy = def.lifecycle?.onLoad
+      const beforeRecord = beforeScopes[def.id]
+      const savedRecord = currentLoadedScopes[def.id]
+      // Prefer the already-adapted savedRecord.data from step 1 so compatibility scopeAdapters are preserved.
+      const savedData = savedRecord?.data
+        ?? (scopeSaveOverrides[def.id] ? cloneJsonValue(scopeSaveOverrides[def.id]) : undefined)
+
+      if (!policy || policy === 'restore') {
+        if (savedData) {
+          this.scopeRegistry.notifyChange(def.id, savedData, beforeRecord?.data)
+        }
+        else {
+          // Scope was excluded on save (or absent in older save); restore initialState cleanly.
+          const initialData = cloneJsonValue(def.initialState)
+          this.store.commit('upsertScope', {
+            id: def.id,
+            ...(def.ownerPackageId ? { ownerPackageId: def.ownerPackageId } : {}),
+            version: def.version,
+            externalAccess: def.externalAccess,
+            data: initialData,
+            updatedAt: Date.now(),
+          })
+          this.scopeRegistry.notifyChange(def.id, initialData, beforeRecord?.data)
+        }
+        continue
+      }
+      let nextData: JsonSerializableRecord | undefined
+      if (policy === 'preserve') {
+        nextData = beforeRecord ? cloneJsonValue(beforeRecord.data) : cloneJsonValue(def.initialState)
+      }
+      else if (policy === 'merge') {
+        nextData = cloneJsonValue({
+          ...(beforeRecord?.data ?? def.initialState),
+          ...(savedData ?? {}),
+        }) as JsonSerializableRecord
+      }
+      else if (typeof policy === 'function') {
+        nextData = cloneJsonValue(policy(
+          cloneJsonValue(beforeRecord?.data ?? def.initialState),
+          cloneJsonValue(savedData ?? def.initialState),
+          loadContext,
+        ))
+      }
+      if (nextData) {
+        const baseRecord: EngineScopeRecord = savedRecord || beforeRecord || {
+          id: def.id,
+          ...(def.ownerPackageId ? { ownerPackageId: def.ownerPackageId } : {}),
+          version: def.version,
+          externalAccess: def.externalAccess,
+          data: nextData,
+          updatedAt: Date.now(),
+        }
+        this.store.commit('upsertScope', {
+          ...baseRecord,
+          data: nextData,
+          updatedAt: Date.now(),
+        })
+        this.scopeRegistry.notifyChange(def.id, nextData, beforeRecord?.data)
+      }
+    }
   }
 
   async quickSave(metadata: SlotMetadata = {}, options: SaveToSlotOptions = {}): Promise<void> {
@@ -2103,6 +3323,12 @@ export class QuaEngine {
         })
       }
     }
+    this.timerManager.clearAll()
+    this.pipelineListenerTracker.clear()
+    this.packageApiRegistry.clear()
+    this.scopeRegistry.clear()
+    this.lifecycleHooks.clear()
+    this.hostActions.clear()
     await this.runtimeContentManager.destroy()
     await this.sceneManager.destroy()
     await this.destroyRegisteredPlugins('destroy')
@@ -2173,8 +3399,15 @@ export class QuaEngine {
     this.isInitialized = false
   }
 
-  private async initializePlugin(plugin: EnginePlugin): Promise<void> {
-    const context = this.createEngineContext()
+  private async initializePlugin(plugin: EnginePlugin, ownerPackageId?: string): Promise<void> {
+    const baseContext = this.createEngineContext()
+    const context = ownerPackageId
+      ? {
+          ...baseContext,
+          engine: createRuntimePackageEngineFacade(this, ownerPackageId),
+          pipeline: this.createScopedPackagePipeline(ownerPackageId),
+        }
+      : baseContext
     await plugin.init(context)
   }
 
@@ -2236,6 +3469,20 @@ export class QuaEngine {
     )
   }
 
+  private isPluginDisabled(plugin: EnginePlugin): boolean {
+    if (this.isRuntimeTargetDisabled('plugin', plugin.name)) {
+      return true
+    }
+    if (plugin.id && this.isRuntimeTargetDisabled('plugin', plugin.id)) {
+      return true
+    }
+    const ownerPackageId = this.runtimeContentManager.getPluginOwnerPackageId(plugin.name)
+    if (ownerPackageId && this.isRuntimeTargetDisabled('package', ownerPackageId)) {
+      return true
+    }
+    return false
+  }
+
   private async notifyPluginsSequential(
     hook: string,
     stepId: string | undefined,
@@ -2244,17 +3491,39 @@ export class QuaEngine {
     invoke: (plugin: EnginePlugin, context: EngineContext) => Promise<void> | void,
     baseContext?: EngineContext,
   ): Promise<void> {
+    if ((hook === 'onBeforeRollback' || hook === 'onAfterRollback') && baseContext?.rollback) {
+      this.lastRollbackCapture?.(baseContext.rollback)
+    }
     const failures: unknown[] = []
     for (const plugin of this.plugins.values()) {
-      if (!predicate(plugin)) {
+      if (!predicate(plugin) || this.isPluginDisabled(plugin)) {
         continue
       }
 
+      const ownerPackageId = this.runtimeContentManager.getPluginOwnerPackageId(plugin.name)
       const context = baseContext || this.createEngineContext(stepId, { point })
+      const effectiveContext = ownerPackageId
+        ? {
+            ...context,
+            engine: createRuntimePackageEngineFacade(this, ownerPackageId),
+            pipeline: this.createScopedPackagePipeline(ownerPackageId),
+          }
+        : context
       try {
-        await invoke(plugin, context)
+        await invoke(plugin, effectiveContext)
       }
       catch (error) {
+        const isSelfActivationHook = hook === 'onRuntimePackageActivate'
+          && baseContext?.runtimePackage?.package.id === ownerPackageId
+        if (ownerPackageId && !isSelfActivationHook) {
+          await this.quarantineRuntimePackage(ownerPackageId, 'plugin-hook', error, {
+            pluginName: plugin.name,
+            hook,
+            stepId,
+            sceneName: point?.sceneId,
+          })
+          continue
+        }
         await this.reportErrorOnce(error, {
           message: `Plugin "${plugin.name}" failed during "${hook}".`,
           source: 'plugin',
@@ -3035,13 +4304,17 @@ export class QuaEngine {
     }
   }
 
-  private async ensureRuntimeDependencies(point?: StoryPoint, metadata?: Record<string, unknown>): Promise<void> {
+  private async ensureRuntimeDependencies(
+    point?: StoryPoint,
+    metadata?: Record<string, unknown>,
+    options: { suspendIfIncompatible?: boolean } = {},
+  ): Promise<void> {
     const required = mergeRequiredRuntimePackages(
       getMetadataRequiredRuntimePackages(metadata),
       this.getRequiredRuntimePackagesForPoint(point),
     )
     if (required.length > 0) {
-      await this.runtimeContentManager.ensureRuntimePackages(required)
+      await this.runtimeContentManager.ensureRuntimePackages(required, options)
     }
   }
 
@@ -3351,8 +4624,11 @@ function createEngineMutations() {
           scriptModuleIds: [...payload.scriptModuleIds],
           sceneIds: [...payload.sceneIds],
           pluginIds: [...payload.pluginIds],
+          ...(payload.uiSurfaceIds ? { uiSurfaceIds: [...payload.uiSurfaceIds] } : {}),
           migrationIds: [...payload.migrationIds],
           localePack: cloneRuntimeLocalePack(payload.localePack),
+          ...(payload.incompatibilityReasons ? { incompatibilityReasons: [...payload.incompatibilityReasons] } : {}),
+          ...(payload.fault ? { fault: { ...payload.fault } } : {}),
         },
       }
     },
@@ -3368,6 +4644,48 @@ function createEngineMutations() {
         ...(state.engine.runtime.appliedRuntimeMigrations || []),
         migrationKey,
       ]))
+    },
+    upsertScope(state: any, payload: EngineScopeRecord) {
+      state.engine.scopes = {
+        ...(state.engine.scopes || {}),
+        [payload.id]: {
+          ...payload,
+          data: cloneJsonValue(payload.data),
+        },
+      }
+    },
+    removeScope(state: any, scopeId: string) {
+      const next = { ...(state.engine.scopes || {}) }
+      delete next[scopeId]
+      state.engine.scopes = next
+    },
+    setRandomStreamState(state: any, payload: { scopeId: string, value: number }) {
+      state.engine.runtime.randomStreams = {
+        ...(state.engine.runtime.randomStreams || {}),
+        [payload.scopeId]: payload.value,
+      }
+    },
+    upsertDisabledTarget(state: any, payload: { key: string, record: DisabledTargetRecord }) {
+      state.engine.runtime.disabledTargets = {
+        ...(state.engine.runtime.disabledTargets || {}),
+        [payload.key]: { ...payload.record },
+      }
+    },
+    removeDisabledTarget(state: any, key: string) {
+      const next = { ...(state.engine.runtime.disabledTargets || {}) }
+      delete next[key]
+      state.engine.runtime.disabledTargets = next
+    },
+    upsertRuntimeFault(state: any, payload: RuntimePackageFaultRecord) {
+      state.engine.runtime.faults = {
+        ...(state.engine.runtime.faults || {}),
+        [payload.packageId]: { ...payload },
+      }
+    },
+    removeRuntimeFault(state: any, packageId: string) {
+      const next = { ...(state.engine.runtime.faults || {}) }
+      delete next[packageId]
+      state.engine.runtime.faults = next
     },
     syncPlaytime(state: any, now: number) {
       const playtime = ensurePlaytimeState(state.engine.runtime.playtime)
@@ -4398,10 +5716,107 @@ function shouldTagPluginProjectionWithRuntimePackage(value: unknown): value is R
 }
 
 function createRuntimePackageEngineFacade(engine: QuaEngine, packageId: string): QuaEngineInterface {
+  const scopedTimers = engine.createScopedPackageTimers(packageId)
+  const scopedPipeline = engine.createScopedPackagePipeline(packageId)
+  const assertSaveAllowed = () => {
+    const limits = engine.getPackageTrustGrant(packageId)?.sideEffectLimits
+    if (limits?.allowSaveMutations === false) {
+      throw new Error(`Runtime package "${packageId}" is not permitted to mutate save slots.`)
+    }
+  }
+  const assertDisableAllowed = () => {
+    const limits = engine.getPackageTrustGrant(packageId)?.sideEffectLimits
+    if (limits?.allowDisableTargets === false) {
+      throw new Error(`Runtime package "${packageId}" is not permitted to disable or enable runtime targets.`)
+    }
+  }
+  const assertOverlayLimit = (elementId: string) => {
+    const maxOverlays = engine.getPackageTrustGrant(packageId)?.sideEffectLimits.maxActiveOverlays
+    if (typeof maxOverlays !== 'number') {
+      return
+    }
+    const overlays = engine.getViewState().ui.overlays || {}
+    if (elementId in overlays) {
+      return
+    }
+    const ownedCount = Object.values(overlays).filter(cfg =>
+      cfg && typeof cfg === 'object' && (cfg as Record<string, unknown>).contentPackageId === packageId,
+    ).length
+    if (ownedCount >= maxOverlays) {
+      throw new Error(`Runtime package "${packageId}" exceeded maxActiveOverlays limit (${maxOverlays}).`)
+    }
+  }
+
   const facade = new Proxy(engine as unknown as QuaEngineInterface, {
     get(target, property, receiver) {
       if (property === 'getCurrentRuntimePackageId') {
         return () => packageId
+      }
+      if (property === 'getRuntimePackageEngine') {
+        return () => facade
+      }
+      if (property === 'timers') {
+        return scopedTimers
+      }
+      if (property === 'getPipeline') {
+        return () => scopedPipeline
+      }
+      if (property === 'defineScope') {
+        return (scopeId: string, options: DefineScopeOptions<any>) => engine.defineScope(scopeId, options, packageId)
+      }
+      if (property === 'getScopeState') {
+        return (scopeId: string) => engine.getScopeState(scopeId, packageId)
+      }
+      if (property === 'getScopeValue') {
+        return (scopeId: string, path: string) => engine.getScopeValue(scopeId, path, packageId)
+      }
+      if (property === 'setScopeState') {
+        return (scopeId: string, next: any) => engine.setScopeState(scopeId, next, packageId)
+      }
+      if (property === 'patchScopeState') {
+        return (scopeId: string, patch: any) => engine.patchScopeState(scopeId, patch, packageId)
+      }
+      if (property === 'appendScopeEntry') {
+        return (scopeId: string, field: string, item: any) => engine.appendScopeEntry(scopeId, field, item, packageId)
+      }
+      if (property === 'onScopeChange') {
+        return (scopeId: string, listener: any) => engine.onScopeChange(scopeId, listener, packageId)
+      }
+      if (property === 'requestHostAction') {
+        return (action: string, payload?: unknown) => engine.requestHostAction(action, payload, packageId)
+      }
+      if (property === 'registerPackageApi') {
+        return (targetPackageId: string, apiName: string, handler: PackageApiHandler) => {
+          if (targetPackageId !== packageId) {
+            throw new Error(`Runtime package "${packageId}" cannot register API "${apiName}" under another package id "${targetPackageId}".`)
+          }
+          return engine.registerPackageApi(packageId, apiName, handler)
+        }
+      }
+      if (property === 'saveToSlot' || property === 'quickSave' || property === 'autoSave' || property === 'deleteSaveSlot') {
+        return (...args: unknown[]) => {
+          assertSaveAllowed()
+          return (Reflect.get(target, property, receiver) as (...a: unknown[]) => unknown).apply(receiver, args)
+        }
+      }
+      if (property === 'disableRuntimeTarget' || property === 'enableRuntimeTarget') {
+        return (...args: unknown[]) => {
+          assertDisableAllowed()
+          return (Reflect.get(target, property, receiver) as (...a: unknown[]) => unknown).apply(receiver, args)
+        }
+      }
+      if (property === 'showUI') {
+        return async (elementId: string, config?: Record<string, unknown>) => {
+          assertOverlayLimit(elementId)
+          const tagged = mergeRuntimePackageMetadata(config, packageId)
+          return await engine.showUI.call(receiver, elementId, tagged)
+        }
+      }
+      if (property === 'updateUI') {
+        return async (elementId: string, config: Record<string, unknown>) => {
+          const tagged = mergeRuntimePackageMetadata(config, packageId)
+          return await engine.updateUI.call(receiver, elementId, tagged)
+        }
       }
       const value = Reflect.get(target, property, receiver)
       return typeof value === 'function' ? value.bind(receiver) : value

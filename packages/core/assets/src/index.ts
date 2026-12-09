@@ -14,8 +14,11 @@ export {
   assertCompatibleGameVersion,
   assertValidAppVersion,
   assertValidCompatibility,
+  evaluateCompatibility,
   getCompatibilityErrors,
   isCompatibleWithGameVersion,
+  isValidSemverConstraint,
+  satisfiesSemverConstraint,
 } from './compatibility'
 // Core components
 export { MemoryAssetStorage, QuaAssetsDatabase } from './database'
@@ -43,7 +46,6 @@ export {
   CacheWarmingPlugin,
   XORDecryptionPlugin,
 } from './plugins/index'
-
 export {
   createLocaleFallbackChain,
   findBestAssetRecord,
@@ -51,9 +53,29 @@ export {
   findBestTargetRankedAssetRecord,
   normalizeLocale,
 } from './providers'
-
 // Main QuaAssets class
 export { QuaAssets } from './qua-assets'
+
+export {
+  base64UrlDecode,
+  base64UrlEncode,
+  canonicalJson,
+  createRuntimePackageSignatureBytes,
+  createRuntimePackageSignaturePayload,
+  createRuntimeSurfaceKey,
+  detectAdditiveAssetCollisions,
+  hasExecutableRuntimeEntrypoints,
+  isValidRuntimeSurfaceKey,
+  QUA_RUNTIME_SIGNATURE_ALGORITHM,
+  QUA_RUNTIME_SIGNATURE_RAW_BYTES,
+  QUA_RUNTIME_SIGNATURE_SCHEMA,
+  stripRuntimePackageSignature,
+} from './runtime-signature'
+
+export type {
+  AdditiveAssetCollision,
+  RuntimePackageSignaturePayload,
+} from './runtime-signature'
 // Types and interfaces
 export type {
   AssetBundleTargetManifest,
@@ -100,6 +122,9 @@ export type {
   CocosHybridAssetConfig,
   CocosHybridAssetManifest,
   CocosHybridAssetPlacement,
+  CompatibilityEvaluation,
+  CompatibilityFailure,
+  CompatibilityFailureReason,
 
   DecompressionPlugin,
   DecryptionPlugin,
@@ -123,18 +148,34 @@ export type {
 
   // Plugin interfaces
   QuaAssetsPlugin,
+  RuntimeCompatibilityContext,
   RuntimeLocalePackManifest,
   RuntimeLocalePackTargetManifest,
+  RuntimePackageActivationMode,
+  RuntimePackageApiContractManifest,
+  RuntimePackageContentMode,
+  RuntimePackageContractConsumerManifest,
+  RuntimePackageContractExportsManifest,
+  RuntimePackageContractManifest,
+  RuntimePackageDisableDirective,
+  RuntimePackageDisableTargetKind,
+  RuntimePackageEnableDirective,
+  RuntimePackageEventContractManifest,
   RuntimePackageIntegrityManifest,
   RuntimePackageManifest,
+  RuntimePackageMigrationLineage,
   RuntimePackagePluginKind,
   RuntimePackagePluginManifest,
   RuntimePackageSceneManifest,
+  RuntimePackageScopeContractManifest,
   RuntimePackageScriptManifest,
   RuntimePackageScriptVariantManifest,
   RuntimePackageSignatureManifest,
   RuntimePackageStoreMigrationManifest,
   RuntimePackageStoryGraphDeltaManifest,
+  RuntimePackageUiSlotContractManifest,
+  RuntimePackageUiSurfaceManifest,
+  ScopeExternalAccess,
   // Data structures
   StoredAsset,
   StoredBundle,
