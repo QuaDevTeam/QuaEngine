@@ -54,7 +54,8 @@
 }
 
 #asset-search {
-  width: 210px;
+  width: auto;
+  max-width: 240px;
   margin-left: auto;
 }
 
@@ -341,8 +342,8 @@
   padding-block: 4px;
 }
 #asset-search {
-  flex: 1 1 140px;
-  min-width: 90px;
+  flex: 1 1 110px;
+  min-width: 80px;
 }
 .assets-content:has(#asset-details:empty) {
   grid-template-columns: 180px minmax(0, 1fr);
@@ -351,6 +352,14 @@
   display: none;
 }
 @container assets (max-width: 750px) {
+  .assets-toolbar {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  #asset-search {
+    flex: 1 1 80px;
+    min-width: 70px;
+  }
   .assets-content {
     grid-template-columns: 140px minmax(0, 1fr) 180px;
   }
@@ -361,7 +370,7 @@
     flex-basis: min(160px, 50%);
   }
   #asset-path {
-    max-width: 100px;
+    max-width: 72px;
   }
 }
 @container assets (max-width: 480px) {

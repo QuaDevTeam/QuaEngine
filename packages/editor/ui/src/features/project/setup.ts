@@ -1,6 +1,8 @@
 import type { EditorBridge, EditorCreateProject, EditorProject, EditorRuntimeState } from '@quajs/editor-core'
-import { buttonView, element, field, input, select } from '@quajs/editor-controls'
+import { buttonView, element, field, iconButtonView, input, select } from '@quajs/editor-controls'
 import { html, render } from 'lit'
+import { unsafeHTML } from 'lit/directives/unsafe-html.js'
+import { icon } from '../../shared/icons'
 import './styles.scss'
 
 export class ProjectSetup {
@@ -9,11 +11,15 @@ export class ProjectSetup {
   private root?: string
   private state?: EditorRuntimeState
   private creating = false
+  private previousFocus?: HTMLElement
 
   constructor(bridge: EditorBridge, private readonly bounds: () => void, create: (request: EditorCreateProject) => Promise<void>) {
     this.dialog.id = 'project-create-dialog'
     this.dialog.setAttribute('aria-labelledby', 'project-create-title')
-    render(html`<form><h2 id="project-create-title">新建项目</h2>
+    render(html`<form><header class="project-dialog-heading"><h2 id="project-create-title">新建项目</h2>${iconButtonView('关闭新建项目窗口', html`${unsafeHTML(icon('close'))}`, () => {
+      if (!this.creating)
+        this.dialog.close()
+    })}</header>
       <div class="project-fields"></div>
       <p class="project-error" role="alert"></p><div class="project-dialog-actions">${buttonView('取消', () => this.dialog.close(), { variant: 'quiet' })}${buttonView('创建项目', undefined, { variant: 'primary', type: 'submit' })}</div></form>`, this.dialog)
     const error = this.dialog.querySelector<HTMLElement>('.project-error')!
@@ -41,7 +47,27 @@ export class ProjectSetup {
       if (this.creating)
         event.preventDefault()
     })
-    this.dialog.addEventListener('close', bounds)
+    let pointerDownOutside = false
+    const isOutside = (event: PointerEvent) => {
+      if (event.target !== this.dialog)
+        return false
+      const rect = this.dialog.getBoundingClientRect()
+      return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom
+    }
+    this.dialog.addEventListener('pointerdown', (event) => {
+      pointerDownOutside = isOutside(event)
+    })
+    this.dialog.addEventListener('pointerup', (event) => {
+      const dismiss = pointerDownOutside && isOutside(event) && !this.creating
+      pointerDownOutside = false
+      if (dismiss)
+        this.dialog.close()
+    })
+    this.dialog.addEventListener('close', () => {
+      bounds()
+      if (this.previousFocus?.isConnected)
+        this.previousFocus.focus()
+    })
     form.onsubmit = (event) => {
       event.preventDefault()
       if (this.creating)
@@ -61,7 +87,7 @@ export class ProjectSetup {
     }
     this.banner.id = 'project-runtime'
     this.banner.hidden = true
-    render(html`<div class="runtime-row"><progress aria-label="准备运行环境"></progress><span role="status"></span><button data-action="retry">重试</button><button data-action="cancel">取消</button><button data-action="details">详情</button></div><pre hidden aria-label="运行环境日志"></pre>`, this.banner)
+    render(html`<div class="runtime-row"><progress aria-label="准备运行环境"></progress><span role="status"></span><button type="button" data-action="retry">重试</button><button type="button" data-action="cancel">取消</button><button type="button" data-action="details">详情</button></div><pre hidden aria-label="运行环境日志"></pre>`, this.banner)
     document.querySelector('.source-pane')!.prepend(this.banner)
     this.banner.querySelector<HTMLButtonElement>('[data-action="retry"]')!.onclick = () => {
       if (this.root)
@@ -86,9 +112,11 @@ export class ProjectSetup {
   show(): void {
     if (this.dialog.open || document.querySelector('dialog[open]'))
       return
+    this.previousFocus = document.activeElement as HTMLElement
     this.dialog.querySelector('.project-error')!.textContent = ''
     this.dialog.showModal()
     this.bounds()
+    this.dialog.querySelector<HTMLInputElement>('input[name="name"]')?.focus()
   }
 
   update(project: EditorProject): void {

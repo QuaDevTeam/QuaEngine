@@ -68,13 +68,8 @@ export function createCharacterForms(context: ViewContext) {
     const grid = element(html`<div class="character-variant-grid"></div>`)
     const count = element(html`<span class="character-variant-count" role="status" aria-atomic="true"></span>`)
     const pageLabel = element(html`<span class="character-variant-page"></span>`)
-    const previous = button('‹', () => changePage(-1), 'quiet')
-    const next = button('›', () => changePage(1), 'quiet')
-    for (const [control, label] of [[previous, '上一页'], [next, '下一页']] as const) {
-      control.classList.add('icon-button')
-      control.setAttribute('aria-label', label)
-      control.title = label
-    }
+    const previous = element<HTMLButtonElement>(html`<button type="button" class="editor-button icon-button" data-variant="quiet" aria-label="上一页" title="上一页" @click=${() => changePage(-1)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3.5-4.5 4.5 4.5 4.5"/></svg></button>`)
+    const next = element<HTMLButtonElement>(html`<button type="button" class="editor-button icon-button" data-variant="quiet" aria-label="下一页" title="下一页" @click=${() => changePage(1)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.5 4.5 4.5-4.5 4.5"/></svg></button>`)
     const pagination = element(html`<nav class="character-variant-pagination" aria-label="差分分页">${previous}${pageLabel}${next}</nav>`)
     renderView(html`<div class="character-variant-header">
       <div class="character-variant-toolbar">${search}${character.addExpression ? button('添加差分', () => newExpression(character)) : nothing}</div>

@@ -25,10 +25,12 @@ const presentation: Record<string, { category: Category, icon: IconName, unavail
   'properties': { category: 'authoring', icon: 'list' },
   'plugin-qua.character-characters': { category: 'authoring', icon: 'character' },
   'plugin-qua.animation-animation': { category: 'authoring', icon: 'keyframes' },
+  'plugin-qua.voice-studio-voice-studio': { category: 'authoring', icon: 'audio' },
   'preview': { category: 'preview', icon: 'play', unavailable: '仅游戏项目可用' },
   'scene-debugger': { category: 'preview', icon: 'story' },
   'inspector': { category: 'preview', icon: 'locate', unavailable: '需运行预览' },
   'storage': { category: 'preview', icon: 'package', unavailable: '需运行预览' },
+  'runtime-packages': { category: 'preview', icon: 'package', unavailable: '需运行 Web 预览' },
   'performance': { category: 'preview', icon: 'pulse' },
   'assets': { category: 'resources', icon: 'folderOpen' },
   'extensions': { category: 'resources', icon: 'extensions' },
@@ -65,7 +67,7 @@ export class ViewPicker extends EditorElement {
   }
 
   private navigate(event: KeyboardEvent): void {
-    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+    if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
       return
     const target = event.target as HTMLElement
     const inSearch = target.matches('input')

@@ -30,6 +30,22 @@ export class SettingsPanel {
       if (this.previousFocus?.isConnected)
         this.previousFocus.focus()
     })
+    let pointerDownOutside = false
+    const isOutside = (event: PointerEvent) => {
+      if (event.target !== this.dialog)
+        return false
+      const rect = this.dialog.getBoundingClientRect()
+      return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom
+    }
+    this.dialog.addEventListener('pointerdown', (event) => {
+      pointerDownOutside = isOutside(event)
+    })
+    this.dialog.addEventListener('pointerup', (event) => {
+      const dismiss = pointerDownOutside && isOutside(event)
+      pointerDownOutside = false
+      if (dismiss)
+        this.dialog.close()
+    })
     const unsubscribe = preferences.subscribe(() => {
       this.apply()
       this.visibilityChanged()

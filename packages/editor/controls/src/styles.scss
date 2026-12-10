@@ -18,6 +18,13 @@
 :where(.editor-ui, .editor-controls) :where(dialog, [popover]) {
   border-radius: var(--editor-dialog-radius);
 }
+:where(.editor-ui, .editor-controls) dialog:modal {
+  overscroll-behavior: contain;
+}
+:where(.editor-ui, .editor-controls) dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
 :where(.editor-ui, .editor-controls)
   :where(button, input, select, textarea):not(:where(.monaco-editor *, .xterm *, .qua-stage *)) {
   box-sizing: border-box;
@@ -47,6 +54,12 @@
   padding: 3px 8px;
   background-color: var(--editor-input-bg);
   line-height: 18px;
+}
+:where(.editor-ui, .editor-controls)
+  :where(input, select, textarea):hover:not(:disabled):not(:focus):not(:read-only):not(
+    :where(.monaco-editor *, .xterm *, .qua-stage *)
+  ) {
+  border-color: color-mix(in oklab, var(--editor-border) 68%, var(--editor-text) 32%);
 }
 :where(.editor-ui, .editor-controls) :where(select):not(:where(.monaco-editor *, .xterm *, .qua-stage *)) {
   appearance: none;
@@ -383,6 +396,9 @@ qua-property-section {
   margin: 0;
   position: relative;
   flex: 0 0 30px;
+  transition:
+    background-color var(--editor-control-transition) ease,
+    border-color var(--editor-control-transition) ease;
 }
 :where(.editor-ui, .editor-controls) input.editor-switch::before {
   content: '';
@@ -393,14 +409,36 @@ qua-property-section {
   left: 2px;
   top: 2px;
   background: var(--editor-muted);
+  transition:
+    transform var(--editor-control-transition) ease,
+    background-color var(--editor-control-transition) ease;
+}
+:where(.editor-ui, .editor-controls) input.editor-switch:hover:not(:disabled) {
+  border-color: var(--editor-accent);
 }
 :where(.editor-ui, .editor-controls) input.editor-switch:checked {
   background: var(--editor-accent);
   border-color: var(--editor-accent);
 }
 :where(.editor-ui, .editor-controls) input.editor-switch:checked::before {
-  left: 14px;
+  transform: translateX(12px);
   background: var(--editor-on-primary);
+}
+@media (forced-colors: active) {
+  :where(.editor-ui, .editor-controls) input.editor-switch[type='checkbox'] {
+    border-color: ButtonText;
+    background: Canvas;
+  }
+  :where(.editor-ui, .editor-controls) input.editor-switch::before {
+    background: ButtonText;
+  }
+  :where(.editor-ui, .editor-controls) input.editor-switch:checked {
+    border-color: Highlight;
+    background: Highlight;
+  }
+  :where(.editor-ui, .editor-controls) input.editor-switch:checked::before {
+    background: HighlightText;
+  }
 }
 
 @keyframes editor-button-spin {

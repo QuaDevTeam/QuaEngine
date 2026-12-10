@@ -23,13 +23,22 @@
   color: var(--editor-text);
   border: 1px solid var(--editor-border);
   border-radius: var(--editor-dialog-radius);
+  box-shadow: 0 20px 60px var(--editor-shadow);
 }
 #project-create-dialog::backdrop {
   background: var(--editor-backdrop);
 }
+.project-dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
 #project-create-dialog h2 {
   font-size: 17px;
-  margin: 0 0 20px;
+  font-weight: 600;
+  margin: 0;
 }
 .project-fields .editor-field {
   margin-block: 14px;
@@ -48,11 +57,16 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  margin-top: 20px;
 }
 .project-error {
   color: var(--editor-danger);
   font-size: 12px;
+  margin: 10px 0 0;
   white-space: pre-wrap;
+}
+.project-error:empty {
+  display: none;
 }
 #project-runtime {
   padding: 8px 12px;

@@ -130,8 +130,32 @@
 }
 
 .search-file {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px 0 6px;
   background: var(--editor-raised);
   color: var(--editor-text);
+  font-weight: 500;
+}
+
+.search-file-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-count {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--editor-hover);
+  color: var(--editor-muted);
+  font-size: 10px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 .search-match {
@@ -179,14 +203,44 @@
 }
 
 #quick-open {
-  width: min(620px, 80vw);
+  width: min(620px, 84vw);
   margin: 52px auto 0;
   max-height: calc(100vh - 100px);
+  padding: 12px;
+}
+
+.quick-open-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 2px 6px 2px 10px;
+  border: 1px solid var(--editor-border);
+  border-radius: var(--editor-radius);
+  background: var(--editor-input-bg);
+  color: var(--editor-muted);
+}
+
+.quick-open-search:focus-within {
+  border-color: var(--editor-accent);
+}
+
+.quick-open-search > .icon {
+  width: 15px;
+  height: 15px;
 }
 
 #quick-open-input {
-  width: 100%;
-  margin-bottom: 8px;
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.quick-open-search .icon-button {
+  --editor-icon-button-size: 22px;
 }
 
 #quick-open-results {
@@ -194,8 +248,34 @@
   max-height: 55vh;
 }
 
+#quick-open-empty {
+  margin: 0;
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--editor-muted);
+}
+
 .quick-open-help {
-  padding: 8px 6px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px 4px 0;
+  border-top: 1px solid var(--editor-divider);
   font-size: 11px;
   color: var(--editor-muted);
+}
+
+.quick-open-help kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--editor-border);
+  border-radius: 3px;
+  background: var(--editor-bg);
+  color: var(--editor-text);
+  font:
+    10px/1.4 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
 }

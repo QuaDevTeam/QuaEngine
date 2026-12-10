@@ -32,6 +32,12 @@ export class DockGroupElement extends HTMLElement {
     this.tabs.className = 'dock-tabs'
     this.tabs.setAttribute('role', 'tablist')
     this.tabs.setAttribute('aria-label', '视图分组')
+    this.tabs.addEventListener('wheel', (event) => {
+      if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && this.tabs.scrollWidth > this.tabs.clientWidth) {
+        this.tabs.scrollLeft += event.deltaY
+        event.preventDefault()
+      }
+    }, { passive: false })
     this.tabs.onkeydown = (event) => {
       const buttons = [...this.tabs.querySelectorAll<HTMLButtonElement>('[role=tab]')]
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement)

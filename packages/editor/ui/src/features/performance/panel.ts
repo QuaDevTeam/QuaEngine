@@ -36,7 +36,7 @@ export class PerformancePanel {
   private readonly pause: HTMLButtonElement
 
   constructor(private readonly root: HTMLElement, private readonly bridge: EditorBridge) {
-    render(html`<div class="performance-toolbar"><span class="performance-message"></span><span class="performance-detail"></span><button class="icon-button performance-pause" aria-label="暂停采样" title="暂停采样">${unsafeHTML(icon('pause'))}</button><button class="icon-button performance-clear" aria-label="清空性能记录" title="清空性能记录">${unsafeHTML(icon('clear'))}</button></div><div class="performance-graphs"></div>${this.empty.element}`, root)
+    render(html`<div class="performance-toolbar"><span class="performance-message"></span><span class="performance-detail"></span><button type="button" class="icon-button performance-pause" aria-label="暂停采样" title="暂停采样">${unsafeHTML(icon('pause'))}</button><button type="button" class="icon-button performance-clear" aria-label="清空性能记录" title="清空性能记录">${unsafeHTML(icon('clear'))}</button></div><div class="performance-graphs"></div>${this.empty.element}`, root)
     this.empty.element.classList.add('panel-empty')
     root.querySelector<HTMLElement>('.performance-graphs')!.hidden = true
     this.message = root.querySelector('.performance-message')!

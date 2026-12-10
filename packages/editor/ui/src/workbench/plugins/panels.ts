@@ -54,7 +54,7 @@ export class PluginPanels {
     for (const plugin of plugins) {
       for (const contribution of plugin.panels) {
         const key = `plugin-${plugin.id}-${contribution.id}`
-        const tab = element<HTMLButtonElement>(html`<button></button>`)
+        const tab = element<HTMLButtonElement>(html`<button type="button"></button>`)
         tab.id = `tab-${key}`
         tab.textContent = contribution.title
         tab.setAttribute('role', 'tab')

@@ -41,9 +41,31 @@
   display: none;
 }
 
+@property --doc-tabs-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --doc-tabs-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes doc-tabs-reveal-start {
+  to {
+    --doc-tabs-fade-start: var(--doc-tabs-fade-size);
+  }
+}
+@keyframes doc-tabs-hide-end {
+  from {
+    --doc-tabs-fade-end: var(--doc-tabs-fade-size);
+  }
+}
+
 .document-bar {
   display: flex;
   min-height: 34px;
+  height: 34px;
   background: var(--editor-bg);
   box-shadow: inset 0 -1px 0 var(--editor-divider);
 }
@@ -52,20 +74,51 @@
   display: flex;
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  scroll-padding-inline: 24px;
+  --doc-tabs-fade-size: 24px;
+  mask:
+    linear-gradient(black, black) no-clip subtract,
+    linear-gradient(to right, black, transparent) 0 0 / var(--doc-tabs-fade-start) 100% no-repeat no-clip,
+    linear-gradient(to right, transparent, black) 100% 0 / var(--doc-tabs-fade-end) 100% no-repeat no-clip;
+  animation:
+    doc-tabs-reveal-start linear both,
+    doc-tabs-hide-end linear both;
+  animation-timeline: scroll(self inline);
+  animation-range:
+    0 var(--doc-tabs-fade-size),
+    calc(100% - var(--doc-tabs-fade-size)) 100%;
 }
 
 .document-tab {
+  position: relative;
   display: flex;
+  align-items: center;
   flex-shrink: 0;
   border-right: 1px solid var(--editor-divider);
   color: var(--editor-muted);
+  transition:
+    background-color var(--editor-control-transition) ease,
+    color var(--editor-control-transition) ease;
+}
+
+.document-tab:not(.active):hover {
+  background: color-mix(in oklab, var(--editor-surface) 55%, transparent);
+  color: var(--editor-text);
 }
 
 .document-tab.active {
   background: var(--editor-code-bg);
   color: var(--editor-text);
+}
+
+.document-tab.active::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2px solid var(--editor-accent);
+  pointer-events: none;
 }
 
 .document-tab button {
@@ -76,28 +129,83 @@
 }
 
 .document-tab [role='tab'] {
-  padding: 6px 8px 6px 12px;
-  max-width: 190px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 6px 0 10px;
+  max-width: 210px;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.document-tab [role='tab']:focus-visible {
+  outline: 1.5px solid var(--editor-accent);
+  outline-offset: -2px;
+  border-radius: 3px;
+}
+
+.document-tab .tab-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.document-tab .tab-icon .icon {
+  width: 14px;
+  height: 14px;
+}
+
 .document-tab .tab-close {
-  --editor-icon-button-size: 22px;
+  --editor-icon-button-size: 20px;
   align-self: center;
-  margin-right: 2px;
+  margin-right: 4px;
   font-size: 12px;
+  border-radius: 4px;
+  opacity: 0;
+  color: var(--editor-muted);
+  transition:
+    opacity var(--editor-control-transition) ease,
+    background-color var(--editor-control-transition) ease,
+    color var(--editor-control-transition) ease;
+}
+
+.document-tab.active .tab-close,
+.document-tab[data-dirty='true'] .tab-close,
+.document-tab:hover .tab-close,
+.document-tab:focus-within .tab-close {
+  opacity: 1;
+}
+
+.document-tab[data-dirty='true'] .tab-close {
+  color: var(--editor-accent);
+  font-size: 9px;
 }
 
 .document-tab .tab-close:hover {
   background: var(--editor-hover);
+  color: var(--editor-text);
 }
 
 .document-actions {
   display: flex;
   align-items: center;
-  padding: 0 4px;
+  gap: 2px;
+  padding: 0 6px;
+  flex-shrink: 0;
+}
+
+.document-actions .icon-button {
+  --editor-icon-button-size: 24px;
+  color: var(--editor-muted);
+}
+
+.document-actions .icon-button:hover:not(:disabled) {
+  color: var(--editor-text);
+}
+
+.document-actions .icon {
+  width: 15px;
+  height: 15px;
 }
 
 #dialogue-legend:empty {
@@ -105,6 +213,9 @@
 }
 
 #dialogue-legend:not(:empty) {
-  min-height: 22px;
-  padding: 2px 10px;
+  min-height: 24px;
+  padding: 3px 12px;
+  align-items: center;
+  border-bottom: 1px solid var(--editor-divider);
+  background: var(--editor-surface);
 }

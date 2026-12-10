@@ -70,10 +70,15 @@ export class SettingsView extends EditorElement {
         <h2 id="settings-title">设置</h2>
         <div class="settings-search">
           ${unsafeHTML(icon('search'))}
-          <input type="search" aria-label="搜索设置" placeholder="搜索设置…" .value=${live(this.query)} @input=${(event: Event) => {
+          <input type="text" aria-label="搜索设置" placeholder="搜索设置…" autocomplete="off" spellcheck="false" .value=${live(this.query)} @input=${(event: Event) => {
             this.query = (event.target as HTMLInputElement).value
             this.requestUpdate()
           }}>
+          <button type="button" class="icon-button settings-search-clear" aria-label="清空搜索" title="清空搜索" ?hidden=${!this.query} @click=${() => {
+            this.query = ''
+            this.requestUpdate()
+            void this.updateComplete.then(() => this.querySelector<HTMLInputElement>('[aria-label="搜索设置"]')?.focus())
+          }}>${unsafeHTML(icon('close'))}</button>
         </div>
         ${iconButtonView('关闭设置', html`${unsafeHTML(icon('close'))}`, this.close, { size: 'comfortable' })}
       </header>
@@ -85,7 +90,7 @@ export class SettingsView extends EditorElement {
             this.requestUpdate()
           }}>已修改 <span>${settings.filter(setting => preferences.value[setting.key] !== defaults[setting.key]).length}</span></button>
         </nav>
-        <main class="settings-content" tabindex="0" aria-label=${heading}>
+        <section class="settings-content" tabindex="0" aria-label=${heading}>
           <div class="settings-section-heading"><h3>${heading}</h3><span>${searching ? `${matched.length} 项` : categories.find(category => category.id === this.category)!.description}</span></div>
           ${!searching && this.category === 'appearance'
             ? html`
@@ -105,7 +110,7 @@ export class SettingsView extends EditorElement {
             ${!matched.length ? html`<qua-empty-state heading="没有匹配的设置" description="试试“字体”“终端”或“预览”。"></qua-empty-state>` : nothing}
           `}
           ${!searching && this.category === 'workspace' ? html`<div class="settings-layout-reset"><div><strong>工作区布局</strong><p>将视图放回默认位置，保留打开的文件和终端。</p></div>${buttonView('重置布局', this.resetLayout)}</div>` : nothing}
-        </main>
+        </section>
       </div>
       <footer class="settings-footer"><span role="status">${preferences.persisted ? '保存在本机，修改立即生效' : '本机存储不可用，设置仅在本次运行生效'}</span>${buttonView('恢复默认设置', () => this.resetSettings(), { id: 'settings-reset', variant: 'quiet' })}</footer>
     `
@@ -128,7 +133,7 @@ export class SettingsView extends EditorElement {
       this.requestUpdate()
     }
     return html`<div class="settings-row" data-modified=${String(changed)}>
-      <div class="settings-row-copy"><label for=${id}>${setting.title}${changed ? html`<span class="settings-changed-mark" title="已修改" aria-label="已修改"></span>` : nothing}</label><p id=${`${id}-description`}>${setting.description}</p></div>
+      <div class="settings-row-copy"><label for=${id}>${setting.title}${changed ? html`<span class="settings-changed-mark" title="已修改" aria-hidden="true"></span>` : nothing}</label><p id=${`${id}-description`}>${setting.description}</p></div>
       <div class="settings-row-control">
         ${typeof value === 'boolean'
           ? html`<input class="editor-switch" type="checkbox" role="switch" id=${id} aria-label=${setting.title} aria-describedby=${`${id}-description`} .checked=${live(value)} @change=${update}>`

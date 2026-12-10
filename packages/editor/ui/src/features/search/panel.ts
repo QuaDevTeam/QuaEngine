@@ -1,6 +1,8 @@
 import type { EditorBridge, EditorProject, EditorSearchMatch } from '@quajs/editor-core'
 import { disclosure, element, nothing } from '@quajs/editor-controls'
 import { html, render } from 'lit'
+import { unsafeHTML } from 'lit/directives/unsafe-html.js'
+import { icon } from '../../shared/icons'
 import { VirtualList } from '../../shared/virtual-list'
 
 type SearchRow = { path: string, count: number } | EditorSearchMatch
@@ -19,8 +21,9 @@ export class SearchPanel {
   private readonly results: HTMLElement
 
   constructor(private readonly host: HTMLElement, private readonly bridge: EditorBridge, private readonly open: (path: string, line: number, column: number) => void) {
-    render(html`<div class="search-controls"><div class="search-query search-field"><input id="content-search" aria-label="搜索项目内容" placeholder="搜索项目内容"><div class="search-options" role="group" aria-label="搜索匹配选项"><button id="search-case" class="search-option" aria-label="区分大小写" title="区分大小写" aria-pressed="false">Aa</button><button id="search-word" class="search-option" aria-label="全词匹配（词边界）" title="全词匹配（词边界）：cat 不匹配 catalog 或 cat_2" aria-pressed="false"><span class="whole-word-symbol" aria-hidden="true">ab</span></button><button id="search-regex" class="search-option" aria-label="正则表达式" title="正则表达式（Rust regex）" aria-pressed="false">.*</button></div></div>${disclosure('包含 / 排除文件', html`<label>包含<input id="search-include" placeholder="例如 **/*.qs, **/*.ts"></label><label>排除<input id="search-exclude" placeholder="例如 **/generated/**"></label>`)}<div class="search-meta"><span id="search-summary" role="status"></span><button id="search-cancel" hidden>取消</button></div></div><div id="search-results" aria-label="搜索结果"></div>`, host)
+    render(html`<div class="search-controls"><div class="search-query search-field"><input id="content-search" aria-label="搜索项目内容" placeholder="搜索项目内容"><button id="search-clear" type="button" class="icon-button" aria-label="清空搜索" title="清空搜索" hidden>${unsafeHTML(icon('close'))}</button><div class="search-options" role="group" aria-label="搜索匹配选项"><button id="search-case" type="button" class="search-option" aria-label="区分大小写" title="区分大小写" aria-pressed="false">Aa</button><button id="search-word" type="button" class="search-option" aria-label="全词匹配（词边界）" title="全词匹配（词边界）：cat 不匹配 catalog 或 cat_2" aria-pressed="false"><span class="whole-word-symbol" aria-hidden="true">ab</span></button><button id="search-regex" type="button" class="search-option" aria-label="正则表达式" title="正则表达式（Rust regex）" aria-pressed="false">.*</button></div></div>${disclosure('包含 / 排除文件', html`<label>包含<input id="search-include" placeholder="例如 **/*.qs, **/*.ts"></label><label>排除<input id="search-exclude" placeholder="例如 **/generated/**"></label>`)}<div class="search-meta"><span id="search-summary" role="status"></span><button id="search-cancel" type="button" hidden>取消</button></div></div><div id="search-results" aria-label="搜索结果"></div>`, host)
     this.query = host.querySelector('#content-search')!
+    const clearButton = host.querySelector<HTMLButtonElement>('#search-clear')!
     this.summary = host.querySelector('#search-summary')!
     this.results = host.querySelector('#search-results')!
     this.results.setAttribute('role', 'tree')
@@ -37,14 +40,31 @@ export class SearchPanel {
           this.activate(row)
         }}>
         ${'count' in row
-          ? `${this.collapsed.has(row.path) ? '▸' : '▾'} ${row.path}  (${row.count})`
+          ? html`<span class=${`tree-chevron${this.collapsed.has(row.path) ? '' : ' expanded'}`} aria-hidden="true">${unsafeHTML(icon('chevron'))}</span><span class="search-file-path">${row.path}</span><span class="search-count">${row.count}</span>`
           : html`<span class="line-number">${row.line}</span><span>${row.text.slice(Math.max(0, row.start - 35), row.start)}<mark>${row.text.slice(row.start, row.end) || '│'}</mark>${row.text.slice(row.end, row.end + 180)}</span>`}
       </button>`))
+    clearButton.onclick = () => {
+      this.query.value = ''
+      clearButton.hidden = true
+      this.cancel('')
+      this.matches = []
+      this.render()
+      this.query.focus()
+    }
+    this.query.addEventListener('input', () => {
+      clearButton.hidden = !this.query.value
+    })
     host.querySelectorAll('input').forEach(input => input.addEventListener('input', () => this.schedule()))
     this.query.addEventListener('keydown', (event) => {
+      if (event.isComposing || event.keyCode === 229)
+        return
       if (event.key === 'Enter') {
         clearTimeout(this.timer)
         void this.search()
+      }
+      else if (event.key === 'Escape' && this.query.value) {
+        event.preventDefault()
+        clearButton.click()
       }
       else if (event.key === 'ArrowDown' && this.rows.length) {
         event.preventDefault()

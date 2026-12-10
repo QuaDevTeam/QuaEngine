@@ -14,8 +14,17 @@
 .scene-debug-details button {
   font-size: 11px;
 }
+.scene-debug-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--editor-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
 .scene-debug-toolbar input {
   width: 72px;
+  accent-color: var(--editor-accent);
 }
 .scene-debug-message {
   color: var(--editor-muted);
@@ -169,4 +178,13 @@
 .scene-debug-runtime dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+@container editor-panel (width < 600px) {
+  .scene-debug-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .scene-audio-list {
+    border-left: 0;
+    border-top: 1px solid var(--editor-divider);
+  }
 }

@@ -274,3 +274,18 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+@container editor-panel (width < 640px) {
+  .storage-search {
+    min-width: 72px;
+  }
+  .storage-layout {
+    grid-template-columns: 124px minmax(0, 1fr);
+    grid-template-rows: minmax(100px, 1fr) minmax(96px, 0.9fr);
+  }
+  .storage-value {
+    grid-column: 1 / -1;
+    border-left: 0;
+    border-top: 1px solid var(--editor-divider);
+  }
+}

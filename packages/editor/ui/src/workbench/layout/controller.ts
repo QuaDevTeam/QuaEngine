@@ -92,12 +92,18 @@ export class DockWorkbench {
       this.render()
     })
     this.dialog.addEventListener('close', () => this.notifyLayout())
-    this.dialog.addEventListener('click', (event) => {
-      if (event.target === this.dialog) {
-        const rect = this.dialog.getBoundingClientRect()
-        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)
-          this.dialog.close()
-      }
+    let pressedOutside = false
+    const outsideDialog = (event: PointerEvent) => {
+      const rect = this.dialog.getBoundingClientRect()
+      return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom
+    }
+    this.dialog.addEventListener('pointerdown', (event) => {
+      pressedOutside = event.target === this.dialog && outsideDialog(event)
+    })
+    this.dialog.addEventListener('pointerup', (event) => {
+      if (pressedOutside && event.target === this.dialog && outsideDialog(event))
+        this.dialog.close()
+      pressedOutside = false
     })
     document.addEventListener('dragstart', (event) => {
       const target = (event.target as HTMLElement).closest<HTMLElement>('[data-dock-view]')
@@ -169,6 +175,12 @@ export class DockWorkbench {
     close.classList.add('dock-tab-close')
     close.onclick = () => this.close(definition.id)
     renderView(html`${tab}${close}`, label)
+    label.addEventListener('auxclick', (event) => {
+      if (event.button === 1) {
+        event.preventDefault()
+        this.close(definition.id)
+      }
+    })
     label.addEventListener('contextmenu', (event) => {
       event.preventDefault()
       event.stopPropagation()

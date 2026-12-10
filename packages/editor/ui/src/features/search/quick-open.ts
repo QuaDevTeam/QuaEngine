@@ -1,6 +1,8 @@
 import type { EditorFileEntry, EditorProject } from '@quajs/editor-core'
 import { element as createElement, html as template } from '@quajs/editor-controls'
-import { html, render } from 'lit'
+import { html, nothing, render } from 'lit'
+import { unsafeHTML } from 'lit/directives/unsafe-html.js'
+import { icon } from '../../shared/icons'
 import { VirtualList } from '../../shared/virtual-list'
 import { fuzzyScore } from '../explorer/model'
 
@@ -8,6 +10,7 @@ import { fuzzyScore } from '../explorer/model'
 export class QuickOpen {
   readonly dialog = createElement<HTMLDialogElement>(template`<dialog></dialog>`)
   private readonly input: HTMLInputElement
+  private readonly clearButton: HTMLButtonElement
   private readonly list: VirtualList<EditorFileEntry>
   private project?: EditorProject
   private rows: EditorFileEntry[] = []
@@ -19,22 +22,49 @@ export class QuickOpen {
   constructor(private readonly open: (entry: EditorFileEntry, line?: number, column?: number) => void, private readonly visibilityChanged: () => void) {
     this.dialog.id = 'quick-open'
     this.dialog.setAttribute('aria-label', '快速打开文件')
-    render(html`<input id="quick-open-input" role="combobox" aria-label="快速打开文件" aria-autocomplete="list" aria-expanded="true" aria-controls="quick-open-results" placeholder="输入文件名或路径，可附加 :行:列"><div id="quick-open-results" role="listbox" aria-label="匹配的文件"></div><p id="quick-open-empty" hidden>没有匹配的文件</p><div class="quick-open-help">↑↓ 选择 Enter 打开 Esc 返回</div>`, this.dialog)
+    render(html`
+      <div class="quick-open-search">
+        ${unsafeHTML(icon('search'))}
+        <input id="quick-open-input" role="combobox" aria-label="快速打开文件" aria-autocomplete="list" aria-expanded="true" aria-controls="quick-open-results" placeholder="输入文件名或路径，可附加 :行:列" autocomplete="off" spellcheck="false">
+        <button id="quick-open-clear" type="button" class="icon-button" aria-label="清空搜索" title="清空搜索" hidden>${unsafeHTML(icon('close'))}</button>
+      </div>
+      <div id="quick-open-results" role="listbox" aria-label="匹配的文件"></div>
+      <p id="quick-open-empty" hidden>没有匹配的文件</p>
+      <div class="quick-open-help"><kbd>↑</kbd><kbd>↓</kbd> 选择 <kbd>Enter</kbd> 打开 <kbd>Esc</kbd> 返回</div>
+    `, this.dialog)
     document.body.append(this.dialog)
     this.input = this.dialog.querySelector('input')!
+    this.clearButton = this.dialog.querySelector('#quick-open-clear')!
     const host = this.dialog.querySelector<HTMLElement>('#quick-open-results')!
-    this.list = new VirtualList(host, 42, (entry, index) => createElement(html`
-      <button type="button" id=${`quick-result-${index}`} class=${`quick-result${index === this.selected ? ' selected' : ''}`} data-path=${entry.path}
-        role="option" aria-selected=${String(index === this.selected)} tabindex="-1"
-        @mousedown=${(event: MouseEvent) => event.preventDefault()} @click=${() => this.accept(index)}>
-        <span>${entry.path.slice(entry.path.lastIndexOf('/') + 1)}</span><small>${entry.path}</small>
-      </button>`))
+    this.list = new VirtualList(host, 42, (entry, index) => {
+      const slash = entry.path.lastIndexOf('/')
+      const name = slash >= 0 ? entry.path.slice(slash + 1) : entry.path
+      const dir = slash >= 0 ? entry.path.slice(0, slash) : ''
+      const iconName = entry.kind === 'document' && /\.(?:qs|[cm]?[jt]sx?)$/i.test(entry.path) ? 'code' : entry.kind || 'other'
+      return createElement(html`
+        <button type="button" id=${`quick-result-${index}`} class=${`quick-result${index === this.selected ? ' selected' : ''}`} data-path=${entry.path}
+          role="option" aria-selected=${String(index === this.selected)} tabindex="-1" title=${entry.path}
+          @mousedown=${(event: MouseEvent) => event.preventDefault()} @click=${() => this.accept(index)}>
+          <span class=${`quick-result-icon kind-${entry.kind}`}>${unsafeHTML(icon(iconName))}</span>
+          <span class="quick-result-text">
+            <span class="quick-result-name">${name}</span>
+            ${dir ? html`<small>${dir}</small>` : nothing}
+          </span>
+        </button>`)
+    })
+    this.clearButton.onclick = () => {
+      this.input.value = ''
+      clearTimeout(this.timer)
+      this.search()
+      this.input.focus()
+    }
     this.input.oninput = () => {
+      this.clearButton.hidden = !this.input.value
       clearTimeout(this.timer)
       this.timer = setTimeout(() => this.search(), 60)
     }
     this.input.onkeydown = (event) => {
-      if (event.isComposing)
+      if (event.isComposing || event.keyCode === 229)
         return
       if (this.timer && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
         clearTimeout(this.timer)
@@ -51,12 +81,18 @@ export class QuickOpen {
         this.accept(this.selected)
       }
     }
-    this.dialog.addEventListener('click', (event) => {
-      if (event.target === this.dialog) {
-        const rect = this.dialog.getBoundingClientRect()
-        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)
-          this.dialog.close()
-      }
+    let pressedOutside = false
+    const outsideDialog = (event: PointerEvent) => {
+      const rect = this.dialog.getBoundingClientRect()
+      return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom
+    }
+    this.dialog.addEventListener('pointerdown', (event) => {
+      pressedOutside = event.target === this.dialog && outsideDialog(event)
+    })
+    this.dialog.addEventListener('pointerup', (event) => {
+      if (pressedOutside && event.target === this.dialog && outsideDialog(event))
+        this.dialog.close()
+      pressedOutside = false
     })
     this.dialog.addEventListener('close', () => {
       clearTimeout(this.timer)
@@ -89,6 +125,7 @@ export class QuickOpen {
     if (!this.dialog.open) {
       this.previous = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
       this.input.value = ''
+      this.clearButton.hidden = true
       this.dialog.showModal()
       this.visibilityChanged()
       this.search()
@@ -98,6 +135,7 @@ export class QuickOpen {
 
   private search(retainPath?: string): void {
     this.timer = undefined
+    this.clearButton.hidden = !this.input.value
     const query = this.input.value.replace(/:\d+(?::\d+)?$/u, '').trim()
     const entries = this.project?.entries || []
     this.rows = query
@@ -105,7 +143,7 @@ export class QuickOpen {
       : [...this.recent.map(path => entries.find(entry => entry.path === path)).filter((entry): entry is EditorFileEntry => Boolean(entry)), ...entries.filter(entry => !this.recent.includes(entry.path))].slice(0, 100)
     const retained = retainPath ? this.rows.findIndex(entry => entry.path === retainPath) : -1
     this.selected = Math.max(0, retained)
-    this.list.host.style.height = `${Math.max(1, Math.min(10, this.rows.length)) * 42}px`
+    this.list.host.style.height = this.rows.length ? `${Math.min(10, this.rows.length) * 42}px` : '0px'
     this.list.set(this.rows, retained < 0, this.rows.length ? this.selected : -1)
     if (retained >= 0)
       this.list.revealSelection(retained)

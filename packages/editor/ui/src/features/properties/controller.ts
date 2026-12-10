@@ -20,8 +20,8 @@ export class VisualScriptEditor {
   private trackedModel?: monaco.editor.ITextModel
   private readonly message = element(html`<p class="visual-message" role="status"></p>`)
   private readonly navigation = editorSelect()
-  private readonly previous = button('‹', () => this.select(this.selected - 1))
-  private readonly next = button('›', () => this.select(this.selected + 1))
+  private readonly previous = iconButton('chevronLeft', '上一语句')
+  private readonly next = iconButton('chevron', '下一语句')
   private readonly body = element(html`<div class="visual-body"></div>`)
   private readonly pane: HTMLElement
   private readonly container: HTMLElement
@@ -43,15 +43,11 @@ export class VisualScriptEditor {
     const control = iconButton('grid', '打开语句属性')
     control.onclick = this.revealProperties
     renderView(control, this.modes)
-    this.previous.classList.add('icon-button')
-    this.next.classList.add('icon-button')
-    this.previous.title = '上一语句'
-    this.next.title = '下一语句'
+    this.previous.onclick = () => this.select(this.selected - 1)
+    this.next.onclick = () => this.select(this.selected + 1)
     this.navigation.setAttribute('aria-label', '当前语句')
     renderView(html`<option value="-1">未选择语句</option>`, this.navigation)
     this.navigation.onchange = () => this.select(Number(this.navigation.value))
-    this.previous.setAttribute('aria-label', '上一语句')
-    this.next.setAttribute('aria-label', '下一语句')
     renderView(html`<div class="visual-toolbar">${this.previous}${this.navigation}${this.next}</div>${this.message}${this.body}`, this.pane)
     this.pane.addEventListener('focusout', (event) => {
       if (event.relatedTarget instanceof Node && this.pane.contains(event.relatedTarget))

@@ -19,11 +19,11 @@ class WorkbenchShell extends EditorElement {
       <div id="editor-splitter" class="splitter vertical" role="separator" aria-label="调整编辑器与预览宽度" aria-orientation="vertical" tabindex="0"></div>
       <qua-preview-pane></qua-preview-pane>
     </main>
-    <section id="plugin-marketplace" role="tabpanel" aria-labelledby="activity-extensions" hidden></section><section id="novel-writer" role="tabpanel" aria-labelledby="activity-writer" hidden><div class="writer-loading"><p id="writer-message" role="status">正在打开 Novel Writer…</p><button id="writer-retry" hidden>重试</button></div></section>
+    <section id="plugin-marketplace" role="tabpanel" aria-labelledby="activity-extensions" hidden></section><section id="novel-writer" role="tabpanel" aria-labelledby="activity-writer" hidden><div class="writer-loading"><p id="writer-message" role="status">正在打开 Novel Writer…</p><button type="button" id="writer-retry" hidden>重试</button></div></section>
   </div>
   <div id="panel-splitter" class="splitter horizontal" role="separator" aria-label="调整底部面板高度" aria-orientation="horizontal" tabindex="0"></div>
 ${panelsTemplate()}
-  <footer class="workbench-statusbar"><button id="git-branch" disabled title="源代码管理"></button><span id="status" role="status">就绪</span><div id="context-status"></div><span id="cursor-position"></span><span id="asset-status" role="status" aria-label="所选资源信息" hidden></span><button id="editor-update" class="icon-button" data-phase="idle" aria-label="编辑器更新：暂无" title="编辑器更新：暂无" hidden>${unsafeHTML(icon('download'))}</button><button id="check-indicator" class="icon-button" data-phase="idle" aria-label="静态检查：等待项目" title="静态检查：等待项目">${unsafeHTML(icon('check'))}</button></footer>
+  <footer class="workbench-statusbar"><button type="button" id="git-branch" disabled title="源代码管理"></button><span id="status" role="status">就绪</span><div id="context-status"></div><span id="cursor-position"></span><span id="asset-status" role="status" aria-label="所选资源信息" hidden></span><button type="button" id="editor-update" class="icon-button" data-phase="idle" aria-label="编辑器更新：暂无" title="编辑器更新：暂无" hidden>${unsafeHTML(icon('download'))}</button><button type="button" id="check-indicator" class="icon-button" data-phase="idle" aria-label="静态检查：等待项目" title="静态检查：等待项目">${unsafeHTML(icon('check'))}</button></footer>
 `
   }
 }

@@ -70,6 +70,10 @@
   color: var(--editor-muted);
 }
 
+.git-toolbar-actions .icon-button:hover:not(:disabled) {
+  color: var(--editor-text);
+}
+
 .git-toolbar-actions .icon {
   width: 15px;
   height: 15px;
@@ -90,8 +94,8 @@
 
 .git-commit-row {
   display: flex;
-  align-items: stretch;
-  gap: 5px;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 #git-commit-message {
@@ -101,7 +105,7 @@
   min-height: 32px;
   max-height: 128px;
   resize: none;
-  margin: 0 0 7px;
+  margin: 0;
   padding: 6px 8px;
   font: inherit;
   font-size: 12px;
@@ -119,16 +123,24 @@
 }
 
 #git-commit {
+  --editor-icon-button-size: 32px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 30px;
-  width: 30px;
-  height: auto;
-  padding: 3px;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border-radius: var(--editor-radius);
   background: var(--editor-accent-bg);
   border-color: var(--editor-accent);
+  color: var(--editor-text);
+}
+
+#git-commit:hover:not(:disabled) {
+  background: var(--editor-primary);
+  border-color: var(--editor-primary);
+  color: var(--editor-on-primary);
 }
 
 #git-commit .icon {
@@ -146,10 +158,11 @@
 
 #git-branch-picker {
   margin: 2px 10px 8px;
-  padding: 7px;
+  padding: 8px;
   border: 1px solid var(--editor-border);
-  border-radius: 3px;
+  border-radius: var(--editor-radius);
   background: var(--editor-raised);
+  box-shadow: 0 8px 24px var(--editor-shadow);
   flex-shrink: 0;
 }
 

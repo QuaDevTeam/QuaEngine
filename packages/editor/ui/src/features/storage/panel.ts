@@ -37,12 +37,12 @@ export class PreviewStorage {
     private readonly bridge: EditorBridge,
   ) {
     render(html`<div class="storage-toolbar" role="toolbar" aria-label="存储操作">
-      <span id="storage-target">存储</span><button id="storage-refresh" class="icon-button"></button>
+      <span id="storage-target">存储</span><button type="button" id="storage-refresh" class="icon-button"></button>
       <label class="storage-search">${unsafeHTML(icon('search'))}<input id="storage-filter" placeholder="筛选 Key / 路径" aria-label="筛选存储记录" spellcheck="false" autocomplete="off"></label>
       <span id="storage-resident-legend" title="绿色背景：资源字节驻留内存" hidden><i></i>内存</span>
       <span id="storage-status" role="status" hidden></span>
-      <span id="storage-page"></span><button id="storage-previous" class="icon-button"></button><button id="storage-next" class="icon-button"></button>
-    </div><div class="storage-layout"><nav id="storage-sources" aria-label="预览存储位置"></nav><div class="storage-records"><div class="storage-table-scroll"><table id="storage-table" aria-label="存储记录"></table></div></div><section class="storage-value"><div class="storage-detail-toolbar" role="toolbar" aria-label="记录内容操作"><span id="storage-detail-label">内容</span><div class="storage-view-toggle"><button id="storage-tree" class="icon-button" aria-pressed="true"></button><button id="storage-raw" class="icon-button" aria-pressed="false"></button></div><button id="storage-copy" class="icon-button"></button></div><div id="storage-detail"></div></section></div>`, host)
+      <span id="storage-page"></span><button type="button" id="storage-previous" class="icon-button"></button><button type="button" id="storage-next" class="icon-button"></button>
+    </div><div class="storage-layout"><nav id="storage-sources" aria-label="预览存储位置"></nav><div class="storage-records"><div class="storage-table-scroll"><table id="storage-table" aria-label="存储记录"></table></div></div><section class="storage-value"><div class="storage-detail-toolbar" role="toolbar" aria-label="记录内容操作"><span id="storage-detail-label">内容</span><div class="storage-view-toggle"><button type="button" id="storage-tree" class="icon-button" aria-pressed="true"></button><button type="button" id="storage-raw" class="icon-button" aria-pressed="false"></button></div><button type="button" id="storage-copy" class="icon-button"></button></div><div id="storage-detail"></div></section></div>`, host)
     const element = <T extends HTMLElement>(id: string) =>
       host.querySelector<T>(`#${id}`)!
     this.sidebar = element('storage-sources')

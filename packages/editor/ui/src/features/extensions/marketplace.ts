@@ -7,7 +7,7 @@ import type {
   EditorProject,
   EditorSourceEdit,
 } from '@quajs/editor-core'
-import { element, html, nothing, render, repeat } from '@quajs/editor-controls'
+import { disclosure, element, html, nothing, render, repeat } from '@quajs/editor-controls'
 import { unsafeHTML } from 'lit/directives/unsafe-html.js'
 import { workbenchEmpty } from '../../shared/empty-state'
 import { icon } from '../../shared/icons'
@@ -31,6 +31,8 @@ export class MarketplaceWorkspace {
   private readonly host = document.getElementById('plugin-marketplace')!
   private readonly button = document.getElementById('activity-extensions')!
   private readonly search = element<HTMLInputElement>(html`<input>`)
+  private readonly searchClear = element<HTMLButtonElement>(html`<button type="button" class="icon-button market-search-clear" aria-label="清空搜索" title="清空搜索" hidden>${unsafeHTML(icon('close'))}</button>`)
+  private readonly searchBox = element(html`<div class="market-search"></div>`)
   private readonly list = element(html`<div class="market-list" aria-label="插件列表"></div>`)
   private readonly detail = element(html`<div class="market-detail"></div>`)
   private readonly subtitle = element(html`<p></p>`)
@@ -51,13 +53,36 @@ export class MarketplaceWorkspace {
     this.publisher = new PluginPublisherView(bridge, applyEdit)
     render(unsafeHTML(icon('extensions')), this.button)
     this.button.onclick = () => this.show(true)
-    this.search.type = 'search'
+    this.search.type = 'text'
+    this.search.autocomplete = 'off'
+    this.search.spellcheck = false
     this.search.placeholder = '搜索插件或输入 npm 包名'
     this.search.setAttribute('aria-label', '搜索插件或输入 npm 包名')
+    const syncClear = () => {
+      this.searchClear.hidden = !this.search.value
+    }
     this.search.oninput = () => {
+      syncClear()
       clearTimeout(this.timer)
       this.timer = setTimeout(() => void this.refresh(), 250)
     }
+    this.search.onkeydown = (event) => {
+      if (event.key === 'Escape' && this.search.value) {
+        event.preventDefault()
+        this.search.value = ''
+        syncClear()
+        clearTimeout(this.timer)
+        void this.refresh()
+      }
+    }
+    this.searchClear.onclick = () => {
+      this.search.value = ''
+      syncClear()
+      clearTimeout(this.timer)
+      void this.refresh()
+      this.search.focus()
+    }
+    render(html`${unsafeHTML(icon('search'))}${this.search}${this.searchClear}`, this.searchBox)
     this.registry.type = this.source.type = 'url'
     this.registry.placeholder = 'https://registry.quaengine.com'
     this.registry.setAttribute('aria-label', 'Plugin Registry 服务地址')
@@ -92,6 +117,7 @@ export class MarketplaceWorkspace {
           this.renderList()
           this.detail.hidden = mode === 'publish'
           this.publisher.host.hidden = mode !== 'publish'
+          this.searchBox.hidden = mode === 'publish'
           this.search.hidden = mode === 'publish'
           if (mode === 'publish') {
             void this.publisher.refresh()
@@ -101,9 +127,9 @@ export class MarketplaceWorkspace {
             this.search.focus()
           }
         }}>${label}</button>`)}
-      </div>${this.search}${this.list}</aside>${this.detail}${this.publisher.host}</div>
+      </div>${this.searchBox}${this.list}</aside>${this.detail}${this.publisher.host}</div>
       ${this.progress}${this.cancel}
-      <details class="market-source"><summary>目录源</summary>
+      ${disclosure('目录源', html`
         <form @submit=${(event: SubmitEvent) => {
           event.preventDefault()
           void configure(event.currentTarget as HTMLFormElement, () => bridge.setPluginRegistry(this.registry.value.trim()))
@@ -116,7 +142,7 @@ export class MarketplaceWorkspace {
         }}>
           ${this.source}<button type="submit">应用</button><button type="button" @click=${(event: Event) => void configure((event.currentTarget as HTMLButtonElement).form!, () => bridge.setPluginCatalog(''))}>恢复官方目录</button>
         </form>
-      </details>
+      `, { className: 'market-source' })}
     `, this.host)
     this.modes.push(...this.host.querySelectorAll<HTMLButtonElement>('.market-tabs button'))
     bridge.onPluginInstall((event) => {

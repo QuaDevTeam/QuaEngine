@@ -31,7 +31,7 @@ export class GitPanel {
 
   constructor(private readonly host: HTMLElement, private readonly bridge: EditorBridge, private readonly showDiff: (diff: EditorGitDiff) => void, private readonly open: (path: string) => void, private readonly saveAll: () => Promise<void>) {
     render('Git', this.footer)
-    render(html`<div class="git-toolbar-actions" id="git-actions" role="toolbar" aria-label="源代码管理操作"><button id="git-choose-branch" class="icon-button" title="切换分支" aria-label="切换分支">${unsafeHTML(icon('branch'))}</button><button id="git-view-mode" class="icon-button" title="切换为列表视图" aria-label="切换为列表视图"></button><button id="git-collapse" class="icon-button" title="折叠全部" aria-label="折叠全部">${unsafeHTML(icon('collapse'))}</button><button id="git-refresh" class="icon-button" title="刷新 Git 状态" aria-label="刷新 Git 状态">${unsafeHTML(icon('refresh'))}</button></div><div id="git-branch-picker" hidden><div class="git-branch-picker-row"><select id="git-branches" aria-label="本地分支"></select><button id="git-switch">切换</button></div><div class="git-branch-picker-row"><input id="git-new-branch" aria-label="新分支名称" placeholder="新建分支名称"><button id="git-create-branch">创建并切换</button></div></div><div id="git-controls" hidden><div class="git-commit-row"><textarea id="git-commit-message" rows="1" aria-label="提交说明" placeholder="提交说明（⌘/Ctrl+Enter 提交）" maxlength="10000" spellcheck="false"></textarea><button id="git-commit" class="icon-button" title="提交已暂存更改（⌘/Ctrl+Enter）" aria-label="提交已暂存更改" disabled>${unsafeHTML(icon('check'))}</button></div></div><div id="git-message" role="status"></div><div class="git-summary-row"><span id="git-summary">Git</span></div><input id="git-filter" aria-label="筛选 Git 更改" placeholder="筛选更改的文件…"><div id="git-files" role="tree" tabindex="0" aria-label="Git 文件变更"></div><div id="git-filter-empty" hidden>没有匹配的更改</div>`, host)
+    render(html`<div class="git-toolbar-actions" id="git-actions" role="toolbar" aria-label="源代码管理操作"><button type="button" id="git-choose-branch" class="icon-button" title="切换分支" aria-label="切换分支">${unsafeHTML(icon('branch'))}</button><button type="button" id="git-view-mode" class="icon-button" title="切换为列表视图" aria-label="切换为列表视图"></button><button type="button" id="git-collapse" class="icon-button" title="折叠全部" aria-label="折叠全部">${unsafeHTML(icon('collapse'))}</button><button type="button" id="git-refresh" class="icon-button" title="刷新 Git 状态" aria-label="刷新 Git 状态">${unsafeHTML(icon('refresh'))}</button></div><div id="git-branch-picker" hidden><div class="git-branch-picker-row"><select id="git-branches" aria-label="本地分支"></select><button type="button" id="git-switch">切换</button></div><div class="git-branch-picker-row"><input id="git-new-branch" aria-label="新分支名称" placeholder="新建分支名称"><button type="button" id="git-create-branch">创建并切换</button></div></div><div id="git-controls" hidden><div class="git-commit-row"><textarea id="git-commit-message" rows="1" aria-label="提交说明" placeholder="提交说明（⌘/Ctrl+Enter 提交）" maxlength="10000" spellcheck="false"></textarea><button type="button" id="git-commit" class="icon-button" title="提交已暂存更改（⌘/Ctrl+Enter）" aria-label="提交已暂存更改" disabled>${unsafeHTML(icon('check'))}</button></div></div><div id="git-message" role="status"></div><div class="git-summary-row"><span id="git-summary">Git</span></div><input id="git-filter" aria-label="筛选 Git 更改" placeholder="筛选更改的文件…"><div id="git-files" role="tree" tabindex="0" aria-label="Git 文件变更"></div><div id="git-filter-empty" hidden>没有匹配的更改</div>`, host)
     this.message = this.element('git-message')
     this.commit = this.element('git-commit')
     this.text = this.element('git-commit-message')
@@ -93,7 +93,7 @@ export class GitPanel {
       this.updateCommit()
     }
     this.text.onkeydown = (event) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.isComposing) {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault()
         this.commit.click()
       }
@@ -109,6 +109,19 @@ export class GitPanel {
     })
     this.element('git-switch').onclick = () => void this.perform(root => this.switchBranch(root, this.element<HTMLSelectElement>('git-branches').value, false))
     this.element('git-create-branch').onclick = () => void this.perform(root => this.switchBranch(root, this.element<HTMLInputElement>('git-new-branch').value.trim(), true))
+    this.element<HTMLInputElement>('git-new-branch').onkeydown = (event) => {
+      if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault()
+        this.element<HTMLButtonElement>('git-create-branch').click()
+      }
+    }
+    this.element('git-branch-picker').addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        this.element('git-branch-picker').hidden = true
+        this.element<HTMLButtonElement>('git-choose-branch').focus()
+      }
+    })
     document.querySelector('.sidebar-heading')!.append(this.element('git-actions'))
     bridge.onGitChange(state => this.render(state))
   }

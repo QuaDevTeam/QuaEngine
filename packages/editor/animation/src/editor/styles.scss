@@ -78,7 +78,12 @@
   background: var(--editor-inset);
   overflow: hidden;
 }
+.animation-preview .qua-renderer,
+.animation-preview .qua-stage-frame {
+  background: var(--editor-inset) !important;
+}
 .animation-preview .qua-stage {
+  box-shadow: 0 0 0 1px var(--editor-divider);
   background-color: var(--editor-stage);
   background-image:
     linear-gradient(var(--editor-grid) 1px, transparent 1px),
@@ -261,20 +266,45 @@
 .animation-issues pre {
   position: absolute;
   right: 0;
-  width: 400px;
+  width: min(400px, calc(100vw - 32px));
   max-height: 200px;
   overflow: auto;
   padding: 10px;
   background: var(--editor-surface);
   border: 1px solid var(--editor-border);
+  border-radius: var(--editor-radius);
+  box-shadow: 0 8px 24px var(--editor-shadow);
   z-index: 6;
   white-space: pre-wrap;
 }
-@media (max-width: 800px) {
+@container editor-panel (width < 780px) {
   .animation-body {
-    grid-template-columns: minmax(140px, 1fr) 250px;
+    grid-template-columns: minmax(140px, 1fr) 230px;
   }
   .animation-transport {
     flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .animation-time {
+    min-width: 96px;
+  }
+}
+@container editor-panel (width < 520px) {
+  .animation-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(150px, 1fr) minmax(120px, 45%);
+  }
+  .animation-inspector {
+    border-left: 0;
+    border-top: 1px solid var(--editor-divider);
+  }
+}
+@media (max-width: 800px) {
+  .animation-body {
+    grid-template-columns: minmax(140px, 1fr) 230px;
+  }
+  .animation-transport {
+    flex-wrap: wrap;
+    row-gap: 4px;
   }
 }

@@ -98,21 +98,38 @@ export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | '
     })
   }
 
+  let wheelBound = false
   function renderTabs(): void {
     const signature = JSON.stringify([context.tabs.map(tab => [tab.document.path, tab.dirty, tab === context.activeTab && !context.activeGitTab]), context.gitTabs.map(tab => [tab.path, tab.staged, tab === context.activeGitTab])])
     if (signature === context.tabSignature)
       return
     context.tabSignature = signature
     const bar = context.element('document-tabs')
+    if (!wheelBound) {
+      wheelBound = true
+      bar.addEventListener('wheel', (event) => {
+        if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && bar.scrollWidth > bar.clientWidth) {
+          bar.scrollLeft += event.deltaY
+          event.preventDefault()
+        }
+      }, { passive: false })
+    }
     render(html`
       ${repeat(context.tabs, tab => tab.document.path, (tab) => {
         const active = tab === context.activeTab && !context.activeGitTab
         const name = tab.document.path.split('/').at(-1)!
         const title = `${context.projectRelativePath(tab.document.path)}${tab.dirty ? '（未保存）' : ''}`
         const closeTitle = `关闭 ${name}${tab.dirty ? '（未保存）' : ''}`
-        return html`<div class=${`document-tab${active ? ' active' : ''}`} data-path=${context.projectRelativePath(tab.document.path)} data-kind="file">
+        const fileIcon = /\.(?:qs|[cm]?[jt]sx?)$/i.test(name) ? 'code' : 'document'
+        return html`<div class=${`document-tab${active ? ' active' : ''}`} data-path=${context.projectRelativePath(tab.document.path)} data-kind="file" data-dirty=${String(tab.dirty)}
+          @auxclick=${(event: MouseEvent) => {
+            if (event.button === 1) {
+              event.preventDefault()
+              void closeTab(tab).catch(context.showError)
+            }
+          }}>
           <button type="button" role="tab" aria-selected=${String(active)} tabindex=${active ? 0 : -1} id=${active ? 'document-name' : nothing} title=${title}
-            @click=${() => void context.openDocument(tab.document.path).catch(context.showError)}>${name}</button>
+            @click=${() => void context.openDocument(tab.document.path).catch(context.showError)}><span class="tab-icon kind-document" aria-hidden="true">${unsafeHTML(icon(fileIcon))}</span><span class="tab-label">${name}</span></button>
           <button type="button" class="tab-close icon-button" title=${closeTitle} aria-label=${closeTitle} @click=${() => void closeTab(tab).catch(context.showError)}>${tab.dirty ? '●' : '×'}</button>
         </div>`
       })}
@@ -120,7 +137,13 @@ export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | '
         const active = tab === context.activeGitTab
         const kind = tab.staged ? '暂存区' : '工作树'
         const title = `${tab.path}（${kind}差异）`
-        return html`<div class=${`document-tab diff-tab${active ? ' active' : ''}`} data-kind="diff" data-path=${tab.path} data-staged=${String(tab.staged)}>
+        return html`<div class=${`document-tab diff-tab${active ? ' active' : ''}`} data-kind="diff" data-path=${tab.path} data-staged=${String(tab.staged)}
+          @auxclick=${(event: MouseEvent) => {
+            if (event.button === 1) {
+              event.preventDefault()
+              void closeGitTab(tab)
+            }
+          }}>
           <button type="button" role="tab" aria-selected=${String(active)} tabindex=${active ? 0 : -1} title=${title} aria-label=${title} @click=${() => void activateGitDiff(tab)}>
             ${unsafeHTML(icon('diff'))}<span class="tab-label">${tab.path.split('/').at(-1)!}</span><span class="tab-description">(${kind})</span>
           </button><button type="button" class="tab-close icon-button" title=${`关闭 ${title}`} aria-label=${`关闭 ${title}`} @click=${() => void closeGitTab(tab)}>×</button>
