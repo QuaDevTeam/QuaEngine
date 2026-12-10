@@ -293,7 +293,7 @@ export async function buildRuntimePackageBuffer(
   let contractManifest = input.contract ? { ...input.contract } : undefined
   const shouldEmitContractDts = input.emitContractDts ?? (Boolean(contractManifest) || tsSourcesForDts.size > 0)
   if (shouldEmitContractDts && (tsSourcesForDts.size > 0 || contractManifest)) {
-    const safePkgSegment = input.packageId.replace(/[^\w.-]/gi, '_')
+    const safePkgSegment = input.packageId.replace(/[^\w.-]/g, '_')
     const typesAssetName = stripTypePrefix(contractManifest?.typesAssetName || `${safePkgSegment}/contract.d.ts`, 'data')
     const supplied = assets.find(asset => asset.type === 'data' && asset.name === typesAssetName)
     contractDts = supplied?.content
@@ -309,7 +309,7 @@ export async function buildRuntimePackageBuffer(
   // Embed compressed/serialized source snapshot for future base-game upgrades.
   let sourceSnapshotAssetName: string | undefined
   if (input.embedSourceSnapshot !== false) {
-    const safePkgSegment = input.packageId.replace(/[^\w.-]/gi, '_')
+    const safePkgSegment = input.packageId.replace(/[^\w.-]/g, '_')
     sourceSnapshotAssetName = `${safePkgSegment}/source-snapshot.json`
     const snapshotPayload = {
       schemaVersion: 1,

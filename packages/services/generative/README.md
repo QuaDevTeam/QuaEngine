@@ -6,17 +6,17 @@ The pipeline runs either on a backend service or locally on a player's device us
 
 ## Core exports
 
-| Export | Responsibility |
-| --- | --- |
-| `extractGenerativeContext` | Extract a disclosure-filtered snapshot of the Host SDK `.d.ts`, mounted package contracts, active scopes, unlocked player frontier, disabled targets, and faults |
-| `verifyDraftInMemory` | Five-stage in-memory verifier (TS typecheck against Host SDK + upstream `.d.ts`, QSS + Quack additive/native checks, isolated headless QuaEngine dry-run, wgpu surface check, save/load/rollback/migration tests) |
-| `validateUiSurfaceForWgpu` | Validate compiled `NativeUiSurfaceProjection` trees against wgpu node and surface-key rules |
-| `QuaGenerativeMcpServer` | JSON-RPC 2.0 MCP server supporting both stdio ndjson streams and in-process `handleRequest` |
-| `AcpJsonRpcClient` | ACP JSON-RPC 2.0 client (`initialize`, `session/new`, `session/prompt`, and gated `fs/*` callbacks) |
-| `createScopedWorkspaceFsGatekeeper` | Restrict ACP agent filesystem reads/writes to the per-draft workspace while blocking path traversal, symlink escapes, secrets, and game source files |
-| `createLocalDeviceP384Signer` | Local-device ECDSA P-384 + SHA-384 signer for client-side generation |
-| `createRemoteAttestationSigner` | Remote signing service client that exchanges a draft digest/attestation for a P-384 signature |
-| `createAcpGenerativeOrchestrator` | End-to-end orchestrator providing `generatePackage`, `migrateRuntimePackage`, and topological DAG `migratePackageGraph` |
+| Export                              | Responsibility                                                                                                                                                                                                    |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `extractGenerativeContext`          | Extract a disclosure-filtered snapshot of the Host SDK `.d.ts`, mounted package contracts, active scopes, unlocked player frontier, disabled targets, and faults                                                  |
+| `verifyDraftInMemory`               | Five-stage in-memory verifier (TS typecheck against Host SDK + upstream `.d.ts`, QSS + Quack additive/native checks, isolated headless QuaEngine dry-run, wgpu surface check, save/load/rollback/migration tests) |
+| `validateUiSurfaceForWgpu`          | Validate compiled `NativeUiSurfaceProjection` trees against wgpu node and surface-key rules                                                                                                                       |
+| `QuaGenerativeMcpServer`            | JSON-RPC 2.0 MCP server supporting both stdio ndjson streams and in-process `handleRequest`                                                                                                                       |
+| `AcpJsonRpcClient`                  | ACP JSON-RPC 2.0 client (`initialize`, `session/new`, `session/prompt`, and gated `fs/*` callbacks)                                                                                                               |
+| `createScopedWorkspaceFsGatekeeper` | Restrict ACP agent filesystem reads/writes to the per-draft workspace while blocking path traversal, symlink escapes, secrets, and game source files                                                              |
+| `createLocalDeviceP384Signer`       | Local-device ECDSA P-384 + SHA-384 signer for client-side generation                                                                                                                                              |
+| `createRemoteAttestationSigner`     | Remote signing service client that exchanges a draft digest/attestation for a P-384 signature                                                                                                                     |
+| `createAcpGenerativeOrchestrator`   | End-to-end orchestrator providing `generatePackage`, `migrateRuntimePackage`, and topological DAG `migratePackageGraph`                                                                                           |
 
 Dry-run executes the headless engine and draft modules inside a fresh QuickJS WebAssembly VM with a 96 MiB heap and a five-second execution deadline. The host retains filesystem access, network access, project validation callbacks and signing keys. The wgpu check inspects native projection data.
 

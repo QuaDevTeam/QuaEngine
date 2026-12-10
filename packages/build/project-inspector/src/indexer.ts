@@ -576,7 +576,7 @@ function finalizePackageDependencyRisks(index: StoryIndex): void {
     // Validate UI surface IDs (slash format, no colons)
     for (const surface of packageRecord.uiSurfaces) {
       const surfaceId = stringValue(surface.id)
-      if (!surfaceId || surfaceId.includes(':') || !/^[\w./-]+$/i.test(surfaceId)) {
+      if (!surfaceId || surfaceId.includes(':') || !/^[\w./-]+$/.test(surfaceId)) {
         pushRisk({
           code: 'package.ui_surface_key_invalid',
           filePath: packageRecord.sourcePath,

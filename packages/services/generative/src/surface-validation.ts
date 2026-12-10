@@ -7,7 +7,7 @@ const executableSuffix = /\.(?:dylib|so|dll|framework|bundle|node|wasm|wasi|exe|
 const maxLogicalExtent = 1_000_000
 
 function isDispatchIdentifier(value: string): boolean {
-  return /^[\w.:-]+$/i.test(value) && /[A-Z0-9]/i.test(value)
+  return /^[\w.:-]+$/.test(value) && /[A-Z0-9]/i.test(value)
     && !value.includes('..') && !unsafeScheme.test(value) && !executableSuffix.test(value)
 }
 

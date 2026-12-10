@@ -45,6 +45,6 @@
     "@quajs/assets": "workspace:*",
     "@quajs/engine": "workspace:*",
     "@quajs/render-core": "workspace:*",
-    "es-module-lexer": "^2.1.0"
+    "es-module-lexer": "catalog:"
   }
 }

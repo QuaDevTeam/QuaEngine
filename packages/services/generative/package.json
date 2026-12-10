@@ -51,9 +51,9 @@
     "@quajs/quack": "workspace:*",
     "@quajs/quaui": "workspace:*",
     "@quajs/security-web": "workspace:*",
-    "typescript": "catalog:",
     "fflate": "catalog:",
-    "quickjs-emscripten": "^0.32.0"
+    "quickjs-emscripten": "catalog:",
+    "typescript": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:"

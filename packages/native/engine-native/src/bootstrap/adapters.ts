@@ -273,7 +273,7 @@ function decodeSignature(value: string): Uint8Array {
   if (/^[0-9a-f]+$/i.test(value) && value.length % 2 === 0)
     return hexToBytes(value)
   const trimmed = value.trim()
-  if (/^[\w-]+={0,2}$/i.test(trimmed) && trimmed.replace(/=+$/g, '').length % 4 !== 1)
+  if (/^[\w-]+={0,2}$/.test(trimmed) && trimmed.replace(/=+$/g, '').length % 4 !== 1)
     return base64UrlDecode(trimmed)
   return new TextEncoder().encode(value)
 }

@@ -132,6 +132,7 @@ catalog:
   conventional-changelog-conventionalcommits: ^9.3.1
   dexie: ^4.4.7
   electron: 44.9.1
+  es-module-lexer: ^2.1.0
   eslint: ^10.3.0
   eslint-plugin-format: ^2.0.1
   fake-indexeddb: ^6.2.8
@@ -153,6 +154,7 @@ catalog:
   node-pty: ^1.1.0
   playwright: ^1.59.1
   prettier: ^3.9.8
+  quickjs-emscripten: ^0.32.0
   react: ^19.2.6
   react-dom: ^19.2.6
   rollup: 4.60.3

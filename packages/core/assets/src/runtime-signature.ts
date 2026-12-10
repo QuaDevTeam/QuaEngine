@@ -28,7 +28,7 @@ for (let i = 0; i < BASE64URL_ALPHABET.length; i++) {
 BASE64URL_DECODE_TABLE['+'.charCodeAt(0)] = 62
 BASE64URL_DECODE_TABLE['/'.charCodeAt(0)] = 63
 
-const RUNTIME_SURFACE_SEGMENT = /^[\w.-]+$/i
+const RUNTIME_SURFACE_SEGMENT = /^[\w.-]+$/
 
 /**
  * Validate canonical dynamic UI surface keys.

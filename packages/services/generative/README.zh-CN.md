@@ -6,17 +6,17 @@ QuaEngine 标准化的生成式 Runtime QPK 编排、离线验证与版本迁移
 
 ## 核心组件
 
-| 导出符号 | 职责 |
-| --- | --- |
-| `extractGenerativeContext` | 提取当前引擎上下文快照（Host SDK 类型定义、已挂载包契约、作用域、玩家可见进度前沿、禁用目标与故障记录），受 `disclosurePolicy` 约束 |
-| `verifyDraftInMemory` | 5 阶段内存验证管线（静态 TS 类型检查、QSS 与 Quack 增量/Native 校验、无头隔离 QuaEngine Dry-Run、wgpu 表面校验、存档/读档/回退/迁移测试） |
-| `validateUiSurfaceForWgpu` | 校验编译后的 `NativeUiSurfaceProjection` 是否满足 wgpu 节点与表面键规范 |
-| `QuaGenerativeMcpServer` | 标准 JSON-RPC 2.0 MCP Server（支持 stdio ndjson 流或进程内 `handleRequest`） |
-| `AcpJsonRpcClient` | ACP JSON-RPC 2.0 客户端（`initialize`、`session/new`、`session/prompt` 与受限 `fs/*` 回调） |
-| `createScopedWorkspaceFsGatekeeper` | 将 ACP 代理的文件读写限制在单次草稿工作区，阻止路径穿越、符号链接逃逸与密钥/游戏源码读取 |
-| `createLocalDeviceP384Signer` | 玩家侧本地设备 ECDSA P-384 + SHA-384 签名器 |
-| `createRemoteAttestationSigner` | 服务端/远程证明接口签名器（发送草案校验摘要换取 P-384 签名） |
-| `createAcpGenerativeOrchestrator` | 端到端编排器，提供 `generatePackage`、`migrateRuntimePackage` 与按依赖 DAG 拓扑排序的 `migratePackageGraph` |
+| 导出符号                            | 职责                                                                                                                                      |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `extractGenerativeContext`          | 提取当前引擎上下文快照（Host SDK 类型定义、已挂载包契约、作用域、玩家可见进度前沿、禁用目标与故障记录），受 `disclosurePolicy` 约束       |
+| `verifyDraftInMemory`               | 5 阶段内存验证管线（静态 TS 类型检查、QSS 与 Quack 增量/Native 校验、无头隔离 QuaEngine Dry-Run、wgpu 表面校验、存档/读档/回退/迁移测试） |
+| `validateUiSurfaceForWgpu`          | 校验编译后的 `NativeUiSurfaceProjection` 是否满足 wgpu 节点与表面键规范                                                                   |
+| `QuaGenerativeMcpServer`            | 标准 JSON-RPC 2.0 MCP Server（支持 stdio ndjson 流或进程内 `handleRequest`）                                                              |
+| `AcpJsonRpcClient`                  | ACP JSON-RPC 2.0 客户端（`initialize`、`session/new`、`session/prompt` 与受限 `fs/*` 回调）                                               |
+| `createScopedWorkspaceFsGatekeeper` | 将 ACP 代理的文件读写限制在单次草稿工作区，阻止路径穿越、符号链接逃逸与密钥/游戏源码读取                                                  |
+| `createLocalDeviceP384Signer`       | 玩家侧本地设备 ECDSA P-384 + SHA-384 签名器                                                                                               |
+| `createRemoteAttestationSigner`     | 服务端/远程证明接口签名器（发送草案校验摘要换取 P-384 签名）                                                                              |
+| `createAcpGenerativeOrchestrator`   | 端到端编排器，提供 `generatePackage`、`migrateRuntimePackage` 与按依赖 DAG 拓扑排序的 `migratePackageGraph`                               |
 
 Dry-run 在独立的 QuickJS WebAssembly 虚拟机中运行无头引擎和草稿模块，堆上限为 96 MiB，执行时限为五秒。文件系统、网络访问、项目验证回调和签名密钥由宿主保管。wgpu 检查针对 Native 投影数据。
 
