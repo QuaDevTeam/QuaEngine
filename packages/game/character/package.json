@@ -1,7 +1,7 @@
 {
   "name": "@quajs/character",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Character and dialogue APIs that update QuaEngine-owned state",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

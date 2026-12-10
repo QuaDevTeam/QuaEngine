@@ -1,7 +1,7 @@
 {
   "name": "quaengine",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
   "packageManager": "pnpm@12.3.4",
   "description": "QuaEngine monorepo with Turborepo, TypeScript, and Vite",

@@ -1,7 +1,7 @@
 {
   "name": "@quajs/native-contracts",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Shared serializable contracts for QuaEngine native host, renderer capabilities, QUI/QSS, and package compatibility",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

@@ -1,7 +1,7 @@
 {
   "name": "@quajs/assets-native",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Native QuaAssets adapter backed by the QuaEngine Rust native host",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

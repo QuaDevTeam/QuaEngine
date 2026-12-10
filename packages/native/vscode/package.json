@@ -3,7 +3,7 @@
   "name": "qua-native-authoring",
   "displayName": "Qua Native Authoring",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Language support for QuaEngine native UI — QSS authoring and SCSS-to-QSS compilation.",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

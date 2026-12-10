@@ -1,7 +1,7 @@
 {
   "name": "@quajs/plugin-spine",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Spine skeletal animation projection, character binding, multi-track playback, skins, lip-sync, and QuaScript decorators for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

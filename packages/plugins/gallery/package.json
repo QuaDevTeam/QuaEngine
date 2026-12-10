@@ -1,7 +1,7 @@
 {
   "name": "@quajs/plugin-gallery",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Gallery catalog scene shell and persistent unlock profiles for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

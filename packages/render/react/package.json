@@ -1,7 +1,7 @@
 {
   "name": "@quajs/renderer-react",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Stateless React renderer adapter for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

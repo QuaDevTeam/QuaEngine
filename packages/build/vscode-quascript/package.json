@@ -3,7 +3,7 @@
   "name": "quascript",
   "displayName": "QuaScript",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "TypeScript-first language support for QuaScript .qs files in QuaEngine.",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

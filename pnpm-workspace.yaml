@@ -79,30 +79,30 @@ catalog:
   '@changesets/cli': ^2.31.0
   '@internationalized/date': ^3.12.2
   '@microsoft/api-extractor': 7.58.7
-  '@quajs/assets': ^0.1.0
-  '@quajs/assets-web': ^0.1.0
-  '@quajs/character': ^0.1.0
-  '@quajs/engine': ^0.1.0
-  '@quajs/pipeline': ^0.1.0
-  '@quajs/plugin-animation': ^0.1.0
-  '@quajs/plugin-audio': ^0.1.0
-  '@quajs/plugin-background': ^0.1.0
-  '@quajs/plugin-backlog': ^0.1.0
-  '@quajs/plugin-fonts': ^0.1.0
-  '@quajs/plugin-live2d': ^0.1.0
-  '@quajs/plugin-settings': ^0.1.0
-  '@quajs/plugin-spine': ^0.1.0
-  '@quajs/plugin-sprite': ^0.1.0
+  '@quajs/assets': ^0.2.1
+  '@quajs/assets-web': ^0.2.1
+  '@quajs/character': ^0.2.1
+  '@quajs/engine': ^0.2.1
+  '@quajs/pipeline': ^0.2.1
+  '@quajs/plugin-animation': ^0.2.1
+  '@quajs/plugin-audio': ^0.2.1
+  '@quajs/plugin-background': ^0.2.1
+  '@quajs/plugin-backlog': ^0.2.1
+  '@quajs/plugin-fonts': ^0.2.1
+  '@quajs/plugin-live2d': ^0.2.1
+  '@quajs/plugin-settings': ^0.2.1
+  '@quajs/plugin-spine': ^0.2.1
+  '@quajs/plugin-sprite': ^0.2.1
   '@quajs/quaaudio': ^0.1.0
   '@quajs/qualix': ^0.1.0
-  '@quajs/quack': ^0.1.0
-  '@quajs/render-core': ^0.1.0
-  '@quajs/renderer-vue': ^0.1.0
-  '@quajs/renderer-web': ^0.1.0
-  '@quajs/script-compiler': ^0.1.0
-  '@quajs/security-web': ^0.1.0
-  '@quajs/store-web': ^0.1.0
-  '@quajs/vite-plugin': ^0.1.0
+  '@quajs/quack': ^0.2.1
+  '@quajs/render-core': ^0.2.1
+  '@quajs/renderer-vue': ^0.2.1
+  '@quajs/renderer-web': ^0.2.1
+  '@quajs/script-compiler': ^0.2.1
+  '@quajs/security-web': ^0.2.1
+  '@quajs/store-web': ^0.2.1
+  '@quajs/vite-plugin': ^0.2.1
   '@sveltejs/adapter-node': ^5.5.4
   '@sveltejs/kit': ^2.63.0
   '@sveltejs/vite-plugin-svelte': ^7.1.2

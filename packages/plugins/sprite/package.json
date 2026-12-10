@@ -1,7 +1,7 @@
 {
   "name": "@quajs/plugin-sprite",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Sprite manifest, expression diff resolution, and hot-update helpers for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

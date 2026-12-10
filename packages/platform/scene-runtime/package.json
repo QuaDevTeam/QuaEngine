@@ -1,7 +1,7 @@
 {
   "name": "@quajs/scene-runtime",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Shared byte-oriented script VM scene host, persistence and scheduling runtime",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",
