@@ -1,7 +1,7 @@
 {
   "name": "@quajs/plugin-ui-surface",
   "type": "module",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Logic-layer QuaUI TSX surface composition, reactive scope projection, cross-package UiSlot, and Fault Boundary plugin for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",
