@@ -39,6 +39,8 @@ pnpm --filter @quajs/generative typecheck
 pnpm --filter @quajs/generative exec vitest run
 ```
 
+Before publishing, install the packed tarball alongside its released QuaEngine dependencies in a clean consumer. Import `QuaGenerativeMcpServer` in Node.js and type-check the import with TypeScript `NodeNext`.
+
 ## Review Checklist
 - Never expose host game `.ts`/`.tsx`/`.qs` source files or locked story graph nodes in `player-safe` mode.
 - Never allow ACP `fs/*` handlers to escape `workspaceRoot` (guard `..`, absolute paths, and symlinks).

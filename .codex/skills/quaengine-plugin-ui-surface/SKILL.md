@@ -40,3 +40,5 @@ pnpm --filter @quajs/plugin-ui-surface build
 pnpm --filter @quajs/plugin-ui-surface typecheck
 pnpm --filter @quajs/plugin-ui-surface exec vitest run
 ```
+
+Before publishing, install the packed tarball in a clean consumer and compile an import of `UiSurfacePlugin` with TypeScript `NodeNext`. The packed QuaUI dependency must export `createQuiActions` from `@quajs/quaui/runtime`.
