@@ -22,10 +22,11 @@ export interface EditorAnimationScene {
   stepIndex: number
 }
 
-export const EDITOR_ANIMATION_TARGET_PATTERN = /^(?:character|live2dInstance|spineInstance):.{1,160}$/u
+export const EDITOR_ANIMATION_TARGET_PATTERN = /^(?:(?:character|live2dInstance|spineInstance|audioTrack|audioBus):.{1,160}|audioListener)$/u
 export const EDITOR_ANIMATION_PROPERTIES = [
   'position.x',
   'position.y',
+  'position.z',
   'position.scale',
   'position.rotation',
   'opacity',
@@ -36,6 +37,16 @@ export const EDITOR_ANIMATION_PROPERTIES = [
   'scaleY',
   'rotation',
   'timeScale',
+  'gainDb',
+  'spatial.azimuthDeg',
+  'spatial.elevationDeg',
+  'spatial.distance',
+  'spatial.x',
+  'spatial.y',
+  'spatial.z',
+  'forward.x',
+  'forward.y',
+  'forward.z',
 ] as const
 
 export interface EditorAnimationSceneResult {

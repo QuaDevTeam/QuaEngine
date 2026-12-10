@@ -4,6 +4,8 @@ import type {
   CocosCaptureHost,
   CocosHost,
   CocosHostAudioHandle,
+  CocosHostAudioListener,
+  CocosHostAudioSpatial,
   CocosHostBoxStyle,
   CocosHostControlOptions,
   CocosHostEmbedMountOptions,
@@ -80,6 +82,7 @@ export interface FakeCocosHost extends CocosHost {
   audioHandlesById: Map<string, FakeCocosAudioHandle>
   audioBusVolumes: Map<string, number>
   audioBusEq: Map<string, readonly unknown[]>
+  audioListener?: CocosHostAudioListener
   fontFacesById: Map<string, { resource: CocosHostResource, options: CocosHostFontFaceOptions }>
   live2dModelsById: Map<string, FakeCocosLive2DRecord>
   spineSkeletonsById: Map<string, FakeCocosSpineRecord>
@@ -98,6 +101,7 @@ export interface FakeCocosAudioHandle extends CocosHostAudioHandle {
   readonly playbackRate: number
   readonly positionMs: number
   readonly eqBands: readonly unknown[]
+  readonly spatial?: CocosHostAudioSpatial
   readonly seekCalls: readonly number[]
   readonly endedListenerCount: number
   readonly disposed: boolean
@@ -119,6 +123,7 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
   const audioHandlesById = new Map<string, FakeCocosAudioHandle>()
   const audioBusVolumes = new Map<string, number>()
   const audioBusEq = new Map<string, readonly unknown[]>()
+  let audioListener: CocosHostAudioListener | undefined
   const fontFacesById = new Map<string, { resource: CocosHostResource, options: CocosHostFontFaceOptions }>()
   const live2dModelsById = new Map<string, FakeCocosLive2DRecord>()
   const spineSkeletonsById = new Map<string, FakeCocosSpineRecord>()
@@ -322,6 +327,7 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
       let playbackRate = handleOptions.playbackRate ?? 1
       let positionMs = 0
       let eqBands: readonly unknown[] = []
+      let spatial: CocosHostAudioSpatial | undefined = handleOptions.spatial
       let disposed = false
       const seekCalls: number[] = []
       const endedListeners = new Set<() => void>()
@@ -348,6 +354,9 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
         },
         setEq: (bands: readonly unknown[]) => {
           eqBands = [...bands]
+        },
+        setSpatial: (next: CocosHostAudioSpatial | undefined) => {
+          spatial = next ? { ...next } : undefined
         },
         seek: (next: number) => {
           positionMs = next
@@ -377,6 +386,7 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
         playbackRate: { get: () => playbackRate },
         positionMs: { get: () => positionMs },
         eqBands: { get: () => eqBands },
+        spatial: { get: () => spatial },
         seekCalls: { get: () => [...seekCalls] },
         endedListenerCount: { get: () => endedListeners.size },
         disposed: { get: () => disposed },
@@ -390,6 +400,9 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
     },
     setBusEq(bus, bands) {
       audioBusEq.set(bus, bands)
+    },
+    setListener(listener) {
+      audioListener = listener ? { ...listener } : undefined
     },
   }
 
@@ -423,6 +436,9 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
     audioHandlesById,
     audioBusVolumes,
     audioBusEq,
+    get audioListener() {
+      return audioListener
+    },
     fontFacesById,
     live2dModelsById,
     spineSkeletonsById,
@@ -594,6 +610,8 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
       writableStorage: true,
       input: true,
       audioEq: true,
+      audioSpatial: true,
+      audioHrtf: true,
       audioPlaybackRate: true,
       audioGainAboveUnity: true,
       capture: true,

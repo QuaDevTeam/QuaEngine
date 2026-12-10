@@ -85,6 +85,7 @@ function hasAutomation(value: unknown): boolean {
     return value.some(item => isRecord(item) && typeof item.propertyPath === 'string' && (
       item.propertyPath === 'gainDb'
       || /^eq\[\d+\]\.(?:gainDb|frequency|q|detune)$/.test(item.propertyPath)
+      || /^spatial\.(?:[xyz]|azimuthDeg|elevationDeg|distance)$/.test(item.propertyPath)
     ))
   }
   if (isRecord(value)) {

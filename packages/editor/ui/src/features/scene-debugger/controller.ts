@@ -49,11 +49,11 @@ export class SceneDebugger {
     this.empty.element.classList.add('panel-empty')
     render(this.timeline, this.viewport)
     render(html`<div class="scene-debug-toolbar">${this.controls}
-      <input type="range" min="10" max="100" .value=${String(this.zoom)} aria-label="时间轴缩放"
+      <label class="scene-debug-zoom"><span>缩放</span><input type="range" min="10" max="100" .value=${String(this.zoom)} aria-label="时间轴缩放"
         @input=${(event: Event) => {
           this.zoom = Number((event.currentTarget as HTMLInputElement).value)
           this.draw()
-        }}>
+        }}></label>
       ${this.message}</div>${this.sceneDetails}${this.viewport}${this.details}${this.empty.element}`, root)
     document.addEventListener('visibilitychange', () => this.update())
     window.addEventListener('pagehide', () => this.stop())
@@ -292,7 +292,15 @@ export class SceneDebugger {
     for (const clip of audio) {
       const output = this.audioTimes.get(clip.track!.id)
       if (output) {
-        output.textContent = clip.playback ? `${states[clip.playback.state]}，${seconds(clip.playback.positionMs)} / ${seconds(clip.playback.durationMs)}${clip.track!.loop ? ' ↻' : ''}` : `意图：${clip.track!.state}，等待设备采样`
+        const sp = clip.playback?.spatial
+        const spatialTag = sp?.bakedBinaural
+          ? ' · 已烘焙双耳'
+          : sp?.enabled
+            ? ` · ${sp.panningModel === 'hrtf' ? 'HRTF' : 'EqualPower'} ${sp.azimuthDeg > 0 ? `+${Math.round(sp.azimuthDeg)}` : Math.round(sp.azimuthDeg)}° ${sp.distance.toFixed(1)}m`
+            : ''
+        output.textContent = clip.playback
+          ? `${states[clip.playback.state]}，${seconds(clip.playback.positionMs)} / ${seconds(clip.playback.durationMs)}${clip.track!.loop ? ' ↻' : ''}${spatialTag}`
+          : `意图：${clip.track!.state}，等待设备采样`
         const seek = output.parentElement!.querySelector('input')!
         if (document.activeElement !== seek) {
           seek.max = String(Math.round(clip.playback?.durationMs || 0))

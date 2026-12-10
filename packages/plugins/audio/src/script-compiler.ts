@@ -14,6 +14,8 @@ export function createAudioDecoratorCompiler() {
       playAmbientWithEngine: '@quajs/plugin-audio',
       setAudioGainWithEngine: '@quajs/plugin-audio',
       setAudioEqWithEngine: '@quajs/plugin-audio',
+      setAudioSpatialWithEngine: '@quajs/plugin-audio',
+      setAudioListenerWithEngine: '@quajs/plugin-audio',
       setAudioPlaybackRateWithEngine: '@quajs/plugin-audio',
       setAudioAutomationWithEngine: '@quajs/plugin-audio',
       stopAudioWithEngine: '@quajs/plugin-audio',
@@ -64,6 +66,10 @@ export function createAudioDecoratorCompiler() {
           return { call: t.callExpression(t.identifier('setAudioPlaybackRateWithEngine'), [engineArg(), t.stringLiteral(requireStringArg(input.decorator, input.decorator.args[0], 'audio target')), toExpression(input.decorator.args[1])]), runtimeHelpers: ['setAudioPlaybackRateWithEngine'] }
         case 'SetAudioEq':
           return compileSetEq(input)
+        case 'SetAudioSpatial':
+          return compileSetSpatial(input)
+        case 'SetAudioListener':
+          return compileSetListener(input)
         case 'SetAudioAutomation':
           return compileSetAutomation(input)
         case 'StopAudio':
@@ -360,6 +366,52 @@ function compileSetEq(input: {
       audioOptionsExpression(options),
     ]),
     runtimeHelpers: ['setAudioEqWithEngine'],
+  }
+}
+
+function compileSetSpatial(input: {
+  decorator: { name: string, args: unknown[] }
+  context: {
+    characterName?: string
+    stepType: 'dialogue' | 'action'
+    stepIndex: number
+    stepUuid: string
+    state: Record<string, unknown>
+  }
+}) {
+  const target = requireStringArg(input.decorator, input.decorator.args[0], 'audio target')
+  const spatial = input.decorator.args[1]
+  const options = input.decorator.args[2]
+  return {
+    call: t.callExpression(t.identifier('setAudioSpatialWithEngine'), [
+      engineArg(),
+      t.stringLiteral(target),
+      toExpression(spatial),
+      audioOptionsExpression(options),
+    ]),
+    runtimeHelpers: ['setAudioSpatialWithEngine'],
+  }
+}
+
+function compileSetListener(input: {
+  decorator: { name: string, args: unknown[] }
+  context: {
+    characterName?: string
+    stepType: 'dialogue' | 'action'
+    stepIndex: number
+    stepUuid: string
+    state: Record<string, unknown>
+  }
+}) {
+  const listener = input.decorator.args[0]
+  const options = input.decorator.args[1]
+  return {
+    call: t.callExpression(t.identifier('setAudioListenerWithEngine'), [
+      engineArg(),
+      toExpression(listener),
+      audioOptionsExpression(options),
+    ]),
+    runtimeHelpers: ['setAudioListenerWithEngine'],
   }
 }
 

@@ -13,22 +13,139 @@ export const CREATOR_MAC_AUDIO_SOURCE = String.raw`
 namespace {
 constexpr double outputRate = 44100;
 constexpr size_t maxBytes = 256 * 1024 * 1024;
+constexpr double headRadius = 0.0875;
+constexpr double soundSpeed = 343.0;
+constexpr double piVal = 3.14159265358979323846;
 struct Filter { std::array<double,5> c{}; double z1[2]{}, z2[2]{}; };
+struct EarHrtf {
+  std::array<double,256> delay{};
+  size_t writeIdx = 0;
+  double curDelay = 0, targetDelay = 0, curGain = 1, targetGain = 1;
+  double hsB0 = 1, hsB1 = 0, hsA1 = 0, hsX1 = 0, hsY1 = 0;
+  Filter fb{}, notch{}, concha{};
+  void reset() { delay.fill(0); writeIdx = 0; hsX1 = hsY1 = 0; fb = Filter{}; notch = Filter{}; concha = Filter{}; }
+  double process(double x, double smooth) {
+    delay[writeIdx] = x;
+    curDelay += (targetDelay - curDelay) * smooth;
+    curGain += (targetGain - curGain) * smooth;
+    double d = std::clamp(curDelay, 0.0, 250.0);
+    size_t di = static_cast<size_t>(std::floor(d));
+    double frac = d - di;
+    double delayed = delay[(writeIdx - di) & 255] * (1.0 - frac) + delay[(writeIdx - di - 1) & 255] * frac;
+    writeIdx = (writeIdx + 1) & 255;
+    double y = hsB0 * delayed + hsB1 * hsX1 - hsA1 * hsY1;
+    hsX1 = delayed; hsY1 = std::isfinite(y) ? y : 0.0;
+    auto bq = [](Filter &f, double v) {
+      double o = f.c[0] * v + f.z1[0];
+      f.z1[0] = f.c[1] * v - f.c[3] * o + f.z2[0];
+      f.z2[0] = f.c[2] * v - f.c[4] * o;
+      return std::isfinite(o) ? o : 0.0;
+    };
+    return bq(concha, bq(notch, bq(fb, hsY1))) * curGain;
+  }
+};
+struct SpatialState {
+  bool enabled = false;
+  int panningModel = 0, distanceModel = 1;
+  double pos[3]{0,0,-1}, orient[3]{0,0,1};
+  double refDist = 1, maxDist = 10000, rolloff = 1, coneInner = 360, coneOuter = 360, coneOuterGain = 0;
+  double eqL = 1, eqR = 1, tgtEqL = 1, tgtEqR = 1;
+  bool initialized = false;
+  EarHrtf left{}, right{};
+};
+struct ListenerState { double pos[3]{0,0,0}, fwd[3]{0,0,-1}, up[3]{0,1,0}; };
 struct Track {
   std::vector<float> pcm;
   std::array<Filter,48> filters{};
   size_t filterCount = 0, frames = 0;
   double sampleRate = 44100, position = 0, gain = 1, rate = 1;
   bool playing = false, loop = false, ended = false;
+  SpatialState spatial{};
   std::array<float,4096> output{};
   size_t outputCursor = 0, outputCount = 0;
 };
 std::mutex controls;
 std::map<int,std::shared_ptr<Track>> tracks;
+ListenerState listenerState{};
 size_t decodedBytes = 0;
 int serial = 0;
 AVAudioEngine *engine = nil;
 AVAudioSourceNode *source = nil;
+void setHeadShadow(EarHrtf &e, double alpha) {
+  double w0 = 2.0 * soundSpeed / headRadius, k = 2.0 * outputRate, inv = 1.0 / (k + w0);
+  e.hsB0 = (alpha * k + w0) * inv; e.hsB1 = (w0 - alpha * k) * inv; e.hsA1 = (w0 - k) * inv;
+}
+void setHighShelf(Filter &f, double freq, double gainDb) {
+  double fr = std::clamp(freq, 40.0, outputRate * 0.45), A = std::pow(10.0, gainDb / 40.0);
+  double w = 2.0 * piVal * fr / outputRate, s = std::sin(w), c = std::cos(w);
+  double t = std::sqrt(2.0 * A) * s;
+  double a0 = (A + 1) - (A - 1) * c + t;
+  f.c = { A*((A+1)+(A-1)*c+t)/a0, -2*A*((A-1)+(A+1)*c)/a0, A*((A+1)+(A-1)*c-t)/a0, 2*((A-1)-(A+1)*c)/a0, ((A+1)-(A-1)*c-t)/a0 };
+}
+void setPeaking(Filter &f, double freq, double q, double gainDb) {
+  double fr = std::clamp(freq, 40.0, outputRate * 0.45), A = std::pow(10.0, gainDb / 40.0);
+  double w = 2.0 * piVal * fr / outputRate, s = std::sin(w), c = std::cos(w), alpha = s / (2.0 * std::max(0.25, q));
+  double a0 = 1.0 + alpha / A;
+  f.c = { (1.0 + alpha * A)/a0, (-2.0 * c)/a0, (1.0 - alpha * A)/a0, (-2.0 * c)/a0, (1.0 - alpha / A)/a0 };
+}
+void recomputeSpatial(SpatialState &sp) {
+  if (!sp.enabled) { sp.initialized = false; return; }
+  auto norm = [](double x, double y, double z, double fx, double fy, double fz) -> std::array<double,3> {
+    double l = std::sqrt(x*x+y*y+z*z); return l > 1e-8 ? std::array<double,3>{x/l,y/l,z/l} : std::array<double,3>{fx,fy,fz};
+  };
+  auto fwd = norm(listenerState.fwd[0], listenerState.fwd[1], listenerState.fwd[2], 0, 0, -1);
+  auto upIn = norm(listenerState.up[0], listenerState.up[1], listenerState.up[2], 0, 1, 0);
+  auto rx = norm(fwd[1]*upIn[2]-fwd[2]*upIn[1], fwd[2]*upIn[0]-fwd[0]*upIn[2], fwd[0]*upIn[1]-fwd[1]*upIn[0], 1, 0, 0);
+  auto ux = norm(rx[1]*fwd[2]-rx[2]*fwd[1], rx[2]*fwd[0]-rx[0]*fwd[2], rx[0]*fwd[1]-rx[1]*fwd[0], 0, 1, 0);
+  double rel[3] = { sp.pos[0]-listenerState.pos[0], sp.pos[1]-listenerState.pos[1], sp.pos[2]-listenerState.pos[2] };
+  double dist = std::max(1e-4, std::sqrt(rel[0]*rel[0]+rel[1]*rel[1]+rel[2]*rel[2]));
+  double xl = rel[0]*rx[0]+rel[1]*rx[1]+rel[2]*rx[2];
+  double yl = rel[0]*ux[0]+rel[1]*ux[1]+rel[2]*ux[2];
+  double zl = -(rel[0]*fwd[0]+rel[1]*fwd[1]+rel[2]*fwd[2]);
+  double az = std::atan2(xl, -zl), el = std::atan2(yl, std::hypot(xl, zl));
+  double refD = std::max(1e-4, sp.refDist), maxD = std::max(refD, sp.maxDist), roll = std::max(0.0, sp.rolloff);
+  double distGain = sp.distanceModel == 0 ? std::clamp(1.0 - roll * (std::clamp(dist, refD, maxD) - refD) / std::max(1e-6, maxD - refD), 0.0, 1.0)
+    : sp.distanceModel == 2 ? std::pow(std::max(dist, refD) / refD, -roll)
+    : refD / (refD + roll * (std::max(dist, refD) - refD));
+  double coneGain = 1.0;
+  if (sp.coneInner < 360.0 || sp.coneOuter < 360.0) {
+    auto d2l = norm(-rel[0], -rel[1], -rel[2], 0, 0, 1);
+    auto ori = norm(sp.orient[0], sp.orient[1], sp.orient[2], 0, 0, 1);
+    double ang = std::acos(std::clamp(d2l[0]*ori[0]+d2l[1]*ori[1]+d2l[2]*ori[2], -1.0, 1.0)) * 360.0 / piVal;
+    double inn = std::clamp(sp.coneInner, 0.0, 360.0), outA = std::clamp(sp.coneOuter, inn, 360.0);
+    if (ang >= outA) coneGain = std::clamp(sp.coneOuterGain, 0.0, 1.0);
+    else if (ang > inn) coneGain = 1.0 + (std::clamp(sp.coneOuterGain, 0.0, 1.0) - 1.0) * (ang - inn) / std::max(1e-6, outA - inn);
+  }
+  double totalGain = std::clamp(distGain * coneGain, 0.0, 4.0);
+  double sinAz = std::clamp(xl / dist, -1.0, 1.0);
+  double pan = 0.5 * (sinAz + 1.0);
+  sp.tgtEqL = totalGain * std::cos(pan * piVal * 0.5);
+  sp.tgtEqR = totalGain * std::sin(pan * piVal * 0.5);
+  double alphaR = std::acos(sinAz), alphaL = piVal - alphaR;
+  auto woodworth = [](double a) { double p = a <= piVal*0.5 ? headRadius*(1.0-std::cos(a)) : headRadius*(1.0+a-piVal*0.5); return p / soundSpeed; };
+  double dL = woodworth(alphaL), dR = woodworth(alphaR), dMin = std::min(dL, dR);
+  sp.left.targetDelay = (dL - dMin) * outputRate; sp.right.targetDelay = (dR - dMin) * outputRate;
+  double nearF = dist < 1.0 ? std::clamp((1.0 - dist) / 0.85, 0.0, 1.0) : 0.0;
+  double earL = std::max(0.04, std::hypot(std::hypot(xl + headRadius, yl), zl));
+  double earR = std::max(0.04, std::hypot(std::hypot(xl - headRadius, yl), zl));
+  double nearL = 1.0 + nearF * (std::clamp(dist / earL, 0.4, 1.85) - 1.0);
+  double nearR = 1.0 + nearF * (std::clamp(dist / earR, 0.4, 1.85) - 1.0);
+  sp.left.targetGain = totalGain * std::clamp(0.72 + 0.34 * std::cos(alphaL), 0.32, 1.15) * nearL;
+  sp.right.targetGain = totalGain * std::clamp(0.72 + 0.34 * std::cos(alphaR), 0.32, 1.15) * nearR;
+  auto hsAlpha = [](double a) { double sc = std::min(1.0, a / (150.0 * piVal / 180.0)) * piVal; return (1.0 + 0.07)*0.5 + (1.0 - 0.07)*0.5*std::cos(sc); };
+  setHeadShadow(sp.left, hsAlpha(alphaL)); setHeadShadow(sp.right, hsAlpha(alphaR));
+  double fb = std::cos(az), sEl = std::sin(el);
+  double fbDb = 1.5*fb - 2.5*(1.0-fb) + 1.5*sEl, nF = 8200.0 + 2600.0*sEl - 300.0*(1.0-fb), nDb = -8.5 + 3.0*std::max(0.0, sEl);
+  double cF = 4200.0 + 450.0*sEl, cDb = 2.4*fb + sEl;
+  setHighShelf(sp.left.fb, 3100.0, fbDb); setHighShelf(sp.right.fb, 3100.0, fbDb);
+  setPeaking(sp.left.notch, nF*(1.0+0.02*sinAz), 3.2, nDb); setPeaking(sp.right.notch, nF*(1.0-0.02*sinAz), 3.2, nDb);
+  setPeaking(sp.left.concha, cF, 1.6, cDb); setPeaking(sp.right.concha, cF, 1.6, cDb);
+  if (!sp.initialized) {
+    sp.left.curDelay = sp.left.targetDelay; sp.right.curDelay = sp.right.targetDelay;
+    sp.left.curGain = sp.left.targetGain; sp.right.curGain = sp.right.targetGain;
+    sp.eqL = sp.tgtEqL; sp.eqR = sp.tgtEqR; sp.initialized = true;
+  }
+}
 bool startEngine() {
   if (!engine) {
     engine = [[AVAudioEngine alloc] init];
@@ -48,6 +165,7 @@ bool startEngine() {
           }
           size_t a = static_cast<size_t>(t.position), b = a+1 < t.frames ? a+1 : t.loop ? 0 : a;
           double mix = t.position-a;
+          double chOut[2]{0.0, 0.0};
           for (size_t channel=0; channel<2; ++channel) {
             double value = (t.pcm[a*2+channel]*(1-mix)+t.pcm[b*2+channel]*mix)*t.gain;
             for (size_t i=0; i<t.filterCount; ++i) {
@@ -57,8 +175,24 @@ bool startEngine() {
               f.z2[channel]=f.c[2]*value-f.c[4]*out;
               value=out;
             }
-            if (channel<buffers->mNumberBuffers) static_cast<float*>(buffers->mBuffers[channel].mData)[frame]+=static_cast<float>(value);
-            if (!channel) { t.output[t.outputCursor]=static_cast<float>(value); t.outputCursor=(t.outputCursor+1)%t.output.size(); t.outputCount=std::min(t.outputCount+1,t.output.size()); }
+            chOut[channel] = value;
+          }
+          if (t.spatial.enabled) {
+            constexpr double smooth = 1.0 - 0.998112; // ~12 ms @ 44.1 kHz
+            double mono = 0.5 * (chOut[0] + chOut[1]);
+            if (t.spatial.panningModel == 1) {
+              t.spatial.eqL += (t.spatial.tgtEqL - t.spatial.eqL) * smooth;
+              t.spatial.eqR += (t.spatial.tgtEqR - t.spatial.eqR) * smooth;
+              chOut[0] = mono * t.spatial.eqL;
+              chOut[1] = mono * t.spatial.eqR;
+            } else {
+              chOut[0] = t.spatial.left.process(mono, smooth);
+              chOut[1] = t.spatial.right.process(mono, smooth);
+            }
+          }
+          for (size_t channel=0; channel<2; ++channel) {
+            if (channel<buffers->mNumberBuffers) static_cast<float*>(buffers->mBuffers[channel].mData)[frame]+=static_cast<float>(chOut[channel]);
+            if (!channel) { t.output[t.outputCursor]=static_cast<float>(chOut[0]); t.outputCursor=(t.outputCursor+1)%t.output.size(); t.outputCount=std::min(t.outputCount+1,t.output.size()); }
           }
           t.position += t.sampleRate/outputRate*t.rate;
         }
@@ -132,6 +266,7 @@ bool control(se::State &s) {
     t->position=std::min(static_cast<double>(t->frames),ms*t->sampleRate/1000); t->ended=false;
     if(command==3) t->playing=false;
     for (auto &f:t->filters) { f.z1[0]=f.z1[1]=f.z2[0]=f.z2[1]=0; }
+    t->spatial.left.reset(); t->spatial.right.reset(); t->spatial.initialized = false; recomputeSpatial(t->spatial);
     t->outputCount=0;
   } else return false;
   s.rval().setBoolean(true); return true;
@@ -159,9 +294,41 @@ bool dispose(se::State &s) {
 }
 SE_BIND_FUNC(dispose)
 }
+bool setSpatial(se::State &s) {
+  if (s.args().size()!=2 || !s.args()[1].isObject()) return false;
+  uint8_t *bytes=nullptr; size_t length=0;
+  if (!s.args()[1].toObject()->getArrayBufferData(&bytes,&length) || length < 15*sizeof(double)) return false;
+  double vals[15]{};
+  for (size_t i=0; i<15; ++i) { std::memcpy(&vals[i], bytes + i*sizeof(double), sizeof(double)); if (!std::isfinite(vals[i])) return false; }
+  std::lock_guard<std::mutex> lock(controls); auto t=find(s.args()); if (!t) return false;
+  t->spatial.enabled = vals[0] > 0.5;
+  t->spatial.panningModel = static_cast<int>(vals[1]);
+  t->spatial.distanceModel = static_cast<int>(vals[2]);
+  t->spatial.pos[0]=vals[3]; t->spatial.pos[1]=vals[4]; t->spatial.pos[2]=vals[5];
+  t->spatial.orient[0]=vals[6]; t->spatial.orient[1]=vals[7]; t->spatial.orient[2]=vals[8];
+  t->spatial.refDist=vals[9]; t->spatial.maxDist=vals[10]; t->spatial.rolloff=vals[11];
+  t->spatial.coneInner=vals[12]; t->spatial.coneOuter=vals[13]; t->spatial.coneOuterGain=vals[14];
+  recomputeSpatial(t->spatial);
+  s.rval().setBoolean(true); return true;
+}
+SE_BIND_FUNC(setSpatial)
+bool setListener(se::State &s) {
+  if (s.args().size()!=1 || !s.args()[0].isObject()) return false;
+  uint8_t *bytes=nullptr; size_t length=0;
+  if (!s.args()[0].toObject()->getArrayBufferData(&bytes,&length) || length < 9*sizeof(double)) return false;
+  double vals[9]{};
+  for (size_t i=0; i<9; ++i) { std::memcpy(&vals[i], bytes + i*sizeof(double), sizeof(double)); if (!std::isfinite(vals[i])) return false; }
+  std::lock_guard<std::mutex> lock(controls);
+  listenerState.pos[0]=vals[0]; listenerState.pos[1]=vals[1]; listenerState.pos[2]=vals[2];
+  listenerState.fwd[0]=vals[3]; listenerState.fwd[1]=vals[4]; listenerState.fwd[2]=vals[5];
+  listenerState.up[0]=vals[6]; listenerState.up[1]=vals[7]; listenerState.up[2]=vals[8];
+  for (auto &entry : tracks) recomputeSpatial(entry.second->spatial);
+  s.rval().setBoolean(true); return true;
+}
+SE_BIND_FUNC(setListener)
 bool registerQuaCreatorAudio(se::Object *global) {
   se::HandleObject bridge(se::Object::createPlainObject());
-  bridge->defineFunction("create",_SE(create)); bridge->defineFunction("project",_SE(project)); bridge->defineFunction("control",_SE(control)); bridge->defineFunction("inspect",_SE(inspect)); bridge->defineFunction("dispose",_SE(dispose));
+  bridge->defineFunction("create",_SE(create)); bridge->defineFunction("project",_SE(project)); bridge->defineFunction("setSpatial",_SE(setSpatial)); bridge->defineFunction("setListener",_SE(setListener)); bridge->defineFunction("control",_SE(control)); bridge->defineFunction("inspect",_SE(inspect)); bridge->defineFunction("dispose",_SE(dispose));
   global->setProperty("__quaCreatorAudio",se::Value(bridge));
   se::ScriptEngine::getInstance()->addBeforeCleanupHook([](){ [engine stop]; { std::lock_guard<std::mutex> lock(controls); tracks.clear(); decodedBytes=0; } [source release]; [engine release]; source=nil; engine=nil; });
   return true;

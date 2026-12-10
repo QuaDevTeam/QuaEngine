@@ -22,6 +22,8 @@ pub(super) fn audio_track_state(package_id: &str) -> AudioBackendTrackState {
         seek_ms: None,
         offset_ms: None,
         processing: Vec::new(),
+        spatial: None,
+        listener: None,
         package_candidates: [package_id.to_string()].into_iter().collect(),
         media_resource_id: ResourceId::from("audio:buffer:bgm:bgm:music/opening.ogg"),
         handle_resource_id: ResourceId::from("audio:handle:bgm:bgm:bgm-main"),

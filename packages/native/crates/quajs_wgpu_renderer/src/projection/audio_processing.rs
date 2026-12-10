@@ -1,4 +1,42 @@
-use super::audio::AudioProcessingStageProjection;
+use super::audio::{
+    AudioListenerProjection, AudioProcessingStageProjection, AudioSpatialProjection,
+};
+
+pub fn valid_audio_spatial(spatial: &AudioSpatialProjection) -> bool {
+    matches!(spatial.panning_model.as_str(), "hrtf" | "equalpower")
+        && matches!(
+            spatial.distance_model.as_str(),
+            "linear" | "inverse" | "exponential"
+        )
+        && range(spatial.x, -100_000.0, 100_000.0)
+        && range(spatial.y, -100_000.0, 100_000.0)
+        && range(spatial.z, -100_000.0, 100_000.0)
+        && range(spatial.orientation_x, -100_000.0, 100_000.0)
+        && range(spatial.orientation_y, -100_000.0, 100_000.0)
+        && range(spatial.orientation_z, -100_000.0, 100_000.0)
+        && range(spatial.ref_distance, 0.0001, 10_000.0)
+        && range(spatial.max_distance, spatial.ref_distance, 100_000.0)
+        && range(spatial.rolloff_factor, 0.0, 100.0)
+        && range(spatial.cone_inner_angle, 0.0, 360.0)
+        && range(spatial.cone_outer_angle, 0.0, 360.0)
+        && range(spatial.cone_outer_gain, 0.0, 1.0)
+}
+
+pub fn valid_audio_listener(listener: &AudioListenerProjection) -> bool {
+    [
+        listener.position_x,
+        listener.position_y,
+        listener.position_z,
+        listener.forward_x,
+        listener.forward_y,
+        listener.forward_z,
+        listener.up_x,
+        listener.up_y,
+        listener.up_z,
+    ]
+    .iter()
+    .all(|v| range(*v, -100_000.0, 100_000.0))
+}
 
 /// Bounds both DSP cost and coefficient inputs before resource loading/playback.
 pub fn valid_audio_processing(stages: &[AudioProcessingStageProjection]) -> bool {

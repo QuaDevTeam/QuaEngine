@@ -160,6 +160,9 @@ async function generateGodotShell(stage: string, hostPackage: string, project: N
   await mkdir(join(addon, 'runtime/vendor/quaaudio'), { recursive: true })
   for (const file of ['Cargo.toml', 'src'])
     await cp(resolve(hostPackage, '../../quaaudio/native', file), join(addon, 'runtime/vendor/quaaudio', file), { recursive: true })
+  await mkdir(join(addon, 'runtime/vendor/quajs_audio_hrtf'), { recursive: true })
+  for (const file of ['Cargo.toml', 'src'])
+    await cp(resolve(hostPackage, '../../native/crates/quajs_audio_hrtf', file), join(addon, 'runtime/vendor/quajs_audio_hrtf', file), { recursive: true })
   await vendorStandaloneQualixCrate(resolve(hostPackage, '../../qualix/crates/qualix'), join(addon, 'runtime/vendor/qualix'))
   for (const file of ['Cargo.toml', 'Cargo.lock', 'src'])
     await cp(join(hostPackage, 'runtime', file), join(addon, 'runtime', file), { recursive: true })
@@ -167,6 +170,7 @@ async function generateGodotShell(stage: string, hostPackage: string, project: N
   await writeFile(
     join(addon, 'runtime/Cargo.toml'),
     cargoToml
+      .replace('../../../native/crates/quajs_audio_hrtf', 'vendor/quajs_audio_hrtf')
       .replace('../../../quaaudio/native', 'vendor/quaaudio')
       .replace('../../../qualix/crates/qualix', 'vendor/qualix'),
   )

@@ -141,4 +141,44 @@ describe('animation source and shared renderer sampling', () => {
     expect(sampleTrack(timeline, 1, 400)).toBe(1)
     expect(sampleTrack(timeline, 2, 400)).toBe(1.5)
   })
+
+  it('supports audioTrack, audioBus, and audioListener spatial/gain automation tracks', () => {
+    const timeline = parseTimeline(JSON.stringify({
+      id: 'whisper-orbit',
+      duration: 2000,
+      tracks: [
+        {
+          target: 'audioTrack:voice:rin',
+          property: 'spatial.azimuthDeg',
+          keyframes: [{ at: 0, value: -85 }, { at: 2000, value: 85 }],
+        },
+        {
+          target: 'audioTrack:voice:rin',
+          property: 'spatial.distance',
+          keyframes: [{ at: 0, value: 0.3 }, { at: 2000, value: 1.5 }],
+        },
+        {
+          target: 'audioBus:bgm',
+          property: 'gainDb',
+          keyframes: [{ at: 0, value: 0 }, { at: 2000, value: -18 }],
+        },
+        {
+          target: 'audioListener',
+          property: 'forward.z',
+          keyframes: [{ at: 0, value: -1 }, { at: 2000, value: 1 }],
+        },
+      ],
+    }))
+    const projection = previewProjection(timeline, 1000)
+    expect(projection.resolvedTracks.map(t => t.target)).toEqual([
+      'audioTrack:voice:rin',
+      'audioTrack:voice:rin',
+      'audioBus:bgm',
+      'audioListener',
+    ])
+    expect(sampleTrack(timeline, 0, 1000)).toBe(0)
+    expect(sampleTrack(timeline, 1, 1000)).toBeCloseTo(0.9, 5)
+    expect(sampleTrack(timeline, 2, 1000)).toBe(-9)
+    expect(sampleTrack(timeline, 3, 1000)).toBe(0)
+  })
 })

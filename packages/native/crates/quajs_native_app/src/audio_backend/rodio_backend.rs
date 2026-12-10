@@ -93,26 +93,31 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
         self.release_track(track)?;
         let player = Player::connect_new(self.sink.mixer());
         self.processing.update(&track.processing);
+        self.processing
+            .update_spatial(&track.id, track.spatial.as_ref(), track.listener.as_ref());
         player.pause();
         if let Some(qaa_source) = try_decode_quaaudio_source(&load.bytes, track.looped)? {
-            player.append(OutputSource::new(ProcessedSource::new(
+            player.append(OutputSource::new(ProcessedSource::new_for_track(
                 qaa_source,
+                &track.id,
                 &track.processing,
                 self.processing.clone(),
             )));
         } else if track.looped {
             let source = Decoder::new_looped(Cursor::new(load.bytes.clone()))
                 .map_err(|error| format!("failed to decode looped native audio asset: {error}"))?;
-            player.append(OutputSource::new(ProcessedSource::new(
+            player.append(OutputSource::new(ProcessedSource::new_for_track(
                 source,
+                &track.id,
                 &track.processing,
                 self.processing.clone(),
             )));
         } else {
             let source = Decoder::try_from(Cursor::new(load.bytes.clone()))
                 .map_err(|error| format!("failed to decode native audio asset: {error}"))?;
-            player.append(OutputSource::new(ProcessedSource::new(
+            player.append(OutputSource::new(ProcessedSource::new_for_track(
                 source,
+                &track.id,
                 &track.processing,
                 self.processing.clone(),
             )));
@@ -136,6 +141,8 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
             Self::apply_track_seek(&runtime.player, track, false)?;
         }
         self.processing.update(&track.processing);
+        self.processing
+            .update_spatial(&track.id, track.spatial.as_ref(), track.listener.as_ref());
         let now_ms = current_native_audio_timestamp_ms();
         runtime.update_track(track, now_ms);
         runtime.apply_player_controls(now_ms);
@@ -159,6 +166,8 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
             .flat_map(|r| r.schedule.track.processing.iter().map(|s| s.id.clone()))
             .collect();
         self.processing.retain(&ids);
+        let track_ids: Vec<String> = self.players.keys().cloned().collect();
+        self.processing.retain_tracks(&track_ids);
         Ok(())
     }
 
@@ -759,6 +768,8 @@ mod tests {
             seek_ms: None,
             offset_ms: None,
             processing: Vec::new(),
+            spatial: None,
+            listener: None,
             package_candidates: ["runtime.audio"].into_iter().map(String::from).collect(),
             media_resource_id: ResourceId::from("audio:buffer:bgm:bgm:music/opening.ogg"),
             handle_resource_id: ResourceId::from(format!("audio:handle:bgm:bgm:{id}")),

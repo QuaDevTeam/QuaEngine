@@ -54,6 +54,129 @@ export interface AudioAutomationProjection {
   options?: Readonly<Record<string, unknown>>
 }
 
+export type AudioSpatialPanningModel = 'hrtf' | 'equalpower'
+export type AudioSpatialDistanceModel = 'linear' | 'inverse' | 'exponential'
+export type AudioSpatialOutputProfile = 'headphones' | 'speakers' | 'off'
+export type AudioSpatialCoordinateMode = 'cartesian' | 'polar' | 'stage' | 'character'
+
+export interface AudioVec3 {
+  x: number
+  y: number
+  z: number
+}
+
+export interface AudioSpatialCone {
+  innerAngle?: number
+  outerAngle?: number
+  outerGain?: number
+}
+
+export interface AudioSpatialListenerProjection {
+  position?: AudioVec3
+  forward?: AudioVec3
+  up?: AudioVec3
+}
+
+export interface AudioSpatialProjection {
+  enabled?: boolean
+  mode?: AudioSpatialCoordinateMode
+  panningModel?: AudioSpatialPanningModel
+  distanceModel?: AudioSpatialDistanceModel
+  /** Cartesian coordinates in meters (WebAudio right-handed: +X right, +Y up, -Z front). */
+  x?: number
+  y?: number
+  z?: number
+  /** Polar coordinates: azimuthDeg 0=front, -90=left, +90=right, ±180=back; elevationDeg -90..90; distance meters. */
+  azimuthDeg?: number
+  elevationDeg?: number
+  distance?: number
+  /** Logical stage coordinates (top-left origin) mapped onto the front horizontal arc. */
+  stageX?: number
+  stageY?: number
+  stageDepth?: number
+  stageSpreadDeg?: number
+  /** Bind spatial source to a projected character's logical stage coordinates. */
+  characterId?: string
+  refDistance?: number
+  maxDistance?: number
+  rolloffFactor?: number
+  orientation?: AudioVec3
+  cone?: AudioSpatialCone
+  /** Pre-baked binaural audio asset; live HRTF convolution is bypassed to prevent double processing. */
+  bakedBinaural?: boolean
+}
+
+export interface ResolvedAudioSpatialListener {
+  positionX: number
+  positionY: number
+  positionZ: number
+  forwardX: number
+  forwardY: number
+  forwardZ: number
+  upX: number
+  upY: number
+  upZ: number
+}
+
+export interface ResolvedAudioSpatialState {
+  enabled: boolean
+  panningModel: AudioSpatialPanningModel
+  distanceModel: AudioSpatialDistanceModel
+  x: number
+  y: number
+  z: number
+  azimuthDeg: number
+  elevationDeg: number
+  distance: number
+  refDistance: number
+  maxDistance: number
+  rolloffFactor: number
+  orientationX: number
+  orientationY: number
+  orientationZ: number
+  coneInnerAngle: number
+  coneOuterAngle: number
+  coneOuterGain: number
+  bakedBinaural: boolean
+}
+
+export interface AudioSpatialCharacterAnchor {
+  id?: string
+  name?: string
+  position?: { x?: number, y?: number }
+  x?: number
+  y?: number
+}
+
+export interface AudioSpatialResolveContext {
+  stageWidth?: number
+  stageHeight?: number
+  characters?: readonly AudioSpatialCharacterAnchor[]
+  fallbackCharacterId?: string
+  outputProfile?: AudioSpatialOutputProfile
+}
+
+export type AudioSpatialPresetId
+  = | 'whisper-left'
+    | 'whisper-right'
+    | 'stage-left'
+    | 'stage-center'
+    | 'stage-right'
+    | 'behind'
+    | 'overhead'
+    | 'follow-speaker'
+
+export const AUDIO_SPATIAL_PRESETS: Readonly<Record<AudioSpatialPresetId, Readonly<AudioSpatialProjection>>> = {
+  'whisper-left': { mode: 'polar', azimuthDeg: -85, elevationDeg: -4, distance: 0.28, panningModel: 'hrtf', refDistance: 0.25, rolloffFactor: 1.2 },
+  'whisper-right': { mode: 'polar', azimuthDeg: 85, elevationDeg: -4, distance: 0.28, panningModel: 'hrtf', refDistance: 0.25, rolloffFactor: 1.2 },
+  'stage-left': { mode: 'polar', azimuthDeg: -42, elevationDeg: 0, distance: 1.5, panningModel: 'hrtf' },
+  'stage-center': { mode: 'polar', azimuthDeg: 0, elevationDeg: 0, distance: 1.4, panningModel: 'hrtf' },
+  'stage-right': { mode: 'polar', azimuthDeg: 42, elevationDeg: 0, distance: 1.5, panningModel: 'hrtf' },
+  'behind': { mode: 'polar', azimuthDeg: 180, elevationDeg: 0, distance: 1.2, panningModel: 'hrtf' },
+  'overhead': { mode: 'polar', azimuthDeg: 0, elevationDeg: 65, distance: 1.8, panningModel: 'hrtf' },
+  'follow-speaker': { mode: 'character', stageDepth: 1.5, stageSpreadDeg: 100, panningModel: 'hrtf' },
+} as const
+
 export interface AudioTrackProjection {
   id: string
   kind: AudioTrackKind
@@ -61,6 +184,7 @@ export interface AudioTrackProjection {
   assetKey: string
   chapterId?: string
   lineId?: string
+  characterId?: string
   state: AudioTrackState
   loop?: boolean
   interruptible?: boolean
@@ -69,6 +193,7 @@ export interface AudioTrackProjection {
   /** Content-clock multiplier; positive, finite, between 0.25 and 4. */
   playbackRate?: number
   eq?: readonly AudioEqBand[]
+  spatial?: AudioSpatialProjection
   automation?: readonly AudioAutomationProjection[]
   fadeInMs?: number
   fadeOutMs?: number
@@ -102,6 +227,8 @@ export interface AudioViewProjection {
   requiredRuntimePackages?: readonly string[]
   chapter?: AudioChapterProjection
   currentLineId?: string
+  listener?: AudioSpatialListenerProjection
+  spatialOutputProfile?: AudioSpatialOutputProfile
   buses: {
     master: AudioBusProjection
     bgm: AudioBusProjection
@@ -142,6 +269,7 @@ export interface AudioPlayVoiceOptions {
   delayMs?: number
   seekMs?: number
   eq?: readonly AudioEqBand[]
+  spatial?: AudioSpatialProjection
   automation?: readonly AudioAutomationProjection[]
   metadata?: Readonly<Record<string, unknown>>
 }
@@ -162,6 +290,7 @@ export interface AudioPlayBgmOptions {
   delayMs?: number
   seekMs?: number
   eq?: readonly AudioEqBand[]
+  spatial?: AudioSpatialProjection
   automation?: readonly AudioAutomationProjection[]
   metadata?: Readonly<Record<string, unknown>>
 }
@@ -171,6 +300,7 @@ export interface AudioPlaySfxOptions {
   contentPackageId?: string
   chapterId?: string
   lineId?: string
+  characterId?: string
   interruptible?: boolean
   loop?: boolean
   durationMs?: number
@@ -184,6 +314,7 @@ export interface AudioPlaySfxOptions {
   delayMs?: number
   seekMs?: number
   eq?: readonly AudioEqBand[]
+  spatial?: AudioSpatialProjection
   automation?: readonly AudioAutomationProjection[]
   metadata?: Readonly<Record<string, unknown>>
 }
@@ -193,6 +324,7 @@ export interface AudioPlayAmbientOptions {
   contentPackageId?: string
   chapterId?: string
   lineId?: string
+  characterId?: string
   interruptible?: boolean
   loop?: boolean
   durationMs?: number
@@ -206,7 +338,17 @@ export interface AudioPlayAmbientOptions {
   delayMs?: number
   seekMs?: number
   eq?: readonly AudioEqBand[]
+  spatial?: AudioSpatialProjection
   automation?: readonly AudioAutomationProjection[]
+  metadata?: Readonly<Record<string, unknown>>
+}
+
+export interface AudioSpatialOptions {
+  automation?: readonly AudioAutomationProjection[]
+  metadata?: Readonly<Record<string, unknown>>
+}
+
+export interface AudioListenerOptions {
   metadata?: Readonly<Record<string, unknown>>
 }
 
@@ -321,6 +463,8 @@ export function cloneAudioProjection(projection: AudioViewProjection): AudioView
         }
       : undefined,
     currentLineId: projection.currentLineId,
+    listener: projection.listener ? cloneAudioListenerProjection(projection.listener) : undefined,
+    spatialOutputProfile: projection.spatialOutputProfile,
     buses: {
       master: cloneAudioBusProjection(projection.buses.master),
       bgm: cloneAudioBusProjection(projection.buses.bgm),
@@ -340,8 +484,304 @@ export function cloneAudioTrackProjection(track: AudioTrackProjection): AudioTra
   return {
     ...track,
     eq: track.eq?.map(band => ({ ...band })),
+    spatial: track.spatial ? cloneAudioSpatialProjection(track.spatial) : undefined,
     automation: track.automation?.map(automation => cloneAudioAutomationProjection(automation)),
     metadata: track.metadata ? { ...track.metadata } : undefined,
+  }
+}
+
+export function cloneAudioSpatialProjection(spatial: AudioSpatialProjection): AudioSpatialProjection {
+  return {
+    ...spatial,
+    orientation: spatial.orientation ? { ...spatial.orientation } : undefined,
+    cone: spatial.cone ? { ...spatial.cone } : undefined,
+  }
+}
+
+export function cloneAudioListenerProjection(listener: AudioSpatialListenerProjection): AudioSpatialListenerProjection {
+  return {
+    position: listener.position ? { ...listener.position } : undefined,
+    forward: listener.forward ? { ...listener.forward } : undefined,
+    up: listener.up ? { ...listener.up } : undefined,
+  }
+}
+
+export function createDefaultAudioListener(): ResolvedAudioSpatialListener {
+  return {
+    positionX: 0,
+    positionY: 0,
+    positionZ: 0,
+    forwardX: 0,
+    forwardY: 0,
+    forwardZ: -1,
+    upX: 0,
+    upY: 1,
+    upZ: 0,
+  }
+}
+
+export function resolveAudioListener(listener?: AudioSpatialListenerProjection): ResolvedAudioSpatialListener {
+  const base = createDefaultAudioListener()
+  if (!listener) {
+    return base
+  }
+  return {
+    positionX: finiteOr(listener.position?.x, base.positionX),
+    positionY: finiteOr(listener.position?.y, base.positionY),
+    positionZ: finiteOr(listener.position?.z, base.positionZ),
+    forwardX: finiteOr(listener.forward?.x, base.forwardX),
+    forwardY: finiteOr(listener.forward?.y, base.forwardY),
+    forwardZ: finiteOr(listener.forward?.z, base.forwardZ),
+    upX: finiteOr(listener.up?.x, base.upX),
+    upY: finiteOr(listener.up?.y, base.upY),
+    upZ: finiteOr(listener.up?.z, base.upZ),
+  }
+}
+
+export function polarToCartesian(azimuthDeg: number, elevationDeg = 0, distance = 1): AudioVec3 {
+  const az = (finiteOr(azimuthDeg, 0) * Math.PI) / 180
+  const el = (clampNumber(finiteOr(elevationDeg, 0), -90, 90) * Math.PI) / 180
+  const r = Math.max(0.01, finiteOr(distance, 1))
+  const cosEl = Math.cos(el)
+  return {
+    x: r * cosEl * Math.sin(az),
+    y: r * Math.sin(el),
+    z: -r * cosEl * Math.cos(az),
+  }
+}
+
+export function cartesianToPolar(x: number, y: number, z: number): { azimuthDeg: number, elevationDeg: number, distance: number } {
+  const fx = finiteOr(x, 0)
+  const fy = finiteOr(y, 0)
+  const fz = finiteOr(z, -1)
+  const distance = Math.hypot(fx, fy, fz)
+  if (distance < 1e-6) {
+    return { azimuthDeg: 0, elevationDeg: 0, distance: 0.01 }
+  }
+  const horizontal = Math.hypot(fx, fz)
+  const azimuthDeg = (Math.atan2(fx, -fz) * 180) / Math.PI
+  const elevationDeg = (Math.atan2(fy, horizontal) * 180) / Math.PI
+  return { azimuthDeg, elevationDeg, distance }
+}
+
+export function stagePointToPolar(
+  stageX: number,
+  stageY: number,
+  stageWidth = 1920,
+  stageHeight = 1080,
+  depth = 1.5,
+  spreadDeg = 100,
+): { azimuthDeg: number, elevationDeg: number, distance: number } {
+  const width = Math.max(1, finiteOr(stageWidth, 1920))
+  const height = Math.max(1, finiteOr(stageHeight, 1080))
+  const nx = clampNumber((finiteOr(stageX, width / 2) / width) * 2 - 1, -1.5, 1.5)
+  const ny = clampNumber(1 - (finiteOr(stageY, height / 2) / height) * 2, -1, 1)
+  const spread = clampNumber(finiteOr(spreadDeg, 100), 10, 180)
+  return {
+    azimuthDeg: nx * (spread / 2),
+    elevationDeg: ny * 20,
+    distance: Math.max(0.1, finiteOr(depth, 1.5)),
+  }
+}
+
+export function normalizeAudioSpatialProjection(spatial: AudioSpatialProjection): AudioSpatialProjection {
+  const mode = inferSpatialMode(spatial)
+  const panningModel: AudioSpatialPanningModel = spatial.panningModel === 'equalpower' ? 'equalpower' : 'hrtf'
+  const distanceModel: AudioSpatialDistanceModel
+    = spatial.distanceModel === 'linear' || spatial.distanceModel === 'exponential' ? spatial.distanceModel : 'inverse'
+
+  assertOptionalFinite(spatial.x, 'spatial.x')
+  assertOptionalFinite(spatial.y, 'spatial.y')
+  assertOptionalFinite(spatial.z, 'spatial.z')
+  assertOptionalFinite(spatial.azimuthDeg, 'spatial.azimuthDeg')
+  assertOptionalFinite(spatial.elevationDeg, 'spatial.elevationDeg')
+  assertOptionalFinite(spatial.distance, 'spatial.distance')
+  assertOptionalFinite(spatial.stageX, 'spatial.stageX')
+  assertOptionalFinite(spatial.stageY, 'spatial.stageY')
+  assertOptionalFinite(spatial.stageDepth, 'spatial.stageDepth')
+  assertOptionalFinite(spatial.stageSpreadDeg, 'spatial.stageSpreadDeg')
+  assertOptionalFinite(spatial.refDistance, 'spatial.refDistance')
+  assertOptionalFinite(spatial.maxDistance, 'spatial.maxDistance')
+  assertOptionalFinite(spatial.rolloffFactor, 'spatial.rolloffFactor')
+
+  if (spatial.distance !== undefined && (spatial.distance <= 0 || spatial.distance > 1000)) {
+    throw new RangeError('Audio spatial.distance must be between 0 and 1000 meters.')
+  }
+  if (spatial.elevationDeg !== undefined && (spatial.elevationDeg < -90 || spatial.elevationDeg > 90)) {
+    throw new RangeError('Audio spatial.elevationDeg must be between -90 and 90 degrees.')
+  }
+  if (spatial.refDistance !== undefined && (spatial.refDistance <= 0 || spatial.refDistance > 10000)) {
+    throw new RangeError('Audio spatial.refDistance must be positive and at most 10000.')
+  }
+  if (spatial.maxDistance !== undefined && (spatial.maxDistance <= 0 || spatial.maxDistance > 100000)) {
+    throw new RangeError('Audio spatial.maxDistance must be positive and at most 100000.')
+  }
+  if (spatial.rolloffFactor !== undefined && (spatial.rolloffFactor < 0 || spatial.rolloffFactor > 100)) {
+    throw new RangeError('Audio spatial.rolloffFactor must be between 0 and 100.')
+  }
+  if (spatial.cone) {
+    assertOptionalFinite(spatial.cone.innerAngle, 'spatial.cone.innerAngle')
+    assertOptionalFinite(spatial.cone.outerAngle, 'spatial.cone.outerAngle')
+    assertOptionalFinite(spatial.cone.outerGain, 'spatial.cone.outerGain')
+    if (spatial.cone.innerAngle !== undefined && (spatial.cone.innerAngle < 0 || spatial.cone.innerAngle > 360)) {
+      throw new RangeError('Audio spatial.cone.innerAngle must be between 0 and 360.')
+    }
+    if (spatial.cone.outerAngle !== undefined && (spatial.cone.outerAngle < 0 || spatial.cone.outerAngle > 360)) {
+      throw new RangeError('Audio spatial.cone.outerAngle must be between 0 and 360.')
+    }
+    if (spatial.cone.outerGain !== undefined && (spatial.cone.outerGain < 0 || spatial.cone.outerGain > 1)) {
+      throw new RangeError('Audio spatial.cone.outerGain must be between 0 and 1.')
+    }
+  }
+  if (spatial.orientation) {
+    assertOptionalFinite(spatial.orientation.x, 'spatial.orientation.x')
+    assertOptionalFinite(spatial.orientation.y, 'spatial.orientation.y')
+    assertOptionalFinite(spatial.orientation.z, 'spatial.orientation.z')
+  }
+
+  return {
+    ...cloneAudioSpatialProjection(spatial),
+    enabled: spatial.enabled ?? true,
+    mode,
+    panningModel,
+    distanceModel,
+  }
+}
+
+export function normalizeAudioListenerProjection(listener: AudioSpatialListenerProjection): AudioSpatialListenerProjection {
+  for (const [groupName, vec] of [['position', listener.position], ['forward', listener.forward], ['up', listener.up]] as const) {
+    if (!vec) {
+      continue
+    }
+    assertOptionalFinite(vec.x, `listener.${groupName}.x`)
+    assertOptionalFinite(vec.y, `listener.${groupName}.y`)
+    assertOptionalFinite(vec.z, `listener.${groupName}.z`)
+  }
+  return cloneAudioListenerProjection(listener)
+}
+
+export function resolveAudioSpatial(
+  spatial: AudioSpatialProjection | undefined,
+  context: AudioSpatialResolveContext = {},
+): ResolvedAudioSpatialState | undefined {
+  if (!spatial) {
+    return undefined
+  }
+  const bakedBinaural = Boolean(spatial.bakedBinaural)
+  const outputProfile = context.outputProfile ?? 'headphones'
+  const enabled = spatial.enabled !== false && !bakedBinaural && outputProfile !== 'off'
+  const requestedModel: AudioSpatialPanningModel = spatial.panningModel === 'equalpower' ? 'equalpower' : 'hrtf'
+  const panningModel: AudioSpatialPanningModel = outputProfile === 'speakers' ? 'equalpower' : requestedModel
+  const distanceModel: AudioSpatialDistanceModel
+    = spatial.distanceModel === 'linear' || spatial.distanceModel === 'exponential' ? spatial.distanceModel : 'inverse'
+
+  const mode = inferSpatialMode(spatial)
+  let x = finiteOr(spatial.x, 0)
+  let y = finiteOr(spatial.y, 0)
+  let z = finiteOr(spatial.z, -1)
+  let azimuthDeg = finiteOr(spatial.azimuthDeg, 0)
+  let elevationDeg = clampNumber(finiteOr(spatial.elevationDeg, 0), -90, 90)
+  let distance = Math.max(0.01, finiteOr(spatial.distance, 1))
+
+  if (mode === 'polar') {
+    const pos = polarToCartesian(azimuthDeg, elevationDeg, distance)
+    x = pos.x
+    y = pos.y
+    z = pos.z
+  }
+  else if (mode === 'stage' || mode === 'character') {
+    const projectedSpatial = spatial as AudioSpatialProjection & { stageWidth?: number, stageHeight?: number }
+    const stageWidth = Math.max(1, finiteOr(context.stageWidth ?? projectedSpatial.stageWidth, 1920))
+    const stageHeight = Math.max(1, finiteOr(context.stageHeight ?? projectedSpatial.stageHeight, 1080))
+    let stageX = finiteOr(spatial.stageX, stageWidth / 2)
+    let stageY = finiteOr(spatial.stageY, stageHeight / 2)
+    if (mode === 'character') {
+      const targetCharId = spatial.characterId || context.fallbackCharacterId
+      const matched = targetCharId
+        ? context.characters?.find(ch => ch.id === targetCharId || ch.name === targetCharId)
+        : undefined
+      if (matched) {
+        stageX = finiteOr(matched.position?.x ?? matched.x, stageX)
+        stageY = finiteOr(matched.position?.y ?? matched.y, stageY)
+      }
+    }
+    const polar = stagePointToPolar(
+      stageX,
+      stageY,
+      stageWidth,
+      stageHeight,
+      spatial.stageDepth ?? spatial.distance ?? 1.5,
+      spatial.stageSpreadDeg ?? 100,
+    )
+    azimuthDeg = polar.azimuthDeg
+    elevationDeg = polar.elevationDeg
+    distance = polar.distance
+    const pos = polarToCartesian(azimuthDeg, elevationDeg, distance)
+    x = pos.x
+    y = pos.y
+    z = pos.z
+  }
+  else {
+    const polar = cartesianToPolar(x, y, z)
+    azimuthDeg = polar.azimuthDeg
+    elevationDeg = polar.elevationDeg
+    distance = polar.distance
+  }
+
+  const refDistance = Math.max(0.01, finiteOr(spatial.refDistance, 1))
+  const maxDistance = Math.max(refDistance, finiteOr(spatial.maxDistance, 10000))
+  const rolloffFactor = Math.max(0, finiteOr(spatial.rolloffFactor, 1))
+
+  return {
+    enabled,
+    panningModel,
+    distanceModel,
+    x,
+    y,
+    z,
+    azimuthDeg,
+    elevationDeg,
+    distance,
+    refDistance,
+    maxDistance,
+    rolloffFactor,
+    orientationX: finiteOr(spatial.orientation?.x, 0),
+    orientationY: finiteOr(spatial.orientation?.y, 0),
+    orientationZ: finiteOr(spatial.orientation?.z, 1),
+    coneInnerAngle: clampNumber(finiteOr(spatial.cone?.innerAngle, 360), 0, 360),
+    coneOuterAngle: clampNumber(finiteOr(spatial.cone?.outerAngle, 360), 0, 360),
+    coneOuterGain: clampNumber(finiteOr(spatial.cone?.outerGain, 0), 0, 1),
+    bakedBinaural,
+  }
+}
+
+function inferSpatialMode(spatial: AudioSpatialProjection): AudioSpatialCoordinateMode {
+  if (spatial.mode) {
+    return spatial.mode
+  }
+  if (spatial.characterId) {
+    return 'character'
+  }
+  if (spatial.stageX !== undefined || spatial.stageY !== undefined) {
+    return 'stage'
+  }
+  if (spatial.azimuthDeg !== undefined || spatial.elevationDeg !== undefined || spatial.distance !== undefined) {
+    return 'polar'
+  }
+  return 'cartesian'
+}
+
+function finiteOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+function assertOptionalFinite(value: unknown, label: string): void {
+  if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+    throw new RangeError(`Audio ${label} must be a finite number.`)
   }
 }
 

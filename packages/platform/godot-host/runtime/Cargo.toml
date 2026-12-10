@@ -9,6 +9,7 @@ crate-type = [ "cdylib" ]
 
 [dependencies]
 godot = { version = "=0.5.5", default-features = false, features = [ "api-4-7" ] }
+quajs_audio_hrtf = { path = "../../../native/crates/quajs_audio_hrtf" }
 quaaudio = { path = "../../../quaaudio/native" }
 qualix = { path = "../../../qualix/crates/qualix", default-features = false }
 rquickjs = "=0.12.1"

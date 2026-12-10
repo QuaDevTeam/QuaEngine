@@ -1,0 +1,13 @@
+[package]
+name = "quajs_audio_hrtf"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/QuaDevTeam/QuaEngine"
+description = "Cleanroom structural binaural HRTF DSP engine for QuaEngine native, Godot, and Unity targets"
+
+[lib]
+name = "quajs_audio_hrtf"
+path = "src/lib.rs"
+
+[dependencies]

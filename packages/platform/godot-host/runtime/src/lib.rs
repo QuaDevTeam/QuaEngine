@@ -488,3 +488,245 @@ impl QuaLixVideoClip {
         self.rgba.clear();
     }
 }
+
+/// Real-time structural binaural HRTF processor for Godot `AudioStreamGenerator` playback.
+#[derive(GodotClass)]
+#[class(base=RefCounted, init)]
+struct QuaAudioHrtf {
+    pcm: Vec<f32>,
+    channels: usize,
+    sample_rate: u32,
+    frames: usize,
+    cursor: f64,
+    rate: f64,
+    looped: bool,
+    ended: bool,
+    processor: Option<quajs_audio_hrtf::HrtfProcessor>,
+    spatial: quajs_audio_hrtf::SpatialParams,
+    listener: quajs_audio_hrtf::ListenerParams,
+    base: Base<RefCounted>,
+}
+
+#[godot_api]
+impl QuaAudioHrtf {
+    #[func]
+    fn open_wav(&mut self, bytes: PackedByteArray) -> bool {
+        let raw = bytes.to_vec();
+        if raw.len() < 44 || &raw[0..4] != b"RIFF" || &raw[8..12] != b"WAVE" {
+            return false;
+        }
+        let mut offset = 12usize;
+        let mut audio_format = 0u16;
+        let mut channels = 0u16;
+        let mut sample_rate = 0u32;
+        let mut bits_per_sample = 0u16;
+        let mut data_offset: Option<usize> = None;
+        let mut data_size = 0usize;
+        while offset + 8 <= raw.len() {
+            let chunk_id = &raw[offset..offset + 4];
+            let chunk_size = u32::from_le_bytes(raw[offset + 4..offset + 8].try_into().unwrap()) as usize;
+            let payload = offset + 8;
+            if payload.saturating_add(chunk_size) > raw.len() {
+                break;
+            }
+            if chunk_id == b"fmt " && chunk_size >= 16 {
+                audio_format = u16::from_le_bytes([raw[payload], raw[payload + 1]]);
+                channels = u16::from_le_bytes([raw[payload + 2], raw[payload + 3]]);
+                sample_rate = u32::from_le_bytes(raw[payload + 4..payload + 8].try_into().unwrap());
+                bits_per_sample = u16::from_le_bytes([raw[payload + 14], raw[payload + 15]]);
+            } else if chunk_id == b"data" {
+                data_offset = Some(payload);
+                data_size = chunk_size;
+                break;
+            }
+            offset = payload + chunk_size + (chunk_size & 1);
+        }
+        let Some(data_start) = data_offset else {
+            return false;
+        };
+        let bytes_per_sample = (bits_per_sample / 8) as usize;
+        if channels == 0 || sample_rate == 0 || bytes_per_sample == 0 {
+            return false;
+        }
+        let total_samples = data_size / bytes_per_sample;
+        let frames = total_samples / (channels as usize);
+        if frames == 0 {
+            return false;
+        }
+        let mut pcm = Vec::with_capacity(frames * (channels as usize));
+        if audio_format == 1 && bits_per_sample == 16 {
+            for chunk in raw[data_start..data_start + total_samples * 2].chunks_exact(2) {
+                pcm.push(f32::from(i16::from_le_bytes([chunk[0], chunk[1]])) / 32768.0);
+            }
+        } else if audio_format == 3 && bits_per_sample == 32 {
+            for chunk in raw[data_start..data_start + total_samples * 4].chunks_exact(4) {
+                pcm.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+            }
+        } else {
+            return false;
+        }
+        self.pcm = pcm;
+        self.channels = channels as usize;
+        self.sample_rate = sample_rate;
+        self.frames = frames;
+        self.cursor = 0.0;
+        self.rate = 1.0;
+        self.ended = false;
+        let mut proc = quajs_audio_hrtf::HrtfProcessor::new(sample_rate);
+        proc.update(self.spatial, self.listener);
+        self.processor = Some(proc);
+        true
+    }
+
+    #[func]
+    fn sample_rate(&self) -> i64 {
+        i64::from(self.sample_rate)
+    }
+
+    #[func]
+    fn duration_ms(&self) -> f64 {
+        if self.sample_rate == 0 {
+            return 0.0;
+        }
+        (self.frames as f64) * 1000.0 / f64::from(self.sample_rate)
+    }
+
+    #[func]
+    fn position_ms(&self) -> f64 {
+        if self.sample_rate == 0 {
+            return 0.0;
+        }
+        self.cursor * 1000.0 / f64::from(self.sample_rate)
+    }
+
+    #[func]
+    fn is_ended(&self) -> bool {
+        self.ended
+    }
+
+    #[func]
+    fn set_loop(&mut self, enabled: bool) {
+        self.looped = enabled;
+        if enabled {
+            self.ended = false;
+        }
+    }
+
+    #[func]
+    fn set_rate(&mut self, rate: f64) {
+        if rate.is_finite() {
+            self.rate = rate.clamp(0.25, 4.0);
+        }
+    }
+
+    #[func]
+    fn seek_ms(&mut self, ms: f64) {
+        if !ms.is_finite() || self.sample_rate == 0 {
+            return;
+        }
+        let target = (ms.max(0.0) * f64::from(self.sample_rate) / 1000.0).min(self.frames as f64);
+        self.cursor = target;
+        self.ended = false;
+        if let Some(proc) = self.processor.as_mut() {
+            proc.reset();
+            proc.update(self.spatial, self.listener);
+        }
+    }
+
+    /// Update spatial parameters from a 16-element `PackedFloat64Array`:
+    /// `[enabled, equalPower, distModel, x, y, z, ox, oy, oz, refD, maxD, rolloff, innerDeg, outerDeg, outerGain, baked]`.
+    #[func]
+    fn set_spatial(&mut self, params: PackedFloat64Array) {
+        let slice = params.as_slice();
+        if slice.len() < 16 || !slice.iter().take(16).all(|v| v.is_finite()) {
+            return;
+        }
+        let ref_d = slice[9].max(0.001);
+        self.spatial = quajs_audio_hrtf::SpatialParams {
+            enabled: slice[0] > 0.5,
+            panning_model: if slice[1] > 0.5 {
+                quajs_audio_hrtf::PanningModel::EqualPower
+            } else {
+                quajs_audio_hrtf::PanningModel::Hrtf
+            },
+            distance_model: match slice[2] as i64 {
+                0 => quajs_audio_hrtf::DistanceModel::Linear,
+                2 => quajs_audio_hrtf::DistanceModel::Exponential,
+                _ => quajs_audio_hrtf::DistanceModel::Inverse,
+            },
+            position: [slice[3], slice[4], slice[5]],
+            orientation: [slice[6], slice[7], slice[8]],
+            ref_distance: ref_d,
+            max_distance: slice[10].max(ref_d),
+            rolloff_factor: slice[11].max(0.0),
+            cone_inner_angle: slice[12].clamp(0.0, 360.0),
+            cone_outer_angle: slice[13].clamp(0.0, 360.0),
+            cone_outer_gain: slice[14].clamp(0.0, 1.0),
+            baked_binaural: slice[15] > 0.5,
+        };
+        if let Some(proc) = self.processor.as_mut() {
+            proc.update(self.spatial, self.listener);
+        }
+    }
+
+    /// Update listener parameters from a 9-element `PackedFloat64Array`:
+    /// `[px, py, pz, fx, fy, fz, ux, uy, uz]`.
+    #[func]
+    fn set_listener(&mut self, params: PackedFloat64Array) {
+        let slice = params.as_slice();
+        if slice.len() < 9 || !slice.iter().take(9).all(|v| v.is_finite()) {
+            return;
+        }
+        self.listener = quajs_audio_hrtf::ListenerParams {
+            position: [slice[0], slice[1], slice[2]],
+            forward: [slice[3], slice[4], slice[5]],
+            up: [slice[6], slice[7], slice[8]],
+        };
+        if let Some(proc) = self.processor.as_mut() {
+            proc.update(self.spatial, self.listener);
+        }
+    }
+
+    #[func]
+    fn fill_frames(&mut self, count: i64) -> PackedVector2Array {
+        let mut out = PackedVector2Array::new();
+        if count <= 0 || self.frames == 0 || self.ended {
+            return out;
+        }
+        let Some(proc) = self.processor.as_mut() else {
+            return out;
+        };
+        let n = (count as usize).min(4096);
+        let ch = self.channels.max(1);
+        for _ in 0..n {
+            if self.cursor >= self.frames as f64 {
+                if self.looped {
+                    self.cursor = self.cursor.rem_euclid(self.frames as f64);
+                } else {
+                    self.cursor = self.frames as f64;
+                    self.ended = true;
+                    break;
+                }
+            }
+            let a = (self.cursor as usize).min(self.frames - 1);
+            let b = if a + 1 < self.frames {
+                a + 1
+            } else if self.looped {
+                0
+            } else {
+                a
+            };
+            let mix = (self.cursor - a as f64) as f32;
+            let l = self.pcm[a * ch] * (1.0 - mix) + self.pcm[b * ch] * mix;
+            let r = if ch >= 2 {
+                self.pcm[a * ch + 1] * (1.0 - mix) + self.pcm[b * ch + 1] * mix
+            } else {
+                l
+            };
+            let [ol, or] = proc.process_frame(l, r);
+            out.push(Vector2::new(ol, or));
+            self.cursor += self.rate;
+        }
+        out
+    }
+}

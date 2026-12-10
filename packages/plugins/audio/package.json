@@ -130,6 +130,18 @@
         "function": "setAudioEqWithEngine",
         "module": "@quajs/plugin-audio"
       },
+      "SetAudioSpatial": {
+        "function": "setAudioSpatialWithEngine",
+        "module": "@quajs/plugin-audio"
+      },
+      "SetAudioListener": {
+        "function": "setAudioListenerWithEngine",
+        "module": "@quajs/plugin-audio"
+      },
+      "SetAudioPlaybackRate": {
+        "function": "setAudioPlaybackRateWithEngine",
+        "module": "@quajs/plugin-audio"
+      },
       "SetAudioAutomation": {
         "function": "setAudioAutomationWithEngine",
         "module": "@quajs/plugin-audio"
@@ -251,6 +263,30 @@
             }
           ]
         },
+        "SetAudioSpatial": {
+          "description": "Set HRTF / 3D spatial position and parameters for an audio track or channel",
+          "args": [
+            {
+              "name": "target",
+              "values": ["voice", "sfx", "ambient", "bgm"],
+              "detail": "Audio track id or channel"
+            }
+          ]
+        },
+        "SetAudioListener": {
+          "description": "Set 3D HRTF audio listener position and orientation",
+          "args": []
+        },
+        "SetAudioPlaybackRate": {
+          "description": "Set playback rate (0.25–4) for an audio target",
+          "args": [
+            {
+              "name": "target",
+              "values": ["master", "bgm", "voice", "sfx", "ambient"],
+              "detail": "Audio target"
+            }
+          ]
+        },
         "SetAudioAutomation": {
           "description": "Set audio automation",
           "args": [
@@ -261,7 +297,7 @@
             },
             {
               "name": "propertyPath",
-              "values": ["gainDb", "volume", "eq"],
+              "values": ["gainDb", "volume", "eq", "spatial.azimuthDeg", "spatial.elevationDeg", "spatial.distance", "spatial.x", "spatial.y", "spatial.z"],
               "detail": "Automation property path"
             }
           ]

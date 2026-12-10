@@ -5,9 +5,11 @@ import type {
   AudioEqBand,
   AudioRenderToLogicEvent,
   AudioRenderToLogicEventPayloadMap,
+  AudioSpatialListenerProjection,
   AudioTrackEventPayload,
   AudioTrackProjection,
   AudioViewProjection,
+  ResolvedAudioSpatialState,
 } from '@quajs/plugin-audio/contracts'
 import type { WebAssetTargetPackageId } from './assets'
 import {
@@ -15,6 +17,8 @@ import {
   cloneAudioProjection,
   createInitialAudioProjection,
   dbToGain,
+  resolveAudioListener,
+  resolveAudioSpatial,
 } from '@quajs/plugin-audio/contracts'
 import { unmountSolidBank } from '@quajs/quaaudio'
 import { decodeQuaAudioToAudioBuffer, isQuaAudioPayload } from '@quajs/quaaudio/web-audio'
@@ -36,6 +40,8 @@ interface SlotRuntime {
   source?: AudioBufferSourceNode
   gainNode: GainNode
   eqNodes: BiquadFilterNode[]
+  pannerNode?: PannerNode
+  resolvedSpatial?: ResolvedAudioSpatialState
   controlSignature?: string
   fxSignature?: string
   offsetSeconds: number
@@ -109,7 +115,33 @@ export class WebAudioAudioRuntime {
       const position = this.positionSeconds(slot, clock)
       const state = track.state === 'paused' ? 'paused' : slot.pendingStart ? 'pending' : !slot.source ? 'stopped' : this.context?.state !== 'running' ? 'suspended' : slot.startedAt !== undefined && clock < slot.startedAt ? 'scheduled' : 'playing'
       const bus = this.buses[track.kind]
-      return [{ id: track.id, state, durationMs: duration * 1000, positionMs: (track.loop && duration > 0 ? position % duration : Math.min(position, duration || position)) * 1000, pcm: this.getPcmMetrics(), playbackRate: slot.playbackRate, gain: slot.gainNode.gain.value * (bus?.gainNode.gain.value ?? 1) * (this.masterGain?.gain.value ?? 1), eq: [...slot.eqNodes, ...bus?.eqNodes || [], ...this.masterEqNodes].map(node => ({ type: node.type, frequency: node.frequency.value, q: node.Q.value, gainDb: node.gain.value })) }]
+      const spatial = slot.resolvedSpatial
+      return [{
+        id: track.id,
+        state,
+        durationMs: duration * 1000,
+        positionMs: (track.loop && duration > 0 ? position % duration : Math.min(position, duration || position)) * 1000,
+        pcm: this.getPcmMetrics(),
+        playbackRate: slot.playbackRate,
+        gain: slot.gainNode.gain.value * (bus?.gainNode.gain.value ?? 1) * (this.masterGain?.gain.value ?? 1),
+        eq: [...slot.eqNodes, ...bus?.eqNodes || [], ...this.masterEqNodes].map(node => ({ type: node.type, frequency: node.frequency.value, q: node.Q.value, gainDb: node.gain.value })),
+        ...(spatial
+          ? {
+              spatial: {
+                enabled: spatial.enabled,
+                panningModel: spatial.panningModel,
+                distanceModel: spatial.distanceModel,
+                x: spatial.x,
+                y: spatial.y,
+                z: spatial.z,
+                azimuthDeg: spatial.azimuthDeg,
+                elevationDeg: spatial.elevationDeg,
+                distance: spatial.distance,
+                bakedBinaural: spatial.bakedBinaural,
+              },
+            }
+          : {}),
+      }]
     })
   }
 
@@ -144,6 +176,7 @@ export class WebAudioAudioRuntime {
     const context = this.ensureContext()
     await this.markUnlockedIfRunning(context)
     this.projection = cloneAudioProjection(nextProjection || createInitialAudioProjection())
+    this.syncListener(context, this.projection.listener)
 
     this.syncBus('master', this.projection.buses.master)
     this.syncBus('bgm', this.projection.buses.bgm)
@@ -618,15 +651,57 @@ export class WebAudioAudioRuntime {
     }
   }
 
+  private syncListener(context: AudioContext, listenerProjection?: AudioSpatialListenerProjection): void {
+    const listener = context.listener
+    if (!listener) {
+      return
+    }
+    const resolved = resolveAudioListener(listenerProjection)
+    const now = context.currentTime
+    if (listener.positionX && listener.positionY && listener.positionZ) {
+      listener.positionX.setValueAtTime(resolved.positionX, now)
+      listener.positionY.setValueAtTime(resolved.positionY, now)
+      listener.positionZ.setValueAtTime(resolved.positionZ, now)
+    }
+    else if (typeof (listener as AudioListener & { setPosition?: (x: number, y: number, z: number) => void }).setPosition === 'function') {
+      (listener as AudioListener & { setPosition: (x: number, y: number, z: number) => void }).setPosition(
+        resolved.positionX,
+        resolved.positionY,
+        resolved.positionZ,
+      )
+    }
+    if (listener.forwardX && listener.forwardY && listener.forwardZ && listener.upX && listener.upY && listener.upZ) {
+      listener.forwardX.setValueAtTime(resolved.forwardX, now)
+      listener.forwardY.setValueAtTime(resolved.forwardY, now)
+      listener.forwardZ.setValueAtTime(resolved.forwardZ, now)
+      listener.upX.setValueAtTime(resolved.upX, now)
+      listener.upY.setValueAtTime(resolved.upY, now)
+      listener.upZ.setValueAtTime(resolved.upZ, now)
+    }
+    else if (typeof (listener as AudioListener & { setOrientation?: (fx: number, fy: number, fz: number, ux: number, uy: number, uz: number) => void }).setOrientation === 'function') {
+      (listener as AudioListener & { setOrientation: (fx: number, fy: number, fz: number, ux: number, uy: number, uz: number) => void }).setOrientation(
+        resolved.forwardX,
+        resolved.forwardY,
+        resolved.forwardZ,
+        resolved.upX,
+        resolved.upY,
+        resolved.upZ,
+      )
+    }
+  }
+
   private connectSlotNodes(slot: SlotRuntime, bus: BusRuntime, source: AudioBufferSourceNode): void {
     source.disconnect()
     slot.gainNode.disconnect()
     slot.eqNodes.forEach(node => node.disconnect())
-    connectChain([source, slot.gainNode, ...slot.eqNodes, bus.input])
+    slot.pannerNode?.disconnect()
+    const tail: AudioNode[] = slot.resolvedSpatial?.enabled && slot.pannerNode ? [slot.pannerNode, bus.input] : [bus.input]
+    connectChain([source, slot.gainNode, ...slot.eqNodes, ...tail])
   }
 
   private applyTrackFx(slot: SlotRuntime, projection: AudioTrackProjection): void {
-    const now = this.ensureContext().currentTime
+    const context = this.ensureContext()
+    const now = context.currentTime
     const gainNode = slot.gainNode.gain
     gainNode.cancelScheduledValues(now)
     gainNode.setValueAtTime(dbToGain(projection.gainDb ?? 0), now)
@@ -640,13 +715,81 @@ export class WebAudioAudioRuntime {
     }
     slot.source?.playbackRate.setValueAtTime(rate, now)
     this.applyEqChain(slot.eqNodes, projection.eq || [])
+    this.applySpatialNode(slot, projection, context)
     if (slot.source) {
-      const bus = this.getOrCreateBus(projection.kind, this.ensureContext())
+      const bus = this.getOrCreateBus(projection.kind, context)
       this.connectSlotNodes(slot, bus, slot.source)
     }
 
     this.scheduleAutomation(gainNode, projection.automation || [])
     this.scheduleAutomationChain(slot.eqNodes, projection.automation || [])
+    if (slot.pannerNode && slot.resolvedSpatial?.enabled) {
+      this.scheduleSpatialAutomation(slot.pannerNode, projection.automation || [])
+    }
+  }
+
+  private applySpatialNode(slot: SlotRuntime, projection: AudioTrackProjection, context: AudioContext): void {
+    const resolved = resolveAudioSpatial(projection.spatial, {
+      fallbackCharacterId: projection.characterId,
+      outputProfile: this.projection.spatialOutputProfile,
+    })
+    slot.resolvedSpatial = resolved
+    if (!resolved?.enabled) {
+      slot.pannerNode?.disconnect()
+      return
+    }
+    if (!slot.pannerNode && typeof context.createPanner === 'function') {
+      slot.pannerNode = context.createPanner()
+    }
+    const panner = slot.pannerNode
+    if (!panner) {
+      return
+    }
+    const now = context.currentTime
+    panner.panningModel = resolved.panningModel === 'hrtf' ? 'HRTF' : 'equalpower'
+    panner.distanceModel = resolved.distanceModel
+    panner.refDistance = resolved.refDistance
+    panner.maxDistance = resolved.maxDistance
+    panner.rolloffFactor = resolved.rolloffFactor
+    panner.coneInnerAngle = resolved.coneInnerAngle
+    panner.coneOuterAngle = resolved.coneOuterAngle
+    panner.coneOuterGain = resolved.coneOuterGain
+    if (panner.positionX && panner.positionY && panner.positionZ) {
+      panner.positionX.setValueAtTime(resolved.x, now)
+      panner.positionY.setValueAtTime(resolved.y, now)
+      panner.positionZ.setValueAtTime(resolved.z, now)
+    }
+    else if (typeof (panner as PannerNode & { setPosition?: (x: number, y: number, z: number) => void }).setPosition === 'function') {
+      (panner as PannerNode & { setPosition: (x: number, y: number, z: number) => void }).setPosition(resolved.x, resolved.y, resolved.z)
+    }
+    if (panner.orientationX && panner.orientationY && panner.orientationZ) {
+      panner.orientationX.setValueAtTime(resolved.orientationX, now)
+      panner.orientationY.setValueAtTime(resolved.orientationY, now)
+      panner.orientationZ.setValueAtTime(resolved.orientationZ, now)
+    }
+    else if (typeof (panner as PannerNode & { setOrientation?: (x: number, y: number, z: number) => void }).setOrientation === 'function') {
+      (panner as PannerNode & { setOrientation: (x: number, y: number, z: number) => void }).setOrientation(
+        resolved.orientationX,
+        resolved.orientationY,
+        resolved.orientationZ,
+      )
+    }
+  }
+
+  private scheduleSpatialAutomation(panner: PannerNode, automation: readonly AudioAutomationProjection[]): void {
+    const now = this.ensureContext().currentTime
+    for (const item of automation) {
+      const param = item.propertyPath === 'spatial.x'
+        ? panner.positionX
+        : item.propertyPath === 'spatial.y'
+          ? panner.positionY
+          : item.propertyPath === 'spatial.z'
+            ? panner.positionZ
+            : undefined
+      if (param) {
+        this.scheduleParamCurve(param, item, now, false)
+      }
+    }
   }
 
   private applyGainAutomation(param: AudioParam, gainDb = 0): void {
@@ -954,6 +1097,8 @@ export class WebAudioAudioRuntime {
       gainDb: track.gainDb ?? 0,
       playbackRate: track.playbackRate ?? 1,
       eq: track.eq || [],
+      spatial: track.spatial || null,
+      spatialOutputProfile: this.projection.spatialOutputProfile ?? 'headphones',
       automation: track.automation || [],
       fadeInMs: track.fadeInMs ?? 0,
       fadeOutMs: track.fadeOutMs ?? 0,

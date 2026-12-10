@@ -60,6 +60,105 @@ pub struct AudioProcessingStageProjection {
     pub automation: Vec<AudioAutomationProjection>,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioListenerProjection {
+    #[serde(default)]
+    pub position_x: f64,
+    #[serde(default)]
+    pub position_y: f64,
+    #[serde(default)]
+    pub position_z: f64,
+    #[serde(default)]
+    pub forward_x: f64,
+    #[serde(default)]
+    pub forward_y: f64,
+    #[serde(default = "default_neg_one_f64")]
+    pub forward_z: f64,
+    #[serde(default)]
+    pub up_x: f64,
+    #[serde(default = "default_one_f64")]
+    pub up_y: f64,
+    #[serde(default)]
+    pub up_z: f64,
+}
+
+impl Default for AudioListenerProjection {
+    fn default() -> Self {
+        Self {
+            position_x: 0.0,
+            position_y: 0.0,
+            position_z: 0.0,
+            forward_x: 0.0,
+            forward_y: 0.0,
+            forward_z: -1.0,
+            up_x: 0.0,
+            up_y: 1.0,
+            up_z: 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioSpatialProjection {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_hrtf_string")]
+    pub panning_model: String,
+    #[serde(default = "default_inverse_string")]
+    pub distance_model: String,
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+    #[serde(default = "default_neg_one_f64")]
+    pub z: f64,
+    #[serde(default)]
+    pub orientation_x: f64,
+    #[serde(default)]
+    pub orientation_y: f64,
+    #[serde(default = "default_one_f64")]
+    pub orientation_z: f64,
+    #[serde(default = "default_one_f64")]
+    pub ref_distance: f64,
+    #[serde(default = "default_max_distance_f64")]
+    pub max_distance: f64,
+    #[serde(default = "default_one_f64")]
+    pub rolloff_factor: f64,
+    #[serde(default = "default_cone_angle_f64")]
+    pub cone_inner_angle: f64,
+    #[serde(default = "default_cone_angle_f64")]
+    pub cone_outer_angle: f64,
+    #[serde(default)]
+    pub cone_outer_gain: f64,
+    #[serde(default)]
+    pub baked_binaural: bool,
+}
+
+impl Default for AudioSpatialProjection {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            panning_model: default_hrtf_string(),
+            distance_model: default_inverse_string(),
+            x: 0.0,
+            y: 0.0,
+            z: -1.0,
+            orientation_x: 0.0,
+            orientation_y: 0.0,
+            orientation_z: 1.0,
+            ref_distance: 1.0,
+            max_distance: 10_000.0,
+            rolloff_factor: 1.0,
+            cone_inner_angle: 360.0,
+            cone_outer_angle: 360.0,
+            cone_outer_gain: 0.0,
+            baked_binaural: false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AudioTrackKind {
@@ -158,6 +257,8 @@ pub struct AudioTrackProjection {
     pub offset_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub processing: Vec<AudioProcessingStageProjection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spatial: Option<AudioSpatialProjection>,
     #[serde(default)]
     pub memory: AudioTrackMemoryEstimate,
     #[serde(default, skip_serializing_if = "PackageProvenance::is_empty")]
@@ -185,6 +286,7 @@ impl AudioTrackProjection {
             seek_ms: None,
             offset_ms: None,
             processing: Vec::new(),
+            spatial: None,
             memory: AudioTrackMemoryEstimate::default(),
             provenance: PackageProvenance::default(),
         }
@@ -209,16 +311,49 @@ impl AudioTrackProjection {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioProjection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listener: Option<AudioListenerProjection>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<AudioTrackProjection>,
 }
 
 impl AudioProjection {
     pub fn new(tracks: Vec<AudioTrackProjection>) -> Self {
-        Self { tracks }
+        Self {
+            listener: None,
+            tracks,
+        }
     }
 }
 
 fn default_audio_asset_type() -> String {
     "bgm".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_one_f64() -> f64 {
+    1.0
+}
+
+fn default_neg_one_f64() -> f64 {
+    -1.0
+}
+
+fn default_max_distance_f64() -> f64 {
+    10_000.0
+}
+
+fn default_cone_angle_f64() -> f64 {
+    360.0
+}
+
+fn default_hrtf_string() -> String {
+    "hrtf".to_string()
+}
+
+fn default_inverse_string() -> String {
+    "inverse".to_string()
 }

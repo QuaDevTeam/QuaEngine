@@ -17,7 +17,7 @@ import type {
   RendererPluginContext,
   RenderErrorPayload,
 } from '@quajs/render-core'
-import type { SceneHost, SceneHostAudioHandle, SceneHostInputEvent, SceneHostNode, SceneHostResource, SceneHostResourceKind } from '@quajs/scene-host'
+import type { SceneHost, SceneHostAudioHandle, SceneHostAudioSpatial, SceneHostInputEvent, SceneHostNode, SceneHostResource, SceneHostResourceKind } from '@quajs/scene-host'
 import type {
   SceneRendererAnimationSync,
   SceneRendererHostContext,
@@ -809,6 +809,7 @@ export class QuaSceneRendererController {
       seekMs?: number
       offsetMs?: number
       eq?: readonly unknown[]
+      spatial?: SceneHostAudioSpatial
       automation?: readonly Record<string, unknown>[]
       interruptible?: boolean
       endedPayload?: AudioTrackEventPayload
@@ -847,6 +848,7 @@ export class QuaSceneRendererController {
       existing.handle.setLoop(loop)
       this.applyAudioPlaybackRate(existing.handle, options.playbackRate ?? 1, key)
       this.applyAudioTrackEq(existing, key)
+      this.applyAudioTrackSpatial(existing, key)
       existing.endedPayload = options.endedPayload
       await this.applyAudioSeek(existing, key)
       if (existing.disposed || !isCurrent())
@@ -876,6 +878,7 @@ export class QuaSceneRendererController {
         volume,
         playbackRate: options.playbackRate,
         bus: options.bus,
+        spatial: options.spatial,
       })
     }
     catch (error) {
@@ -911,6 +914,7 @@ export class QuaSceneRendererController {
     try {
       this.applyAudioPlaybackRate(handle, options.playbackRate ?? 1, key)
       this.applyAudioTrackEq(record, key)
+      this.applyAudioTrackSpatial(record, key)
       await this.applyAudioSeek(record, key)
       if (!record.disposed) {
         this.applyAudioRuntimeVolume(record)
@@ -1053,6 +1057,36 @@ export class QuaSceneRendererController {
     this.host.runtime.warn?.('Scene host audio handle does not expose track EQ capability; track EQ intent was ignored.', {
       key,
       bands,
+    })
+  }
+
+  private applyAudioTrackSpatial(record: SceneAudioRuntimeHandle, key: string): void {
+    const spatial = record.options.spatial
+    if (!spatial || !spatial.enabled) {
+      record.handle.setSpatial?.(undefined)
+      return
+    }
+    if (record.handle.setSpatial) {
+      if (spatial.panningModel === 'hrtf' && this.host.capabilities?.audioHrtf === false) {
+        const warningKey = `trackHrtf:${key}`
+        if (!this.warnedAudioCapabilities.has(warningKey)) {
+          this.warnedAudioCapabilities.add(warningKey)
+          this.host.runtime.warn?.('Scene host does not support native HRTF spatial audio; falling back to host stereo panning.', {
+            key,
+            panningModel: spatial.panningModel,
+          })
+        }
+      }
+      record.handle.setSpatial(spatial)
+      return
+    }
+    const warningKey = `trackSpatial:${key}`
+    if (this.warnedAudioCapabilities.has(warningKey))
+      return
+    this.warnedAudioCapabilities.add(warningKey)
+    this.host.runtime.warn?.('Scene host audio handle does not expose spatial audio capability; spatial intent was ignored.', {
+      key,
+      spatial,
     })
   }
 
@@ -1556,6 +1590,7 @@ interface SceneAudioRuntimeHandle {
     offsetMs?: number
     automation?: readonly Record<string, unknown>[]
     eq?: readonly unknown[]
+    spatial?: SceneHostAudioSpatial
     interruptible?: boolean
     endedPayload?: AudioTrackEventPayload
   }

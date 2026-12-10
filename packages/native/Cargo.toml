@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+  "crates/quajs_audio_hrtf",
   "crates/quajs_native_runtime",
   "crates/quajs_wgpu_renderer",
   "crates/quajs_native_app",

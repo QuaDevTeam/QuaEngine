@@ -4,6 +4,8 @@ import type {
   CocosFontHost,
   CocosHost,
   CocosHostAudioHandle,
+  CocosHostAudioListener,
+  CocosHostAudioSpatial,
   CocosHostBoxStyle,
   CocosHostControlOptions,
   CocosHostDisposer,
@@ -109,16 +111,20 @@ export interface CocosCreatorAudioBridge {
   /** Declare rate support only when returned handles implement setPlaybackRate. */
   gainAboveUnity?: boolean
   playbackRate?: boolean
+  spatial?: boolean
+  hrtf?: boolean
   createAudioHandle?: (resource: CocosHostResource, options: {
     id: string
     loop: boolean
     volume: number
     playbackRate?: number
     bus?: string
+    spatial?: CocosHostAudioSpatial
     cc?: CocosCreatorModule
   }) => Promise<CocosHostAudioHandle>
   setBusVolume?: (bus: string, volume: number) => void
   setBusEq?: (bus: string, bands: readonly unknown[]) => void
+  setListener?: (listener: CocosHostAudioListener | undefined) => void
 }
 
 export interface CocosCreatorFontBridge extends CocosFontHost {
@@ -957,6 +963,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
             volume: handleOptions.volume ?? 1,
             playbackRate: handleOptions.playbackRate,
             bus: handleOptions.bus,
+            spatial: handleOptions.spatial,
             cc: options.cc,
           })
         }
@@ -964,6 +971,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
       },
       setBusVolume: audioBridge?.setBusVolume,
       setBusEq: audioBridge?.setBusEq,
+      setListener: audioBridge?.setListener,
     },
     fonts: options.fonts
       ? {
@@ -1060,6 +1068,8 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
       writableStorage: Boolean(fileBridge?.writeBytes && fileBridge.readBytes && fileBridge.delete && fileBridge.list),
       input: Boolean(options.input?.onInput || options.cc?.input || (root.native as any)?.on),
       audioEq: Boolean(audioBridge?.setBusEq),
+      audioSpatial: audioBridge?.spatial === true,
+      audioHrtf: audioBridge?.hrtf === true,
       audioPlaybackRate: audioBridge?.playbackRate === true,
       audioGainAboveUnity: audioBridge?.gainAboveUnity === true,
       video: Boolean(options.video),

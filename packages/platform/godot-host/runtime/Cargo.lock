@@ -180,11 +180,16 @@ name = "quaaudio"
 version = "0.1.0"
 
 [[package]]
+name = "quajs_audio_hrtf"
+version = "0.1.0"
+
+[[package]]
 name = "quajs_godot_runtime"
 version = "0.1.0"
 dependencies = [
  "godot",
  "quaaudio",
+ "quajs_audio_hrtf",
  "qualix",
  "rquickjs",
 ]

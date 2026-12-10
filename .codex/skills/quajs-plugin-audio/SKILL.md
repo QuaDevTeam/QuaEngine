@@ -190,3 +190,18 @@ Looping Web audio must normalize its held content offset to the decoded buffer d
 ## Unity projection entry
 
 Renderer metadata includes the matching @quajs/renderer-unity/plugins feature entry, reusing renderer-scene and engine/pipeline/QPK authority. Entry availability does not establish Unity host parity; consult qua-unity-renderer for uGUI limits and pending SDK/Player acceptance. Update mappings and adapter tests together.
+
+## Spatial Audio & HRTF
+
+`@quajs/plugin-audio` owns engine-side 3D spatial / binaural HRTF projection:
+
+- **Contracts & helpers**: `AudioSpatialProjection` (`enabled`, `mode`: `'cartesian' | 'polar' | 'stage' | 'character'`, `panningModel`: `'hrtf' | 'equalpower'`, `distanceModel`: `'linear' | 'inverse' | 'exponential'`, `azimuthDeg`, `elevationDeg`, `distance`, `position`, `stageX`/`stageY`, `characterId`, `refDistance`, `maxDistance`, `rolloffFactor`, `cone`, `bakedBinaural`), `AudioSpatialListenerProjection`, `AUDIO_SPATIAL_PRESETS` (`whisper-left`, `whisper-right`, `stage-left`, `stage-center`, `stage-right`, `behind`, `overhead`, `follow-speaker`), `polarToCartesian`, `cartesianToPolar`, `stagePointToPolar`, `resolveAudioSpatial`, `resolveAudioListener`.
+- **Runtime API & decorators**: `audio.setSpatial(target, spatial)`, `audio.setListener(listener)`, `@SetAudioSpatial(target, spatial)`, `@SetAudioListener(listener)`, plus inline `spatial` / `characterId` options on `playVoice` / `playBGM` / `playSFX` / `playAmbient`.
+- **Animation integration**: `@quajs/plugin-audio/animation` exports `createAudioSpatialTimeline` and `createAudioOrbitTimeline` targeting `audioTrack:<id>` (`spatial.azimuthDeg`, `spatial.elevationDeg`, `spatial.distance`, `spatial.x/y/z`) and `audioListener` (`position.x/y/z`, `forward.x/y/z`). `projectAudioProjection` in `@quajs/render-core` resolves `mode: 'character'` and `stage` anchors against animated character logical positions and `view.layout`.
+- **Settings & headphone safety**: `@quajs/plugin-settings` stores player `spatialOutputProfile` (`'headphones'` | `'speakers'` | `'off'`, default `'headphones'`); `'speakers'` downgrades `hrtf` to `equalpower`, `'off'` disables spatialization. Tracks flagged `bakedBinaural: true` bypass runtime HRTF DSP across all targets to prevent double-HRTF distortion.
+- **Target runtimes**:
+  - **Web**: `@quajs/renderer-web/audio` projects `PannerNode` (`panningModel: 'HRTF' | 'equalpower'`), `AudioContext.listener`, spatial `AudioParam` automation, and live `spatial` telemetry in `getWebAudioPlaybackEntries`.
+  - **Native Rust**: Shared zero-dep cleanroom crate `quajs_audio_hrtf` (Brown-Duda 1998 structural binaural model: fractional-sample Woodworth-Schlosberg ITD, spherical head-shadow IIR, near-field ILD, front-back/elevation pinna spectral cues, Web Audio distance/cone attenuation) drives `quajs_native_app`'s `ProcessedSource` live without restarting Rodio playback.
+  - **Cocos**: `@quajs/cocos-host` uses WebAudio `PannerNode('HRTF')` on Creator Web/H5 and an equivalent structural Brown-Duda C++ HRTF stage in the macOS `AVAudioEngine` product. MiniGame platforms without real-time HRTF fall back gracefully or play offline-baked binaural WAVs (`bakedBinaural: true`).
+  - **Godot & Unity**: Quack vendors `quajs_audio_hrtf` into both standalone runtimes; Godot uses `QuaAudioHrtf` + `AudioStreamGenerator`, and Unity uses thread-safe C-ABI `qua_unity_hrtf_*` inside `QuaSpatialAudioFilter` (`OnAudioFilterRead`) with an optional `useUnitySpatializerPlugin` switch.
+

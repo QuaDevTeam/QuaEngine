@@ -113,6 +113,8 @@ fn track(id: &str, asset_name: &str) -> AudioBackendTrackState {
         seek_ms: None,
         offset_ms: None,
         processing: Vec::new(),
+        spatial: None,
+        listener: None,
         package_candidates: ["runtime.audio"].into_iter().map(String::from).collect(),
         media_resource_id: ResourceId::from(format!("audio:buffer:bgm:bgm:{asset_name}")),
         handle_resource_id: ResourceId::from(format!("audio:handle:bgm:bgm:{id}")),

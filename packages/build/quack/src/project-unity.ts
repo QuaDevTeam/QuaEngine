@@ -148,9 +148,16 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
     await cp(join(hostPackage, 'THIRD-PARTY-NOTICES.md'), join(packageDir, 'THIRD-PARTY-NOTICES.md'))
     await mkdir(join(packageDir, 'Native~'), { recursive: true })
     await vendorStandaloneQualixCrate(resolve(hostPackage, '../../qualix/crates/qualix'), join(packageDir, 'Native~/vendor/qualix'))
+    await mkdir(join(packageDir, 'Native~/vendor/quajs_audio_hrtf'), { recursive: true })
+    for (const file of ['Cargo.toml', 'src']) await cp(resolve(hostPackage, '../../native/crates/quajs_audio_hrtf', file), join(packageDir, 'Native~/vendor/quajs_audio_hrtf', file), { recursive: true })
     for (const file of ['Cargo.toml', 'Cargo.lock', 'src']) await cp(join(hostPackage, 'runtime', file), join(packageDir, 'Native~', file), { recursive: true })
     const unityCargoToml = await readFile(join(packageDir, 'Native~/Cargo.toml'), 'utf8')
-    await writeFile(join(packageDir, 'Native~/Cargo.toml'), unityCargoToml.replace('../../../qualix/crates/qualix', 'vendor/qualix'))
+    await writeFile(
+      join(packageDir, 'Native~/Cargo.toml'),
+      unityCargoToml
+        .replace('../../../native/crates/quajs_audio_hrtf', 'vendor/quajs_audio_hrtf')
+        .replace('../../../qualix/crates/qualix', 'vendor/qualix'),
+    )
     await buildNativePlugin(root, hostPackage, packageDir, target.build.profile === 'release', options)
     await mkdir(join(content, 'qua'), { recursive: true })
     for (const file of await readdir(join(stage, 'qua')))

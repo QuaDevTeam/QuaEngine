@@ -40,7 +40,7 @@ Pair with quaengine-development-guardrails, qua-project-configuration and quack-
 
 Optional entries cover input, fonts, background, sprites/characters, effects, dialogue/typewriter, choices, audio, scenes, UI, settings, backlog, gallery, achievement, save-preview and QUI. Existing engine/plugin QuaScript decorators are unchanged; no target-specific narrative syntax is needed.
 
-Supported host features include images/fonts, QuaLix `.qlx` and Theora video, audio transport/buses/gain, captures, blur/backdrop, alpha/luminance masks, nine-slice textures and durable typed saves. Keep remaining Web differences explicit: parametric audio EQ, non-normal blending, image drop-shadow and styled rich-text spans do not have full equivalents yet. Do not infer whole-story or pixel-perfect parity from a title screenshot.
+Supported host features include images/fonts, QuaLix `.qlx` and Theora video, audio transport/buses/gain, real-time binaural HRTF spatial audio (`capabilities.audioSpatial` / `capabilities.audioHrtf`, vendored `quajs_audio_hrtf` exposed as `QuaAudioHrtf` GDExtension class driving `AudioStreamGenerator` via `audio_spatial` / `audio_listener` bridge commands, with `bakedBinaural` bypass), captures, blur/backdrop, alpha/luminance masks, nine-slice textures and durable typed saves. Keep remaining Web differences explicit: parametric audio EQ, non-normal blending, image drop-shadow and styled rich-text spans do not have full equivalents yet. Do not infer whole-story or pixel-perfect parity from a title screenshot.
 
 ## Validation
 

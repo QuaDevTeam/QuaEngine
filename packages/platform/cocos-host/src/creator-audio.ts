@@ -1,12 +1,14 @@
 import type { CocosCreatorAudioBridge } from './creator'
 import type { CreatorAudioBand } from './creator-audio-dsp'
-import type { CocosHostAudioHandle } from './index'
+import type { CocosHostAudioHandle, CocosHostAudioListener, CocosHostAudioSpatial } from './index'
 import { creatorBiquad, creatorPcmMetrics } from './creator-audio-dsp'
 
 /** Static macOS product injected by the active target resolver. */
 export interface CreatorNativeAudioProcessor {
   create: (path: string) => number
   project: (id: number, gain: number, rate: number, loop: boolean, coefficients: ArrayBuffer) => boolean
+  setSpatial?: (id: number, spatial: ArrayBuffer) => boolean
+  setListener?: (listener: ArrayBuffer) => boolean
   control: (id: number, command: number, positionMs: number) => boolean
   inspect: (id: number, pcm?: boolean) => {
     positionMs: number
@@ -42,13 +44,44 @@ export function createCreatorProcessedAudioBridge(options: {
   const volumes = new Map<string, number>()
   const busBands = new Map<string, readonly CreatorAudioBand[]>()
   const resources = new Set<AudioResource>()
+  const webContexts = new Set<any>()
+  let activeListener: CocosHostAudioListener | undefined
   const bandsFor = (bus: string, track: readonly CreatorAudioBand[]) => [...track, ...(bus === 'master' ? [] : busBands.get(bus) ?? []), ...(busBands.get('master') ?? [])]
+  const applyWebListener = (context: any, listener: CocosHostAudioListener | undefined) => {
+    const target = context?.listener
+    if (!target)
+      return
+    const l = listener ?? { positionX: 0, positionY: 0, positionZ: 0, forwardX: 0, forwardY: 0, forwardZ: -1, upX: 0, upY: 1, upZ: 0 }
+    const now = context.currentTime ?? 0
+    if (target.positionX && target.positionY && target.positionZ) {
+      target.positionX.setValueAtTime(l.positionX, now)
+      target.positionY.setValueAtTime(l.positionY, now)
+      target.positionZ.setValueAtTime(l.positionZ, now)
+    }
+    else {
+      target.setPosition?.(l.positionX, l.positionY, l.positionZ)
+    }
+    if (target.forwardX && target.forwardY && target.forwardZ && target.upX && target.upY && target.upZ) {
+      target.forwardX.setValueAtTime(l.forwardX, now)
+      target.forwardY.setValueAtTime(l.forwardY, now)
+      target.forwardZ.setValueAtTime(l.forwardZ, now)
+      target.upX.setValueAtTime(l.upX, now)
+      target.upY.setValueAtTime(l.upY, now)
+      target.upZ.setValueAtTime(l.upZ, now)
+    }
+    else {
+      target.setOrientation?.(l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ)
+    }
+  }
   const update = () => {
     for (const resource of resources) resource.apply()
   }
+  const supportsSpatial = Boolean(!processor || processor.setSpatial)
   return {
     playbackRate: true,
     gainAboveUnity: true,
+    spatial: supportsSpatial,
+    hrtf: supportsSpatial,
     setBusVolume(bus, volume) {
       volumes.set(bus, volume)
       update()
@@ -59,6 +92,17 @@ export function createCreatorProcessedAudioBridge(options: {
       busBands.set(bus, bands as readonly CreatorAudioBand[])
       update()
     },
+    setListener(listener) {
+      activeListener = listener
+      if (processor?.setListener) {
+        const l = listener ?? { positionX: 0, positionY: 0, positionZ: 0, forwardX: 0, forwardY: 0, forwardZ: -1, upX: 0, upY: 1, upZ: 0 }
+        const packed = new Float64Array([l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ])
+        processor.setListener(packed.buffer)
+      }
+      for (const context of webContexts) {
+        applyWebListener(context, listener)
+      }
+    },
     async createAudioHandle(resource, initial) {
       const node = new cc.Node(`qua-audio-${initial.id}`)
       rootNode.addChild(node)
@@ -66,6 +110,7 @@ export function createCreatorProcessedAudioBridge(options: {
       let rate = initial.playbackRate ?? 1
       let loop = initial.loop
       let trackBands: readonly CreatorAudioBand[] = []
+      let trackSpatial: CocosHostAudioSpatial | undefined = initial.spatial
       let disposed = false
       let playing = false
       let position = 0
@@ -97,6 +142,30 @@ export function createCreatorProcessedAudioBridge(options: {
           const coefficients = new Float64Array(bandsFor(bus, trackBands).flatMap(band => creatorBiquad(band, 44100)))
           if (!processor.project(nativeId, gain(), rate, loop, coefficients.buffer))
             throw new Error(`Creator native audio projection failed: ${initial.id}`)
+          if (processor.setSpatial) {
+            const sp = trackSpatial
+            const enabled = sp && sp.enabled && !sp.bakedBinaural ? 1 : 0
+            const panning = sp?.panningModel === 'equalpower' ? 1 : 0
+            const distanceModel = sp?.distanceModel === 'linear' ? 0 : sp?.distanceModel === 'exponential' ? 2 : 1
+            const packed = new Float64Array([
+              enabled,
+              panning,
+              distanceModel,
+              sp?.x ?? 0,
+              sp?.y ?? 0,
+              sp?.z ?? -1,
+              sp?.orientationX ?? 0,
+              sp?.orientationY ?? 0,
+              sp?.orientationZ ?? 1,
+              sp?.refDistance ?? 1,
+              sp?.maxDistance ?? 10000,
+              sp?.rolloffFactor ?? 1,
+              sp?.coneInnerAngle ?? 360,
+              sp?.coneOuterAngle ?? 360,
+              sp?.coneOuterGain ?? 0,
+            ])
+            processor.setSpatial(nativeId, packed.buffer)
+          }
         }
         const control = (command: number, ms = 0) => {
           if (!processor.control(nativeId, command, ms))
@@ -157,7 +226,10 @@ export function createCreatorProcessedAudioBridge(options: {
           node.destroy()
           throw new Error('Creator 3.8 WebAudio player processing seam is unavailable.')
         }
+        webContexts.add(context)
+        applyWebListener(context, activeListener)
         const filters: any[] = []
+        let panner: any
         const meter = context.createAnalyser()
         meter.fftSize = 4096
         const pcm = new Float32Array(meter.fftSize)
@@ -187,8 +259,43 @@ export function createCreatorProcessedAudioBridge(options: {
           }
           player._gainNode.disconnect()
           filters.forEach(filter => filter.disconnect())
+          panner?.disconnect()
           meter.disconnect()
-          const chain = [player._gainNode, ...filters, meter, context.destination]
+          let activePanner: any
+          if (trackSpatial && trackSpatial.enabled && !trackSpatial.bakedBinaural && typeof context.createPanner === 'function') {
+            if (!panner) {
+              panner = context.createPanner()
+            }
+            const now = context.currentTime ?? 0
+            panner.panningModel = trackSpatial.panningModel === 'hrtf' ? 'HRTF' : 'equalpower'
+            panner.distanceModel = trackSpatial.distanceModel
+            panner.refDistance = trackSpatial.refDistance
+            panner.maxDistance = trackSpatial.maxDistance
+            panner.rolloffFactor = trackSpatial.rolloffFactor
+            panner.coneInnerAngle = trackSpatial.coneInnerAngle
+            panner.coneOuterAngle = trackSpatial.coneOuterAngle
+            panner.coneOuterGain = trackSpatial.coneOuterGain
+            if (panner.positionX && panner.positionY && panner.positionZ) {
+              panner.positionX.setValueAtTime(trackSpatial.x, now)
+              panner.positionY.setValueAtTime(trackSpatial.y, now)
+              panner.positionZ.setValueAtTime(trackSpatial.z, now)
+            }
+            else {
+              panner.setPosition?.(trackSpatial.x, trackSpatial.y, trackSpatial.z)
+            }
+            if (panner.orientationX && panner.orientationY && panner.orientationZ) {
+              panner.orientationX.setValueAtTime(trackSpatial.orientationX, now)
+              panner.orientationY.setValueAtTime(trackSpatial.orientationY, now)
+              panner.orientationZ.setValueAtTime(trackSpatial.orientationZ, now)
+            }
+            else {
+              panner.setOrientation?.(trackSpatial.orientationX, trackSpatial.orientationY, trackSpatial.orientationZ)
+            }
+            activePanner = panner
+          }
+          const chain = activePanner
+            ? [player._gainNode, ...filters, activePanner, meter, context.destination]
+            : [player._gainNode, ...filters, meter, context.destination]
           for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1])
           player._gainNode.gain.value = gain()
           if (player._sourceNode)
@@ -258,6 +365,7 @@ export function createCreatorProcessedAudioBridge(options: {
           player._startSourceNode = original
           audio.stop()
           filters.forEach(filter => filter.disconnect())
+          panner?.disconnect()
           meter.disconnect()
         }
       }
@@ -301,6 +409,10 @@ export function createCreatorProcessedAudioBridge(options: {
           if (bands.length > 16)
             throw new RangeError('Creator supports at most 16 track EQ bands.')
           trackBands = bands as readonly CreatorAudioBand[]
+          apply()
+        },
+        setSpatial(spatial) {
+          trackSpatial = spatial
           apply()
         },
         seek,

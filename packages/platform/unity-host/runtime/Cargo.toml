@@ -11,6 +11,7 @@ crate-type = [
 ]
 
 [dependencies]
+quajs_audio_hrtf = { path = "../../../native/crates/quajs_audio_hrtf" }
 qualix = { path = "../../../qualix/crates/qualix", default-features = false }
 rquickjs = "=0.12.1"
 

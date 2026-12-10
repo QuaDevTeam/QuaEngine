@@ -122,6 +122,12 @@ export function createAnimationViews(context: ViewContext) {
     const dynamicTargets = [
       ...(live2dData?.models ?? []).map(m => m.name).filter((n): n is string => Boolean(n)).map(n => `live2dInstance:${n}`),
       ...(spineData?.skeletons ?? []).map(s => s.name).filter((n): n is string => Boolean(n)).map(n => `spineInstance:${n}`),
+      'audioTrack:voice:main',
+      'audioTrack:bgm',
+      'audioTrack:sfx',
+      'audioBus:voice',
+      'audioBus:bgm',
+      'audioListener',
     ]
     const targetInput = input(target, value => context.change((draft) => {
       draft.tracks[context.track].target = value.trim()

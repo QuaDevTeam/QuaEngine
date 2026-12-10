@@ -230,8 +230,21 @@ function hasPlayingAudioIntent(projection: AudioViewProjection): boolean {
 }
 
 function hasRunningAudioAnimation(view: Readonly<QuaViewProjection>): boolean {
+  const audio = view.plugins.audio as AudioViewProjection | undefined
+  const hasCharacterSpatial = Boolean(audio && [
+    audio.bgm,
+    ...(audio.bgmOutgoing || []),
+    ...audio.voices,
+    ...audio.sfx,
+    ...audio.ambients,
+  ].some(track => track?.spatial && (track.spatial.mode === 'character' || Boolean(track.spatial.characterId))))
   return view.animations.some(animation =>
     animation.state === 'running'
-    && animation.resolvedTracks.some(track => track.target.startsWith('audioBus:') || track.target.startsWith('audioTrack:')),
+    && animation.resolvedTracks.some(track =>
+      track.target.startsWith('audioBus:')
+      || track.target.startsWith('audioTrack:')
+      || track.target === 'audioListener'
+      || (hasCharacterSpatial && track.target.startsWith('character:')),
+    ),
   )
 }

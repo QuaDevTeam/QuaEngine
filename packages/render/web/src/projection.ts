@@ -154,39 +154,105 @@ export function projectAudioProjection<T = unknown>(
     return undefined
 
   const projected = cloneUnknownRecord(audio)
+  const animations = Array.isArray(view.animations) ? view.animations : []
+  const listenerTracks = collectTrackValues(animations, 'audioListener', now)
+  if (listenerTracks.length > 0) {
+    const baseListener = projected.listener && typeof projected.listener === 'object' && !Array.isArray(projected.listener)
+      ? projected.listener as MotionProjection
+      : {}
+    projected.listener = projectMotionTarget(baseListener, animations, 'audioListener', now)
+  }
+
   const buses = projected.buses
   if (buses && typeof buses === 'object' && !Array.isArray(buses)) {
     const busMap = buses as Record<string, unknown>
     for (const busId of Object.keys(buses)) {
       const bus = busMap[busId]
       if (bus && typeof bus === 'object' && !Array.isArray(bus)) {
-        busMap[busId] = projectMotionTarget(bus as MotionProjection, view.animations, `audioBus:${busId}`, now)
+        busMap[busId] = projectMotionTarget(bus as MotionProjection, animations, `audioBus:${busId}`, now)
       }
     }
   }
 
-  if (projected.bgm && typeof projected.bgm === 'object' && !Array.isArray(projected.bgm)) {
-    const id = (projected.bgm as Record<string, unknown>).id
-    if (typeof id === 'string') {
-      projected.bgm = projectMotionTarget(projected.bgm as MotionProjection, view.animations, `audioTrack:${id}`, now)
+  let animatedCharacters: ViewCharacterProjection[] | undefined
+  const getAnimatedCharacters = () => {
+    if (!animatedCharacters) {
+      animatedCharacters = Array.isArray(view.characters)
+        ? projectCharacters(view.characters, animations, now)
+        : []
     }
+    return animatedCharacters
+  }
+  const stageHeight = typeof view.layout?.height === 'number' && Number.isFinite(view.layout.height) && view.layout.height > 0
+    ? view.layout.height
+    : 1080
+  const stageAspect = typeof view.layout?.aspectRatio === 'number' && Number.isFinite(view.layout.aspectRatio) && view.layout.aspectRatio > 0
+    ? view.layout.aspectRatio
+    : 16 / 9
+  const stageWidth = stageHeight * stageAspect
+
+  const projectTrack = (track: unknown): unknown => {
+    if (!track || typeof track !== 'object' || Array.isArray(track))
+      return track
+    const record = track as Record<string, unknown>
+    const id = record.id
+    const animated = typeof id === 'string'
+      ? projectMotionTarget(record as MotionProjection, animations, `audioTrack:${id}`, now)
+      : cloneUnknownRecord(record)
+    return resolveProjectedTrackSpatial(animated, getAnimatedCharacters, stageWidth, stageHeight)
+  }
+
+  if (projected.bgm && typeof projected.bgm === 'object' && !Array.isArray(projected.bgm)) {
+    projected.bgm = projectTrack(projected.bgm)
   }
 
   for (const collection of ['bgmOutgoing', 'voices', 'sfx', 'ambients']) {
     const tracks = projected[collection]
     if (!Array.isArray(tracks))
       continue
-    projected[collection] = tracks.map((track) => {
-      if (!track || typeof track !== 'object' || Array.isArray(track))
-        return track
-      const id = (track as Record<string, unknown>).id
-      return typeof id === 'string'
-        ? projectMotionTarget(track as MotionProjection, view.animations, `audioTrack:${id}`, now)
-        : track
-    })
+    projected[collection] = tracks.map(projectTrack)
   }
 
   return projected as T
+}
+
+function resolveProjectedTrackSpatial(
+  track: Record<string, unknown>,
+  getCharacters: () => readonly ViewCharacterProjection[],
+  stageWidth: number,
+  stageHeight: number,
+): Record<string, unknown> {
+  const spatial = track.spatial
+  if (!spatial || typeof spatial !== 'object' || Array.isArray(spatial))
+    return track
+  const nextSpatial = cloneUnknownRecord(spatial as Record<string, unknown>)
+  const mode = typeof nextSpatial.mode === 'string' ? nextSpatial.mode : undefined
+  const explicitCharacterId = typeof nextSpatial.characterId === 'string' ? nextSpatial.characterId : undefined
+  const trackCharacterId = typeof track.characterId === 'string' ? track.characterId : undefined
+  const followCharacter = mode === 'character' || (!mode && Boolean(explicitCharacterId))
+  if (followCharacter) {
+    const targetId = explicitCharacterId || trackCharacterId
+    if (targetId) {
+      const matched = getCharacters().find(ch => ch.id === targetId || ch.name === targetId)
+      if (matched) {
+        if (typeof matched.position?.x === 'number' && Number.isFinite(matched.position.x))
+          nextSpatial.stageX = matched.position.x
+        if (typeof matched.position?.y === 'number' && Number.isFinite(matched.position.y))
+          nextSpatial.stageY = matched.position.y
+      }
+    }
+    nextSpatial.mode = 'stage'
+    nextSpatial.stageWidth = stageWidth
+    nextSpatial.stageHeight = stageHeight
+  }
+  else if (mode === 'stage' || nextSpatial.stageX !== undefined || nextSpatial.stageY !== undefined) {
+    nextSpatial.stageWidth = stageWidth
+    nextSpatial.stageHeight = stageHeight
+  }
+  return {
+    ...track,
+    spatial: nextSpatial,
+  }
 }
 
 export function projectMotionTarget(

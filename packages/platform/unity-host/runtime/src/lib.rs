@@ -6,10 +6,13 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 const MAX_BYTES: usize = 512 * 1024 * 1024;
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+static HRTF_PROCESSORS: LazyLock<Mutex<HashMap<u64, Arc<Mutex<quajs_audio_hrtf::HrtfProcessor>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 thread_local! {
     static VMS: RefCell<HashMap<u64, Vm>> = RefCell::new(HashMap::new());
     static QLX_CLIPS: RefCell<HashMap<u64, QlxClip>> = RefCell::new(HashMap::new());
@@ -521,6 +524,164 @@ pub extern "C" fn qua_unity_qlx_close(handle: u64) -> i32 {
     })
 }
 
+/// Thread-safe HRTF processor handle usable from Unity's audio thread (`OnAudioFilterRead`).
+#[no_mangle]
+pub extern "C" fn qua_unity_hrtf_create(sample_rate: u32) -> u64 {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let proc = Arc::new(Mutex::new(quajs_audio_hrtf::HrtfProcessor::new(
+            sample_rate.max(8_000),
+        )));
+        let mut map = HRTF_PROCESSORS.lock().unwrap_or_else(|e| e.into_inner());
+        map.insert(id, proc);
+        id
+    }));
+    result.unwrap_or(0)
+}
+
+/// Update HRTF spatial (`16` f64 values) and listener (`9` f64 values) parameters from the main thread.
+///
+/// # Safety
+/// `spatial_ptr` must be valid for reads of `spatial_len` (`>= 16`) `f64` elements and
+/// `listener_ptr` must be valid for reads of `listener_len` (`>= 9`) `f64` elements.
+#[no_mangle]
+pub unsafe extern "C" fn qua_unity_hrtf_update(
+    handle: u64,
+    spatial_ptr: *const f64,
+    spatial_len: usize,
+    listener_ptr: *const f64,
+    listener_len: usize,
+) -> i32 {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if handle == 0
+            || spatial_ptr.is_null()
+            || spatial_len < 16
+            || listener_ptr.is_null()
+            || listener_len < 9
+        {
+            return 0;
+        }
+        let sp = unsafe { std::slice::from_raw_parts(spatial_ptr, 16) };
+        let ls = unsafe { std::slice::from_raw_parts(listener_ptr, 9) };
+        if !sp.iter().all(|v| v.is_finite()) || !ls.iter().all(|v| v.is_finite()) {
+            return 0;
+        }
+        let entry = {
+            let map = HRTF_PROCESSORS.lock().unwrap_or_else(|e| e.into_inner());
+            map.get(&handle).cloned()
+        };
+        let Some(proc_arc) = entry else {
+            return 0;
+        };
+        let spatial = quajs_audio_hrtf::SpatialParams {
+            enabled: sp[0] > 0.5,
+            panning_model: if sp[1] > 0.5 {
+                quajs_audio_hrtf::PanningModel::EqualPower
+            } else {
+                quajs_audio_hrtf::PanningModel::Hrtf
+            },
+            distance_model: match sp[2] as i32 {
+                0 => quajs_audio_hrtf::DistanceModel::Linear,
+                2 => quajs_audio_hrtf::DistanceModel::Exponential,
+                _ => quajs_audio_hrtf::DistanceModel::Inverse,
+            },
+            position: [sp[3], sp[4], sp[5]],
+            orientation: [sp[6], sp[7], sp[8]],
+            ref_distance: sp[9].max(0.001),
+            max_distance: sp[10].max(sp[9].max(0.001)),
+            rolloff_factor: sp[11].max(0.0),
+            cone_inner_angle: sp[12].clamp(0.0, 360.0),
+            cone_outer_angle: sp[13].clamp(0.0, 360.0),
+            cone_outer_gain: sp[14].clamp(0.0, 1.0),
+            baked_binaural: sp[15] > 0.5,
+        };
+        let listener = quajs_audio_hrtf::ListenerParams {
+            position: [ls[0], ls[1], ls[2]],
+            forward: [ls[3], ls[4], ls[5]],
+            up: [ls[6], ls[7], ls[8]],
+        };
+        let mut proc = proc_arc.lock().unwrap_or_else(|e| e.into_inner());
+        proc.update(spatial, listener);
+        1
+    }));
+    result.unwrap_or(0)
+}
+
+/// Process interleaved audio in-place (Unity `OnAudioFilterRead`, stereo output on channels 0 & 1).
+///
+/// # Safety
+/// `data` must be valid for reads and writes of `sample_count` contiguous `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn qua_unity_hrtf_process_interleaved(
+    handle: u64,
+    data: *mut f32,
+    sample_count: usize,
+    channels: u32,
+) -> i32 {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if handle == 0 || data.is_null() || sample_count == 0 || channels < 2 {
+            return 0;
+        }
+        let entry = {
+            let Ok(map) = HRTF_PROCESSORS.try_lock() else {
+                return 0;
+            };
+            map.get(&handle).cloned()
+        };
+        let Some(proc_arc) = entry else {
+            return 0;
+        };
+        let Ok(mut proc) = proc_arc.try_lock() else {
+            return 0;
+        };
+        if !proc.is_active() {
+            return 1;
+        }
+        let samples = unsafe { std::slice::from_raw_parts_mut(data, sample_count) };
+        let ch = channels as usize;
+        if ch == 2 {
+            proc.process_interleaved_stereo(samples);
+        } else {
+            for frame in samples.chunks_exact_mut(ch) {
+                let [l, r] = proc.process_frame(frame[0], frame[1]);
+                frame[0] = l;
+                frame[1] = r;
+                for extra in &mut frame[2..] {
+                    *extra = 0.0;
+                }
+            }
+        }
+        1
+    }));
+    result.unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "C" fn qua_unity_hrtf_reset(handle: u64) -> i32 {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let entry = {
+            let map = HRTF_PROCESSORS.lock().unwrap_or_else(|e| e.into_inner());
+            map.get(&handle).cloned()
+        };
+        let Some(proc_arc) = entry else {
+            return 0;
+        };
+        let mut proc = proc_arc.lock().unwrap_or_else(|e| e.into_inner());
+        proc.reset();
+        1
+    }));
+    result.unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "C" fn qua_unity_hrtf_destroy(handle: u64) -> i32 {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let mut map = HRTF_PROCESSORS.lock().unwrap_or_else(|e| e.into_inner());
+        i32::from(map.remove(&handle).is_some())
+    }));
+    result.unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -651,5 +812,70 @@ mod tests {
             unsafe { qua_unity_qlx_open(bad.as_ptr(), bad.len(), &mut info) },
             0
         );
+    }
+
+    #[test]
+    fn hrtf_c_abi_renders_binaural_ild_across_threads() {
+        let handle = qua_unity_hrtf_create(48_000);
+        assert_ne!(handle, 0);
+        let spatial = [
+            1.0, 0.0, 1.0, // enabled, hrtf, inverse
+            -1.0, 0.0, 0.0, // hard left
+            0.0, 0.0, 1.0, // orientation
+            1.0, 10_000.0, 1.0, // ref/max/rolloff
+            360.0, 360.0, 0.0, // cone
+            0.0, // not baked
+        ];
+        let listener = [0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0];
+        assert_eq!(
+            unsafe {
+                qua_unity_hrtf_update(
+                    handle,
+                    spatial.as_ptr(),
+                    spatial.len(),
+                    listener.as_ptr(),
+                    listener.len(),
+                )
+            },
+            1
+        );
+        let mut stereo: Vec<f32> = (0..4096)
+            .flat_map(|i| {
+                let s = (std::f32::consts::TAU * 3200.0 * (i as f32 / 48_000.0)).sin() * 0.5;
+                [s, s]
+            })
+            .collect();
+        let ok = std::thread::spawn(move || {
+            let res = unsafe {
+                qua_unity_hrtf_process_interleaved(handle, stereo.as_mut_ptr(), stereo.len(), 2)
+            };
+            let el: f64 = stereo
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .skip(256)
+                .map(|f| f64::from(f[0]).powi(2))
+                .sum();
+            let er: f64 = stereo
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .skip(256)
+                .map(|f| f64::from(f[1]).powi(2))
+                .sum();
+            (res, el, er)
+        })
+        .join()
+        .unwrap();
+        assert_eq!(ok.0, 1);
+        assert!(
+            ok.1 > ok.2 * 2.0,
+            "Unity HRTF C ABI must steer left energy: L={} R={}",
+            ok.1,
+            ok.2
+        );
+        assert_eq!(qua_unity_hrtf_reset(handle), 1);
+        assert_eq!(qua_unity_hrtf_destroy(handle), 1);
+        assert_eq!(qua_unity_hrtf_destroy(handle), 0);
     }
 }

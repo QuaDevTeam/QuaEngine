@@ -245,4 +245,78 @@ describe('creator SDK preview player seam', () => {
     expect(player._startSourceNode).toBe(original)
     expect(node.destroy).toHaveBeenCalledOnce()
   })
+
+  it('forwards HRTF spatial and listener state to WebAudio PannerNode and native PCM processor', async () => {
+    const callbacks = new Set<() => void>()
+    const node = { destroy: vi.fn() }
+    const processor = {
+      create: vi.fn(() => 7),
+      project: vi.fn(() => true),
+      setSpatial: vi.fn(() => true),
+      setListener: vi.fn(() => true),
+      control: vi.fn(() => true),
+      inspect: vi.fn(() => ({ positionMs: 0, durationMs: 1000, playing: 1, ended: 0, gain: 1, playbackRate: 1, sampleRate: 44100 })),
+      dispose: vi.fn(() => true),
+    }
+    const bridge = createCreatorProcessedAudioBridge({
+      cc: {
+        sys: { isNative: true },
+        Node: class { constructor() { return node } },
+        Director: { EVENT_BEFORE_DRAW: 'draw' },
+        director: {
+          on: (_: string, fn: () => void) => callbacks.add(fn),
+          off: (_: string, fn: () => void) => callbacks.delete(fn),
+        },
+      },
+      rootNode: { addChild() {} },
+      processor,
+    }, {})
+
+    expect(bridge.spatial).toBe(true)
+    expect(bridge.hrtf).toBe(true)
+    bridge.setListener!({ positionX: 0, positionY: 1.2, positionZ: 0, forwardX: 0, forwardY: 0, forwardZ: -1, upX: 0, upY: 1, upZ: 0 })
+    expect(processor.setListener).toHaveBeenCalledOnce()
+    const listenerBuf = new Float64Array((processor.setListener.mock.calls[0] as unknown as [ArrayBuffer])[0])
+    expect(listenerBuf[1]).toBe(1.2)
+
+    const handle = await bridge.createAudioHandle!({
+      id: 'whisper',
+      kind: 'audio',
+      native: { nativeUrl: 'whisper.wav' },
+    }, {
+      id: 'voice-1',
+      loop: false,
+      volume: 1,
+      spatial: {
+        enabled: true,
+        panningModel: 'hrtf',
+        distanceModel: 'inverse',
+        x: -0.28,
+        y: 0,
+        z: -0.02,
+        azimuthDeg: -85,
+        elevationDeg: 0,
+        distance: 0.28,
+        refDistance: 0.25,
+        maxDistance: 10000,
+        rolloffFactor: 1.2,
+        orientationX: 0,
+        orientationY: 0,
+        orientationZ: 1,
+        coneInnerAngle: 360,
+        coneOuterAngle: 360,
+        coneOuterGain: 0,
+        bakedBinaural: false,
+      },
+    })
+    expect(processor.setSpatial).toHaveBeenCalled()
+    const spatialCall = processor.setSpatial.mock.calls.at(-1) as unknown as [number, ArrayBuffer]
+    const packed = new Float64Array(spatialCall[1])
+    expect(spatialCall[0]).toBe(7)
+    expect(packed[0]).toBe(1) // enabled
+    expect(packed[1]).toBe(0) // hrtf
+    expect(packed[3]).toBeCloseTo(-0.28, 4)
+
+    await handle.dispose()
+  })
 })

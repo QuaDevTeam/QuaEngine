@@ -21,6 +21,9 @@ var fonts: Dictionary = {}
 var media_files: Dictionary = {}
 var font_variations: Dictionary = {}
 var audio: Dictionary = {}
+var audio_raw_wav: Dictionary = {}
+var audio_hrtf: Dictionary = {}
+var audio_listener: Dictionary = {"positionX": 0.0, "positionY": 0.0, "positionZ": 0.0, "forwardX": 0.0, "forwardY": 0.0, "forwardZ": -1.0, "upX": 0.0, "upY": 1.0, "upZ": 0.0}
 var registered_embeds: Dictionary = {}
 var mounted_embeds: Dictionary = {}
 var events: Array = []
@@ -131,6 +134,7 @@ func _flush_story_messages(include_closed := false) -> void:
 func _process(_delta: float) -> void:
 	if not running:
 		return
+	_pump_hrtf_audio()
 	frame_number += 1
 	if not review_dir.is_empty():
 		frame_times.append(_delta * 1000.0)
@@ -244,6 +248,8 @@ func _cleanup() -> void:
 			if player.get_parent(): player.get_parent().remove_child(player)
 			player.queue_free()
 	audio.clear()
+	audio_hrtf.clear()
+	audio_raw_wav.clear()
 	for bus in owned_audio_buses:
 		var index := AudioServer.get_bus_index(bus)
 		if index >= 0: AudioServer.remove_bus(index)
@@ -410,6 +416,7 @@ func _call(method: String, args: Dictionary) -> Dictionary:
 			if released != null and released is Object and released.has_method("close"):
 				released.close()
 			resources.erase(id)
+			audio_raw_wav.erase(id)
 			if media_files.has(id):
 				DirAccess.remove_absolute(media_files[id])
 				media_files.erase(id)
@@ -424,7 +431,7 @@ func _call(method: String, args: Dictionary) -> Dictionary:
 		"file_exists": return {"value": _safe_path(args.path) and FileAccess.file_exists(_mapped_path(args.path))}
 		"capture_node": _capture_node(args)
 		"file_mkdir", "file_delete", "file_move", "file_list": return _file_call(method, args)
-		"audio_create", "audio_play", "audio_pause", "audio_stop", "audio_volume", "audio_loop", "audio_rate", "audio_seek", "audio_position", "audio_dispose", "audio_bus_volume": return _audio_call(method, args)
+		"audio_create", "audio_play", "audio_pause", "audio_stop", "audio_volume", "audio_loop", "audio_rate", "audio_seek", "audio_position", "audio_dispose", "audio_bus_volume", "audio_spatial", "audio_listener": return _audio_call(method, args)
 		"live2d_mount", "live2d_update", "live2d_motion", "live2d_dispose", "spine_mount", "spine_update", "spine_dispose", "embed_mount", "embed_update", "embed_dispose": return _embed_call(method, args)
 		"startup_error":
 			push_error(args.get("message", "QuaEngine startup failed"))
@@ -437,6 +444,8 @@ func _call(method: String, args: Dictionary) -> Dictionary:
 			mounted_embeds.clear()
 			for player in audio.values(): player.queue_free()
 			audio.clear()
+			audio_hrtf.clear()
+			audio_raw_wav.clear()
 			for child in get_children():
 				if child.get_script() == ProjectionNode: child.queue_free()
 			nodes.clear()
@@ -546,6 +555,7 @@ func _create_resource(args: Dictionary, bytes: PackedByteArray) -> Dictionary:
 				resource = AudioStreamOggVorbis.load_from_buffer(bytes)
 			elif bytes.slice(0, 4).get_string_from_ascii() == "RIFF":
 				resource = AudioStreamWAV.load_from_buffer(bytes)
+				audio_raw_wav[id] = bytes.duplicate()
 			else:
 				var stream := AudioStreamMP3.new()
 				stream.data = bytes
@@ -694,6 +704,15 @@ func _list_files(path: String) -> Array:
 func _audio_call(method: String, args: Dictionary) -> Dictionary:
 	var id: String = args.get("id", "")
 	var player: AudioStreamPlayer = audio.get(id)
+	if method == "audio_listener":
+		var v = args.get("value")
+		if v is Dictionary:
+			audio_listener = v
+		else:
+			audio_listener = {"positionX": 0.0, "positionY": 0.0, "positionZ": 0.0, "forwardX": 0.0, "forwardY": 0.0, "forwardZ": -1.0, "upX": 0.0, "upY": 1.0, "upZ": 0.0}
+		for entry in audio_hrtf.values():
+			_apply_hrtf_listener(entry.hrtf)
+		return {"value": null}
 	if method == "audio_create":
 		if not resources.get(args.resource) is AudioStream: return {"error": "Missing Godot audio stream"}
 		player = AudioStreamPlayer.new()
@@ -702,32 +721,149 @@ func _audio_call(method: String, args: Dictionary) -> Dictionary:
 		player.volume_linear = float(options.get("volume", 1))
 		player.pitch_scale = maxf(0.01, float(options.get("playbackRate", 1)))
 		player.bus = _audio_bus(options.get("bus", "Master"))
+		player.set_meta("resource_id", str(args.resource))
+		player.set_meta("base_bus", player.bus)
+		player.set_meta("rate", float(options.get("playbackRate", 1)))
 		_audio_loop(player, options.get("loop", false))
 		player.finished.connect(func():
+			if audio_hrtf.has(id): return
 			if player.get_meta("loop", false): player.play()
 			else: events.append({"type": "audio-ended", "id": id}))
 		audio[id] = player
 		add_child(player)
+		if options.has("spatial") and options.spatial is Dictionary:
+			_apply_audio_spatial(id, player, options.spatial)
 	elif method == "audio_bus_volume":
 		var bus := AudioServer.get_bus_index(_audio_bus(args.bus))
 		AudioServer.set_bus_volume_db(bus, linear_to_db(float(args.volume)))
 	elif player:
+		var hrtf_entry = audio_hrtf.get(id)
 		match method:
 			"audio_play":
-				if player.stream_paused: player.stream_paused = false
-				elif not player.playing: player.play()
-			"audio_pause": player.stream_paused = true
-			"audio_stop": player.stop()
+				if hrtf_entry != null:
+					hrtf_entry.playing = true
+					if player.stream_paused: player.stream_paused = false
+					elif not player.playing: player.play()
+				else:
+					if player.stream_paused: player.stream_paused = false
+					elif not player.playing: player.play()
+			"audio_pause":
+				if hrtf_entry != null: hrtf_entry.playing = false
+				player.stream_paused = true
+			"audio_stop":
+				if hrtf_entry != null:
+					hrtf_entry.playing = false
+					hrtf_entry.hrtf.seek_ms(0.0)
+				player.stop()
 			"audio_volume": player.volume_linear = maxf(0, float(args.value))
-			"audio_loop": _audio_loop(player, args.value)
-			"audio_rate": player.pitch_scale = maxf(0.01, float(args.value))
-			"audio_seek": player.seek(float(args.value) / 1000.0)
-			"audio_position": return {"value": player.get_playback_position() * 1000.0}
+			"audio_loop":
+				if hrtf_entry != null: hrtf_entry.hrtf.set_loop(bool(args.value))
+				else: _audio_loop(player, args.value)
+			"audio_rate":
+				var r := maxf(0.01, float(args.value))
+				player.set_meta("rate", r)
+				if hrtf_entry != null: hrtf_entry.hrtf.set_rate(r)
+				else: player.pitch_scale = r
+			"audio_seek":
+				if hrtf_entry != null: hrtf_entry.hrtf.seek_ms(float(args.value))
+				else: player.seek(float(args.value) / 1000.0)
+			"audio_position":
+				if hrtf_entry != null: return {"value": hrtf_entry.hrtf.position_ms()}
+				return {"value": player.get_playback_position() * 1000.0}
+			"audio_spatial":
+				var val = args.get("value")
+				_apply_audio_spatial(id, player, val if val is Dictionary else {})
 			"audio_dispose":
+				audio_hrtf.erase(id)
 				player.stop()
 				player.queue_free()
 				audio.erase(id)
 	return {"value": null}
+
+func _apply_hrtf_listener(hrtf: Variant) -> void:
+	if hrtf == null: return
+	hrtf.set_listener(PackedFloat64Array([
+		float(audio_listener.get("positionX", 0.0)),
+		float(audio_listener.get("positionY", 0.0)),
+		float(audio_listener.get("positionZ", 0.0)),
+		float(audio_listener.get("forwardX", 0.0)),
+		float(audio_listener.get("forwardY", 0.0)),
+		float(audio_listener.get("forwardZ", -1.0)),
+		float(audio_listener.get("upX", 0.0)),
+		float(audio_listener.get("upY", 1.0)),
+		float(audio_listener.get("upZ", 0.0)),
+	]))
+
+func _apply_audio_spatial(id: String, player: AudioStreamPlayer, sp: Dictionary) -> void:
+	var enabled := bool(sp.get("enabled", false)) and not bool(sp.get("bakedBinaural", false))
+	var entry = audio_hrtf.get(id)
+	if not enabled:
+		if entry != null:
+			entry.hrtf.set_spatial(PackedFloat64Array([0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 1.0, 10000.0, 1.0, 360.0, 360.0, 0.0, 0.0]))
+		return
+	var res_id := str(player.get_meta("resource_id", ""))
+	if entry == null and audio_raw_wav.has(res_id) and ClassDB.class_exists("QuaAudioHrtf"):
+		var hrtf = ClassDB.instantiate("QuaAudioHrtf")
+		if hrtf != null and hrtf.open_wav(audio_raw_wav[res_id]):
+			var was_playing := player.playing and not player.stream_paused
+			var cur_ms := player.get_playback_position() * 1000.0 if was_playing else 0.0
+			var gen := AudioStreamGenerator.new()
+			gen.mix_rate = float(hrtf.sample_rate())
+			gen.buffer_length = 0.12
+			hrtf.set_loop(bool(player.get_meta("loop", false)))
+			hrtf.set_rate(float(player.get_meta("rate", 1.0)))
+			if cur_ms > 0.0: hrtf.seek_ms(cur_ms)
+			_apply_hrtf_listener(hrtf)
+			player.stop()
+			player.pitch_scale = 1.0
+			player.stream = gen
+			entry = {"player": player, "hrtf": hrtf, "playing": was_playing, "ended_sent": false}
+			audio_hrtf[id] = entry
+			if was_playing: player.play()
+	if entry != null:
+		var dm := 1.0
+		var dm_str := str(sp.get("distanceModel", "inverse"))
+		if dm_str == "linear": dm = 0.0
+		elif dm_str == "exponential": dm = 2.0
+		entry.hrtf.set_spatial(PackedFloat64Array([
+			1.0,
+			1.0 if str(sp.get("panningModel", "hrtf")) == "equalpower" else 0.0,
+			dm,
+			float(sp.get("x", 0.0)),
+			float(sp.get("y", 0.0)),
+			float(sp.get("z", -1.0)),
+			float(sp.get("orientationX", 0.0)),
+			float(sp.get("orientationY", 0.0)),
+			float(sp.get("orientationZ", 1.0)),
+			float(sp.get("refDistance", 1.0)),
+			float(sp.get("maxDistance", 10000.0)),
+			float(sp.get("rolloffFactor", 1.0)),
+			float(sp.get("coneInnerAngle", 360.0)),
+			float(sp.get("coneOuterAngle", 360.0)),
+			float(sp.get("coneOuterGain", 0.0)),
+			0.0,
+		]))
+
+func _pump_hrtf_audio() -> void:
+	for id in audio_hrtf.keys().duplicate():
+		var entry = audio_hrtf.get(id)
+		if entry == null or not is_instance_valid(entry.player):
+			audio_hrtf.erase(id)
+			continue
+		if not entry.playing:
+			continue
+		var playback := entry.player.get_stream_playback()
+		if playback is AudioStreamGeneratorPlayback:
+			var avail := playback.get_frames_available()
+			if avail > 0:
+				var frames: PackedVector2Array = entry.hrtf.fill_frames(avail)
+				if frames.size() > 0:
+					playback.push_buffer(frames)
+		if entry.hrtf.is_ended() and not entry.ended_sent:
+			entry.ended_sent = true
+			entry.playing = false
+			entry.player.stop()
+			events.append({"type": "audio-ended", "id": id})
 
 func _audio_bus(bus: String) -> String:
 	if not standalone:

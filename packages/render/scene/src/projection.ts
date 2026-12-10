@@ -1,3 +1,4 @@
+import type { AudioSpatialListenerProjection, AudioSpatialOutputProfile, AudioSpatialProjection } from '@quajs/plugin-audio/contracts'
 import type { SpriteManifest, SpriteResolvedLayer } from '@quajs/plugin-sprite/contracts'
 import type {
   ActiveAnimationProjection,
@@ -16,9 +17,10 @@ import type {
   ViewUiSceneProjection,
   ViewVideoBackgroundProjection,
 } from '@quajs/render-core'
-import type { SceneHost, SceneHostNode, SceneHostSpriteMask, SceneHostSpriteOptions, SceneHostTransform, SceneRuntimeHost } from '@quajs/scene-host'
+import type { SceneHost, SceneHostAudioSpatial, SceneHostNode, SceneHostSpriteMask, SceneHostSpriteOptions, SceneHostTransform, SceneRuntimeHost } from '@quajs/scene-host'
 import type { SceneDialogueTypewriterProjectResult } from './dialogue-typewriter'
 import type { SceneRendererHostContext } from './types'
+import { resolveAudioListener, resolveAudioSpatial } from '@quajs/plugin-audio/contracts'
 import { resolveSpriteProjection, resolveSpriteReference } from '@quajs/plugin-sprite/contracts'
 import {
   applyTrackValues,
@@ -419,6 +421,13 @@ export async function renderSceneAudio(context: SceneRendererHostContext, option
   const projection = projectAudioProjection<Record<string, unknown>>(context.getViewState(), now)
   const tracks = collectAudioTracks(projection)
   syncAudioBuses(context, projection, options.busAutomationStarts, now)
+  const listenerProjection = projection && isRecord(projection.listener)
+    ? projection.listener as AudioSpatialListenerProjection
+    : undefined
+  context.host.audio.setListener?.(resolveAudioListener(listenerProjection))
+  const outputProfile = projection && (projection.spatialOutputProfile === 'speakers' || projection.spatialOutputProfile === 'off')
+    ? projection.spatialOutputProfile as AudioSpatialOutputProfile
+    : 'headphones'
   const activeKeys: string[] = []
   for (const track of tracks) {
     const assetName = stringValue(track.assetName || track.assetKey)
@@ -432,6 +441,13 @@ export async function renderSceneAudio(context: SceneRendererHostContext, option
       continue
     activeKeys.push(key)
     const state = stringValue(track.state, 'playing')
+    const rawSpatial = isRecord(track.spatial) ? track.spatial as AudioSpatialProjection : undefined
+    const resolvedSpatial: SceneHostAudioSpatial | undefined = rawSpatial
+      ? resolveAudioSpatial(rawSpatial, {
+          fallbackCharacterId: typeof track.characterId === 'string' ? track.characterId : undefined,
+          outputProfile,
+        })
+      : undefined
     await context.syncAudioHandle('audio', key, resource, {
       loop: booleanValue(track.loop, kind === 'bgm' || kind === 'ambient'),
       volume: audioVolume(track),
@@ -446,6 +462,7 @@ export async function renderSceneAudio(context: SceneRendererHostContext, option
       seekMs: numberValue(track.seekMs, undefined),
       offsetMs: numberValue(track.offsetMs, undefined),
       eq: arrayRecords(track.eq),
+      spatial: resolvedSpatial,
       automation: arrayRecords(track.automation),
       interruptible: booleanValue(track.interruptible, kind === 'voice' || kind === 'sfx'),
       endedPayload: audioTrackEndedPayload(track, kind, id, assetName),

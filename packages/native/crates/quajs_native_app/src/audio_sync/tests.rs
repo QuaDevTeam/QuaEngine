@@ -450,6 +450,8 @@ fn track<const N: usize>(
         seek_ms: None,
         offset_ms: None,
         processing: Vec::new(),
+        spatial: None,
+        listener: None,
         package_candidates: set(package_candidates),
         media_resource_id: ResourceId::from(format!("audio:buffer:bgm:bgm:{asset_name}")),
         handle_resource_id: ResourceId::from(format!("audio:handle:bgm:bgm:{id}")),

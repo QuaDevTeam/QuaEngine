@@ -2497,6 +2497,10 @@ name = "quaaudio"
 version = "0.1.0"
 
 [[package]]
+name = "quajs_audio_hrtf"
+version = "0.1.0"
+
+[[package]]
 name = "quajs_native_app"
 version = "0.1.0"
 dependencies = [
@@ -2510,6 +2514,7 @@ dependencies = [
  "openh264",
  "pollster",
  "quaaudio",
+ "quajs_audio_hrtf",
  "quajs_native_runtime",
  "quajs_wgpu_renderer",
  "qualix",

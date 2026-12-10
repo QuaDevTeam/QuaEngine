@@ -295,6 +295,7 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
           setVolume: value => action('audio_volume', value),
           setLoop: value => action('audio_loop', value),
           setPlaybackRate: value => action('audio_rate', value),
+          setSpatial: value => action('audio_spatial', value ?? null),
           seek: value => action('audio_seek', value),
           getPosition: () => disposed ? undefined : call<number>('audio_position', { id }),
           onEnded(listener) {
@@ -314,6 +315,7 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
         }
       },
       setBusVolume: (bus, volume) => call('audio_bus_volume', { bus, volume }),
+      setListener: listener => call('audio_listener', { value: listener ?? null }),
     },
     fonts: {
       registerFontFace: (resource, options) => call('font_register', { resource: resource.id, options }),

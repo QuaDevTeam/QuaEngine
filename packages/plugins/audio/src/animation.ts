@@ -114,6 +114,80 @@ export function fadeBgmOut(options: AudioFadeOptions = {}): AnimationTimeline {
   })
 }
 
+export interface AudioSpatialKeyframe {
+  at: AnimationTime
+  azimuthDeg?: number
+  elevationDeg?: number
+  distance?: number
+  x?: number
+  y?: number
+  z?: number
+  easing?: AnimationTimingFunction
+}
+
+export interface AudioSpatialTimelineOptions extends Omit<AudioGainTimelineOptions, 'target'> {
+  target: AudioAnimationTarget
+}
+
+export function createAudioSpatialTimeline(
+  keyframes: readonly AudioSpatialKeyframe[],
+  options: AudioSpatialTimelineOptions,
+): AnimationTimeline {
+  const properties: Array<keyof Omit<AudioSpatialKeyframe, 'at' | 'easing'>> = [
+    'azimuthDeg',
+    'elevationDeg',
+    'distance',
+    'x',
+    'y',
+    'z',
+  ]
+  const tracks = properties.flatMap((key) => {
+    const filtered = keyframes.filter(frame => typeof frame[key] === 'number' && Number.isFinite(frame[key]))
+    if (filtered.length === 0) {
+      return []
+    }
+    return [{
+      target: options.target,
+      property: `spatial.${key}`,
+      interpolation: options.interpolation,
+      keyframes: filtered.map(frame => ({
+        at: frame.at,
+        value: frame[key] as number,
+        easing: frame.easing,
+      })),
+    }]
+  })
+
+  return {
+    id: options.id,
+    duration: options.duration,
+    playbackRate: options.playbackRate,
+    delay: options.delay,
+    loop: options.loop,
+    fill: options.fill,
+    commit: options.commit,
+    metadata: options.metadata,
+    tracks,
+  }
+}
+
+export function createAudioOrbitTimeline(options: AudioSpatialTimelineOptions & {
+  fromAzimuthDeg?: number
+  toAzimuthDeg?: number
+  elevationDeg?: number
+  distance?: number
+  easing?: AnimationTimingFunction
+}): AnimationTimeline {
+  const fromAz = options.fromAzimuthDeg ?? -90
+  const toAz = options.toAzimuthDeg ?? 90
+  const elevationDeg = options.elevationDeg ?? 0
+  const distance = options.distance ?? 1.2
+  return createAudioSpatialTimeline([
+    { at: 0, azimuthDeg: fromAz, elevationDeg, distance },
+    { at: options.duration, azimuthDeg: toAz, elevationDeg, distance, easing: options.easing },
+  ], options)
+}
+
 function normalizeFadeOptions(options: AudioFadeOptions, duration: number): AudioGainTimelineOptions {
   return {
     id: options.id,

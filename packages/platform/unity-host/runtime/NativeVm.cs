@@ -26,6 +26,11 @@ namespace QuaEngine.Unity
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern ulong qua_unity_qlx_open(byte[] bytes, UIntPtr length, out QlxVideoInfo info);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_qlx_decode_rgba8(ulong handle, uint frameIndex, [Out] byte[] outRgba, UIntPtr capacity);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_qlx_close(ulong handle);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern ulong qua_unity_hrtf_create(uint sampleRate);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_hrtf_update(ulong handle, double[] spatial, UIntPtr spatialLen, double[] listener, UIntPtr listenerLen);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_hrtf_process_interleaved(ulong handle, [In, Out] float[] data, UIntPtr sampleCount, uint channels);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_hrtf_reset(ulong handle);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_hrtf_destroy(ulong handle);
 
         internal static ulong OpenQlx(byte[] bytes, out QlxVideoInfo info)
         {
@@ -41,6 +46,25 @@ namespace QuaEngine.Unity
         internal static void CloseQlx(ulong handle)
         {
             if (handle != 0) qua_unity_qlx_close(handle);
+        }
+        internal static ulong CreateHrtf(int sampleRate) => qua_unity_hrtf_create((uint)Math.Max(8000, sampleRate));
+        internal static void UpdateHrtf(ulong handle, double[] spatial, double[] listener)
+        {
+            if (handle != 0 && spatial != null && listener != null)
+                qua_unity_hrtf_update(handle, spatial, (UIntPtr)spatial.Length, listener, (UIntPtr)listener.Length);
+        }
+        internal static void ProcessHrtf(ulong handle, float[] data, int channels)
+        {
+            if (handle != 0 && data != null && data.Length > 0 && channels >= 2)
+                qua_unity_hrtf_process_interleaved(handle, data, (UIntPtr)data.Length, (uint)channels);
+        }
+        internal static void ResetHrtf(ulong handle)
+        {
+            if (handle != 0) qua_unity_hrtf_reset(handle);
+        }
+        internal static void DestroyHrtf(ulong handle)
+        {
+            if (handle != 0) qua_unity_hrtf_destroy(handle);
         }
 
         static readonly Callback callback = Dispatch;

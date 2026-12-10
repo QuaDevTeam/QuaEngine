@@ -134,9 +134,9 @@ export function createNativeRendererViewProjection(
   } as unknown as ViewUiProjection
   if (dialogueProjection && !viewAllowsDialogueChrome({ ui: chromeUi }))
     dialogueProjection.visible = false
-  const audio = animations.length > 0
-    ? projectAudioProjection<Record<string, unknown>>({ ...view, plugins: plugins ?? {} } as unknown as Readonly<QuaViewProjection>, now)
-    : plugins?.audio
+  const audio = plugins?.audio
+    ? projectAudioProjection<Record<string, unknown>>({ ...view, animations, plugins: plugins ?? {} } as unknown as Readonly<QuaViewProjection>, now)
+    : undefined
 
   const layout = createViewLayoutProjection((options.layout ?? view.layout ?? undefined) as ViewLayoutInput | undefined)
   const stage = { width: layout.height * layout.aspectRatio, height: layout.height }
@@ -340,8 +340,94 @@ function createNativeAudioProjection(audio: unknown): JsonRecord | undefined {
   }
 
   return omitUndefined({
+    listener: createNativeAudioListener(record.listener),
     tracks: tracks.map(track => mergeAudioRequiredPackages(track, requiredRuntimePackages)),
   })
+}
+
+function createNativeAudioListener(listener: unknown): JsonRecord | undefined {
+  const record = asRecord(listener)
+  if (!record)
+    return undefined
+  const pos = asRecord(record.position)
+  const fwd = asRecord(record.forward)
+  const up = asRecord(record.up)
+  return {
+    positionX: finiteNumber(pos?.x) ?? 0,
+    positionY: finiteNumber(pos?.y) ?? 0,
+    positionZ: finiteNumber(pos?.z) ?? 0,
+    forwardX: finiteNumber(fwd?.x) ?? 0,
+    forwardY: finiteNumber(fwd?.y) ?? 0,
+    forwardZ: finiteNumber(fwd?.z) ?? -1,
+    upX: finiteNumber(up?.x) ?? 0,
+    upY: finiteNumber(up?.y) ?? 1,
+    upZ: finiteNumber(up?.z) ?? 0,
+  }
+}
+
+function createNativeAudioSpatial(spatial: unknown, outputProfile: unknown): JsonRecord | undefined {
+  const record = asRecord(spatial)
+  if (!record)
+    return undefined
+  const bakedBinaural = record.bakedBinaural === true
+  const profile = outputProfile === 'speakers' || outputProfile === 'off' ? outputProfile : 'headphones'
+  const enabled = record.enabled !== false && !bakedBinaural && profile !== 'off'
+  const requestedModel = record.panningModel === 'equalpower' ? 'equalpower' : 'hrtf'
+  const panningModel = profile === 'speakers' ? 'equalpower' : requestedModel
+  const distanceModel = record.distanceModel === 'linear' || record.distanceModel === 'exponential' ? record.distanceModel : 'inverse'
+  const mode = typeof record.mode === 'string'
+    ? record.mode
+    : record.stageX !== undefined || record.stageY !== undefined
+      ? 'stage'
+      : record.azimuthDeg !== undefined || record.elevationDeg !== undefined || record.distance !== undefined
+        ? 'polar'
+        : 'cartesian'
+  let x = finiteNumber(record.x) ?? 0
+  let y = finiteNumber(record.y) ?? 0
+  let z = finiteNumber(record.z) ?? -1
+  if (mode === 'polar') {
+    const az = ((finiteNumber(record.azimuthDeg) ?? 0) * Math.PI) / 180
+    const el = (Math.min(90, Math.max(-90, finiteNumber(record.elevationDeg) ?? 0)) * Math.PI) / 180
+    const dist = Math.max(0.01, finiteNumber(record.distance) ?? 1)
+    x = dist * Math.cos(el) * Math.sin(az)
+    y = dist * Math.sin(el)
+    z = -dist * Math.cos(el) * Math.cos(az)
+  }
+  else if (mode === 'stage' || mode === 'character') {
+    const width = Math.max(1, finiteNumber(record.stageWidth) ?? 1920)
+    const height = Math.max(1, finiteNumber(record.stageHeight) ?? 1080)
+    const nx = Math.min(1.5, Math.max(-1.5, ((finiteNumber(record.stageX) ?? width / 2) / width) * 2 - 1))
+    const ny = Math.min(1, Math.max(-1, 1 - ((finiteNumber(record.stageY) ?? height / 2) / height) * 2))
+    const spread = Math.min(180, Math.max(10, finiteNumber(record.stageSpreadDeg) ?? 100))
+    const az = (nx * (spread / 2) * Math.PI) / 180
+    const el = (ny * 20 * Math.PI) / 180
+    const dist = Math.max(0.1, finiteNumber(record.stageDepth) ?? finiteNumber(record.distance) ?? 1.5)
+    x = dist * Math.cos(el) * Math.sin(az)
+    y = dist * Math.sin(el)
+    z = -dist * Math.cos(el) * Math.cos(az)
+  }
+  const orientation = asRecord(record.orientation)
+  const cone = asRecord(record.cone)
+  const refDistance = Math.max(0.01, finiteNumber(record.refDistance) ?? 1)
+  const maxDistance = Math.max(refDistance, finiteNumber(record.maxDistance) ?? 10000)
+  return {
+    enabled,
+    panningModel,
+    distanceModel,
+    x,
+    y,
+    z,
+    orientationX: finiteNumber(orientation?.x) ?? 0,
+    orientationY: finiteNumber(orientation?.y) ?? 0,
+    orientationZ: finiteNumber(orientation?.z) ?? 1,
+    refDistance,
+    maxDistance,
+    rolloffFactor: Math.max(0, finiteNumber(record.rolloffFactor) ?? 1),
+    coneInnerAngle: Math.min(360, Math.max(0, finiteNumber(cone?.innerAngle) ?? 360)),
+    coneOuterAngle: Math.min(360, Math.max(0, finiteNumber(cone?.outerAngle) ?? 360)),
+    coneOuterGain: Math.min(1, Math.max(0, finiteNumber(cone?.outerGain) ?? 0)),
+    bakedBinaural,
+  }
 }
 
 function nativeAudioTrackList(value: unknown, kind: string, audio: JsonRecord): JsonRecord[] {
@@ -378,6 +464,7 @@ function createNativeAudioTrack(track: unknown, kind: string, audio: JsonRecord)
     playbackState: state,
     looped: booleanValue(record.loop),
     volume,
+    playbackRate: finiteNumber(record.playbackRate),
     durationMs: finiteNumber(record.durationMs),
     fadeInMs: finiteNumber(record.fadeInMs),
     fadeOutMs: finiteNumber(record.fadeOutMs),
@@ -387,6 +474,7 @@ function createNativeAudioTrack(track: unknown, kind: string, audio: JsonRecord)
     seekMs: finiteNumber(record.seekMs),
     offsetMs: finiteNumber(record.offsetMs),
     processing: stages,
+    spatial: createNativeAudioSpatial(record.spatial, audio.spatialOutputProfile),
     provenance,
   })
 }

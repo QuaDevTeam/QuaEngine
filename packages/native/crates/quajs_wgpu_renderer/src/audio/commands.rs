@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::projection::audio::{
-    AudioProcessingStageProjection, AudioProjection, AudioTrackKind, AudioTrackLoadMode,
-    AudioTrackPlaybackState, AudioTrackProjection,
+    AudioListenerProjection, AudioProcessingStageProjection, AudioProjection,
+    AudioSpatialProjection, AudioTrackKind, AudioTrackLoadMode, AudioTrackPlaybackState,
+    AudioTrackProjection,
 };
 use crate::projection::common::{
     insert_unique_safe_native_dispatch_identifier, is_safe_native_asset_ref,
@@ -62,6 +63,8 @@ pub struct AudioBackendTrackState {
     pub seek_ms: Option<f64>,
     pub offset_ms: Option<f64>,
     pub processing: Vec<AudioProcessingStageProjection>,
+    pub spatial: Option<AudioSpatialProjection>,
+    pub listener: Option<AudioListenerProjection>,
     pub package_candidates: BTreeSet<String>,
     pub media_resource_id: ResourceId,
     pub handle_resource_id: ResourceId,
@@ -148,6 +151,9 @@ fn audio_backend_track_states(
         return BTreeMap::new();
     };
 
+    let listener = audio.listener.as_ref().filter(|l| {
+        crate::projection::audio_processing::valid_audio_listener(l)
+    });
     let mut seen_track_ids = BTreeSet::new();
     let mut states = BTreeMap::new();
     for track in &audio.tracks {
@@ -161,7 +167,7 @@ fn audio_backend_track_states(
         if !insert_unique_safe_native_dispatch_identifier(&mut seen_track_ids, &track.id) {
             continue;
         }
-        let state = audio_backend_track_state(track, assets);
+        let state = audio_backend_track_state(track, listener, assets);
         states.insert(state.id.clone(), state);
     }
     states
@@ -169,6 +175,7 @@ fn audio_backend_track_states(
 
 fn audio_backend_track_state(
     track: &AudioTrackProjection,
+    listener: Option<&AudioListenerProjection>,
     assets: &NativeAssetRequestPlan,
 ) -> AudioBackendTrackState {
     let package_candidates = assets
@@ -195,6 +202,8 @@ fn audio_backend_track_state(
         seek_ms: track.seek_ms,
         offset_ms: track.offset_ms,
         processing: track.processing.clone(),
+        spatial: track.spatial.clone(),
+        listener: listener.cloned(),
         package_candidates,
         media_resource_id: media_resource_id(track),
         handle_resource_id: handle_resource_id(track),
@@ -268,6 +277,8 @@ fn track_playback_changed(
         || previous.seek_ms != next.seek_ms
         || previous.offset_ms != next.offset_ms
         || previous.processing != next.processing
+        || previous.spatial != next.spatial
+        || previous.listener != next.listener
         || previous.package_candidates != next.package_candidates
 }
 

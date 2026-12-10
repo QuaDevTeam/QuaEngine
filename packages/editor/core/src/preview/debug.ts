@@ -24,10 +24,23 @@ export interface PreviewAudioIntent {
   loop?: boolean
   contentPackageId?: string
 }
+export interface PreviewAudioSpatialTelemetry {
+  enabled: boolean
+  panningModel: 'hrtf' | 'equalpower'
+  distanceModel: 'linear' | 'inverse' | 'exponential'
+  x: number
+  y: number
+  z: number
+  azimuthDeg: number
+  elevationDeg: number
+  distance: number
+  bakedBinaural: boolean
+}
 export interface PreviewAudioPlayback {
   id: string
   positionMs: number
   durationMs: number
+  spatial?: PreviewAudioSpatialTelemetry
   state: 'playing' | 'scheduled' | 'paused' | 'pending' | 'suspended' | 'stopped'
 }
 export interface PreviewDebugClip {

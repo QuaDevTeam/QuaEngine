@@ -7,7 +7,7 @@ import type {
   RendererPluginContext,
   ResolvedStageLayout,
 } from '@quajs/render-core'
-import type { SceneHost, SceneHostAudioHandle, SceneHostInputEvent, SceneHostNode, SceneHostResource } from '@quajs/scene-host'
+import type { SceneHost, SceneHostAudioHandle, SceneHostAudioSpatial, SceneHostInputEvent, SceneHostNode, SceneHostResource } from '@quajs/scene-host'
 
 export interface SceneRendererSnapshot {
   pipeline: Pipeline
@@ -60,6 +60,7 @@ export interface SceneRendererHostContext {
     seekMs?: number
     offsetMs?: number
     eq?: readonly unknown[]
+    spatial?: SceneHostAudioSpatial
     automation?: readonly Record<string, unknown>[]
     interruptible?: boolean
     endedPayload?: AudioTrackEventPayload

@@ -1,6 +1,19 @@
 import type { Pipeline } from '@quajs/pipeline'
 import type { WebAudioAudioRuntime } from './audio-runtime'
 
+export interface WebAudioPlaybackSpatialEntry {
+  enabled: boolean
+  panningModel: 'hrtf' | 'equalpower'
+  distanceModel: 'linear' | 'inverse' | 'exponential'
+  x: number
+  y: number
+  z: number
+  azimuthDeg: number
+  elevationDeg: number
+  distance: number
+  bakedBinaural: boolean
+}
+
 export interface WebAudioPlaybackEntry {
   id: string
   positionMs: number
@@ -10,6 +23,7 @@ export interface WebAudioPlaybackEntry {
   playbackRate: number
   gain: number
   eq: Array<{ type: BiquadFilterType, frequency: number, q: number, gainDb: number }>
+  spatial?: WebAudioPlaybackSpatialEntry
   state: 'playing' | 'scheduled' | 'paused' | 'pending' | 'suspended' | 'stopped'
 }
 

@@ -34,6 +34,15 @@ pub(super) fn invalid_native_json_audio_timing_reason(
             "audio EQ/automation exceeds supported property or numeric limits".into(),
         ));
     }
+    if let Some(spatial) = track.spatial.as_ref() {
+        if !crate::projection::audio_processing::valid_audio_spatial(spatial) {
+            return Some((
+                "spatial",
+                "invalid".into(),
+                "audio spatial/HRTF projection exceeds supported models or numeric limits".into(),
+            ));
+        }
+    }
     validate_duration_ms("durationMs", track.duration_ms)
         .or_else(|| validate_duration_ms("fadeInMs", track.fade_in_ms))
         .or_else(|| validate_duration_ms("fadeOutMs", track.fade_out_ms))

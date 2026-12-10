@@ -110,12 +110,54 @@ fn unrelated_gain_or_eq_updates_preserve_automation_epoch() {
         ..Default::default()
     };
     controls.update(&[stage.clone()]);
-    let before = controls.0.lock().unwrap()[&stage.id].started;
+    let before = controls.stages.lock().unwrap()[&stage.id].started;
     stage.gain_db = -3.0;
     controls.update(&[stage.clone()]);
-    assert_eq!(before, controls.0.lock().unwrap()[&stage.id].started);
+    assert_eq!(before, controls.stages.lock().unwrap()[&stage.id].started);
     controls.retain(&[]);
-    assert!(controls.0.lock().unwrap().is_empty());
+    assert!(controls.stages.lock().unwrap().is_empty());
+}
+
+#[test]
+fn processed_source_upmixes_mono_to_binaural_hrtf_and_updates_position_live() {
+    let controls = ProcessingControls::default();
+    let stage = AudioProcessingStageProjection {
+        id: "track:voice-1".into(),
+        ..Default::default()
+    };
+    controls.update(&[stage.clone()]);
+    let mut left_spatial = AudioSpatialProjection::default();
+    left_spatial.x = -1.0;
+    left_spatial.z = 0.0;
+    controls.update_spatial("voice-1", Some(&left_spatial), None);
+
+    let mono: Vec<f32> = (0..8192)
+        .map(|i| (std::f32::consts::TAU * 3500.0 * (i as f32 / 48000.0)).sin() * 0.5)
+        .collect();
+    let source = SamplesBuffer::new(
+        ChannelCount::new(1).unwrap(),
+        SampleRate::new(48000).unwrap(),
+        mono,
+    );
+    let mut processed =
+        ProcessedSource::new_for_track(source, "voice-1", &[stage], controls.clone());
+    assert_eq!(processed.channels().get(), 2);
+
+    let left_block: Vec<f32> = processed.by_ref().take(4096).collect();
+    let el1: f64 = left_block.chunks_exact(2).skip(256).map(|f| f64::from(f[0]).powi(2)).sum();
+    let er1: f64 = left_block.chunks_exact(2).skip(256).map(|f| f64::from(f[1]).powi(2)).sum();
+    assert!(el1 > er1 * 2.0, "left HRTF source must steer energy to left ear: L={el1:.2} R={er1:.2}");
+
+    // Move live to right ear without restarting
+    let mut right_spatial = AudioSpatialProjection::default();
+    right_spatial.x = 1.0;
+    right_spatial.z = 0.0;
+    controls.update_spatial("voice-1", Some(&right_spatial), None);
+
+    let right_block: Vec<f32> = processed.take(6000).collect();
+    let el2: f64 = right_block.chunks_exact(2).skip(1500).map(|f| f64::from(f[0]).powi(2)).sum();
+    let er2: f64 = right_block.chunks_exact(2).skip(1500).map(|f| f64::from(f[1]).powi(2)).sum();
+    assert!(er2 > el2 * 2.0, "live spatial move to right ear must steer energy to right ear: L={el2:.2} R={er2:.2}");
 }
 
 #[test]

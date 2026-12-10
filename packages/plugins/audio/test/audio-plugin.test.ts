@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   AUDIO_PLUGIN_ID,
   AUDIO_SETTINGS_SCOPE,
+  AUDIO_SPATIAL_PRESETS,
   AudioPlugin,
   AudioRenderToLogicEvents,
+  cartesianToPolar,
   clearRuntimePackageAudioWithEngine,
   configureAudioChapterWithEngine,
   createInitialAudioProjection,
@@ -16,11 +18,15 @@ import {
   playBGMWithEngine,
   playSFXWithEngine,
   playVoiceWithEngine,
+  polarToCartesian,
+  resolveAudioSpatial,
   resumeAudioWithEngine,
   setAudioAutomationWithEngine,
   setAudioEqWithEngine,
   setAudioGainWithEngine,
+  setAudioListenerWithEngine,
   setAudioPlaybackRateWithEngine,
+  setAudioSpatialWithEngine,
   stopAudioWithEngine,
 } from '../src'
 
@@ -162,6 +168,7 @@ describe('@quajs/plugin-audio', () => {
       defaultVoiceGainDb: -2,
       defaultSfxGainDb: -8,
       defaultAmbientGainDb: -12,
+      defaultSpatialOutputProfile: 'headphones',
     })
     expect(getSettingsPlayerValues(engine, AUDIO_SETTINGS_SCOPE)).toEqual({
       masterGainDb: -3,
@@ -169,6 +176,7 @@ describe('@quajs/plugin-audio', () => {
       voiceGainDb: -2,
       sfxGainDb: -8,
       ambientGainDb: -12,
+      spatialOutputProfile: 'headphones',
     })
     expect(getSettingsProjection(engine)?.scopes[AUDIO_SETTINGS_SCOPE]).toEqual(expect.objectContaining({
       title: 'Audio',
@@ -178,12 +186,14 @@ describe('@quajs/plugin-audio', () => {
         voiceGainDb: -2,
         sfxGainDb: -8,
         ambientGainDb: -12,
+        spatialOutputProfile: 'headphones',
       },
     }))
 
     const result = await updatePlayerSettingsWithEngine(engine, AUDIO_SETTINGS_SCOPE, {
       masterGainDb: -10,
       voiceGainDb: -4,
+      spatialOutputProfile: 'speakers',
     })
 
     expect(result.ok).toBe(true)
@@ -191,6 +201,7 @@ describe('@quajs/plugin-audio', () => {
     expect(projection.buses.master.gainDb).toBe(-10)
     expect(projection.buses.voice.gainDb).toBe(-4)
     expect(projection.buses.bgm.gainDb).toBe(-6)
+    expect(projection.spatialOutputProfile).toBe('speakers')
   })
 
   it('exposes engine-bound plugin instance audio APIs', async () => {
@@ -625,6 +636,72 @@ describe('@quajs/plugin-audio', () => {
     expect(projection.bgm).toBeUndefined()
     expect(projection.sfx).toEqual([expect.objectContaining({ id: 'base-sfx', state: 'playing' })])
     expect(projection.requiredRuntimePackages).toEqual(['base.audio'])
+  })
+
+  it('stores, updates, and resolves HRTF spatial audio and listener state', async () => {
+    const engine = createEngine()
+    const audio = new AudioPlugin()
+    engine.use(audio)
+    await engine.init()
+
+    await audio.setListener({
+      position: { x: 0, y: 1.6, z: 0 },
+      forward: { x: 0, y: 0, z: -1 },
+      up: { x: 0, y: 1, z: 0 },
+    })
+    await audio.playVoice('voice/whisper.wav', {
+      id: 'whisper-1',
+      characterId: 'rin',
+      spatial: AUDIO_SPATIAL_PRESETS['whisper-left'],
+    })
+    await audio.playSFX('sfx/footstep.wav', {
+      id: 'step-1',
+      spatial: { mode: 'stage', stageX: 1600, stageY: 540, stageDepth: 1.5 },
+    })
+
+    let projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.listener).toEqual({
+      position: { x: 0, y: 1.6, z: 0 },
+      forward: { x: 0, y: 0, z: -1 },
+      up: { x: 0, y: 1, z: 0 },
+    })
+    expect(projection.voices[0].characterId).toBe('rin')
+    expect(projection.voices[0].spatial).toMatchObject({
+      enabled: true,
+      mode: 'polar',
+      panningModel: 'hrtf',
+      azimuthDeg: -85,
+      distance: 0.28,
+    })
+
+    const resolvedHeadphones = resolveAudioSpatial(projection.voices[0].spatial, { outputProfile: 'headphones' })!
+    expect(resolvedHeadphones.enabled).toBe(true)
+    expect(resolvedHeadphones.panningModel).toBe('hrtf')
+    expect(resolvedHeadphones.x).toBeLessThan(-0.2)
+    expect(resolvedHeadphones.z).toBeLessThan(0)
+
+    const resolvedSpeakers = resolveAudioSpatial(projection.voices[0].spatial, { outputProfile: 'speakers' })!
+    expect(resolvedSpeakers.enabled).toBe(true)
+    expect(resolvedSpeakers.panningModel).toBe('equalpower')
+
+    const resolvedOff = resolveAudioSpatial(projection.voices[0].spatial, { outputProfile: 'off' })!
+    expect(resolvedOff.enabled).toBe(false)
+
+    const baked = resolveAudioSpatial({ ...projection.voices[0].spatial, bakedBinaural: true }, { outputProfile: 'headphones' })!
+    expect(baked.enabled).toBe(false)
+    expect(baked.bakedBinaural).toBe(true)
+
+    const polarRoundtrip = cartesianToPolar(...Object.values(polarToCartesian(45, 20, 2)) as [number, number, number])
+    expect(polarRoundtrip.azimuthDeg).toBeCloseTo(45, 3)
+    expect(polarRoundtrip.elevationDeg).toBeCloseTo(20, 3)
+    expect(polarRoundtrip.distance).toBeCloseTo(2, 3)
+
+    await setAudioSpatialWithEngine(engine, 'step-1', { mode: 'polar', azimuthDeg: 180, distance: 1.2 })
+    projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.sfx[0].spatial).toMatchObject({ azimuthDeg: 180, distance: 1.2, panningModel: 'hrtf' })
+
+    await expect(setAudioSpatialWithEngine(engine, 'step-1', { distance: -1 })).rejects.toThrow(RangeError)
+    await expect(setAudioListenerWithEngine(engine, { position: { x: Number.NaN, y: 0, z: 0 } })).rejects.toThrow(RangeError)
   })
 })
 

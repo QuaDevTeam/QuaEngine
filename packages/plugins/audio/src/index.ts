@@ -10,6 +10,7 @@ import type {
   AudioEqBand,
   AudioEqOptions,
   AudioGainOptions,
+  AudioListenerOptions,
   AudioPauseOptions,
   AudioPlayAmbientOptions,
   AudioPlayBgmOptions,
@@ -17,6 +18,10 @@ import type {
   AudioPlayVoiceOptions,
   AudioResumeOptions,
   AudioSeekOptions,
+  AudioSpatialListenerProjection,
+  AudioSpatialOptions,
+  AudioSpatialOutputProfile,
+  AudioSpatialProjection,
   AudioStopOptions,
   AudioTrackEventPayload,
   AudioTrackProjection,
@@ -27,27 +32,43 @@ import {
   AUDIO_PLUGIN_ID,
   AudioRenderToLogicEvents as AudioEvents,
   cloneAudioBusProjection,
+  cloneAudioListenerProjection,
   cloneAudioProjection,
+  cloneAudioSpatialProjection,
   createInitialAudioProjection,
+  normalizeAudioListenerProjection,
+  normalizeAudioSpatialProjection,
   onAudioRenderToLogic,
 } from './contracts'
 import { audioDecoratorMappings } from './decorators'
 
 const AUDIO_SETTINGS_SCOPE = '@quajs/plugin-audio' as const
 const DEFAULT_AUDIO_GAIN_DB = 0
+const DEFAULT_SPATIAL_OUTPUT_PROFILE: AudioSpatialOutputProfile = 'headphones'
 
 export {
   AUDIO_COCOS_RENDERER_ENTRY,
   AUDIO_PLUGIN_ID,
   AUDIO_RENDERER_ENTRY,
+  AUDIO_SPATIAL_PRESETS,
   AUDIO_VUE_RENDERER_ENTRY,
   AUDIO_WEB_RENDERER_ENTRY,
   AudioRenderToLogicEvents,
+  cartesianToPolar,
+  cloneAudioListenerProjection,
   cloneAudioProjection,
+  cloneAudioSpatialProjection,
+  createDefaultAudioListener,
   createInitialAudioProjection,
   dbToGain,
   emitAudioRenderToLogic,
+  normalizeAudioListenerProjection,
+  normalizeAudioSpatialProjection,
   onAudioRenderToLogic,
+  polarToCartesian,
+  resolveAudioListener,
+  resolveAudioSpatial,
+  stagePointToPolar,
 } from './contracts'
 export { AUDIO_SETTINGS_SCOPE }
 
@@ -60,6 +81,7 @@ export type {
   AudioEqBand,
   AudioEqOptions,
   AudioGainOptions,
+  AudioListenerOptions,
   AudioPauseOptions,
   AudioPlayAmbientOptions,
   AudioPlayBgmOptions,
@@ -67,11 +89,25 @@ export type {
   AudioPlayVoiceOptions,
   AudioResumeOptions,
   AudioSeekOptions,
+  AudioSpatialCharacterAnchor,
+  AudioSpatialCone,
+  AudioSpatialCoordinateMode,
+  AudioSpatialDistanceModel,
+  AudioSpatialListenerProjection,
+  AudioSpatialOptions,
+  AudioSpatialOutputProfile,
+  AudioSpatialPanningModel,
+  AudioSpatialPresetId,
+  AudioSpatialProjection,
+  AudioSpatialResolveContext,
   AudioStopOptions,
   AudioTrackEventPayload,
   AudioTrackProjection,
   AudioTrackState,
+  AudioVec3,
   AudioViewProjection,
+  ResolvedAudioSpatialListener,
+  ResolvedAudioSpatialState,
 } from './contracts'
 
 export { audioDecoratorMappings, decorators } from './decorators'
@@ -86,6 +122,7 @@ interface AudioDeveloperSettings {
   defaultVoiceGainDb: number
   defaultSfxGainDb: number
   defaultAmbientGainDb: number
+  defaultSpatialOutputProfile: AudioSpatialOutputProfile
 }
 
 interface AudioPlayerSettings {
@@ -94,6 +131,7 @@ interface AudioPlayerSettings {
   voiceGainDb: number
   sfxGainDb: number
   ambientGainDb: number
+  spatialOutputProfile: AudioSpatialOutputProfile
 }
 
 export class AudioPlugin extends BaseEnginePlugin {
@@ -142,6 +180,21 @@ export class AudioPlugin extends BaseEnginePlugin {
 
   setEq(target: AudioBusId | string, bands: readonly AudioEqBand[], options?: AudioEqOptions): Promise<void> {
     return setAudioEqWithEngine(this.getEngine(), target, bands, options)
+  }
+
+  setSpatial(
+    target: AudioBusId | string,
+    spatial: AudioSpatialProjection | undefined,
+    options?: AudioSpatialOptions,
+  ): Promise<void> {
+    return setAudioSpatialWithEngine(this.getEngine(), target, spatial, options)
+  }
+
+  setListener(
+    listener: AudioSpatialListenerProjection | undefined,
+    options?: AudioListenerOptions,
+  ): Promise<void> {
+    return setAudioListenerWithEngine(this.getEngine(), listener, options)
   }
 
   setAutomation(
@@ -283,6 +336,8 @@ export class AudioPlugin extends BaseEnginePlugin {
         { name: 'setGain', fn: this.setGain.bind(this), module: this.name },
         { name: 'setPlaybackRate', fn: this.setPlaybackRate.bind(this), module: this.name },
         { name: 'setEq', fn: this.setEq.bind(this), module: this.name },
+        { name: 'setSpatial', fn: this.setSpatial.bind(this), module: this.name },
+        { name: 'setListener', fn: this.setListener.bind(this), module: this.name },
         { name: 'setAutomation', fn: this.setAutomation.bind(this), module: this.name },
         { name: 'stop', fn: this.stop.bind(this), module: this.name },
         { name: 'pause', fn: this.pause.bind(this), module: this.name },
@@ -445,6 +500,37 @@ export async function setAudioEqWithEngine(
   const projection = getAudioProjection(engine)
   const next = cloneAudioProjection(projection)
   applyEq(next, target, bands, options)
+  next.revision += 1
+  await setAudioProjection(engine, next)
+}
+
+export async function setAudioSpatialWithEngine(
+  engine: QuaEngineInterface,
+  target: AudioBusId | string,
+  spatial: AudioSpatialProjection | undefined,
+  options: AudioSpatialOptions = {},
+): Promise<void> {
+  const normalized = spatial ? normalizeAudioSpatialProjection(spatial) : undefined
+  const projection = getAudioProjection(engine)
+  const next = cloneAudioProjection(projection)
+  mutateTracks(next, target, track => ({
+    ...track,
+    spatial: normalized ? cloneAudioSpatialProjection(normalized) : undefined,
+    automation: options.automation !== undefined ? options.automation : track.automation,
+  }))
+  next.revision += 1
+  await setAudioProjection(engine, next)
+}
+
+export async function setAudioListenerWithEngine(
+  engine: QuaEngineInterface,
+  listener: AudioSpatialListenerProjection | undefined,
+  _options: AudioListenerOptions = {},
+): Promise<void> {
+  const normalized = listener ? normalizeAudioListenerProjection(listener) : undefined
+  const projection = getAudioProjection(engine)
+  const next = cloneAudioProjection(projection)
+  next.listener = normalized ? cloneAudioListenerProjection(normalized) : undefined
   next.revision += 1
   await setAudioProjection(engine, next)
 }
@@ -671,15 +757,15 @@ async function registerAudioSettingsScope(
   try {
     const settings = await import('@quajs/plugin-settings')
     const defaultProjection = mergeAudioProjectionDefaults(createInitialAudioProjection(), options.defaultProjection)
-    const developerValues = createAudioDeveloperSettings(defaultProjection.buses)
+    const developerValues = createAudioDeveloperSettings(defaultProjection)
     const unregister = settings.registerSettingsScope(ctx.engine, {
       scope: AUDIO_SETTINGS_SCOPE,
       version: 1,
       title: 'Audio',
-      description: 'Audio bus defaults and player volume preferences.',
+      description: 'Audio bus defaults, spatial output profile, and player volume preferences.',
       developer: {
         schema: createAudioDeveloperSettingsSchema(),
-        defaults: createAudioDeveloperSettings(createInitialAudioProjection().buses),
+        defaults: createAudioDeveloperSettings(createInitialAudioProjection()),
         values: developerValues,
       },
       player: {
@@ -690,6 +776,7 @@ async function registerAudioSettingsScope(
           voiceGainDb: developerValues.defaultVoiceGainDb,
           sfxGainDb: developerValues.defaultSfxGainDb,
           ambientGainDb: developerValues.defaultAmbientGainDb,
+          spatialOutputProfile: developerValues.defaultSpatialOutputProfile,
         } satisfies AudioPlayerSettings,
         expose: true,
         ui: {
@@ -700,6 +787,10 @@ async function registerAudioSettingsScope(
               label: 'Volume',
               order: 0,
             },
+            spatial: {
+              label: 'Spatial / HRTF',
+              order: 1,
+            },
           },
           controls: {
             masterGainDb: createAudioGainControl('Master', 0),
@@ -707,6 +798,17 @@ async function registerAudioSettingsScope(
             voiceGainDb: createAudioGainControl('Voice', 2),
             sfxGainDb: createAudioGainControl('SFX', 3),
             ambientGainDb: createAudioGainControl('Ambient', 4),
+            spatialOutputProfile: {
+              control: 'select',
+              label: 'Spatial Output',
+              group: 'spatial',
+              order: 0,
+              options: [
+                { value: 'headphones', label: 'Headphones (HRTF)' },
+                { value: 'speakers', label: 'Speakers (Stereo)' },
+                { value: 'off', label: 'Off' },
+              ],
+            },
           },
         },
       },
@@ -735,6 +837,7 @@ function createAudioDeveloperSettingsSchema() {
       defaultVoiceGainDb: createAudioGainSetting('Default Voice Gain'),
       defaultSfxGainDb: createAudioGainSetting('Default SFX Gain'),
       defaultAmbientGainDb: createAudioGainSetting('Default Ambient Gain'),
+      defaultSpatialOutputProfile: createSpatialOutputProfileSetting('Default Spatial Output'),
     },
   } as const
 }
@@ -749,7 +852,17 @@ function createAudioPlayerSettingsSchema() {
       voiceGainDb: createAudioGainSetting('Voice Gain'),
       sfxGainDb: createAudioGainSetting('SFX Gain'),
       ambientGainDb: createAudioGainSetting('Ambient Gain'),
+      spatialOutputProfile: createSpatialOutputProfileSetting('Spatial Output'),
     },
+  } as const
+}
+
+function createSpatialOutputProfileSetting(title: string) {
+  return {
+    type: 'string',
+    title,
+    enum: ['headphones', 'speakers', 'off'],
+    default: DEFAULT_SPATIAL_OUTPUT_PROFILE,
   } as const
 }
 
@@ -776,13 +889,15 @@ function createAudioGainControl(label: string, order: number) {
   } as const
 }
 
-function createAudioDeveloperSettings(buses: AudioViewProjection['buses']): AudioDeveloperSettings {
+function createAudioDeveloperSettings(projection: AudioViewProjection): AudioDeveloperSettings {
+  const { buses } = projection
   return {
     defaultMasterGainDb: normalizeGainDb(buses.master.gainDb, DEFAULT_AUDIO_GAIN_DB),
     defaultBgmGainDb: normalizeGainDb(buses.bgm.gainDb, DEFAULT_AUDIO_GAIN_DB),
     defaultVoiceGainDb: normalizeGainDb(buses.voice.gainDb, DEFAULT_AUDIO_GAIN_DB),
     defaultSfxGainDb: normalizeGainDb(buses.sfx.gainDb, DEFAULT_AUDIO_GAIN_DB),
     defaultAmbientGainDb: normalizeGainDb(buses.ambient.gainDb, DEFAULT_AUDIO_GAIN_DB),
+    defaultSpatialOutputProfile: normalizeSpatialOutputProfile(projection.spatialOutputProfile),
   }
 }
 
@@ -797,8 +912,13 @@ async function applyAudioPlayerSettings(
   next.buses.voice.gainDb = normalizeGainDb(player.voiceGainDb, DEFAULT_AUDIO_GAIN_DB)
   next.buses.sfx.gainDb = normalizeGainDb(player.sfxGainDb, DEFAULT_AUDIO_GAIN_DB)
   next.buses.ambient.gainDb = normalizeGainDb(player.ambientGainDb, DEFAULT_AUDIO_GAIN_DB)
+  next.spatialOutputProfile = normalizeSpatialOutputProfile(player.spatialOutputProfile)
   next.revision += 1
   await setAudioProjection(engine, next)
+}
+
+function normalizeSpatialOutputProfile(value: unknown): AudioSpatialOutputProfile {
+  return value === 'speakers' || value === 'off' ? value : DEFAULT_SPATIAL_OUTPUT_PROFILE
 }
 
 function mergeAudioProjectionDefaults(
@@ -885,6 +1005,7 @@ function mergeVoiceOptions(
     delayMs: options.delayMs ?? defaults?.delayMs,
     seekMs: options.seekMs ?? defaults?.seekMs,
     eq: options.eq ?? defaults?.eq,
+    spatial: normalizeOptionalSpatial(options.spatial ?? defaults?.spatial),
     automation: options.automation ?? defaults?.automation,
     metadata: options.metadata ?? defaults?.metadata,
   }
@@ -909,6 +1030,7 @@ function mergeBgmOptions(
     delayMs: options.delayMs ?? defaults?.delayMs,
     seekMs: options.seekMs ?? defaults?.seekMs,
     eq: options.eq ?? defaults?.eq,
+    spatial: normalizeOptionalSpatial(options.spatial ?? defaults?.spatial),
     automation: options.automation ?? defaults?.automation,
     metadata: options.metadata ?? defaults?.metadata,
   }
@@ -935,6 +1057,7 @@ function mergeSfxOptions(
     delayMs: options.delayMs ?? defaults?.delayMs,
     seekMs: options.seekMs ?? defaults?.seekMs,
     eq: options.eq ?? defaults?.eq,
+    spatial: normalizeOptionalSpatial(options.spatial ?? defaults?.spatial),
     automation: options.automation ?? defaults?.automation,
     metadata: options.metadata ?? defaults?.metadata,
   }
@@ -961,9 +1084,14 @@ function mergeAmbientOptions(
     delayMs: options.delayMs ?? defaults?.delayMs,
     seekMs: options.seekMs ?? defaults?.seekMs,
     eq: options.eq ?? defaults?.eq,
+    spatial: normalizeOptionalSpatial(options.spatial ?? defaults?.spatial),
     automation: options.automation ?? defaults?.automation,
     metadata: options.metadata ?? defaults?.metadata,
   }
+}
+
+function normalizeOptionalSpatial(spatial?: AudioSpatialProjection): AudioSpatialProjection | undefined {
+  return spatial ? normalizeAudioSpatialProjection(spatial) : undefined
 }
 
 function createVoiceProjection(
@@ -978,6 +1106,7 @@ function createVoiceProjection(
     assetKey,
     chapterId: options.chapterId || projection.chapter?.chapterId,
     lineId: options.lineId || projection.currentLineId,
+    characterId: options.characterId,
     state: 'playing',
     loop: options.loop ?? false,
     interruptible: options.interruptible ?? true,
@@ -985,6 +1114,7 @@ function createVoiceProjection(
     gainDb: options.gainDb ?? 0,
     playbackRate: validatePlaybackRate(options.playbackRate),
     eq: options.eq,
+    spatial: options.spatial,
     automation: options.automation,
     fadeInMs: options.fadeInMs,
     fadeOutMs: options.fadeOutMs,
@@ -1014,6 +1144,7 @@ function createBgmProjection(
     gainDb: options.gainDb ?? 0,
     playbackRate: validatePlaybackRate(options.playbackRate),
     eq: options.eq,
+    spatial: options.spatial,
     automation: options.automation,
     fadeInMs: options.fadeInMs,
     fadeOutMs: options.fadeOutMs,
@@ -1037,6 +1168,7 @@ function createSfxProjection(
     assetKey,
     chapterId: options.chapterId || projection.chapter?.chapterId,
     lineId: options.lineId,
+    characterId: options.characterId,
     state: 'playing',
     loop: options.loop ?? false,
     interruptible: options.interruptible ?? true,
@@ -1044,6 +1176,7 @@ function createSfxProjection(
     gainDb: options.gainDb ?? 0,
     playbackRate: validatePlaybackRate(options.playbackRate),
     eq: options.eq,
+    spatial: options.spatial,
     automation: options.automation,
     fadeInMs: options.fadeInMs,
     fadeOutMs: options.fadeOutMs,
@@ -1067,6 +1200,7 @@ function createAmbientProjection(
     assetKey,
     chapterId: options.chapterId || projection.chapter?.chapterId,
     lineId: options.lineId,
+    characterId: options.characterId,
     state: 'playing',
     loop: options.loop ?? true,
     interruptible: options.interruptible ?? false,
@@ -1074,6 +1208,7 @@ function createAmbientProjection(
     gainDb: options.gainDb ?? 0,
     playbackRate: validatePlaybackRate(options.playbackRate),
     eq: options.eq,
+    spatial: options.spatial,
     automation: options.automation,
     fadeInMs: options.fadeInMs,
     fadeOutMs: options.fadeOutMs,

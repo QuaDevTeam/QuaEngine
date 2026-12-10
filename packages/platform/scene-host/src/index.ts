@@ -199,6 +199,40 @@ export interface SceneHostResource {
   native?: unknown
 }
 
+export interface SceneHostAudioSpatial {
+  enabled: boolean
+  panningModel: 'hrtf' | 'equalpower'
+  distanceModel: 'linear' | 'inverse' | 'exponential'
+  x: number
+  y: number
+  z: number
+  azimuthDeg: number
+  elevationDeg: number
+  distance: number
+  refDistance: number
+  maxDistance: number
+  rolloffFactor: number
+  orientationX: number
+  orientationY: number
+  orientationZ: number
+  coneInnerAngle: number
+  coneOuterAngle: number
+  coneOuterGain: number
+  bakedBinaural: boolean
+}
+
+export interface SceneHostAudioListener {
+  positionX: number
+  positionY: number
+  positionZ: number
+  forwardX: number
+  forwardY: number
+  forwardZ: number
+  upX: number
+  upY: number
+  upZ: number
+}
+
 export interface SceneHostAudioHandle {
   readonly id: string
   play: () => Promise<void> | void
@@ -208,6 +242,7 @@ export interface SceneHostAudioHandle {
   setLoop: (loop: boolean) => void
   setPlaybackRate?: (rate: number) => void
   setEq?: (bands: readonly unknown[]) => void
+  setSpatial?: (spatial: SceneHostAudioSpatial | undefined) => void
   seek?: (positionMs: number) => Promise<void> | void
   getPosition?: () => number | undefined
   onEnded?: (listener: () => void) => SceneHostDisposer
@@ -308,9 +343,11 @@ export interface SceneAudioHost {
     volume?: number
     playbackRate?: number
     bus?: string
+    spatial?: SceneHostAudioSpatial
   }) => Promise<SceneHostAudioHandle>
   setBusVolume?: (bus: string, volume: number) => void
   setBusEq?: (bus: string, bands: readonly unknown[]) => void
+  setListener?: (listener: SceneHostAudioListener | undefined) => void
 }
 
 export interface SceneHostFontFaceOptions {
@@ -510,6 +547,8 @@ export interface SceneHostCapabilities {
   writableStorage?: boolean
   input?: boolean
   audioEq?: boolean
+  audioSpatial?: boolean
+  audioHrtf?: boolean
   audioGainAboveUnity?: boolean
   audioPlaybackRate?: boolean
   video?: boolean

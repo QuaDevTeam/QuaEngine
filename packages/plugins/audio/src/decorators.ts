@@ -35,6 +35,14 @@ export const audioDecoratorMappings = {
     function: 'setAudioEqWithEngine',
     module: '@quajs/plugin-audio',
   },
+  SetAudioSpatial: {
+    function: 'setAudioSpatialWithEngine',
+    module: '@quajs/plugin-audio',
+  },
+  SetAudioListener: {
+    function: 'setAudioListenerWithEngine',
+    module: '@quajs/plugin-audio',
+  },
   SetAudioAutomation: {
     function: 'setAudioAutomationWithEngine',
     module: '@quajs/plugin-audio',

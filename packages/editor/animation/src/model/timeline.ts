@@ -10,6 +10,7 @@ import { collectTrackValues } from '@quajs/render-core'
 export const properties = {
   'position.x': { title: '位置 X', initial: 960 },
   'position.y': { title: '位置 Y', initial: 540 },
+  'position.z': { title: '位置 Z (听者/空间)', initial: 0 },
   'position.scale': { title: '缩放', initial: 1 },
   'position.rotation': { title: '旋转', initial: 0 },
   'opacity': { title: '透明度', initial: 1 },
@@ -20,6 +21,16 @@ export const properties = {
   'scaleY': { title: '实例垂直缩放', initial: 1 },
   'rotation': { title: '实例旋转 (Live2D/Spine)', initial: 0 },
   'timeScale': { title: '实例倍速 (Spine)', initial: 1 },
+  'gainDb': { title: '音频增益 (dB)', initial: 0 },
+  'spatial.azimuthDeg': { title: '空间方位角 (°)', initial: 0 },
+  'spatial.elevationDeg': { title: '空间仰角 (°)', initial: 0 },
+  'spatial.distance': { title: '空间距离 (m)', initial: 1.5 },
+  'spatial.x': { title: '空间坐标 X (m)', initial: 0 },
+  'spatial.y': { title: '空间坐标 Y (m)', initial: 0 },
+  'spatial.z': { title: '空间坐标 Z (m)', initial: -1.5 },
+  'forward.x': { title: '听者朝向 X', initial: 0 },
+  'forward.y': { title: '听者朝向 Y', initial: 0 },
+  'forward.z': { title: '听者朝向 Z', initial: -1 },
 } as const
 export const easings = [
   'linear',
@@ -123,13 +134,13 @@ export function parseTimeline(text: string): AnimationTimeline {
       && (typeof track.target !== 'string'
         || (track.target !== 'self' && !EDITOR_ANIMATION_TARGET_PATTERN.test(track.target)))
     ) {
-      throw new Error('当前预览支持 self、character:<id>、live2dInstance:<id> 与 spineInstance:<id> 目标。')
+      throw new Error('当前预览支持 self、character:<id>、live2dInstance:<id>、spineInstance:<id>、audioTrack:<id>、audioBus:<id> 与 audioListener 目标。')
     }
     if (
       typeof track.property !== 'string'
       || !Object.hasOwn(properties, track.property)
     ) {
-      throw new Error('当前预览支持位置、缩放、旋转、透明度与 Live2D/Spine 实例属性。')
+      throw new Error('当前预览支持位置、缩放、旋转、透明度、Live2D/Spine 实例属性与音频空间/增益属性。')
     }
     const pair = `${track.target ?? 'self'}/${track.property}`
     if (pairs.has(pair))
@@ -236,8 +247,16 @@ export function previewProjection(
     playbackRate: timeline.playbackRate ?? 1,
     resolvedTracks: timeline.tracks.map((track) => {
       const target = track.target ?? 'self'
-      if (target.startsWith('live2dInstance:') || target.startsWith('spineInstance:') || target.startsWith('character:'))
+      if (
+        target.startsWith('live2dInstance:')
+        || target.startsWith('spineInstance:')
+        || target.startsWith('character:')
+        || target.startsWith('audioTrack:')
+        || target.startsWith('audioBus:')
+        || target === 'audioListener'
+      ) {
         return { ...track, target }
+      }
       // Keep self and a real character named self distinct inside the isolated preview.
       return { ...track, target: `character:${target}` }
     }),
