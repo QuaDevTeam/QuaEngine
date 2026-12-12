@@ -4113,6 +4113,38 @@ describe('@quajs/renderer-web', () => {
     await assets.cleanup()
   })
 
+  it('schedules a fade on the outgoing source and leaves its replacement playing', async () => {
+    installFakeAudioContext({ initialState: 'running' })
+    const assets = await createAudioAssets()
+    const runtime = new WebAudioAudioRuntime(() => assets, { emit: vi.fn() })
+    const audio = createInitialAudioProjection()
+    audio.bgm = { id: 'score', kind: 'bgm', assetKey: 'bgm.ogg', state: 'playing', loop: true, fadeInMs: 1800 }
+    const ramp = vi.spyOn(FakeAudioParam.prototype, 'linearRampToValueAtTime')
+    const cancel = vi.spyOn(FakeAudioParam.prototype, 'cancelScheduledValues')
+    try {
+      await runtime.sync(audio)
+      const outgoing = FakeAudioContext.sources[0]!
+      const fade = ramp.mock.calls.findIndex(([, end]) => end === 1.8)
+      expect(fade).toBeGreaterThanOrEqual(0)
+      const wasCancelled = () => cancel.mock.contexts.some((param, i) => param === ramp.mock.contexts[fade]
+        && cancel.mock.invocationCallOrder[i]! > ramp.mock.invocationCallOrder[fade]!)
+      await runtime.sync(audio)
+      expect(wasCancelled()).toBe(false)
+      audio.bgm = { ...audio.bgm, state: 'stopping', fadeOutMs: 1250 }
+      await runtime.sync(audio)
+      expect(outgoing.stop).toHaveBeenCalledWith(1.25)
+      audio.bgm = { ...audio.bgm, state: 'playing', playAt: 1000 }
+      await runtime.sync(audio)
+      const replacement = FakeAudioContext.sources.at(-1)!
+      expect(replacement).not.toBe(outgoing)
+      expect(replacement.stop).not.toHaveBeenCalled()
+    }
+    finally {
+      await runtime.destroy()
+      await assets.cleanup()
+    }
+  })
+
   it('changes live rate without restarting and holds the content offset across pause and resume', async () => {
     installFakeAudioContext({ initialState: 'running' })
     vi.spyOn(FakeAudioContext.prototype, 'decodeAudioData').mockResolvedValue({ duration: 30 } as AudioBuffer)

@@ -449,7 +449,12 @@ export class WebAudioAudioRuntime {
 
     if (needsSource) {
       this.stopSlot(slot, 0, 'replaced', true)
-      await this.startTrackSource(kind, projection, slot, bus, context, resumingPausedTrack ? slot.offsetSeconds : undefined, targetPackageIds, resumingPausedTrack || seekingSameTrack)
+      const started = await this.startTrackSource(kind, projection, slot, bus, context, resumingPausedTrack ? slot.offsetSeconds : undefined, targetPackageIds, resumingPausedTrack || seekingSameTrack)
+      if (!started)
+        return
+      // startTrackSource applies the initial effects before scheduling playback.
+      // A second gain reset here would cancel the newly scheduled fade-in.
+      slot.fxSignature = fxSignature
       slot.controlSignature = controlSignature
       slot.staleBuffer = false
     }
@@ -479,12 +484,12 @@ export class WebAudioAudioRuntime {
     resumeOffsetSeconds?: number,
     targetPackageIds = this.resolveTrackTargetPackageIds(projection),
     skipFadeIn = false,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const generation = ++slot.generation
     const targetPackageKey = createTargetPackageKey(targetPackageIds)
     const buffer = await this.loadBuffer(projection.assetKey, targetPackageIds)
     if (this.destroyed || generation !== slot.generation || !buffer) {
-      return
+      return false
     }
 
     const source = context.createBufferSource()
@@ -541,6 +546,7 @@ export class WebAudioAudioRuntime {
     if (this.unlocked && projection.state === 'playing') {
       this.startSlot(slot, projection)
     }
+    return true
   }
 
   private startSlot(slot: SlotRuntime, projection: AudioTrackProjection): void {
@@ -563,6 +569,7 @@ export class WebAudioAudioRuntime {
       gainNode.setValueAtTime(targetGain, startAt)
     }
 
+    this.scheduleAutomation(gainNode, projection.automation || [])
     try {
       slot.source.start(startAt, slot.offsetSeconds)
       slot.pendingStart = false
@@ -627,14 +634,14 @@ export class WebAudioAudioRuntime {
     if (fadeOutMs > 0) {
       gainNode.setValueAtTime(gainNode.value, now)
       gainNode.linearRampToValueAtTime(0, now + fadeOutMs / 1000)
-      globalThis.setTimeout(() => {
-        try {
-          slot.source?.stop()
-        }
-        catch {
-          // Ignore stop races.
-        }
-      }, fadeOutMs)
+      // Schedule against the same audio clock as the envelope. A JS timer
+      // reading slot.source later can stop a replacement after a fast jump.
+      try {
+        slot.source.stop(now + fadeOutMs / 1000)
+      }
+      catch {
+        // The source may already have ended.
+      }
     }
     else {
       gainNode.setValueAtTime(0, now)
@@ -1100,9 +1107,6 @@ export class WebAudioAudioRuntime {
       spatial: track.spatial || null,
       spatialOutputProfile: this.projection.spatialOutputProfile ?? 'headphones',
       automation: track.automation || [],
-      fadeInMs: track.fadeInMs ?? 0,
-      fadeOutMs: track.fadeOutMs ?? 0,
-      crossfadeMs: track.crossfadeMs ?? 0,
     })
   }
 

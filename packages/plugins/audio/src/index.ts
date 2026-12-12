@@ -1525,28 +1525,33 @@ function applyAutomation(
 function handleTrackEnded(engine: QuaEngineInterface, payload: AudioTrackEventPayload): Promise<void> {
   const projection = getAudioProjection(engine)
   const next = cloneAudioProjection(projection)
+  // Projects often replace a single dialogue slot on every advance.
+  // A delayed ended event must refer to the previous recording only.
+  const matches = (track: AudioTrackProjection) => track.id === payload.id
+    && track.assetKey === payload.assetKey
+    && (payload.lineId === undefined || track.lineId === payload.lineId)
   let changed = false
   if (payload.channel === 'bgm') {
-    if (next.bgm && next.bgm.id === payload.id) {
+    if (next.bgm && matches(next.bgm)) {
       next.bgm = undefined
       changed = true
     }
-    const outgoing = (next.bgmOutgoing || []).filter(track => track.id !== payload.id)
+    const outgoing = (next.bgmOutgoing || []).filter(track => !matches(track))
     if (outgoing.length !== (next.bgmOutgoing || []).length) {
       next.bgmOutgoing = outgoing
       changed = true
     }
   }
   else if (payload.channel === 'voice') {
-    next.voices = next.voices.filter(track => track.id !== payload.id)
+    next.voices = next.voices.filter(track => !matches(track))
     changed = next.voices.length !== projection.voices.length
   }
   else if (payload.channel === 'sfx') {
-    next.sfx = next.sfx.filter(track => track.id !== payload.id)
+    next.sfx = next.sfx.filter(track => !matches(track))
     changed = next.sfx.length !== projection.sfx.length
   }
   else if (payload.channel === 'ambient') {
-    next.ambients = next.ambients.filter(track => track.id !== payload.id)
+    next.ambients = next.ambients.filter(track => !matches(track))
     changed = next.ambients.length !== projection.ambients.length
   }
   if (!changed) {

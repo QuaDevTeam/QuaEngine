@@ -4,6 +4,19 @@ import { createPluginAwareTransformerAsync } from '../src'
 import { QuaScriptParser } from '../src/core/parser'
 
 describe('quaScript Integration Tests', () => {
+  it('resolves branch voice asset and take ID at playback time', async () => {
+    const transformer = await createPluginAwareTransformerAsync(audioDecoratorMappings, {
+      decoratorCompilers: audioScriptCompiler.compilers,
+    })
+    const code = transformer.transformSource(`dialogue(qs\`
+      @LineId('rain')
+      @PlayVoice(scope.pick('wet', 'a.qaa', 'b.qaa'), { lineId: scope.pick('wet', 'rain-opt0', 'rain-opt1') })
+      凛: おはよう。
+    \`)`)
+    expect(code).toContain('playVoiceWithEngine(ctx.engine, scope.pick(')
+    expect(code).toContain('lineId: scope.pick(')
+  })
+
   it('complete transformation workflow', async () => {
     const source = `
       function scene1() {

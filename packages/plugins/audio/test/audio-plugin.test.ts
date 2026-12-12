@@ -381,6 +381,23 @@ describe('@quajs/plugin-audio', () => {
       .toThrow('Audio playAt must be a finite timestamp in milliseconds.')
   })
 
+  it('preserves a replacement line when a previous take ends on a reused voice ID', async () => {
+    const engine = createEngine()
+    engine.use(new AudioPlugin())
+    await engine.init()
+    await playVoiceWithEngine(engine, 'first.mp3', { id: 'voice', lineId: 'a' })
+    await playVoiceWithEngine(engine, 'second.mp3', { id: 'voice', lineId: 'b' })
+    await emitAudioRenderToLogic(engine.getPipeline(), AudioRenderToLogicEvents.ENDED, {
+      channel: 'voice',
+      id: 'voice',
+      assetKey: 'first.mp3',
+      lineId: 'a',
+    })
+    expect((engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any).voices).toEqual([
+      expect.objectContaining({ assetKey: 'second.mp3', lineId: 'b' }),
+    ])
+  })
+
   it('ignores stale renderer audio completion events', async () => {
     const engine = createEngine()
     engine.use(new AudioPlugin())

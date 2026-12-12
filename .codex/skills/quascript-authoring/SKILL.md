@@ -589,3 +589,7 @@ Decorator compilers may return `assetHints` alongside their runtime call. The ge
 Audio play options accept `playbackRate` in the range 0.25–4. `@SetAudioPlaybackRate('bgm', 1.5)` lowers through the audio package compiler to an engine-owned projection update, preserving track identity and paused state. Rate changes pitch as well as content speed; renderer device clocks must reflect the multiplier. See `quajs-plugin-audio` for actual Creator/Web/native processing validation.
 
 Use standalone `@GotoScene(scene('id'))`, `@PushScene(scene('id'), { presentation: 'overlay' })` and `@PopScene()` steps. Register returnable scene factories. Popping resumes after the push step, including across a slot reload. The demo opening routes through `demo/src/game/ui/after-opening.qs`.
+
+### Japanese dialogue and stable voice IDs
+
+Place a unique `@LineId('arrival-001')` and `@PlayVoice('voice/ja/arrival-001.mp3', { id: 'scene-voice' })` immediately above the spoken line. Reuse the channel to interrupt a previous take. Stop it with `@StopVoice()` on the first silent narration, including entry from another module. For conditional dialogue use the same scope.pick condition for speech, asset path and lineId, suffixing the base with -opt0 and -opt1. Exercise both routes. Preserve IDs on edits. The sibling QuaTTS extractor applies the adjacent voice-readings.json only to synthesis and retains the authored subtitles. Recheck the saved project in Voice Studio before exporting. Keep private demo scripts and audio outside the tracked sample project.

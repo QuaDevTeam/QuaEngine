@@ -206,7 +206,7 @@ function compilePlayVoice(input: {
   const assetArg = input.decorator.args[0]
   const optionsArg = input.decorator.args[1]
   const lineId = resolveLineId(state, input.context)
-  const assetKey = typeof assetArg === 'string'
+  const assetKey = typeof assetArg === 'string' || isBabelExpression(assetArg)
     ? assetArg
     : chapter?.voiceMap?.[lineId]
 
@@ -531,7 +531,7 @@ function compileStopAlias(helper: 'stopVoiceWithEngine' | 'stopBGMWithEngine' | 
 }
 
 function createPlayVoiceCall(input: {
-  assetKey: string
+  assetKey: string | t.Expression
   options: unknown
   context: {
     characterName?: string
@@ -545,7 +545,7 @@ function createPlayVoiceCall(input: {
 }) {
   return t.callExpression(t.identifier('playVoiceWithEngine'), [
     engineArg(),
-    t.stringLiteral(input.assetKey),
+    toExpression(input.assetKey),
     audioPlayVoiceOptionsExpression(input.options, {
       lineId: input.lineId,
       chapterId: input.chapterId,
@@ -569,8 +569,8 @@ function audioPlayVoiceOptionsExpression(
   }
   if (isPlainObject(options)) {
     return t.objectExpression([
-      ...objectPropertiesFromRecord(options as Record<string, unknown>),
-      ...properties,
+      ...properties.filter(p => !t.isIdentifier(p.key) || !Object.keys(options).includes(p.key.name)),
+      ...objectPropertiesFromRecord(options),
     ])
   }
   if (options !== undefined) {

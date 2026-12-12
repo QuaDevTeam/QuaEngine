@@ -205,3 +205,7 @@ Renderer metadata includes the matching @quajs/renderer-unity/plugins feature en
   - **Cocos**: `@quajs/cocos-host` uses WebAudio `PannerNode('HRTF')` on Creator Web/H5 and an equivalent structural Brown-Duda C++ HRTF stage in the macOS `AVAudioEngine` product. MiniGame platforms without real-time HRTF fall back gracefully or play offline-baked binaural WAVs (`bakedBinaural: true`).
   - **Godot & Unity**: Quack vendors `quajs_audio_hrtf` into both standalone runtimes; Godot uses `QuaAudioHrtf` + `AudioStreamGenerator`, and Unity uses thread-safe C-ABI `qua_unity_hrtf_*` inside `QuaSpatialAudioFilter` (`OnAudioFilterRead`) with an optional `useUnitySpatializerPlugin` switch.
 
+
+### Voiced story and BGM transitions
+
+A reused voice channel requires the line ID and asset key to match before applying a completion event. The compiler supports runtime expressions for the asset and lineId, including aligned scope.pick alternatives. Stop dialogue before narration and across scene boundaries. For music use loop with fadeInMs and crossfadeMs, then StopBGM with fadeOutMs for a deliberate silence. Preserve scheduled gain ramps when initializing WebAudio effects or receiving unrelated projections. Schedule stops on the outgoing source itself. Verify gain over time, source replacement, late ended events and continuity with real browser playback. For example, try 1800 ms transitions and 1250 ms fades before listening scenes.
