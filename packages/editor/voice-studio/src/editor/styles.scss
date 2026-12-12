@@ -889,3 +889,15 @@
     grid-template-columns: minmax(90px, 128px) minmax(0, 1fr) 38px;
   }
 }
+
+.vs-stale {
+  color: var(--editor-warning);
+  background: color-mix(in srgb, var(--editor-warning) 10%, transparent);
+}
+
+.vs-inspector .vs-stale {
+  border-inline-start: 2px solid var(--editor-warning);
+  padding: 6px 8px;
+  margin: 0;
+  line-height: 1.5;
+}

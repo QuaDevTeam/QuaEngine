@@ -94,17 +94,18 @@ export class VoiceStudioDaemonSupervisor {
   }
 
   private async startInternal(): Promise<VoiceStudioConnectionInfo> {
-    // Allow connecting to an already running dev daemon if reachable on default port
+    // A stale dev process may predate the installed extractor and hash format.
+    // Prefer the local binary unless the connection was explicitly configured.
+    const bin = resolveDaemonBinary(this.context.binaryPath)
     const devUrl = process.env.QUATTS_DAEMON_URL ?? 'http://127.0.0.1:37419'
     const origin = new URL(devUrl)
     if (origin.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname) || origin.username || origin.password)
       throw new Error('QUATTS_DAEMON_URL must be a loopback HTTP address.')
-    if (await isDaemonReady(origin.origin)) {
+    if ((!bin || process.env.QUATTS_DAEMON_URL || process.env.QUATTS_DAEMON_TOKEN) && await isDaemonReady(origin.origin)) {
       if (this.disposed)
         throw new Error('Voice Studio is closed.')
       return this.connection = { baseUrl: origin.origin, token: process.env.QUATTS_DAEMON_TOKEN }
     }
-    const bin = resolveDaemonBinary(this.context.binaryPath)
     if (!bin) {
       throw new Error(
         'quatts-daemon binary not found. Build quatts-rs (`cargo build --release -p quatts-daemon`) or set QUATTS_DAEMON_BIN.',

@@ -18,6 +18,7 @@ import type { SpatialDistanceModel, SpatialDraftConfig, SpatialMonitorMode, Spat
 import { buttonView, emptyState, html, nothing, render, svg } from '@quajs/editor-controls'
 import { VoiceStudioClient } from '../client.js'
 import { defaultVoiceSliders, FISH_AUDIO_ATTRIBUTION } from '../contracts.js'
+import { duplicateIds, exportOutdated, matchesTake, needsUpdate, preferredTake, publishedAudio } from './matching.js'
 import {
   bakeBinauralWav,
   buildInsertSpatialDecoratorEdit,
@@ -38,12 +39,13 @@ if (typeof document !== 'undefined' && !customElements.get('qua-empty-state'))
   void emptyState('')
 
 type StudioTab = 'director' | 'sculptor' | 'spatial'
-type LineFilter = 'all' | 'unvoiced' | 'alerts' | 'pinned'
+type LineFilter = 'all' | 'unvoiced' | 'alerts' | 'pinned' | 'stale'
 
 const ACTING_MODES = [
   'normal',
   'soft',
   'tease',
+  'tense',
   'whisper',
   'cry_soft',
   'cry_intense',
@@ -111,6 +113,10 @@ export class VoiceStudioPanel implements EditorPluginPanel {
   private readonly usesFooterStatus: boolean
   private readonly client = new VoiceStudioClient(undefined, (globalThis as { quaEditor?: EditorBridge }).quaEditor?.voiceStudioRequest)
   private generation = 0
+  private sourceRevision = ''
+  private dirty = false
+  private conflicts = new Set<string>()
+  private scanTimer?: ReturnType<typeof setTimeout>
   private playback = 0
   private seedTranscript = ''
   private readonly audio = new Audio()
@@ -189,7 +195,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
     }
     else if (ev.key === ' ') {
       ev.preventDefault()
-      const take = this.selectedTake(line)
+      const take = this.selectedTake(line) ?? publishedAudio(line)
       if (take)
         void this.togglePlayTake(take)
     }
@@ -254,9 +260,19 @@ export class VoiceStudioPanel implements EditorPluginPanel {
 
   update(project: EditorProject): void {
     const changed = this.project?.root !== project.root
+    const revision = JSON.stringify(project.entries.filter(e => e.path.endsWith('.qs') || e.path.endsWith('voice-readings.json') || e.path === 'voice-takes.json').map(e => [e.path, e.modified, e.size]))
+    if (!changed && revision !== this.sourceRevision) {
+      this.dirty = true
+      this.stopAudio()
+      this.scheduleScan()
+    }
+    this.sourceRevision = revision
     this.project = project
     if (changed) {
       this.generation++
+      this.dirty = false
+      this.conflicts.clear()
+      clearTimeout(this.scanTimer)
       this.stopAudio()
       this.busy = false
       this.lines = []
@@ -285,8 +301,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
   revealSource(location: EditorSourceLocation | undefined): void {
     if (!location || !location.path.endsWith('.qs'))
       return
-    const file = location.path.split('/').pop()
-    const hit = this.lines.find(l => l.source_file === file && l.line_number === location.line)
+    const hit = this.lines.find(l => (location.path === l.source_file || location.path.endsWith(`/${l.source_file}`)) && l.line_number === location.line)
     if (hit) {
       this.selectLine(hit)
       this.renderView()
@@ -294,10 +309,11 @@ export class VoiceStudioPanel implements EditorPluginPanel {
   }
 
   setVisible(visible: boolean): void {
+    const wasVisible = this.visible
     this.visible = visible
     if (!visible)
       this.stopAudio()
-    if (visible && !this.busy && this.lines.length === 0 && this.project?.root)
+    if (visible && !this.busy && (this.dirty || this.lines.length === 0 || !wasVisible) && this.project?.root)
       void this.refreshProject()
     this.renderView()
   }
@@ -306,6 +322,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
     this.root.removeEventListener('keydown', this.onKeyDown)
     this.generation++
     this.project = undefined
+    clearTimeout(this.scanTimer)
     this.stopAudio()
     this.spatialEngine.dispose()
     if (this.bakedWavUrl) {
@@ -330,9 +347,40 @@ export class VoiceStudioPanel implements EditorPluginPanel {
       clearTimeout(this.dspDebounce)
   }
 
+  private scheduleScan(): void {
+    clearTimeout(this.scanTimer)
+    this.scanTimer = setTimeout(() => {
+      if (!this.visible || !this.dirty)
+        return
+      if (this.busy)
+        this.scheduleScan()
+      else
+        void this.refreshProject()
+    }, 350)
+  }
+
+  private sourcePath(line: DirectorLineItem): string {
+    const relative = `src/game/scenes/${line.source_file}`
+    return this.project?.files.includes(line.source_file) ? line.source_file : relative
+  }
+
+  private characterId(speaker: string): string {
+    const base = speaker.split(/[（(]/)[0]!.trim()
+    return !this.voices.some(v => v.character_id === speaker) && this.voices.some(v => v.character_id === base) ? base : speaker
+  }
+
+  private blocked(line: DirectorLineItem): boolean {
+    return this.dirty || this.conflicts.has(line.line_id)
+  }
+
+  private chapterBlocked(line?: DirectorLineItem): boolean {
+    return !line || this.lines.some(l => l.chapter_id === line.chapter_id && (this.blocked(l) || needsUpdate(l)))
+  }
+
   private async refreshProject(): Promise<void> {
     if (!this.project?.root)
       return
+    this.dirty = false
     this.busy = true
     this.setStatus('正在扫描 .qs 剧本与角色声卡…')
     this.renderView()
@@ -347,12 +395,20 @@ export class VoiceStudioPanel implements EditorPluginPanel {
         return
       this.health = health
       this.lines = scan.lines
+      this.conflicts = duplicateIds(scan.lines)
       this.chapters = [...new Set(scan.lines.map(l => l.chapter_id))]
       this.speakers = Object.keys(scan.bySpeaker)
       this.voices = voiceRes.voices
       this.archetypes = voiceRes.archetypes
-      if (!this.selectedLineId && this.lines.length > 0)
-        this.selectLine(this.lines[0]!)
+      if (!this.chapters.includes(this.chapterFilter))
+        this.chapterFilter = ''
+      if (!this.speakers.includes(this.speakerFilter))
+        this.speakerFilter = ''
+      const selected = this.selectedLine() ?? this.lines[0]
+      if (selected)
+        this.selectLine(selected)
+      else
+        this.selectedLineId = this.selectedTakeId = ''
       if (!this.sculptCharId && this.speakers.length > 0) {
         this.sculptCharId = this.speakers[0]!
         this.sculptDisplayName = this.speakers[0]!
@@ -362,6 +418,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
     catch (err) {
       if (generation !== this.generation)
         return
+      this.dirty = true
       this.setStatus(`扫描失败：${err instanceof Error ? err.message : String(err)}`)
       this.context.reportError(err)
     }
@@ -375,7 +432,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
 
   private selectLine(line: DirectorLineItem): void {
     this.selectedLineId = line.line_id
-    this.selectedTakeId = line.pinned_take?.take_id ?? line.takes[0]?.take_id ?? ''
+    this.selectedTakeId = preferredTake(line)?.take_id ?? ''
     const mode = typeof line.voice_act?.mode === 'string' ? line.voice_act.mode : 'normal'
     this.tweakMode = mode
   }
@@ -385,7 +442,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
   }
 
   private selectedTake(line: DirectorLineItem): TakeRecord | undefined {
-    return line.takes.find(t => t.take_id === this.selectedTakeId) ?? line.pinned_take ?? line.takes[0]
+    return line.takes.find(t => t.take_id === this.selectedTakeId) ?? preferredTake(line)
   }
 
   private filteredLines(): DirectorLineItem[] {
@@ -395,18 +452,22 @@ export class VoiceStudioPanel implements EditorPluginPanel {
       if (this.speakerFilter && line.speaker !== this.speakerFilter)
         return false
       if (this.filter === 'unvoiced')
-        return line.takes.length === 0
+        return line.takes.length === 0 && !line.published_take
+      if (this.filter === 'stale')
+        return this.conflicts.has(line.line_id) || needsUpdate(line) || exportOutdated(line)
       if (this.filter === 'pinned')
-        return Boolean(line.pinned_take)
+        return !this.blocked(line) && matchesTake(line, line.pinned_take)
       if (this.filter === 'alerts') {
-        const best = line.pinned_take ?? line.takes[0]
-        return Boolean(best && (best.qc_status !== 'green' || best.qc_score < 75))
+        const best = preferredTake(line)
+        return Boolean(matchesTake(line, best) && (best.qc_status !== 'green' || best.qc_score < 75))
       }
       return true
     })
   }
 
-  private async togglePlayTake(take: TakeRecord, forcePlay = false): Promise<void> {
+  private async togglePlayTake(take: TakeRecord | { take_id: string, asset: string }, forcePlay = false): Promise<void> {
+    if (!this.project)
+      return
     if (!forcePlay && this.playingTakeId === take.take_id && (!this.audio.paused || this.spatialPlaying)) {
       this.audio.pause()
       this.spatialEngine.stop()
@@ -418,14 +479,17 @@ export class VoiceStudioPanel implements EditorPluginPanel {
     const playback = ++this.playback
     const generation = this.generation
     try {
-      const url = await this.client.fetchAudioBlobUrl(take.audio_path)
+      const url = 'asset' in take
+        ? await this.context.assetUrl(this.project.root, take.asset, false)
+        : await this.client.fetchAudioBlobUrl(take.audio_path)
       if (playback !== this.playback) {
-        URL.revokeObjectURL(url)
+        if (!('asset' in take))
+          URL.revokeObjectURL(url)
         return
       }
       if (this.activeBlobUrl)
         URL.revokeObjectURL(this.activeBlobUrl)
-      this.activeBlobUrl = url
+      this.activeBlobUrl = 'asset' in take ? undefined : url
       this.playingTakeId = take.take_id
       this.renderView()
       if (this.directorSpatialMonitor !== 'dry') {
@@ -474,7 +538,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
   }
 
   private async triggerReroll(line: DirectorLineItem, bestOf: number): Promise<void> {
-    if (!this.project?.root || this.busy)
+    if (!this.project?.root || this.busy || this.blocked(line))
       return
     this.busy = true
     this.setStatus(bestOf > 1
@@ -488,6 +552,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
         lineId: line.line_id,
         chapterId: line.chapter_id,
         speaker: line.speaker,
+        characterId: this.characterId(line.speaker),
         qvmlRaw: line.qvml_raw,
         contentHash: line.content_hash,
         actingMode: this.tweakMode,
@@ -522,11 +587,15 @@ export class VoiceStudioPanel implements EditorPluginPanel {
   }
 
   private async pinTake(line: DirectorLineItem, takeId: string): Promise<void> {
-    if (!this.project?.root)
+    if (!this.project?.root || this.busy || this.blocked(line) || !matchesTake(line, line.takes.find(t => t.take_id === takeId)))
       return
+    this.busy = true
+    this.renderView()
     const generation = this.generation
     try {
       const pinned = await this.client.pinTake(this.project.root, takeId)
+      if (generation !== this.generation || !matchesTake(line, pinned))
+        return
       line.takes = line.takes.map(t => ({ ...t, pinned: t.take_id === pinned.take_id }))
       line.pinned_take = pinned
       this.setStatus(`已钉选定稿 Take #${pinned.take_index}（${line.line_id}）`)
@@ -536,12 +605,17 @@ export class VoiceStudioPanel implements EditorPluginPanel {
         return
       this.setStatus(`钉选失败：${err instanceof Error ? err.message : String(err)}`)
     }
-    this.renderView()
+    finally {
+      if (generation === this.generation) {
+        this.busy = false
+        this.renderView()
+      }
+    }
   }
 
   private async autoHealActiveChapter(): Promise<void> {
     const line = this.selectedLine() ?? this.lines[0]
-    if (!this.project?.root || !line || this.busy)
+    if (!this.project?.root || !line || this.busy || this.chapterBlocked(line))
       return
     this.busy = true
     this.setStatus(`正在对章节 ${line.chapter_id} 执行自动 QC 修复…`)
@@ -555,6 +629,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
         chapterLines.map(l => ({
           line_id: l.line_id,
           speaker: l.speaker,
+          character_id: this.characterId(l.speaker),
           qvml_raw: l.qvml_raw,
           acting_mode: typeof l.voice_act?.mode === 'string' ? l.voice_act.mode : 'normal',
           content_hash: l.content_hash,
@@ -582,7 +657,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
 
   private async packActiveChapter(): Promise<void> {
     const line = this.selectedLine() ?? this.lines[0]
-    if (!this.project?.root || !line || this.busy)
+    if (!this.project?.root || !line || this.busy || this.chapterBlocked(line))
       return
     this.busy = true
     this.setStatus(`正在将章节 ${line.chapter_id} 打包为 48 kHz .qaab 语音包…`)
@@ -811,6 +886,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
         <div class="vs-filters">
           ${([
             ['all', `全部 (${this.lines.length})`],
+            ['stale', `待更新 (${this.lines.filter(l => this.conflicts.has(l.line_id) || needsUpdate(l) || exportOutdated(l)).length})`],
             ['unvoiced', '未配音'],
             ['alerts', 'QC 告警'],
             ['pinned', '已定稿'],
@@ -821,6 +897,10 @@ export class VoiceStudioPanel implements EditorPluginPanel {
               aria-pressed=${this.filter === key ? 'true' : 'false'}
               @click=${() => {
                 this.filter = key
+                this.visibleLimit = 200
+                const first = this.filteredLines()[0]
+                if (first)
+                  this.selectLine(first)
                 this.renderView()
               }}
             >${label}</button>
@@ -869,8 +949,8 @@ export class VoiceStudioPanel implements EditorPluginPanel {
             <option value="hrtf">监听：HRTF 耳机</option>
             <option value="equalpower">监听：立体声降级</option>
           </select>
-          ${buttonView('整章自动修复', () => void this.autoHealActiveChapter(), { disabled: this.busy, icon: glyph('sparkles') })}
-          ${buttonView('打包 .qaab', () => void this.packActiveChapter(), { disabled: this.busy, icon: glyph('package') })}
+          ${buttonView('整章自动修复', () => void this.autoHealActiveChapter(), { disabled: this.busy || this.chapterBlocked(currentLine), icon: glyph('sparkles') })}
+          ${buttonView('打包 .qaab', () => void this.packActiveChapter(), { disabled: this.busy || this.chapterBlocked(currentLine), icon: glyph('package') })}
         </div>
       </div>
 
@@ -880,10 +960,11 @@ export class VoiceStudioPanel implements EditorPluginPanel {
             ? html`<qua-empty-state heading="暂无匹配台词" description="打开包含 .qs 剧本的工程并刷新，或调整筛选条件。"></qua-empty-state>`
             : html`
                 ${visibleLines.slice(0, this.visibleLimit).map((line) => {
-                  const best = line.pinned_take ?? line.takes[0]
+                  const best = preferredTake(line)
                   const selected = line.line_id === this.selectedLineId
                   const mode = typeof line.voice_act?.mode === 'string' ? line.voice_act.mode : 'normal'
-                  const playing = Boolean(best && this.playingTakeId === best.take_id)
+                  const clip = best ?? publishedAudio(line)
+                  const playing = clip?.take_id === this.playingTakeId
                   return html`
                   <div
                     role="option"
@@ -913,12 +994,20 @@ export class VoiceStudioPanel implements EditorPluginPanel {
                     <div class="vs-line-body">
                       <div class="vs-line-text" title=${line.subtitle_clean}>${line.subtitle_clean}</div>
                       <div class="vs-line-meta">
+                        ${this.conflicts.has(line.line_id)
+                          ? html`<span class="vs-capsule vs-stale">编号重复</span>`
+                          : needsUpdate(line)
+                            ? html`<span class="vs-capsule vs-stale">台词已变更 · 配音待更新</span>`
+                            : exportOutdated(line)
+                              ? html`<span class="vs-capsule vs-stale">待重新导出</span>`
+                              : line.published_take ? html`<span class="vs-capsule">已导出</span>` : nothing}
+                        ${line.branch_key ? html`<span class="vs-capsule">${line.branch_key} · ${(line.branch_index ?? 0) + 1}</span>` : nothing}
                         <span class="vs-capsule">${mode}</span>
                         ${line.events.map(ev => html`<span class="vs-capsule vs-capsule-ev">${ev}</span>`)}
                         <span class="vs-file-tag">${line.source_file}</span>
                       </div>
                     </div>
-                    <div class="vs-qc-lights" title=${best ? `QC ${best.qc_score.toFixed(1)} (${best.qc_status})` : '未配音'}>
+                    <div class="vs-qc-lights" title=${best ? `QC ${best.qc_score.toFixed(1)} (${best.qc_status})` : line.published_take ? '已导出' : '未配音'}>
                       <span class=${qcDotClass(best?.qc_status)} aria-hidden="true"></span>
                       <span class="vs-score">${best ? Math.round(best.qc_score) : '—'}</span>
                     </div>
@@ -928,11 +1017,11 @@ export class VoiceStudioPanel implements EditorPluginPanel {
                         class="icon-button"
                         aria-label=${playing ? `停止试听 ${line.line_id}` : `试听 ${line.line_id}`}
                         title=${playing ? '停止试听 (Space)' : '试听 (Space)'}
-                        ?disabled=${!best}
+                        ?disabled=${!clip}
                         @click=${(e: Event) => {
                           e.stopPropagation()
-                          if (best)
-                            void this.togglePlayTake(best)
+                          if (clip)
+                            void this.togglePlayTake(clip)
                         }}
                       >${glyph(playing ? 'stop' : 'play')}</button>
                       <button
@@ -940,7 +1029,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
                         class="icon-button"
                         aria-label=${`单抽重录 ${line.line_id}`}
                         title="单抽换气 (R)"
-                        ?disabled=${this.busy}
+                        ?disabled=${this.busy || this.blocked(line)}
                         @click=${(e: Event) => {
                           e.stopPropagation()
                           this.selectLine(line)
@@ -953,7 +1042,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
                         data-variant="quiet"
                         aria-label=${`Best-of-4 并发重抽 ${line.line_id}`}
                         title="Best-of-4 并发抽卡 (Shift+R)"
-                        ?disabled=${this.busy}
+                        ?disabled=${this.busy || this.blocked(line)}
                         @click=${(e: Event) => {
                           e.stopPropagation()
                           this.selectLine(line)
@@ -963,10 +1052,10 @@ export class VoiceStudioPanel implements EditorPluginPanel {
                       <button
                         type="button"
                         class="icon-button"
-                        data-active=${String(Boolean(line.pinned_take))}
-                        aria-label=${line.pinned_take ? `已钉选定稿 ${line.line_id}` : `钉选定稿 ${line.line_id}`}
+                        data-active=${String(matchesTake(line, line.pinned_take))}
+                        aria-label=${matchesTake(line, line.pinned_take) ? `已钉选定稿 ${line.line_id}` : `钉选定稿 ${line.line_id}`}
                         title="钉选定稿 (Enter)"
-                        ?disabled=${!best || best.pinned}
+                        ?disabled=${this.busy || this.blocked(line) || !matchesTake(line, best) || best.pinned}
                         @click=${(e: Event) => {
                           e.stopPropagation()
                           if (best)
@@ -999,19 +1088,32 @@ export class VoiceStudioPanel implements EditorPluginPanel {
                     type="button"
                     class="vs-link-btn"
                     @click=${() => this.context.openSource({
-                      path: currentLine.source_file.includes('/')
-                        ? currentLine.source_file
-                        : `src/game/scenes/${currentLine.source_file}`,
+                      path: this.sourcePath(currentLine),
                       line: currentLine.line_number,
                       column: 1,
                     })}
                   >跳转源码 L${currentLine.line_number}</button>
                 </div>
+                ${this.conflicts.has(currentLine.line_id)
+                  ? html`<p class="vs-stale" role="alert">台词编号重复。请为每句设置独立的 @LineId，再刷新工程。</p>`
+                  : needsUpdate(currentLine)
+                    ? html`<p class="vs-stale" role="status">台词、说话人或演绎已变更，旧配音与本句不匹配。${matchesTake(currentLine, preferredTake(currentLine)) ? '请试听新版并重新定稿。' : '请重新生成配音并定稿。'}</p>`
+                    : exportOutdated(currentLine)
+                      ? html`<p class="vs-stale" role="status">游戏内的配音与当前定稿不一致，请重新导出。</p>`
+                      : nothing}
+                ${currentLine.existing_play_voice ? html`<span class="vs-file-tag">${currentLine.existing_play_voice}</span>` : nothing}
+                ${publishedAudio(currentLine)
+                  ? buttonView(this.playingTakeId === publishedAudio(currentLine)?.take_id ? '停止试听导出音频' : '试听导出音频', () => {
+                      const exported = publishedAudio(currentLine)
+                      if (exported)
+                        void this.togglePlayTake(exported)
+                    })
+                  : nothing}
                 <p class="vs-inspector-quote">${currentLine.qvml_raw}</p>
 
                 <div class="vs-shortcut-bar">
-                  ${buttonView('重抽 (R)', () => void this.triggerReroll(currentLine, 1), { disabled: this.busy, icon: glyph('refresh') })}
-                  ${buttonView('Best-of-4 (Shift+R)', () => void this.triggerReroll(currentLine, 4), { disabled: this.busy, icon: glyph('sparkles') })}
+                  ${buttonView('重抽 (R)', () => void this.triggerReroll(currentLine, 1), { disabled: this.busy || this.blocked(currentLine), icon: glyph('refresh') })}
+                  ${buttonView('Best-of-4 (Shift+R)', () => void this.triggerReroll(currentLine, 4), { disabled: this.busy || this.blocked(currentLine), icon: glyph('sparkles') })}
                   ${buttonView('微调 (T)', () => {
                     this.tweakOpen = !this.tweakOpen
                     this.renderView()
@@ -1074,7 +1176,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
                           role="option"
                           tabindex="0"
                           aria-selected=${String(currentTake?.take_id === take.take_id)}
-                          class=${`vs-take-item ${currentTake?.take_id === take.take_id ? 'is-active' : ''} ${take.pinned ? 'is-pinned' : ''}`}
+                          class=${`vs-take-item ${currentTake?.take_id === take.take_id ? 'is-active' : ''} ${take.pinned && matchesTake(currentLine, take) ? 'is-pinned' : ''}`}
                           @click=${() => {
                             this.selectedTakeId = take.take_id
                             this.renderView()
@@ -1099,13 +1201,13 @@ export class VoiceStudioPanel implements EditorPluginPanel {
                             <button
                               type="button"
                               class="editor-button vs-pin-btn"
-                              data-variant=${take.pinned ? 'primary' : 'default'}
-                              ?disabled=${take.pinned}
+                              data-variant=${take.pinned && matchesTake(currentLine, take) ? 'primary' : 'default'}
+                              ?disabled=${this.busy || this.blocked(currentLine) || !matchesTake(currentLine, take) || take.pinned}
                               @click=${(e: Event) => {
                                 e.stopPropagation()
                                 void this.pinTake(currentLine, take.take_id)
                               }}
-                            >${take.pinned ? '已定稿' : '定稿'}</button>
+                            >${!matchesTake(currentLine, take) ? '旧版' : take.pinned ? '已定稿' : '定稿'}</button>
                           </div>
                           <div class="vs-take-metrics">
                             <span>${take.duration_sec.toFixed(2)}s</span>
@@ -1417,9 +1519,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
       await this.copySpatialSnippet()
       return
     }
-    const docPath = currentLine.source_file.includes('/')
-      ? currentLine.source_file
-      : `src/game/scenes/${currentLine.source_file}`
+    const docPath = this.sourcePath(currentLine)
     try {
       const doc = await bridge.readDocument(docPath)
       const edit = buildInsertSpatialDecoratorEdit(this.project.root, doc, currentLine.line_number, snippet)

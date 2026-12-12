@@ -112,3 +112,7 @@ Run `test:editor` with production preview for locale coverage, cross-language sw
 ## Embedded module delivery
 
 Module delivery uses quack project build --embedded --target web|godot|cocos|unity --all, module.json hashes/entrypoints, and @quajs/plugin-embedded. Keep guides/exported-module.md and the embedded reference current; remove obsolete claims that unified export/business bridges are absent. Web exact-origin SDK, native open/cancel/result APIs, persistence-before-result and closed-after-cleanup are implemented. Keep Unity C# SDK gates and Creator native parent-build integration separate from protocol evidence.
+
+### Voice Studio
+
+Keep the paired editor/authoring pages aligned with the saved-script comparison, branch IDs and export receipts in Voice Studio. Use synthetic examples with no dependency on private demo files.

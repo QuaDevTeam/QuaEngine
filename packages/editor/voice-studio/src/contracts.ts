@@ -117,6 +117,10 @@ export interface DirectorLineItem {
   line_id: string
   source_file: string
   line_number: number
+  branch_key?: string | null
+  branch_index?: number | null
+  existing_play_voice?: string | null
+  published_take?: (Pick<TakeRecord, 'speaker' | 'chapter_id' | 'take_id' | 'content_hash'> & { asset: string }) | null
   chapter_id: string
   scene_id: string
   speaker: string

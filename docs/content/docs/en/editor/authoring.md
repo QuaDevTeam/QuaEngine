@@ -43,3 +43,21 @@ Moving files or renaming character or asset IDs does not automatically rewrite s
 In a Web project wired to the development preview protocol, enable Pick Properties (**拾取属性**) inside Scene Debugging (**场景调试**). Clicking a background or character jumps to its QuaScript source line, and clicking plain single-line dialogue lets you edit the text inline to produce a normal source draft. Interpolated, rich, multiline, or stale lines fall back to opening the source location instead.
 
 This feature is limited to Web development previews and takes effect through normal save and reload. It never bypasses the engine to mutate runtime state in the renderer, and it does not let you scrub the story like a video timeline. Continue with [preview and debugging](/docs/en/editor/preview).
+
+## Update the voice track after a script edit
+
+Voice Studio matches QuaTTS recordings against the saved script. Give each spoken line a stable, project-wide unique `@LineId` so inserting narration or moving the line preserves its association. The example requires the audio plugin and the referenced project asset.
+
+```qs
+@LineId('arrival-001')
+@PlayVoice('voice/ja/arrival-001.mp3', { id: 'scene-voice' })
+ユキ: もうすぐ着くよ。
+@StopVoice()
+窓の外に灯台が見えた。
+```
+
+1. Save the script and open **待更新** in **配音导演台**. A change to the words, pronunciation, speaker or scripted delivery marks the earlier recording as stale. Resolve duplicate IDs first. Each alternative in conditional dialogue has its own take and status.
+2. Listen to the old take and use a single reroll or Best-of-4 to record replacements. Compare the candidates and pin the new take. Earlier versions remain available for listening. Stale takes cannot be pinned again or included in a chapter bank.
+3. Run the project's export workflow. When your exporter writes a `voice-takes.json` receipt at the project root, keep it together with the exported audio in private storage. Voice Studio can then audition the files and check later edits even without the original take database. A matching filename alone cannot establish which script revision was recorded.
+
+For a two-way `scope.pick` expression, append `-opt0` and `-opt1` to the base ID from `@LineId`. Use the same condition and option order for the dialogue, audio paths and playback `lineId` values.
