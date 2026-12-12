@@ -118,6 +118,9 @@ export class AssetDetector {
       '**/ui-skin.json',
       '**/*.qs.sync.json',
       '**/*.qsync.json',
+      // QuaTTS reference recordings, embeddings and prompt tokens stay in the studio.
+      '**/*.qvoice/**',
+      '**/*.qvoice.json',
       '**/*.tmp',
       '**/*.temp',
       ...ignoredPatterns,

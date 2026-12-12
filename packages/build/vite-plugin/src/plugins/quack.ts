@@ -70,6 +70,8 @@ export function quackPlugin(options: QuaEngineVitePluginOptions['assetBundling']
         format,
         compression,
         encryption,
+        ignore: options.ignore,
+        solidAudio: options.solidAudio,
         plugins: [...plugins, {
           name: 'qua-vite-bundle-output',
           version: '0.1.0',
@@ -180,6 +182,8 @@ async function maybeSendDevAssetUpdate(
   logPluginMessage(`Asset ${type}: ${relativePath}`, 'info')
   try {
     const data = await createDevVfsUpdate(createDevVfsOptions(sourcePath), file, type)
+    if (!data)
+      return
     server.ws.send({
       type: 'custom',
       event: 'qua-assets:update',

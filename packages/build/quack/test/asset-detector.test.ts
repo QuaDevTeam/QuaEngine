@@ -234,6 +234,16 @@ describe('assetDetector', () => {
   })
 
   describe('file Filtering', () => {
+    it('keeps studio voice cards out of the game while preserving released audio', async () => {
+      for (const name of ['voices/Rin.qvoice/anchors/a.qaa', 'voices/Rin.qvoice/voice.json', 'voices/Rin.qvoice.json', 'audio/voice/ja/test.mp3']) {
+        const file = join(tempDir, name)
+        await mkdir(join(file, '..'), { recursive: true })
+        await writeFile(file, 'content')
+      }
+      const assets = await assetDetector.discoverAssets(tempDir)
+      expect(assets.map(asset => asset.relativePath)).toEqual(['audio/voice/ja/test.mp3'])
+    })
+
     it('should respect ignore patterns', async () => {
       const testFiles = [
         'images/test.png',

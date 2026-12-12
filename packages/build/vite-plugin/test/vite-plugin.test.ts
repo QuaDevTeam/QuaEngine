@@ -421,13 +421,15 @@ describe('@quajs/vite-plugin', () => {
       tempDir = join(tmpdir(), `qua-vfs-${Date.now()}`)
       await mkdir(join(tempDir, 'assets'), { recursive: true })
 
-      const plugin = quackPlugin({ source: 'assets', devVfs: false })
+      const plugin = quackPlugin({ source: 'assets', devVfs: false, solidAudio: false, ignore: ['**/native-app.mjs'] })
 
       plugin.configResolved?.({ root: tempDir, command: 'serve' } as any)
       await (plugin.buildStart as any)?.call({})
 
       expect(quackMocks.constructor).toHaveBeenCalledWith(expect.objectContaining({
         source: join(tempDir, 'assets'),
+        solidAudio: false,
+        ignore: ['**/native-app.mjs'],
       }))
       expect(quackMocks.bundle).toHaveBeenCalled()
     })
@@ -456,6 +458,11 @@ describe('@quajs/vite-plugin', () => {
       plugin.configResolved?.({ root: tempDir, command: 'serve' } as any)
       plugin.configureServer?.(server as any)
 
+      await mkdir(join(assetsDir, 'Rin.qvoice', 'anchors'), { recursive: true })
+      await writeFile(join(assetsDir, 'Rin.qvoice', 'anchors', 'ref.qaa'), 'studio-data')
+      const cardResponse = createMockResponse()
+      await middlewareHandlers[0]({ url: '/@qua-assets/Rin.qvoice/anchors/ref.qaa' }, cardResponse, vi.fn())
+      expect(cardResponse.statusCode).toBe(404)
       const manifestResponse = createMockResponse()
       await middlewareHandlers[0](
         { url: '/@qua-assets/manifest.json' },
@@ -465,6 +472,7 @@ describe('@quajs/vite-plugin', () => {
 
       const manifest = JSON.parse(manifestResponse.body)
       expect(manifest.provider).toBe('dev-vfs')
+      expect(manifest.assets).toHaveLength(1)
       expect(manifest.assets[0]).toMatchObject({
         id: 'dev-vfs:default:images:bg.png',
         name: 'bg.png',

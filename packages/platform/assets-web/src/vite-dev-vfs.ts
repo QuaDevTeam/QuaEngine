@@ -34,6 +34,11 @@ export interface DevVfsMiddlewareOptions {
   sha256: (data: Uint8Array) => string | Promise<string>
 }
 
+function isStudioVoiceCard(options: DevVfsMiddlewareOptions, file: string): boolean {
+  const path = options.normalizePath(options.relativePath(options.sourcePath, file))
+  return /(?:^|[\\/])[^\\/]+\.qvoice(?:\.json)?(?:[\\/]|$)/iu.test(path)
+}
+
 export function createDevVfsMiddleware(options: DevVfsMiddlewareOptions) {
   const vfsBase = normalizeRouteBase(options.vfsBase || '/@qua-assets')
 
@@ -45,7 +50,7 @@ export function createDevVfsMiddleware(options: DevVfsMiddlewareOptions) {
     if (pathname === `${vfsBase}/manifest.json`) {
       try {
         const files = await options.listFiles(options.sourcePath)
-        const assets = await Promise.all(files.map(file => createDevAssetRecord(options, file)))
+        const assets = await Promise.all(files.filter(file => !isStudioVoiceCard(options, file)).map(file => createDevAssetRecord(options, file)))
         sendJson(res, {
           version: 'dev',
           created: new Date().toISOString(),
@@ -73,6 +78,11 @@ export function createDevVfsMiddleware(options: DevVfsMiddlewareOptions) {
     const assetPath = options.resolvePath(options.sourcePath, relativeAssetPath)
     if (!isInsideDirectory(options.normalizePath(assetPath), options.normalizePath(options.sourcePath))) {
       sendError(res, 403, 'Asset path is outside the VFS root')
+      return
+    }
+
+    if (isStudioVoiceCard(options, assetPath)) {
+      sendError(res, 404, 'Asset not found')
       return
     }
 
@@ -129,6 +139,8 @@ export async function createDevVfsUpdate(
   file: string,
   type: 'added' | 'changed' | 'removed',
 ) {
+  if (isStudioVoiceCard(options, file))
+    return
   if (type === 'removed') {
     const relativePath = options.normalizePath(options.relativePath(options.sourcePath, file))
     const assetInfo = inferDevAssetInfo(relativePath)

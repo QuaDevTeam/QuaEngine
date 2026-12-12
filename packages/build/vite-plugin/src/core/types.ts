@@ -1,5 +1,5 @@
 import type { BundleIdentity } from '@quajs/assets'
-import type { CompressionAlgorithm, EncryptionAlgorithm, QuackPlugin } from '@quajs/quack'
+import type { CompressionAlgorithm, EncryptionAlgorithm, QuackConfig, QuackPlugin } from '@quajs/quack'
 import type { PluginOption } from 'vite'
 
 export interface QuaEngineVitePluginOptions {
@@ -44,6 +44,10 @@ export interface QuaEngineVitePluginOptions {
     devVfs?: boolean
     /** Base route for the development VFS */
     devVfsBase?: string
+    /** Exclude authoring or other target files when bundling with Quack. */
+    ignore?: string[]
+    /** Set false to keep pre-encoded tracks in their original format in a QPK. */
+    solidAudio?: QuackConfig['solidAudio']
     /** Compression settings */
     compression?: {
       algorithm?: CompressionAlgorithm
