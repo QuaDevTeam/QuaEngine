@@ -6,3 +6,24 @@ dist
 .env.*
 .generated
 assets/.tmp
+
+# Private demo audio, cast, production inputs, receipts and deliveries.
+/assets/audio/
+/assets/voices/
+/scripts/sound/
+/voice-takes.json
+/voice-takes.tmp
+/src/game/scenes/voice-readings.json
+__pycache__/
+*.wav
+*.flac
+*.ogg
+*.opus
+*.mp3
+*.m4a
+*.aif
+*.aiff
+*.aac
+*.mid
+*.midi
+*.qpk

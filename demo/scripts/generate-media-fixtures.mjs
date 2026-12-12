@@ -9,6 +9,7 @@ for (const domain of ['audio', 'video', 'images']) await mkdir(resolve(root, dom
 for (const [name, frequency, duration] of [['tone-a', 440, 3], ['tone-b', 660, 3], ['cue', 880, 0.6]]) {
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `sine=frequency=${frequency}:sample_rate=44100:duration=${duration}`, '-c:a', 'pcm_s16le', resolve(root, `audio/qa-media/${name}.wav`)])
 }
+if (process.argv.includes('--audio-only')) process.exit(0)
 // testsrc2 starts in BT.601. Convert the samples as well as declaring tags;
 // untagged H.264 is interpreted differently by Chromium and AVFoundation.
 execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=3', '-an', '-vf', 'colorspace=iall=bt601-6-625:all=bt709', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-movflags', '+faststart', resolve(root, 'video/qa-media/motion.mp4')])

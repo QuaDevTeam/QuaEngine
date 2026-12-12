@@ -27,3 +27,11 @@ packages/platform/godot-host/runtime/target/
 packages/platform/unity-host/runtime/target/
 examples/*/.cache/
 examples/*/output/
+
+# Localized demo production tree and private audio project files
+/demo-ja/
+.quatts/
+*.qvoice
+*.qvoice.json
+*.qaa
+*.qaab
