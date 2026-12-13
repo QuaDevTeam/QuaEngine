@@ -69,6 +69,9 @@ jobs:
           --filter=@quajs/native-language-server --filter=@quajs/native-benchmarks
           --filter=qua-native-authoring
 
+      - name: Verify Demo license and font notices
+        run: pnpm --filter demo notices:check
+
       - name: Test demo UI and Creator build lifecycle
         run: pnpm --filter demo test:ui-surfaces
 

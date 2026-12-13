@@ -16,7 +16,11 @@ MPL-2.0 permits commercial use and forks. When you distribute covered files or m
 
 ## Demo and brand assets
 
-Story scripts, character designs, and creative assets under `demo/` are for evaluation only under the [Demo LICENSE](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/LICENSE) and are not an open-source asset pack.
+The [bilingual Demo license](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/LICENSE) covers *Call Me Again Tomorrow*. You may inspect, build, install and run it locally to evaluate or demonstrate QuaEngine. Keep required notices with necessary local copies. Hosting a public instance, distributing builds and posting recordings require separate permission.
+
+The terms cover the story and setting, characters, translations, names and branding, icons, artwork, animation, video, compositions, lyrics, performances, recordings, UI, game-specific source, configuration, tools, drafts and production files. Including this material in screenshots, QPKs, patches, embedded modules or platform exports grants no additional rights. The same applies if you rename, crop or transcode it.
+
+Subject to legal exceptions and existing permissions, obtain prior written permission from QuaDevTeam and relevant rights holders for extraction, reuse, adaptations, merchandise, datasets, model training or evaluation, and voice cloning. Third-party components, [bundled fonts](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/assets/fonts/OFL.txt) and separately licensed engine code keep their own terms. The Demo license does not cover your independently created game.
 
 The QuaEngine and QuaDevTeam names, mascot, and logos are reserved brand assets (available on [Brand assets](/en/brand)). Software licenses do not grant brand redistribution rights or imply official endorsement. Icons included in starter templates are development placeholders—replace them before shipping a game.
 

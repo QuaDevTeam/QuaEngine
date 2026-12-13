@@ -164,7 +164,7 @@ Contributions across core runtime, target parity, plugins, tooling, and document
 
 - **Engine & core packages:** **[Apache-2.0](LICENSE)** unless stated otherwise.
 - **Standalone Editor (`packages/editor/`):** **[MPL-2.0](packages/editor/LICENSE)** (directory-specific license; covers the IDE, Character Editor, and Novel Writer).
-- **Demo content & brand:** Demo story/art assets are proprietary evaluation material ([`demo/LICENSE`](demo/LICENSE)); brand names, logos, and mascot artwork are reserved ([`TRADEMARKS.md`](TRADEMARKS.md), [`assets/brand/README.md`](assets/brand/README.md)). See [`NOTICE`](NOTICE) and [`LEGAL.md`](LEGAL.md).
+- The [Demo license](demo/LICENSE) permits local evaluation and demonstration of *Call Me Again Tomorrow*. The game-specific code, story, characters, audiovisual material, UI, icons, production files and their use in exports have separate proprietary terms. [Bundled fonts](demo/assets/fonts/OFL.txt) and [brand assets](TRADEMARKS.md) have their own terms. See [NOTICE](NOTICE) and [LEGAL.md](LEGAL.md).
 
 <hr />
 

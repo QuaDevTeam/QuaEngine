@@ -47,11 +47,17 @@ applicable licenses.
 
 ## Demo And Asset Branding
 
-The demo game content under `demo/` may include QuaEngine brand references,
-demo-specific marks, icons, generated art, UI assets, and character or world
-identities. These materials are proprietary demo content and are not granted
-for reuse as branding, game assets, templates, training data, asset packs, or
-public product identity.
+The [Demo license](demo/LICENSE) covers *Call Me Again Tomorrow* (《明天，请再一次呼唤我》).
+Its titles and localized names, distinctive character and world identities,
+wordmarks, key art, app icons, splash screens, store artwork and other
+identifying designs are reserved to the extent protected by law. Their
+appearance in source, screenshots, launchers or exports grants no branding
+rights. This policy makes no claim of registration.
+
+You may identify the game truthfully when discussing it. Do not use these
+identifiers or confusing imitations for a product, fork, publisher account,
+domain, store listing or merchandise in a way that suggests official origin
+or endorsement. Descriptive reference alone does not license the artwork.
 
 ## Permission
 

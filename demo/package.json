@@ -16,6 +16,8 @@
     "dev:native": "node --experimental-strip-types scripts/native-dev.mjs",
     "native:e2e": "node --experimental-strip-types scripts/native-dev.mjs --e2e",
     "build": "vite build",
+    "notices:build": "node scripts/build-notices.mjs",
+    "notices:check": "node scripts/build-notices.mjs --check",
     "icons:build": "node scripts/build-icons.mjs",
     "icons:check": "node scripts/build-icons.mjs --check",
     "sprites:check": "node scripts/prepare-sprite-edges.mjs --check",

@@ -41,4 +41,4 @@ The following packages are maintained in their own repositories and linked here 
 - **Architecture boundaries** from [AGENTS.md](AGENTS.md) are respected (engine owns state, `@quajs/pipeline` is the sole bus, target cores stay mutually exclusive).
 - **Verification** commands you actually ran (and any untested target platforms) are listed clearly in the PR description.
 - **Docs & skills** are updated together for user-facing changes (edit `docs/content/` or package READMEs; never edit `docs/.generated/`).
-- **Licensing** is respected: Apache-2.0 for core/engine packages, MPL-2.0 for `packages/editor/`, and proprietary/reserved terms for `demo/` creative assets and brand artwork.
+- **Licensing** follows each area's terms, including Apache-2.0 for core packages, MPL-2.0 for the Editor, the [Demo license](demo/LICENSE) for game-specific code and content, and the [brand policy](TRADEMARKS.md). For Demo contributions, confirm ownership and agree on written permissions with the maintainers before submission. Do not include private production files or permission records in a public PR.

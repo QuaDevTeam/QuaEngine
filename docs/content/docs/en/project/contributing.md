@@ -38,7 +38,7 @@ pnpm --dir packages/qualix install --frozen-lockfile
 | `packages/editor/`                                       | Standalone Electron workbench, character/animation tools, and Novel Writer (**MPL-2.0**)                                                                                                                                                                        |
 | `packages/quaui`, `packages/quaaudio`, `packages/qualix` | Independent Git submodules ([QuaUI](https://github.com/QuaDevTeam/QuaUI), [QuaAudio](https://github.com/QuaDevTeam/QuaAudio), [QuaLix](https://github.com/QuaDevTeam/QuaLix)); open PRs in their own repositories first, then update the submodule pointer here |
 | `docs/`                                                  | Bilingual svedocs documentation site (independent pnpm workspace)                                                                                                                                                                                               |
-| `demo/`                                                  | Shared multi-target visual novel demo (creative assets have proprietary terms)                                                                                                                                                                                  |
+| `demo/`                                                  | Shared multi-target visual novel demo (game-specific code and content have proprietary terms)                                                                                                                                                                                  |
 
 ## 3. Architecture guardrails
 
@@ -103,7 +103,7 @@ Use the GitHub Issue templates (Bug report, Feature request, or Documentation) a
 
 - **Engine & core packages**: First-party source outside `packages/editor/` is licensed under **Apache-2.0** unless stated otherwise.
 - **Standalone Editor**: First-party source under `packages/editor/` is licensed under **MPL-2.0**. Read the [Editor contributing guide](https://github.com/QuaDevTeam/QuaEngine/blob/main/packages/editor/CONTRIBUTING.md) before modifying IDE code.
-- **Demo content & brand**: Creative assets under `demo/` are proprietary evaluation material, and logos/mascot artwork are reserved under [TRADEMARKS.md](https://github.com/QuaDevTeam/QuaEngine/blob/main/TRADEMARKS.md). Do not copy or redistribute them in plugins or fixtures.
+- **Demo and branding**. Game-specific code, content and production files have [proprietary terms](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/LICENSE). Verify ownership and agree on use and distribution rights in writing before contributing. Keep Demo material and [reserved brand assets](https://github.com/QuaDevTeam/QuaEngine/blob/main/TRADEMARKS.md) out of plugins, templates and test fixtures.
 
 ## 7. Maintainer releases (npm Trusted Publishing)
 

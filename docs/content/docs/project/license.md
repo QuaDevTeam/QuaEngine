@@ -16,7 +16,11 @@ MPL-2.0 允许商业使用和 Fork。对外分发受覆盖的文件或其修改�
 
 ## Demo 与品牌
 
-`demo/` 目录里的故事剧本、角色设定与创作素材仅用于评估演示，适用 [Demo LICENSE](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/LICENSE)，不属于开源素材包。
+《明天，请再一次呼唤我》适用[中英文 Demo 专有许可](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/LICENSE)。你可以在本地查看、构建、安装和运行游戏来评估或现场演示 QuaEngine，并保留必要的本地副本和声明。公开托管、分发安装包或发布录屏需要另行授权。
+
+许可范围涵盖故事与世界观、角色与译文、名称与标识、图标、美术、动画、视频、词曲、表演与录音、界面、游戏专用源码、配置、工具、草稿和制作资料。把内容放进截图、QPK、补丁、嵌入模块或不同平台的导出包，或对其改名、裁切、转码，都不会获得额外授权。
+
+除法定例外或已有授权外，提取复用、改编、制作周边、建立数据集、训练或评测模型、克隆声音等用途，须事先取得 QuaDevTeam 和相关权利人的书面许可。第三方组件、[随附字体](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/assets/fonts/OFL.txt)及独立授权的引擎代码沿用各自条款。独立创作的游戏不受 Demo 条款约束。
 
 QuaEngine 与 QuaDevTeam 名称、吉祥物及 Logo 属于保留品牌资产（可在[品牌素材](/brand)下载）。软件代码许可不授予品牌再分发权，也不代表官方背书。项目模板附带的图标仅作开发占位，正式发布作品前请替换。
 

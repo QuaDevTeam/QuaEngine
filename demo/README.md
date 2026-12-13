@@ -1,6 +1,6 @@
 # 明天，请再一次呼唤我
 
-QuaEngine 的日系近未来科幻悬疑视觉小说 demo，现处于故事重开发阶段。
+QuaEngine 的日系近未来科幻悬疑视觉小说 demo，现处于故事重开发阶段。游戏专用代码与内容仅供本地评估和演示，详见[中英文许可](LICENSE)。
 
 2047 年初夏，神代凛来到青叶市，为即将搬迁的海岸台整理声音档案。她与录音员 Mara 在共事中逐渐亲近，直到一条监听线路传来尚未制作完成的次日节目。
 
@@ -125,23 +125,13 @@ pnpm --dir demo test:godot:package
 
 Cocos/Godot 的业务入口共用 `src/targets/scene/main.ts`，引擎、QuaScript 与 QUI/QSS 和 Web 共用。macOS 为首批验证平台；Windows/Linux 的宿主构建路径已实现，仍需在对应系统实测。原生媒体测试读取 QPK 内的确定性夹具，不能替代全剧情、全部分支和主观听感验收。Godot 当前仅支持静态 QPK，不支持动态 Runtime Package；它的 QuickJS 宿主与 JavaScriptCore/wgpu Native 分别构建。接入与导出前提见[Godot 项目指南](../docs/content/docs/platforms/godot.md)，完整 API、现有功能差异和调试入口见 [Godot host 指南](../packages/platform/godot-host/README.md)。
 
-## Copyright
+## 授权与导出声明
 
-The demo game is proprietary demo content. Its story, scenario scripts,
-characters, artwork, generated images, CGs, UI presentation assets, icons,
-audio, prompts, masks, and other creative materials are fully copyrighted and
-are not distributed under the repository's open-source package license unless a
-separate written license says otherwise.
+本作的专用代码、剧本、角色、译文、视听内容、界面、图标与制作资料适用[中英文专有许可](LICENSE)。可在本地构建和运行，评估或现场演示 QuaEngine。公开托管、分发安装包、拆用素材、发布录屏、模型训练及声音克隆等用途须另行取得授权。其他权利与法定例外见许可正文。
 
-You may download and run the demo only to evaluate or demonstrate QuaEngine. Do
-not copy, redistribute, modify, extract, reuse, train on, sell, publish, or
-include the demo content in another game, engine, dataset, product, template,
-asset pack, or public distribution.
+[引擎与编辑器](../LEGAL.md)、[品牌标识](../TRADEMARKS.md)和 [Noto 字体](assets/fonts/OFL.txt)各自沿用原有条款。更新许可或字体声明后，执行 `pnpm --dir demo notices:build` 和 `pnpm --dir demo notices:check`。Quack 将[合并声明](assets/data/NOTICE.txt)收入主资源包，Web 页面也通过 `rel="license"` 指向该文本。
 
-Engine source packages outside `demo/` keep their own package licenses.
-
-QuaEngine names, logos, icons, badges, and related brand assets are not licensed
-for reuse. See `../TRADEMARKS.md`.
+*Call Me Again Tomorrow* is available for local evaluation and demonstration under the [Demo license](LICENSE). It covers the game's own code, story, characters, translations, audiovisual works, UI, icons and production files, including material in exported builds. See [the legal overview](../LEGAL.md) for separately licensed components.
 
 ## 场景叠图与截图模式
 

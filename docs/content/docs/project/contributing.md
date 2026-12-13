@@ -38,7 +38,7 @@ pnpm --dir packages/qualix install --frozen-lockfile
 | `packages/editor/`                                       | Electron 创作工作区、角色/动画工具与 Novel Writer（**MPL-2.0**）                                                                                                                                                     |
 | `packages/quaui`、`packages/quaaudio`、`packages/qualix` | 独立 Git 子模块（[QuaUI](https://github.com/QuaDevTeam/QuaUI)、[QuaAudio](https://github.com/QuaDevTeam/QuaAudio)、[QuaLix](https://github.com/QuaDevTeam/QuaLix)）；请直接向对应仓库提 PR，再在主仓库更新子模块指针 |
 | `docs/`                                                  | 基于 svedocs 的中英文双语文档站（独立 pnpm 工作区）                                                                                                                                                                  |
-| `demo/`                                                  | 跨 Web / Cocos / Godot / Unity / Native 的共享示例工程（创作素材受专有条款限制）                                                                                                                                     |
+| `demo/`                                                  | 跨 Web / Cocos / Godot / Unity / Native 的共享示例工程（游戏专用代码和内容适用专有许可）                                                                                                                                     |
 
 ## 3. 架构约定与硬性边界
 
@@ -107,7 +107,7 @@ pnpm docs:build
 
 - **引擎与核心包**：`packages/editor/` 之外的第一方源码默认采用 **Apache-2.0** 许可。
 - **独立编辑器**：`packages/editor/` 下的第一方源码采用 **MPL-2.0** 许可；修改编辑器前请阅读[编辑器贡献指南](https://github.com/QuaDevTeam/QuaEngine/blob/main/packages/editor/CONTRIBUTING.md)。
-- **Demo 素材与品牌**：`demo/` 中的剧情、角色与美术为专有评估素材；项目名称、徽标与角色形象保留权利（见 [TRADEMARKS.md](https://github.com/QuaDevTeam/QuaEngine/blob/main/TRADEMARKS.md)），切勿复制到测试夹具或第三方包中再分发。
+- **Demo 与品牌**。游戏专用代码、素材及制作资料适用 [Demo 专有许可](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/LICENSE)。贡献前请核实权属，另行书面约定使用与分发权限。请勿将游戏内容或[保留品牌资产](https://github.com/QuaDevTeam/QuaEngine/blob/main/TRADEMARKS.md)复制到插件、模板或测试样本中。
 
 ## 7. 维护者发布说明（npm Trusted Publishing）
 

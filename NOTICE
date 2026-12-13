@@ -16,9 +16,10 @@ dress of QuaDevTeam. Open-source software licenses for QuaEngine source code do
 not grant permission to use these marks except for reasonable and customary
 descriptive reference to the origin of the project.
 
-Demo game content under demo/ is proprietary content and is not licensed under
-QuaEngine's open-source software licenses unless a separate written license
-explicitly says so.
-This includes story text, scenario scripts, characters, artwork, generated
-images, CGs, UI presentation assets, icons, audio, prompts, masks, and other
-creative materials.
+Call Me Again Tomorrow (明天，请再一次呼唤我)
+Copyright (c) 2026 QuaDevTeam. All rights reserved.
+The Demo has separate proprietary evaluation terms in demo/LICENSE. They
+cover game-specific code, writing, characters, localization, artwork, video,
+audio, performances, UI, icons, branding, production files and protected
+content in builds and excerpts. Independently licensed components retain
+their terms. See demo/assets/fonts/OFL.txt for bundled font notices.

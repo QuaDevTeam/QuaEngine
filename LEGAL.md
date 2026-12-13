@@ -65,15 +65,21 @@ badges, and visual brand assets are reserved by QuaDevTeam. See
 
 ## Demo Content
 
-Demo game content under `demo/` is proprietary and fully copyrighted. This
-includes story text, scenario scripts, characters, artwork, generated images,
-CGs, UI presentation assets, icons, audio, prompts, masks, and other creative
-materials.
+[Call Me Again Tomorrow (明天，请再一次呼唤我)](demo/README.md) is a proprietary
+evaluation project. The [bilingual Demo license](demo/LICENSE) covers the
+game-specific source and tools, narrative, characters, localizations, visual
+and audio works, performances, UI, branding, icons and production materials.
+It covers protected portions in documentation, screenshots, QPKs, embedded
+modules and exports even when stored outside `demo/`.
 
-You may download and run the demo only to evaluate or demonstrate QuaEngine.
-No license is granted to copy, redistribute, modify, extract, reuse, train on,
-sell, publish, or include the demo content in another game, engine, dataset,
-product, template, asset pack, or public distribution. See `demo/LICENSE`.
+Local inspection, building and playback are permitted for evaluating or
+demonstrating QuaEngine. Reuse, public hosting, redistribution, adaptations,
+model training and voice cloning require separate written permission, subject
+to applicable law and existing grants. See the license for the full scope.
+Independent games, separately licensed code and [Noto fonts](demo/assets/fonts/OFL.txt)
+keep their own terms. The Demo license reserves applicable rights in human
+authorship, selection, editing and arrangement without assuming every generated
+element or name carries exclusive copyright.
 
 ## Third-Party Materials
 
@@ -82,6 +88,13 @@ covered by their own licenses, terms, or service policies. Those separate
 licenses and terms continue to apply.
 
 ## Contributions
+
+For Demo-specific submissions, agree in writing with the maintainers on
+the rights to use, adapt, translate and distribute the contribution before
+submitting it. Identify third-party material and relevant permissions. Keep
+private contracts, performer consents, voice data and production records
+out of the public repository. The default for engine code below does not
+supply missing rights to the Demo.
 
 Contributions intentionally submitted to the IDE under `packages/editor/` are
 submitted under MPL-2.0. Contributors retain copyright in their work and must

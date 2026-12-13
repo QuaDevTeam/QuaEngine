@@ -164,7 +164,7 @@ pnpm --filter demo dev
 
 - **引擎与核心包**：除特别说明外均采用 **[Apache-2.0](LICENSE)** 许可。
 - **独立编辑器（`packages/editor/`）**：采用 **[MPL-2.0](packages/editor/LICENSE)** 目录专属许可（涵盖 IDE、角色编辑器与 Novel Writer）。
-- **Demo 素材与品牌**：`demo/` 中的剧情与美术属于专有评估素材（[`demo/LICENSE`](demo/LICENSE)）；项目名称、徽标与角色形象保留权利（[`TRADEMARKS.md`](TRADEMARKS.md)、[`assets/brand/README.md`](assets/brand/README.md)）。详见 [`NOTICE`](NOTICE) 与 [`LEGAL.md`](LEGAL.md)。
+- 《明天，请再一次呼唤我》可用于本地评估与演示。游戏专用代码、剧情、角色、视听内容、界面、图标、制作资料及导出包中的这些内容适用 [Demo 专有许可](demo/LICENSE)。[随附字体](demo/assets/fonts/OFL.txt)与[品牌资产](TRADEMARKS.md)各有独立条款。详见 [NOTICE](NOTICE) 和 [LEGAL.md](LEGAL.md)。
 
 <hr />
 

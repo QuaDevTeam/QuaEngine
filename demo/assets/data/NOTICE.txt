@@ -1,0 +1,256 @@
+Call Me Again Tomorrow / 明天，请再一次呼唤我
+QuaEngine Demo — Proprietary evaluation license
+Copyright (c) 2026 QuaDevTeam. All rights reserved.
+中文说明见下文。
+
+1. What this license covers
+
+"Demo" means the game and its project-specific materials, in whole or in
+part, to the extent QuaDevTeam owns or controls the relevant rights. The
+scope includes the following, regardless of directory, language, version,
+release status or medium.
+
+- Story and world. Manuscripts, outlines, lore, timelines, character designs
+  and biographies, relationships, dialogue, narration, routes, choices,
+  endings, stage directions, translations, subtitles and localization files.
+- Game identity. Titles and localized titles, character and place names,
+  logos, wordmarks, key art, app and launcher icons, favicons, splash screens,
+  store artwork and distinctive visual presentation.
+- Visuals. Sketches, illustrations, backgrounds, CGs, sprites, poses,
+  expressions, costumes, props, masks, layers, animations, effects, video,
+  interface designs, layouts, themes, graphics and promotional material.
+- Sound. Scores, compositions, lyrics, arrangements, music, performances,
+  voice lines, recordings, sound effects, mixes, stems, masters and banks.
+- Project and production materials. Demo-specific source code, QuaScript,
+  UI components, tools, configuration, tests, scripts, data, story graphs,
+  manifests, design notes, documentation, drafts, prompts, references,
+  production records, editable sources, selections, edits and arrangements.
+
+These terms follow the covered material into screenshots, recordings,
+previews, backups, patches, QPKs, embedded modules, installers and Web,
+Cocos, Godot, Unity and Native builds. Moving, renaming, cropping, tracing,
+translating, transcoding, compiling or repackaging it grants no new rights.
+They also cover protected Demo material reproduced outside the project tree.
+
+2. Limited permission
+
+QuaDevTeam grants you a non-exclusive, non-transferable, non-sublicensable
+permission to download, inspect, build, install and run the Demo locally
+solely to evaluate QuaEngine or demonstrate it in context. You may make the
+local copies, caches and conversions technically necessary for those steps.
+Keep the applicable credits, copyright notices and license terms intact.
+A live demonstration does not authorize publishing a recording, hosting the
+Demo for others or distributing copies.
+
+3. Rights reserved
+
+Except as allowed above or under section 4, obtain prior written permission
+from QuaDevTeam and any other relevant rights holders before any other use.
+This applies to commercial and noncommercial uses, including the following.
+
+- Copying, extracting, modifying, adapting, translating, publishing, posting,
+  streaming, selling, licensing, redistributing or creating derivative works.
+- Reuse in games, ports, sequels, spin-offs, mods, merchandise, services,
+  plugins, templates, asset packs, test fixtures, datasets or other projects.
+- Scraping, text or data mining, model training, fine-tuning, evaluation,
+  retrieval corpora, generative reuse or voice cloning. To the extent the law
+  allows rights holders to reserve these uses, they are expressly reserved.
+- Using the Demo's identity as a brand, registering confusing identifiers,
+  impersonating a performer or suggesting affiliation or endorsement.
+
+Credit, free access and repository visibility do not replace permission.
+No trademark, likeness, voice or endorsement license is granted. For a
+request, identify the material, intended use, media, territory and duration.
+Do not assume permission from silence.
+
+4. Boundaries and other rights
+
+This license does not restrict rights under applicable law, including
+statutory exceptions, lawful descriptive references or use of unprotected
+ideas, facts and methods. It does not override rights granted separately,
+including prior licenses or the hosting service's applicable viewing and
+forking rights. It grants no permission to redistribute a fork elsewhere.
+
+Independently licensed engine, editor and third-party components keep their
+own terms. In particular, the bundled Noto fonts retain the SIL Open Font
+License 1.1 (assets/fonts/OFL.txt). The repository's Apache-2.0 and MPL-2.0
+licenses do not themselves grant rights to proprietary Demo material. Your
+independent games and original contributions remain yours.
+
+Creators, performers and other third parties retain their respective rights.
+For AI-assisted work, any applicable provider, model and input terms remain
+in force. Rights are reserved in protectable human contributions, including
+creative selection, arrangement and revision. No exclusive copyright is
+asserted in an element that the law does not protect, and no third-party
+rights are conveyed beyond the applicable permissions.
+
+Repository policies
+https://github.com/QuaDevTeam/QuaEngine/blob/main/LEGAL.md
+https://github.com/QuaDevTeam/QuaEngine/blob/main/TRADEMARKS.md
+
+《明天，请再一次呼唤我》专有评估许可
+版权所有 © 2026 QuaDevTeam。保留所有权利。
+以下为中文译文，若有歧义，以英文原文为准。
+
+一、适用范围
+
+在 QuaDevTeam 享有或有权许可的范围内，Demo 指本游戏及其专用材料的整体或部分。
+本许可适用于不同目录、语言、版本、发布阶段和载体，涵盖下列内容。
+
+- 故事与世界观。包括原稿、大纲、设定、时间线、角色设计与小传、人物关系、
+  对白、旁白、分支、选项、结局、演出指示、译文、字幕和本地化文件。
+- 作品标识。包括各语种标题、人物及地名、徽标、字标、主视觉、应用与启动器图标、
+  网站图标、启动画面、商店素材和具有识别性的视觉设计。
+- 视觉内容。包括草稿、插画、背景、CG、立绘、姿势、表情、服饰、道具、蒙版、
+  分层文件、动画、特效、视频、界面设计、布局、主题、图形和宣传材料。
+- 声音。包括曲谱、词曲、编曲、音乐、表演、配音、录音、音效、混音、分轨、
+  母带和音频资源库。
+- 工程与制作资料。包括 Demo 专用源码、QuaScript、界面组件、工具、配置、测试、
+  脚本、数据、剧情图、清单、设计记录、文档、草稿、提示词、参考资料、制作记录、
+  可编辑源文件，以及创作性的选择、修改与编排。
+
+截图、录屏、预览、备份、补丁、QPK、嵌入模块、安装包，以及 Web、Cocos、Godot、
+Unity 和 Native 构建中包含的受保护内容均适用本许可。移出目录、改名、裁切、
+描摹、翻译、转码、编译或重新打包不会产生额外使用权。
+
+二、有限许可
+
+QuaDevTeam 允许你仅为评估 QuaEngine 或结合本游戏演示引擎，在本地下载、查阅、
+构建、安装、运行 Demo，并制作技术上必需的本地副本、缓存和格式转换结果。
+许可非独占，不得转让或分许可。请保留适用的署名、版权声明和许可文本。
+现场演示的授权不包含发布录屏、对外提供托管服务或分发副本。
+
+三、保留权利
+
+除上述许可和第四条所列情况外，其他用途须事先取得 QuaDevTeam 及相关权利人的
+书面许可。无论是否营利，均包括下列情形。
+
+- 复制、提取、修改、改编、翻译、发布、转载、直播、销售、许可、再分发或创作衍生作品。
+- 用于其他游戏、移植版、续作、外传、模组、周边、服务、插件、模板、素材包、
+  测试样本、数据集或其他项目。
+- 抓取、文本或数据挖掘、模型训练、微调、评测、构建检索语料库、生成式复用或
+  声音克隆。在法律允许权利人保留这些用途的范围内，明确保留相关权利。
+- 将作品标识用作品牌、注册易混淆的标识、冒充表演者，或暗示存在关联或背书。
+
+署名、免费提供或仓库公开可见均不能替代许可。本许可不授予商标、肖像、声音或
+代言使用权。申请时请说明具体材料、用途、媒介、地域和期限。未回复不代表同意。
+
+四、权利边界
+
+本许可不限制适用法律允许的行为，包括法定例外、合法的描述性引用和使用不受保护的
+思想、事实与方法。已有许可、另行授权及托管平台条款允许的查看和站内派生仓库
+等权利不受影响。本许可不授权将派生仓库另行对外分发。
+
+独立授权的引擎、编辑器与第三方组件沿用各自条款。随附的 Noto 字体采用
+SIL Open Font License 1.1，详见 assets/fonts/OFL.txt。仓库的 Apache-2.0 与
+MPL-2.0 许可本身不授予专有 Demo 内容的使用权。独立创作的游戏及原创贡献仍归
+各自创作者所有。
+
+创作者、表演者和第三方保留各自的权利。涉及 AI 辅助创作时，仍须遵守适用的服务、
+模型和输入素材条款。对可受保护的人类创作贡献，包括创造性的选择、编排与修改，
+保留相应权利。对法律不予保护的元素不主张排他著作权，也不超出已有授权转授第三方权利。
+
+
+Copyright 2018 The Noto Project Authors (github.com/googlei18n/noto-fonts)
+
+NotoSans-Regular.ttf
+Copyright 2015-2021 Google LLC. All Rights Reserved.
+
+NotoSansCJKsc-Regular.otf
+© 2014-2021 Adobe (http://www.adobe.com/).
+
+NotoSerifSC-Regular.otf
+© 2017-2024 Adobe (http://www.adobe.com/).
+
+This Font Software is licensed under the SIL Open Font License,
+Version 1.1.
+
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font
+creation efforts of academic and linguistic communities, and to
+provide a free and open framework in which fonts may be shared and
+improved in partnership with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply to
+any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software
+components as distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to,
+deleting, or substituting -- in part or in whole -- any of the
+components of the Original Version, by changing formats or by porting
+the Font Software to a new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed,
+modify, redistribute, and sell modified and unmodified copies of the
+Font Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components, in
+Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the
+corresponding Copyright Holder. This restriction only applies to the
+primary font name as presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created using
+the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.

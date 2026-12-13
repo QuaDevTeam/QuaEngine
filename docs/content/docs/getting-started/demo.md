@@ -45,4 +45,4 @@ pnpm dev:native
 
 Demo 主要用于演示引擎的内容组织方式与各端运行链路，故事文本和演出仍在继续完善。同时要注意，Web 流程跑通、原生 GPU 读回、真实操作系统窗口展示以及逐帧跨平台对比验证的是不同层面的问题，通过其中一项并不代表其余各项也已通过验证。
 
-Demo 中的故事文本、人物设定、图像、音乐、提示词与其他创作素材不适用引擎的代码开源许可。你可以用它们评估引擎能力，但不能将其拆出作为可自由复用的开源素材包。具体边界见[开源许可与品牌](/docs/project/license)以及 [Demo 源码说明](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/README.md)。
+你可以按照 [Demo 专有许可](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/LICENSE)在本地构建和运行本作，用于评估或演示 QuaEngine。许可覆盖游戏专用源码、故事与角色、视听素材、应用图标、制作资料，以及导出包内的这些内容。复用、改编、公开托管、分发和模型训练等用途需要另行授权。详见[开源许可与品牌](/docs/project/license)。
