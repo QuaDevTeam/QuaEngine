@@ -129,7 +129,7 @@ Cocos/Godot 的业务入口共用 `src/targets/scene/main.ts`，引擎、QuaScri
 
 本作的专用代码、剧本、角色、译文、视听内容、界面、图标与制作资料适用[中英文专有许可](LICENSE)。可在本地构建和运行，评估或现场演示 QuaEngine。公开托管、分发安装包、拆用素材、发布录屏、模型训练及声音克隆等用途须另行取得授权。其他权利与法定例外见许可正文。
 
-[引擎与编辑器](../LEGAL.md)、[品牌标识](../TRADEMARKS.md)和 [Noto 字体](assets/fonts/OFL.txt)各自沿用原有条款。更新许可或字体声明后，执行 `pnpm --dir demo notices:build` 和 `pnpm --dir demo notices:check`。Quack 将[合并声明](assets/data/NOTICE.txt)收入主资源包，Web 页面也通过 `rel="license"` 指向该文本。
+[引擎与编辑器](../LEGAL.md)、[品牌标识](../TRADEMARKS.md)和 [Noto 字体](assets/fonts/OFL.txt)各自沿用原有条款。更新许可或字体声明后，执行 `pnpm --dir demo notices:build` 和 `pnpm --dir demo notices:check`。Quack 将[合并声明](assets/data/NOTICE.txt)收入主资源包和 Native 启动包，Web 页面也通过 `rel="license"` 指向该文本。
 
 *Call Me Again Tomorrow* is available for local evaluation and demonstration under the [Demo license](LICENSE). It covers the game's own code, story, characters, translations, audiovisual works, UI, icons and production files, including material in exported builds. See [the legal overview](../LEGAL.md) for separately licensed components.
 
