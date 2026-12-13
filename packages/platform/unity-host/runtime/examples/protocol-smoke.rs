@@ -13,6 +13,7 @@ struct Host {
     files: HashMap<String, Vec<u8>>,
     ready: bool,
     text: Vec<String>,
+    audio_listener: Option<Value>,
     errors: Vec<String>,
     destroyed: bool,
     embedded: bool,
@@ -74,6 +75,10 @@ unsafe extern "C" fn bridge(
                     .push(args["text"].as_str().unwrap_or("").to_string());
                 Value::Null
             }
+            "audio_listener" => {
+                host.audio_listener = args.get("value").cloned();
+                Value::Null
+            }
             "startup_error" => {
                 host.errors.push(args["message"].to_string());
                 Value::Null
@@ -121,6 +126,7 @@ fn main() {
         files: HashMap::new(),
         ready: false,
         text: Vec::new(),
+        audio_listener: None,
         errors: Vec::new(),
         destroyed: false,
         embedded: args.get(3).is_some_and(|value| value == "--embedded"),
@@ -158,6 +164,16 @@ fn main() {
         host.text.iter().any(|text| text.contains("Unity fixture")),
         "Engine-owned dialogue was not projected: {:?}",
         host.text
+    );
+    // Both fixtures rely on the scene renderer's default listener.
+    assert_eq!(
+        host.audio_listener,
+        Some(json!({
+            "positionX": 0, "positionY": 0, "positionZ": 0,
+            "forwardX": 0, "forwardY": 0, "forwardZ": -1,
+            "upX": 0, "upY": 1, "upZ": 0,
+        })),
+        "Default audio listener was not projected correctly"
     );
     assert_eq!(qua_unity_shutdown(id), 1);
     for frame in 0..100 {
