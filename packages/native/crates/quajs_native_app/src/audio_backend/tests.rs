@@ -191,6 +191,73 @@ fn playback_backend_drains_finished_tracks_as_audio_events_once() {
             "finished:voice-line-1",
         ]
     );
+    assert_eq!(backend.diagnostics().loaded_asset_count, 0);
+}
+
+#[test]
+fn playback_backend_retains_shared_loaded_asset_across_concurrent_sfx_handles() {
+    let mut sfx1 = track("sfx-click-1", "sfx/ui-click.ogg");
+    sfx1.kind = AudioTrackKind::Sfx;
+    sfx1.asset_type = "sfx".to_string();
+    sfx1.looped = false;
+    sfx1.media_resource_id = ResourceId::from("audio:buffer:sfx:sfx:sfx/ui-click.ogg");
+    sfx1.handle_resource_id = ResourceId::from("audio:handle:sfx:sfx:sfx-click-1");
+
+    let mut sfx2 = sfx1.clone();
+    sfx2.id = "sfx-click-2".to_string();
+    sfx2.handle_resource_id = ResourceId::from("audio:handle:sfx:sfx:sfx-click-2");
+
+    let mut sfx3 = sfx1.clone();
+    sfx3.id = "sfx-click-3".to_string();
+    sfx3.handle_resource_id = ResourceId::from("audio:handle:sfx:sfx:sfx-click-3");
+
+    let load = load_for_track(&sfx1, [9, 8, 7, 6]);
+    let mut backend = NativeAudioPlaybackBackend::new(RecordingPlaybackDriver::default());
+    backend
+        .apply_audio_asset_loads(std::slice::from_ref(&load))
+        .expect("shared SFX asset load should succeed");
+
+    // Start two concurrent SFX instances sharing the same media_resource_id
+    backend
+        .apply_audio_commands(&plan_with_commands(
+            [
+                command(AudioBackendCommandKind::StartTrack, &sfx1),
+                command(AudioBackendCommandKind::StartTrack, &sfx2),
+            ],
+            [sfx1.clone(), sfx2.clone()],
+        ))
+        .expect("both concurrent SFX tracks should start");
+    assert_eq!(backend.diagnostics().loaded_asset_count, 1);
+    assert_eq!(backend.diagnostics().active_track_count, 2);
+
+    // Release sfx1 while simultaneously starting sfx3 in the same command plan without re-uploading bytes
+    backend
+        .apply_audio_commands(&plan_with_commands(
+            [
+                command(AudioBackendCommandKind::StopTrack, &sfx1),
+                command(AudioBackendCommandKind::ReleaseHandle, &sfx1),
+                command(AudioBackendCommandKind::StartTrack, &sfx3),
+            ],
+            [sfx2.clone(), sfx3.clone()],
+        ))
+        .expect("releasing sfx1 must not evict loaded_assets needed by sfx2 and sfx3");
+    assert_eq!(backend.diagnostics().loaded_asset_count, 1);
+    assert_eq!(backend.diagnostics().active_track_count, 2);
+
+    // Release remaining tracks -> loaded_assets drops cleanly to 0
+    backend
+        .apply_audio_commands(&plan_with_commands(
+            [
+                command(AudioBackendCommandKind::StopTrack, &sfx2),
+                command(AudioBackendCommandKind::ReleaseHandle, &sfx2),
+                command(AudioBackendCommandKind::StopTrack, &sfx3),
+                command(AudioBackendCommandKind::ReleaseHandle, &sfx3),
+            ],
+            [],
+        ))
+        .expect("releasing all SFX instances should release shared asset bytes");
+    assert_eq!(backend.diagnostics().loaded_asset_count, 0);
+    assert_eq!(backend.diagnostics().active_track_count, 0);
 }
 
 #[derive(Default, Debug)]

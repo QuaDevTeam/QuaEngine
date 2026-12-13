@@ -6,19 +6,59 @@ import { resolveAssetWithTargetPackages, runtimePackageCandidatesFromMetadata } 
 import { defineSceneRendererPlugin } from './core'
 import { createSceneProjectionTask, subscribeSceneProjection } from './projection-task'
 
+const MAX_CONCURRENT_TYPEWRITER_SOUNDS = 4
+const TYPEWRITER_SOUND_FALLBACK_TTL_MS = 1000
+
 export function createDialogueSceneRendererPlugin(options: { render?: typeof renderSceneDialogue } = {}) {
   return defineSceneRendererPlugin({
     name: '@quajs/renderer-scene/dialogue',
     setup(context) {
       let frame: number | undefined
-      const soundHandles = new Map<string, { handle: { stop: () => void | Promise<void>, dispose: () => void | Promise<void> } }>()
+      let pinnedSoundSignature: string | undefined
+      const soundHandles = new Map<string, {
+        handle: { stop: () => void | Promise<void>, dispose: () => void | Promise<void> }
+        fallbackTimer?: number
+      }>()
+
+      const releaseSoundHandle = (scene: typeof context.scene, key: string) => {
+        const record = soundHandles.get(key)
+        if (!record)
+          return
+        if (record.fallbackTimer !== undefined) {
+          scene.host.scheduler.clearTimeout(record.fallbackTimer)
+        }
+        soundHandles.delete(key)
+        void record.handle.stop()
+        void record.handle.dispose()
+        scene.setLayerResource('dialogue-typewriter', key, undefined)
+      }
+
+      const releasePinnedTypewriterSound = () => {
+        if (!pinnedSoundSignature)
+          return
+        pinnedSoundSignature = undefined
+        context.scene.setLayerResource('dialogue-typewriter', 'active-sound', undefined)
+      }
+
       const playTypewriterSound = createSceneProjectionTask<{ sound: NonNullable<DialogueTypewriterProjection['sound']>, visibleCharacters: number }>(context, 'dialogue-typewriter-sound', async (scene, { sound, visibleCharacters }) => {
-        const resource = await resolveAssetWithTargetPackages(scene, 'audio', sound.assetKey, runtimePackageCandidatesFromMetadata({
+        const packages = runtimePackageCandidatesFromMetadata({
           ...(sound.metadata || {}),
           ...(sound.contentPackageId ? { contentPackageId: sound.contentPackageId } : {}),
-        }))
+        })
+        const resource = await resolveAssetWithTargetPackages(scene, 'audio', sound.assetKey, packages)
         if (!resource)
           return
+        const sig = JSON.stringify([sound.assetKey, packages || []])
+        if (pinnedSoundSignature !== sig) {
+          pinnedSoundSignature = sig
+          scene.setLayerResource('dialogue-typewriter', 'active-sound', resource)
+        }
+        while (soundHandles.size >= MAX_CONCURRENT_TYPEWRITER_SOUNDS) {
+          const oldestKey = soundHandles.keys().next().value
+          if (!oldestKey)
+            break
+          releaseSoundHandle(scene, oldestKey)
+        }
         const key = `typewriter:${visibleCharacters}:${scene.host.runtime.now()}`
         scene.setLayerResource('dialogue-typewriter', key, resource)
         let handle: { stop: () => void | Promise<void>, dispose: () => void | Promise<void> } | undefined
@@ -31,18 +71,38 @@ export function createDialogueSceneRendererPlugin(options: { render?: typeof ren
             bus: 'sfx',
           })
           handle = audioHandle
-          soundHandles.set(key, { handle: audioHandle })
-          audioHandle.onEnded?.(() => {
-            if (soundHandles.get(key)?.handle !== audioHandle)
-              return
-            void audioHandle.dispose()
-            soundHandles.delete(key)
-            scene.setLayerResource('dialogue-typewriter', key, undefined)
-          })
+          const record: {
+            handle: typeof audioHandle
+            fallbackTimer?: number
+          } = { handle: audioHandle }
+          if (typeof audioHandle.onEnded === 'function') {
+            audioHandle.onEnded(() => {
+              if (soundHandles.get(key)?.handle !== audioHandle)
+                return
+              if (record.fallbackTimer !== undefined) {
+                scene.host.scheduler.clearTimeout(record.fallbackTimer)
+              }
+              void audioHandle.dispose()
+              soundHandles.delete(key)
+              scene.setLayerResource('dialogue-typewriter', key, undefined)
+            })
+          }
+          else {
+            record.fallbackTimer = scene.host.scheduler.setTimeout(() => {
+              if (soundHandles.get(key)?.handle === audioHandle) {
+                releaseSoundHandle(scene, key)
+              }
+            }, TYPEWRITER_SOUND_FALLBACK_TTL_MS)
+          }
+          soundHandles.set(key, record)
           await audioHandle.play()
         }
         catch (error) {
           if (handle) {
+            const rec = soundHandles.get(key)
+            if (rec?.fallbackTimer !== undefined) {
+              scene.host.scheduler.clearTimeout(rec.fallbackTimer)
+            }
             void handle.stop()
             void handle.dispose()
             soundHandles.delete(key)
@@ -77,6 +137,7 @@ export function createDialogueSceneRendererPlugin(options: { render?: typeof ren
       sync = () => {
         if (!viewAllowsDialogueChrome(context.getViewState())) {
           typewriterRuntime.destroy()
+          releasePinnedTypewriterSound()
           renderDialogue()
           return
         }
@@ -90,6 +151,9 @@ export function createDialogueSceneRendererPlugin(options: { render?: typeof ren
         renderDialogue({ typewriter })
         if (typewriter.revealing) {
           schedule()
+        }
+        else {
+          releasePinnedTypewriterSound()
         }
       }
 
@@ -111,10 +175,9 @@ export function createDialogueSceneRendererPlugin(options: { render?: typeof ren
           frame = undefined
         }
         typewriterRuntime.destroy()
-        for (const [key, record] of soundHandles.entries()) {
-          void record.handle.stop()
-          void record.handle.dispose()
-          context.scene.setLayerResource('dialogue-typewriter', key, undefined)
+        releasePinnedTypewriterSound()
+        for (const key of [...soundHandles.keys()]) {
+          releaseSoundHandle(context.scene, key)
         }
         soundHandles.clear()
       })

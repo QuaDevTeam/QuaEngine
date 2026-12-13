@@ -1,3 +1,4 @@
+import { AudioRenderToLogicEvents } from '@quajs/plugin-audio/contracts'
 import {
   buildSolidBankFromWavs,
   createQuaAudioPointer,
@@ -39,6 +40,7 @@ function installFakeAudioContext() {
   }
   class FakeAudioContext {
     state: AudioContextState = 'running'
+    sampleRate = 48_000
     currentTime = 0
     destination = {}
     resume = vi.fn(async () => {})
@@ -67,6 +69,16 @@ function installFakeAudioContext() {
   }
   vi.stubGlobal('AudioContext', FakeAudioContext)
   return createdBuffers
+}
+
+function makeBaseBuses() {
+  return {
+    master: { id: 'master', gainDb: 0, muted: false },
+    bgm: { id: 'bgm', gainDb: 0, muted: false },
+    voice: { id: 'voice', gainDb: 0, muted: false },
+    sfx: { id: 'sfx', gainDb: 0, muted: false },
+    ambient: { id: 'ambient', gainDb: 0, muted: false },
+  }
 }
 
 describe('webAudioAudioRuntime QuaAudio (.qaa + .qaab solid bank) integration', () => {
@@ -159,6 +171,234 @@ describe('webAudioAudioRuntime QuaAudio (.qaa + .qaab solid bank) integration', 
       expect(createdBuffers[0]!.length).toBe(12_000)
       expect(createdBuffers[1]!.length).toBe(12_000)
       expect(bankFetchCount).toBe(1)
+      await runtime.destroy()
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('isolates SFX buffer cache from one-shot voice cache churn and caps idle voice buffers to 2', async () => {
+    installFakeAudioContext()
+    try {
+      const sr = 24_000
+      const samples = new Int16Array(6_000)
+      for (let i = 0; i < samples.length; i++) {
+        samples[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / sr) * 8_000)
+      }
+      const qaa = await encodePcmToQuaAudio(samples, { sampleRate: sr, channels: 1 })
+
+      const fetchCounts = new Map<string, number>()
+      const fakeAssets = {
+        async getAsset(_type: string, key: string) {
+          fetchCounts.set(key, (fetchCounts.get(key) ?? 0) + 1)
+          return { data: qaa }
+        },
+      } as any
+
+      const runtime = new WebAudioAudioRuntime(() => fakeAssets, { emit: () => {} })
+
+      // Cache an SFX buffer first, then let it finish
+      await runtime.sync({
+        revision: 1,
+        unlocked: true,
+        buses: makeBaseBuses(),
+        voices: [],
+        sfx: [{ id: 'sfx-1', kind: 'sfx', assetKey: 'sfx/click.qaa', state: 'playing', loop: false, gainDb: 0, playbackRate: 1 }],
+        ambients: [],
+        requiredRuntimePackages: [],
+      } as any)
+      await runtime.sync({
+        revision: 2,
+        unlocked: true,
+        buses: makeBaseBuses(),
+        voices: [],
+        sfx: [],
+        ambients: [],
+        requiredRuntimePackages: [],
+      } as any)
+
+      // Play 4 distinct one-shot voices sequentially -> idle voice cache must stay <= 2
+      for (let i = 1; i <= 4; i++) {
+        await runtime.sync({
+          revision: 2 + i,
+          unlocked: true,
+          buses: makeBaseBuses(),
+          voices: [{ id: `v-${i}`, kind: 'voice', assetKey: `voice/line-${i}.qaa`, state: 'playing', loop: false, gainDb: 0, playbackRate: 1 }],
+          sfx: [],
+          ambients: [],
+          requiredRuntimePackages: [],
+        } as any)
+      }
+
+      // Replay the cached SFX -> must be a cache hit (fetch count remains 1), unaffected by voice churn!
+      await runtime.sync({
+        revision: 10,
+        unlocked: true,
+        buses: makeBaseBuses(),
+        voices: [],
+        sfx: [{ id: 'sfx-2', kind: 'sfx', assetKey: 'sfx/click.qaa', state: 'playing', loop: false, gainDb: 0, playbackRate: 1 }],
+        ambients: [],
+        requiredRuntimePackages: [],
+      } as any)
+      expect(fetchCounts.get('sfx/click.qaa')).toBe(1)
+
+      // Replay voice/line-1.qaa -> evicted from 2-entry idle voice cache, so fetched a second time
+      await runtime.sync({
+        revision: 11,
+        unlocked: true,
+        buses: makeBaseBuses(),
+        voices: [{ id: 'v-1-replay', kind: 'voice', assetKey: 'voice/line-1.qaa', state: 'playing', loop: false, gainDb: 0, playbackRate: 1 }],
+        sfx: [],
+        ambients: [],
+        requiredRuntimePackages: [],
+      } as any)
+      expect(fetchCounts.get('voice/line-1.qaa')).toBe(2)
+
+      await runtime.destroy()
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('streams standalone .qaa tracks >= 15s in 2-second chunks without allocating a full-duration AudioBuffer', async () => {
+    const createdBuffers = installFakeAudioContext()
+    try {
+      const sr = 8_000
+      const totalSamples = sr * 16 // 16 seconds (>= 15s threshold)
+      const samples = new Int16Array(totalSamples)
+      for (let i = 0; i < totalSamples; i += 4) {
+        samples[i] = 4_000
+      }
+      const longQaa = await encodePcmToQuaAudio(samples, { sampleRate: sr, channels: 1 })
+
+      const fakeAssets = {
+        async getAsset(_type: string, key: string) {
+          if (key === 'bgm/long-theme.qaa') {
+            return { data: longQaa }
+          }
+          throw new Error(`unexpected key: ${key}`)
+        },
+      } as any
+
+      const runtime = new WebAudioAudioRuntime(() => fakeAssets, { emit: () => {} })
+      await runtime.sync({
+        revision: 1,
+        unlocked: true,
+        buses: makeBaseBuses(),
+        bgm: {
+          id: 'bgm-long',
+          kind: 'bgm',
+          assetKey: 'bgm/long-theme.qaa',
+          state: 'playing',
+          loop: true,
+          gainDb: 0,
+          playbackRate: 1,
+        },
+        voices: [],
+        sfx: [],
+        ambients: [],
+        requiredRuntimePackages: [],
+      } as any)
+
+      // Must only allocate small 2-second lookahead chunk buffers (16,000 frames), never a 128,000-frame full buffer
+      expect(createdBuffers.length).toBeGreaterThanOrEqual(2)
+      expect(createdBuffers.every(b => b.length <= sr * 2)).toBe(true)
+
+      const entries = runtime.getPlaybackEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]!.id).toBe('bgm-long')
+      expect(entries[0]!.state).toBe('playing')
+      expect(entries[0]!.durationMs).toBeCloseTo(16_000, 1)
+
+      await runtime.destroy()
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('interrupts in-flight voice decoding before playback starts and emits trackId on decode error', async () => {
+    const createdBuffers = installFakeAudioContext()
+    try {
+      let notifyFetchStarted!: () => void
+      const voiceFetchStarted = new Promise<void>((resolve) => {
+        notifyFetchStarted = resolve
+      })
+      let resolveVoiceBytes!: (value: { data: Uint8Array }) => void
+      const fakeAssets = {
+        getAsset(_type: string, key: string) {
+          if (key === 'voice/slow.qaa') {
+            notifyFetchStarted()
+            return new Promise<{ data: Uint8Array }>((resolve) => {
+              resolveVoiceBytes = resolve
+            })
+          }
+          if (key === 'voice/corrupt.qaa') {
+            return Promise.resolve({ data: new Uint8Array([0x51, 0x41, 0x41, 0x31, 0xFF]) })
+          }
+          return Promise.reject(new Error(`missing ${key}`))
+        },
+      } as any
+
+      const emitted: Array<{ type: string, payload: any }> = []
+      const runtime = new WebAudioAudioRuntime(() => fakeAssets, {
+        emit: (type, payload) => {
+          emitted.push({ type, payload })
+        },
+      })
+
+      const syncPromise = runtime.sync({
+        revision: 1,
+        unlocked: true,
+        buses: makeBaseBuses(),
+        voices: [{ id: 'v-pending', kind: 'voice', assetKey: 'voice/slow.qaa', lineId: 'ch1:9', state: 'playing', loop: false, gainDb: 0, playbackRate: 1 }],
+        sfx: [],
+        ambients: [],
+        requiredRuntimePackages: [],
+      } as any)
+
+      // User advances while getAsset is still pending!
+      await voiceFetchStarted
+      const interrupted = runtime.interruptVoice('user-advance')
+      expect(interrupted).toEqual([
+        expect.objectContaining({
+          channel: 'voice',
+          id: 'v-pending',
+          assetKey: 'voice/slow.qaa',
+          lineId: 'ch1:9',
+          reason: 'user-advance',
+        }),
+      ])
+
+      const qaa = await encodePcmToQuaAudio(new Int16Array(2_400), { sampleRate: 24_000, channels: 1 })
+      resolveVoiceBytes({ data: qaa })
+      await syncPromise
+
+      // Interrupted generation must not have started playback
+      expect(runtime.getPlaybackEntries()).toEqual([])
+      expect(createdBuffers).toHaveLength(0)
+
+      // Corrupt payload must emit ERROR carrying trackId so AudioPlugin evicts it
+      await runtime.sync({
+        revision: 2,
+        unlocked: true,
+        buses: makeBaseBuses(),
+        voices: [{ id: 'v-corrupt', kind: 'voice', assetKey: 'voice/corrupt.qaa', state: 'playing', loop: false, gainDb: 0, playbackRate: 1 }],
+        sfx: [],
+        ambients: [],
+        requiredRuntimePackages: [],
+      } as any)
+
+      expect(emitted).toContainEqual({
+        type: AudioRenderToLogicEvents.ERROR,
+        payload: expect.objectContaining({
+          trackId: 'v-corrupt',
+          message: expect.any(String),
+        }),
+      })
+
       await runtime.destroy()
     }
     finally {

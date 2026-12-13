@@ -181,6 +181,95 @@ describe('assetManager core', () => {
     expect((assetManager as any).executeJS).toBeUndefined()
     expect(assetManager.getCacheStats()).toEqual({})
   })
+
+  it('resolves getMediaMetadata from provider and bundle manifests without fetching or deserializing asset payloads', async () => {
+    const provider: AssetProvider = {
+      mode: 'memory',
+      getManifest: vi.fn().mockResolvedValue({
+        version: '1',
+        assets: [{
+          id: 'provider:default:audio:voice/line-01.ogg',
+          name: 'voice/line-01.ogg',
+          type: 'audio',
+          locale: 'default',
+          path: 'audio/voice/line-01.ogg',
+          mimeType: 'audio/ogg',
+          mediaMetadata: {
+            format: 'OGG',
+            duration: 3.25,
+            sampleRate: 48000,
+            channels: 1,
+          },
+        }],
+      }),
+      getAsset: vi.fn().mockRejectedValue(new Error('provider.getAsset must not be called for getMediaMetadata')),
+    }
+
+    const providerManager = new AssetManager(storage, 'default', provider)
+    const providerMeta = await providerManager.getMediaMetadata('audio', 'voice/line-01.ogg')
+    expect(providerMeta).toEqual({
+      format: 'OGG',
+      duration: 3.25,
+      sampleRate: 48000,
+      channels: 1,
+    })
+    expect(provider.getAsset).not.toHaveBeenCalled()
+
+    await storage.storeBundle({
+      name: 'voice-pack@1',
+      logicalName: 'voice-pack',
+      versionKey: 'voice-pack@1',
+      version: 1,
+      buildNumber: '1',
+      hash: 'hash-1',
+      active: true,
+      totalSize: 1024,
+      assetCount: 1,
+      locales: ['default'],
+      createdAt: now,
+      updatedAt: now,
+      manifest: {
+        name: 'voice-pack',
+        version: 1,
+        buildNumber: '1',
+        created: new Date(now).toISOString(),
+        totalSize: 1024,
+        locales: ['default'],
+        defaultLocale: 'default',
+        assets: {
+          audio: {
+            'voice/line-02.qaa': {
+              name: 'voice/line-02.qaa',
+              path: 'audio/voice/line-02.qaa',
+              size: 1024,
+              hash: 'h2',
+              locales: ['default'],
+              mimeType: 'application/x-quaaudio',
+              mediaMetadata: {
+                format: 'QAA',
+                duration: 4.5,
+                sampleRate: 48000,
+                channels: 2,
+              },
+            },
+          },
+        } as any,
+      },
+    })
+
+    const findAssetsSpy = vi.spyOn(storage, 'findAssets')
+    const getAssetSpy = vi.spyOn(storage, 'getAssetWithLocaleFallback')
+    const bundleManager = new AssetManager(storage, 'default')
+    const bundleMeta = await bundleManager.getMediaMetadata('audio', 'voice/line-02.qaa')
+    expect(bundleMeta).toEqual({
+      format: 'QAA',
+      duration: 4.5,
+      sampleRate: 48000,
+      channels: 2,
+    })
+    expect(findAssetsSpy).not.toHaveBeenCalled()
+    expect(getAssetSpy).not.toHaveBeenCalled()
+  })
 })
 
 function createStoredAsset(overrides: Partial<StoredAsset> & {

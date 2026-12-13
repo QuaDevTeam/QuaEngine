@@ -720,6 +720,84 @@ describe('@quajs/plugin-audio', () => {
     await expect(setAudioSpatialWithEngine(engine, 'step-1', { distance: -1 })).rejects.toThrow(RangeError)
     await expect(setAudioListenerWithEngine(engine, { position: { x: Number.NaN, y: 0, z: 0 } })).rejects.toThrow(RangeError)
   })
+
+  it('replaces interruptible prior voices on sequential playVoice calls while preserving explicit non-interruptible voices', async () => {
+    const engine = createEngine()
+    engine.use(new AudioPlugin())
+    await engine.init()
+
+    await playVoiceWithEngine(engine, 'voice/line-1.ogg', {
+      id: 'voice-1',
+      lineId: 'ch1:1',
+      contentPackageId: 'runtime.voice.1',
+    })
+    await playVoiceWithEngine(engine, 'voice/locked.ogg', {
+      id: 'voice-locked',
+      lineId: 'ch1:locked',
+      interruptible: false,
+      contentPackageId: 'runtime.voice.locked',
+    })
+    await playVoiceWithEngine(engine, 'voice/line-2.ogg', {
+      id: 'voice-2',
+      lineId: 'ch1:2',
+      contentPackageId: 'runtime.voice.2',
+    })
+
+    const projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.voices.map((v: any) => v.id)).toEqual(['voice-locked', 'voice-2'])
+    expect(projection.requiredRuntimePackages).toEqual(['runtime.voice.locked', 'runtime.voice.2'])
+  })
+
+  it('evicts errored tracks from projection when renderer emits audio/error with trackId', async () => {
+    const engine = createEngine()
+    engine.use(new AudioPlugin())
+    await engine.init()
+
+    await playVoiceWithEngine(engine, 'voice/broken.ogg', {
+      id: 'broken-voice',
+      contentPackageId: 'runtime.broken',
+    })
+    await playSFXWithEngine(engine, 'sfx/broken.ogg', { id: 'broken-sfx' })
+
+    await emitAudioRenderToLogic(engine.getPipeline(), AudioRenderToLogicEvents.ERROR, {
+      trackId: 'broken-voice',
+      message: 'Decode failed',
+    })
+    await emitAudioRenderToLogic(engine.getPipeline(), AudioRenderToLogicEvents.ERROR, {
+      trackId: 'broken-sfx',
+      message: 'Decode failed',
+    })
+
+    const projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.voices).toEqual([])
+    expect(projection.sfx).toEqual([])
+    expect(projection.requiredRuntimePackages).toEqual([])
+  })
+
+  it('caps concurrent one-shot SFX per asset and globally while preserving looping SFX', async () => {
+    const engine = createEngine()
+    engine.use(new AudioPlugin({
+      maxConcurrentSfx: 5,
+      maxConcurrentSfxPerAsset: 2,
+    }))
+    await engine.init()
+
+    await playSFXWithEngine(engine, 'sfx/loop-hum.ogg', { id: 'loop-1', loop: true })
+    for (let i = 1; i <= 4; i++) {
+      await playSFXWithEngine(engine, 'sfx/gunshot.ogg', { id: `shot-${i}` })
+    }
+
+    let projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.sfx.map((t: any) => t.id)).toEqual(['loop-1', 'shot-3', 'shot-4'])
+
+    await playSFXWithEngine(engine, 'sfx/hit-a.ogg', { id: 'hit-a1' })
+    await playSFXWithEngine(engine, 'sfx/hit-b.ogg', { id: 'hit-b1' })
+    await playSFXWithEngine(engine, 'sfx/hit-c.ogg', { id: 'hit-c1' })
+
+    projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.sfx).toHaveLength(5)
+    expect(projection.sfx.map((t: any) => t.id)).toEqual(['loop-1', 'shot-4', 'hit-a1', 'hit-b1', 'hit-c1'])
+  })
 })
 
 function createEngine(): QuaEngine {

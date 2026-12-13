@@ -1,6 +1,8 @@
 import type { AssetData, AssetType, LoadAssetOptions, QuaAssets } from '@quajs/assets'
 import type { QuaLixVideoElementAttachment } from '@quajs/qualix/web'
 import { createObjectURL, revokeObjectURL } from '@quajs/assets-web'
+import { isQuaAudioPayload } from '@quajs/quaaudio'
+import { resolveQuaAudioToWavBytes } from '@quajs/quaaudio/assets'
 import { isQuaLix } from '@quajs/qualix/header'
 import { attachQuaLixToVideoElement } from '@quajs/qualix/web'
 
@@ -249,9 +251,26 @@ export class WebAssetUrlHandle {
     try {
       const type = this.options.getType()
       const packages = this.options.getTargetPackageId?.()
-      const asset = await readSharedAsset(assets, cacheKey, () => getAssetWithTargetPackages(assets, type, assetName, packages), () => currentRequestId === this.requestId)
+      let asset = await readSharedAsset(assets, cacheKey, () => getAssetWithTargetPackages(assets, type, assetName, packages), () => currentRequestId === this.requestId)
       if (!asset || currentRequestId !== this.requestId) {
         return
+      }
+      if (type === 'audio' && isQuaAudioPayload(asset.data)) {
+        const wavBytes = await resolveQuaAudioToWavBytes(asset.data, {
+          loadDataAsset: async (dataAssetName) => {
+            const bankAsset = await getAssetWithTargetPackages(assets, 'data', dataAssetName, packages)
+            return bankAsset.data
+          },
+        })
+        if (currentRequestId !== this.requestId) {
+          return
+        }
+        asset = {
+          ...asset,
+          data: wavBytes,
+          size: wavBytes.byteLength,
+          mimeType: 'audio/wav',
+        }
       }
       const nextCached = getCachedAssetUrl(assets, cacheKey)
       if (nextCached) {

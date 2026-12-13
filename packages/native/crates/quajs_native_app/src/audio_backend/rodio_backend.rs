@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{Debug, Formatter};
 use std::io::Cursor;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -7,7 +7,8 @@ use quajs_wgpu_renderer::audio::{
     AudioBackendAssetLoad, AudioBackendTrackState, AudioBackendTrackStateMap,
     NativeAudioBackendError, NativeAudioBackendEvent,
 };
-use quajs_wgpu_renderer::projection::audio::AudioTrackPlaybackState;
+use quajs_wgpu_renderer::projection::audio::{AudioTrackKind, AudioTrackPlaybackState};
+use quajs_wgpu_renderer::resources::ResourceId;
 use rodio::{
     ChannelCount, Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, SampleRate, Source,
 };
@@ -25,10 +26,27 @@ impl RodioNativeAudioBackend {
     }
 }
 
+const MAX_SHARED_SFX_PCM_ENTRY_SAMPLES: usize = 256 * 1024;
+const MAX_SHARED_SFX_PCM_TOTAL_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SharedSfxCacheKey {
+    resource_id: ResourceId,
+    content_hash: u64,
+}
+
+#[derive(Clone)]
+struct SharedSfxPcmEntry {
+    samples: Arc<[f32]>,
+    channels: ChannelCount,
+    sample_rate: SampleRate,
+}
+
 pub(crate) struct RodioAudioPlaybackDriver {
     sink: MixerDeviceSink,
     processing: ProcessingControls,
     players: BTreeMap<String, RodioAudioTrackRuntime>,
+    sfx_pcm_cache: VecDeque<(SharedSfxCacheKey, SharedSfxPcmEntry)>,
 }
 
 impl Debug for RodioAudioPlaybackDriver {
@@ -52,6 +70,7 @@ impl RodioAudioPlaybackDriver {
             sink,
             processing: ProcessingControls::default(),
             players: BTreeMap::new(),
+            sfx_pcm_cache: VecDeque::new(),
         })
     }
 
@@ -96,7 +115,7 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
         self.processing
             .update_spatial(&track.id, track.spatial.as_ref(), track.listener.as_ref());
         player.pause();
-        if let Some(qaa_source) = try_decode_quaaudio_source(&load.bytes, track.looped)? {
+        if let Some(qaa_source) = self.try_decode_or_reuse_quaaudio_source(track, &load.bytes)? {
             player.append(OutputSource::new(ProcessedSource::new_for_track(
                 qaa_source,
                 &track.id,
@@ -626,6 +645,71 @@ impl Source for QuaAudioPcmSource {
         self.cursor = frame * ch;
         Ok(())
     }
+}
+
+impl RodioAudioPlaybackDriver {
+    fn try_decode_or_reuse_quaaudio_source(
+        &mut self,
+        track: &AudioBackendTrackState,
+        bytes: &[u8],
+    ) -> Result<Option<QuaAudioSource>, String> {
+        let is_cacheable_sfx =
+            track.kind == AudioTrackKind::Sfx && bytes.len() >= 16 && &bytes[0..4] == b"QAAP";
+        if is_cacheable_sfx {
+            let key = SharedSfxCacheKey {
+                resource_id: track.media_resource_id.clone(),
+                content_hash: fnv1a64(bytes),
+            };
+            if let Some(pos) = self.sfx_pcm_cache.iter().position(|(k, _)| k == &key) {
+                if let Some(entry) = self.sfx_pcm_cache.remove(pos) {
+                    let source = QuaAudioSource::Pcm(QuaAudioPcmSource {
+                        samples: Arc::clone(&entry.1.samples),
+                        channels: entry.1.channels,
+                        sample_rate: entry.1.sample_rate,
+                        cursor: 0,
+                        looped: track.looped,
+                    });
+                    self.sfx_pcm_cache.push_front(entry);
+                    return Ok(Some(source));
+                }
+            }
+            let decoded = try_decode_quaaudio_source(bytes, track.looped)?;
+            if let Some(QuaAudioSource::Pcm(ref pcm_src)) = decoded {
+                if pcm_src.samples.len() <= MAX_SHARED_SFX_PCM_ENTRY_SAMPLES {
+                    let shared_entry = SharedSfxPcmEntry {
+                        samples: Arc::clone(&pcm_src.samples),
+                        channels: pcm_src.channels,
+                        sample_rate: pcm_src.sample_rate,
+                    };
+                    let entry_bytes = shared_entry.samples.len() * 4;
+                    let mut total_bytes: usize = self
+                        .sfx_pcm_cache
+                        .iter()
+                        .map(|(_, e)| e.samples.len() * 4)
+                        .sum();
+                    while !self.sfx_pcm_cache.is_empty()
+                        && total_bytes + entry_bytes > MAX_SHARED_SFX_PCM_TOTAL_BYTES
+                    {
+                        if let Some((_, evicted)) = self.sfx_pcm_cache.pop_back() {
+                            total_bytes = total_bytes.saturating_sub(evicted.samples.len() * 4);
+                        }
+                    }
+                    self.sfx_pcm_cache.push_front((key, shared_entry));
+                }
+            }
+            return Ok(decoded);
+        }
+        try_decode_quaaudio_source(bytes, track.looped)
+    }
+}
+
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
 }
 
 fn try_decode_quaaudio_source(

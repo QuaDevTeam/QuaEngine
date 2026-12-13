@@ -11,6 +11,7 @@ import type {
   AudioViewProjection,
   ResolvedAudioSpatialState,
 } from '@quajs/plugin-audio/contracts'
+import type { QuaAudioWebStream } from '@quajs/quaaudio/web-audio'
 import type { WebAssetTargetPackageId } from './assets'
 import {
   AudioRenderToLogicEvents,
@@ -20,12 +21,36 @@ import {
   resolveAudioListener,
   resolveAudioSpatial,
 } from '@quajs/plugin-audio/contracts'
-import { unmountSolidBank } from '@quajs/quaaudio'
-import { decodeQuaAudioToAudioBuffer, isQuaAudioPayload } from '@quajs/quaaudio/web-audio'
+import { unmountSolidBank } from '@quajs/quaaudio/decoder'
+import {
+  decodeQuaAudioToAudioBuffer,
+  inspectQuaAudio,
+  isQuaAudio,
+  isQuaAudioPayload,
+  openQuaAudioWebStream,
+} from '@quajs/quaaudio/web-audio'
 import { getAssetWithTargetPackages, runtimePackageCandidatesFromMetadata } from './assets'
 
-const MAX_BUFFER_CACHE_BYTES = 64 * 1024 * 1024
+const MAX_SFX_BUFFER_CACHE_BYTES = 16 * 1024 * 1024
+const MAX_VOICE_IDLE_BUFFERS = 2
+const MAX_VOICE_IDLE_CACHE_BYTES = 8 * 1024 * 1024
+const MAX_MUSIC_BUFFER_CACHE_BYTES = 32 * 1024 * 1024
 const MAX_SOLID_BANK_CACHE_BYTES = 16 * 1024 * 1024
+const STREAMING_QAA_THRESHOLD_SECONDS = 15
+
+interface StreamPlaybackSession {
+  stream: QuaAudioWebStream
+  scheduledNodes: Set<AudioBufferSourceNode>
+  nextContextTime: number
+  eofReached: boolean
+  started: boolean
+  stopping: boolean
+  stopAtContextTime?: number
+  pump: () => void
+  rescheduleFromOffset: (now: number, offsetSeconds: number, rate: number, loop: boolean) => void
+  stopAllNodes: (when?: number) => void
+  close: () => void
+}
 
 interface AudioRuntimeCallbacks {
   emit: <T extends AudioRenderToLogicEvent>(
@@ -38,6 +63,7 @@ interface SlotRuntime {
   durationSeconds?: number
   kind: AudioTrackProjection['kind']
   source?: AudioBufferSourceNode
+  streamSession?: StreamPlaybackSession
   gainNode: GainNode
   eqNodes: BiquadFilterNode[]
   pannerNode?: PannerNode
@@ -89,6 +115,7 @@ export class WebAudioAudioRuntime {
 
   private readonly bufferCache = new Map<string, Promise<AudioBuffer>>()
   private readonly bufferByteSizes = new Map<string, number>()
+  private readonly bufferKinds = new Map<string, AudioTrackProjection['kind']>()
   private readonly solidBankCache = new Map<string, Promise<Uint8Array>>()
   private readonly solidBankResolved = new Map<string, Uint8Array>()
   private projection = createInitialAudioProjection()
@@ -113,7 +140,7 @@ export class WebAudioAudioRuntime {
         return []
       const duration = slot.durationSeconds ?? 0
       const position = this.positionSeconds(slot, clock)
-      const state = track.state === 'paused' ? 'paused' : slot.pendingStart ? 'pending' : !slot.source ? 'stopped' : this.context?.state !== 'running' ? 'suspended' : slot.startedAt !== undefined && clock < slot.startedAt ? 'scheduled' : 'playing'
+      const state = track.state === 'paused' ? 'paused' : slot.pendingStart ? 'pending' : (!slot.source && !slot.streamSession) ? 'stopped' : this.context?.state !== 'running' ? 'suspended' : slot.startedAt !== undefined && clock < slot.startedAt ? 'scheduled' : 'playing'
       const bus = this.buses[track.kind]
       const spatial = slot.resolvedSpatial
       return [{
@@ -237,7 +264,7 @@ export class WebAudioAudioRuntime {
       return
     }
 
-    if (change.assetId.startsWith('locale:')) {
+    if (change.assetId.startsWith('locale:') || change.assetId.startsWith('bundle:')) {
       this.clearBufferCache()
       this.clearSolidBankCache()
       for (const slot of this.getAllSlots()) {
@@ -252,11 +279,12 @@ export class WebAudioAudioRuntime {
       if (key === assetKey || key.startsWith(`${assetKey}::`)) {
         this.bufferCache.delete(key)
         this.bufferByteSizes.delete(key)
+        this.bufferKinds.delete(key)
       }
     }
-    if (change.record?.type === 'data' || change.assetId.startsWith('data:') || assetKey.includes('__quaaudio__')) {
+    if (change.type === 'removed' || change.record?.type === 'data' || change.assetId.startsWith('data:') || assetKey.includes('__quaaudio__')) {
       for (const key of [...this.solidBankCache.keys()]) {
-        if (key === assetKey || key.startsWith(`${assetKey}::`)) {
+        if (key === assetKey || key.startsWith(`${assetKey}::`) || (change.type === 'removed' && assetKey.includes('__quaaudio__'))) {
           this.evictSolidBankEntry(key)
         }
       }
@@ -400,7 +428,7 @@ export class WebAudioAudioRuntime {
       slot.currentTrack = projection
       slot.controlSignature = controlSignature
       slot.fxSignature = fxSignature
-      if (slot.source) {
+      if (slot.source || slot.streamSession) {
         this.pauseSlot(slot, projection)
       }
       this.applyTrackFx(slot, projection)
@@ -412,6 +440,7 @@ export class WebAudioAudioRuntime {
       && slot.currentTrack.seekMs === projection.seekMs
       && slot.currentTrack.playAt === projection.playAt
       && !slot.source
+      && !slot.streamSession
     const seekingSameTrack = slot.currentTrack?.id === projection.id
       && slot.currentTrack.assetKey === projection.assetKey
       && projection.seekMs !== undefined
@@ -425,7 +454,7 @@ export class WebAudioAudioRuntime {
         this.applyTrackFx(slot, projection)
         slot.fxSignature = fxSignature
       }
-      if (!slot.source) {
+      if (!slot.source && !slot.streamSession) {
         const shouldEmitEnded = slot.stopReason !== 'stopped' || previousTrack?.id !== projection.id
         slot.pendingStart = false
         slot.stopReason = 'stopped'
@@ -441,14 +470,29 @@ export class WebAudioAudioRuntime {
       return
     }
 
-    const needsSource = !slot.source
+    const needsSource = (!slot.source && !slot.streamSession)
       || slot.staleBuffer
       || slot.targetPackageKey !== targetPackageKey
       || slot.controlSignature !== controlSignature
       || resumingPausedTrack
 
     if (needsSource) {
+      const replacedTrack = kind === 'voice'
+        && slot.currentTrack
+        && slot.currentTrack.id !== projection.id
+        && slot.currentTrack.state !== 'stopped'
+        ? slot.currentTrack
+        : undefined
       this.stopSlot(slot, 0, 'replaced', true)
+      if (replacedTrack && this.projection.voices.some(track => track.id === replacedTrack.id)) {
+        const replacedReason = replacedTrack.state === 'stopping' ? 'stopped' : 'interrupted'
+        void this.callbacks.emit(
+          replacedReason === 'interrupted'
+            ? AudioRenderToLogicEvents.INTERRUPTED
+            : AudioRenderToLogicEvents.ENDED,
+          this.createTrackPayload(replacedTrack, replacedReason),
+        )
+      }
       const started = await this.startTrackSource(kind, projection, slot, bus, context, resumingPausedTrack ? slot.offsetSeconds : undefined, targetPackageIds, resumingPausedTrack || seekingSameTrack)
       if (!started)
         return
@@ -466,17 +510,17 @@ export class WebAudioAudioRuntime {
 
     slot.currentTrack = projection
     if (projection.state === 'playing') {
-      if (slot.pendingStart && slot.source && this.unlocked) {
+      if (slot.pendingStart && (slot.source || slot.streamSession) && this.unlocked) {
         this.startSlot(slot, projection)
       }
-      else if (slot.source && slot.currentTrack?.state !== 'playing' && this.unlocked) {
+      else if ((slot.source || slot.streamSession) && slot.currentTrack?.state !== 'playing' && this.unlocked) {
         this.startSlot(slot, projection)
       }
     }
   }
 
   private async startTrackSource(
-    _kind: AudioTrackProjection['kind'],
+    kind: AudioTrackProjection['kind'],
     projection: AudioTrackProjection,
     slot: SlotRuntime,
     bus: BusRuntime,
@@ -487,8 +531,87 @@ export class WebAudioAudioRuntime {
   ): Promise<boolean> {
     const generation = ++slot.generation
     const targetPackageKey = createTargetPackageKey(targetPackageIds)
-    const buffer = await this.loadBuffer(projection.assetKey, targetPackageIds)
-    if (this.destroyed || generation !== slot.generation || !buffer) {
+
+    // Record track identity immediately before async decoding so rapid USER_ADVANCE / skip
+    // interrupts during decode are never lost.
+    slot.currentTrack = projection
+    slot.assetKey = projection.assetKey
+    slot.targetPackageKey = targetPackageKey
+    slot.pendingStart = true
+    slot.startedAt = undefined
+    slot.stopReason = undefined
+    slot.resumeStart = skipFadeIn
+
+    let media: { mode: 'buffer', buffer: AudioBuffer } | { mode: 'qaa-stream', qaaBytes: Uint8Array, durationSeconds: number } | null
+    try {
+      media = await this.loadTrackMedia(
+        kind,
+        projection.assetKey,
+        targetPackageIds,
+        () => this.destroyed || generation !== slot.generation,
+      )
+    }
+    catch (error) {
+      if (!this.destroyed && generation === slot.generation) {
+        slot.currentTrack = undefined
+        slot.pendingStart = false
+        void this.callbacks.emit(AudioRenderToLogicEvents.ERROR, {
+          message: error instanceof Error ? error.message : `Failed to load audio track "${projection.assetKey}"`,
+          error,
+          trackId: projection.id,
+        })
+      }
+      return false
+    }
+
+    if (!media || this.destroyed || generation !== slot.generation) {
+      return false
+    }
+
+    const rawOffsetSeconds = resumeOffsetSeconds !== undefined
+      ? Math.max(0, resumeOffsetSeconds)
+      : Math.max(0, projection.seekMs ?? projection.offsetMs ?? 0) / 1000
+
+    if (media.mode === 'qaa-stream') {
+      let stream: QuaAudioWebStream
+      try {
+        stream = await openQuaAudioWebStream(media.qaaBytes)
+      }
+      catch (error) {
+        if (!this.destroyed && generation === slot.generation) {
+          slot.currentTrack = undefined
+          slot.pendingStart = false
+          void this.callbacks.emit(AudioRenderToLogicEvents.ERROR, {
+            message: error instanceof Error ? error.message : `Failed to open QuaAudio stream "${projection.assetKey}"`,
+            error,
+            trackId: projection.id,
+          })
+        }
+        return false
+      }
+
+      if (this.destroyed || generation !== slot.generation) {
+        stream.close()
+        return false
+      }
+
+      const duration = stream.durationSeconds
+      slot.durationSeconds = duration
+      slot.offsetSeconds = projection.loop && duration > 0 ? rawOffsetSeconds % duration : rawOffsetSeconds
+      this.applyTrackFx(slot, projection)
+      this.connectSlotOutputChain(slot, bus)
+
+      const session = this.createStreamSession(slot, stream, projection, context, generation)
+      slot.streamSession = session
+      slot.pendingStart = !this.unlocked || projection.state !== 'playing'
+      if (this.unlocked && projection.state === 'playing') {
+        this.startSlot(slot, projection)
+      }
+      return true
+    }
+
+    const buffer = media.buffer
+    if (!buffer) {
       return false
     }
 
@@ -501,13 +624,9 @@ export class WebAudioAudioRuntime {
     this.applyTrackFx(slot, projection)
     this.connectSlotNodes(slot, bus, source)
 
-    const offsetSeconds = resumeOffsetSeconds !== undefined
-      ? Math.max(0, resumeOffsetSeconds)
-      : Math.max(0, projection.seekMs ?? projection.offsetMs ?? 0) / 1000
-
     // BufferSource clamps an offset beyond its buffer rather than preserving
     // the loop phase. A long-running loop must resume at its content position.
-    slot.offsetSeconds = projection.loop && buffer.duration > 0 ? offsetSeconds % buffer.duration : offsetSeconds
+    slot.offsetSeconds = projection.loop && buffer.duration > 0 ? rawOffsetSeconds % buffer.duration : rawOffsetSeconds
     slot.resumeStart = skipFadeIn
     slot.currentTrack = projection
     slot.pendingStart = !this.unlocked || projection.state !== 'playing'
@@ -533,6 +652,7 @@ export class WebAudioAudioRuntime {
       slot.currentTrack = undefined
       slot.source = undefined
       slot.pendingStart = false
+      this.evictBuffersIfNeeded()
 
       void this.callbacks.emit(
         reason === 'interrupted'
@@ -549,8 +669,171 @@ export class WebAudioAudioRuntime {
     return true
   }
 
+  private createStreamSession(
+    slot: SlotRuntime,
+    stream: QuaAudioWebStream,
+    projection: AudioTrackProjection,
+    context: AudioContext,
+    generation: number,
+  ): StreamPlaybackSession {
+    const scheduledNodes = new Set<AudioBufferSourceNode>()
+    const session: StreamPlaybackSession = {
+      stream,
+      scheduledNodes,
+      nextContextTime: 0,
+      eofReached: false,
+      started: false,
+      stopping: false,
+      pump: () => {
+        if (this.destroyed || generation !== slot.generation || slot.streamSession !== session || stream.closed || session.stopping) {
+          return
+        }
+        while (scheduledNodes.size < 2 && !session.eofReached) {
+          if (session.stopAtContextTime !== undefined && session.nextContextTime >= session.stopAtContextTime) {
+            break
+          }
+          let chunk = stream.readChunkAudioBuffer(context)
+          if (!chunk) {
+            const loop = slot.currentTrack?.loop ?? projection.loop ?? false
+            if (loop && stream.totalSamples > 0) {
+              stream.seekToSample(0)
+              chunk = stream.readChunkAudioBuffer(context)
+            }
+            if (!chunk) {
+              session.eofReached = true
+              break
+            }
+          }
+          const node = context.createBufferSource()
+          node.buffer = chunk
+          node.loop = false
+          const rate = Math.max(0.25, slot.playbackRate || 1)
+          node.playbackRate.setValueAtTime(rate, context.currentTime)
+          node.connect(slot.gainNode)
+
+          const startWhen = Math.max(context.currentTime, session.nextContextTime)
+          node.onended = () => {
+            try {
+              node.disconnect()
+            }
+            catch {
+              // Ignore disconnect errors on ended buffer sources.
+            }
+            scheduledNodes.delete(node)
+            if (slot.source === node) {
+              slot.source = scheduledNodes.values().next().value
+            }
+            if (this.destroyed || generation !== slot.generation || slot.streamSession !== session) {
+              return
+            }
+            if (!session.stopping && !session.eofReached) {
+              session.pump()
+            }
+            if (scheduledNodes.size === 0 && (session.eofReached || session.stopping)) {
+              const current = slot.currentTrack
+              session.close()
+              slot.streamSession = undefined
+              slot.source = undefined
+              slot.pendingStart = false
+              if (!current) {
+                return
+              }
+              const reason = slot.stopReason || 'natural'
+              if (reason === 'paused') {
+                return
+              }
+              const payload = this.createTrackPayload(current, reason)
+              slot.currentTrack = undefined
+              void this.callbacks.emit(
+                reason === 'interrupted'
+                  ? AudioRenderToLogicEvents.INTERRUPTED
+                  : AudioRenderToLogicEvents.ENDED,
+                payload,
+              )
+            }
+          }
+
+          try {
+            node.start(startWhen, 0)
+            if (session.stopAtContextTime !== undefined) {
+              node.stop(session.stopAtContextTime)
+            }
+            scheduledNodes.add(node)
+            if (!slot.source) {
+              slot.source = node
+            }
+            session.nextContextTime = startWhen + chunk.duration / rate
+          }
+          catch {
+            try {
+              node.disconnect()
+            }
+            catch {}
+            break
+          }
+        }
+      },
+      rescheduleFromOffset: (now, offsetSeconds, rate, loop) => {
+        if (stream.closed || session.stopping) {
+          return
+        }
+        for (const node of [...scheduledNodes]) {
+          node.onended = null
+          try {
+            node.stop()
+          }
+          catch {}
+          try {
+            node.disconnect()
+          }
+          catch {}
+        }
+        scheduledNodes.clear()
+        slot.source = undefined
+        const duration = stream.durationSeconds
+        const normalizedOffset = loop && duration > 0 ? offsetSeconds % duration : Math.min(offsetSeconds, duration || offsetSeconds)
+        stream.seekSeconds(normalizedOffset)
+        slot.playbackRate = rate
+        session.eofReached = false
+        session.nextContextTime = now
+        session.pump()
+      },
+      stopAllNodes: (when) => {
+        if (when !== undefined) {
+          session.stopping = true
+          session.stopAtContextTime = when
+          for (const node of scheduledNodes) {
+            try {
+              node.stop(when)
+            }
+            catch {}
+          }
+          return
+        }
+        for (const node of [...scheduledNodes]) {
+          node.onended = null
+          try {
+            node.stop()
+          }
+          catch {}
+          try {
+            node.disconnect()
+          }
+          catch {}
+        }
+        scheduledNodes.clear()
+        slot.source = undefined
+      },
+      close: () => {
+        session.stopAllNodes()
+        stream.close()
+      },
+    }
+    return session
+  }
+
   private startSlot(slot: SlotRuntime, projection: AudioTrackProjection): void {
-    if (!slot.source || slot.currentTrack?.id !== projection.id) {
+    if ((!slot.source && !slot.streamSession) || slot.currentTrack?.id !== projection.id) {
       return
     }
 
@@ -570,8 +853,25 @@ export class WebAudioAudioRuntime {
     }
 
     this.scheduleAutomation(gainNode, projection.automation || [])
+    if (slot.streamSession) {
+      try {
+        slot.streamSession.stream.seekSeconds(slot.offsetSeconds)
+        slot.streamSession.nextContextTime = startAt
+        slot.streamSession.started = true
+        slot.streamSession.eofReached = false
+        slot.streamSession.pump()
+        slot.pendingStart = false
+        slot.startedAt = startAt
+        slot.resumeStart = false
+      }
+      catch {
+        // Ignore races with rapid restarts.
+      }
+      return
+    }
+
     try {
-      slot.source.start(startAt, slot.offsetSeconds)
+      slot.source!.start(startAt, slot.offsetSeconds)
       slot.pendingStart = false
       slot.startedAt = startAt
       slot.resumeStart = false
@@ -586,7 +886,7 @@ export class WebAudioAudioRuntime {
   }
 
   private pauseSlot(slot: SlotRuntime, projection: AudioTrackProjection): void {
-    if (!slot.source) {
+    if (!slot.source && !slot.streamSession) {
       return
     }
 
@@ -597,11 +897,17 @@ export class WebAudioAudioRuntime {
     slot.pendingStart = false
     slot.generation += 1
 
-    try {
-      slot.source.stop()
+    if (slot.streamSession) {
+      slot.streamSession.close()
+      slot.streamSession = undefined
     }
-    catch {
-      // Ignore stop races.
+    else if (slot.source) {
+      try {
+        slot.source.stop()
+      }
+      catch {
+        // Ignore stop races.
+      }
     }
 
     slot.source = undefined
@@ -620,9 +926,10 @@ export class WebAudioAudioRuntime {
       slot.generation += 1
     }
 
-    if (!slot.source) {
+    if (!slot.source && !slot.streamSession) {
       if (clearTrack) {
         slot.currentTrack = undefined
+        this.evictBuffersIfNeeded()
       }
       return
     }
@@ -631,30 +938,43 @@ export class WebAudioAudioRuntime {
     const gainNode = slot.gainNode.gain
     gainNode.cancelScheduledValues(now)
 
-    if (fadeOutMs > 0) {
+    if (fadeOutMs > 0 && !clearTrack) {
       gainNode.setValueAtTime(gainNode.value, now)
       gainNode.linearRampToValueAtTime(0, now + fadeOutMs / 1000)
       // Schedule against the same audio clock as the envelope. A JS timer
       // reading slot.source later can stop a replacement after a fast jump.
-      try {
-        slot.source.stop(now + fadeOutMs / 1000)
+      if (slot.streamSession) {
+        slot.streamSession.stopAllNodes(now + fadeOutMs / 1000)
       }
-      catch {
-        // The source may already have ended.
+      else if (slot.source) {
+        try {
+          slot.source.stop(now + fadeOutMs / 1000)
+        }
+        catch {
+          // The source may already have ended.
+        }
       }
     }
     else {
       gainNode.setValueAtTime(0, now)
-      try {
-        slot.source.stop()
+      if (slot.streamSession) {
+        slot.streamSession.close()
+        slot.streamSession = undefined
+        slot.source = undefined
       }
-      catch {
-        // Ignore stop races.
+      else if (slot.source) {
+        try {
+          slot.source.stop()
+        }
+        catch {
+          // Ignore stop races.
+        }
       }
     }
 
     if (clearTrack) {
       slot.currentTrack = undefined
+      this.evictBuffersIfNeeded()
     }
   }
 
@@ -697,13 +1017,18 @@ export class WebAudioAudioRuntime {
     }
   }
 
-  private connectSlotNodes(slot: SlotRuntime, bus: BusRuntime, source: AudioBufferSourceNode): void {
-    source.disconnect()
+  private connectSlotOutputChain(slot: SlotRuntime, bus: BusRuntime): void {
     slot.gainNode.disconnect()
     slot.eqNodes.forEach(node => node.disconnect())
     slot.pannerNode?.disconnect()
     const tail: AudioNode[] = slot.resolvedSpatial?.enabled && slot.pannerNode ? [slot.pannerNode, bus.input] : [bus.input]
-    connectChain([source, slot.gainNode, ...slot.eqNodes, ...tail])
+    connectChain([slot.gainNode, ...slot.eqNodes, ...tail])
+  }
+
+  private connectSlotNodes(slot: SlotRuntime, bus: BusRuntime, source: AudioBufferSourceNode): void {
+    source.disconnect()
+    this.connectSlotOutputChain(slot, bus)
+    source.connect(slot.gainNode)
   }
 
   private applyTrackFx(slot: SlotRuntime, projection: AudioTrackProjection): void {
@@ -714,16 +1039,28 @@ export class WebAudioAudioRuntime {
     gainNode.setValueAtTime(dbToGain(projection.gainDb ?? 0), now)
 
     const rate = projection.playbackRate ?? 1
-    if (slot.playbackRate !== rate) {
+    const rateChanged = slot.playbackRate !== rate
+    if (rateChanged) {
       slot.offsetSeconds = this.positionSeconds(slot, now)
       if (slot.startedAt !== undefined)
         slot.startedAt = Math.max(now, slot.startedAt)
       slot.playbackRate = rate
     }
-    slot.source?.playbackRate.setValueAtTime(rate, now)
+    if (slot.streamSession) {
+      if (rateChanged && slot.streamSession.started && slot.startedAt !== undefined && now >= slot.startedAt) {
+        slot.streamSession.rescheduleFromOffset(now, slot.offsetSeconds, rate, projection.loop ?? false)
+      }
+    }
+    else {
+      slot.source?.playbackRate.setValueAtTime(rate, now)
+    }
     this.applyEqChain(slot.eqNodes, projection.eq || [])
     this.applySpatialNode(slot, projection, context)
-    if (slot.source) {
+    if (slot.streamSession) {
+      const bus = this.getOrCreateBus(projection.kind, context)
+      this.connectSlotOutputChain(slot, bus)
+    }
+    else if (slot.source) {
       const bus = this.getOrCreateBus(projection.kind, context)
       this.connectSlotNodes(slot, bus, slot.source)
     }
@@ -875,22 +1212,52 @@ export class WebAudioAudioRuntime {
     }
   }
 
-  private async loadBuffer(assetKey: string, targetPackageIds?: WebAssetTargetPackageId): Promise<AudioBuffer> {
+  private async loadTrackMedia(
+    kind: AudioTrackProjection['kind'],
+    assetKey: string,
+    targetPackageIds?: WebAssetTargetPackageId,
+    isStale?: () => boolean,
+  ): Promise<{ mode: 'buffer', buffer: AudioBuffer } | { mode: 'qaa-stream', qaaBytes: Uint8Array, durationSeconds: number } | null> {
     const cacheKey = `${assetKey}::${createTargetPackageKey(targetPackageIds)}`
     const cached = this.bufferCache.get(cacheKey)
     if (cached) {
+      this.bufferKinds.set(cacheKey, kind === 'sfx' ? 'sfx' : (this.bufferKinds.get(cacheKey) ?? kind))
       this.touchBufferCache(cacheKey, cached)
-      return cached
+      return { mode: 'buffer', buffer: await cached }
+    }
+
+    const assets = this.assets()
+    if (!assets) {
+      throw new Error('Audio runtime requires assets access.')
+    }
+
+    const asset = await getAssetWithTargetPackages(assets, 'audio', assetKey, targetPackageIds)
+    if (this.destroyed || isStale?.()) {
+      return null
+    }
+    const context = this.ensureContext()
+
+    // Long standalone `.qaa` tracks (e.g. >= 15s BGM / ambient) use O(1)-memory cluster streaming
+    // instead of decoding full-track multi-dozen-MiB AudioBuffers into WASM & bufferCache.
+    if (isQuaAudio(asset.data) && typeof context.createBuffer === 'function') {
+      const header = inspectQuaAudio(asset.data)
+      if (header.durationSeconds >= STREAMING_QAA_THRESHOLD_SECONDS) {
+        return {
+          mode: 'qaa-stream',
+          qaaBytes: asset.data,
+          durationSeconds: header.durationSeconds,
+        }
+      }
+    }
+
+    // Re-check cache in case a concurrent request populated it while `getAssetWithTargetPackages` awaited.
+    const concurrentCached = this.bufferCache.get(cacheKey)
+    if (concurrentCached) {
+      this.touchBufferCache(cacheKey, concurrentCached)
+      return { mode: 'buffer', buffer: await concurrentCached }
     }
 
     const promise = (async () => {
-      const assets = this.assets()
-      if (!assets) {
-        throw new Error('Audio runtime requires assets access.')
-      }
-
-      const asset = await getAssetWithTargetPackages(assets, 'audio', assetKey, targetPackageIds)
-      const context = this.ensureContext()
       if (isQuaAudioPayload(asset.data)) {
         return await decodeQuaAudioToAudioBuffer(context, asset.data, async (bankDataName) => {
           const bankKey = `${bankDataName}::${createTargetPackageKey(targetPackageIds)}`
@@ -924,20 +1291,27 @@ export class WebAudioAudioRuntime {
       return await context.decodeAudioData(bytes)
     })().then((buffer) => {
       if (this.bufferCache.get(cacheKey) === promise) {
-        this.bufferByteSizes.set(cacheKey, buffer.length * buffer.numberOfChannels * 4)
+        const channels = typeof buffer?.numberOfChannels === 'number' ? buffer.numberOfChannels : 2
+        const length = typeof buffer?.length === 'number'
+          ? buffer.length
+          : Math.round((buffer?.duration ?? 0) * (context.sampleRate || 48000))
+        this.bufferByteSizes.set(cacheKey, Math.max(0, length * channels * 4))
+        this.bufferKinds.set(cacheKey, kind)
         this.evictBuffersIfNeeded(cacheKey)
       }
       return buffer
     })
 
     this.bufferCache.set(cacheKey, promise)
+    this.bufferKinds.set(cacheKey, kind)
     promise.catch(() => {
       if (this.bufferCache.get(cacheKey) === promise) {
         this.bufferCache.delete(cacheKey)
         this.bufferByteSizes.delete(cacheKey)
+        this.bufferKinds.delete(cacheKey)
       }
     })
-    return promise
+    return { mode: 'buffer', buffer: await promise }
   }
 
   private touchBufferCache(key: string, promise: Promise<AudioBuffer>): void {
@@ -947,6 +1321,11 @@ export class WebAudioAudioRuntime {
     if (size !== undefined) {
       this.bufferByteSizes.delete(key)
       this.bufferByteSizes.set(key, size)
+    }
+    const kind = this.bufferKinds.get(key)
+    if (kind !== undefined) {
+      this.bufferKinds.delete(key)
+      this.bufferKinds.set(key, kind)
     }
   }
 
@@ -960,32 +1339,73 @@ export class WebAudioAudioRuntime {
     }
   }
 
-  private evictBuffersIfNeeded(pinnedKey: string): void {
-    let totalBytes = 0
-    for (const size of this.bufferByteSizes.values()) {
-      totalBytes += size
+  private evictBuffersIfNeeded(pinnedKey?: string): void {
+    const activeKeys = new Set<string>()
+    if (pinnedKey) {
+      activeKeys.add(pinnedKey)
     }
-    if (totalBytes <= MAX_BUFFER_CACHE_BYTES) {
-      return
-    }
-    const activeKeys = new Set<string>([pinnedKey])
     for (const slot of this.getAllSlots()) {
       if (slot.currentTrack && slot.currentTrack.state !== 'stopped' && slot.assetKey) {
         activeKeys.add(`${slot.assetKey}::${slot.targetPackageKey ?? ''}`)
       }
     }
-    for (const key of [...this.bufferCache.keys()]) {
-      if (totalBytes <= MAX_BUFFER_CACHE_BYTES) {
-        break
-      }
+
+    const idleVoiceKeys: string[] = []
+    let idleVoiceBytes = 0
+    const idleSfxKeys: string[] = []
+    let idleSfxBytes = 0
+    const idleMusicKeys: string[] = []
+    let idleMusicBytes = 0
+
+    for (const key of this.bufferCache.keys()) {
       if (activeKeys.has(key)) {
         continue
       }
       const size = this.bufferByteSizes.get(key) ?? 0
-      this.bufferCache.delete(key)
-      this.bufferByteSizes.delete(key)
-      totalBytes -= size
+      const kind = this.bufferKinds.get(key) ?? 'sfx'
+      if (kind === 'voice') {
+        idleVoiceKeys.push(key)
+        idleVoiceBytes += size
+      }
+      else if (kind === 'sfx') {
+        idleSfxKeys.push(key)
+        idleSfxBytes += size
+      }
+      else {
+        idleMusicKeys.push(key)
+        idleMusicBytes += size
+      }
     }
+
+    // 1. One-shot dialogue voices: keep at most 2 recent idle buffers (capped at 8 MiB)
+    // so historical voice lines never accumulate to 64 MiB or evict reusable SFX.
+    while (
+      idleVoiceKeys.length > MAX_VOICE_IDLE_BUFFERS
+      || (idleVoiceKeys.length > 0 && idleVoiceBytes > MAX_VOICE_IDLE_CACHE_BYTES)
+    ) {
+      const victim = idleVoiceKeys.shift()!
+      idleVoiceBytes -= this.deleteBufferCacheEntry(victim)
+    }
+
+    // 2. Reusable SFX pool: isolated 16 MiB idle budget, unaffected by BGM size or voice count.
+    while (idleSfxKeys.length > 0 && idleSfxBytes > MAX_SFX_BUFFER_CACHE_BYTES) {
+      const victim = idleSfxKeys.shift()!
+      idleSfxBytes -= this.deleteBufferCacheEntry(victim)
+    }
+
+    // 3. Non-streamed BGM / ambient idle pool: isolated 32 MiB idle budget.
+    while (idleMusicKeys.length > 0 && idleMusicBytes > MAX_MUSIC_BUFFER_CACHE_BYTES) {
+      const victim = idleMusicKeys.shift()!
+      idleMusicBytes -= this.deleteBufferCacheEntry(victim)
+    }
+  }
+
+  private deleteBufferCacheEntry(key: string): number {
+    const size = this.bufferByteSizes.get(key) ?? 0
+    this.bufferCache.delete(key)
+    this.bufferByteSizes.delete(key)
+    this.bufferKinds.delete(key)
+    return size
   }
 
   private evictSolidBanksIfNeeded(pinnedKey: string): void {
@@ -1020,6 +1440,7 @@ export class WebAudioAudioRuntime {
   private clearBufferCache(): void {
     this.bufferCache.clear()
     this.bufferByteSizes.clear()
+    this.bufferKinds.clear()
   }
 
   private clearSolidBankCache(): void {
@@ -1135,7 +1556,7 @@ export class WebAudioAudioRuntime {
 
   private async startPendingSources(): Promise<void> {
     await Promise.all(this.getAllSlots().map(async (slot) => {
-      if (!slot?.source || !slot.currentTrack || !slot.pendingStart || slot.currentTrack.state !== 'playing') {
+      if ((!slot?.source && !slot?.streamSession) || !slot.currentTrack || !slot.pendingStart || slot.currentTrack.state !== 'playing') {
         return
       }
       this.startSlot(slot, slot.currentTrack)

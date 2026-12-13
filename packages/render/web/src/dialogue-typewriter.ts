@@ -7,8 +7,9 @@ import type {
   RichTextSpanProjection,
   ViewDialogueProjection,
 } from '@quajs/render-core'
+import { decodeQuaAudioToAudioBuffer, isQuaAudioPayload } from '@quajs/quaaudio/web-audio'
 import { isRichTextDocument } from '@quajs/render-core'
-import { runtimePackageCandidatesFromMetadata, WebAssetUrlHandle } from './assets'
+import { getAssetWithTargetPackages, runtimePackageCandidatesFromMetadata, WebAssetUrlHandle } from './assets'
 
 export interface DialogueTypewriterRuntimeOptions {
   getAssets?: () => QuaAssets | undefined
@@ -38,6 +39,7 @@ interface ActiveDialogueReveal {
 
 const DEFAULT_CHARACTERS_PER_SECOND = 36
 const MIN_REFRESH_DELAY_MS = 16
+const MAX_FALLBACK_AUDIO_ELEMENTS = 4
 
 export class DialogueTypewriterRuntime {
   private active?: ActiveDialogueReveal
@@ -45,6 +47,11 @@ export class DialogueTypewriterRuntime {
   private soundHandle?: WebAssetUrlHandle
   private soundUrl?: string
   private soundSignature?: string
+  private audioContext?: AudioContext
+  private decodedSoundBuffer?: AudioBuffer
+  private pendingSoundDecode?: Promise<AudioBuffer | undefined>
+  private fallbackAudioPool: HTMLAudioElement[] = []
+  private fallbackAudioCursor = 0
 
   constructor(private readonly options: DialogueTypewriterRuntimeOptions = {}) {}
 
@@ -53,6 +60,7 @@ export class DialogueTypewriterRuntime {
     if (!dialogue.visible || !typewriter) {
       this.clearRefreshTimer()
       this.active = undefined
+      this.disposeSoundHandle()
       return {
         dialogue: dialogue as ViewDialogueProjection,
         revealing: false,
@@ -126,6 +134,11 @@ export class DialogueTypewriterRuntime {
     this.clearRefreshTimer()
     this.active = undefined
     this.disposeSoundHandle()
+    this.disposeFallbackAudioPool()
+    if (this.audioContext) {
+      void this.audioContext.close().catch(() => {})
+      this.audioContext = undefined
+    }
   }
 
   private getNow(): number {
@@ -165,6 +178,43 @@ export class DialogueTypewriterRuntime {
     if (active.lastSoundAt > 0 && now - active.lastSoundAt < intervalMs) {
       return
     }
+    const volume = clamp(dbToGain(sound.gainDb ?? 0), 0, 1)
+    const playbackRate = sound.playbackRate && Number.isFinite(sound.playbackRate) && sound.playbackRate > 0
+      ? sound.playbackRate
+      : 1
+
+    if (this.hasWebAudioSupport()) {
+      this.prepareWebAudioSound(sound)
+      if (!this.decodedSoundBuffer || !this.audioContext) {
+        return
+      }
+      if (this.audioContext.state === 'suspended') {
+        void this.audioContext.resume().catch(() => {})
+      }
+      if (this.audioContext.state === 'running') {
+        try {
+          const source = this.audioContext.createBufferSource()
+          const gainNode = this.audioContext.createGain()
+          source.buffer = this.decodedSoundBuffer
+          source.playbackRate.setValueAtTime(playbackRate, this.audioContext.currentTime)
+          gainNode.gain.setValueAtTime(volume, this.audioContext.currentTime)
+          source.connect(gainNode)
+          gainNode.connect(this.audioContext.destination)
+          source.onended = () => {
+            source.disconnect()
+            gainNode.disconnect()
+          }
+          source.start(0)
+          active.lastSoundCharacter = visibleCharacters
+          active.lastSoundAt = now
+        }
+        catch {
+          // Ignore transient WebAudio race conditions during rapid teardown.
+        }
+      }
+      return
+    }
+
     const url = this.resolveSoundUrl(sound)
     if (!url) {
       return
@@ -173,13 +223,16 @@ export class DialogueTypewriterRuntime {
     if (!document) {
       return
     }
-    const audio = document.createElement('audio')
-    audio.preload = 'auto'
+    const audio = this.acquireFallbackAudioElement(document)
     audio.src = url
-    audio.volume = clamp(dbToGain(sound.gainDb ?? 0), 0, 1)
-    audio.playbackRate = sound.playbackRate && Number.isFinite(sound.playbackRate) && sound.playbackRate > 0
-      ? sound.playbackRate
-      : 1
+    audio.volume = volume
+    audio.playbackRate = playbackRate
+    try {
+      audio.currentTime = 0
+    }
+    catch {
+      // Unloaded media elements may reject setting currentTime before metadata arrives.
+    }
     active.lastSoundCharacter = visibleCharacters
     active.lastSoundAt = now
     void audio.play().catch(() => {})
@@ -187,9 +240,119 @@ export class DialogueTypewriterRuntime {
 
   private prepareTypewriterSound(sound: Readonly<DialogueTypewriterSoundProjection> | undefined): void {
     if (!sound?.assetKey) {
+      this.disposeSoundHandle()
+      return
+    }
+    if (this.hasWebAudioSupport()) {
+      this.prepareWebAudioSound(sound)
       return
     }
     this.resolveSoundUrl(sound)
+  }
+
+  private hasWebAudioSupport(): boolean {
+    const Ctor = globalThis.AudioContext
+      || (globalThis as typeof globalThis & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    return typeof Ctor === 'function'
+  }
+
+  private ensureAudioContext(): AudioContext | undefined {
+    if (this.audioContext && this.audioContext.state !== 'closed') {
+      return this.audioContext
+    }
+    const Ctor = globalThis.AudioContext
+      || (globalThis as typeof globalThis & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctor) {
+      return undefined
+    }
+    this.audioContext = new Ctor({ latencyHint: 'interactive' })
+    return this.audioContext
+  }
+
+  private prepareWebAudioSound(sound: Readonly<DialogueTypewriterSoundProjection>): void {
+    const signature = JSON.stringify({
+      mode: 'webaudio',
+      assetKey: sound.assetKey,
+      contentPackageId: sound.contentPackageId,
+      metadata: sound.metadata || {},
+    })
+    if (this.soundSignature === signature) {
+      return
+    }
+    this.disposeSoundHandle()
+    this.soundSignature = signature
+    const assets = this.options.getAssets?.()
+    const context = this.ensureAudioContext()
+    if (!assets || !context) {
+      return
+    }
+    const targetPackages = runtimePackageCandidatesFromMetadata({
+      ...(sound.metadata || {}),
+      ...(sound.contentPackageId ? { contentPackageId: sound.contentPackageId } : {}),
+    })
+    const decodeTask = (async () => {
+      const asset = await getAssetWithTargetPackages(assets, 'audio', sound.assetKey, targetPackages)
+      if (this.soundSignature !== signature) {
+        return undefined
+      }
+      if (isQuaAudioPayload(asset.data)) {
+        return await decodeQuaAudioToAudioBuffer(context, asset.data, async (bankName) => {
+          const bankAsset = await getAssetWithTargetPackages(assets, 'data', bankName, targetPackages)
+          return bankAsset.data
+        })
+      }
+      const slice = asset.data.buffer.slice(
+        asset.data.byteOffset,
+        asset.data.byteOffset + asset.data.byteLength,
+      ) as ArrayBuffer
+      return await context.decodeAudioData(slice)
+    })()
+      .then((buffer) => {
+        if (this.soundSignature === signature && buffer) {
+          this.decodedSoundBuffer = buffer
+        }
+        return buffer
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.pendingSoundDecode === decodeTask) {
+          this.pendingSoundDecode = undefined
+        }
+      })
+    this.pendingSoundDecode = decodeTask
+  }
+
+  private acquireFallbackAudioElement(document: Document): HTMLAudioElement {
+    if (this.fallbackAudioPool.length < MAX_FALLBACK_AUDIO_ELEMENTS) {
+      const audio = document.createElement('audio')
+      audio.preload = 'auto'
+      this.fallbackAudioPool.push(audio)
+      return audio
+    }
+    const audio = this.fallbackAudioPool[this.fallbackAudioCursor % this.fallbackAudioPool.length]!
+    this.fallbackAudioCursor = (this.fallbackAudioCursor + 1) % this.fallbackAudioPool.length
+    try {
+      audio.pause()
+    }
+    catch {
+      // Ignore pause errors on detached elements.
+    }
+    return audio
+  }
+
+  private disposeFallbackAudioPool(): void {
+    for (const audio of this.fallbackAudioPool) {
+      try {
+        audio.pause()
+        audio.removeAttribute('src')
+        audio.load?.()
+      }
+      catch {
+        // Best-effort media element teardown.
+      }
+    }
+    this.fallbackAudioPool = []
+    this.fallbackAudioCursor = 0
   }
 
   private resolveSoundUrl(sound: Readonly<DialogueTypewriterSoundProjection>): string | undefined {
@@ -221,6 +384,8 @@ export class DialogueTypewriterRuntime {
     this.soundHandle = undefined
     this.soundUrl = undefined
     this.soundSignature = undefined
+    this.decodedSoundBuffer = undefined
+    this.pendingSoundDecode = undefined
   }
 }
 

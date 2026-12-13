@@ -362,7 +362,19 @@ namespace QuaEngine.Unity
                 case "font_register":
                     var options = (JObject)args["options"]; fonts[options.Value<string>("id")] = (options.Value<string>("family"), resources[args.Value<string>("resource")].font); RefreshFonts(); break;
                 case "font_unregister": fonts.Remove(id); RefreshFonts(); break;
-                case "resource_release": if (resources.TryGetValue(id, out var released)) { if (released.texture) Destroy(released.texture); if (released.ownedAudio && released.audio) Destroy(released.audio); if (released.qlxHandle != 0) { NativeVm.CloseQlx(released.qlxHandle); released.qlxHandle = 0; } resources.Remove(id); } break;
+                case "resource_release":
+                    if (resources.TryGetValue(id, out var released))
+                    {
+                        resources.Remove(id);
+                        if (released.texture) Destroy(released.texture);
+                        if (released.audio)
+                        {
+                            if (released.ownedAudio) Destroy(released.audio);
+                            else if (!IsAudioClipReferenced(released.audio)) Resources.UnloadAsset(released.audio);
+                        }
+                        if (released.qlxHandle != 0) { NativeVm.CloseQlx(released.qlxHandle); released.qlxHandle = 0; }
+                    }
+                    break;
                 case "file_exists": return args.Value<string>("path").StartsWith("store://", StringComparison.Ordinal) ? File.Exists(StoragePath(args.Value<string>("path"))) : Resources.Load<TextAsset>(contentPrefix + "/" + ResourcePath(args.Value<string>("path"))) != null;
                 case "file_mkdir": Directory.CreateDirectory(StoragePath(args.Value<string>("path"))); break;
                 case "file_delete": File.Delete(StoragePath(args.Value<string>("path"))); break;
@@ -627,7 +639,9 @@ namespace QuaEngine.Unity
             if (path.StartsWith("store://", StringComparison.Ordinal)) return File.ReadAllBytes(StoragePath(path));
             ValidateRelative(path); var asset = Resources.Load<TextAsset>(contentPrefix + "/" + path);
             if (!asset) throw new FileNotFoundException("Missing QuaEngine packaged resource", path);
-            return asset.bytes;
+            var copy = asset.bytes;
+            Resources.UnloadAsset(asset);
+            return copy;
         }
         static string ResourcePath(string path) { if (!path.StartsWith("qua://", StringComparison.Ordinal)) throw new InvalidDataException("Invalid Unity resource scheme"); string relative = path.Substring(6); ValidateRelative(relative); return relative; }
         string StoragePath(string path)
@@ -643,13 +657,31 @@ namespace QuaEngine.Unity
         static void MoveFile(string source, string destination) { Directory.CreateDirectory(Path.GetDirectoryName(destination)); if (File.Exists(destination)) File.Replace(source, destination, null); else File.Move(source, destination); }
         static void AtomicWrite(string path, byte[] bytes) { Directory.CreateDirectory(Path.GetDirectoryName(path)); string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp"; try { File.WriteAllBytes(temp, bytes); MoveFile(temp, path); } finally { if (File.Exists(temp)) File.Delete(temp); } }
         void RemoveNode(ProjectionNode node) { foreach (var child in nodes.Values.Where(n => n && n.Rect.parent == node.Rect).ToArray()) RemoveNode(child); nodes.Remove(node.Id); node.gameObject.SetActive(false); Destroy(node.gameObject); }
+        bool IsAudioClipReferenced(AudioClip clip)
+        {
+            if (!clip) return false;
+            foreach (var r in resources.Values) if (r.audio == clip) return true;
+            foreach (var h in audio.Values) if (h.source && h.source.clip == clip) return true;
+            return false;
+        }
         void ReleaseProjection()
         {
             foreach (var mountId in mountedEmbeds.Keys.ToArray()) DisposeEmbedMount(mountId);
             mountedEmbeds.Clear();
             foreach (var item in audio.Values) { if (item.hrtfFilter && item.hrtfFilter.hrtfHandle != 0) { var h = item.hrtfFilter.hrtfHandle; item.hrtfFilter.hrtfHandle = 0; NativeVm.DestroyHrtf(h); } if (item.source) { item.source.Stop(); Destroy(item.source.gameObject); } } audio.Clear();
             foreach (var node in nodes.Values.Where(n => n && n != root).ToArray()) if (node) Destroy(node.gameObject);
-            foreach (var resource in resources.Values) { if (resource.texture) Destroy(resource.texture); if (resource.ownedAudio && resource.audio) Destroy(resource.audio); if (resource.qlxHandle != 0) { NativeVm.CloseQlx(resource.qlxHandle); resource.qlxHandle = 0; } }
+            var nonOwnedClips = new HashSet<AudioClip>();
+            foreach (var resource in resources.Values)
+            {
+                if (resource.texture) Destroy(resource.texture);
+                if (resource.audio)
+                {
+                    if (resource.ownedAudio) Destroy(resource.audio);
+                    else nonOwnedClips.Add(resource.audio);
+                }
+                if (resource.qlxHandle != 0) { NativeVm.CloseQlx(resource.qlxHandle); resource.qlxHandle = 0; }
+            }
+            foreach (var clip in nonOwnedClips) Resources.UnloadAsset(clip);
             resources.Clear(); nodes.Clear(); fonts.Clear(); buses.Clear(); stage = null;
         }
 

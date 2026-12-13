@@ -555,7 +555,9 @@ func _create_resource(args: Dictionary, bytes: PackedByteArray) -> Dictionary:
 				resource = AudioStreamOggVorbis.load_from_buffer(bytes)
 			elif bytes.slice(0, 4).get_string_from_ascii() == "RIFF":
 				resource = AudioStreamWAV.load_from_buffer(bytes)
-				audio_raw_wav[id] = bytes.duplicate()
+				# Keep the container only when HRTF cannot read the decoded PCM directly.
+				if resource and ClassDB.class_exists("QuaAudioHrtf") and (resource.format != AudioStreamWAV.FORMAT_16_BITS or not ClassDB.class_has_method("QuaAudioHrtf", "open_pcm16")):
+					audio_raw_wav[id] = bytes
 			else:
 				var stream := AudioStreamMP3.new()
 				stream.data = bytes
@@ -802,9 +804,16 @@ func _apply_audio_spatial(id: String, player: AudioStreamPlayer, sp: Dictionary)
 			entry.hrtf.set_spatial(PackedFloat64Array([0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 1.0, 10000.0, 1.0, 360.0, 360.0, 0.0, 0.0]))
 		return
 	var res_id := str(player.get_meta("resource_id", ""))
-	if entry == null and audio_raw_wav.has(res_id) and ClassDB.class_exists("QuaAudioHrtf"):
+	if entry == null and ClassDB.class_exists("QuaAudioHrtf"):
 		var hrtf = ClassDB.instantiate("QuaAudioHrtf")
-		if hrtf != null and hrtf.open_wav(audio_raw_wav[res_id]):
+		var src_res = resources.get(res_id)
+		var opened := false
+		if hrtf != null:
+			if src_res is AudioStreamWAV and src_res.format == AudioStreamWAV.FORMAT_16_BITS and hrtf.has_method("open_pcm16"):
+				opened = hrtf.open_pcm16(src_res.data, 2 if src_res.stereo else 1, src_res.mix_rate)
+			elif audio_raw_wav.has(res_id):
+				opened = hrtf.open_wav(audio_raw_wav[res_id])
+		if opened:
 			var was_playing := player.playing and not player.stream_paused
 			var cur_ms := player.get_playback_position() * 1000.0 if was_playing else 0.0
 			var gen := AudioStreamGenerator.new()
@@ -852,9 +861,9 @@ func _pump_hrtf_audio() -> void:
 			continue
 		if not entry.playing:
 			continue
-		var playback := entry.player.get_stream_playback()
+		var playback: AudioStreamPlayback = entry.player.get_stream_playback()
 		if playback is AudioStreamGeneratorPlayback:
-			var avail := playback.get_frames_available()
+			var avail: int = playback.get_frames_available()
 			if avail > 0:
 				var frames: PackedVector2Array = entry.hrtf.fill_frames(avail)
 				if frames.size() > 0:

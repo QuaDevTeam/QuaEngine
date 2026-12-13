@@ -77,12 +77,12 @@ fn decode_quaaudio_for_godot(
     banks: &MountedBankStore,
 ) -> Result<Option<Vec<u8>>, String> {
     if quaaudio::is_qaa(raw) {
-        let decoded = quaaudio::decode_qaa(raw)
+        let decoded = quaaudio::decode_qaa_f32_only(raw)
             .map_err(|error| format!("Failed decoding QuaAudio (.qaa): {error}"))?;
         return Ok(Some(quaaudio::write_wav_pcm16(
             decoded.sample_rate,
             decoded.channels,
-            decoded.pcm_i32.as_deref(),
+            None,
             &decoded.pcm_f32,
             decoded.precision,
         )));
@@ -115,16 +115,18 @@ fn decode_quaaudio_for_godot(
             guard.push_front(entry);
             archive
         };
-        let decoded = bank.decode_track(&ptr.track_key).map_err(|error| {
-            format!(
-                "Failed decoding QuaAudio track \"{}\": {error}",
-                ptr.track_key
-            )
-        })?;
+        let decoded = bank
+            .decode_track_f32_only(&ptr.track_key)
+            .map_err(|error| {
+                format!(
+                    "Failed decoding QuaAudio track \"{}\": {error}",
+                    ptr.track_key
+                )
+            })?;
         return Ok(Some(quaaudio::write_wav_pcm16(
             decoded.sample_rate,
             decoded.channels,
-            decoded.pcm_i32.as_deref(),
+            None,
             &decoded.pcm_f32,
             decoded.precision,
         )));
@@ -402,17 +404,23 @@ impl QuaLixVideoClip {
 
     #[func]
     fn width(&self) -> i64 {
-        self.decoder.as_ref().map_or(0, |d| i64::from(d.info().width))
+        self.decoder
+            .as_ref()
+            .map_or(0, |d| i64::from(d.info().width))
     }
 
     #[func]
     fn height(&self) -> i64 {
-        self.decoder.as_ref().map_or(0, |d| i64::from(d.info().height))
+        self.decoder
+            .as_ref()
+            .map_or(0, |d| i64::from(d.info().height))
     }
 
     #[func]
     fn frame_count(&self) -> i64 {
-        self.decoder.as_ref().map_or(0, |d| i64::from(d.info().frames))
+        self.decoder
+            .as_ref()
+            .map_or(0, |d| i64::from(d.info().frames))
     }
 
     #[func]
@@ -459,7 +467,10 @@ impl QuaLixVideoClip {
                 qualix::Color::Srgb8 => PackedByteArray::from(frame.pixels),
                 qualix::Color::Pq10 | qualix::Color::Hlg10 => {
                     self.rgba.resize(frame.pixels.len(), 0);
-                    for (src, dst) in frame.pixels.chunks_exact(4).zip(self.rgba.chunks_exact_mut(4))
+                    for (src, dst) in frame
+                        .pixels
+                        .chunks_exact(4)
+                        .zip(self.rgba.chunks_exact_mut(4))
                     {
                         let v = u32::from_le_bytes([src[0], src[1], src[2], src[3]]);
                         dst[0] = ((v & 0x3ff) >> 2) as u8;
@@ -524,7 +535,8 @@ impl QuaAudioHrtf {
         let mut data_size = 0usize;
         while offset + 8 <= raw.len() {
             let chunk_id = &raw[offset..offset + 4];
-            let chunk_size = u32::from_le_bytes(raw[offset + 4..offset + 8].try_into().unwrap()) as usize;
+            let chunk_size =
+                u32::from_le_bytes(raw[offset + 4..offset + 8].try_into().unwrap()) as usize;
             let payload = offset + 8;
             if payload.saturating_add(chunk_size) > raw.len() {
                 break;
@@ -573,6 +585,38 @@ impl QuaAudioHrtf {
         self.rate = 1.0;
         self.ended = false;
         let mut proc = quajs_audio_hrtf::HrtfProcessor::new(sample_rate);
+        proc.update(self.spatial, self.listener);
+        self.processor = Some(proc);
+        true
+    }
+
+    /// Populate HRTF source directly from an `AudioStreamWAV`'s existing 16-bit signed PCM slice,
+    /// avoiding duplicate full-WAV byte buffers on non-spatial tracks.
+    #[func]
+    fn open_pcm16(&mut self, bytes: PackedByteArray, channels: i64, sample_rate: i64) -> bool {
+        if channels <= 0 || sample_rate <= 0 {
+            return false;
+        }
+        let ch = channels as usize;
+        let sr = sample_rate as u32;
+        let slice = bytes.as_slice();
+        let total_samples = slice.len() / 2;
+        let frames = total_samples / ch;
+        if frames == 0 {
+            return false;
+        }
+        let mut pcm = Vec::with_capacity(frames * ch);
+        for chunk in slice[..frames * ch * 2].chunks_exact(2) {
+            pcm.push(f32::from(i16::from_le_bytes([chunk[0], chunk[1]])) / 32768.0);
+        }
+        self.pcm = pcm;
+        self.channels = ch;
+        self.sample_rate = sr;
+        self.frames = frames;
+        self.cursor = 0.0;
+        self.rate = 1.0;
+        self.ended = false;
+        let mut proc = quajs_audio_hrtf::HrtfProcessor::new(sr);
         proc.update(self.spatial, self.listener);
         self.processor = Some(proc);
         true

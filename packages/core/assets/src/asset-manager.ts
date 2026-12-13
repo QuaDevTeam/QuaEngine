@@ -1,5 +1,6 @@
 import type {
   AssetData,
+  AssetInfo,
   AssetLocale,
   AssetManifest,
   AssetManifestRecord,
@@ -215,7 +216,37 @@ export class AssetManager {
     name: string,
     options: LoadAssetOptions = {},
   ): Promise<MediaMetadata | null> {
+    return await this.getMediaMetadataInternal(type, name, options, 0)
+  }
+
+  private async getMediaMetadataInternal(
+    type: AssetType,
+    name: string,
+    options: LoadAssetOptions,
+    aliasDepth: number,
+  ): Promise<MediaMetadata | null> {
     try {
+      if ((this.processingPlugins.get(type)?.length ?? 0) === 0) {
+        const locale = options.locale || this.defaultLocale
+        const appVersion = options.appVersion || this.appVersion
+        const ignoreCompatibility = options.ignoreCompatibility === true
+        const providerRecord = options.bundleVersionKey ? null : await this.getProviderRecord(type, name, options)
+        const manifestRecord = await this.findBundleManifestRecord(type, name, options, locale, appVersion, ignoreCompatibility)
+
+        if (providerRecord && (!manifestRecord || isProviderRecordPreferred(providerRecord, manifestRecord as unknown as StoredAsset, locale, appVersion))) {
+          return providerRecord.mediaMetadata || null
+        }
+        if (manifestRecord) {
+          return manifestRecord.mediaMetadata || null
+        }
+        if (!options.bundleVersionKey && aliasDepth < 4) {
+          const aliasTarget = this.resolveAssetAlias(type, name)
+          if (aliasTarget) {
+            return await this.getMediaMetadataInternal(aliasTarget.type, aliasTarget.name, options, aliasDepth + 1)
+          }
+        }
+      }
+
       const result = await this.getAssetQueryResult(type, name, options)
       return result.asset.mediaMetadata || null
     }
@@ -535,6 +566,145 @@ export class AssetManager {
     }
 
     return processedAsset
+  }
+
+  private async findBundleManifestRecord(
+    type: AssetType,
+    name: string,
+    options: LoadAssetOptions,
+    locale: AssetLocale,
+    appVersion?: string,
+    ignoreCompatibility = false,
+  ): Promise<AssetManifestRecord | undefined> {
+    const index = await this.getBundleIndex()
+    if (index.allBundles.length === 0) {
+      return undefined
+    }
+    const fallbackChain = createLocaleFallbackChain(locale)
+    const candidateBundles = index.allBundles.filter((bundle) => {
+      if (options.bundleVersionKey) {
+        if (bundle.versionKey !== options.bundleVersionKey && bundle.name !== options.bundleVersionKey) {
+          return false
+        }
+      }
+      else if (index.activeKeys.size > 0 && bundle.versionKey && !index.activeKeys.has(bundle.versionKey)) {
+        return false
+      }
+      if (options.bundleName) {
+        const logicalName = bundle.logicalName || bundle.manifest?.name
+        if (bundle.name !== options.bundleName && logicalName !== options.bundleName && bundle.versionKey !== options.bundleName) {
+          return false
+        }
+      }
+      if (options.targetPackageId) {
+        const pkgId = bundle.runtimePackageId || bundle.manifest?.runtimePackage?.id
+        if (pkgId !== options.targetPackageId) {
+          const localePack = bundle.manifest?.runtimePackage?.localePack
+          const matchesLocalePack = Boolean(
+            localePack
+            && fallbackChain.includes(normalizeLocale(localePack.locale))
+            && localePack.targets.some(t => t.kind === 'runtimePackage' && t.id === options.targetPackageId),
+          )
+          if (!matchesLocalePack) {
+            return false
+          }
+        }
+      }
+      return true
+    })
+
+    const records: AssetManifestRecord[] = []
+    for (const bundle of candidateBundles) {
+      const group = bundle.manifest?.assets?.[type]
+      if (!group) {
+        continue
+      }
+      for (const [key, info] of Object.entries(group)) {
+        if (!matchesBundleManifestAssetName(info, key, name)) {
+          continue
+        }
+        records.push(...expandBundleManifestRecords(bundle, type, key, info))
+      }
+    }
+
+    if (records.length === 0) {
+      return undefined
+    }
+    return options.targetPackageId
+      ? findBestTargetRankedAssetRecord(records, locale, appVersion, ignoreCompatibility)
+      : findBestRankedAssetRecord(records, locale, appVersion, ignoreCompatibility)
+  }
+}
+
+function matchesBundleManifestAssetName(asset: AssetInfo, key: string, name: string): boolean {
+  return key === name
+    || asset.name === name
+    || asset.path === name
+    || asset.relativePath === name
+    || asset.path?.endsWith(`/${name}`) === true
+    || asset.relativePath?.endsWith(`/${name}`) === true
+}
+
+function expandBundleManifestRecords(
+  bundle: StoredBundle,
+  type: AssetType,
+  key: string,
+  asset: AssetInfo,
+): AssetManifestRecord[] {
+  const records: AssetManifestRecord[] = []
+  const variants = Object.entries(asset.variants || {})
+  const variantLocales = new Set<AssetLocale>()
+  for (const [locale, variant] of variants) {
+    const variantLocale = variant.locale || locale
+    variantLocales.add(variantLocale)
+    records.push(toBundleManifestRecord(bundle, type, key, {
+      ...asset,
+      ...variant,
+      name: asset.name,
+      type,
+      locales: [variantLocale],
+      compatibility: variant.compatibility || asset.compatibility,
+      mediaMetadata: variant.mediaMetadata || asset.mediaMetadata,
+      mimeType: variant.mimeType || asset.mimeType,
+    }, variantLocale))
+  }
+  const baseLocales = (asset.locales?.length ? asset.locales : [bundle.manifest.defaultLocale || 'default'])
+    .filter(locale => !variantLocales.has(locale))
+  for (const locale of baseLocales) {
+    records.push(toBundleManifestRecord(bundle, type, key, asset, locale))
+  }
+  return records
+}
+
+function toBundleManifestRecord(
+  bundle: StoredBundle,
+  type: AssetType,
+  key: string,
+  asset: AssetInfo,
+  locale: AssetLocale,
+): AssetManifestRecord {
+  const assetName = asset.name || key
+  const path = asset.path || asset.relativePath || assetName
+  return {
+    id: `${bundle.versionKey || bundle.name}:${locale}:${type}:${path}`,
+    bundleName: bundle.name,
+    logicalBundleName: bundle.logicalName || bundle.manifest.name || bundle.name,
+    bundleVersionKey: bundle.versionKey,
+    name: assetName,
+    type,
+    locale,
+    path,
+    hash: asset.hash,
+    size: asset.size,
+    version: asset.version,
+    bundleVersion: bundle.version,
+    mtime: asset.mtime,
+    mimeType: asset.mimeType,
+    mediaMetadata: asset.mediaMetadata,
+    compatibility: asset.compatibility || bundle.compatibility || bundle.manifest.compatibility,
+    runtimePackageId: bundle.runtimePackageId || bundle.manifest.runtimePackage?.id,
+    bundlePriority: bundle.priority,
+    loadedAt: bundle.loadedAt,
   }
 }
 

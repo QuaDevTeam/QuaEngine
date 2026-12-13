@@ -107,10 +107,11 @@ where
             .saturating_add(plan.commands.len());
 
         for command in &plan.commands {
-            self.apply_audio_command(command)?;
+            self.apply_audio_command(command, &plan.next_tracks)?;
         }
 
         self.active_tracks = plan.next_tracks.clone();
+        self.prune_unreferenced_loaded_assets();
         self.diagnostics.active_track_count = self.active_tracks.len();
         self.diagnostics.peak_active_track_count = self
             .diagnostics
@@ -129,7 +130,11 @@ where
             let NativeAudioBackendEvent::TrackEnded { track, .. } = event;
             self.active_tracks.remove(&track.id);
         }
+        if !events.is_empty() {
+            self.prune_unreferenced_loaded_assets();
+        }
         self.diagnostics.active_track_count = self.active_tracks.len();
+        self.diagnostics.loaded_asset_count = self.loaded_assets.len();
         Ok(events)
     }
 }
@@ -138,7 +143,20 @@ impl<D> NativeAudioPlaybackBackend<D>
 where
     D: NativeAudioPlaybackDriver,
 {
-    fn apply_audio_command(&mut self, command: &AudioBackendCommand) -> NativeAudioBackendResult {
+    fn prune_unreferenced_loaded_assets(&mut self) {
+        let active_tracks = &self.active_tracks;
+        self.loaded_assets.retain(|res_id, _| {
+            active_tracks
+                .values()
+                .any(|track| &track.media_resource_id == res_id)
+        });
+    }
+
+    fn apply_audio_command(
+        &mut self,
+        command: &AudioBackendCommand,
+        next_tracks: &AudioBackendTrackStateMap,
+    ) -> NativeAudioBackendResult {
         let Some(track) = command.track.as_ref() else {
             return Err(NativeAudioBackendError::backend_rejected(format!(
                 "Native audio playback command for track \"{}\" is missing track metadata.",
@@ -171,7 +189,12 @@ where
                 self.driver
                     .release_track(track)
                     .map_err(NativeAudioBackendError::backend_rejected)?;
-                self.loaded_assets.remove(&track.media_resource_id);
+                let still_referenced = next_tracks
+                    .values()
+                    .any(|candidate| candidate.media_resource_id == track.media_resource_id);
+                if !still_referenced {
+                    self.loaded_assets.remove(&track.media_resource_id);
+                }
                 Ok(())
             }
         }

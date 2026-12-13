@@ -6,13 +6,17 @@ export const CREATOR_MAC_AUDIO_SOURCE = String.raw`
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 namespace {
 constexpr double outputRate = 44100;
 constexpr size_t maxBytes = 256 * 1024 * 1024;
+constexpr size_t maxShortSfxBytes = 1024 * 1024;
+constexpr size_t maxShortSfxCacheBytes = 8 * 1024 * 1024;
 constexpr double headRadius = 0.0875;
 constexpr double soundSpeed = 343.0;
 constexpr double piVal = 3.14159265358979323846;
@@ -54,8 +58,15 @@ struct SpatialState {
   EarHrtf left{}, right{};
 };
 struct ListenerState { double pos[3]{0,0,0}, fwd[3]{0,0,-1}, up[3]{0,1,0}; };
-struct Track {
+struct PcmClip {
+  std::string path;
   std::vector<float> pcm;
+  size_t frames = 0;
+  double sampleRate = 44100;
+  size_t byteSize() const { return pcm.size() * sizeof(float); }
+};
+struct Track {
+  std::shared_ptr<PcmClip> clip;
   std::array<Filter,48> filters{};
   size_t filterCount = 0, frames = 0;
   double sampleRate = 44100, position = 0, gain = 1, rate = 1;
@@ -66,6 +77,9 @@ struct Track {
 };
 std::mutex controls;
 std::map<int,std::shared_ptr<Track>> tracks;
+std::map<std::string,std::weak_ptr<PcmClip>> activeClips;
+std::list<std::pair<std::string,std::shared_ptr<PcmClip>>> shortSfxCache;
+size_t shortSfxCacheBytes = 0;
 ListenerState listenerState{};
 size_t decodedBytes = 0;
 int serial = 0;
@@ -167,7 +181,7 @@ bool startEngine() {
           double mix = t.position-a;
           double chOut[2]{0.0, 0.0};
           for (size_t channel=0; channel<2; ++channel) {
-            double value = (t.pcm[a*2+channel]*(1-mix)+t.pcm[b*2+channel]*mix)*t.gain;
+            double value = (t.clip->pcm[a*2+channel]*(1-mix)+t.clip->pcm[b*2+channel]*mix)*t.gain;
             for (size_t i=0; i<t.filterCount; ++i) {
               auto &f=t.filters[i];
               double out=f.c[0]*value+f.z1[channel];
@@ -212,25 +226,82 @@ std::shared_ptr<Track> find(const se::ValueArray &args) {
   auto it=tracks.find(args[0].toInt32()); return it==tracks.end()?nullptr:it->second;
 }
 void field(se::Object *obj,const char *name,double value) { obj->setProperty(name,se::Value(value)); }
+size_t computeResidentBytesLocked() {
+  size_t sum = 0;
+  for (auto it = activeClips.begin(); it != activeClips.end(); ) {
+    if (auto sp = it->second.lock()) { sum += sp->byteSize(); ++it; }
+    else it = activeClips.erase(it);
+  }
+  return sum;
+}
+void cacheShortSfxLocked(const std::shared_ptr<PcmClip> &clip) {
+  size_t bytes = clip->byteSize();
+  if (!bytes || bytes > maxShortSfxBytes) return;
+  for (auto it = shortSfxCache.begin(); it != shortSfxCache.end(); ++it) {
+    if (it->first == clip->path) {
+      shortSfxCacheBytes -= it->second->byteSize();
+      shortSfxCache.erase(it);
+      break;
+    }
+  }
+  while (!shortSfxCache.empty() && shortSfxCacheBytes + bytes > maxShortSfxCacheBytes) {
+    shortSfxCacheBytes -= shortSfxCache.back().second->byteSize();
+    shortSfxCache.pop_back();
+  }
+  shortSfxCache.emplace_front(clip->path, clip);
+  shortSfxCacheBytes += bytes;
+}
 bool create(se::State &s) {
   if (s.args().size()!=1 || !s.args()[0].isString()) return false;
+  std::string pathStr = s.args()[0].toString();
+  {
+    std::lock_guard<std::mutex> lock(controls);
+    if (tracks.size() >= 32) return false;
+    auto hit = activeClips.find(pathStr);
+    if (hit != activeClips.end()) {
+      if (auto shared = hit->second.lock()) {
+        cacheShortSfxLocked(shared);
+        auto t = std::make_shared<Track>();
+        t->clip = shared; t->frames = shared->frames; t->sampleRate = shared->sampleRate;
+        decodedBytes = computeResidentBytesLocked();
+        int id = ++serial; tracks[id] = t; s.rval().setInt32(id);
+        return true;
+      }
+      activeClips.erase(hit);
+    }
+  }
   @autoreleasepool {
     NSError *error=nil;
-    NSString *path=[NSString stringWithUTF8String:s.args()[0].toString().c_str()];
+    NSString *path=[NSString stringWithUTF8String:pathStr.c_str()];
     AVAudioFile *file=[[AVAudioFile alloc] initForReading:[NSURL fileURLWithPath:path] commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:&error];
     if (!file) return false;
     const auto frames=file.length;
     if (frames<=0 || frames>64*1024*1024/sizeof(float)/2 || !file.processingFormat.channelCount) { [file release]; return false; }
     AVAudioPCMBuffer *buffer=[[AVAudioPCMBuffer alloc] initWithPCMFormat:file.processingFormat frameCapacity:static_cast<AVAudioFrameCount>(frames)];
     if (![file readIntoBuffer:buffer error:&error]) { [buffer release]; [file release]; return false; }
-    auto t=std::make_shared<Track>(); t->frames=buffer.frameLength; t->sampleRate=file.processingFormat.sampleRate;
-    t->pcm.resize(t->frames*2);
-    for (size_t i=0;i<t->frames;++i) for (size_t ch=0;ch<2;++ch) t->pcm[i*2+ch]=buffer.floatChannelData[std::min(ch,static_cast<size_t>(file.processingFormat.channelCount)-1)][i];
+    auto clip=std::make_shared<PcmClip>(); clip->path=pathStr; clip->frames=buffer.frameLength; clip->sampleRate=file.processingFormat.sampleRate;
+    clip->pcm.resize(clip->frames*2);
+    for (size_t i=0;i<clip->frames;++i) for (size_t ch=0;ch<2;++ch) clip->pcm[i*2+ch]=buffer.floatChannelData[std::min(ch,static_cast<size_t>(file.processingFormat.channelCount)-1)][i];
     [buffer release]; [file release];
     std::lock_guard<std::mutex> lock(controls);
-    size_t bytes=t->pcm.size()*sizeof(float);
-    if (tracks.size()>=32 || decodedBytes+bytes>maxBytes) return false;
-    decodedBytes+=bytes; int id=++serial; tracks[id]=t; s.rval().setInt32(id);
+    if (tracks.size()>=32) return false;
+    auto existing = activeClips.find(pathStr);
+    if (existing != activeClips.end()) {
+      if (auto shared = existing->second.lock()) clip = shared;
+    }
+    size_t currentBytes = computeResidentBytesLocked();
+    size_t addedBytes = (activeClips.count(pathStr) && !activeClips[pathStr].expired()) ? 0 : clip->byteSize();
+    while (!shortSfxCache.empty() && currentBytes + addedBytes > maxBytes) {
+      shortSfxCacheBytes -= shortSfxCache.back().second->byteSize();
+      shortSfxCache.pop_back();
+      currentBytes = computeResidentBytesLocked();
+    }
+    if (currentBytes + addedBytes > maxBytes) return false;
+    activeClips[pathStr] = clip;
+    cacheShortSfxLocked(clip);
+    auto t=std::make_shared<Track>(); t->clip=clip; t->frames=clip->frames; t->sampleRate=clip->sampleRate;
+    decodedBytes = computeResidentBytesLocked();
+    int id=++serial; tracks[id]=t; s.rval().setInt32(id);
   }
   return true;
 }
@@ -289,7 +360,7 @@ SE_BIND_FUNC(inspect)
 bool dispose(se::State &s) {
   bool empty;
   { std::lock_guard<std::mutex> lock(controls); auto t=find(s.args()); if(!t) return false;
-    decodedBytes-=t->pcm.size()*sizeof(float); tracks.erase(s.args()[0].toInt32()); empty=tracks.empty(); }
+    tracks.erase(s.args()[0].toInt32()); t.reset(); decodedBytes=computeResidentBytesLocked(); empty=tracks.empty(); }
   if(empty) [engine stop]; s.rval().setBoolean(true); return true;
 }
 SE_BIND_FUNC(dispose)
@@ -330,7 +401,7 @@ bool registerQuaCreatorAudio(se::Object *global) {
   se::HandleObject bridge(se::Object::createPlainObject());
   bridge->defineFunction("create",_SE(create)); bridge->defineFunction("project",_SE(project)); bridge->defineFunction("setSpatial",_SE(setSpatial)); bridge->defineFunction("setListener",_SE(setListener)); bridge->defineFunction("control",_SE(control)); bridge->defineFunction("inspect",_SE(inspect)); bridge->defineFunction("dispose",_SE(dispose));
   global->setProperty("__quaCreatorAudio",se::Value(bridge));
-  se::ScriptEngine::getInstance()->addBeforeCleanupHook([](){ [engine stop]; { std::lock_guard<std::mutex> lock(controls); tracks.clear(); decodedBytes=0; } [source release]; [engine release]; source=nil; engine=nil; });
+  se::ScriptEngine::getInstance()->addBeforeCleanupHook([](){ [engine stop]; { std::lock_guard<std::mutex> lock(controls); tracks.clear(); shortSfxCache.clear(); shortSfxCacheBytes=0; activeClips.clear(); decodedBytes=0; } [source release]; [engine release]; source=nil; engine=nil; });
   return true;
 }
 `

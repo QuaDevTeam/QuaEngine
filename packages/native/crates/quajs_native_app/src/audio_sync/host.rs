@@ -5,6 +5,7 @@ use quajs_native_runtime::{NativeAssetReadRequest, NativeHostApi, NativeHostApiE
 use quajs_wgpu_renderer::audio::{
     AudioBackendAssetLoad, AudioBackendCommandKind, AudioBackendCommandPlan, AudioBackendTrackState,
 };
+use quajs_wgpu_renderer::projection::audio::AudioTrackKind;
 
 use crate::host_assets::{
     native_asset_read_urls, ordered_package_candidates, resolve_native_asset_read_candidates,
@@ -164,6 +165,8 @@ fn read_candidates(
 }
 
 const MAX_CACHED_SOLID_BANKS: usize = 4;
+const MAX_QAAP_SFX_ENTRY_BYTES: usize = 512 * 1024;
+const MAX_CACHED_QAAP_SFX_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CachedBankKey {
@@ -173,11 +176,42 @@ struct CachedBankKey {
     bank_rel: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CachedSfxTrackKey {
+    bank: CachedBankKey,
+    track_key: String,
+}
+
 fn solid_bank_cache() -> &'static Mutex<VecDeque<(CachedBankKey, Arc<quaaudio::SolidBankArchive>)>>
 {
     static CACHE: OnceLock<Mutex<VecDeque<(CachedBankKey, Arc<quaaudio::SolidBankArchive>)>>> =
         OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(MAX_CACHED_SOLID_BANKS)))
+}
+
+fn qaap_sfx_cache() -> &'static Mutex<VecDeque<(CachedSfxTrackKey, Arc<[u8]>)>> {
+    static CACHE: OnceLock<Mutex<VecDeque<(CachedSfxTrackKey, Arc<[u8]>)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(VecDeque::new()))
+}
+
+fn prune_unmounted_bundle_caches(host: &impl NativeHostApi) {
+    let Ok(mounted) = host.list_mounted_bundles() else {
+        return;
+    };
+    let is_still_mounted = |bank: &CachedBankKey| -> bool {
+        match bank.bundle_name.as_deref() {
+            Some(name) => mounted
+                .iter()
+                .any(|b| b.name == name && (bank.hash.is_none() || b.hash == bank.hash)),
+            None => !mounted.is_empty(),
+        }
+    };
+    if let Ok(mut banks) = solid_bank_cache().lock() {
+        banks.retain(|(k, _)| is_still_mounted(k));
+    }
+    if let Ok(mut sfx) = qaap_sfx_cache().lock() {
+        sfx.retain(|(k, _)| is_still_mounted(&k.bank));
+    }
 }
 
 fn read_solid_bank_shared_bytes(
@@ -240,7 +274,9 @@ fn open_cached_solid_bank(
     candidate: &NativeAssetBundleCandidate,
     bank_path: &str,
     bank_rel: &str,
-) -> Result<Arc<quaaudio::SolidBankArchive>, NativeAudioAssetHostSyncFailure> {
+) -> Result<(Option<CachedBankKey>, Arc<quaaudio::SolidBankArchive>), NativeAudioAssetHostSyncFailure>
+{
+    prune_unmounted_bundle_caches(host);
     let cache_key =
         resolve_mounted_bundle_identity(host, candidate).map(|(version, hash)| CachedBankKey {
             bundle_name: candidate.bundle_name.clone(),
@@ -255,7 +291,7 @@ fn open_cached_solid_bank(
             if let Some(entry) = cache.remove(pos) {
                 let archive = entry.1.clone();
                 cache.push_front(entry);
-                return Ok(archive);
+                return Ok((cache_key, archive));
             }
         }
     }
@@ -276,17 +312,17 @@ fn open_cached_solid_bank(
         })?,
     );
 
-    if let Some(key) = cache_key {
+    if let Some(ref key) = cache_key {
         let mut cache = solid_bank_cache().lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(pos) = cache.iter().position(|(cached_key, _)| cached_key == &key) {
+        if let Some(pos) = cache.iter().position(|(cached_key, _)| cached_key == key) {
             cache.remove(pos);
         } else if cache.len() >= MAX_CACHED_SOLID_BANKS {
             cache.pop_back();
         }
-        cache.push_front((key, archive.clone()));
+        cache.push_front((key.clone(), archive.clone()));
     }
 
-    Ok(archive)
+    Ok((cache_key, archive))
 }
 
 fn resolve_qaar_from_host(
@@ -311,19 +347,43 @@ fn resolve_qaar_from_host(
         .bank_path
         .strip_prefix("data/")
         .unwrap_or(&ptr.bank_path);
-    let archive = open_cached_solid_bank(host, track, candidate, &ptr.bank_path, bank_rel)?;
-    let decoded = archive.decode_track(&ptr.track_key).map_err(|error| {
-        failure_from_track(
-            NativeAudioAssetHostSyncFailureKind::HostError,
-            track,
-            candidate.bundle_name.clone(),
-            candidate.package_id.clone(),
-            format!(
-                "Failed decoding QuaAudio bank track \"{}\": {error}",
-                ptr.track_key
-            ),
-        )
-    })?;
+    let (bank_key, archive) =
+        open_cached_solid_bank(host, track, candidate, &ptr.bank_path, bank_rel)?;
+
+    let sfx_cache_key = if track.kind == AudioTrackKind::Sfx {
+        bank_key.map(|bank| CachedSfxTrackKey {
+            bank,
+            track_key: ptr.track_key.clone(),
+        })
+    } else {
+        None
+    };
+
+    if let Some(ref sfx_key) = sfx_cache_key {
+        let mut cache = qaap_sfx_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pos) = cache.iter().position(|(k, _)| k == sfx_key) {
+            if let Some(entry) = cache.remove(pos) {
+                let bytes = entry.1.to_vec();
+                cache.push_front(entry);
+                return Ok(bytes);
+            }
+        }
+    }
+
+    let decoded = archive
+        .decode_track_f32_only(&ptr.track_key)
+        .map_err(|error| {
+            failure_from_track(
+                NativeAudioAssetHostSyncFailureKind::HostError,
+                track,
+                candidate.bundle_name.clone(),
+                candidate.package_id.clone(),
+                format!(
+                    "Failed decoding QuaAudio bank track \"{}\": {error}",
+                    ptr.track_key
+                ),
+            )
+        })?;
 
     // Pack decoded f32 PCM into a lightweight internal `QAAP` envelope for Rodio playback
     let mut out = Vec::with_capacity(16 + decoded.pcm_f32.len() * 4);
@@ -334,5 +394,23 @@ fn resolve_qaar_from_host(
     for &sample in &decoded.pcm_f32 {
         out.extend_from_slice(&sample.to_le_bytes());
     }
+
+    if let Some(sfx_key) = sfx_cache_key {
+        if out.len() <= MAX_QAAP_SFX_ENTRY_BYTES {
+            let shared: Arc<[u8]> = Arc::from(out.as_slice());
+            let mut cache = qaap_sfx_cache().lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = cache.iter().position(|(k, _)| k == &sfx_key) {
+                cache.remove(pos);
+            }
+            let mut total_bytes: usize = cache.iter().map(|(_, b)| b.len()).sum();
+            while !cache.is_empty() && total_bytes + shared.len() > MAX_CACHED_QAAP_SFX_BYTES {
+                if let Some((_, evicted)) = cache.pop_back() {
+                    total_bytes = total_bytes.saturating_sub(evicted.len());
+                }
+            }
+            cache.push_front((sfx_key, shared));
+        }
+    }
+
     Ok(out)
 }

@@ -45,6 +45,10 @@ import { audioDecoratorMappings } from './decorators'
 const AUDIO_SETTINGS_SCOPE = '@quajs/plugin-audio' as const
 const DEFAULT_AUDIO_GAIN_DB = 0
 const DEFAULT_SPATIAL_OUTPUT_PROFILE: AudioSpatialOutputProfile = 'headphones'
+const DEFAULT_MAX_CONCURRENT_SFX = 16
+const DEFAULT_MAX_CONCURRENT_SFX_PER_ASSET = 4
+
+const engineAudioOptions = new WeakMap<QuaEngineInterface, AudioPluginOptions>()
 
 export {
   AUDIO_COCOS_RENDERER_ENTRY,
@@ -114,6 +118,10 @@ export { audioDecoratorMappings, decorators } from './decorators'
 
 export interface AudioPluginOptions {
   defaultProjection?: Partial<AudioViewProjection>
+  /** Maximum active SFX tracks kept in projection concurrently (defaults to 16). */
+  maxConcurrentSfx?: number
+  /** Maximum concurrent SFX instances sharing the same `assetKey` (defaults to 4). */
+  maxConcurrentSfxPerAsset?: number
 }
 
 interface AudioDeveloperSettings {
@@ -249,7 +257,12 @@ export class AudioPlugin extends BaseEnginePlugin {
   protected async setup(ctx: EngineContext): Promise<void> {
     const engine = ctx.engine
     const pipeline = ctx.pipeline
-    ensureAudioProjection(engine, this.getOptions())
+    const options = this.getOptions()
+    engineAudioOptions.set(engine, options)
+    this.disposers.push(() => {
+      engineAudioOptions.delete(engine)
+    })
+    ensureAudioProjection(engine, options)
     this.disposers.push(
       onAudioRenderToLogic(pipeline, AudioEvents.ENDED, (payload) => {
         return handleTrackEnded(engine, payload)
@@ -267,15 +280,10 @@ export class AudioPlugin extends BaseEnginePlugin {
     )
     this.disposers.push(
       onAudioRenderToLogic(pipeline, AudioEvents.ERROR, async (payload) => {
-        const current = getAudioProjection(engine)
-        await setAudioProjection(engine, {
-          ...current,
-          revision: current.revision + 1,
-        })
-        void payload
+        await handleTrackError(engine, payload)
       }),
     )
-    const settingsDisposer = await registerAudioSettingsScope(ctx, this.getOptions())
+    const settingsDisposer = await registerAudioSettingsScope(ctx, options)
     if (settingsDisposer) {
       this.disposers.push(settingsDisposer)
     }
@@ -409,7 +417,7 @@ export async function playVoiceWithEngine(
     revision: projection.revision + 1,
     chapter: mergeChapterProjection(projection.chapter, options.chapterId),
     currentLineId: options.lineId || projection.currentLineId,
-    voices: updateTrackList(projection.voices, nextVoice),
+    voices: updateVoiceTrackList(projection.voices, nextVoice),
   })
 }
 
@@ -439,11 +447,12 @@ export async function playSFXWithEngine(
   const projection = getAudioProjection(engine)
   const sfxOptions = await withResolvedAudioDuration(engine, assetKey, withCurrentRuntimeAudioPackage(engine, mergeSfxOptions(projection, options)))
   const next = createSfxProjection(assetKey, sfxOptions, projection)
+  const pluginOptions = engineAudioOptions.get(engine)
   await setAudioProjection(engine, {
     ...projection,
     revision: projection.revision + 1,
     chapter: mergeChapterProjection(projection.chapter, options.chapterId),
-    sfx: updateTrackList(projection.sfx, next),
+    sfx: capSfxTrackList(updateTrackList(projection.sfx, next), next.assetKey, pluginOptions),
   })
 }
 
@@ -1239,12 +1248,81 @@ function resolveAudioPlayAt(playAt?: number, delayMs?: number): number | undefin
 function updateTrackList(tracks: readonly AudioTrackProjection[], nextTrack: AudioTrackProjection): AudioTrackProjection[] {
   return [
     ...tracks.filter((track) => {
+      if (track.state === 'stopped') {
+        return false
+      }
       const sameId = track.id === nextTrack.id
       const sameLine = track.lineId !== undefined && nextTrack.lineId !== undefined && track.lineId === nextTrack.lineId
       return !sameId && !sameLine
     }),
     nextTrack,
   ]
+}
+
+function updateVoiceTrackList(tracks: readonly AudioTrackProjection[], nextTrack: AudioTrackProjection): AudioTrackProjection[] {
+  return [
+    ...tracks.filter((track) => {
+      if (track.state === 'stopped') {
+        return false
+      }
+      const sameId = track.id === nextTrack.id
+      const sameLine = track.lineId !== undefined && nextTrack.lineId !== undefined && track.lineId === nextTrack.lineId
+      if (sameId || sameLine) {
+        return false
+      }
+      // Dialogue voice playback is single-lane by default; evict previous interruptible
+      // voices so rapid skips, auto-advance, and script replacements never leak zombie projections.
+      if (track.interruptible !== false) {
+        return false
+      }
+      return true
+    }),
+    nextTrack,
+  ]
+}
+
+function capSfxTrackList(
+  tracks: AudioTrackProjection[],
+  latestAssetKey: string,
+  options?: AudioPluginOptions,
+): AudioTrackProjection[] {
+  const maxTotal = normalizePositiveCap(options?.maxConcurrentSfx, DEFAULT_MAX_CONCURRENT_SFX)
+  const maxPerAsset = Math.min(
+    maxTotal,
+    normalizePositiveCap(options?.maxConcurrentSfxPerAsset, DEFAULT_MAX_CONCURRENT_SFX_PER_ASSET),
+  )
+
+  const result = [...tracks]
+  // Enforce per-asset polyphony limit first (steal oldest non-looping instance of the same SFX).
+  let matchingCount = result.filter(t => t.assetKey === latestAssetKey).length
+  while (matchingCount > maxPerAsset) {
+    let victimIdx = result.findIndex(t => t.assetKey === latestAssetKey && !t.loop)
+    if (victimIdx === -1) {
+      victimIdx = result.findIndex(t => t.assetKey === latestAssetKey)
+    }
+    if (victimIdx === -1) {
+      break
+    }
+    result.splice(victimIdx, 1)
+    matchingCount -= 1
+  }
+
+  // Enforce global SFX polyphony limit (steal oldest non-looping SFX first).
+  while (result.length > maxTotal) {
+    let victimIdx = result.findIndex(t => !t.loop)
+    if (victimIdx === -1) {
+      victimIdx = 0
+    }
+    result.splice(victimIdx, 1)
+  }
+  return result
+}
+
+function normalizePositiveCap(value: number | undefined, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallback
+  }
+  return Math.max(1, Math.floor(value))
 }
 
 function createOutgoingBgmTracks(
@@ -1563,6 +1641,26 @@ function handleTrackEnded(engine: QuaEngineInterface, payload: AudioTrackEventPa
 
 function handleTrackInterrupted(engine: QuaEngineInterface, payload: AudioTrackEventPayload): Promise<void> {
   return handleTrackEnded(engine, payload)
+}
+
+function handleTrackError(
+  engine: QuaEngineInterface,
+  payload: { message: string, error?: unknown, trackId?: string },
+): Promise<void> {
+  const current = getAudioProjection(engine)
+  const next = cloneAudioProjection(current)
+  if (payload.trackId) {
+    const targetId = payload.trackId
+    if (next.bgm?.id === targetId) {
+      next.bgm = undefined
+    }
+    next.bgmOutgoing = (next.bgmOutgoing || []).filter(track => track.id !== targetId)
+    next.voices = next.voices.filter(track => track.id !== targetId)
+    next.sfx = next.sfx.filter(track => track.id !== targetId)
+    next.ambients = next.ambients.filter(track => track.id !== targetId)
+  }
+  next.revision = current.revision + 1
+  return setAudioProjection(engine, next)
 }
 
 function markAudioUnlocked(engine: QuaEngineInterface): Promise<void> {

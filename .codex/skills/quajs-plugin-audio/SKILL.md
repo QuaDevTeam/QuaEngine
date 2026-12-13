@@ -21,6 +21,8 @@ import { AudioPlugin } from '@quajs/plugin-audio'
 
 const engine = new QuaEngine()
 const audio = new AudioPlugin({
+  maxConcurrentSfx: 16,
+  maxConcurrentSfxPerAsset: 4,
   defaultProjection: {
     buses: {
       master: { gainDb: -3 },
@@ -35,6 +37,8 @@ const audio = new AudioPlugin({
 engine.use(audio)
 await engine.init()
 ```
+
+`AudioPluginOptions` supports `maxConcurrentSfx` (default `16`) and `maxConcurrentSfxPerAsset` (default `4`) to bound concurrent non-looping SFX tracks in engine projection during rapid triggering or fast-skip. Sequential `playVoice` calls automatically replace prior `interruptible !== false` voices in `projection.voices` so skipped dialogue lines do not accumulate zombie projections or retain stale `requiredRuntimePackages`; explicit `interruptible: false` voices remain active until stopped or completed. Renderer `audio/error` events carrying `trackId` evict the failed track from `projection` so broken assets never wedge `voices` / `sfx` / `bgm`.
 
 When `@quajs/plugin-settings` is present, audio contributes developer defaults and player volume preferences. Player settings are profile preferences and are not restored by story save/load.
 
@@ -121,6 +125,18 @@ The demo native artifact and `dev:native`/`native:e2e` commands enable `native-a
 Native Rodio projection supports bounded processing stages for each track, its bus, and the master bus. EQ stages use the standard biquad types exposed by the audio projection, and automation may target gain or EQ parameters with strictly increasing points and Qua easing. Processing controls are renderer-local and updated without restarting a playing source; native capability declarations must continue to describe only the decoder/backend actually compiled into the artifact. WebAudio and native scheduling share the projection shape, but native and Web are not claimed to be sample-identical.
 
 Audio handles, decoded buffers, WebAudio nodes, Cocos handles, and scheduling internals are renderer-local transient resources. Engine/store owns audio intent.
+
+### Audio Memory Management & Multi-Target Lifecycle
+
+- **Zero-byte asset metadata lookup**: `AssetManager.getMediaMetadata` resolves audio duration/sample-rate directly from in-memory `AssetProvider` or mounted QPK `StoredBundle.manifest.assets` records without triggering HTTP fetches in Vite dev VFS or deserializing binary payloads from IndexedDB.
+- **Zero-JS-copy QuaAudio WASM decode & streaming**: `@quajs/quaaudio` writes planar `f32` directly into `AudioBuffer.getChannelData(c)` from WASM linear memory and releases temporary WASM output buffers in `finally` (`qaa_release_last_output`). Standalone `.qaa` tracks `>= 15s` stream via `openQuaAudioWebStream` in 2-second lookahead chunks instead of allocating full-track `AudioBuffer`s.
+- **Kind-isolated WebAudio caches**: `@quajs/renderer-web/audio` isolates `AudioBuffer` retention by track kind (`voice`: max 2 idle buffers / 8 MiB so one-shot dialogue lines do not evict UI SFX; `sfx`: dedicated 16 MiB LRU; `bgm`/`ambient`: 32 MiB idle LRU) and unmounts `.qaab` solid banks from WASM on bundle/asset eviction. `DialogueTypewriterRuntime` decodes tick clips once into WebAudio `AudioBuffer` (with a bounded 4-element `<audio>` pool fallback when `AudioContext` is absent) and disposes handles when dialogue hides.
+- **Multi-target host memory rules**:
+  - **Unity (`QuaEngineHost.cs`)**: Non-owned `AudioClip`s loaded via `Resources.Load<AudioClip>("QuaMedia/...")` must call `Resources.UnloadAsset(clip)` when unreferenced on `resource_release` / `ReleaseProjection`; `LoadBytes` must call `Resources.UnloadAsset(asset)` after copying `TextAsset.bytes`.
+  - **Godot (`quajs_godot_runtime` + `host.gd`)**: Decode via `decode_qaa_f32_only` / `decode_track_f32_only` and feed `QuaAudioHrtf::open_pcm16` directly from `AudioStreamWAV.data` without duplicating raw WAV byte dictionaries.
+  - **Cocos macOS (`creator-native-audio-product.ts`)**: Active handles for the same path share `std::shared_ptr<PcmClip>`, and short clips (`<= 1 MiB`) use an 8 MiB `shortSfxCache` LRU cleared on engine shutdown.
+  - **Native Rust (`quajs_native_app`)**: `NativeAudioPlaybackBackend` retains `loaded_assets` while any concurrent track references `media_resource_id` and prunes unreferenced assets on `drain_audio_events`; `NativeQpkPackageAudioHost` prunes unmounted bundle entries from `solid_bank_cache` / 8 MiB `qaap_sfx_cache`; `RodioAudioPlaybackDriver` caches short SFX (`<= 5s`) as shared `Arc<[f32]>` within an 8 MiB budget.
+  - **Scene renderer (`@quajs/renderer-scene`)**: `dialogue` typewriter pins `active-sound` while `revealing` is true, caps concurrent tick handles to 4, and arms a fallback timer when `audioHandle.onEnded` is absent.
 
 BGM crossfade is represented in engine-owned projection, not renderer-owned history. When a new BGM is played with `crossfadeMs`, the previous current BGM remains in `bgmOutgoing` as a `stopping` track with fade metadata while the new `bgm` track fades in. Renderers consume both projected tracks and report the outgoing track's `audio/ended` event so the plugin can clear it.
 
