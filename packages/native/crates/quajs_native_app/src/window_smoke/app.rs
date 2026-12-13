@@ -47,6 +47,8 @@ use quajs_wgpu_renderer::renderer::RealWgpuEncodedFrameCapture;
 
 mod controllers;
 mod events;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+mod icon;
 
 fn window_present_mode(refresh: DisplayRefresh) -> WgpuPresentMode {
     if cfg!(any(windows, target_os = "linux", target_os = "macos"))
@@ -241,6 +243,10 @@ impl NativeWindowSmokeApp {
         {
             use winit::platform::ios::WindowAttributesExtIOS;
             attributes = attributes.with_prefers_status_bar_hidden(true);
+        }
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        if !super::editor_preview::enabled() {
+            attributes = icon::apply(attributes);
         }
         if let Some(size) = load_window_capture_size() {
             attributes = attributes.with_inner_size(size);

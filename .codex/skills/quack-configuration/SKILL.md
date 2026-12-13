@@ -150,11 +150,11 @@ quack project build --target cocos --all
 
 `quack project doctor` loads the manifest and reports Web device support, favicon/PWA icon readiness, PWA service worker caveats, Cocos platform configuration, Cocos project directory presence, icon sources, hybrid asset output hints, and native platform/profile/icon/output metadata. Treat `error` results as blockers and `warning` results as things to resolve or explicitly accept before packaging.
 
-`quack project sync --target cocos` writes importable Creator build config JSON under `<projectDir>/qua-build/<platform>.build.json` and copies configured Cocos icon assets into `<projectDir>/assets/qua-app-icons/`. Use Creator command-line `configPath` with these files; do not edit Creator last-build cache.
+`quack project sync --target cocos` writes importable Creator build config JSON under `<projectDir>/qua-build/<platform>.build.json` and copies configured Cocos icon assets into `<projectDir>/assets/qua-app-icons/`. Use Creator command-line `configPath` with these files. Standalone Creator builds also supply Web icons via `build-templates/web-desktop` and macOS icons via `native/engine/common/localCfg.cmake`. Creating `native/engine/mac` before Creator copies its template breaks native builds. Keep icon generation out of embedded host settings.
 
 `quack project build --target cocos --all` also compiles the configured business entry, QuaScript and shared QUI into Creator-compatible ESM, emits the actual retained-module graph and target manifest, then creates a portable Canvas/Camera scene and startup component. Creator supplies `cc`; runtime imports must not resolve to repository source, Node or Web target cores. All configured bundles are required; partial `--bundle` generation is rejected. Build a platform afterward with Creator's generated configPath, not Quack's `--platform`. Native media domains include imported images, audio and fonts; hybrid output never redirects JSON or other structured bytes to the native importer. PNG optimization can be disabled for lossless RGBA. Generate in a temporary sibling directory and replace only after validation; a failed build preserves the last workspace.
 
-The Vite plugin exposes `virtual:qua-project`, injects Web home meta, emits favicon assets when PWA is disabled, and emits `manifest.webmanifest`, PWA icons, and generated service worker assets when PWA is enabled.
+The Vite plugin exposes `virtual:qua-project`, injects Web home meta, emits the explicit favicon in either mode, and emits `manifest.webmanifest`, PWA icons, and generated service worker assets when PWA is enabled.
 
 ## Runtime QPK Packages
 

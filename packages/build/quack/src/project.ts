@@ -11,6 +11,8 @@ import { access, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { normalizeGodotTarget } from './project-godot-config'
+import { isExternalAssetPath } from './project-icons'
+import { nativeAppIcon } from './project-native'
 import {
   nativeAssetTargetForPlatform,
   normalizeQuaProjectNativeBuildConfig,
@@ -92,6 +94,8 @@ export interface QuaProjectHomeConfig {
 
 export interface QuaProjectIconConfig {
   source?: string
+  /** Optional precomposed tile for desktop launchers. */
+  desktop?: string
   favicon?: string
   web?: Record<string, unknown>
   pwa?: QuaProjectManifestIconInput[]
@@ -682,6 +686,7 @@ export async function doctorQuaProjectConfig(
   await doctorNativeTarget(project, cwd, issues)
   const unity = project.targets.unity
   if (unity?.enabled) {
+    await doctorLocalAssetSources([project.icons.desktop ?? project.icons.source ?? ''], cwd, 'unity', issues)
     for (const [key, path] of Object.entries({ entry: unity.build.entry, viteConfig: unity.build.viteConfig })) {
       if (path && !(await exists(resolve(cwd, path))))
         issues.push({ id: `unity.build.${key}`, severity: 'error', target: 'unity', message: `Unity ${key} does not exist: ${path}` })
@@ -690,6 +695,7 @@ export async function doctorQuaProjectConfig(
   }
   const godot = project.targets.godot
   if (godot?.enabled) {
+    await doctorLocalAssetSources([project.icons.desktop ?? project.icons.source ?? ''], cwd, 'godot', issues)
     for (const [key, path] of Object.entries({ entry: godot.build.entry, viteConfig: godot.build.viteConfig })) {
       if (path && !await exists(resolve(cwd, path)))
         issues.push({ id: `godot.build.${key}`, severity: 'error', target: 'godot', message: `Godot ${key} does not exist: ${path}` })
@@ -735,13 +741,17 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
+function webIconAssets(project: NormalizedQuaProjectConfig): QuaProjectWebAsset[] {
+  const pwa = project.targets.web.pwa.enabled
+  const assets = pwa ? createQuaProjectWebAssets(project, 'pwa') : []
+  if (!pwa || project.icons.favicon)
+    assets.push(...createQuaProjectWebAssets(project, 'favicon'))
+  return assets
+}
+
 async function assertQuaProjectIconSources(project: NormalizedQuaProjectConfig, cwd: string): Promise<void> {
   const missing: string[] = []
-  const assets = project.targets.web.pwa.enabled
-    ? createQuaProjectWebAssets(project, 'pwa')
-    : createQuaProjectWebAssets(project, 'favicon')
-
-  for (const asset of assets) {
+  for (const asset of webIconAssets(project)) {
     if (isExternalAssetPath(asset.sourcePath)) {
       continue
     }
@@ -792,7 +802,7 @@ async function doctorWebTarget(
     })
   }
 
-  const webAssets = createQuaProjectWebAssets(project, web.pwa.enabled ? 'pwa' : 'favicon')
+  const webAssets = webIconAssets(project)
   await doctorLocalAssetSources(webAssets.map(asset => asset.sourcePath), cwd, 'web', issues)
 
   if (web.pwa.enabled) {
@@ -891,7 +901,12 @@ async function doctorCocosTarget(
   }
 
   const iconInput = cocos.icons ?? project.icons.cocos ?? (project.icons.source ? { default: project.icons.source } : undefined)
-  await doctorLocalAssetSources(collectStringLeaves(iconInput), cwd, 'cocos', issues)
+  const sources = collectStringLeaves(iconInput)
+  if (cocos.platforms.includes('mac') && project.icons.desktop)
+    sources.push(project.icons.desktop)
+  if (cocos.platforms.includes('web-desktop'))
+    sources.push(...collectStringLeaves([project.icons.favicon, project.icons.source]))
+  await doctorLocalAssetSources(sources, cwd, 'cocos', issues)
 
   const assetTarget = normalizeCocosAssetTarget(cocos.assetTarget)
   if (assetTarget.cocos?.hybrid?.enabled) {
@@ -949,8 +964,8 @@ async function doctorNativeTarget(
     })
   }
 
-  const icon = native.app.icon || project.icons.source
-  if (!icon) {
+  const icons = native.platforms.map(platform => nativeAppIcon(project, platform))
+  if (icons.some(icon => !icon)) {
     issues.push({
       id: 'native.icon.missing',
       severity: 'error',
@@ -959,7 +974,7 @@ async function doctorNativeTarget(
     })
     return
   }
-  await doctorLocalAssetSources([icon], cwd, 'native', issues)
+  await doctorLocalAssetSources(icons.filter((icon): icon is string => Boolean(icon)), cwd, 'native', issues)
 }
 
 async function doctorLocalAssetSources(
@@ -1019,6 +1034,7 @@ function normalizeIcons(value: unknown): QuaProjectIconConfig {
   const icons = asRecord(value) || {}
   return {
     source: stringValue(icons.source),
+    desktop: stringValue(icons.desktop),
     favicon: stringValue(icons.favicon),
     web: asRecord(icons.web),
     pwa: normalizeManifestIcons(icons.pwa),
@@ -1306,10 +1322,6 @@ function collectStringLeaves(value: unknown): string[] {
   }
   const record = asRecord(value)
   return record ? Object.values(record).flatMap(collectStringLeaves) : []
-}
-
-function isExternalAssetPath(path: string): boolean {
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(path) || path.startsWith('data:')
 }
 
 function isUrlLike(value: string): boolean {

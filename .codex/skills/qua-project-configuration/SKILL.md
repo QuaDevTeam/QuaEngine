@@ -27,10 +27,10 @@ Schema version `1` owns:
 
 - `name`, `bundleId`, and optional `version`.
 - `home` metadata: `title`, `shortName`, `description`, `lang`, `themeColor`, `backgroundColor`, `startUrl`, and `scope`.
-- `icons.source`, `icons.favicon`, optional PWA icon entries, and optional Cocos icon metadata.
+- `icons.source`, optional `icons.desktop`, `icons.favicon`, optional PWA icon entries, and optional Cocos icon metadata.
 - `targets.web`: enabled flag, layout, desktop/pad/phone support, PWA settings, blocking UI copy, and optional Web asset target.
 - `targets.cocos`: project directory, Creator version, platforms, layout/orientation, Quack asset target/hybrid settings, build options, and icons.
-- `targets.native`: native desktop packaging intent for `macos`, `windows`, and `linux`; enabled flag, profiles (`debug`/`release`), layout, outputDir, app bundleId/version/buildNumber/icon metadata, native asset target, and native build options.
+- `targets.native`: native packaging intent for `macos`, `windows`, `linux`, `ios`, and `android`; enabled flag, profiles (`debug`/`release`), layout, outputDir, app bundleId/version/buildNumber/icon metadata, native asset target, and native build options.
 
 Defaults: `version` falls back to `package.json`, Web is enabled, Web devices default to all true, PWA is disabled, and Cocos/native are disabled unless configured and not explicitly disabled. Native profiles default to both `debug` and `release` when native is enabled.
 
@@ -67,9 +67,9 @@ Startup should evaluate `quaWebRuntime` with `evaluateWebPlatformSupport`; unsup
 
 ## Brand icon sources
 
-The repository brand kit lives in `assets/brand/` and uses a generated anime portrait. The demo declares `public/icon.png` and `public/favicon.png`; the Vue starter declares `assets/app/icon.png` and `assets/app/favicon.png`. Keep both manifest paths and any explicit HTML favicon link in sync with these binary assets. Preserve PNG bytes during scaffolding; do not pass them through text placeholder rendering.
+The demo owns its artwork separately from `assets/brand/`. Keep `demo/public/icon.png` as an opaque 1024 × 1024 RGB master. Run `pnpm --dir demo icons:build` and `pnpm --dir demo icons:check` after changes. Check the small favicon and both circular and rounded launcher masks. Keep the Vue starter’s reserved engine placeholders binary during scaffolding and replace them before distribution.
 
-Use the source portrait to export app/tab sizes, rather than redrawing the character at each size. Brand usage and source/prompt records are documented in `assets/brand/README.md`. Starter icons are development placeholders; generated projects must replace reserved QuaEngine artwork before shipping their own product. Brand exports do not belong in engine state or a runtime content injection path.
+Use local `icons.source` for mobile. Desktop builds prefer `icons.desktop` when supplied. An explicit `targets.native.app.icon` overrides both for native exports. Declare correctly sized PWA images separately and keep the explicit favicon when enabling PWA. Inspect standalone Web, native, Cocos, Godot and Unity outputs independently. Preserve host icons for embedded delivery.
 
 ## Validation
 

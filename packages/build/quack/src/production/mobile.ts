@@ -109,20 +109,31 @@ export async function androidTools(env: NodeJS.ProcessEnv, app: Native['app']) {
   } }
 }
 
+export async function writeAndroidIcon(res: string, icon: string): Promise<void> {
+  await mkdir(join(res, 'mipmap-anydpi-v26'), { recursive: true })
+  await mkdir(join(res, 'drawable-xxxhdpi'), { recursive: true })
+  // API 28+ only. The system masks the center 72dp of a 108dp adaptive
+  // layer. Mirror the bleed so the visible portrait keeps its original crop.
+  await sharp(icon).resize(288, 288, { fit: 'contain', background: '#000' }).flatten({ background: '#000' }).extend({ top: 72, right: 72, bottom: 72, left: 72, extendWith: 'mirror' }).png().toFile(join(res, 'drawable-xxxhdpi/icon_art.png'))
+  await writeFile(join(res, 'mipmap-anydpi-v26/icon.xml'), `<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@drawable/icon_art"/>
+  <foreground android:drawable="@android:color/transparent"/>
+</adaptive-icon>`)
+}
+
 export async function buildAndroidApk(project: NormalizedQuaProjectConfig, stage: string, icon: string, library: string, sdk: Awaited<ReturnType<typeof androidTools>>, run: BuildRunner, env: NodeJS.ProcessEnv): Promise<string> {
   const native = project.targets.native!
   const work = join(stage, 'android-work')
-  const res = join(work, 'res/drawable')
+  const res = join(work, 'res')
   const libs = join(work, 'lib/arm64-v8a')
-  await mkdir(res, { recursive: true })
+  await writeAndroidIcon(res, icon)
   await mkdir(libs, { recursive: true })
-  await sharp(icon).resize(192, 192, { fit: 'contain', background: '#00000000' }).png().toFile(join(res, 'icon.png'))
   const manifest = join(work, 'AndroidManifest.xml')
   await writeFile(manifest, `<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${xml(native.app.bundleId)}" android:versionCode="${Number(native.app.buildNumber)}" android:versionName="${xml(native.app.version)}">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
   <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00401000" android:required="true"/>
   <uses-feature android:name="android.hardware.gamepad" android:required="false"/>
-  <application android:hasCode="false" android:label="${xml(project.name)}" android:icon="@drawable/icon" android:extractNativeLibs="false">
+  <application android:hasCode="false" android:label="${xml(project.name)}" android:icon="@mipmap/icon" android:roundIcon="@mipmap/icon" android:extractNativeLibs="false">
     <activity android:name="android.app.NativeActivity" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" android:screenOrientation="${portrait(native) ? 'sensorPortrait' : 'sensorLandscape'}" android:configChanges="orientation|keyboardHidden|keyboard|screenSize|density|screenLayout|uiMode">
       <meta-data android:name="android.app.lib_name" android:value="quajs_native"/>
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -132,7 +143,7 @@ export async function buildAndroidApk(project: NormalizedQuaProjectConfig, stage
   const aapt = join(sdk.tools, 'aapt2')
   const flat = join(work, 'compiled.zip')
   const unaligned = join(work, 'base.apk')
-  await run(aapt, ['compile', '--dir', dirname(res), '-o', flat])
+  await run(aapt, ['compile', '--dir', res, '-o', flat])
   await run(aapt, ['link', '-o', unaligned, '--manifest', manifest, '-I', sdk.jar, '-A', join(stage, 'apk-assets'), '-0', 'qpk', flat])
   await copyFile(library, join(libs, 'libquajs_native.so'))
   await copyFile(sdk.jscLibrary, join(libs, 'libjsc.so'))

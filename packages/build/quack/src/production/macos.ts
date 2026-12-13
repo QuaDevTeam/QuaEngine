@@ -1,9 +1,9 @@
 import type { NormalizedQuaProjectConfig } from '../project'
 import type { BuildRunner } from './process'
 import type { QuaProductionProgressListener } from './progress'
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises'
+import { copyFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import sharp from 'sharp'
+import { writeMacIconSet } from '../project-icons'
 import { productionProgress } from './progress'
 
 export const xml = (value: string): string => value.replace(/[<>&"']/gu, character => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', '\'': '&apos;' })[character]!)
@@ -32,13 +32,8 @@ export async function macosIcon(source: string, resources: string, run: BuildRun
     return
   }
   const iconset = join(resources, 'AppIcon.iconset')
-  await mkdir(iconset)
   try {
-    for (const size of [16, 32, 128, 256, 512]) {
-      for (const scale of [1, 2]) {
-        await sharp(source).resize(size * scale, size * scale, { fit: 'contain', background: '#00000000' }).png().toFile(join(iconset, `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`))
-      }
-    }
+    await writeMacIconSet(source, iconset)
     await run('iconutil', ['-c', 'icns', iconset, '-o', destination])
   }
   finally { await rm(iconset, { recursive: true, force: true }) }

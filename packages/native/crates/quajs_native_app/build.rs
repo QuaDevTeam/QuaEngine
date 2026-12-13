@@ -1,4 +1,47 @@
+fn embed_windows_icon() {
+    use std::{env, fs, path::PathBuf, process::Command};
+    println!("cargo:rerun-if-env-changed=QUA_NATIVE_WINDOWS_ICON");
+    let Some(icon) = env::var_os("QUA_NATIVE_WINDOWS_ICON") else {
+        return;
+    };
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let icon = PathBuf::from(icon);
+    println!("cargo:rerun-if-changed={}", icon.display());
+    // Use fixed filenames so project paths never enter the RC source.
+    fs::copy(icon, out.join("game.ico")).unwrap();
+    fs::write(out.join("game.rc"), "1 ICON \"game.ico\"\n").unwrap();
+    let msvc = env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    let mut compiler = if msvc {
+        cc::windows_registry::find(&env::var("TARGET").unwrap(), "rc.exe")
+            .unwrap_or_else(|| Command::new("rc.exe"))
+    } else {
+        Command::new(env::var_os("WINDRES").unwrap_or_else(|| "windres".into()))
+    };
+    let resource = if msvc {
+        compiler.args(["/nologo", "/fo", "game.res", "game.rc"]);
+        "game.res"
+    } else {
+        compiler.args(["game.rc", "-O", "coff", "-o", "game.o"]);
+        "game.o"
+    };
+    let status = compiler
+        .current_dir(&out)
+        .status()
+        .expect("Windows resource compiler");
+    assert!(status.success(), "Failed to compile application icon");
+    println!(
+        "cargo:rustc-link-arg-bin=quajs_native_app={}",
+        out.join(resource).display()
+    );
+}
+
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var_os("CARGO_FEATURE_NATIVE_WINDOW").is_some()
+    {
+        embed_windows_icon();
+    }
+
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android")
         && std::env::var_os("CARGO_FEATURE_NATIVE_WINDOW").is_some()
     {

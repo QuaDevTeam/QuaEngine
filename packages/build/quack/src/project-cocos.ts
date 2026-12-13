@@ -13,6 +13,7 @@ import { assertGeneratedProjectPath } from './generated-project'
 import { AssetPipelinePlugin } from './plugins/asset-pipeline'
 import { createQuaProjectAssetTargets, loadQuaProjectConfig, syncQuaProjectCocos } from './project'
 import { createQuaHostCompatibility } from './project-host-compatibility'
+import { creatorMacIconCommands, desktopIconPath, iconPng, isExternalAssetPath, writeWindowsIcon } from './project-icons'
 import { emitQuaTargetBundleManifest } from './project-target-bundle'
 import { readQpkBundle, readQpkSummary } from './qpk-reader'
 import { assertStandaloneRuntimeCode } from './standalone-runtime-validation'
@@ -155,7 +156,7 @@ export async function buildQuaProjectCocosWorkspace(options: QuaCocosWorkspaceBu
       projectGraphs: [{ id: 'cocos.workspace.post-bundle', kind: 'post-bundle', references: dependencies }],
     }
     await emitQuaTargetBundleManifest({ artifactDir: stage, expectedTarget: 'cocos', manifest })
-    await generateCreatorShell(stage, root, project, manifest)
+    await generateCreatorShell(stage, root, project, manifest, options.embedded)
     await writeFile(join(stage, 'qua-host-compatibility.json'), json(createQuaHostCompatibility('cocos', target.creatorVersion)))
     options.signal?.throwIfAborted()
     try {
@@ -409,7 +410,7 @@ async function renameWithoutCollision(source: string, destination: string): Prom
 }
 
 /** No core import list lives in the generated scene or startup component. */
-async function generateCreatorShell(stage: string, root: string, project: NormalizedQuaProjectConfig, manifest: TargetBundleManifest): Promise<void> {
+async function generateCreatorShell(stage: string, root: string, project: NormalizedQuaProjectConfig, manifest: TargetBundleManifest, embedded = false): Promise<void> {
   assertTargetBundleManifest(manifest, { expectedTarget: 'cocos' })
   if (!manifest.dependencies?.includes('@quajs/cocos-host'))
     throw new Error('Creator shell requires the host selected by the emitted target manifest.')
@@ -451,6 +452,25 @@ async function generateCreatorShell(stage: string, root: string, project: Normal
   await write('native/engine/common/Classes/QuaCreatorAudio.mm', CREATOR_MAC_AUDIO_SOURCE)
   await write('package.json', { name: 'qua-generated-cocos', uuid: uuid('project'), type: 'module', version: project.version, creator: { version: project.targets.cocos!.creatorVersion || '3.8.8' } })
   await write('tsconfig.json', { extends: './temp/tsconfig.cocos.json', compilerOptions: { strict: true } })
+  const desktop = embedded ? undefined : desktopIconPath(root, project)
+  const platforms = project.targets.cocos!.platforms
+  const macIcons = desktop && platforms.includes('mac') ? await creatorMacIconCommands(desktop, stage) : ''
+  let webIcons = ''
+  if (!embedded && platforms.includes('web-desktop')) {
+    const source = project.icons.source
+    const favicon = project.icons.favicon ?? source
+    const web = join(stage, 'build-templates/web-desktop')
+    await mkdir(web, { recursive: true })
+    if (favicon && !isExternalAssetPath(favicon)) {
+      await iconPng(resolve(root, favicon), 64).toFile(join(web, 'favicon.png'))
+      await writeWindowsIcon(resolve(root, source && !isExternalAssetPath(source) ? source : favicon), join(web, 'favicon.ico'))
+      webIcons += '<link rel="icon" type="image/png" href="./favicon.png">'
+    }
+    if (source && !isExternalAssetPath(source)) {
+      await iconPng(resolve(root, source), 180).toFile(join(web, 'apple-touch-icon.png'))
+      webIcons += '<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">'
+    }
+  }
   // Creator web-desktop forces exactFitScreen=false. A percentage-sized subframe
   // then never changes its inline dimensions, so PAL emits no resize event.
   // Configure the generated standalone shell before screen subsystem startup.
@@ -461,13 +481,13 @@ async function generateCreatorShell(stage: string, root: string, project: Normal
   // both script-requested quit and native window-close through the platform loop.
   await write('native/engine/common/Classes/Game.h', `#pragma once\n#include "cocos/cocos.h"\nclass Game : public cc::BaseGame {\npublic:\n int init() override;\n void onClose() override;\n void close() override;\n};\n`)
   await write('native/engine/common/Classes/Game.cpp', `#include "Game.h"\n#include "platform/BasePlatform.h"\n#if CC_PLATFORM == CC_PLATFORM_MACOS\n#include "bindings/jswrapper/SeApi.h"\nbool registerQuaCreatorVideo(se::Object*);\nbool registerQuaCreatorAudio(se::Object*);\n#endif\nint Game::init() {\n _windowInfo.title = ${JSON.stringify(project.name)};\n#if CC_DEBUG\n _debuggerInfo.enabled = true;\n#else\n _debuggerInfo.enabled = false;\n#endif\n _debuggerInfo.port = 6086;\n _debuggerInfo.address = "127.0.0.1";\n _debuggerInfo.pauseOnStart = false;\n#ifdef SCRIPT_XXTEAKEY\n _xxteaKey = SCRIPT_XXTEAKEY;\n#endif\n#if CC_PLATFORM == CC_PLATFORM_MACOS\n se::ScriptEngine::getInstance()->addRegisterCallback(registerQuaCreatorVideo);\n se::ScriptEngine::getInstance()->addRegisterCallback(registerQuaCreatorAudio);\n#endif\n return cc::BaseGame::init();\n}\nvoid Game::onClose() {\n cc::BaseGame::onClose();\n#if CC_PLATFORM == CC_PLATFORM_MACOS\n cc::BasePlatform::getPlatform()->exit();\n#endif\n}\nvoid Game::close() {\n#if CC_PLATFORM == CC_PLATFORM_MACOS\n onClose();\n#else\n cc::BaseGame::close();\n#endif\n}\nCC_REGISTER_APPLICATION(Game);\n`)
-  await write('build-templates/web-desktop/index.ejs', `<!doctype html><html><head><meta charset="utf-8"><title><%= projectName %></title><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,#GameDiv,#Cocos3dGameContainer{width:100%;height:100%;margin:0;padding:0;overflow:hidden;background:#000}#Cocos3dGameContainer{position:relative;isolation:isolate}#GameCanvas{display:block;width:100%;height:100%;outline:none}</style></head><body><div id="GameDiv" cc_exact_fit_screen="true"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="1920" height="1080" tabindex="0"></canvas></div></div><%- include(cocosTemplate, {}) %></body></html>\n`)
+  await write('build-templates/web-desktop/index.ejs', `<!doctype html><html><head><meta charset="utf-8"><title><%= projectName %></title>${webIcons}<meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,#GameDiv,#Cocos3dGameContainer{width:100%;height:100%;margin:0;padding:0;overflow:hidden;background:#000}#Cocos3dGameContainer{position:relative;isolation:isolate}#GameCanvas{display:block;width:100%;height:100%;outline:none}</style></head><body><div id="GameDiv" cc_exact_fit_screen="true"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="1920" height="1080" tabindex="0"></canvas></div></div><%- include(cocosTemplate, {}) %></body></html>\n`)
   const macOSDeploymentTarget = project.targets.cocos!.build?.macOSDeploymentTarget
   if (macOSDeploymentTarget) {
     if (!/^\d+\.\d+(?:\.\d+)?$/.test(macOSDeploymentTarget))
       throw new Error('Invalid Cocos macOSDeploymentTarget.')
   }
-  await write('native/engine/common/localCfg.cmake', `# Static QuaEngine host products; all paths are workspace-relative.\n${macOSDeploymentTarget ? `set(TARGET_OSX_VERSION "${macOSDeploymentTarget}")\n` : ''}if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")\n list(APPEND CC_COMMON_SOURCES "\${CMAKE_CURRENT_LIST_DIR}/Classes/QuaCreatorVideo.mm" "\${CMAKE_CURRENT_LIST_DIR}/Classes/QuaCreatorAudio.mm")\n link_libraries("-framework AVFoundation" "-framework CoreVideo" "-framework CoreMedia")\nendif()\n`)
+  await write('native/engine/common/localCfg.cmake', `# Static QuaEngine host products; all paths are workspace-relative.\n${macOSDeploymentTarget ? `set(TARGET_OSX_VERSION "${macOSDeploymentTarget}")\n` : ''}if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")\n${macIcons} list(APPEND CC_COMMON_SOURCES "\${CMAKE_CURRENT_LIST_DIR}/Classes/QuaCreatorVideo.mm" "\${CMAKE_CURRENT_LIST_DIR}/Classes/QuaCreatorAudio.mm")\n link_libraries("-framework AVFoundation" "-framework CoreVideo" "-framework CoreMedia")\nendif()\n`)
   await write('assets/qua-runtime/QuaBootstrap.ts', `import { Component, _decorator } from 'cc';\nimport { start } from './runtime.js';\nconst { ccclass } = _decorator;\n@ccclass('${compressUuid(scriptUuid)}')\nexport class QuaBootstrap extends Component {\n private app: { destroy(): Promise<void> } | undefined;\n async start() { try { this.app = await start(this.node); console.info('QUA_COCOS_READY'); } catch (error) { console.error('QUA_COCOS_START_FAILED', error); } }\n onDestroy() { void this.app?.destroy(); }\n}\n`)
   const node = { __type__: 'cc.Node', _name: 'QuaCanvas', _parent: { __id__: 1 }, _children: [{ __id__: 6 }], _active: true, _components: [{ __id__: 3 }, { __id__: 4 }, { __id__: 5 }], _lpos: { __type__: 'cc.Vec3', x: 960, y: 540, z: 0 }, _lrot: { __type__: 'cc.Quat', x: 0, y: 0, z: 0, w: 1 }, _lscale: { __type__: 'cc.Vec3', x: 1, y: 1, z: 1 }, _layer: 33554432 }
   await write('assets/main.scene', [

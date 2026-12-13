@@ -19,6 +19,8 @@ Validation: package build/typecheck/test for scene-runtime, unity-host, renderer
 
 Creator embedding regression: demo test:cocos:embedding builds a private Creator 3.8.8 Web fixture and verifies scoped container, parent-node survival, no application exit, serial restart and input cleanup. This does not qualify Creator native embedding or OS input automation.
 
+Standalone generation writes `Assets/AppIcon.png` when local artwork is configured. Check the first import in the marked generated project and the Standalone application icon slots in Player Settings. Check a built Player separately. An embedded UPM package must leave parent branding unchanged.
+
 ## Embedded module delivery
 
 Business modules: --embedded emits only scoped UPM content (no automatic Editor scene helper), module.json and compatibility. OpenStory(sessionId,parametersJson)/CancelStory and StoryMessage/StoryResult forward the bounded protocol. Queue responses across reverse P/Invoke; deliver closed after VM/media cleanup. services.embedding/onEmbeddedOpen/beforeEmbeddedResult belong to the shared logic plugin. The native protocol-smoke --embedded case checks real QPK/parameters/result/shutdown; it remains distinct from unrun C# Editor/Player gates.

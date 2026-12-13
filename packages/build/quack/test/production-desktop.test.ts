@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { platform, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createTargetBundleNativeRendererInfo, createTargetBundleNativeRuntimeInfo, NATIVE_TARGET_BOOTSTRAP } from '@quajs/native-contracts'
+import sharp from 'sharp'
 import { afterEach, expect, it, vi } from 'vitest'
 import { buildQuaProjectProduction } from '../src/production/build'
 import * as processTools from '../src/production/process'
@@ -21,7 +22,7 @@ it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)
     const compilerOutput = join(root, 'runtime')
     await mkdir(join(root, 'assets/scripts'), { recursive: true })
     await writeFile(join(root, 'assets/scripts/main.mjs'), 'export default 1')
-    await writeFile(join(root, 'icon.png'), 'project icon')
+    await sharp({ create: { width: 64, height: 64, channels: 4, background: '#249d6a' } }).png().toFile(join(root, 'icon.png'))
     await writeFile(join(root, 'quack.workspace.json'), JSON.stringify({ name: 'test', version: '1.0.0', bundles: [{ name: 'main', source: 'assets', format: 'qpk' }] }))
     await writeFile(join(root, 'qua.project.json'), JSON.stringify({
       schemaVersion: 1,
@@ -52,6 +53,21 @@ it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)
         return JSON.stringify({ renderer: { ...renderer, capabilities }, runtime })
       }
       expect(command).toBe('cargo')
+      if (env?.QUA_NATIVE_DISTRIBUTION_SHA256 && target === 'windows') {
+        const ico = await readFile(env.QUA_NATIVE_WINDOWS_ICON!)
+        expect(ico.readUInt16LE(2)).toBe(1)
+        expect(ico.readUInt16LE(4)).toBe(7)
+        for (const [index, size] of [16, 24, 32, 48, 64, 128, 256].entries()) {
+          const entry = 6 + index * 16
+          const offset = ico.readUInt32LE(entry + 12)
+          const image = ico.subarray(offset, offset + ico.readUInt32LE(entry + 8))
+          expect(ico[entry] || 256).toBe(size)
+          expect(await sharp(image).metadata()).toMatchObject({ format: 'png', width: size, height: size })
+        }
+      }
+      else {
+        expect(env?.QUA_NATIVE_WINDOWS_ICON).toBeUndefined()
+      }
       await writeFile(compilerOutput, env?.QUA_NATIVE_DISTRIBUTION_SHA256 ?? 'descriptor probe')
       return JSON.stringify({ reason: 'compiler-artifact', target: { name: 'quajs_native_app' }, executable: compilerOutput })
     })
@@ -76,8 +92,17 @@ it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)
     const manifest = await readFile(join(resources, 'target-bundle-manifest.json'))
     expect(launch.targetManifestSha256).toBe(digest(manifest))
     expect(launch.bundles[0].sha256).toBe(digest(await readFile(join(resources, launch.bundles[0].file))))
-    expect(JSON.parse(manifest.toString())).toMatchObject({ platform: target, app: { icon: 'icons/icon.png' } })
-    expect(await readFile(join(resources, 'icons/icon.png'), 'utf8')).toBe('project icon')
+    const icon = target === 'windows' ? 'icons/icon.ico' : 'icons/icon.png'
+    expect(JSON.parse(manifest.toString())).toMatchObject({ platform: target, app: { icon } })
+    const bytes = await readFile(join(resources, icon))
+    if (target === 'linux') {
+      expect(await sharp(bytes).metadata()).toMatchObject({ format: 'png', width: 512, height: 512 })
+      const entry = await readFile(join(moved, 'share/applications/dev.qua.demo.desktop'), 'utf8')
+      expect(entry).toContain('Icon=dev.qua.demo\n')
+      expect(entry).toContain('Exec=dev.qua.demo\n')
+      expect(await readFile(join(moved, 'bin/dev.qua.demo'), 'utf8')).toBe(digest(startup))
+      expect(await readFile(join(moved, 'share/icons/hicolor/512x512/apps/dev.qua.demo.png'))).toEqual(bytes)
+    }
   }
   finally {
     await rm(root, { recursive: true, force: true })

@@ -358,8 +358,10 @@ describe('@quajs/vite-plugin', () => {
 
       expect(tags).toEqual(expect.arrayContaining([
         expect.objectContaining({ tag: 'link', attrs: { rel: 'manifest', href: '/novel/manifest.webmanifest' } }),
+        expect.objectContaining({ tag: 'link', attrs: { rel: 'icon', href: '/novel/favicon.svg' } }),
       ]))
       expect(emitted.map(file => file.fileName)).toEqual(expect.arrayContaining([
+        'favicon.svg',
         'icons/icon-192x192-any.png',
         'icons/icon-512x512-any.png',
         'icons/icon-192x192-maskable.png',

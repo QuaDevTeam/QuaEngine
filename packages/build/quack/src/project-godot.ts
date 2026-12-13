@@ -11,6 +11,7 @@ import { QuackBundler } from './core/bundler'
 import { AssetPipelinePlugin } from './plugins/asset-pipeline'
 import { createQuaProjectAssetTargets, loadQuaProjectConfig } from './project'
 import { createQuaHostCompatibility } from './project-host-compatibility'
+import { desktopIconPath, iconPng, writeWindowsIcon } from './project-icons'
 import { buildSceneScriptBundle } from './project-scene-bundle'
 import { createSceneTargetEntry } from './project-scene-entry'
 import { emitQuaTargetBundleManifest } from './project-target-bundle'
@@ -116,7 +117,7 @@ export async function buildQuaProjectGodotWorkspace(options: QuaGodotWorkspaceBu
       projectGraphs: [{ id: 'godot.workspace.post-bundle', kind: 'post-bundle', references: dependencies }],
     }
     await emitQuaTargetBundleManifest({ artifactDir: stage, expectedTarget: 'godot', manifest })
-    await generateGodotShell(stage, hostPackage, project, manifest, options)
+    await generateGodotShell(stage, hostPackage, project, manifest, options, options.embedded ? undefined : desktopIconPath(root, project))
     await writeFile(join(stage, 'qua-host-compatibility.json'), json(createQuaHostCompatibility('godot')))
     await writeFile(join(stage, marker), json({ schemaVersion: 1, target: 'godot', bundleId: project.bundleId }))
     options.signal?.throwIfAborted()
@@ -152,7 +153,7 @@ async function compileGodotRuntime(root: string, stage: string, project: Normali
   return buildSceneScriptBundle({ root, artifactDir: stage, outputDir: join(stage, 'qua'), target: 'godot', entry, viteConfig: target.build.viteConfig ? resolve(root, target.build.viteConfig) : undefined })
 }
 
-async function generateGodotShell(stage: string, hostPackage: string, project: NormalizedQuaProjectConfig, manifest: TargetBundleManifest, options: QuaGodotWorkspaceBuildOptions): Promise<void> {
+async function generateGodotShell(stage: string, hostPackage: string, project: NormalizedQuaProjectConfig, manifest: TargetBundleManifest, options: QuaGodotWorkspaceBuildOptions, icon?: string): Promise<void> {
   assertTargetBundleManifest(manifest, { expectedTarget: 'godot' })
   const target = project.targets.godot!
   const addon = join(stage, 'addons/quaengine')
@@ -196,10 +197,27 @@ async function generateGodotShell(stage: string, hostPackage: string, project: N
   await mkdir(join(addon, 'bin'), { recursive: true })
   await cp(join(cargoTarget, release ? 'release' : 'debug', library), join(addon, 'bin', library))
   await writeFile(join(addon, 'quaengine.gdextension'), `[configuration]\nentry_symbol = "gdext_rust_init"\ncompatibility_minimum = "4.7"\nreloadable = false\n\n[libraries]\n${godotPlatform}.${godotArch} = "res://addons/quaengine/bin/${library}"\n`)
+  let projectIcon = ''
+  let exportIcon = ''
+  if (icon) {
+    await iconPng(icon, 1024).toFile(join(stage, 'icon.png'))
+    projectIcon = 'config/icon="res://icon.png"\n'
+    if (godotPlatform === 'windows') {
+      await writeWindowsIcon(icon, join(stage, 'icon.ico'))
+      projectIcon += 'config/windows_native_icon="res://icon.ico"\n'
+      exportIcon = 'application/icon="res://icon.ico"\n'
+    }
+    else if (godotPlatform === 'macos') {
+      exportIcon = 'application/icon="res://icon.png"\n'
+    }
+  }
+  // The stock macOS template includes arm64, which requires ETC2/ASTC on export.
+  const textures = godotPlatform === 'macos' ? 'textures/vram_compression/import_etc2_astc=true\n' : ''
+  await mkdir(join(stage, 'build'), { recursive: true })
   const portrait = target.layout === 'portrait'
-  await writeFile(join(stage, 'project.godot'), `config_version=5\n\n[application]\nconfig/name=${JSON.stringify(project.home.title || project.name)}\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7", "GL Compatibility")\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name=${JSON.stringify(project.bundleId)}\n\n[display]\nwindow/size/viewport_width=${portrait ? 540 : 1280}\nwindow/size/viewport_height=${portrait ? 1170 : 720}\n\n[rendering]\nrenderer/rendering_method="gl_compatibility"\nrenderer/rendering_method.mobile="gl_compatibility"\nenvironment/defaults/default_clear_color=Color(0, 0, 0, 1)\n`)
+  await writeFile(join(stage, 'project.godot'), `config_version=5\n\n[application]\n${projectIcon}config/name=${JSON.stringify(project.home.title || project.name)}\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7", "GL Compatibility")\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name=${JSON.stringify(project.bundleId)}\n\n[display]\nwindow/size/viewport_width=${portrait ? 540 : 1280}\nwindow/size/viewport_height=${portrait ? 1170 : 720}\n\n[rendering]\n${textures}renderer/rendering_method="gl_compatibility"\nrenderer/rendering_method.mobile="gl_compatibility"\nenvironment/defaults/default_clear_color=Color(0, 0, 0, 1)\n`)
   await writeFile(join(stage, 'main.tscn'), `[gd_scene load_steps=2 format=3]\n\n[ext_resource type="Script" path="res://addons/quaengine/host.gd" id="1"]\n\n[node name="QuaEngine" type="Control"]\nlayout_mode=3\nanchors_preset=15\nanchor_right=1.0\nanchor_bottom=1.0\ngrow_horizontal=2\ngrow_vertical=2\nscript=ExtResource("1")\n`)
-  await writeFile(join(stage, 'export_presets.cfg'), `[preset.0]\nname="${godotPlatform}"\nplatform="${godotPlatform === 'macos' ? 'macOS' : godotPlatform === 'windows' ? 'Windows Desktop' : 'Linux'}"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter="qua/*.js,qua/*.qpk,target-bundle-manifest.json"\nexclude_filter="addons/quaengine/runtime/*,retained-module-graph.json"\nexport_path="build/${project.bundleId}.${godotPlatform === 'macos' ? 'zip' : godotPlatform === 'windows' ? 'exe' : 'x86_64'}"\n\n[preset.0.options]\napplication/bundle_identifier=${JSON.stringify(project.bundleId)}\napplication/short_version=${JSON.stringify(project.version)}\napplication/version=${JSON.stringify(project.version)}\n`)
+  await writeFile(join(stage, 'export_presets.cfg'), `[preset.0]\nname="${godotPlatform}"\nplatform="${godotPlatform === 'macos' ? 'macOS' : godotPlatform === 'windows' ? 'Windows Desktop' : 'Linux'}"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter="qua/*.js,qua/*.qpk,target-bundle-manifest.json"\nexclude_filter="addons/quaengine/runtime/*,retained-module-graph.json"\nexport_path="build/${project.bundleId}.${godotPlatform === 'macos' ? 'zip' : godotPlatform === 'windows' ? 'exe' : 'x86_64'}"\n\n[preset.0.options]\n${exportIcon}application/bundle_identifier=${JSON.stringify(project.bundleId)}\napplication/short_version=${JSON.stringify(project.version)}\napplication/version=${JSON.stringify(project.version)}\n`)
   await writeFile(join(stage, 'README.md'), `# ${project.name}: Godot\n\nOpen project.godot with Godot 4.7. The extension targets the Godot 4.7 API (godot-rust 0.5.5, rquickjs 0.12.1) and declares a 4.7 loader minimum. Only the 4.7.x series is declared; 4.8 and later require regression testing; Godot 5 is not declared compatible. This project contains the current host (${godotPlatform}/${godotArch}) GDExtension, bundled JavaScript, QPK assets, and source for rebuilding the extension. No Node server or repository checkout is required at runtime.\n\nThis is a standalone project, not an installer for an existing Godot project. Do not generate into an authoring project or copy its project settings over a host application. For embedding, attach addons/quaengine/host.gd to a Control under the parent container, set standalone=false, auto_start=false, content_root to the copied module content and a distinct storage_namespace. Call start_module()/stop_module() and observe module_ready/module_closed/module_failed. The parent owns focus, scene navigation and shutdown; embedded quit does not quit the SceneTree. See qua-host-compatibility.json for the SDK boundary.\n\nThe generated directory is disposable. Edit QuaEngine source and regenerate with quack project build --target godot --all. To rebuild the native extension, run cargo build --locked --manifest-path addons/quaengine/runtime/Cargo.toml and copy its library into addons/quaengine/bin. For another desktop OS, build on that OS and update quaengine.gdextension with its platform and architecture.\n\nThe current host export preset includes raw QPK/JS files. Install the matching Godot export templates before exporting. User state lives under the Godot user directory named ${project.bundleId}.\n`)
 }
 

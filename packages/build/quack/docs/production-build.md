@@ -24,6 +24,7 @@ bundleId: com.example.mygame
 version: 1.0.0
 icons:
   source: assets/app/icon.png
+  desktop: assets/app/desktop.png # optional
 targets:
   native:
     enabled: true
@@ -33,7 +34,6 @@ targets:
     app:
       version: 1.0.0
       buildNumber: '1'
-      icon: assets/app/icon.png
     build:
       cargoManifest: native/Cargo.toml
       cargoPackage: quajs_native_app
@@ -57,6 +57,15 @@ Build paths are relative to the project root. `cargoManifest` points to a Rust w
 An existing `outputDir/release/version-buildNumber/<platform>` is never overwritten. Increment `app.buildNumber` for the next release. Temporary staging and an exclusive lock protect concurrent builds. A machine/process crash can leave a `.lock` directory; remove it only after confirming no build owns it.
 
 The OS titlebar displays `name`; developer windows add `(Dev)`. macOS provides the normal close, minimize, fullscreen, resize and titlebar dragging behavior. Authored stage coordinates still describe the content area.
+
+## Application icons
+
+Use an opaque 1024 × 1024 PNG for `icons.source`. Keep faces and symbols near the center for circular masks. Desktop exports prefer the optional `icons.desktop`, which can include transparent margins and rounded corners. An explicit `targets.native.app.icon` takes precedence on every native platform. Use local files for packaging.
+
+- Web uses `icons.favicon` even when PWA is enabled. Set `icons.pwa` to files with the actual declared pixel sizes. Vite copies them without resizing.
+- macOS compiles an ICNS file. Windows embeds a multi-size ICO using the SDK resource compiler or GNU windres. Linux ships a window PNG and a matching XDG desktop entry. To expose the portable Linux game in a desktop menu, include its absolute `Game/bin` directory in the session PATH and `Game/share` in XDG_DATA_DIRS. Packaging leaves the desktop session unchanged.
+- iOS compiles an opaque universal AppIcon for iPhone and iPad. Android generates adaptive launcher artwork with extra bleed for system masks.
+- Standalone Creator projects supply Web and Mac icon resources. Godot configures the project and desktop export preset. Unity applies standalone application icons on first import of the generated project. Embedded modules leave the host icon intact.
 
 ## Mobile native applications
 

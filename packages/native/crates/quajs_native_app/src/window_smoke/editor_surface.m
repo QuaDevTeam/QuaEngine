@@ -3,6 +3,12 @@
 #import <QuartzCore/QuartzCore.h>
 #import <QuartzCore/CAMetalLayer.h>
 
+// A development binary runs outside an application bundle.
+void qua_dev_dock_icon(const char *path) {
+    NSImage *image = [[NSImage alloc] initWithContentsOfFile:[NSString stringWithUTF8String:path]];
+    if (image) NSApp.applicationIconImage = image;
+}
+
 // The remote-layer API used by Chromium's own macOS compositor. These SPI
 // selectors are checked at runtime; unavailable hosts fail without a fallback.
 @interface NSObject (QuaRemoteContext)

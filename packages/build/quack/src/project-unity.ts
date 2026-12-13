@@ -12,6 +12,7 @@ import { generateProjectAtomically } from './generated-project'
 import { AssetPipelinePlugin } from './plugins/asset-pipeline'
 import { createQuaProjectAssetTargets, loadQuaProjectConfig } from './project'
 import { createQuaHostCompatibility } from './project-host-compatibility'
+import { desktopIconPath, iconPng } from './project-icons'
 import { buildSceneScriptBundle } from './project-scene-bundle'
 import { createSceneTargetEntry } from './project-scene-entry'
 import { emitQuaTargetBundleManifest } from './project-target-bundle'
@@ -167,9 +168,12 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
     await writeFile(join(content, 'target-bundle-manifest.json.txt'), json(manifest))
     await writeFile(join(content, 'session.json.txt'), json({ schemaVersion: 1, target: 'unity', bundleId: project.bundleId, runtimeHash: sha256(runtime), host: `${platform}-${arch}`, editorVersion: target.editorVersion }))
     await writeFile(join(packageDir, 'qua-host-compatibility.json'), json(compatibility))
-    await writeFile(join(packageDir, 'Editor/GeneratedProject.cs'), createUnityEditorSetup(prefix, project.name, target.layout === 'portrait', project.bundleId))
+    const icon = options.embedded ? undefined : desktopIconPath(root, project)
+    await writeFile(join(packageDir, 'Editor/GeneratedProject.cs'), createUnityEditorSetup(prefix, project.name, target.layout === 'portrait', project.bundleId, Boolean(icon)))
     await mkdir(join(stage, 'ProjectSettings'), { recursive: true })
     await mkdir(join(stage, 'Assets'), { recursive: true })
+    if (icon)
+      await iconPng(icon, 1024).toFile(join(stage, 'Assets/AppIcon.png'))
     await writeFile(join(stage, 'ProjectSettings/ProjectVersion.txt'), `m_EditorVersion: ${target.editorVersion}\n`)
     await writeFile(join(stage, 'Packages/manifest.json'), json({ dependencies: { 'com.unity.ugui': '2.0.0', 'com.unity.nuget.newtonsoft-json': '3.2.2', 'com.unity.modules.audio': '1.0.0', 'com.unity.modules.video': '1.0.0', 'com.unity.modules.ui': '1.0.0', 'com.unity.modules.imgui': '1.0.0', 'com.unity.modules.imageconversion': '1.0.0' } }))
     await emitStableUnityMetadata(packageDir)
@@ -219,7 +223,16 @@ async function emitStableUnityMetadata(directory: string, prefix = ''): Promise<
   }
 }
 
-function createUnityEditorSetup(prefix: string, name: string, portrait: boolean, bundleId: string): string {
+function createUnityEditorSetup(prefix: string, name: string, portrait: boolean, bundleId: string, hasIcon: boolean): string {
+  const setupIcon = hasIcon
+    ? `
+    var icon=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/AppIcon.png");
+    if(!icon)throw new System.InvalidOperationException("Could not import Assets/AppIcon.png");
+    var target=UnityEditor.Build.NamedBuildTarget.Standalone;
+    var sizes=PlayerSettings.GetIconSizes(target,IconKind.Application);
+    if(sizes.Length==0)throw new System.InvalidOperationException("Missing standalone player icon slots");
+    PlayerSettings.SetIcons(target,System.Array.ConvertAll(sizes,size=>icon),IconKind.Application);`
+    : ''
   return `using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -236,7 +249,7 @@ public static class GeneratedProject {
     if(metadata.Value<string>("target")!="unity"||metadata.Value<string>("bundleId")!=${JSON.stringify(bundleId)})return;
     string path="Assets/QuaEngine/Main.unity";
     if(File.Exists(path))return;
-    if(EditorApplication.isCompiling||EditorApplication.isUpdating){EditorApplication.delayCall+=CreateScene;return;}
+    if(EditorApplication.isCompiling||EditorApplication.isUpdating){EditorApplication.delayCall+=CreateScene;return;}${setupIcon}
     Directory.CreateDirectory("Assets/QuaEngine");
     var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
     var camera=new GameObject("Camera",typeof(Camera),typeof(AudioListener));

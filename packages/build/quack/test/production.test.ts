@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import sharp from 'sharp'
 import { afterEach, describe, expect, it } from 'vitest'
 import { exportIosDeviceIpa } from '../src/production/ios-export'
 import { macosInfoPlist, signMacos } from '../src/production/macos'
-import { buildIosApp } from '../src/production/mobile'
+import { buildIosApp, writeAndroidIcon } from '../src/production/mobile'
 import { buildRunner, productionEnvironment } from '../src/production/process'
 import { normalizeQuaProjectConfig } from '../src/project'
 
@@ -72,6 +73,24 @@ describe('native distribution configuration and signing', () => {
   })
 })
 
+it('keeps the full Android portrait inside the launcher mask and mirrors the outer bleed', async () => {
+  const res = await mkdtemp(join(tmpdir(), 'qua-android-icons-'))
+  temporary.push(res)
+  const source = join(res, 'icon.svg')
+  await writeFile(source, '<svg xmlns="http://www.w3.org/2000/svg" width="288" height="288"><rect width="144" height="288" fill="red"/><rect x="144" width="144" height="288" fill="blue"/></svg>')
+  await writeAndroidIcon(res, source)
+  const xml = await readFile(join(res, 'mipmap-anydpi-v26/icon.xml'), 'utf8')
+  expect(xml).toContain('<adaptive-icon')
+  expect(xml).toContain('@drawable/icon_art')
+  const art = sharp(join(res, 'drawable-xxxhdpi/icon_art.png'))
+  expect(await art.metadata()).toMatchObject({ width: 432, height: 432, hasAlpha: false })
+  const pixels = await art.raw().toBuffer()
+  expect([...pixels.subarray(0, 3)]).toEqual([255, 0, 0])
+  expect([...pixels.subarray(-3)]).toEqual([0, 0, 255])
+  const center = await art.extract({ left: 72, top: 72, width: 288, height: 288 }).raw().toBuffer()
+  expect(center.equals(await sharp(source).removeAlpha().raw().toBuffer())).toBe(true)
+})
+
 describe('iOS app metadata', () => {
   it('uses the system JavaScriptCore deployment floor for both the app and compiled assets', async () => {
     const stage = await mkdtemp(join(tmpdir(), 'qua-ios-assets-'))
@@ -83,8 +102,11 @@ describe('iOS app metadata', () => {
     const calls: string[][] = []
     await buildIosApp(project(), stage, app, icon, true, async (command, args) => {
       calls.push([command, ...args])
-      if (args[0] === 'actool')
+      if (args[0] === 'actool') {
+        const appIcon = join(stage, 'Assets.xcassets/AppIcon.appiconset/icon.png')
+        expect(await sharp(appIcon).metadata()).toMatchObject({ width: 1024, height: 1024, hasAlpha: false })
         await writeFile(join(stage, 'asset-info.plist'), '{}')
+      }
       return args.includes('json') ? '{}' : ''
     })
     const info = JSON.parse(await readFile(join(stage, app, 'Info.plist'), 'utf8'))

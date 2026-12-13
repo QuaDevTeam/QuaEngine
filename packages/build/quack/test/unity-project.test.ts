@@ -70,7 +70,7 @@ export async function bootstrap(services) {
   return {engine,async destroy(){await engine.destroy();QuaEngine.resetInstance();}};
 }`)
       await writeFile(join(root, 'quack.workspace.json'), JSON.stringify({ name: 'fixture', version: '0.1.0', bundles: [{ name: 'main', source: './assets', format: 'qpk' }], output: './dist/assets' }))
-      await writeFile(join(root, 'qua.project.json'), JSON.stringify({ schemaVersion: 1, name: 'Fixture', bundleId: 'dev.quajs.fixture', version: '0.1.0', targets: { web: { enabled: false }, unity: { projectDir: 'workspace', build: { entry: 'entry.js' } } } }))
+      await writeFile(join(root, 'qua.project.json'), JSON.stringify({ schemaVersion: 1, name: 'Fixture', bundleId: 'dev.quajs.fixture', version: '0.1.0', icons: { desktop: 'assets/images/pixel.png' }, targets: { web: { enabled: false }, unity: { projectDir: 'workspace', build: { entry: 'entry.js' } } } }))
       const result = await buildQuaProjectUnityWorkspace({ cwd: root })
       const manifest = JSON.parse(await readFile(result.manifest, 'utf8'))
       expect(manifest.targetCoreResolver).toBe('unity-core-resolver')
@@ -94,6 +94,9 @@ export async function bootstrap(services) {
       expect(host).not.toContain('Application.Quit(')
       const setup = await readFile(join(result.embeddedPackage, 'Editor/GeneratedProject.cs'), 'utf8')
       expect(setup).toContain('.qua-generated.json')
+      expect(setup).toContain('LoadAssetAtPath<Texture2D>("Assets/AppIcon.png")')
+      expect(setup).toContain('PlayerSettings.SetIcons(target')
+      expect((await sharp(join(result.artifact, 'Assets/AppIcon.png')).metadata()).width).toBe(1024)
       const meta = await readFile(join(result.embeddedPackage, 'Runtime/QuaEngineHost.cs.meta'), 'utf8')
       await buildQuaProjectUnityWorkspace({ cwd: root })
       expect(await readFile(join(result.embeddedPackage, 'Runtime/QuaEngineHost.cs.meta'), 'utf8')).toBe(meta)

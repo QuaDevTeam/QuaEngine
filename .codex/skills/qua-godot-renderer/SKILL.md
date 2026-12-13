@@ -44,6 +44,8 @@ Supported host features include images/fonts, QuaLix `.qlx` and Theora video, au
 
 ## Validation
 
+Check the generated standalone `config/icon` and platform export preset together. Windows also needs the multi-size ICO. Verify the exported application icon with the target OS. Keep embedded modules independent of the parent project’s icons.
+
 1. Typecheck/build scene-host (types only), and typecheck/build/test renderer-scene, renderer-godot, godot-host, native-contracts and Quack; run Cocos host/renderer regression tests after shared changes. Shared lifecycle tests live in renderer-scene and exercise its fake host adapter without adding target adapters to production dependencies.
 2. Run `pnpm --dir demo build:godot`, inspect target manifest/retained graph, then `pnpm --dir demo run:godot` for a real game window and `pnpm --dir demo edit:godot` for the editor. Opening project.godot itself only opens the editor; separately verify its Run Project action. `GODOT_BIN` overrides the executable on all desktop platforms.
 3. Run `pnpm --dir demo test:godot:native`: QPK-derived fixtures verify actual audio PCM, video progression, pause/seek, font metrics, capture and resource cleanup. Evidence lives under demo/.generated/godot-native-smoke.

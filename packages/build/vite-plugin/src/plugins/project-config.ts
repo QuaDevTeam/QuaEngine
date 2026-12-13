@@ -69,7 +69,7 @@ export function projectConfigPlugin(options: NonNullable<QuaEngineVitePluginOpti
         if (project.targets.web.pwa.enabled) {
           tags.push({ tag: 'link', attrs: { rel: 'manifest', href: withBase('/manifest.webmanifest', viteConfig.base) }, injectTo: 'head' })
         }
-        else {
+        if (!project.targets.web.pwa.enabled || project.icons.favicon) {
           const favicon = createQuaProjectWebAssets(project, 'favicon')[0]
           if (favicon) {
             tags.push({
@@ -89,7 +89,7 @@ export function projectConfigPlugin(options: NonNullable<QuaEngineVitePluginOpti
       if (project.targets.web.pwa.enabled) {
         await emitPwaAssets(this, viteConfig, project)
       }
-      else {
+      if (!project.targets.web.pwa.enabled || project.icons.favicon) {
         await emitFavicon(this, viteConfig, project)
       }
     },

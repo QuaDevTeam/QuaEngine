@@ -9,6 +9,7 @@ import { createTargetCoreSelection } from '@quajs/native-contracts'
 import { isQuaAudioPointer, parseQuaAudioPointer } from '@quajs/quaaudio/header'
 import { QuackBundler } from '../core/bundler'
 import { loadQuaProjectConfig } from '../project'
+import { iconPng, writeLinuxLauncher, writeWindowsIcon } from '../project-icons'
 import { createQuaProjectNativeArtifactPlans, emitQuaProjectNativeTargetBundleManifest } from '../project-native'
 import { emitQuaTargetBundleManifest } from '../project-target-bundle'
 import { readQpkEntries, readQpkSummary } from '../qpk-reader'
@@ -111,7 +112,7 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
     throw new Error('Native production requires build.cargoManifest, build.viteConfig and build.appAsset in qua.project.yaml.')
   if (!build.cargoFeatures?.includes('native-window') || !build.cargoFeatures.includes('javascriptcore'))
     throw new Error('Native production requires cargoFeatures: [native-window, javascriptcore].')
-  const icon = native.app.icon ?? project.icons.source
+  const icon = plan.app.icon
   if (!icon || !await stat(resolve(root, icon)).then(file => file.isFile()).catch(() => false))
     throw new Error('Native production requires a local app.icon or icons.source file.')
   const artifact = resolve(root, platform === 'ios-simulator' ? `${plan.artifactDir}-simulator` : plan.artifactDir)
@@ -274,7 +275,7 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
     progress('manifest', 'running')
     const renderer: TargetBundleNativeRendererInfo = { ...host.renderer, capabilityIds: host.renderer.capabilities.map((item: { id: string }) => item.id) }
     // Project file paths do not belong in a relocatable manifest.
-    const packagedIcon = portable ? `icons/${basename(icon)}` : android ? 'res/drawable/icon.png' : ios ? 'AppIcon' : 'AppIcon.icns'
+    const packagedIcon = portable ? (platform === 'windows' ? 'icons/icon.ico' : 'icons/icon.png') : android ? 'res/mipmap-anydpi-v26/icon.xml' : ios ? 'AppIcon' : 'AppIcon.icns'
     const emitted = await emitQuaProjectNativeTargetBundleManifest({ ...plan, app: { ...plan.app, icon: packagedIcon }, artifactDir: resources }, {
       nativeRenderer: renderer,
       nativeRuntime: targetRuntime as TargetBundleNativeRuntimeInfo,
@@ -307,13 +308,24 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
       result = { target: 'native', artifact: join(artifact, ipa ? 'Game.ipa' : simulator ? appName : 'Game.xcarchive'), manifest: join(artifact, relativeApp, 'QuaContent/target-bundle-manifest.json') }
     }
     else if (portable) {
-      await copyFile(await compile(pinned), executable)
+      progress('icon', 'running')
+      const destination = join(resources, packagedIcon)
+      await mkdir(dirname(destination))
+      if (platform === 'windows') {
+        if (/\.ico$/i.test(icon))
+          await copyFile(resolve(root, icon), destination)
+        else
+          await writeWindowsIcon(resolve(root, icon), destination)
+      }
+      else {
+        await iconPng(resolve(root, icon), 512).toFile(destination)
+        await writeLinuxLauncher(app, plan.app.bundleId, project.name, destination)
+      }
+      progress('icon', 'completed')
+      const compileOptions = platform === 'windows' ? { ...pinned, QUA_NATIVE_WINDOWS_ICON: destination } : pinned
+      await copyFile(await compile(compileOptions), executable)
       await chmod(executable, 0o755)
       progress('executable', 'completed')
-      progress('icon', 'running')
-      await mkdir(join(resources, 'icons'))
-      await copyFile(resolve(root, icon), join(resources, packagedIcon))
-      progress('icon', 'completed')
       result = { target: 'native', artifact: join(artifact, appName), manifest: join(artifact, appName, 'resources/target-bundle-manifest.json') }
     }
     else {

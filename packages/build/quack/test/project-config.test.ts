@@ -74,6 +74,20 @@ describe('qua project config', () => {
       expect(plan.assetTarget?.nativeTextures?.format).toBe(targets.find(target => target.name === `vn-${plan.platform}`)?.nativeTextures?.format)
   })
 
+  it('selects desktop tiles and unmasked mobile icons in debug and release plans', () => {
+    const project = normalizeQuaProjectConfig({
+      ...createProjectConfig(),
+      icons: { source: 'full.png', desktop: 'tile.png' },
+      targets: { native: { platforms: ['macos', 'windows', 'linux', 'ios', 'android'] } },
+    })
+    const plans = createQuaProjectNativeArtifactPlans(project)
+    expect(plans).toHaveLength(10)
+    for (const plan of plans)
+      expect(plan.app.icon).toBe(['ios', 'android'].includes(plan.platform) ? 'full.png' : 'tile.png')
+    project.targets.native!.app.icon = 'custom.png'
+    expect(createQuaProjectNativeArtifactPlans(project).every(plan => plan.app.icon === 'custom.png')).toBe(true)
+  })
+
   it('adds platform-specific textures only to desktop release artifacts', () => {
     const paths = ['images/backgrounds']
     const project = normalizeQuaProjectConfig({

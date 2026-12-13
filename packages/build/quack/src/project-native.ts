@@ -68,6 +68,11 @@ export interface EmitQuaProjectNativeTargetBundleManifestOptions
 
 export type EmittedQuaProjectNativeTargetBundleManifest = EmittedQuaTargetBundleManifest
 
+export function nativeAppIcon(project: NormalizedQuaProjectConfig, platform: QuaProjectNativePlatform): string | undefined {
+  const desktop = platform !== 'ios' && platform !== 'android'
+  return project.targets.native?.app.icon ?? (desktop ? project.icons.desktop : undefined) ?? project.icons.source
+}
+
 export function createQuaProjectNativeArtifactPlans(
   project: NormalizedQuaProjectConfig,
 ): QuaProjectNativeArtifactPlan[] {
@@ -93,7 +98,7 @@ export function createQuaProjectNativeArtifactPlans(
         outputDir: native.outputDir,
         versionSegment,
         artifactDir: join(native.outputDir, profile, versionSegment, platform),
-        app: { ...native.app },
+        app: { ...native.app, icon: nativeAppIcon(project, platform) },
         layout: native.layout,
         assetTarget: nativeAssetTargetForPlatform(assetTarget, platform),
         build: { ...native.build },

@@ -35,6 +35,7 @@ native-gpu = [
 ]
 native-window = [
   "dep:quaui-display",
+  "image/png",
   "native-gpu",
   "dep:base64",
   "dep:sha1",

@@ -37,7 +37,7 @@ describe('creator artifact contracts', () => {
       await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'fixture', type: 'module' }))
       await writeFile(join(root, 'entry.js'), 'export async function bootstrap() { return {} }')
       await writeFile(join(root, 'quack.workspace.json'), JSON.stringify({ name: 'fixture', version: '0.1.0', bundles: [{ name: 'main', source: './assets', format: 'qpk' }], output: './dist/assets' }))
-      const config = { schemaVersion: 1, name: 'Fixture', bundleId: 'dev.quajs.fixture', version: '0.1.0', targets: { web: { enabled: false }, cocos: { enabled: true, creatorVersion: '3.8.8', projectDir: 'workspace', platforms: ['web-desktop', 'mac'], build: { entry: 'entry.js' }, assetTarget: { name: 'cocos-fixture', platform: 'cocos', pipeline: { images: { format: 'png', rewriteExtension: false, optimize: false } }, cocos: { hybrid: { enabled: true, resourceRoot: 'assets', assetBundle: 'resources', domains: { images: 'cocos-bundle' } } } } } } }
+      const config = { schemaVersion: 1, icons: { source: 'assets/images/hero.webp' }, name: 'Fixture', bundleId: 'dev.quajs.fixture', version: '0.1.0', targets: { web: { enabled: false }, cocos: { enabled: true, creatorVersion: '3.8.8', projectDir: 'workspace', platforms: ['web-desktop', 'mac'], build: { entry: 'entry.js' }, assetTarget: { name: 'cocos-fixture', platform: 'cocos', pipeline: { images: { format: 'png', rewriteExtension: false, optimize: false } }, cocos: { hybrid: { enabled: true, resourceRoot: 'assets', assetBundle: 'resources', domains: { images: 'cocos-bundle' } } } } } } }
       await writeFile(join(root, 'qua.project.json'), JSON.stringify(config))
       const built = await buildQuaProjectCocosWorkspace({ cwd: root })
       const projectIdentity = JSON.parse(await readFile(join(built.artifact, 'package.json'), 'utf8')).uuid
@@ -52,6 +52,16 @@ describe('creator artifact contracts', () => {
       expect(previewShell).toContain('overrideSettings(\'screen\', \'exactFitScreen\', true)')
       expect(previewShell).toContain('ENABLE_TRANSPARENT_CANVAS: true')
       const previewHtml = await readFile(join(built.artifact, 'build-templates/web-desktop/index.ejs'), 'utf8')
+      expect(previewHtml).toContain('href="./favicon.png"')
+      expect(previewHtml).toContain('href="./apple-touch-icon.png"')
+      const web = join(built.artifact, 'build-templates/web-desktop')
+      expect((await sharp(join(web, 'apple-touch-icon.png')).metadata()).width).toBe(180)
+      expect((await sharp(join(web, 'favicon.png')).metadata()).width).toBe(64)
+      expect((await readFile(join(web, 'favicon.ico'))).readUInt16LE(4)).toBe(7)
+      const common = join(built.artifact, 'native/engine/common')
+      expect((await readdir(join(common, 'AppIcon.iconset')))).toHaveLength(10)
+      expect(await readFile(join(common, 'localCfg.cmake'), 'utf8')).toContain('AppIcon.appiconset/1024@2x.png')
+      expect(await readdir(join(built.artifact, 'native/engine'))).not.toContain('mac')
       expect(previewHtml).toContain('#Cocos3dGameContainer{position:relative;isolation:isolate}')
       expect(previewShell).not.toContain('@quajs/')
       const nativeShell = await readFile(join(built.artifact, 'native/engine/common/Classes/Game.cpp'), 'utf8')
