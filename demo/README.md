@@ -4,6 +4,16 @@ QuaEngine 的日系近未来科幻悬疑视觉小说 demo，现处于故事重�
 
 2047 年初夏，神代凛来到青叶市，为即将搬迁的海岸台整理声音档案。她与录音员 Mara 在共事中逐渐亲近，直到一条监听线路传来尚未制作完成的次日节目。
 
+## 应用图标
+
+<img src="branding/desktop.png" width="144" alt="戴着象牙白监听耳机的神代凛，身后是日落时的海岸" />
+
+图标取材于[神代凛的监听立绘](assets/characters/rin/pose-listening.png)。海岸的夕照照亮她的发梢，耳机呼应故事里的次日节目。内置 ImageGen 的[提示词](branding/prompt.txt)和 [1024 × 1024 母图](public/icon.png)保留在项目中。
+
+替换母图时使用不含透明通道的方形 RGB PNG，让双眼和耳机落在中央圆形区域。在仓库根目录执行 `pnpm --dir demo icons:build` 更新桌面、浏览器、Apple 触控和 PWA 图标，再执行 `pnpm --dir demo icons:check` 核对输出。
+
+[项目配置](qua.project.yaml)让 iOS 和 Android 使用满版母图，原生桌面、Cocos Mac、Godot 和 Unity 独立项目使用带透明边距的圆角版本。Web 与 Cocos Web 提供标签页和主屏幕图标。PWA 默认关闭，开启后会使用 192 和 512 像素的普通与可遮罩图标。嵌入式导出保留宿主应用的图标。
+
 ## 音频素材
 
 配音、配乐、音效、声卡、母带和导出清单仅保存在本机，沿用 [Demo 的专有内容条款](LICENSE)。请勿提交音频目录、制作工程或包含这些资源的 QPK。仓库保留剧本、美术和视频。首次运行媒体测试前，在根目录执行 `pnpm --filter demo media:audio`，用 FFmpeg 在本机生成三个测试音，不改动已有视频和图片。

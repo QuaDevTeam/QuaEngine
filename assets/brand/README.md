@@ -29,7 +29,7 @@ python3 scripts/brand/export.py
 node packages/editor/electron/scripts/build-icons.mjs
 ```
 
-For an isolated Python environment, prefix the Python command with `uv run --no-project --with Pillow --with resvg-py`. Export uses local fonts. On other systems pass `--title-font /path/to/serif.ttf --font-cjk /path/to/cjk.ttc`. The exporter reads the [scriptbook](sakura-scriptbook.webp), [favicon drawing](quaengine-favicon.svg) and [station illustration](seaside-platform.webp), refreshes the covers, and writes the project placeholders in the Demo and Vue starter. The docs build copies the web assets from this directory.
+For an isolated Python environment, prefix the Python command with `uv run --no-project --with Pillow --with resvg-py`. Export uses local fonts. On other systems pass `--title-font /path/to/serif.ttf --font-cjk /path/to/cjk.ttc`. The exporter reads the [scriptbook](sakura-scriptbook.webp), [favicon drawing](quaengine-favicon.svg) and [station illustration](seaside-platform.webp), refreshes the covers, and writes the project placeholders in the Vue starter. The [demo artwork](../../demo/README.md#应用图标) is maintained separately. The docs build copies the web assets from this directory.
 
 - To regenerate only the README covers, run `python3 scripts/brand/readme.py`. Its typeface overrides are `--font` and `--font-cjk`.
 - To regenerate only the Editor master, run `python3 scripts/brand/editor.py`. The 824 px continuous-corner tile sits inside a transparent 1024 px canvas with a 100 px inset. This footprint is for flattened desktop icons. See [Apple’s app icon guidance](https://developer.apple.com/design/human-interface-guidelines/app-icons).

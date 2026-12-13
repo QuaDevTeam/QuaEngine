@@ -1,0 +1,121 @@
+[
+  {
+    "files": [
+      "haruka/hesitant.png",
+      "haruka/neutral.png",
+      "haruka/serious.png",
+      "haruka/smile.png"
+    ],
+    "before": "8e281436a82faa8d4b74a8669f272a4b0926bb55d1f7eec7cf63f1a771a8ecfa",
+    "after": "f590258951980bb34bdf195c9c5f30cd29b14fa692ccb4e59d1bcd6554c29bdb"
+  },
+  {
+    "files": [
+      "mara/afraid.png",
+      "mara/annoyed.png",
+      "mara/blush.png",
+      "mara/hesitant.png",
+      "mara/hurt-look-away.png",
+      "mara/laugh-soft.png",
+      "mara/neutral.png",
+      "mara/relieved.png",
+      "mara/serious.png",
+      "mara/shy-look-down.png",
+      "mara/smile.png",
+      "mara/teary-relief.png",
+      "mara/tired.png"
+    ],
+    "before": "aa654905b496eea3e9e05cee374d159a9803e767a83440049403b4bbbdf31b1b",
+    "after": "3ee01e1e06af1a88c1274cb027575486560d417c51a73392d6cfaab69cf492ed"
+  },
+  {
+    "files": [
+      "mara/pose-explaining.png"
+    ],
+    "before": "68bc07b4d6f26699eed4b7c29b25f12d34eed17c664099a5ba953b3e6d2907ef",
+    "after": "77c0777b56681119c0cf179ecd85445ef238755a2df7b2516aebf95425646755"
+  },
+  {
+    "files": [
+      "mara/pose-listening.png"
+    ],
+    "before": "4d139ae8201ad22cf54e7357acd25dbdfd5150c40de896ce9162a2d2dd68f169",
+    "after": "36b574299dd0092ee7d0026978d8991f3f51121d2080a42bcc43dd464c2f3f99"
+  },
+  {
+    "files": [
+      "mara/pose-phone.png"
+    ],
+    "before": "09e3459eb13a59f15c42baa4453f35e1d9b4b65097a6a888e2474b6d66cead20",
+    "after": "3a7950d6c6b022b70dcbe64bb12e24e367a775d137f74720636f6042501e0feb"
+  },
+  {
+    "files": [
+      "mayu/hesitant.png",
+      "mayu/neutral.png",
+      "mayu/serious.png",
+      "mayu/smile.png"
+    ],
+    "before": "272af46fff3ae7cc9662347deb6ecce2cd6bc1d1ba0110666e0d0f8bca5d9481",
+    "after": "dbe464a60f232ecb242bd885749d030de817aad7c2465de9cd486df9562ebbc8"
+  },
+  {
+    "files": [
+      "reiko/hesitant.png",
+      "reiko/neutral.png",
+      "reiko/serious.png",
+      "reiko/smile.png"
+    ],
+    "before": "0d1cca55ee2974ac65ac6accd8254b881b89b683e7bd56883d111f3e937a421c",
+    "after": "3209c158472fcd50f08bcf8a5ae4dbbaeac4157c01bd5b4842c31a9e55ee971e"
+  },
+  {
+    "files": [
+      "rin/afraid.png",
+      "rin/annoyed.png",
+      "rin/blush.png",
+      "rin/eyes-closed-shy.png",
+      "rin/hesitant.png",
+      "rin/neutral.png",
+      "rin/quiet-smile.png",
+      "rin/relieved.png",
+      "rin/serious.png",
+      "rin/smile.png",
+      "rin/teary-relief.png",
+      "rin/tired.png"
+    ],
+    "before": "f07b3d0de9d599aa36ce3ef164c64c376b4e345eec00476ff46fe1dc70bed803",
+    "after": "d1a13d94ca458ac9fa5634e3995637ed3bac839c7b8184dc0e723c00c7e60ded"
+  },
+  {
+    "files": [
+      "rin/pose-explaining.png"
+    ],
+    "before": "97269812d9cc05b1bcf5d20571f8fa3d95ecda720d433d5a7b29414471f678ac",
+    "after": "018d3af930218d518cee61d6e4c2e3ec589d12eec8dde90b1f36eee905062493"
+  },
+  {
+    "files": [
+      "rin/pose-listening.png"
+    ],
+    "before": "d91eef4935bc1d6e8e7fe1894451a26ced113f7abe104cdfc2b14e0f73283602",
+    "after": "ad56cc918f404e8d5e1dbc0b073f87a56bf84ff3831075cdcf644969105b2bf7"
+  },
+  {
+    "files": [
+      "rin/pose-phone.png"
+    ],
+    "before": "7d018688fe2741cb5a294be93f756949c02c657e48470bfda7e0dfd60f16af90",
+    "after": "676cdc2ea1462642e2bac5a064ce42b940f5c0b950db49d628d39a091daeeb36"
+  },
+  {
+    "files": [
+      "yumi/calm.png",
+      "yumi/hesitant.png",
+      "yumi/neutral.png",
+      "yumi/serious.png"
+    ],
+    "before": "e5dd9f07639fd41a22e2c7f0e7fec22783b38348951d6f376adeb519d33c6012",
+    "after": "1e39c187f7c1d8d69413e0a6b3d93e1010998d1eb106c338f7d8cabc71963ba5"
+  }
+]

@@ -154,6 +154,7 @@ async function rebuildAndLaunch() {
         // e.g. `QUA_NATIVE_LOG=trace` or `QUA_NATIVE_LOG=info,quajs_native_app::frame=trace`.
         QUA_NATIVE_LOG: process.env.QUA_NATIVE_LOG ?? 'debug',
         QUA_NATIVE_TARGET_BUNDLE_MANIFEST: emitted.manifestPath,
+        QUA_NATIVE_DEV_ICON: resolve(DEMO_ROOT, plan.app.icon),
         QUA_NATIVE_RENDERER_WINDOW_SMOKE: '1',
         QUA_NATIVE_RENDERER_WINDOW_DEV_QPK: qpkPath,
         QUA_NATIVE_RENDERER_WINDOW_DEV_JSC_APP_ASSET: JSC_APP_ASSET,

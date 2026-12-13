@@ -2,6 +2,18 @@
 
 2026-09-09：用户已确认 `heroine-summer-v7` 造型，并否决此前手工抠图质量，指定使用本地 Replicate CLI。此次从原始 RGB 图片重新处理，未将受损的手工透明图作为输入。
 
+## 2026-12-13 白底残色校正
+
+检查了 184 张立绘的 43 种透明轮廓。六人的初始常服、凛与 Mara 各自的解释、倾听和电话姿势共 12 组，计 47 张，原先的白底颜色混入了半透明发丝和衣服外沿。其余 137 张保持原样。内置 ImageGen 的凛试修稿改变了尺寸与线条，未采用。
+
+经用户确认，使用 [离线脚本](../scripts/prepare-sprite-edges.mjs) 校正边缘 RGB。脚本在低覆盖区域附近的三像素范围内估计前景色。透明度低或白色已截断时更依赖附近的实色线条，接近不透明时保留原来的色阶。全透明像素、实色区域、画布、锚点和所有 alpha 字节保持原样。原始模型与面部编辑记录中的校验值对应本次校正前的制作步骤。
+
+[轮廓清单](sprite-edges.json) 记录每组沿用的文件名和校正前后的 SHA-256。签名依次覆盖整张图的 alpha 和按行扫描的边缘 RGB。同一姿势可更换内部表情，边缘必须一致。新立绘先检查深浅底色、发丝、眼镜、手、衣领和鞋，再决定是否需要校正。已原生透明的立绘无需套用白底校正。
+
+- 在仓库根目录运行 `pnpm --dir demo sprites:check` 检查游戏中的 47 张图，无需原稿。
+- 复现时从本机 `demo/.generated/art/edge-audit/original-sprites.zip` 解出 `original/`，或取仓库版本 `89d4bb445961abc288d1474522ccbda3c3ebe496` 的 `demo/assets/characters`。在备份目录执行 `shasum -a 256 -c SHA256SUMS` 可核对压缩包中的原稿。
+- 在仓库根目录运行 `node demo/scripts/prepare-sprite-edges.mjs --prepare demo/.generated/art/edge-audit/original`。脚本拒绝重复校正，只在 `demo/.generated/art/edge-audit/prepared/` 输出候选。复核后按原路径更新 `assets/characters/`，再检查 QPK 的实际解码和表情切换。备份和对照图留在打包目录外。
+
 ## 模型选择与结果
 
 选用 `851-labs/background-remover`，固定版本 `a029dff38972b5fda4ec5d75d7d1cd25aeff621d2cf4946a41055d7db66b80bc`，参数 `threshold=0`、`background_type=rgba`、`format=png`。同图比较了 `men1scus/birefnet`；前者在当前角色发梢上更连贯，因此采用前者。保留模型原始 soft alpha，不用颜色阈值重建、收缩或绘制人物轮廓。

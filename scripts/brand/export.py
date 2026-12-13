@@ -73,11 +73,9 @@ def export_project(title_font, cjk_font):
     export_editor()
 
     starter = ROOT / "packages/build/create-qua-game/templates/visual-novel-vue/assets/app"
-    small = project_icon(512)
-    for directory in (ROOT / "demo/public", starter):
-        small.save(directory / "icon.png", optimize=True)
-        shutil.copyfile(BRAND / "quaengine-favicon.png", directory / "favicon.png")
-        shutil.copyfile(FAVICON, directory / "favicon.svg")
+    project_icon(512).save(starter / "icon.png", optimize=True)
+    shutil.copyfile(BRAND / "quaengine-favicon.png", starter / "favicon.png")
+    shutil.copyfile(FAVICON, starter / "favicon.svg")
     svg_wrapper(starter / "icon.svg", starter / "icon.png", "QuaEngine sakura scriptbook")
 
     with Image.open(PLATE) as plate:

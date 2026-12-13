@@ -13,7 +13,13 @@ home:
   scope: /
 icons:
   source: public/icon.png
+  desktop: branding/desktop.png
   favicon: public/favicon.png
+  pwa:
+    - { src: branding/icon-192.png, sizes: 192x192, purpose: any }
+    - { src: branding/icon-512.png, sizes: 512x512, purpose: any }
+    - { src: branding/icon-192.png, sizes: 192x192, purpose: maskable }
+    - { src: branding/icon-512.png, sizes: 512x512, purpose: maskable }
 targets:
   unity:
     enabled: true
@@ -94,7 +100,6 @@ targets:
       bundleId: dev.quajs.demo.callmetomorrow
       version: 0.1.0
       buildNumber: '1'
-      icon: public/icon.png
     distribution:
       desktopTextures:
         format: auto

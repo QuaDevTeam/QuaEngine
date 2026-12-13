@@ -125,6 +125,8 @@ QSS border-image now draws numeric source-texel slices with logical destination 
 
 ## Validation
 
+For the demo’s white-matte cutouts, run `pnpm --dir demo sprites:check`. The offline preparation script checks the full alpha plane and shared edge colors across expressions. Review against pale and dark backgrounds before promoting candidates. Keep original cutouts and comparison sheets outside QPK inputs. See `demo/.agents/character-cutouts.md`.
+
 The character editor plugin reads source version-1 JSON manifests, previews individual layer images through the bounded editor asset host, and creates guarded source edits for expression insertion/removal and asset paths. It does not own sprite runtime state, compose atlas/mask transforms, unpack QPKs or inject loose game assets. Keep manifest changes aligned with `packages/editor/character`; see `qua-editor-character`.
 
 ```bash
