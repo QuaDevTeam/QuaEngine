@@ -17,7 +17,7 @@ const response = (content: unknown) => new Response(JSON.stringify({ choices: [{
 
 describe('DeepSeek writing adapter', () => {
   it('routes adaptation to the code model while prose keeps its own model and reasoning', async () => {
-    config.codeModel = 'deepseek-v4-flash'
+    config.codeModel = 'deepseek-flash'
     config.codeReasoningEffort = 'max'
     const calls: { model: string, reasoning_effort: string }[] = []
     vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
@@ -27,7 +27,7 @@ describe('DeepSeek writing adapter', () => {
     await adaptWriting(document, '凛：新稿\n旁白：新增段落', undefined)
     await new DeepSeekClient(config).createJson({ agentId: 'writer', projectId: 'p', messages: [{ role: 'user', content: '写作' }] })
     expect(calls.map(({ model, reasoning_effort }) => ({ model, reasoning_effort }))).toEqual([
-      { model: 'deepseek-v4-flash', reasoning_effort: 'max' },
+      { model: 'deepseek-flash', reasoning_effort: 'max' },
       { model: 'deepseek-v4-pro', reasoning_effort: 'high' },
     ])
   })

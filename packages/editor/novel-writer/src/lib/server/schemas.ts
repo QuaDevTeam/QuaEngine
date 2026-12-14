@@ -14,12 +14,16 @@ export const projectSeedSchema = z.object({
   allowExpertChanges: z.boolean().optional(),
 }).optional()
 
+const deepSeekModelSchema = z.enum(['deepseek-v4-pro', 'deepseek-flash', 'deepseek-v4-flash']).transform(
+  value => (value === 'deepseek-v4-flash' ? 'deepseek-flash' : value),
+)
+
 export const configUpdateSchema = z.object({
   deepSeekApiKey: z.string().optional(),
   deepSeekBaseUrl: z.string().url().optional(),
-  deepSeekModel: z.enum(['deepseek-v4-pro', 'deepseek-v4-flash']).optional(),
+  deepSeekModel: deepSeekModelSchema.optional(),
   defaultReasoningEffort: z.enum(['high', 'max']).optional(),
-  codeModel: z.enum(['deepseek-v4-pro', 'deepseek-v4-flash']).optional(),
+  codeModel: deepSeekModelSchema.optional(),
   codeReasoningEffort: z.enum(['high', 'max']).optional(),
   tavilyApiKey: z.string().optional(),
   tavilyBaseUrl: z.string().url().optional(),

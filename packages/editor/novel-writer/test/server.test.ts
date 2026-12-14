@@ -225,9 +225,9 @@ describe('local storage', () => {
     tempHome = await mkdtemp(join(tmpdir(), 'novel-writer-config-'))
     process.env.NOVEL_WRITER_HOME = tempHome
     await writeFile(getConfigPath(), JSON.stringify({ deepSeekApiKey: 'local-test-key', deepSeekModel: 'deepseek-v4-flash', defaultReasoningEffort: 'max' }))
-    expect(await readConfig()).toMatchObject({ codeModel: 'deepseek-v4-flash', codeReasoningEffort: 'max' })
+    expect(await readConfig()).toMatchObject({ deepSeekModel: 'deepseek-flash', codeModel: 'deepseek-flash', codeReasoningEffort: 'max' })
     await updateConfig({ deepSeekModel: 'deepseek-v4-pro', defaultReasoningEffort: 'high' })
-    expect(await readConfig()).toMatchObject({ deepSeekModel: 'deepseek-v4-pro', codeModel: 'deepseek-v4-flash', codeReasoningEffort: 'max' })
+    expect(await readConfig()).toMatchObject({ deepSeekModel: 'deepseek-v4-pro', codeModel: 'deepseek-flash', codeReasoningEffort: 'max' })
     const publicConfig = toPublicConfig(await readConfig())
     expect(publicConfig.hasDeepSeekApiKey).toBe(true)
     expect(JSON.stringify(publicConfig)).not.toContain('local-test-key')

@@ -347,14 +347,24 @@ async function pathExists(pathname: string): Promise<boolean> {
   }
 }
 
+function normalizeDeepSeekModel(model: string | undefined): NovelWriterConfig['deepSeekModel'] {
+  if (model === 'deepseek-flash' || model === 'deepseek-v4-flash')
+    return 'deepseek-flash'
+  if (model === 'deepseek-v4-pro')
+    return 'deepseek-v4-pro'
+  return defaultConfig.deepSeekModel
+}
+
 function normalizeConfig(config: NovelWriterConfig): NovelWriterConfig {
+  const deepSeekModel = normalizeDeepSeekModel(config.deepSeekModel)
+  const codeModel = config.codeModel ? normalizeDeepSeekModel(config.codeModel) : deepSeekModel
   return {
     ...defaultConfig,
     deepSeekApiKey: config.deepSeekApiKey,
     deepSeekBaseUrl: config.deepSeekBaseUrl || defaultConfig.deepSeekBaseUrl,
-    deepSeekModel: config.deepSeekModel || defaultConfig.deepSeekModel,
+    deepSeekModel,
     defaultReasoningEffort: config.defaultReasoningEffort || defaultConfig.defaultReasoningEffort,
-    codeModel: config.codeModel || config.deepSeekModel || defaultConfig.deepSeekModel,
+    codeModel,
     codeReasoningEffort: config.codeReasoningEffort || config.defaultReasoningEffort || defaultConfig.defaultReasoningEffort,
     tavilyApiKey: config.tavilyApiKey,
     tavilyBaseUrl: config.tavilyBaseUrl || defaultConfig.tavilyBaseUrl,

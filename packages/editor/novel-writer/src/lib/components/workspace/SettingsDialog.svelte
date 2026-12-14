@@ -39,7 +39,7 @@
           <span id="writing-model-label">写作模型</span>
           <select aria-labelledby="writing-model-label" bind:value={deepSeekModel} class="form-select">
             <option value="deepseek-v4-pro">deepseek-v4-pro</option>
-            <option value="deepseek-v4-flash">deepseek-v4-flash</option>
+            <option value="deepseek-flash">deepseek-flash</option>
           </select>
         </label>
         <label class="form-field">
@@ -53,7 +53,7 @@
           <span id="code-model-label">代码模型（QS 适配）</span>
           <select aria-labelledby="code-model-label" bind:value={codeModel} class="form-select">
             <option value="deepseek-v4-pro">deepseek-v4-pro</option>
-            <option value="deepseek-v4-flash">deepseek-v4-flash</option>
+            <option value="deepseek-flash">deepseek-flash</option>
           </select>
         </label>
         <label class="form-field">

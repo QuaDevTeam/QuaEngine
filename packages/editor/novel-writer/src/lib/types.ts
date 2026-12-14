@@ -36,7 +36,7 @@ export type WorkflowStage
 export interface NovelWriterConfig {
   deepSeekApiKey?: string
   deepSeekBaseUrl: string
-  deepSeekModel: 'deepseek-v4-pro' | 'deepseek-v4-flash'
+  deepSeekModel: 'deepseek-v4-pro' | 'deepseek-flash'
   defaultReasoningEffort: 'high' | 'max'
   codeModel?: NovelWriterConfig['deepSeekModel']
   codeReasoningEffort?: NovelWriterConfig['defaultReasoningEffort']
