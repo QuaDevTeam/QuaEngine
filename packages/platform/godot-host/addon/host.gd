@@ -529,7 +529,7 @@ func _create_resource(args: Dictionary, bytes: PackedByteArray) -> Dictionary:
 			font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
 			resource = font
 		"video":
-			if bytes.size() >= 4 and bytes[0] == 0x51 and bytes[1] == 0x4C and bytes[2] == 0x58 and bytes[3] == 0x08 and ClassDB.class_exists("QuaLixVideoClip"):
+			if bytes.size() >= 4 and bytes[0] == 0x51 and bytes[1] == 0x4C and bytes[2] == 0x58 and ClassDB.class_exists("QuaLixVideoClip"):
 				var clip = ClassDB.instantiate("QuaLixVideoClip")
 				if clip == null or not clip.open(bytes):
 					return {"error": "Godot could not decode QuaLix video: " + (clip.last_error() if clip != null else id)}

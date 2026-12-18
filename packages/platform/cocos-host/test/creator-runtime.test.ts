@@ -318,7 +318,7 @@ describe('concrete Creator runtime services', () => {
     expect(resource.duration).toBe(1.25)
   })
 
-  it('creates QLX v8 video resources directly and decodes frames onto Creator Sprite textures', async () => {
+  it('creates QLX v9 video resources directly and decodes frames onto Creator Sprite textures', async () => {
     const work = mkdtempSync(join(tmpdir(), 'cocos-qualix-test-'))
     try {
       const cli = await resolveQuaLixCliBinary()

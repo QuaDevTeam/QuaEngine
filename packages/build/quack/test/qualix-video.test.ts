@@ -17,7 +17,7 @@ const TEST_DIR = dirname(fileURLToPath(import.meta.url))
 const DEMO_MOTION_MP4 = resolve(TEST_DIR, '../../../../demo/assets/video/qa-media/motion.mp4')
 
 describe('quack QuaLix default QPK video bundling', () => {
-  it('transcodes silent video to QLX v8 by default in QPK while preserving logical paths and patches', async () => {
+  it('transcodes silent video to QLX v9 by default in QPK while preserving logical paths and patches', async () => {
     const root = await mkdtemp(join(tmpdir(), 'quack-qualix-default-'))
     try {
       const source = join(root, 'assets')
@@ -74,7 +74,7 @@ describe('quack QuaLix default QPK video bundling', () => {
     }
   }, 60_000)
 
-  it('supports qualixVideo: false opt-out and inspects .qlx v8 headers directly', async () => {
+  it('supports qualixVideo: false opt-out and inspects .qlx v9 headers directly', async () => {
     const root = await mkdtemp(join(tmpdir(), 'quack-qualix-optout-'))
     try {
       const cli = await resolveQuaLixCliBinary()

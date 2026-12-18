@@ -407,7 +407,10 @@ pub unsafe extern "C" fn qua_unity_qlx_open(
                 || slice[..3] != qualix::SIGNATURE
                 || slice[3] != qualix::FORMAT_VERSION
             {
-                return Err("Unsupported or truncated QuaLix v8 stream".into());
+                return Err(format!(
+                    "Unsupported or truncated QuaLix v{} stream",
+                    qualix::FORMAT_VERSION
+                ));
             }
             let decoder =
                 qualix::Decoder::open(std::io::Cursor::new(slice.to_vec()), qualix::DEFAULT_BUDGET)
@@ -807,7 +810,7 @@ mod tests {
         assert_eq!(qua_unity_qlx_close(handle), 0);
 
         let mut bad = qlx_bytes;
-        bad[3] = 7;
+        bad[3] = qualix::FORMAT_VERSION - 1;
         assert_eq!(
             unsafe { qua_unity_qlx_open(bad.as_ptr(), bad.len(), &mut info) },
             0

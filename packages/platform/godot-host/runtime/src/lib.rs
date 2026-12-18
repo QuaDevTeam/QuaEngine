@@ -369,7 +369,7 @@ impl QuaJsRuntime {
     }
 }
 
-/// Software decoder for `.qlx` v8 streams in Godot projections.
+/// Software decoder for `.qlx` v9 streams in Godot projections.
 #[derive(GodotClass)]
 #[class(base=RefCounted, init)]
 struct QuaLixVideoClip {
@@ -387,7 +387,10 @@ impl QuaLixVideoClip {
         self.error.clear();
         let raw = bytes.to_vec();
         if raw.len() < 4 || raw[..3] != qualix::SIGNATURE || raw[3] != qualix::FORMAT_VERSION {
-            self.error = "Unsupported or truncated QuaLix v8 stream".to_string();
+            self.error = format!(
+                "Unsupported or truncated QuaLix v{} stream",
+                qualix::FORMAT_VERSION
+            );
             return false;
         }
         match qualix::Decoder::open(Cursor::new(raw), qualix::DEFAULT_BUDGET) {

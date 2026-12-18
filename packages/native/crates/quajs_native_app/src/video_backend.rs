@@ -818,7 +818,7 @@ mod tests {
     }
 
     #[test]
-    fn decodes_qualix_v8_frames_seeks_and_reports_completion() {
+    fn decodes_qualix_v9_frames_seeks_and_reports_completion() {
         let mut qlx_bytes = Vec::new();
         {
             let info = qualix::ClipInfo {

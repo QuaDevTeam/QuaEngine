@@ -424,7 +424,7 @@ namespace QuaEngine.Unity
                         break;
                     case "font": resource.font = Resources.Load<Font>("QuaMedia/" + hash); if (!resource.font) throw new InvalidDataException("Missing QPK-derived imported font " + hash); break;
                     case "video":
-                        if (bytes != null && bytes.Length >= 4 && bytes[0] == 0x51 && bytes[1] == 0x4C && bytes[2] == 0x58 && bytes[3] == 0x08)
+                        if (bytes != null && bytes.Length >= 4 && bytes[0] == 0x51 && bytes[1] == 0x4C && bytes[2] == 0x58)
                         {
                             resource.qlxHandle = NativeVm.OpenQlx(bytes, out resource.qlxInfo);
                             value["width"] = resource.qlxInfo.width;
