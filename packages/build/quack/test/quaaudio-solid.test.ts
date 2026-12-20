@@ -209,4 +209,56 @@ describe('quack QuaAudio solid bundling', () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+
+  it('supports Constant-Quality VBR (quality 0..1) across solid banks and streaming tracks', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'quack-quaaudio-cq-'))
+    try {
+      const source = join(root, 'assets')
+      await mkdir(join(source, 'audio', 'stems'), { recursive: true })
+
+      const sparseStem = new Int16Array(48_000)
+      const denseStem = new Int16Array(48_000)
+      for (let i = 0; i < 48_000; i++) {
+        const t = i / 48_000
+        if (i >= 18_000 && i < 24_000) {
+          sparseStem[i] = Math.round(Math.sin(2 * Math.PI * 220 * t) * 14000)
+        }
+        denseStem[i] = Math.round(
+          Math.sin(2 * Math.PI * 95 * t) * 12000
+          + Math.sin(2 * Math.PI * 440 * t) * 9000
+          + Math.sin(2 * Math.PI * 6400 * t) * 3500,
+        )
+      }
+      await writeFile(join(source, 'audio', 'stems', 'sparse.wav'), makeTestWav(sparseStem))
+      await writeFile(join(source, 'audio', 'stems', 'dense.wav'), makeTestWav(denseStem))
+
+      await new QuackBundler({
+        source,
+        output: join(root, 'cq.qpk'),
+        format: 'qpk',
+        compression: { algorithm: 'none' },
+        solidAudio: {
+          mode: 'lossy',
+          quality: 0.65,
+          compressionLevel: 'high',
+        },
+        versioning: { incrementVersion: false, versionFile: join(root, 'version.json'), bundleVersion: 1, buildNumber: '1' },
+      }).bundle('cq')
+
+      const qpkFile = (await readdir(root)).find(p => p.endsWith('.qpk'))!
+      const { assets } = await new QPKBundler().readBundle(join(root, qpkFile))
+      const bank = assets.get('assets/data/__quaaudio__/solid.qaab')!
+      expect(isQuaAudioBank(bank)).toBe(true)
+
+      const decDense = await decodeSolidBankTrack(
+        bank,
+        parseQuaAudioPointer(assets.get('assets/audio/stems/dense.wav')!).trackKey,
+      )
+      expect(decDense.mode).toBe('lossy')
+      expect(decDense.totalSamples).toBe(48_000)
+    }
+    finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })

@@ -993,6 +993,8 @@ function resolveSolidAudioOptions(
         enabled: true,
         mode: audioPipe.mode ?? 'lossless',
         targetRatio: audioPipe.targetRatio,
+        quality: audioPipe.quality,
+        compressionLevel: audioPipe.compressionLevel,
         solid: audioPipe.solid ?? true,
         solidBank: audioPipe.solidBank !== false,
         solidChunkBudgetBytes: audioPipe.solidChunkBudgetBytes,

@@ -217,6 +217,8 @@ export class AssetPipelinePlugin extends QuackPlugin {
       const converted = await transcodeAudioBufferToQaa(context.buffer, {
         mode: options.mode ?? 'lossless',
         targetRatio: options.targetRatio,
+        quality: options.quality,
+        compressionLevel: options.compressionLevel,
         solid: options.solid !== false,
         extensionHint: extname(context.asset.name) || '.audio',
         ffmpegBinary: (options.externalTool ?? this.options.tools?.audio)?.binary,

@@ -401,6 +401,10 @@ export interface QuaAudioSolidOptions {
   mode?: 'lossless' | 'lossy'
   /** Target compression ratio for `'lossy'` VBR mode (e.g. `8` = 8:1, `12` = 12:1). */
   targetRatio?: number
+  /** Constant-perceptual-quality VBR target (`0.0..1.0`) for `'lossy'` mode; takes precedence over `targetRatio`. */
+  quality?: number
+  /** Encoder compression effort (`'standard'` default, `'high'` for offline builds). */
+  compressionLevel?: 'standard' | 'high'
   /** Enable solid cross-frame clusters inside single `.qaa` streams. Defaults to `true`. */
   solid?: boolean
   /** Pack audio assets into a cross-track solid `.qaab` bank inside QPK bundles. Defaults to `true`. */
@@ -427,6 +431,10 @@ export interface AudioPipelineOptions {
   mode?: 'lossless' | 'lossy'
   /** QuaAudio VBR target compression ratio when `format === 'qaa'` and `mode === 'lossy'`. */
   targetRatio?: number
+  /** QuaAudio Constant-Quality VBR target (`0.0..1.0`) when `format === 'qaa'` and `mode === 'lossy'`. */
+  quality?: number
+  /** QuaAudio encoder compression effort (`'standard' | 'high'`). */
+  compressionLevel?: 'standard' | 'high'
   /** Enable solid cluster coding for `format === 'qaa'` (defaults to `true`). */
   solid?: boolean
   /** Pack `format === 'qaa'` outputs into a QPK multi-track solid `.qaab` bank (defaults to `true` for QPK). */
