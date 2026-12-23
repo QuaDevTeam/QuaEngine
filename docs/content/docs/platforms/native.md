@@ -43,9 +43,11 @@ pnpm native:e2e
   - `register_embed_external_texture(content_key, external: ExternalEmbedTexture)`：零拷贝绑定调用方持有的 `wgpu::Texture`（支持自定义 `TextureView`、`Sampler`、`EmbedAlphaMode::{Premultiplied, Straight, Opaque}`、`flip_y` 与 `[f32; 4]` `uv_transform`）。
   - `register_embed_render_target(content_key, pixel_width, pixel_height, needs_depth_stencil, alpha_mode)` 与 `render_to_embed_target(content_key, |ctx: EmbedSurfaceRenderContext| ...)`：由渲染器托管持久 `Rgba8Unorm`（及可选 `Depth24PlusStencil8`）离屏目标，供 Live2D、Spine、3D 子场景或自定义渲染管线直接绘制，无需 CPU 回读。
   - 同一 `<Embed>` 槽位动态切换上屏内容：通过 `bind_embed_slot(slot_or_id, content_key)`、`unbind_embed_slot(slot_or_id)`、`unregister_embed_content(content_key)`、`backend().embed_slot_binding(slot_or_id)` 或按帧回调 `NativeEmbedRenderProvider`（`render_embed_surfaces` / `prepare_and_render_with_embed_provider`）实时重新关联内容；候选查找顺序为 `embed:slot:{slot_id}` → `embed:slot:{surface_id}` → `embed:src:{src}` → `{resource_id}` → `embed:id:{surface_id}`。未绑定槽位直接跳过 GPU 绘制调用（不分配 1×1 占位纹理），切换同尺寸纹理时直接复用 `stable_device_plan`，无需重建顶点与索引缓冲。
+- **与浏览器一致的过渡引擎**：`transition` 由 QuaUI 供自绘宿主共用的过渡引擎驱动，时钟来自渲染器。交互状态变化和新的界面投影都会触发过渡，子节点随父节点移动和缩放，只有过渡进行时窗口才会重绘。多个状态同时成立时，依次取 `:active`、`:focus-visible`、`:focus`、`:hover`。除文本框外，指针聚焦不匹配 `:focus-visible`。
+- **滤镜、缩放与背景遵循 CSS 规则**：`filter` 按书写顺序执行；`scale` 会同时缩放节点的文字、媒体和子节点；未设置 `background-size` 的背景图保持原始尺寸并平铺。`rotate` 绕 `transform-origin` 把节点连同背景、边框、阴影、文字和子节点作为一个整体旋转，祖先的裁剪区域保持不动，指针命中与滚轮也以旋转后的画面为准。只画一个矩形的节点直接旋转顶点，其余节点各需 `1` 次离屏合成。旋转节点内的 `backdrop-filter` 会模糊该节点背后的画面，通常多用 `1` 次合成；如果该节点自身还设置了 `opacity`、`filter`、`backdrop-filter` 或 `LayerShader`，则只模糊节点内部的画面。比舞台更大的旋转内容会分块绘制，通常为 `2` 块，每块 `1` 次合成。
 - **基于 CSS 的动态渲染管线与后处理规划**：wgpu 后端依据每层与每节点当前生效的 CSS/QSS 样式动态选择着色器与离屏合成策略：
   - **逐绘制着色器特化**：无滤镜、阴影或渐变的元素走直通着色器（`SolidColor`、`TexturedQuad`、`EmbedComposite`、`TextPlaceholder`）；仅当元素当前启用了对应效果时才选择 `GradientFill`、`BoxShadow`、`TexturedQuadFiltered`、`EmbedFiltered` 或 `TextAtlasBlurred`。
-  - **离屏后处理裁剪**：当容器或图层不存在 `filter: blur(...)`、多绘制 `opacity < 1`、非 `normal` `blend-mode`、`mask`、`backdrop-filter` 或 `LayerShader` 时，`Compositor` 分配 `0` 张离屏中间纹理、`0` 次额外渲染通道。
+  - **离屏后处理裁剪**：当容器或图层不存在 `filter: blur(...)`、多绘制 `opacity < 1`、多绘制 `rotate`、非 `normal` `blend-mode`、`mask`、`backdrop-filter` 或 `LayerShader` 时，`Compositor` 分配 `0` 张离屏中间纹理、`0` 次额外渲染通道。
   - **单次绘制透明度折叠与轻量合成**：单次绘制元素（如 `<Embed style={{ opacity: 0.8 }}>` 及其外层纯透明度包裹）的透明度直接折叠进顶点 Alpha（`0` 次离屏通道）；多绘制且仅含 `opacity < 1` 或 2D 仿射 `transform` 的分组使用轻量 `COMPOSITE_FAST_WGSL`；未激活的 `:hover` / `:focus` / `:active` 状态样式在平时零 GPU 开销，全透明媒体框底色与零模糊零偏移阴影在顶点装配前直接剔除。
 
 ## 当前验证边界

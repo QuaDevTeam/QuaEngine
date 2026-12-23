@@ -104,12 +104,12 @@ Running `pnpm --dir demo test:godot:embedding` launches a real window with two i
 | Custom content and dynamic 2D | `QuaEngineHost` (`host.gd`) registers `<Embed>` content via `register_embed(key, target)` / `unregister_embed(key)` (matching `Callable` factories or existing `Node`s by `src -> nodeId -> type`, supporting in-place remounting and returning events via `emit_embed_event` / `RenderToLogicEvents.EMBED_EVENT`); includes `GDCubismUserModel` and `SpineSprite` detection with QPK byte resolution, or custom factories for external Live2D / Spine extensions |
 | Audio | WAV/MP3/Ogg Vorbis, multiple buses, gain, fades, looping, playback rate, pause, and seek |
 | Video | Theora/Ogg decoded from QPK; temporary decoded files are cleaned up on release and exit |
-| Visual effects | Blur, backdrop blur, alpha/luma masks, nine-slice textures, and frame capture |
+| Visual effects | Blur, backdrop blur, QSS `filter` on UI nodes and their children, alpha/luma masks, nine-slice textures, and frame capture |
 | Persistence and trust | Project-scoped user-directory files, typed saves, transaction rollback, and exact static QPK byte-hash checks |
 
 Existing QuaScript decorators work without Godot-specific script syntax. UI and animations use logical stage coordinates before the host maps them to window pixels, and the renderer keeps only nodes, media handles, and transient interaction state.
 
-The Godot target currently supports **build-time static QPKs only** and explicitly rejects dynamic Runtime Packages and executable script modules. Parametric audio EQ, non-`normal` blend modes, image `drop-shadow`, and styled rich-text spans are not yet aligned with Web, and blur sampling or font rasterization can differ slightly from browsers.
+The Godot target currently supports **build-time static QPKs only** and explicitly rejects dynamic Runtime Packages and executable script modules. Parametric audio EQ, non-`normal` blend modes, image `drop-shadow`, and styled rich-text spans are not yet aligned with Web, and blur sampling or font rasterization can differ slightly from browsers. A QSS colour filter written after a `blur()` can also differ slightly where it clips bright or dark colours, because the host blurs last. Edges of rotated boxes and images fade over one pixel in every Godot renderer, so they look smooth without MSAA.
 
 macOS is the first platform verified end-to-end on real hardware. Windows and Linux have host build paths, but compiling, windowing, input, fonts, media, and save recovery must be tested directly on those operating systems. Exporting standalone desktop installers also requires matching Godot export templates, export presets, and your own signing and distribution pipeline.
 

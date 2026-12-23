@@ -135,6 +135,8 @@ Creator CLI 成功时的退出码是 **36**，自动化脚本需要显式兼容�
 
 `@quajs/renderer-cocos/qui` 负责把共享 UI 树和 feature surfaces 投影到 Creator 节点上，标题画面、HUD、菜单、章节选择、存读档、设置与回看都共用 Demo 的 UI 定义。所有的操作意图仍走 pipeline，状态保存在 engine、store 和插件里，节点、播放句柄、悬停态与滚动位置仅作为渲染器内的临时状态。画面基于 `1920 × 1080` 逻辑舞台定位再映射到屏幕，点击四周黑边不会误触发剧情推进。
 
+QSS `filter` 会作用于 UI 节点及其子节点。宿主总是最后才做模糊，所以写在 `blur()` 之后的颜色滤镜，在颜色过亮或过暗而被截断的地方会与 CSS 略有不同。Web 构建中由 Creator SDK `VideoPlayer` 播放的视频是位于 Canvas 下方的 DOM 元素，宿主会通过 CSS 为它应用同样的滤镜、模糊和不透明度。如果带模糊的节点里含有这种视频，节点中的其他内容不会被模糊。以上行为已在 Creator 3.8.8 Web 构建中检查，macOS 应用尚未检查。
+
 ### 自定义内容（`<Embed>`）、Live2D 与 Spine
 
 - **`<Embed>` 宿主绑定与动态切换**：`@quajs/cocos-host`（`createCocosCreatorHost` / `__QUA_COCOS__.host`）提供 `registerEmbed(key, target)`、`unregisterEmbed(key)` 与 `emitEmbedEvent(mountId, event, payload)`，搭配 `@quajs/renderer-cocos/plugins/embed`（`createEmbedCocosRendererPlugin`）与 QUI `<Embed />` 支持页面内、舞台 `embedLayers` 以及 `character.metadata.embed` 的任意 `cc.Node` 或工厂回调挂载，并在绑定变化时原地重挂载，交互事件通过 `RenderToLogicEvents.EMBED_EVENT`（`embed/event`）回传给引擎逻辑。

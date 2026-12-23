@@ -104,12 +104,12 @@ module.stop_module()
 | 自定义内容与动态立绘 | `QuaEngineHost`（`host.gd`）通过 `register_embed(key, target)` / `unregister_embed(key)`（按 `src -> nodeId -> type` 匹配 `Callable` 工厂或现有 `Node`，支持原地重新挂载切换内容，交互事件通过 `emit_embed_event` / `RenderToLogicEvents.EMBED_EVENT` 回传）接入 `<Embed>` 上屏内容；内置 `GDCubismUserModel` 与 `SpineSprite` 探测及 QPK 资源字节解析，也可挂载自定义工厂接入外部 Live2D / Spine 扩展 |
 | 音频                 | WAV/MP3/Ogg Vorbis、多总线、增益、淡入淡出、循环、变速、暂停与 seek                                                                                                                                                                                                                                                  |
 | 视频                 | 读取 QPK 中的 Theora/Ogg；临时解码文件会在释放和退出时自动清理                                                                                                                                                                                                                                                       |
-| 图像效果             | 模糊、背景模糊、透明度/亮度遮罩、九宫格纹理与画面捕获                                                                                                                                                                                                                                                                |
+| 图像效果             | 模糊、背景模糊、UI 节点及其子节点的 QSS `filter`、透明度/亮度遮罩、九宫格纹理与画面捕获                                                                                                                                                                                                                                                                |
 | 持久化与信任         | 按项目隔离的用户目录文件、带类型存档、事务回滚、静态 QPK 精确字节哈希校验                                                                                                                                                                                                                                            |
 
 引擎和插件原有的 QuaScript 装饰器可以直接复用，不需要写 Godot 专属的剧本语法。界面和动画沿用逻辑舞台坐标，最后由宿主映射到屏幕窗口；渲染器只保存节点、媒体句柄和临时交互状态。
 
-需要特别注意，Godot 目标目前 **仅支持构建时静态 QPK**，会明确拒绝动态 Runtime Package 和可执行脚本模块。另外，参数化音频 EQ、非 `normal` 混合模式、图片 `drop-shadow` 以及带样式的富文本 span 目前尚未与 Web 完全对齐，模糊采样与字体栅格化效果也可能和浏览器略有差异。
+需要特别注意，Godot 目标目前 **仅支持构建时静态 QPK**，会明确拒绝动态 Runtime Package 和可执行脚本模块。另外，参数化音频 EQ、非 `normal` 混合模式、图片 `drop-shadow` 以及带样式的富文本 span 目前尚未与 Web 完全对齐，模糊采样与字体栅格化效果也可能和浏览器略有差异。宿主总是最后才做模糊，所以写在 `blur()` 之后的 QSS 颜色滤镜，在颜色过亮或过暗而被截断的地方会与浏览器略有不同。旋转后的方框和图片会在边缘一个像素内淡出，因此在 Godot 的各个渲染器中，无需开启 MSAA 也能保持平滑。
 
 目前 macOS 已经作为首批平台完成了真机运行验证；Windows 与 Linux 虽然具备对应的宿主构建路径，但仍需要在目标系统上实测编译、窗口、输入、字体、媒体与存档恢复。如果要导出独立桌面安装包，还需要另外安装版本匹配的 Godot export templates 与导出预设，并自行处理签名与分发。
 
