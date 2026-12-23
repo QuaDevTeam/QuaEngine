@@ -30,9 +30,9 @@ Cocos、Godot 和 Unity 使用各自的生成工程和宿主工具链，说明�
 
 工具栏上的「独立窗口」、全屏和重新嵌回功能都会完整保留当前的游戏会话；直接关掉独立窗口会自动嵌回工作区，全屏模式下按 `Escape` 退出。扬声器按钮可一键静音预览画面；该静音状态在本次编辑器运行期间会跨重启、目标切换和热重载保持，且不会改动游戏设置里的音量或音频播放进度。
 
-## Inspector 与场景调试
+## 检查器与场景调试
 
-底部的 Inspector 面板可以只读查看 Web DOM 或 Native QUI 的元素树、属性、坐标尺寸与计算样式，支持关键字筛选、折叠展开、键盘导航与手动刷新（它定位为轻量结构检查器，不是完整的 Chrome DevTools 或样式编辑器）。节点属性栏会优先展示 QuaUI 的运行期溯源属性（`data-qua-surface-key`、`data-qua-package-id`、`data-qua-slot`、`data-qua-action`），便于定位动态界面和跨包槽位归属。
+底部的「检查器」面板可以只读查看 Web DOM 或 Native QUI 的元素树、属性、坐标尺寸与计算样式，支持关键字筛选、折叠展开、键盘导航与手动刷新（它定位为轻量结构检查器，不是完整的 Chrome DevTools 或样式编辑器）。节点属性栏会优先展示 QuaUI 的运行期溯源属性（`data-qua-surface-key`、`data-qua-package-id`、`data-qua-slot`、`data-qua-action`），便于定位动态界面和跨包槽位归属。
 
 针对 Web 目标，「场景调试」面板会记录已经跑过的对白轨迹以及 voice、BGM、SFX 和 ambient 的音频意图区间，支持单步推进、切换自动或手动阅读，或者点击重播某一句对白。这里展示的音频区间是根据指令生成的意图范围，不等于解码后的真实音频波形时长；暂停自动阅读也不会冻结已经派发出去的演出动作。关于如何在画面上点击拾取源码位置，见[在运行画面中修改](/docs/editor/authoring#在运行画面中修改)。
 
@@ -54,8 +54,8 @@ Web 预览运行中可打开底部的「运行时包」面板，直接检查当�
 - 模拟故障隔离与故障恢复，验证 Fault Boundary 表现；
 - 按 `full` 或 `player-safe` 策略查看当前引擎上下文。玩家视角会过滤私有作用域。
 
-## Performance 与日志
+## 性能与日志
 
-Performance 面板展示最近 60 秒的 FPS、帧间隔、CPU/RSS 占用以及可用的 GPU 指标。Web 端的 FPS 反映 `requestAnimationFrame` 回调频率，Native 端的 FPS 来自实际提交渲染的帧数（Draw Calls 统计包含合成、阴影和模糊通道）。CPU 占用率只统计预览渲染进程本身（单核跑满为 100%）；系统级 GPU 利用率与进程内存属于不同统计口径，暂不支持读取的指标会显示 `—`。
+「性能」面板展示最近 60 秒的 FPS、帧间隔、CPU/RSS 占用以及可用的 GPU 指标。Web 端的 FPS 反映 `requestAnimationFrame` 回调频率，Native 端的 FPS 来自实际提交渲染的帧数（Draw Calls 统计包含合成、阴影和模糊通道）。CPU 占用率只统计预览渲染进程本身（单核跑满为 100%）；系统级 GPU 利用率与进程内存属于不同统计口径，暂不支持读取的指标会显示 `—`。
 
 Debug Console 用来集中展示运行日志、依赖安装输出和错误详情，需要交互式输入指令时请使用集成终端。遇到报错后记得先看第一条原始报错和源码位置，再对照[Editor 常见问题](/docs/editor/troubleshooting)排查。

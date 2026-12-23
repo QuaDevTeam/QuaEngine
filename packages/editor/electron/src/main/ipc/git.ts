@@ -5,6 +5,7 @@ import {
 
 export function registerGitIpc(context: Pick<MainServices, 'handle' | 'git' | 'currentProject' | 'documentDirty' | 'window' | 'previews' | 'project'>): void {
   context.handle('editor:git-status', (root: string) => context.git.status(root))
+  context.handle('editor:git-init', (root: string) => context.git.init(root))
   context.handle('editor:git-diff', (root: string, path: string, staged: boolean) =>
     context.git.diff(root, path, staged))
   context.handle('editor:git-stage', (root: string, path: string, staged: boolean) =>

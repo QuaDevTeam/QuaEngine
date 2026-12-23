@@ -2,7 +2,7 @@ import type { EditorFileOperation } from '@quajs/editor-core'
 import type { AppContext } from '../bootstrap'
 import { documentLanguage, monaco } from '../../features/source/monaco'
 
-export function createDocumentsFiles(context: Pick<AppContext, 'activeTab' | 'analysisGeneration' | 'analysisTimer' | 'bridge' | 'checkDiskDocument' | 'clearDiskChange' | 'diskReadGeneration' | 'diskUnavailable' | 'documentModel' | 'editor' | 'flushProjectChange' | 'hideGitDiff' | 'openDocument' | 'previewNeedsRestart' | 'project' | 'projectRelativePath' | 'renderTabs' | 'saving' | 'scheduleAnalysis' | 'setDirty' | 'showError' | 'status' | 'tabs' | 'updateProject' | 'workbench' | 'workspaceBusy'>) {
+export function createDocumentsFiles(context: Pick<AppContext, 'activeTab' | 'analysisGeneration' | 'analysisTimer' | 'bridge' | 'checkDiskDocument' | 'clearDiskChange' | 'diskReadGeneration' | 'diskUnavailable' | 'documentModel' | 'editor' | 'flushProjectChange' | 'hideGitDiff' | 'history' | 'openDocument' | 'previewNeedsRestart' | 'project' | 'projectRelativePath' | 'renderTabs' | 'saving' | 'scheduleAnalysis' | 'setDirty' | 'showError' | 'status' | 'tabs' | 'updateProject' | 'workbench' | 'workspaceBusy'>) {
   async function mutateFiles(operation: EditorFileOperation, openCreated = true): Promise<boolean> {
     if (!context.project || context.workspaceBusy || context.saving)
       throw new Error('请等待当前文件操作完成。')
@@ -19,6 +19,10 @@ export function createDocumentsFiles(context: Pick<AppContext, 'activeTab' | 'an
         return false
       context.hideGitDiff()
       context.clearDiskChange()
+      if (operation.kind === 'move')
+        context.history.rename(operation.path, operation.destination)
+      else if (operation.kind === 'delete')
+        context.history.remove(operation.path)
       if (operation.kind === 'move' || operation.kind === 'delete') {
         for (const tab of context.tabs) {
           const path = context.projectRelativePath(tab.document.path)

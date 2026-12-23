@@ -19,6 +19,7 @@ import type { ProjectBuild } from '../../runtime/project-build.js'
 import type { ProjectRuntime } from '../../runtime/project-runtime.js'
 import type { TerminalClient } from '../../terminal/client.js'
 import type { AssetProtocol } from '../assets.js'
+import type { RecentProjects } from '../recent-projects.js'
 import type { WindowChrome } from '../window-chrome.js'
 
 /** Host-owned services. IPC handlers retain sender validation and project/session guards. */
@@ -42,6 +43,7 @@ export interface MainServices {
   presentation: PreviewPresentation
   previews: PreviewWorkbench
   project: ProjectClient
+  recentProjects: RecentProjects
   release: EditorReleaseManager
   projectLocation: string | undefined
   projectOpening: boolean

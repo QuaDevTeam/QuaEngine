@@ -17,10 +17,48 @@ describe('dock layout', () => {
     for (const group of [...model.groups()]) {
       for (const view of [...group.views]) model.close(view)
     }
-    expect(model.state.root).toBeNull()
+    expect(model.groups().every(group => !group.views.length)).toBe(true)
+    expect(readDockState(JSON.parse(JSON.stringify(model.state)))).toEqual(model.state)
     model.open('source', 'source')
-    expect(model.groups()).toHaveLength(1)
-    expect(model.groupFor('source')?.active).toBe('source')
+    expect(model.groupFor('source')).toMatchObject({ id: 'source', active: 'source' })
+  })
+
+  it('hides a group in place and restores its order, position and active tab', () => {
+    const model = new DockModel(defaultDockState(['problems', 'console', 'terminal']))
+    model.open('terminal')
+    const before = structuredClone(model.state)
+    model.hide('tools')
+    expect(model.isHidden('tools')).toBe(true)
+    expect(readDockState(JSON.parse(JSON.stringify(model.state)))).toEqual(model.state)
+    model.add('plugin-new')
+    expect(model.isHidden('tools')).toBe(true)
+    model.open('terminal')
+    before.root = model.state.root
+    expect(model.state).toEqual(before)
+    expect(model.groupFor('terminal')).toMatchObject({ id: 'tools', active: 'terminal', views: ['problems', 'console', 'terminal', 'plugin-new'] })
+  })
+
+  it('reopens a lone view beside its old neighbor, not at the bottom', () => {
+    const model = new DockModel(defaultDockState(['console']))
+    const before = structuredClone(model.state.root)
+    model.close('preview')
+    model.open('preview', 'preview')
+    expect(model.state.root).toEqual(before)
+  })
+
+  it('keeps a closed panel closed when a plugin contributes a view later', () => {
+    const model = new DockModel(defaultDockState(['console']))
+    model.close('console')
+    model.add('plugin-new')
+    expect(model.groupFor('plugin-new')).toBeUndefined()
+    model.open('plugin-new')
+    expect(model.groupFor('plugin-new')).toMatchObject({ id: 'tools', views: ['plugin-new'] })
+  })
+
+  it('reads layouts saved before groups could be hidden', () => {
+    const { hidden, ...old } = defaultDockState(['console'])
+    expect(readDockState(old)).toEqual({ ...old, hidden })
+    expect(readDockState({ ...old, hidden: ['missing'] })).toEqual({ ...old, hidden: [] })
   })
 
   it('does not detach a sole view when splitting into its own group', () => {

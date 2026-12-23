@@ -1,10 +1,13 @@
 import type { EditorBridge, EditorGitChange, EditorGitDiff, EditorGitState, EditorProject } from '@quajs/editor-core'
 import type { GitTreeNode, GitTreeRow } from './tree'
-import { element as createElement, styleMap } from '@quajs/editor-controls'
+import { button, element as createElement, styleMap } from '@quajs/editor-controls'
 import { html, nothing, render } from 'lit'
 import { unsafeHTML } from 'lit/directives/unsafe-html.js'
+import { workbenchEmpty } from '../../shared/empty-state'
+import { fileIcon } from '../../shared/file-icon'
 import { icon, iconButton } from '../../shared/icons'
 import { VirtualList } from '../../shared/virtual-list'
+import { keyLabel } from '../../workbench/keys'
 import { changeStatus, createGitTree, flattenGitTree, stagedChange, statusLabels } from './tree'
 
 export class GitPanel {
@@ -27,11 +30,15 @@ export class GitPanel {
   private readonly message: HTMLElement
   private readonly commit: HTMLButtonElement
   private readonly text: HTMLTextAreaElement
+  private readonly start = button('初始化仓库', () => void this.initialize(), 'primary')
+  private readonly empty = workbenchEmpty('branch', '尚未打开项目', '打开项目后，可以在这里查看更改、暂存和提交。', [this.start])
   private readonly footer = document.getElementById('git-branch') as HTMLButtonElement
 
   constructor(private readonly host: HTMLElement, private readonly bridge: EditorBridge, private readonly showDiff: (diff: EditorGitDiff) => void, private readonly open: (path: string) => void, private readonly saveAll: () => Promise<void>) {
     render('Git', this.footer)
-    render(html`<div class="git-toolbar-actions" id="git-actions" role="toolbar" aria-label="源代码管理操作"><button type="button" id="git-choose-branch" class="icon-button" title="切换分支" aria-label="切换分支">${unsafeHTML(icon('branch'))}</button><button type="button" id="git-view-mode" class="icon-button" title="切换为列表视图" aria-label="切换为列表视图"></button><button type="button" id="git-collapse" class="icon-button" title="折叠全部" aria-label="折叠全部">${unsafeHTML(icon('collapse'))}</button><button type="button" id="git-refresh" class="icon-button" title="刷新 Git 状态" aria-label="刷新 Git 状态">${unsafeHTML(icon('refresh'))}</button></div><div id="git-branch-picker" hidden><div class="git-branch-picker-row"><select id="git-branches" aria-label="本地分支"></select><button type="button" id="git-switch">切换</button></div><div class="git-branch-picker-row"><input id="git-new-branch" aria-label="新分支名称" placeholder="新建分支名称"><button type="button" id="git-create-branch">创建并切换</button></div></div><div id="git-controls" hidden><div class="git-commit-row"><textarea id="git-commit-message" rows="1" aria-label="提交说明" placeholder="提交说明（⌘/Ctrl+Enter 提交）" maxlength="10000" spellcheck="false"></textarea><button type="button" id="git-commit" class="icon-button" title="提交已暂存更改（⌘/Ctrl+Enter）" aria-label="提交已暂存更改" disabled>${unsafeHTML(icon('check'))}</button></div></div><div id="git-message" role="status"></div><div class="git-summary-row"><span id="git-summary">Git</span></div><input id="git-filter" aria-label="筛选 Git 更改" placeholder="筛选更改的文件…"><div id="git-files" role="tree" tabindex="0" aria-label="Git 文件变更"></div><div id="git-filter-empty" hidden>没有匹配的更改</div>`, host)
+    render(html`<div class="git-toolbar-actions" id="git-actions" role="toolbar" aria-label="源代码管理操作"><button type="button" id="git-choose-branch" class="icon-button" title="切换分支" aria-label="切换分支">${unsafeHTML(icon('branch'))}</button><button type="button" id="git-view-mode" class="icon-button" title="切换为列表视图" aria-label="切换为列表视图"></button><button type="button" id="git-collapse" class="icon-button" title="折叠全部" aria-label="折叠全部">${unsafeHTML(icon('collapse'))}</button><button type="button" id="git-refresh" class="icon-button" title="刷新 Git 状态" aria-label="刷新 Git 状态">${unsafeHTML(icon('refresh'))}</button></div><div id="git-branch-picker" hidden><div class="git-branch-picker-row"><select id="git-branches" aria-label="本地分支"></select><button type="button" id="git-switch">切换</button></div><div class="git-branch-picker-row"><input id="git-new-branch" aria-label="新分支名称" placeholder="新建分支名称"><button type="button" id="git-create-branch">创建并切换</button></div></div><div id="git-controls" hidden><div class="git-commit-row"><textarea id="git-commit-message" rows="1" aria-label="提交说明" placeholder=${`提交说明（${keyLabel('Mod+Enter')} 提交）`} maxlength="10000" spellcheck="false"></textarea><button type="button" id="git-commit" class="icon-button" title=${`提交已暂存更改（${keyLabel('Mod+Enter')}）`} aria-label="提交已暂存更改" disabled>${unsafeHTML(icon('check'))}</button></div></div><div id="git-message" role="status"></div><div class="git-summary-row"><span id="git-summary">Git</span></div><input id="git-filter" aria-label="筛选 Git 更改" placeholder="筛选更改的文件…"><div id="git-files" role="tree" tabindex="0" aria-label="Git 文件变更"></div><div id="git-filter-empty" hidden>没有匹配的更改</div>`, host)
+    this.empty.element.classList.add('git-empty')
+    host.append(this.empty.element)
     this.message = this.element('git-message')
     this.commit = this.element('git-commit')
     this.text = this.element('git-commit-message')
@@ -123,6 +130,8 @@ export class GitPanel {
       }
     })
     document.querySelector('.sidebar-heading')!.append(this.element('git-actions'))
+    this.start.hidden = true
+    this.setReady(false)
     bridge.onGitChange(state => this.render(state))
   }
 
@@ -131,6 +140,7 @@ export class GitPanel {
       return
     this.root = project.root
     this.state = undefined
+    this.renderAvailability()
     ++this.generation
     ++this.diffGeneration
     this.busy = false
@@ -174,6 +184,41 @@ export class GitPanel {
     }
   }
 
+  get canInitialize(): boolean {
+    return this.state?.state === 'not-repository'
+  }
+
+  async initialize(): Promise<void> {
+    if (this.canInitialize)
+      await this.perform(root => this.bridge.gitInit(root))
+  }
+
+  /** Without a repository the pane explains why and offers the next step. */
+  private renderAvailability(state?: EditorGitState): void {
+    const ready = !state || state.state === 'ready'
+    this.setReady(ready)
+    this.start.hidden = state?.state !== 'not-repository'
+    this.start.disabled = this.busy
+    if (state && !ready) {
+      this.empty.heading.textContent = this.canInitialize ? '尚未使用 Git' : 'Git 不可用'
+      this.empty.detail.textContent = this.canInitialize ? '初始化仓库后，可以在这里查看更改、暂存和提交。' : state.message || ''
+    }
+    const count = state?.changes.length ?? 0
+    const activity = document.getElementById('activity-git')!
+    if (count)
+      activity.dataset.badge = count > 99 ? '99+' : String(count)
+    else delete activity.dataset.badge
+    activity.setAttribute('aria-label', count ? `源代码管理，${count} 个更改` : '源代码管理')
+  }
+
+  private setReady(ready: boolean): void {
+    this.host.dataset.repository = String(ready)
+    this.empty.element.hidden = ready
+    for (const id of ['git-choose-branch', 'git-view-mode', 'git-collapse'])
+      this.element<HTMLButtonElement>(id).disabled = !ready
+    this.element<HTMLButtonElement>('git-refresh').disabled = !this.root
+  }
+
   cancelDiff(): void {
     ++this.diffGeneration
   }
@@ -198,6 +243,7 @@ export class GitPanel {
     if (this.state && this.state.branch !== state.branch)
       this.element('git-branch-picker').hidden = true
     this.state = state
+    this.renderAvailability(state)
     this.element('git-controls').hidden = state.state !== 'ready'
     this.element<HTMLButtonElement>('git-choose-branch').disabled = state.state !== 'ready' || this.busy
     this.host.querySelectorAll<HTMLButtonElement>('#git-controls button, #git-branch-picker button').forEach((button) => {
@@ -210,10 +256,13 @@ export class GitPanel {
     branchButton.title = `切换分支，${branch}`
     this.footer.title = state.state === 'ready' ? `${state.repositoryRoot}\n${branch}${state.upstream ? ` → ${state.upstream}` : ''}\n${state.changes.length} 个项目文件变更，点击打开源代码管理` : state.message || 'Git'
     this.element('git-summary').textContent = state.state === 'ready' ? `${state.changes.length} 个文件变更` : 'Git'
-    if (state.state !== 'ready')
-      this.setMessage(state.message || '当前项目不在 Git 仓库中。', false, true)
-    else if (this.defaultMessage || !this.message.textContent)
+    if (state.state !== 'ready') {
+      if (this.defaultMessage)
+        this.setMessage('', false, true)
+    }
+    else if (this.defaultMessage || !this.message.textContent) {
       this.setMessage(state.changes.length ? '' : '工作区干净', false, true)
+    }
     const key = JSON.stringify([state.changes, this.mode])
     if (key !== this.rowsKey) {
       this.roots = createGitTree(state.changes, this.mode)
@@ -337,7 +386,7 @@ export class GitPanel {
       style=${styleMap({ '--tree-depth': String(depth) })}>
       <button type="button" class="git-file" tabindex="-1" title=${title} @click=${() => this.activate(node)}>
         <span class=${`tree-chevron${expanded ? ' expanded' : ''}`}>${unsafeHTML(node.kind !== 'file' ? icon('chevron') : '')}</span>
-        <span class="file-icon git-node-icon">${unsafeHTML(icon(node.kind === 'group' ? 'files' : node.kind === 'folder' ? expanded ? 'folderOpen' : 'folder' : /\.(?:qs|[cm]?[jt]sx?)$/iu.test(node.path) ? 'code' : 'document'))}</span>
+        ${node.kind === 'file' ? fileIcon(node.path) : html`<span class="file-icon git-node-icon">${unsafeHTML(icon(node.kind === 'group' ? 'files' : expanded ? 'folderOpen' : 'folder'))}</span>`}
         <span class="tree-label">${node.label}</span>
         ${entry && this.mode === 'list' && entry.path.includes('/') ? html`<span class="git-path">${entry.path.slice(0, entry.path.lastIndexOf('/'))}</span>` : nothing}
       </button>${entry ? html`<span class="git-status-letter" title=${statusLabels[status] || status}>${status}</span>${open}${action}` : html`<span class="git-count">${node.count}</span>`}

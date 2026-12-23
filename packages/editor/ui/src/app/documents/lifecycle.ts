@@ -1,11 +1,34 @@
 import type { EditorDocument } from '@quajs/editor-core'
 import type { AppContext } from '../bootstrap'
-import { canFormat, documentLanguage, monaco } from '../../features/source/monaco'
+import { canFormat, documentLanguage, languageName, monaco } from '../../features/source/monaco'
 
-export function createDocumentsLifecycle(context: Pick<AppContext, 'activeGitTab' | 'activeTab' | 'analysisGeneration' | 'analysisTimer' | 'analyzedPath' | 'bridge' | 'changingDocument' | 'checkDiskDocument' | 'clearDiskChange' | 'dialogueColors' | 'dirty' | 'diskUnavailable' | 'documentDiagnostics' | 'documentModel' | 'editor' | 'element' | 'flushProjectChange' | 'hideGitDiff' | 'previewCommandBusy' | 'project' | 'projectRelativePath' | 'renderTabs' | 'reportDirty' | 'saving' | 'scheduleAnalysis' | 'settings' | 'status' | 'tabs' | 'workbench' | 'workspaceBusy'>) {
+export interface OpenDocumentOptions {
+  line?: number
+  column?: number
+  /** Read the file from disk again and replace the buffer. */
+  reload?: boolean
+  focus?: boolean
+  /** Update navigation state. Save-all visits documents without following them. */
+  follow?: boolean
+  /** true replaces the preview tab, false keeps the tab, undefined leaves an open tab as it is. */
+  preview?: boolean
+}
+
+export function createDocumentsLifecycle(context: Pick<AppContext, 'activeGitTab' | 'activeTab' | 'analysisGeneration' | 'analysisTimer' | 'analyzedPath' | 'bridge' | 'changingDocument' | 'checkDiskDocument' | 'clearDiskChange' | 'dialogueColors' | 'dirty' | 'diskUnavailable' | 'documentDiagnostics' | 'documentModel' | 'editor' | 'element' | 'flushProjectChange' | 'hideGitDiff' | 'previewCommandBusy' | 'project' | 'projectRelativePath' | 'renderTabs' | 'reportDirty' | 'saving' | 'scheduleAnalysis' | 'settings' | 'status' | 'tabs' | 'visitLocation' | 'workbench' | 'workspaceBusy'>) {
   let navigation = 0
   let opening: Promise<void> | undefined
-  async function openDocument(path: string, line?: number, column?: number, forceReload = false, focus = true, followSource = true): Promise<void> {
+  /** The status bar describes the document in the editor, never an unfinished open. */
+  function renderDocumentStatus(): void {
+    const path = context.activeGitTab ? undefined : context.documentModel?.path
+    const options = context.editor.getModel()?.getOptions()
+    context.element('document-language').textContent = path ? languageName(path) : ''
+    context.element('document-indent').textContent = path && options ? `${options.insertSpaces ? '空格' : '制表符'}：${options.tabSize}` : ''
+    const position = context.editor.getPosition()
+    context.element('cursor-position').textContent = path && position ? `行 ${position.lineNumber}，列 ${position.column}` : ''
+  }
+
+  async function openDocument(path: string, options: OpenDocumentOptions = {}): Promise<void> {
+    const { reload: forceReload = false, focus = true, follow: followSource = true } = options
     if (focus)
       context.workbench.dock.open('source')
     if (context.saving || (context.workspaceBusy && (!opening || forceReload || !followSource)))
@@ -24,7 +47,7 @@ export function createDocumentsLifecycle(context: Pick<AppContext, 'activeGitTab
     context.hideGitDiff()
     context.editor.updateOptions({ readOnly: true })
     try {
-      const change = replaceDocument(current, path, line, column, forceReload, focus)
+      const change = replaceDocument(current, path, options)
       if (!forceReload && followSource)
         opening = change
       await change
@@ -32,7 +55,9 @@ export function createDocumentsLifecycle(context: Pick<AppContext, 'activeGitTab
         return
       if (followSource && context.documentModel && context.projectRelativePath(context.documentModel.path) === context.projectRelativePath(path)) {
         const position = context.editor.getPosition()
-        context.workbench.documentOpened(context.projectRelativePath(context.documentModel.path), position?.lineNumber, position?.column)
+        const opened = context.projectRelativePath(context.documentModel.path)
+        context.workbench.documentOpened(opened, position?.lineNumber, position?.column)
+        context.visitLocation({ path: opened, line: position?.lineNumber ?? 1, column: position?.column ?? 1 })
       }
       context.element('document-tabs').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
@@ -51,10 +76,12 @@ export function createDocumentsLifecycle(context: Pick<AppContext, 'activeGitTab
     }
   }
 
-  async function replaceDocument(current: () => boolean, path: string, line?: number, column?: number, forceReload = false, focus = true): Promise<void> {
+  async function replaceDocument(current: () => boolean, path: string, { line, column, reload: forceReload = false, focus = true, preview }: OpenDocumentOptions): Promise<void> {
     if (!current())
       return
     if (!forceReload && context.documentModel && context.projectRelativePath(path) === context.projectRelativePath(context.documentModel.path)) {
+      if (preview === false)
+        pinTab(context.activeTab)
       if (line) {
         context.editor.setPosition({ lineNumber: line, column: column || 1 })
         context.editor.revealLineInCenter(line)
@@ -69,10 +96,12 @@ export function createDocumentsLifecycle(context: Pick<AppContext, 'activeGitTab
     const next = !forceReload && existing ? existing.document : await context.bridge.readDocument(path)
     if (!current())
       return
+    // A preview tab shows one file at a time. Any edit pins it first.
+    const replaced = !existing && preview ? context.tabs.find(tab => tab.preview && !tab.dirty) : undefined
     if (!existing) {
     // Keep a single editor and bound dormant buffers. Never evict unsaved work.
       while (context.tabs.length >= 24 || context.tabs.reduce((size, tab) => size + tab.model.getValueLength() * 2, 0) + next.text.length * 2 > 24 * 1024 * 1024) {
-        const disposable = context.tabs.find(tab => !tab.dirty && tab !== context.activeTab)
+        const disposable = context.tabs.find(tab => !tab.dirty && tab !== context.activeTab && tab !== replaced)
         if (!disposable)
           throw new Error('打开的文档已达到内存上限，请保存并关闭部分 Tab。')
         context.tabs.splice(context.tabs.indexOf(disposable), 1)
@@ -89,9 +118,11 @@ export function createDocumentsLifecycle(context: Pick<AppContext, 'activeGitTab
     context.dialogueColors.clear()
     context.changingDocument = true
     try {
-      const tab = existing || { document: next, model: monaco.editor.createModel(next.text, documentLanguage(next.path), monaco.Uri.file(next.path).with({ fragment: crypto.randomUUID() })), view: null, dirty: false, unavailable: false }
+      const tab = existing || { document: next, model: monaco.editor.createModel(next.text, documentLanguage(next.path), monaco.Uri.file(next.path).with({ fragment: crypto.randomUUID() })), view: null, dirty: false, unavailable: false, preview: Boolean(preview) }
       if (!existing)
-        context.tabs.push(tab)
+        context.tabs.splice(replaced ? context.tabs.indexOf(replaced) : context.tabs.length, replaced ? 1 : 0, tab)
+      if (preview === false)
+        tab.preview = false
       if (forceReload) {
         tab.document = next
         tab.model.setValue(next.text)
@@ -101,6 +132,7 @@ export function createDocumentsLifecycle(context: Pick<AppContext, 'activeGitTab
       context.activeTab = tab
       context.documentModel = tab.document
       context.editor.setModel(tab.model)
+      replaced?.model.dispose()
       context.settings.apply()
       context.diskUnavailable = tab.unavailable
       setDirty(tab.dirty)
@@ -114,6 +146,7 @@ export function createDocumentsLifecycle(context: Pick<AppContext, 'activeGitTab
       }
       if (focus)
         context.editor.focus()
+      renderDocumentStatus()
     }
     finally {
       context.changingDocument = false
@@ -152,6 +185,7 @@ export function createDocumentsLifecycle(context: Pick<AppContext, 'activeGitTab
     context.dirty = next
     if (context.activeTab) {
       context.activeTab.dirty = next
+      context.activeTab.preview &&= !next
       context.activeTab.document = context.documentModel!
       context.activeTab.unavailable = context.diskUnavailable
     }
@@ -160,5 +194,12 @@ export function createDocumentsLifecycle(context: Pick<AppContext, 'activeGitTab
     context.element<HTMLButtonElement>('save').disabled = !context.documentModel || !next || context.diskUnavailable
     context.element<HTMLButtonElement>('preview-seek').disabled = !context.documentModel?.path.endsWith('.qs') || context.previewCommandBusy
   }
-  return { openDocument, saveDocument, setDirty }
+
+  function pinTab(tab = context.activeTab): void {
+    if (!tab?.preview)
+      return
+    tab.preview = false
+    context.renderTabs()
+  }
+  return { openDocument, saveDocument, setDirty, pinTab, renderDocumentStatus }
 }

@@ -10,6 +10,7 @@ const defaultWidth = 270
 export class Sidebar {
   active: SidebarView = 'explorer'
   interacting = false
+  collapsed = false
   private width = defaultWidth
 
   constructor(
@@ -24,6 +25,7 @@ export class Sidebar {
         this.active = saved.active
       if (saved && typeof saved.width === 'number' && Number.isFinite(saved.width))
         this.width = Math.max(220, Math.min(520, saved.width))
+      this.collapsed = Boolean(saved?.collapsed)
     }
     catch { /* Invalid or unavailable profile data uses the default sidebar. */ }
     this.render()
@@ -46,8 +48,13 @@ export class Sidebar {
       this.interacting = true
       this.layoutChanged()
       const move = (next: PointerEvent) => {
-        if (next.pointerId === event.pointerId)
-          this.resize(width + next.clientX - origin)
+        if (next.pointerId !== event.pointerId)
+          return
+        const wanted = width + next.clientX - origin
+        // Dragging well past the minimum closes the sidebar, keeping its last width.
+        if (wanted < 110)
+          this.toggle(true)
+        else this.resize(wanted)
       }
       const stop = () => {
         splitter.removeEventListener('pointermove', move)
@@ -70,19 +77,38 @@ export class Sidebar {
 
   show(view: SidebarView): void {
     this.active = view
+    this.collapsed = false
+    this.update()
+  }
+
+  toggle(collapsed = !this.collapsed): void {
+    if (this.collapsed === collapsed)
+      return
+    this.collapsed = collapsed
+    const focused = this.host.contains(document.activeElement)
+    this.update()
+    if (focused && collapsed)
+      document.getElementById(`activity-${this.active}`)!.focus()
+  }
+
+  private update(): void {
     this.render()
     this.persist()
     this.changed()
+    this.layoutChanged()
   }
 
   private render(): void {
+    this.host.hidden = this.collapsed
+    this.splitter.hidden = this.collapsed
+    this.host.parentElement!.toggleAttribute('data-sidebar-collapsed', this.collapsed)
     for (const view of sidebarViews) {
       const active = view.id === this.active
       this.host.querySelector<HTMLElement>(`#view-${view.id}`)!.hidden = !active
       if ('actions' in view)
         this.host.querySelector<HTMLElement>(`#${view.actions}`)!.hidden = !active
       const button = document.getElementById(`activity-${view.id}`)!
-      button.setAttribute('aria-selected', String(active))
+      button.setAttribute('aria-selected', String(active && !this.collapsed))
       button.tabIndex = active ? 0 : -1
       if (active)
         render(view.title, this.host.querySelector('#sidebar-title')!)
@@ -106,7 +132,7 @@ export class Sidebar {
 
   private persist(): void {
     try {
-      localStorage.setItem(storageKey, JSON.stringify({ active: this.active, width: this.width }))
+      localStorage.setItem(storageKey, JSON.stringify({ active: this.active, width: this.width, collapsed: this.collapsed }))
     }
     catch { /* The sidebar remains usable without profile storage. */ }
   }

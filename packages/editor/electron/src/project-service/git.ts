@@ -21,6 +21,18 @@ export class ProjectGit {
     return this.queue(root, () => this.publish(root))
   }
 
+  /** Creates a repository at the project root only when no parent repository owns it. */
+  init(root: string): Promise<EditorGitState> {
+    return this.queue(root, async () => {
+      const state = await this.readState(root)
+      if (state.state !== 'not-repository')
+        throw new Error(state.message || '当前项目已在 Git 仓库中。')
+      this.assertRoot(root)
+      await this.run(root, ['init'])
+      return this.publish(root)
+    })
+  }
+
   diff(root: string, path: string, staged: boolean): Promise<EditorGitDiff> {
     return this.queue(root, async () => {
       const state = await this.repository(root)

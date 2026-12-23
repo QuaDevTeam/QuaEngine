@@ -11,6 +11,7 @@ import type {
   PreviewState,
 } from '@quajs/editor-core'
 import type { TerminalPanel } from '../features/terminal/controller'
+import type { Commands } from './commands'
 import type { SidebarView } from './sidebar/views'
 import { element as createElement, html } from '@quajs/editor-controls'
 import { novelWriterEditorPlugin } from '@quajs/editor-novel-writer'
@@ -27,8 +28,10 @@ import { RuntimePackagesPanel } from '../features/runtime-packages/panel'
 import { SceneDebugger } from '../features/scene-debugger/controller'
 import { SearchPanel } from '../features/search/panel'
 import { QuickOpen } from '../features/search/quick-open'
+import { preferences } from '../features/settings/store'
 import { PreviewStorage } from '../features/storage/panel'
 import { icon } from '../shared/icons'
+import { keyLabel } from './keys'
 import { DockWorkbench } from './layout/controller'
 import { defaultDockState } from './layout/model'
 import { connectNavigation } from './navigation'
@@ -41,6 +44,11 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
   return document.getElementById(id) as T
 }
 type PanelView = string
+interface OpenSource {
+  line?: number
+  column?: number
+  preview?: boolean
+}
 
 export class Workbench {
   readonly animationScene: AnimationScenePreviewHost
@@ -77,8 +85,7 @@ export class Workbench {
     private readonly bridge: EditorBridge,
     private readonly open: (
       path: string,
-      line?: number,
-      column?: number,
+      options?: OpenSource,
     ) => void,
     private readonly error: (error: unknown) => void,
     status: (text: string) => void,
@@ -88,6 +95,8 @@ export class Workbench {
     private readonly modalChanged: () => void,
     private readonly applyEdit: (edit: EditorSourceEdit) => Promise<void>,
     openPreviewSource: (request: PreviewSourceRequest, replay?: boolean) => Promise<void>,
+    commands: Commands,
+    lines: { count: () => number | undefined, go: (line: number, column: number) => void },
   ) {
     this.animationScene = new AnimationScenePreviewHost(bridge, () => this.project, saveAll, modalChanged)
     this.plugins = new PluginPanels(
@@ -96,7 +105,7 @@ export class Workbench {
       document.querySelector('.bottom-panel')!,
       {
         openSource: location =>
-          open(location.path, location.line, location.column),
+          open(location.path, { line: location.line, column: location.column }),
         applyEdit,
         createScenePreview: () => this.animationScene.create(),
         createDocument: (root, path, text) => this.createPluginDocument(root, path, text),
@@ -110,7 +119,8 @@ export class Workbench {
     window.addEventListener('beforeunload', () => this.plugins.dispose(), {
       once: true,
     })
-    this.outline = new StoryOutline(element('story'), open)
+    const browse = (path: string, line?: number, column?: number) => open(path, { line, column, preview: preferences.value.previewTabs })
+    this.outline = new StoryOutline(element('story'), browse)
     this.performance = new PerformancePanel(
       element('panel-performance'),
       bridge,
@@ -119,16 +129,16 @@ export class Workbench {
     this.inspector = new PreviewInspector(element('panel-inspector'), bridge)
     this.storage = new PreviewStorage(element('panel-storage'), bridge)
     this.runtimePackages = new RuntimePackagesPanel(element('panel-runtime-packages'), bridge)
-    this.tree = new FileTree(element('files'), (entry: EditorFileEntry) => {
+    this.tree = new FileTree(element('files'), (entry: EditorFileEntry, keep: boolean) => {
       if (entry.kind === 'document') {
-        open(entry.path)
+        open(entry.path, { preview: !keep && preferences.value.previewTabs })
       }
       else {
         this.showPanel('assets')
         this.assets.selectPath(entry.path)
       }
     })
-    this.search = new SearchPanel(element('view-search'), bridge, open)
+    this.search = new SearchPanel(element('view-search'), bridge, browse)
     this.assets = new AssetsBrowser(
       element('panel-assets'),
       bridge,
@@ -151,7 +161,7 @@ export class Workbench {
       element('view-git'),
       bridge,
       showGitDiff,
-      open,
+      path => open(path),
       saveAll,
     )
     for (const [key, id] of [
@@ -161,14 +171,20 @@ export class Workbench {
       ['panel:storage', 'storage-status'],
     ]) this.messages.mount(key, element(id))
     this.messages.mount('panel:scene-debugger', element('panel-scene-debugger').querySelector<HTMLElement>('.scene-debug-message')!)
-    this.quickOpen = new QuickOpen((entry, line, column) => {
-      if (entry.kind === 'document') {
-        open(entry.path, line, column)
-      }
-      else {
-        this.showPanel('assets')
-        this.assets.selectPath(entry.path)
-      }
+    this.quickOpen = new QuickOpen({
+      open: (entry, line, column) => {
+        if (entry.kind === 'document') {
+          open(entry.path, { line, column, preview: false })
+        }
+        else {
+          this.showPanel('assets')
+          this.assets.selectPath(entry.path)
+        }
+      },
+      commands: () => commands.palette(),
+      choose: command => commands.choose(command),
+      lines: lines.count,
+      goToLine: lines.go,
     }, modalChanged)
     this.actions = new ExplorerActions(
       this.tree,
@@ -186,6 +202,7 @@ export class Workbench {
         return owner.actions
       },
       showSidebar: (...args) => this.showSidebar(...args),
+      selectSidebar: view => view === this.sidebar.active && !this.sidebar.collapsed ? this.sidebar.toggle(true) : this.showSidebar(view),
       get git() {
         return owner.git
       },
@@ -196,18 +213,10 @@ export class Workbench {
       get outline() {
         return owner.outline
       },
-      togglePanel: (...args) => this.togglePanel(...args),
       closeFileFilter: (...args) => this.closeFileFilter(...args),
       bindTabKeys: (...args) => this.bindTabKeys(...args),
       get dock() {
         return owner.dock
-      },
-      openTerminal: (...args) => this.openTerminal(...args),
-      get search() {
-        return owner.search
-      },
-      get quickOpen() {
-        return owner.quickOpen
       },
       get error() {
         return owner.error
@@ -235,24 +244,25 @@ export class Workbench {
     ]), (visible, active) => this.visibilityChanged(visible, active), () => {
       document.body.classList.toggle('dock-interacting', this.interacting)
       this.modalChanged()
-    })
+    }, items => bridge.popupMenu(items))
     this.sidebar = new Sidebar(document.querySelector('.sidebar')!, element('sidebar-splitter'), () => {
-      this.search.setVisible(this.sidebar.active === 'search')
+      this.search.setVisible(this.sidebar.active === 'search' && !this.sidebar.collapsed)
       this.updateContextStatus()
+      this.updateLayoutButtons()
     }, () => {
       document.body.classList.toggle('dock-interacting', this.interacting)
       this.modalChanged()
     })
-    this.search.setVisible(this.sidebar.active === 'search')
-    this.dock.register({ id: 'source', title: '代码编辑器', content: document.querySelector('.source-pane')!, home: 'source' })
-    this.dock.register({ id: 'preview', title: '预览', content: document.querySelector('.preview-pane')!, home: 'preview' })
+    this.search.setVisible(this.sidebar.active === 'search' && !this.sidebar.collapsed)
+    this.dock.register({ id: 'source', title: '代码编辑器', content: document.querySelector('.source-pane')!, header: document.querySelector<HTMLElement>('.document-bar')!, home: 'source' })
+    this.dock.register({ id: 'preview', title: '预览', content: document.querySelector('.preview-pane')!, header: document.querySelector<HTMLElement>('.preview-pane .panel-toolbar')!, home: 'preview' })
     this.dock.register({ id: 'writer', title: 'Novel Writer', content: element('novel-writer'), home: 'source' })
     this.dock.register({ id: 'extensions', title: '插件', content: element('plugin-marketplace'), home: 'source' })
     const consoleActions = createElement(html`<div></div>`)
     consoleActions.append(element('clear-log'))
     for (const id of ['properties', 'problems', 'console', 'terminal', 'assets', 'inspector', 'storage', 'runtime-packages', 'performance', 'scene-debugger']) {
       const tab = element<HTMLButtonElement>(`tab-${id}`)
-      this.dock.register({ id, title: tab.textContent!.replace(/0$/u, ''), tab, content: element(`panel-${id}`), actions: id === 'console' ? consoleActions : undefined, available: !['inspector', 'storage', 'runtime-packages'].includes(id) })
+      this.dock.register({ id, title: (tab.querySelector('span') ?? tab).textContent!, tab, content: element(`panel-${id}`), actions: id === 'console' ? consoleActions : undefined, available: !['inspector', 'storage', 'runtime-packages'].includes(id) })
     }
     this.syncPluginViews()
     for (const id of ['writer', 'extensions']) {
@@ -274,6 +284,19 @@ export class Workbench {
     for (const panel of this.plugins.entries())
       this.dock.register({ id: panel.key, title: panel.tab.textContent!, tab: panel.tab, content: panel.host })
     this.dock.refresh()
+  }
+
+  private updateLayoutButtons(): void {
+    for (const [id, visible, label] of [
+      ['toggle-sidebar', !this.sidebar.collapsed, `侧边栏（${keyLabel('Mod+B')}）`],
+      ['toggle-panel', this.dock.isGroupVisible(this.panel), `底部面板（${keyLabel('Mod+J')}）`],
+      ['toggle-preview', this.dock.isGroupVisible('preview'), `预览（${keyLabel('Mod+Alt+B')}）`],
+    ] as const) {
+      const button = element<HTMLButtonElement>(id)
+      button.setAttribute('aria-pressed', String(visible))
+      button.title = `${visible ? '隐藏' : '显示'}${label}`
+      button.setAttribute('aria-label', button.title)
+    }
   }
 
   private visibilityChanged(visible: ReadonlySet<string>, active?: string): void {
@@ -313,6 +336,7 @@ export class Workbench {
       element(`activity-${id}`).tabIndex = visible.has(id) ? 0 : -1
     }
     this.updateContextStatus()
+    this.updateLayoutButtons()
   }
 
   get interacting(): boolean {
@@ -320,16 +344,62 @@ export class Workbench {
   }
 
   private updateContextStatus(): void {
-    this.messages.show([`sidebar:${this.sidebar.active}`, ...[...this.visible].flatMap(id => [`panel:${id}`, `workspace:${id}`])])
+    this.messages.show([...(this.sidebar.collapsed ? [] : [`sidebar:${this.sidebar.active}`]), ...[...this.visible].flatMap(id => [`panel:${id}`, `workspace:${id}`])])
   }
 
-  findFile(): void {
-    this.quickOpen.show()
+  quickAccess(prefix: '' | '>' | ':' = ''): void {
+    this.quickOpen.show(prefix)
+  }
+
+  toggleSidebar(): void {
+    this.sidebar.toggle()
+  }
+
+  togglePreview(): void {
+    this.dock.toggleGroup('preview')
+  }
+
+  focusExplorer(): void {
+    this.showSidebar('explorer')
+    element('files').focus()
+  }
+
+  focusSearch(): void {
+    this.showSidebar('search')
+    this.search.focus()
+  }
+
+  /** The explorer filter opens only from explorer controls; elsewhere the keys mean find. */
+  get explorerFocused(): boolean {
+    return document.activeElement === element('activity-explorer')
+      || element('view-explorer').contains(document.activeElement)
+      || element('explorer-actions').contains(document.activeElement)
+  }
+
+  filterFiles(): void {
+    this.showSidebar('explorer')
+    element('file-filter').hidden = false
+    element<HTMLInputElement>('file-search').focus()
+    element<HTMLInputElement>('file-search').select()
+  }
+
+  newFile(): void {
+    this.showSidebar('explorer')
+    this.actions.run('new-file')
+  }
+
+  async initializeGit(): Promise<void> {
+    this.showSidebar('git')
+    await this.git.initialize()
+  }
+
+  get canInitializeGit(): boolean {
+    return this.git.canInitialize
   }
 
   openTerminal(fresh = false): void {
     if (!fresh && this.dock.isVisible('terminal')) {
-      this.dock.close('terminal')
+      this.dock.toggleGroup('terminal')
       return
     }
     this.showPanel('terminal')
@@ -413,7 +483,7 @@ export class Workbench {
     this.plugins.dispose()
     const context = {
       openSource: (location: { path: string, line: number, column: number }) =>
-        this.open(location.path, location.line, location.column),
+        this.open(location.path, { line: location.line, column: location.column }),
       applyEdit: this.applyEdit,
       createScenePreview: () => this.animationScene.create(),
       createDocument: (root: string, path: string, text: string) => this.createPluginDocument(root, path, text),
@@ -518,7 +588,7 @@ export class Workbench {
     this.dock.open(view)
   }
 
-  private togglePanel(): void {
+  togglePanel(): void {
     this.dock.toggleGroup(this.panel)
   }
 

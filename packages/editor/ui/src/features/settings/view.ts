@@ -1,3 +1,4 @@
+import type { EditorCommand } from '../../workbench/commands'
 import type { Category, Setting, SettingKey } from './schema'
 import { buttonView, iconButtonView } from '@quajs/editor-controls'
 import { html, nothing } from 'lit'
@@ -6,14 +7,15 @@ import { repeat } from 'lit/directives/repeat.js'
 import { unsafeHTML } from 'lit/directives/unsafe-html.js'
 import { defineElement, EditorElement } from '../../shared/components/element'
 import { icon } from '../../shared/icons'
+import { keyLabel } from '../../workbench/keys'
 import { categories, defaults, settings } from './schema'
-import { shortcuts } from './shortcuts'
 import { preferences } from './store'
 import './settings.scss'
 
 export class SettingsView extends EditorElement {
   close = () => {}
   resetLayout = () => {}
+  shortcuts: () => readonly EditorCommand[] = () => []
   private category: Category = 'editor'
   private query = ''
   private modified = false
@@ -49,12 +51,18 @@ export class SettingsView extends EditorElement {
     preferences.reset(key)
   }
 
-  private select(category: Category): void {
+  select(category: Category): void {
     this.category = category
     this.query = ''
     this.modified = false
     this.requestUpdate()
     this.querySelector('.settings-content')?.scrollTo(0, 0)
+  }
+
+  private shortcutGroups(): [string, EditorCommand[]][] {
+    const groups = new Map<string, EditorCommand[]>()
+    for (const command of this.shortcuts()) groups.set(command.category, [...groups.get(command.category) ?? [], command])
+    return [...groups]
   }
 
   protected template() {
@@ -104,7 +112,9 @@ export class SettingsView extends EditorElement {
             </figure>`
             : nothing}
           ${!searching && this.category === 'shortcuts'
-            ? html`<dl class="settings-shortcuts">${shortcuts.map(([title, keys]) => html`<div><dt>${title}</dt><dd><kbd>${keys}</kbd></dd></div>`)}</dl>`
+            ? this.shortcutGroups().map(([category, commands]) => html`
+              <h4 class="settings-shortcuts-heading">${category}</h4>
+              <dl class="settings-shortcuts">${commands.map(command => html`<div><dt>${command.title}</dt><dd><kbd>${keyLabel(command.keys![0])}</kbd></dd></div>`)}</dl>`)
             : html`
             <div class="settings-fields">${repeat(matched, setting => setting.key, setting => this.row(setting))}</div>
             ${!matched.length ? html`<qua-empty-state heading="没有匹配的设置" description="试试“字体”“终端”或“预览”。"></qua-empty-state>` : nothing}

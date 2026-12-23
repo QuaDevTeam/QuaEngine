@@ -46,7 +46,7 @@ try {
   assert.equal(await picker.locator('.view-picker-group').count(), 4)
   assert.equal(await picker.getByRole('button', { name: '代码编辑器', exact: true }).getAttribute('data-state'), 'visible')
   assert.equal(await picker.getByRole('button', { name: '终端', exact: true }).getAttribute('data-state'), 'open')
-  const inspector = picker.getByRole('button', { name: 'Inspector', exact: true })
+  const inspector = picker.getByRole('button', { name: '检查器', exact: true })
   assert.ok(await inspector.isDisabled())
   assert.match(await inspector.textContent(), /需运行预览/u)
   for (const theme of ['dark', 'light']) {
@@ -102,6 +102,9 @@ try {
   }
   await assertSidebar('explorer')
   const initialLayout = await page.evaluate(() => localStorage.getItem('qua.editor.dock-layout.v1'))
+  // The active icon closes the sidebar; choosing any icon opens it again.
+  await page.locator('#activity-explorer').click()
+  assert.equal(await page.locator('.sidebar').isVisible(), false)
   for (const id of fixedViews) {
     await page.locator(`#activity-${id}`).click()
     await assertSidebar(id)
@@ -156,8 +159,17 @@ try {
   await page.locator('.terminal-instance .xterm-helper-textarea').waitFor()
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.terminal-instance .xterm-rows')).fontSize === '18px')
   const session = await page.locator('#terminal-sessions').inputValue()
+  await app.evaluate(({ Menu }) => {
+    // Select from the native menu without opening an OS popup.
+    Menu.prototype.popup = function (options) {
+      this.items.find(item => item.label === globalThis.dockMenuChoice).click()
+      options.callback()
+    }
+    globalThis.dockMenuChoice = '向右拆分'
+  })
   await page.locator('[data-dock-view="terminal"]').click({ button: 'right' })
-  await page.getByRole('button', { name: '向右拆分', exact: true }).click()
+  await page.locator('.dock-group[data-active-view="terminal"]').waitFor()
+  await page.waitForFunction(() => document.querySelectorAll('[data-dock-view="terminal"]').length === 1 && !document.querySelector('.dock-group[data-active-view="terminal"] #tab-assets'))
   assert.ok(await page.locator('#panel-terminal').isVisible())
   assert.ok(await page.locator('#panel-assets').isVisible())
   assert.equal(await page.locator('#terminal-sessions').inputValue(), session)

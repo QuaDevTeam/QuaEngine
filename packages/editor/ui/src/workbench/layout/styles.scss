@@ -27,7 +27,9 @@ qua-workbench-shell {
   .workspace {
     grid-template-columns: 44px var(--sidebar-width) 1px minmax(0, 1fr);
   }
-  #cursor-position,
+  .workspace[data-sidebar-collapsed] {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
   #editor-update,
   #check-indicator {
     display: inline-flex;
@@ -62,6 +64,26 @@ qua-workbench-shell {
   grid-template-rows: 34px minmax(0, 1fr);
   background: var(--editor-surface);
   overflow: hidden;
+  /* A lone view supplies its own top bar, so the group needs no second row. */
+  &[data-solo] {
+    grid-template-rows: minmax(0, 1fr);
+    > .dock-header {
+      display: none;
+    }
+  }
+  &:not([data-solo]) .preview-pane .panel-toolbar > span:first-child {
+    display: none;
+  }
+}
+/* Maximizing covers the other groups without unmounting or resizing the tree. */
+.dock-surface[data-maximized] :is(.dock-group, .dock-separator) {
+  visibility: hidden;
+}
+.dock-surface[data-maximized] .dock-group[data-maximized] {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  visibility: visible;
 }
 .dock-header {
   display: flex;
@@ -95,7 +117,7 @@ qua-workbench-shell {
   align-items: center;
   flex-shrink: 0;
   height: 100%;
-  padding: 0 4px 0 10px;
+  padding: 0 8px;
   color: var(--editor-muted);
   transition:
     background-color var(--editor-control-transition) ease,
@@ -138,17 +160,16 @@ qua-workbench-shell {
   }
   .dock-tab-close {
     --editor-icon-button-size: 20px;
-    opacity: 0;
-    margin: 0 2px;
+    /* Only the active tab offers closing, so inactive tabs stay compact. */
+    display: none;
+    margin-right: -4px;
     color: var(--editor-muted);
     &:hover {
       color: var(--editor-text);
     }
   }
-  &.active .dock-tab-close,
-  &:hover .dock-tab-close,
-  &:focus-within .dock-tab-close {
-    opacity: 1;
+  &.active .dock-tab-close {
+    display: inline-grid;
   }
 }
 .dock-actions {
@@ -251,47 +272,9 @@ qua-workbench-shell {
   &::backdrop {
     background: var(--editor-backdrop);
   }
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 16px;
-  }
-  h2 {
-    font-size: 15px;
-    margin: 0;
-  }
-  > select {
-    width: 100%;
-    margin-bottom: 8px;
-  }
-  > button {
-    margin-right: 8px;
-  }
-}
-.dock-view-list {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 16px;
-  button {
-    text-align: left;
-  }
 }
 .dock-interacting {
   user-select: none;
-}
-#workbench-views {
-  --editor-icon-button-size: 26px;
-  margin-left: auto;
-  margin-right: 8px;
-  border: 0;
-  background: transparent;
-  color: var(--editor-muted);
-  &:hover {
-    color: var(--editor-text);
-    background: var(--editor-hover);
-  }
 }
 #app.docked #plugin-marketplace,
 #app.docked #novel-writer {

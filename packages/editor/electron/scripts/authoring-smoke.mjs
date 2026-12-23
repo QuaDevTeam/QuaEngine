@@ -59,7 +59,7 @@ try {
   assert.equal(second['神代凛'][0], colors['神代凛'][0])
   await writeFile(join(project, 'broken.qs'), 'Narrator: fixed\n')
   await writeFile(join(project, 'helper.ts'), 'export const number: number = 3\n')
-  await page.locator('#diagnostic-count').filter({ hasText: /^0$/ }).waitFor({ timeout: 60000 })
+  await page.locator('#diagnostic-count[hidden]').filter({ hasText: /^0$/ }).waitFor({ state: 'attached', timeout: 60000 })
   await page.locator('#check-indicator[data-phase="complete"]').waitFor()
   await page.locator('#tab-problems').focus()
   await page.keyboard.press('ArrowRight')

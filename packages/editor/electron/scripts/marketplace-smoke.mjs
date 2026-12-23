@@ -107,7 +107,7 @@ try {
       .isVisible(),
     false,
   )
-  await page.locator('#activity-story').click()
+  // The sidebar restores the last view; clicking its active icon would close it.
   await toggle('plugin-qua.character-characters', '角色浏览器')
   await page.locator('#story').waitFor({ state: 'visible' })
   await page

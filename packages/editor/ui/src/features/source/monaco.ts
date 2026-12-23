@@ -31,7 +31,6 @@ import 'monaco-editor/esm/vs/editor/contrib/smartSelect/browser/smartSelect.js'
 import 'monaco-editor/esm/vs/editor/contrib/cursorUndo/browser/cursorUndo.js'
 import 'monaco-editor/esm/vs/editor/contrib/wordOperations/browser/wordOperations.js'
 import 'monaco-editor/esm/vs/editor/contrib/caretOperations/browser/caretOperations.js'
-import 'monaco-editor/esm/vs/editor/standalone/browser/quickAccess/standaloneCommandsQuickAccess.js'
 
 export { monaco }
 export function createScriptEditor(container: HTMLElement, services: monaco.editor.IEditorOverrideServices = {}): monaco.editor.IStandaloneCodeEditor {
@@ -77,13 +76,6 @@ export function createScriptEditor(container: HTMLElement, services: monaco.edit
   registerQuaScriptMonacoLanguage(monaco as unknown as Parameters<typeof registerQuaScriptMonacoLanguage>[0], { registerSnippets: false })
   const disconnectTheme = connectMonacoTheme(monaco)
   editor.onDidDispose(disconnectTheme)
-  const palette = editor.addAction({
-    id: 'qua.commandPalette',
-    label: '命令面板',
-    keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyP],
-    run: target => target.trigger('keyboard', 'editor.action.quickCommand', null),
-  })
-  editor.onDidDispose(() => palette.dispose())
   registerContextActions(editor)
   return editor
 }
@@ -91,6 +83,10 @@ export function createScriptEditor(container: HTMLElement, services: monaco.edit
 export function documentLanguage(path: string): string {
   const extension = path.split('.').pop()?.toLowerCase() || ''
   return ({ qs: 'quascript', ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript', js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript', json: 'json', jsonc: 'jsonc', yaml: 'yaml', yml: 'yaml', md: 'markdown', css: 'css', scss: 'scss', html: 'html', vue: 'html', svelte: 'html', toml: 'ini' } as Record<string, string>)[extension] || 'plaintext'
+}
+export function languageName(path: string): string {
+  const id = documentLanguage(path)
+  return monaco.languages.getLanguages().find(language => language.id === id)?.aliases?.[0] ?? ({ jsonc: 'JSON with Comments', json: 'JSON', quascript: 'QuaScript', plaintext: '纯文本' } as Record<string, string>)[id] ?? id
 }
 export function canFormat(path: string): boolean {
   return /\.(?:qs|[cm]?[jt]sx?|jsonc?|ya?ml|md|css|scss|html|vue)$/iu.test(path)

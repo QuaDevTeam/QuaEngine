@@ -38,6 +38,7 @@ export class ProblemsPanel {
     this.count = diagnostics.length
     const count = document.getElementById('diagnostic-count')!
     count.textContent = String(diagnostics.length)
+    count.hidden = !diagnostics.length
     count.classList.toggle('has-errors', diagnostics.some(item => item.severity === 'error'))
     count.title = `${diagnostics.filter(item => item.severity === 'error').length} 个错误，${diagnostics.filter(item => item.severity === 'warning').length} 个警告`
     this.list.set(diagnostics)

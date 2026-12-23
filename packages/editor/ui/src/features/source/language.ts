@@ -7,7 +7,7 @@ export function monacoRange(range: EditorRange): monaco.Range {
 export function connectLanguageService(
   bridge: EditorBridge,
   editor: monaco.editor.IStandaloneCodeEditor,
-  openDocument: (path: string, line?: number, column?: number) => Promise<void>,
+  openDocument: (path: string, options: { line?: number, column?: number }) => Promise<void>,
   onError: (error: unknown) => void,
   documentPath: (model: monaco.editor.ITextModel) => string | undefined,
   workspace: () => { root: string, documents: { path: string, model: monaco.editor.ITextModel }[] } | undefined,
@@ -123,7 +123,7 @@ export function connectLanguageService(
         const column = location && ('startColumn' in location ? location.startColumn : location.column)
         try {
           const path = workspace()?.documents.find(item => item.model.uri.toString() === resource.toString())?.path || resource.fsPath
-          await openDocument(path, line, column)
+          await openDocument(path, { line, column })
         }
         catch (error) {
           onError(error)

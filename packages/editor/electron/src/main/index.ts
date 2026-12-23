@@ -50,6 +50,7 @@ import { registerUpdateIpc } from './ipc/update.js'
 import { registerWindowIpc } from './ipc/window.js'
 import { registerWriterIpc } from './ipc/writer.js'
 import { connectApplicationMenu } from './menu.js'
+import { RecentProjects } from './recent-projects.js'
 import { WindowChrome } from './window-chrome.js'
 
 protocol.registerSchemesAsPrivileged([
@@ -118,6 +119,7 @@ async function main(): Promise<void> {
   let currentProject: EditorProject | undefined
   let projectOpening = false
   let projectLocation: string | undefined
+  const recentProjects = new RecentProjects(resolve(app.getPath('userData'), 'recent-projects.json'))
   const runtime = new ProjectRuntime(resolve(app.getPath('userData'), 'runtimes'), state => send('editor:runtime-changed', state))
   let pendingUpdate: Awaited<ReturnType<typeof prepareEditorInstall>> | undefined
   const release = new EditorReleaseManager({
@@ -389,6 +391,7 @@ async function main(): Promise<void> {
     await publisher.release()
     currentProject = nextProject
     currentProject = (await syncPlugins()) ?? nextProject
+    void recentProjects.add(currentProject).catch(() => {})
     assets.reset()
     window.setTitle(`${currentProject.name} — QuaEngine Editor`)
     return currentProject
@@ -438,6 +441,7 @@ async function main(): Promise<void> {
     get previews() { return previews },
     set previews(value) { previews = value },
     get project() { return project },
+    get recentProjects() { return recentProjects },
     get release() { return release },
     get projectLocation() { return projectLocation },
     set projectLocation(value) { projectLocation = value },
@@ -612,6 +616,7 @@ async function main(): Promise<void> {
         resolve(process.argv[projectArgument + 1]),
       )
       currentProject = (await syncPlugins()) ?? currentProject
+      void recentProjects.add(currentProject).catch(() => {})
     }
     catch (error) {
       dialog.showErrorBox('项目无法打开', String(error))

@@ -1,4 +1,6 @@
+import type { EditorCommand } from '../../workbench/commands'
 import type { monaco } from '../source/monaco'
+import type { Category } from './schema'
 import { element as createElement, html as template } from '@quajs/editor-controls'
 import { fontFamilies } from './schema'
 import { preferences } from './store'
@@ -10,6 +12,10 @@ export class SettingsPanel {
   private readonly view = new SettingsView()
   private previousFocus?: HTMLElement
   resetLayout = () => {}
+  setShortcuts(list: () => readonly EditorCommand[]): void {
+    this.view.shortcuts = list
+  }
+
   get value() {
     return preferences.value
   }
@@ -57,7 +63,9 @@ export class SettingsPanel {
     this.apply()
   }
 
-  show(): void {
+  show(category?: Category): void {
+    if (category)
+      this.view.select(category)
     if (this.open)
       return
     this.previousFocus = document.activeElement as HTMLElement

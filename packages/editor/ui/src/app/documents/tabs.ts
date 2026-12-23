@@ -1,11 +1,20 @@
 import type { EditorGitDiff } from '@quajs/editor-core'
 import type { AppContext, GitDiffTab, OpenTab } from '../bootstrap'
+import type { SourceLocation } from './history'
 import { html, nothing, render } from 'lit'
 import { repeat } from 'lit/directives/repeat.js'
 import { unsafeHTML } from 'lit/directives/unsafe-html.js'
+import { fileIcon } from '../../shared/file-icon'
 import { icon } from '../../shared/icons'
+import { keyLabel } from '../../workbench/keys'
 
-export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | 'activeTab' | 'analysisGeneration' | 'analysisTimer' | 'analyzedPath' | 'bridge' | 'clearDiskChange' | 'closeDiskDiff' | 'dialogueColors' | 'documentDiagnostics' | 'documentModel' | 'editor' | 'element' | 'gitDiff' | 'gitGeneration' | 'gitTabs' | 'openDocument' | 'project' | 'projectRelativePath' | 'renderDiagnostics' | 'reportedDirty' | 'saveDocument' | 'saving' | 'setDirty' | 'showError' | 'tabSignature' | 'tabs' | 'workbench' | 'workspaceBusy'>) {
+const CLOSED_LIMIT = 20
+
+export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | 'activeTab' | 'analysisGeneration' | 'analysisTimer' | 'analyzedPath' | 'bridge' | 'clearDiskChange' | 'closeDiskDiff' | 'dialogueColors' | 'documentDiagnostics' | 'documentModel' | 'editor' | 'element' | 'gitDiff' | 'gitGeneration' | 'gitTabs' | 'openDocument' | 'pinTab' | 'project' | 'projectRelativePath' | 'renderDiagnostics' | 'renderDocumentStatus' | 'reportedDirty' | 'saveDocument' | 'saving' | 'setDirty' | 'showError' | 'status' | 'tabSignature' | 'tabs' | 'workbench' | 'workspaceBusy'>) {
+  /** Positions only. Reopening reads the current file from disk. */
+  const closed: SourceLocation[] = []
+  let dragged: OpenTab | undefined
+
   function hideGitDiff(): void {
     context.workbench.cancelGitDiff()
     ++context.gitGeneration
@@ -19,6 +28,7 @@ export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | '
     context.element('editor').hidden = false
     context.element('editor-empty').hidden = Boolean(context.documentModel)
     context.editor.layout()
+    context.renderDocumentStatus()
     renderTabs()
   }
 
@@ -51,6 +61,7 @@ export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | '
     context.element('git-diff-title').title = context.element('git-diff-title').textContent!
     context.element('git-diff-empty').textContent = '正在读取差异…'
     context.element('git-diff-empty').hidden = false
+    context.renderDocumentStatus()
     renderTabs()
     context.element('document-tabs').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     try {
@@ -100,7 +111,7 @@ export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | '
 
   let wheelBound = false
   function renderTabs(): void {
-    const signature = JSON.stringify([context.tabs.map(tab => [tab.document.path, tab.dirty, tab === context.activeTab && !context.activeGitTab]), context.gitTabs.map(tab => [tab.path, tab.staged, tab === context.activeGitTab])])
+    const signature = JSON.stringify([context.tabs.map(tab => [tab.document.path, tab.dirty, tab.preview, tab === context.activeTab && !context.activeGitTab]), context.gitTabs.map(tab => [tab.path, tab.staged, tab === context.activeGitTab])])
     if (signature === context.tabSignature)
       return
     context.tabSignature = signature
@@ -118,10 +129,28 @@ export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | '
       ${repeat(context.tabs, tab => tab.document.path, (tab) => {
         const active = tab === context.activeTab && !context.activeGitTab
         const name = tab.document.path.split('/').at(-1)!
-        const title = `${context.projectRelativePath(tab.document.path)}${tab.dirty ? '（未保存）' : ''}`
+        const path = context.projectRelativePath(tab.document.path)
+        const title = `${path}${tab.dirty ? '（未保存）' : tab.preview ? '（预览，双击保留）' : ''}`
         const closeTitle = `关闭 ${name}${tab.dirty ? '（未保存）' : ''}`
-        const fileIcon = /\.(?:qs|[cm]?[jt]sx?)$/i.test(name) ? 'code' : 'document'
-        return html`<div class=${`document-tab${active ? ' active' : ''}`} data-path=${context.projectRelativePath(tab.document.path)} data-kind="file" data-dirty=${String(tab.dirty)}
+        return html`<div class=${`document-tab${active ? ' active' : ''}`} data-path=${path} data-kind="file" data-dirty=${String(tab.dirty)} data-preview=${String(tab.preview)} draggable="true"
+          @dblclick=${() => context.pinTab(tab)}
+          @contextmenu=${(event: MouseEvent) => {
+            event.preventDefault()
+            event.stopPropagation()
+            void showTabMenu(tab).catch(context.showError)
+          }}
+          @dragstart=${(event: DragEvent) => {
+            dragged = tab
+            event.dataTransfer!.effectAllowed = 'move'
+            event.dataTransfer!.setData('application/x-qua-document-tab', path)
+          }}
+          @dragend=${() => dragged = undefined}
+          @dragover=${(event: DragEvent) => {
+            if (dragged) {
+              event.preventDefault()
+              reorder(tab, event)
+            }
+          }}
           @auxclick=${(event: MouseEvent) => {
             if (event.button === 1) {
               event.preventDefault()
@@ -129,8 +158,8 @@ export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | '
             }
           }}>
           <button type="button" role="tab" aria-selected=${String(active)} tabindex=${active ? 0 : -1} id=${active ? 'document-name' : nothing} title=${title}
-            @click=${() => void context.openDocument(tab.document.path).catch(context.showError)}><span class="tab-icon kind-document" aria-hidden="true">${unsafeHTML(icon(fileIcon))}</span><span class="tab-label">${name}</span></button>
-          <button type="button" class="tab-close icon-button" title=${closeTitle} aria-label=${closeTitle} @click=${() => void closeTab(tab).catch(context.showError)}>${tab.dirty ? '●' : '×'}</button>
+            @click=${() => void context.openDocument(tab.document.path).catch(context.showError)}>${fileIcon(name, 'document', 'tab-icon')}<span class="tab-label">${name}</span></button>
+          <button type="button" class="tab-close icon-button" title=${`${closeTitle}（${keyLabel('Mod+W')}）`} aria-label=${closeTitle} @click=${() => void closeTab(tab).catch(context.showError)}>${tab.dirty ? '●' : '×'}</button>
         </div>`
       })}
       ${repeat(context.gitTabs, tab => `${tab.path}:${tab.staged}`, (tab) => {
@@ -152,6 +181,86 @@ export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | '
     `, bar)
   }
 
+  /** Move the dragged tab past the pointer's half of another tab, like a browser tab strip. */
+  function reorder(target: OpenTab, event: DragEvent): void {
+    if (!dragged || dragged === target)
+      return
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    const from = context.tabs.indexOf(dragged)
+    const to = context.tabs.indexOf(target)
+    if (from < 0 || (from < to ? event.clientX < box.x + box.width / 2 : event.clientX > box.x + box.width / 2))
+      return
+    context.tabs.splice(from, 1)
+    context.tabs.splice(to, 0, dragged)
+    renderTabs()
+  }
+
+  async function showTabMenu(tab: OpenTab): Promise<void> {
+    const root = context.project?.root
+    const path = context.projectRelativePath(tab.document.path)
+    const index = context.tabs.indexOf(tab)
+    const action = await context.bridge.popupMenu([
+      { id: 'close', label: '关闭' },
+      { id: 'close-others', label: '关闭其他', enabled: context.tabs.length > 1 },
+      { id: 'close-right', label: '关闭右侧', enabled: index < context.tabs.length - 1 },
+      { id: 'close-saved', label: '关闭已保存', enabled: context.tabs.some(tab => !tab.dirty) },
+      { id: 'close-all', label: '全部关闭' },
+      { separator: true },
+      ...(tab.preview ? [{ id: 'pin', label: '保留打开' }, { separator: true } as const] : []),
+      { id: 'copy-path', label: '复制相对路径' },
+      { id: 'reveal', label: '在资源管理器中显示' },
+    ])
+    if (!action || context.project?.root !== root || !context.tabs.includes(tab))
+      return
+    if (action === 'close')
+      await closeTab(tab)
+    else if (action === 'close-others')
+      await closeTabs(other => other !== tab)
+    else if (action === 'close-right')
+      await closeTabs(other => context.tabs.indexOf(other) > context.tabs.indexOf(tab))
+    else if (action === 'close-saved')
+      await closeTabs(other => !other.dirty)
+    else if (action === 'close-all')
+      await closeTabs(() => true)
+    else if (action === 'pin')
+      context.pinTab(tab)
+    else if (action === 'reveal')
+      context.workbench.revealFile(path)
+    else if (action === 'copy-path')
+      await navigator.clipboard.writeText(path).then(() => context.status(`已复制 ${path}`))
+  }
+
+  /** Close inactive tabs first, so each close does not open the next document. */
+  async function closeTabs(matches: (tab: OpenTab) => boolean): Promise<void> {
+    const targets = context.tabs.filter(matches).sort((a, b) => Number(a === context.activeTab) - Number(b === context.activeTab))
+    for (const tab of targets) {
+      await closeTab(tab)
+      // Cancelling one unsaved document stops the whole operation.
+      if (context.tabs.includes(tab))
+        return
+    }
+  }
+
+  function closedTabs(): number {
+    return closed.length
+  }
+
+  function forgetClosed(): void {
+    closed.length = 0
+  }
+
+  async function reopenTab(): Promise<void> {
+    for (let location = closed.pop(); location; location = closed.pop()) {
+      const { path, line, column } = location
+      // Skip files that were moved or deleted since they were closed.
+      if (context.project?.entries.some(entry => entry.path === path)) {
+        await context.openDocument(path, { line, column, preview: false })
+        return
+      }
+    }
+    context.status('没有可重新打开的编辑器')
+  }
+
   async function closeTab(tab?: OpenTab): Promise<void> {
     if (!tab || context.workspaceBusy || context.saving || (tab.dirty && !await context.bridge.confirmDiscard()))
       return
@@ -160,6 +269,9 @@ export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | '
     if (index < 0)
       return
     context.tabs.splice(index, 1)
+    const position = tab === context.activeTab ? context.editor.getPosition() : tab.view?.cursorState[0]?.position
+    closed.push({ path: context.projectRelativePath(tab.document.path), line: position?.lineNumber ?? 1, column: position?.column ?? 1 })
+    closed.splice(0, closed.length - CLOSED_LIMIT)
     if (tab === context.activeTab) {
       context.dialogueColors.clear()
       context.clearDiskChange()
@@ -176,7 +288,7 @@ export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | '
       context.renderDiagnostics(context.project?.diagnostics || [])
       context.element('editor-empty').hidden = false
       context.element<HTMLButtonElement>('format').disabled = true
-      context.element('cursor-position').textContent = ''
+      context.renderDocumentStatus()
     }
     tab.model.dispose()
     renderTabs()
@@ -196,13 +308,13 @@ export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | '
     for (const tab of [...context.tabs]) {
       if (!tab.dirty)
         continue
-      await context.openDocument(tab.document.path, undefined, undefined, false, true, false)
+      await context.openDocument(tab.document.path, { follow: false })
       await context.saveDocument()
       if (tab.dirty)
         throw new Error('文档仍有未保存修改，请完成保存后重试。')
     }
     if (current && context.activeTab !== current)
-      await context.openDocument(current.document.path, undefined, undefined, false, true, false)
+      await context.openDocument(current.document.path, { follow: false })
     if (currentDiff)
       await activateGitDiff(currentDiff)
   }
@@ -220,5 +332,5 @@ export function createDocumentsTabs(context: Pick<AppContext, 'activeGitTab' | '
     if (focusTab)
       context.element('document-tabs').querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus()
   }
-  return { hideGitDiff, showGitDiff, activateGitDiff, closeGitTab, closeActiveTab, reportDirty, renderTabs, closeTab, saveAll, switchTab }
+  return { hideGitDiff, showGitDiff, activateGitDiff, closeGitTab, closeActiveTab, reportDirty, renderTabs, closeTab, closeTabs, closedTabs, forgetClosed, reopenTab, saveAll, switchTab }
 }

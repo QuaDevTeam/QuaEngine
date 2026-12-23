@@ -13,13 +13,6 @@
   margin-top: 6px;
 }
 
-.document-context {
-  display: flex;
-  min-height: 25px;
-  align-items: center;
-  overflow: hidden;
-}
-
 #dialogue-legend {
   display: flex;
   flex-shrink: 1;
@@ -145,6 +138,10 @@
   border-radius: 3px;
 }
 
+.document-tab[data-preview='true'] .tab-label {
+  font-style: italic;
+}
+
 .document-tab .tab-icon {
   display: inline-flex;
   flex: 0 0 auto;
@@ -179,6 +176,16 @@
 .document-tab[data-dirty='true'] .tab-close {
   color: var(--editor-accent);
   font-size: 9px;
+}
+
+/* The unsaved dot becomes a close button under the pointer. */
+.document-tab[data-dirty='true'] .tab-close:hover {
+  font-size: 0;
+}
+
+.document-tab[data-dirty='true'] .tab-close:hover::before {
+  content: '×';
+  font-size: 12px;
 }
 
 .document-tab .tab-close:hover {

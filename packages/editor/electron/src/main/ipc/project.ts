@@ -2,6 +2,7 @@ import type {
   EditorCreateProject,
   EditorFileMenuAction,
   EditorFileOperation,
+  EditorMenuItem,
   EditorProject,
   EditorSearchRequest,
 } from '@quajs/editor-core'
@@ -14,50 +15,37 @@ import {
 } from 'electron'
 import { createEditorProject } from '../../project-service/scaffold.js'
 
-export function registerProjectIpc(context: Pick<MainServices, 'handle' | 'window' | 'projectLocation' | 'pluginOperation' | 'projectOpening' | 'closing' | 'closePending' | 'openRoot' | 'ensureRuntime' | 'runtime' | 'currentProject' | 'documentDirty' | 'previews' | 'fileOperationBusy' | 'project' | 'git' | 'syncPlugins' | 'search' | 'release'>): void {
-  context.handle(
-    'editor:navigation-menu',
-    (
-      items: {
-        id: string
-        label: string
-        checked: boolean
-        enabled: boolean
-      }[],
-    ) => {
-      if (
-        !Array.isArray(items)
-        || items.length > 100
-        || items.some(
-          item =>
-            !item
-            || typeof item.id !== 'string'
-            || item.id.length > 200
-            || typeof item.label !== 'string'
-            || item.label.length > 100
-            || typeof item.checked !== 'boolean'
-            || typeof item.enabled !== 'boolean',
-        )
-      ) {
-        throw new Error('无效的导航菜单。')
-      }
-      return new Promise<string | undefined>((resolve) => {
-        let selected: string | undefined
-        Menu.buildFromTemplate(
-          items.map(item => ({
+function validMenuItem(item: EditorMenuItem): boolean {
+  if (!item || typeof item !== 'object')
+    return false
+  if ('separator' in item)
+    return item.separator === true
+  return typeof item.id === 'string' && item.id.length <= 200
+    && typeof item.label === 'string' && item.label.length <= 100
+    && (item.checked === undefined || typeof item.checked === 'boolean')
+    && (item.enabled === undefined || typeof item.enabled === 'boolean')
+}
+
+export function registerProjectIpc(context: Pick<MainServices, 'handle' | 'window' | 'projectLocation' | 'pluginOperation' | 'projectOpening' | 'closing' | 'closePending' | 'openRoot' | 'ensureRuntime' | 'runtime' | 'currentProject' | 'documentDirty' | 'previews' | 'fileOperationBusy' | 'project' | 'git' | 'syncPlugins' | 'search' | 'release' | 'recentProjects'>): void {
+  context.handle('editor:popup-menu', (items: EditorMenuItem[]) => {
+    if (!Array.isArray(items) || items.length > 100 || items.some(item => !validMenuItem(item)))
+      throw new Error('无效的菜单。')
+    return new Promise<string | undefined>((resolve) => {
+      let selected: string | undefined
+      Menu.buildFromTemplate(items.map(item => 'separator' in item
+        ? { type: 'separator' as const }
+        : {
             id: item.id,
             label: item.label,
-            type: 'checkbox' as const,
+            type: item.checked === undefined ? 'normal' as const : 'checkbox' as const,
             checked: item.checked,
-            enabled: item.enabled,
+            enabled: item.enabled ?? true,
             click: () => {
               selected = item.id
             },
-          })),
-        ).popup({ window: context.window, callback: () => resolve(selected) })
-      })
-    },
-  )
+          })).popup({ window: context.window, callback: () => resolve(selected) })
+    })
+  })
   context.handle('editor:project-location', async () => {
     const result = await dialog.showOpenDialog(context.window, { title: '选择新项目的父目录', properties: ['openDirectory', 'createDirectory'] })
     if (!result.canceled && result.filePaths[0])
@@ -102,6 +90,21 @@ export function registerProjectIpc(context: Pick<MainServices, 'handle' | 'windo
       if (result.canceled || !result.filePaths[0])
         return undefined
       return await context.openRoot(result.filePaths[0])
+    }
+    finally {
+      context.projectOpening = false
+      void context.ensureRuntime(true).catch(() => {})
+    }
+  })
+  context.handle('editor:recent-projects', () => context.recentProjects.list())
+  context.handle('editor:open-recent', async (root: string) => {
+    if (context.pluginOperation || context.projectOpening || context.closing || context.closePending)
+      throw new Error('请先完成或取消插件安装。')
+    context.projectOpening = true
+    try {
+      if (!(await context.recentProjects.list()).some(entry => entry.root === root))
+        throw new Error('项目文件夹已移动或删除，请重新选择。')
+      return await context.openRoot(root)
     }
     finally {
       context.projectOpening = false

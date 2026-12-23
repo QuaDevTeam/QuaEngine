@@ -1,8 +1,9 @@
 import type { EditorProject, PreviewTarget } from '@quajs/editor-core'
 import type { AppContext } from '../bootstrap'
 import { monaco } from '../../features/source/monaco'
+import { keyLabel } from '../../workbench/keys'
 
-export function createProjectLifecycle(context: Pick<AppContext, 'activeTab' | 'analysisGeneration' | 'analysisTimer' | 'analyzedPath' | 'app' | 'bridge' | 'checkTimer' | 'checkedDiagnostics' | 'clearDiskChange' | 'dialogueColors' | 'diskUnavailable' | 'documentDiagnostics' | 'documentModel' | 'editor' | 'element' | 'explorerEmpty' | 'flushProjectChange' | 'gitTabs' | 'hideGitDiff' | 'languageService' | 'mayDiscard' | 'peekModels' | 'problems' | 'project' | 'projectRelativePath' | 'renderDiagnostics' | 'renderPreviewEmpty' | 'saving' | 'setCheckIndicator' | 'setDirty' | 'setup' | 'showError' | 'status' | 'tabs' | 'updatePreviewBounds' | 'visualEditor' | 'welcome' | 'welcomeFind' | 'workbench' | 'workspaceBusy'>) {
+export function createProjectLifecycle(context: Pick<AppContext, 'activeTab' | 'analysisGeneration' | 'analysisTimer' | 'analyzedPath' | 'app' | 'bridge' | 'checkTimer' | 'checkedDiagnostics' | 'clearDiskChange' | 'dialogueColors' | 'diskUnavailable' | 'documentDiagnostics' | 'documentModel' | 'editor' | 'element' | 'explorerEmpty' | 'flushProjectChange' | 'forgetClosed' | 'gitTabs' | 'hideGitDiff' | 'history' | 'languageService' | 'mayDiscard' | 'peekModels' | 'problems' | 'project' | 'projectRelativePath' | 'renderDiagnostics' | 'renderDocumentStatus' | 'renderPreviewEmpty' | 'saving' | 'setCheckIndicator' | 'setDirty' | 'setup' | 'showError' | 'status' | 'tabs' | 'updatePreviewBounds' | 'visualEditor' | 'visitLocation' | 'welcome' | 'welcomeFind' | 'welcomeHints' | 'welcomeRecent' | 'workbench' | 'workspaceBusy'>) {
   function setProject(next: EditorProject): void {
     context.element<HTMLSelectElement>('preview-launch').value = 'project'
     context.peekModels.clear()
@@ -22,19 +23,25 @@ export function createProjectLifecycle(context: Pick<AppContext, 'activeTab' | '
     for (const tab of context.tabs) tab.model.dispose()
     context.tabs.length = 0
     context.activeTab = undefined
+    context.history.clear()
+    context.forgetClosed()
     context.setDirty(false)
+    context.renderDocumentStatus()
     context.element('editor-empty').hidden = false
     context.element<HTMLInputElement>('file-search').value = ''
     context.element<HTMLButtonElement>('format').disabled = true
     updateProject(next)
-    context.status(next.root)
+    context.status(`已打开 ${next.name}`)
   }
 
   function updateProject(next: EditorProject): void {
     context.project = next
     context.welcome.heading.textContent = '尚未打开文件'
-    context.welcome.detail.textContent = '从左侧选择文件，或按 ⌘ / Ctrl P 快速查找。'
+    context.welcome.detail.textContent = `从左侧选择文件，或按 ${keyLabel('Mod+P')} 快速查找。`
     context.welcomeFind.hidden = false
+    context.welcomeRecent.hidden = true
+    context.welcomeHints.hidden = false
+    context.element('command-center-label').textContent = next.name
     context.element('welcome-open').hidden = true
     context.element('welcome-create').hidden = true
     context.explorerEmpty.element.hidden = true
@@ -57,7 +64,7 @@ export function createProjectLifecycle(context: Pick<AppContext, 'activeTab' | '
     context.checkTimer = setTimeout(() => void context.bridge.checkProject(next.root).catch(context.showError), 350)
   }
 
-  async function openProject(request?: import('@quajs/editor-core').EditorCreateProject): Promise<void> {
+  async function openProject(request?: import('@quajs/editor-core').EditorCreateProject, recent?: string): Promise<void> {
     if (context.workspaceBusy || context.saving)
       return
     context.workspaceBusy = true
@@ -66,7 +73,7 @@ export function createProjectLifecycle(context: Pick<AppContext, 'activeTab' | '
       if (!await context.mayDiscard())
         return
       context.status('正在读取项目…')
-      const next = request ? await context.bridge.createProject(request) : await context.bridge.openProject()
+      const next = request ? await context.bridge.createProject(request) : recent ? await context.bridge.openRecentProject(recent) : await context.bridge.openProject()
       if (next)
         setProject(next)
       else

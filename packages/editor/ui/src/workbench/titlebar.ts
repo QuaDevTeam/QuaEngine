@@ -24,13 +24,15 @@ export function connectTitlebar(host: HTMLElement, bridge: EditorBridge, error: 
   menu.setAttribute('aria-haspopup', 'menu')
   menu.setAttribute('aria-expanded', 'false')
   menu.hidden = true
-  host.prepend(menu)
+  const start = host.querySelector<HTMLElement>('.titlebar-start')!
+  const end = host.querySelector<HTMLElement>('.titlebar-end')!
+  start.prepend(menu)
   const controls = element(html`<div></div>`)
   controls.className = 'window-controls'
   controls.setAttribute('role', 'group')
   controls.setAttribute('aria-label', '窗口控制')
   controls.hidden = true
-  host.append(controls)
+  end.append(controls)
   let state: EditorWindowState | undefined
   const perform = (action: EditorWindowAction): void => {
     void bridge.windowAction(action).catch(error)
@@ -61,6 +63,9 @@ export function connectTitlebar(host: HTMLElement, bridge: EditorBridge, error: 
     if (state?.platform !== next.platform) {
       const order = next.platform === 'macos' ? ['close', 'minimize', 'maximize'] : ['minimize', 'maximize', 'close']
       renderTemplate(html`${order.map(name => buttons.get(name)!)}`, controls)
+      if (next.platform === 'macos')
+        start.prepend(controls)
+      else end.append(controls)
     }
     state = next
     host.dataset.platform = next.platform

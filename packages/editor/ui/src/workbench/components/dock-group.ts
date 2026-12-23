@@ -1,11 +1,14 @@
 import { html, render } from 'lit'
 import { defineElement, element } from '../../shared/components/element'
-import { iconButton } from '../../shared/icons'
+import { iconButton, setIconButton } from '../../shared/icons'
+import { keyLabel } from '../keys'
 
 export class DockGroupElement extends HTMLElement {
   readonly tabs = element<HTMLDivElement>(html`<div></div>`)
   readonly actions = element<HTMLDivElement>(html`<div></div>`)
   readonly body = element<HTMLDivElement>(html`<div></div>`)
+  private readonly maximize = iconButton('maximize', '最大化分组')
+  private readonly hide = iconButton('chevronDown', `隐藏面板（${keyLabel('Mod+J')}）`)
   private initialized = false
 
   private readonly resize = new ResizeObserver(() => this.revealSelected())
@@ -21,6 +24,11 @@ export class DockGroupElement extends HTMLElement {
   revealSelected(): void {
     const options = { block: 'nearest', inline: 'nearest', container: 'nearest' } as const
     this.tabs.querySelector('.dock-tab.active')?.scrollIntoView(options)
+  }
+
+  setControls(maximized: boolean, hideable: boolean): void {
+    setIconButton(this.maximize, maximized ? 'restore' : 'maximize', maximized ? '还原分组' : '最大化分组')
+    this.hide.hidden = !hideable
   }
 
   initialize(id: string): void {
@@ -49,9 +57,9 @@ export class DockGroupElement extends HTMLElement {
       buttons[next].focus()
     }
     this.actions.className = 'dock-actions'
-    const menu = iconButton('list', '打开视图')
-    menu.onclick = () => this.dispatchEvent(new CustomEvent('dock-views', { bubbles: true }))
-    render(menu, this.actions)
+    this.maximize.onclick = () => this.dispatchEvent(new CustomEvent('dock-maximize', { bubbles: true, detail: this.dataset.dockGroup }))
+    this.hide.onclick = () => this.dispatchEvent(new CustomEvent('dock-hide', { bubbles: true, detail: this.dataset.dockGroup }))
+    render(html`${this.maximize}${this.hide}`, this.actions)
     this.body.className = 'dock-content'
     render(html`<div class="dock-header">${this.tabs}${this.actions}</div>${this.body}`, this)
   }

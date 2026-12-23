@@ -197,24 +197,28 @@
   padding: 10px;
 }
 
-#quick-open::backdrop,
 #file-operation-dialog::backdrop {
   background: var(--editor-backdrop);
 }
 
 #quick-open {
   width: min(620px, 84vw);
-  margin: 52px auto 0;
-  max-height: calc(100vh - 100px);
-  padding: 12px;
+  margin: 5px auto 0;
+  max-height: calc(100vh - 60px);
+  padding: 6px;
+}
+
+/* Quick access is a light overlay: the document stays readable behind it. */
+#quick-open::backdrop {
+  background: transparent;
 }
 
 .quick-open-search {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
-  padding: 2px 6px 2px 10px;
+  margin-bottom: 5px;
+  padding: 0 4px 0 9px;
   border: 1px solid var(--editor-border);
   border-radius: var(--editor-radius);
   background: var(--editor-input-bg);
@@ -223,11 +227,6 @@
 
 .quick-open-search:focus-within {
   border-color: var(--editor-accent);
-}
-
-.quick-open-search > .icon {
-  width: 15px;
-  height: 15px;
 }
 
 #quick-open-input {
@@ -245,37 +244,12 @@
 
 #quick-open-results {
   overflow: auto;
-  max-height: 55vh;
+  max-height: calc(100vh - 120px);
 }
 
 #quick-open-empty {
   margin: 0;
-  padding: 20px 12px;
-  text-align: center;
+  padding: 6px 10px 8px;
   font-size: 12px;
   color: var(--editor-muted);
-}
-
-.quick-open-help {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  padding: 8px 4px 0;
-  border-top: 1px solid var(--editor-divider);
-  font-size: 11px;
-  color: var(--editor-muted);
-}
-
-.quick-open-help kbd {
-  padding: 1px 5px;
-  border: 1px solid var(--editor-border);
-  border-radius: 3px;
-  background: var(--editor-bg);
-  color: var(--editor-text);
-  font:
-    10px/1.4 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
 }

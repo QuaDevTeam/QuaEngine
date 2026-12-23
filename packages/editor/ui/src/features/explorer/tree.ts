@@ -3,6 +3,7 @@ import type { TreeNode, TreeRow } from './model'
 import { element, nothing, styleMap } from '@quajs/editor-controls'
 import { html } from 'lit'
 import { unsafeHTML } from 'lit/directives/unsafe-html.js'
+import { fileIcon } from '../../shared/file-icon'
 import { icon } from '../../shared/icons'
 import { VirtualList } from '../../shared/virtual-list'
 import { createTree, flattenTree } from './model'
@@ -20,7 +21,7 @@ export class FileTree {
   private hoverTimer?: ReturnType<typeof setTimeout>
   private dropPath?: string
 
-  constructor(readonly host: HTMLElement, private readonly open: (entry: EditorFileEntry) => void, private readonly selectFolder?: (path: string) => void, private readonly foldersOnly = false) {
+  constructor(readonly host: HTMLElement, private readonly open: (entry: EditorFileEntry, keep: boolean) => void, private readonly selectFolder?: (path: string) => void, private readonly foldersOnly = false) {
     host.setAttribute('role', 'tree')
     host.setAttribute('aria-label', foldersOnly ? '资源文件夹' : '项目文件')
     host.tabIndex = 0
@@ -167,7 +168,7 @@ export class FileTree {
         aria-selected=${String(node.path === this.selected)} aria-expanded=${node.directory ? String(expanded) : nothing}
         style=${styleMap({ '--tree-depth': String(depth) })} title=${node.path}>
         <span class=${`tree-chevron${expanded ? ' expanded' : ''}`}>${unsafeHTML(node.directory ? icon('chevron') : '')}</span>
-        <span class=${`file-icon kind-${node.entry?.kind || 'folder'}`}>${unsafeHTML(icon(node.directory ? expanded ? 'folderOpen' : 'folder' : node.entry?.kind === 'document' && /\.(?:qs|[cm]?[jt]sx?)$/i.test(node.path) ? 'code' : node.entry?.kind || 'other'))}</span>
+${node.directory ? html`<span class="file-icon kind-folder">${unsafeHTML(icon(expanded ? 'folderOpen' : 'folder'))}</span>` : fileIcon(node.path, node.entry?.kind || 'other')}
         <span class="tree-label">${node.name}</span>
       </button>`)
     if (this.interactions) {
@@ -178,15 +179,16 @@ export class FileTree {
           event.dataTransfer.effectAllowed = 'move'
       }
     }
-    button.onclick = () => {
+    button.onclick = (event) => {
       this.selected = node.path
       this.host.focus()
-      this.activate(node)
+      // Selecting repaints the row, so a double click is read from the click count.
+      this.activate(node, event.detail > 1)
     }
     return button
   }
 
-  private activate(node: TreeNode): void {
+  private activate(node: TreeNode, keep = false): void {
     if (node.directory) {
       if (this.expanded.has(node.path))
         this.expanded.delete(node.path)
@@ -197,7 +199,7 @@ export class FileTree {
     }
     else if (node.entry) {
       this.refresh()
-      this.open(node.entry)
+      this.open(node.entry, keep)
     }
   }
 
@@ -254,7 +256,7 @@ export class FileTree {
       }
     }
     else if (event.key === 'Enter' || event.key === ' ') {
-      this.activate(row.node)
+      this.activate(row.node, event.key === 'Enter')
     }
     else {
       return

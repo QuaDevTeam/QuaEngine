@@ -59,7 +59,7 @@ try {
     return current.phase === 'running'
   }, 900000)
   const identity = (await state()).identity.sessionId
-  await page.locator('#activity-explorer').click()
+  await page.keyboard.press('ControlOrMeta+Shift+e')
   await waitSurface(page)
   await page.waitForTimeout(1200)
   process.stdout.write('Native embedding: rendered title inside IDE\n')

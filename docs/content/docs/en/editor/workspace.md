@@ -1,14 +1,31 @@
 ---
 title: "Workspace, settings, and tools"
-description: "Arrange fixed navigation and docked views, configure appearance, and use search, terminals, and Git."
+description: "Run commands from one palette, arrange fixed navigation and docked views, configure appearance, and use search, terminals, and Git."
 order: 4
 ---
 
+## Command palette and quick open
+
+Click the search box in the middle of the titlebar, or press `Ctrl/Cmd+P`, and type a file name to open it. The same box accepts two prefixes:
+
+- `>` lists every command. `Ctrl/Cmd+Shift+P` and `F1` go straight there, with or without an open project. Recently used commands come first, and each row shows its shortcut.
+- `:` jumps to a line in the current file, such as `:48` or `:48:3`. Clicking the line and column in the status bar does the same.
+
+The arrows on the left of the titlebar go back and forward through the files and cursor positions you have visited. When no project is open, the editor area lists recent projects so you can reopen one with a click.
+
+## File tabs
+
+A single click in Explorer opens a file in a preview tab, shown in italics, and the next single click reuses that tab. Double-click the file or the tab, or start editing, to keep it. To open a new tab on every click, turn off Preview tabs (**预览标签页**) in Settings.
+
+Drag tabs to reorder them. Their context menu can close other tabs, close tabs to the right, or keep a preview tab. Press `Ctrl/Cmd+Shift+T` to reopen a closed file at its last cursor position.
+
 ## Navigation and docking
 
-Explorer, Search, Source Control, and Story Outline live in a fixed left sidebar switched from the activity bar. They cannot be dragged, split, or merged, though you can resize the sidebar using its divider, arrow keys, or a double-click reset.
+Explorer, Search, Source Control, and Story Outline live in a fixed left sidebar switched from the activity bar. They cannot be dragged, split, or merged, though you can resize the sidebar using its divider, arrow keys, or a double-click reset. Click the active icon again, or press `Ctrl/Cmd+B`, to collapse the sidebar and give the code more room.
 
-Code tabs, preview panes, statement properties, and tool panels are freely dockable. Drag a tab to the center of a group to merge it, or to an edge to split; right-click or press `Shift+F10` for the same actions. Closing a panel simply hides it; reopen any view from the titlebar layout icon's View (**视图**) picker by searching its name, English ID, or category. Resetting the layout keeps all open drafts and running plugin instances intact.
+Code tabs, preview panes, statement properties, and tool panels are freely dockable. Drag a tab to the center of a group to merge it, or to an edge to split; right-click or press `Shift+F10` for the same actions. Closing a panel simply hides it; reopen any view from the titlebar layout icon's View (**视图**) picker by searching its name, English ID, or category.
+
+The three buttons on the right of the titlebar show or hide the sidebar, bottom panel, and preview. A hidden group returns to the same place with the same tab order and active tab. The arrows in a group's top-right corner maximize it temporarily or hide it. Resetting the layout keeps all open drafts and running plugin instances intact.
 
 ## Settings and appearance
 
@@ -19,7 +36,7 @@ Press `Ctrl/Cmd+,` or click the gear icon in the lower-left corner to open Setti
 | Appearance | Qua or Graphite theme, system, light, or dark mode |
 | Code editor | Font, size, line height, indentation, wrap, line numbers, minimap, format on save |
 | Terminal | Font size, scrollback lines, cursor blink |
-| Workspace | Density, reduced motion, restore layout on next launch |
+| Workspace | Preview tabs, density, reduced motion, restore layout on next launch |
 
 Settings are stored in your editor profile. Changing appearance updates the workbench, Monaco, terminal, and official plugin panels, while leaving your game visuals and Novel Writer's theme untouched. Layout restoration does not resurrect old shell processes or replace crash recovery for unsaved buffers.
 
@@ -37,6 +54,8 @@ While the terminal is focused, keys like `Ctrl+C` go directly to the shell. Copy
 
 ## Git changes and branches
 
+If the project does not use Git yet, Source Control offers an Initialize Repository (**初始化仓库**) button. The activity bar icon shows how many files have changed.
+
 Source Control groups merge conflicts, staged changes, and working tree changes with tree or list views, read-only diffs, and inline stage/unstage controls. Click the commit button beside the message box (or press `Ctrl/Cmd+Enter`) to commit staged changes. Save your files first, since Git diffs inspect files on disk only.
 
 Switching branches offers Save All (**保存全部**), Keep Drafts (**保留草稿**), or Cancel (**取消**). Normal `git switch` rules determine whether uncommitted disk changes carry over cleanly; if you keep drafts and the target branch modifies the same file, you will be asked to resolve the save conflict afterward. Automatic stash, force checkout, push, and pull are not built in; run those from the integrated terminal.
@@ -45,15 +64,19 @@ Switching branches offers Save All (**保存全部**), Keep Drafts (**保留草�
 
 | Shortcut | Action |
 | --- | --- |
+| `Ctrl/Cmd+Shift+P` or `F1` | Command palette |
 | `Ctrl/Cmd+P` | Quick open |
+| `Ctrl+G` | Go to line |
+| macOS: `Ctrl+-` / `Ctrl+Shift+-`<br>Elsewhere: `Alt+←` / `Alt+→` | Go back / forward |
 | `Ctrl/Cmd+Shift+E` / `Ctrl/Cmd+Shift+F` | Explorer / project search |
 | `Ctrl/Cmd+S` / `Ctrl/Cmd+Shift+S` | Save current / save all |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Switch document tabs |
-| `Ctrl/Cmd+J` | Toggle bottom panel |
-| `Ctrl/Cmd+Shift+P` or `F1` | Monaco command palette |
+| `Ctrl/Cmd+W` / `Ctrl/Cmd+Shift+T` | Close tab / reopen closed tab |
+| `Ctrl/Cmd+B` / `Ctrl/Cmd+J` / `Ctrl/Cmd+Alt+B` | Toggle sidebar / bottom panel / preview |
+| `Ctrl/Cmd+Shift+G` / `Ctrl/Cmd+Shift+M` | Source Control / Problems |
 | `F5` / `Shift+F5` | Run or restart / stop preview |
 | `F10` | Advance one step |
 | `Ctrl/Cmd+Alt+Enter` | Seek preview from source cursor |
 | `Ctrl/Cmd+Shift+B` | Open production build |
 
-Active focus, terminal capture, and IME composition can affect which shortcuts trigger. Hover over controls to see their exact shortcut tooltips. Continue with [preview and debugging](/docs/en/editor/preview).
+The Shortcuts (**快捷键**) category in Settings has the full list. Active focus, terminal capture, and IME composition can affect which shortcuts trigger. Hover over controls to see their exact shortcut tooltips. Continue with [preview and debugging](/docs/en/editor/preview).

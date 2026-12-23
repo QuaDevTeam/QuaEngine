@@ -48,6 +48,7 @@ function editorMenuTemplate(send: (channel: string, value: unknown) => void): Me
           ][index],
           click: () => send('editor:command', command),
         })),
+        { id: 'reopen-tab', label: '重新打开已关闭的编辑器', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('editor:command', 'reopen-tab') },
         { role: 'close', accelerator: 'CmdOrCtrl+Shift+W' },
       ],
     },
@@ -87,6 +88,13 @@ function editorMenuTemplate(send: (channel: string, value: unknown) => void): Me
     {
       label: '视图',
       submenu: [
+        ...([
+          ['command-palette', '命令面板…', 'CmdOrCtrl+Shift+P'],
+          ['toggle-sidebar', '显示 / 隐藏侧边栏', 'CmdOrCtrl+B'],
+          ['toggle-panel', '显示 / 隐藏底部面板', 'CmdOrCtrl+J'],
+          ['toggle-preview', '显示 / 隐藏预览', 'CmdOrCtrl+Alt+B'],
+        ] as const).map(([id, label, accelerator]) => ({ id, label, accelerator, click: () => send('editor:command', id) })),
+        { type: 'separator' },
         { role: 'reload' },
         { role: 'toggleDevTools' },
         { role: 'togglefullscreen' },

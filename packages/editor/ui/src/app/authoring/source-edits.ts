@@ -38,7 +38,7 @@ export function createAuthoringSourceEdits(context: Pick<AppContext, 'activeGitT
     const relative = context.projectRelativePath(source.path)
     if (!relative.endsWith('.qs') || relative.startsWith('/') || relative.split('/').includes('..'))
       throw new Error('预览源码不属于当前项目。')
-    await context.openDocument(relative, source.line, undefined, false, false)
+    await context.openDocument(relative, { line: source.line, focus: false })
     const model = context.editor.getModel()
     if (!model || context.project?.root !== root || context.projectRelativePath(context.documentModel?.path || '') !== relative || context.diskUnavailable || context.activeGitTab || context.workspaceBusy)
       throw new Error('编辑上下文已变化，请重新拾取。')

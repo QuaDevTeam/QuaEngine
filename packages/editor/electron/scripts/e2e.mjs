@@ -8,7 +8,7 @@ const print = message => process.stdout.write(`${message}\n`)
 const scripts = dirname(fileURLToPath(import.meta.url))
 const root = resolve(scripts, '../../../..')
 const groups = {
-  workbench: ['empty-states', 'window', 'settings-dock', 'controls', 'theme', 'context-menu', 'workbench', 'explorer', 'tabs', 'workspace', 'navigation', 'workbench-keyboard'],
+  workbench: ['empty-states', 'window', 'settings-dock', 'controls', 'theme', 'context-menu', 'workbench', 'explorer', 'tabs', 'command-palette', 'workspace', 'navigation', 'workbench-keyboard'],
   authoring: ['authoring', 'outline', 'decorator-shortcuts', 'languages-console', 'source-panels', 'visual-authoring', 'character-plugin', 'animation-plugin', 'animation-scene', 'novel-writer', 'writing-project'],
   tools: ['console-output', 'terminal', 'git', 'marketplace', 'publishing', 'network', 'update', 'project-setup', 'build-project'],
   preview: ['smoke', 'startup-preview', 'preview-tools', 'scene-debugger', 'storage', 'inspector', 'performance'],

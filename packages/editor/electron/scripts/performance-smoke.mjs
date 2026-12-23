@@ -83,7 +83,7 @@ try {
   })
   await page.locator('#tab-performance').click()
   assert.equal(await page.locator('#panel-performance').isVisible(), true)
-  assert.equal(await page.locator('#check-status, #check-project, #workspace-mode, #toggle-panel').count(), 0)
+  assert.equal(await page.locator('qua-workbench-shell > footer :is(#check-status, #check-project, #workspace-mode, #toggle-panel)').count(), 0)
   assert.equal(await page.locator('qua-workbench-shell > footer > :last-child').getAttribute('id'), 'check-indicator')
   await page.locator('#check-indicator').click()
   assert.equal(await page.locator('#panel-problems').isVisible(), true)

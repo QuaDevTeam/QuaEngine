@@ -19,6 +19,15 @@ export interface EditorWindowState {
   fullscreen: boolean
   focused: boolean
 }
+/** Host-rendered context menu. Native menus stay above embedded preview surfaces. */
+export type EditorMenuItem
+  = | { id: string, label: string, enabled?: boolean, checked?: boolean }
+    | { separator: true }
+export interface EditorRecentProject {
+  root: string
+  name: string
+}
+export type EditorCommandName = 'check-updates' | 'build-project' | 'source-workspace' | 'new-project' | 'open-project' | 'refresh-project' | 'settings' | 'save' | 'save-all' | 'close-tab' | 'reopen-tab' | 'format' | 'undo' | 'redo' | 'terminal' | 'new-terminal' | 'command-palette' | 'toggle-sidebar' | 'toggle-panel' | 'toggle-preview'
 export type EditorWindowAction = 'minimize' | 'maximize' | 'fullscreen' | 'close' | 'menu'
 /** Narrow preload API. Explicit file, preview and terminal capabilities only; no generic host IPC. */
 export interface EditorBridge {
@@ -46,7 +55,7 @@ export interface EditorBridge {
   cancelPluginInstall: () => Promise<void>
   enablePlugin: (root: string, name: string, enabled: boolean) => Promise<void>
   onPluginInstall: (listener: (event: import('../plugins/marketplace.js').EditorPluginInstallEvent) => void) => () => void
-  navigationMenu: (items: { id: string, label: string, checked: boolean, enabled: boolean }[]) => Promise<string | undefined>
+  popupMenu: (items: readonly EditorMenuItem[]) => Promise<string | undefined>
   presentNovelWriter: (active: boolean, bounds: EditorBounds) => Promise<void>
   resizeNovelWriter: (bounds: EditorBounds) => Promise<void>
   onNovelWriterState: (listener: (state: { phase: 'idle' | 'starting' | 'ready' | 'error', error?: string }) => void) => () => void
@@ -68,6 +77,9 @@ export interface EditorBridge {
   installEditorUpdate: () => Promise<void>
   onEditorUpdate: (listener: (state: EditorReleaseSnapshot) => void) => () => void
   openProject: () => Promise<EditorProject | undefined>
+  /** Projects previously opened in this profile, newest first. Only these roots can be reopened by path. */
+  recentProjects: () => Promise<EditorRecentProject[]>
+  openRecentProject: (root: string) => Promise<EditorProject>
   chooseProjectLocation: () => Promise<string | undefined>
   createProject: (request: import('./project.js').EditorCreateProject) => Promise<EditorProject>
   runtimeState: () => Promise<import('./project.js').EditorRuntimeState | undefined>
@@ -76,9 +88,10 @@ export interface EditorBridge {
   onRuntimeState: (listener: (state: import('./project.js').EditorRuntimeState) => void) => () => void
   currentProject: () => Promise<EditorProject | undefined>
   refreshProject: () => Promise<EditorProject>
-  onCommand: (listener: (command: 'check-updates' | 'build-project' | 'source-workspace' | 'new-project' | 'open-project' | 'refresh-project' | 'settings' | 'save' | 'save-all' | 'close-tab' | 'format' | 'undo' | 'redo' | 'terminal' | 'new-terminal') => void) => () => void
+  onCommand: (listener: (command: EditorCommandName) => void) => () => void
   gitStatus: (root: string) => Promise<EditorGitState>
   onGitChange: (listener: (state: EditorGitState) => void) => () => void
+  gitInit: (root: string) => Promise<EditorGitState>
   gitDiff: (root: string, path: string, staged: boolean) => Promise<EditorGitDiff>
   gitStage: (root: string, path: string, staged: boolean) => Promise<EditorGitState>
   gitCommit: (root: string, message: string) => Promise<EditorGitState>

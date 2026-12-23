@@ -71,7 +71,7 @@ Project search uses bundled ripgrep, saved indexed text, Rust regex, and include
 
 ## Workspace, forms, and themes
 
-Explorer/Search/Git/Story form a fixed left navigation area, not draggable dock views. Code, preview, tools, and plugin panels support split/merge/hide/reopen, keyboard alternatives, and locally persisted layout. Moving views preserves Monaco, terminals, and plugin instances. Layout restoration does not restore old shell processes.
+Explorer/Search/Git/Story form a fixed left navigation area, not draggable dock views. Code, preview, tools, and plugin panels support split/merge/hide/reopen, keyboard alternatives, and locally persisted layout. The sidebar, bottom panel, and preview can each be hidden and return in place; any group can be maximized. `ui/src/app/commands.ts` registers every workbench command for shortcuts, the palette, native menus, and Settings. Quick open and the palette share one input (`>` for commands, `:` for lines). Moving views preserves Monaco, terminals, and plugin instances. Layout restoration does not restore old shell processes.
 
 Statement Properties (**语句属性**) is a separate bottom view that follows the source cursor. Old code/split/visual modes were removed. Forms edit current dialogue/speaker, literal/nested command fields, and supported background/audio/character actions. They update ordinary undoable Monaco drafts, never the renderer's game state. Complex expressions/arrays/choices use source editing; invalid syntax suspends forms.
 
@@ -120,7 +120,7 @@ Web Scene Debugging records executed dialogue/audio intent and supports stepping
 
 The lazy xterm.js/node-pty terminal runs real shells in the project (home without a project), supports up to six sessions and configurable scrollback, and cleans managed children on project switch/shutdown. Detached daemons are outside cleanup guarantees. Terminal input is not a sandbox; sessions/output do not survive restart.
 
-Git exposes staged/worktree/conflict groups, read-only diff tabs, staging, commits, and normal local branch switching. Keep Drafts retains revision guards; normal `git switch` refuses overwrites. No automatic stash, force checkout, push, or pull is provided. Diff tabs do not replace document tabs.
+Source Control can initialize a repository for a project without one. Git exposes staged/worktree/conflict groups, read-only diff tabs, staging, commits, and normal local branch switching. Keep Drafts retains revision guards; normal `git switch` refuses overwrites. No automatic stash, force checkout, push, or pull is provided. Diff tabs do not replace document tabs.
 
 The marketplace discovers explicit `quajs.extension` runtime/devtools capabilities and installs exact npm/pnpm versions with lifecycle scripts disabled. Devtools enablement does not wire a runtime into game bootstrap. Third-party code runs with user privileges; Registry screening is not a sandbox. See the [marketplace workflow](../../docs/content/docs/en/editor/marketplace.md), [character reference](character/README.md), and [animation reference](animation/README.md).
 

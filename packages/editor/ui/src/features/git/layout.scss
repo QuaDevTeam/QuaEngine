@@ -419,3 +419,11 @@
 .git-change.selected > .icon-button {
   opacity: 1;
 }
+
+#view-git[data-repository='false'] > :is(#git-filter, #git-files, #git-message, .git-summary-row) {
+  display: none;
+}
+
+.git-empty {
+  flex: 1;
+}

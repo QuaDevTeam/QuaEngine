@@ -74,9 +74,15 @@ try {
   assert.equal(await writer.evaluate(() => typeof window.quaNovelWriter?.dirty), 'function')
   // Close other groups through their real controls to give the writing workspace room.
   // The writer page itself stays mounted throughout layout changes.
-  const otherViews = await workbench.locator('.dock-tabs [data-dock-view]').evaluateAll(tabs => tabs.map(tab => tab.dataset.dockView).filter(id => !['writer', 'source'].includes(id)))
-  for (const id of otherViews)
+  const otherViews = await workbench.locator('.dock-tabs [data-dock-view]').evaluateAll(tabs => tabs.map(tab => tab.dataset.dockView).filter(id => !['writer', 'source', 'preview'].includes(id)))
+  // A lone preview has no tab strip; its titlebar toggle closes the group.
+  await workbench.locator('#toggle-preview').click()
+  assert.equal(await workbench.locator('.preview-pane').isVisible(), false)
+  for (const id of otherViews) {
+    // Only the active tab shows its close button.
+    await workbench.locator(`[data-dock-view="${id}"] [role="tab"]`).click()
     await workbench.locator(`[data-dock-view="${id}"] .dock-tab-close`).click()
+  }
   const url = writer.url()
   assert.equal(await httpStatus(url), 401)
   const pageIdentity = await writer.evaluate(() => globalThis.writerSmokeIdentity = Math.random())

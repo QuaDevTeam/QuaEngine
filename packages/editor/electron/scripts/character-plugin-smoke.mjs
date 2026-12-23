@@ -62,6 +62,8 @@ try {
   await page.screenshot({ path: join(artifacts, 'demo-characters.png') })
   await page.getByRole('tab', { name: '问题', exact: false }).focus()
   await page.keyboard.press('End')
+  assert.equal(await page.getByRole('tab', { name: '配音导演台', exact: true }).getAttribute('aria-selected'), 'true')
+  await page.keyboard.press('ArrowLeft')
   assert.equal(await page.getByRole('tab', { name: '动画', exact: true }).getAttribute('aria-selected'), 'true')
   await page.keyboard.press('ArrowLeft')
   assert.equal(await tab.getAttribute('aria-selected'), 'true')

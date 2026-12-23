@@ -1,4 +1,4 @@
-import type { EditorAppUpdateState, EditorBridge, EditorDiagnostic, EditorDocument, EditorProject, EditorProjectChange, PreviewState, PreviewTarget } from '@quajs/editor-core'
+import type { EditorAppUpdateState, EditorBridge, EditorDiagnostic, EditorDocument, EditorProject, EditorProjectChange, EditorRecentProject, PreviewState, PreviewTarget } from '@quajs/editor-core'
 import { button } from '@quajs/editor-controls'
 import { ProductionBuild } from '../features/build/controller'
 import { DebugConsole } from '../features/console/controller'
@@ -15,16 +15,21 @@ import { PeekModels } from '../features/source/peek-models'
 import { registerPreviewAction } from '../features/source/preview-action'
 import { workbenchEmpty } from '../shared/empty-state'
 import { setIconButton } from '../shared/icons'
+import { Commands } from '../workbench/commands'
 import { Workbench } from '../workbench/controller'
+import { keyLabel } from '../workbench/keys'
 import { connectTitlebar } from '../workbench/titlebar'
 import { createAuthoringSourceEdits } from './authoring/source-edits'
 import { connectWritingBridge } from './authoring/writing-bridge'
+import { registerCommands } from './commands'
 import { createDocumentsDisk } from './documents/disk'
 import { createDocumentsFiles } from './documents/files'
+import { NavigationHistory } from './documents/history'
 import { createDocumentsLifecycle } from './documents/lifecycle'
 import { createDocumentsTabs } from './documents/tabs'
 import { createPreviewController } from './preview/controller'
 import { createProjectLifecycle } from './project/lifecycle'
+import { createWelcomeExtras } from './welcome'
 import './shell/workbench-shell'
 import '@quajs/editor-controls/styles.scss'
 import '../workbench/styles/index.scss'
@@ -36,14 +41,16 @@ declare global {
   }
 }
 const context = applicationContext()
-const { hideGitDiff, showGitDiff, activateGitDiff, closeActiveTab, reportDirty, renderTabs, saveAll, switchTab } = createDocumentsTabs(context)
-const { openDocument, saveDocument, setDirty } = createDocumentsLifecycle(context)
+const { hideGitDiff, showGitDiff, activateGitDiff, closeActiveTab, closeTabs, closedTabs, forgetClosed, reopenTab, reportDirty, renderTabs, saveAll, switchTab } = createDocumentsTabs(context)
+const { openDocument, saveDocument, setDirty, pinTab, renderDocumentStatus } = createDocumentsLifecycle(context)
 const { mutateFiles } = createDocumentsFiles(context)
 const { closeDiskDiff, clearDiskChange, flushProjectChange, checkDiskDocument } = createDocumentsDisk(context)
 const { applyPluginEdit, openPreviewSource } = createAuthoringSourceEdits(context)
 const { setProject, updateProject, openProject, scheduleAnalysis } = createProjectLifecycle(context)
 const { run, controlPreview, seekPreview, setPreviewState, renderPreviewEmpty, updatePreviewBounds } = createPreviewController(context)
 const bridge = window.quaEditor
+const history = new NavigationHistory()
+let navigating = false
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 const shell = document.createElement('qua-workbench-shell') as import('lit').LitElement
@@ -53,13 +60,15 @@ await shell.updateComplete
 // eslint-disable-next-line antfu/no-top-level-await -- Each child owns its first render.
 await Promise.all([...shell.querySelectorAll<import('lit').LitElement>('qua-source-pane, qua-preview-pane')].map(pane => pane.updateComplete))
 const element = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
-const welcomeFind = button('查找文件', findFile, 'primary')
+const welcomeFind = button('查找文件', openQuickAccess, 'primary')
 welcomeFind.id = 'welcome-find'
 welcomeFind.hidden = true
 const welcome = workbenchEmpty('document', '开始创作', '打开已有项目，或创建一个新的故事。', [element('welcome-open'), element('welcome-create'), welcomeFind])
 for (const action of welcome.actions.children)
   action.classList.add('editor-button')
-element('editor-empty').replaceChildren(welcome.element)
+const { recent: welcomeRecent, hints: welcomeHints, setRecent } = createWelcomeExtras(root => void openProject(undefined, root))
+element('editor-empty').replaceChildren(welcome.element, welcomeRecent, welcomeHints)
+let recentProjects: EditorRecentProject[] = []
 const explorerEmpty = workbenchEmpty('folder', '尚未打开项目', '', [button('打开项目', () => element('welcome-open').click())])
 explorerEmpty.element.classList.add('explorer-empty')
 explorerEmpty.element.dataset.compact = ''
@@ -74,6 +83,7 @@ const editor = createScriptEditor(element('editor'), { textModelService: peekMod
 editor.onDidDispose(() => peekModels.clear())
 editor.onDidChangeCursorPosition(({ position }) => {
   element('cursor-position').textContent = `行 ${position.lineNumber}，列 ${position.column}`
+  recordCursor(position)
 })
 const diskDiff = new DiskDiff(element('disk-diff'))
 const gitDiff = new DiskDiff(element('git-diff'))
@@ -85,6 +95,8 @@ export interface OpenTab {
   view: monaco.editor.ICodeEditorViewState | null
   dirty: boolean
   unavailable: boolean
+  /** Replaced by the next browsed file until edited or kept. */
+  preview: boolean
 }
 export interface GitDiffTab {
   path: string
@@ -99,8 +111,10 @@ const gitTabs: GitDiffTab[] = []
 let activeGitTab: GitDiffTab | undefined
 let gitGeneration = 0
 let activeTab: OpenTab | undefined
-const settings = new SettingsPanel(editor, () => tabs.map(tab => tab.model), () => updatePreviewBounds())
-element('settings-button').onclick = () => settings.show()
+const settings = new SettingsPanel(editor, () => tabs.map(tab => tab.model), () => {
+  updatePreviewBounds()
+  renderDocumentStatus()
+})
 let project: EditorProject | undefined
 let documentModel: EditorDocument | undefined
 let dirty = false
@@ -115,7 +129,7 @@ let checkTimer: ReturnType<typeof setTimeout> | undefined
 const dialogueColors = new DialogueColors(editor, element('dialogue-legend'))
 const problems = new ProblemsPanel(element('diagnostics'), (diagnostic) => {
   if (diagnostic.filePath)
-    void openDocument(diagnostic.filePath, diagnostic.line, diagnostic.column).catch(showError)
+    void openDocument(diagnostic.filePath, { line: diagnostic.line, column: diagnostic.column }).catch(showError)
 })
 let diskVersion: EditorDocument | undefined
 let reviewedDisk: EditorDocument | undefined
@@ -131,12 +145,79 @@ const debugConsole = new DebugConsole(element('logs'))
 const setup = new ProjectSetup(bridge, () => updatePreviewBounds(), async (request) => {
   await openProject(request)
 })
-const workbench = new Workbench(bridge, (path, line, column) => void openDocument(path, line, column).catch(showError), showError, status, showGitDiff, saveAll, mutateFiles, () => queueMicrotask(updatePreviewBounds), applyPluginEdit, openPreviewSource)
+const commands = new Commands(showError)
+const workbench = new Workbench(bridge, (path, options) => void openDocument(path, options).catch(showError), showError, status, showGitDiff, saveAll, mutateFiles, () => queueMicrotask(updatePreviewBounds), applyPluginEdit, openPreviewSource, commands, {
+  count: () => activeGitTab ? undefined : editor.getModel()?.getLineCount(),
+  go: (lineNumber, column) => {
+    editor.setPosition({ lineNumber, column })
+    editor.revealLineInCenter(lineNumber)
+    editor.focus()
+  },
+})
 const productionBuild = new ProductionBuild(bridge, () => project, saveAll, () => updatePreviewBounds())
 registerPreviewAction(editor, line => seekPreview(line).catch(showError))
 settings.resetLayout = () => workbench.dock.reset()
-function findFile(): void {
-  workbench.findFile()
+settings.setShortcuts(() => commands.shortcuts())
+registerCommands(context)
+commands.listen(() => element('panel-terminal').contains(document.activeElement))
+editor.addAction({
+  id: 'qua.commandPalette',
+  label: '显示所有命令',
+  // The window handler runs first. These only label the context menu entry.
+  keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyP],
+  contextMenuGroupId: 'z_commands',
+  run: () => commands.execute('palette'),
+})
+for (const [id, command, title] of [
+  ['settings-button', 'settings', `设置（${keyLabel('Mod+,')}）`],
+  ['toggle-sidebar', 'toggle-sidebar'],
+  ['toggle-panel', 'toggle-panel'],
+  ['toggle-preview', 'toggle-preview'],
+  ['history-back', 'back', '后退'],
+  ['history-forward', 'forward', '前进'],
+  ['cursor-position', 'go-to-line', '转到行'],
+] as const) {
+  const target = element<HTMLButtonElement>(id)
+  target.onclick = () => commands.execute(command)
+  if (title) {
+    const keys = command === 'back' || command === 'forward' ? commands.shortcuts().find(item => item.id === command)?.keys?.[0] : undefined
+    target.title = keys ? `${title}（${keyLabel(keys)}）` : title
+    if (id.startsWith('history'))
+      target.setAttribute('aria-label', target.title)
+  }
+}
+element('activity-extensions').title = `插件（${keyLabel('Mod+Shift+X')}）`
+element('document-indent').onclick = () => settings.show('editor')
+element('command-center').title = `转到文件（${keyLabel('Mod+P')}），或输入 > 执行命令`
+element('command-center').onclick = openQuickAccess
+
+function openQuickAccess(): void {
+  workbench.quickAccess()
+}
+function recordCursor(position: monaco.Position): void {
+  if (documentModel && !changingDocument && !workspaceBusy)
+    visitLocation({ path: projectRelativePath(documentModel.path), line: position.lineNumber, column: position.column })
+}
+function visitLocation(location: import('./documents/history').SourceLocation): void {
+  if (!navigating)
+    history.visit(location)
+  element<HTMLButtonElement>('history-back').disabled = !history.canGoBack
+  element<HTMLButtonElement>('history-forward').disabled = !history.canGoForward
+}
+async function navigate(direction: -1 | 1): Promise<void> {
+  if (navigating || workspaceBusy || saving)
+    return
+  const location = history.go(direction)
+  if (!location)
+    return
+  navigating = true
+  try {
+    await openDocument(location.path, { line: location.line, column: location.column, preview: settings.value.previewTabs ? true : undefined })
+  }
+  finally {
+    navigating = false
+    visitLocation(location)
+  }
 }
 
 element('git-refresh-diff').onclick = () => {
@@ -156,51 +237,6 @@ element('document-tabs').addEventListener('keydown', (event) => {
     void switchTab(event.key === 'ArrowRight' ? 1 : -1, true).catch(showError)
   }
 })
-window.addEventListener('keydown', (event) => {
-  if (element('panel-terminal').contains(document.activeElement))
-    return
-  if (event.defaultPrevented || event.isComposing)
-    return
-  const modifier = (event.metaKey || event.ctrlKey) && !event.altKey
-  let action: (() => void) | undefined
-  if (modifier && !event.altKey && event.key.toLowerCase() === 'z' && editor.hasTextFocus()) {
-    action = () => {
-      void editor.getModel()?.[event.shiftKey ? 'redo' : 'undo']()
-    }
-  }
-  else if (modifier && event.key === ',') {
-    action = () => settings.show()
-  }
-  else if (modifier && event.key.toLowerCase() === 's') {
-    action = () => void (event.shiftKey ? saveAll() : saveDocument()).catch(showError)
-  }
-  else if (modifier && event.key.toLowerCase() === 'w') {
-    action = () => void closeActiveTab().catch(showError)
-  }
-  else if (event.ctrlKey && event.key === 'Tab') {
-    action = () => void switchTab(event.shiftKey ? -1 : 1).catch(showError)
-  }
-  else if (modifier && ['PageUp', 'PageDown'].includes(event.key)) {
-    action = () => void switchTab(event.key === 'PageDown' ? 1 : -1).catch(showError)
-  }
-  else if (!activeGitTab && event.altKey && event.shiftKey && event.key.toLowerCase() === 'f') {
-    action = () => void editor.getAction('editor.action.formatDocument')?.run().catch(showError)
-  }
-  else if (event.key === 'F10' && !event.shiftKey) {
-    action = () => void controlPreview({ action: 'step' }).catch(showError)
-  }
-  else if ((event.metaKey || event.ctrlKey) && event.altKey && event.key === 'Enter') {
-    action = () => void seekPreview().catch(showError)
-  }
-  else if (event.key === 'F5') {
-    action = () => void (event.shiftKey ? bridge.stopPreview() : run()).catch(showError)
-  }
-  if (!action || document.querySelector('dialog[open]'))
-    return
-  event.preventDefault()
-  event.stopImmediatePropagation()
-  action()
-}, true)
 function showError(error: unknown): void {
   element('status').textContent = String(error).replace(/^Error: /u, '').replace(/^Error invoking remote method '[^']+': (?:Error: )?/u, '')
   element('status').title = element('status').textContent ?? ''
@@ -237,7 +273,6 @@ editor.onDidChangeModelContent(() => {
   setDirty(diskUnavailable || Boolean(documentModel && editor.getValue() !== documentModel.text))
   scheduleAnalysis()
 })
-editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void saveDocument().catch(showError))
 element('save').onclick = () => void saveDocument().catch(showError)
 element('format').onclick = () => void editor.getAction('editor.action.formatDocument')?.run().catch(showError)
 
@@ -245,15 +280,6 @@ element('welcome-create').onclick = () => setup.show()
 element('welcome-open').onclick = () => void openProject()
 
 bridge.onCommand((command) => {
-  if (command === 'check-updates') {
-    void bridge.checkEditorUpdate().then((result) => {
-      if (result.app.phase === 'idle')
-        status('编辑器已是最新版本')
-      if (result.error)
-        showError(result.error)
-    }).catch(showError)
-    return
-  }
   if (command === 'source-workspace') {
     workbench.showSidebar('explorer')
     workbench.dock.open('source')
@@ -261,46 +287,12 @@ bridge.onCommand((command) => {
     return
   }
   const modal = document.querySelector<HTMLDialogElement>('dialog[open]')
-  if (modal && command !== 'undo' && command !== 'redo') {
+  if (modal && !['undo', 'redo', 'check-updates'].includes(command)) {
     if (command === 'close-tab' && !workspaceBusy)
       modal.close()
     return
   }
-  if (command === 'build-project') {
-    productionBuild.show()
-  }
-  else if (command === 'terminal' || command === 'new-terminal') {
-    workbench.openTerminal(command === 'new-terminal')
-  }
-  else if (command === 'new-project') {
-    setup.show()
-  }
-  else if (command === 'open-project') {
-    void openProject()
-  }
-  else if (command === 'undo' || command === 'redo') {
-    if (editor.hasTextFocus() || element('editor').contains(document.activeElement) || visualEditor.hasFocus())
-      void editor.getModel()?.[command]()
-    else document.execCommand(command)
-  }
-  else if (command === 'settings') {
-    settings.show()
-  }
-  else if (command === 'save') {
-    void saveDocument().catch(showError)
-  }
-  else if (command === 'save-all') {
-    void saveAll().catch(showError)
-  }
-  else if (command === 'close-tab') {
-    void closeActiveTab().catch(showError)
-  }
-  else if (command === 'format' && !activeGitTab) {
-    void editor.getAction('editor.action.formatDocument')?.run().catch(showError)
-  }
-  else if (project) {
-    void bridge.refreshProject().then(() => status('项目已刷新')).catch(showError)
-  }
+  commands.execute(command === 'command-palette' ? 'palette' : command)
 })
 
 bridge.onProjectChange((change) => {
@@ -330,7 +322,7 @@ element('keep-local').onclick = () => {
 element('close-diff').onclick = closeDiskDiff
 element('reload-disk').onclick = () => {
   if (documentModel)
-    void openDocument(documentModel.path, undefined, undefined, true).catch(showError)
+    void openDocument(documentModel.path, { reload: true }).catch(showError)
 }
 bridge.onProjectCheck((check) => {
   if (check.root !== project?.root)
@@ -411,9 +403,11 @@ window.addEventListener('beforeunload', (event) => {
     event.returnValue = ''
   }
 })
-void bridge.currentProject().then((next) => {
+void bridge.currentProject().then(async (next) => {
   if (next)
     setProject(next)
+  recentProjects = await bridge.recentProjects()
+  setRecent(project ? [] : recentProjects)
 }).catch(showError)
 void bridge.previewState().then(setPreviewState).catch(showError)
 
@@ -560,7 +554,7 @@ function applicationContext() {
     get nativePreview(): typeof nativePreview {
       return nativePreview
     },
-    get openDocument(): (path: string, line?: number, column?: number, forceReload?: boolean, focus?: boolean, followSource?: boolean) => Promise<void> {
+    get openDocument(): (path: string, options?: import('./documents/lifecycle').OpenDocumentOptions) => Promise<void> {
       return openDocument
     },
     get peekModels(): typeof peekModels {
@@ -598,6 +592,9 @@ function applicationContext() {
     },
     get problems(): typeof problems {
       return problems
+    },
+    get visitLocation(): typeof visitLocation {
+      return visitLocation
     },
     get project(): typeof project {
       return project
@@ -694,6 +691,60 @@ function applicationContext() {
     },
     get workbench(): typeof workbench {
       return workbench
+    },
+    get closeActiveTab(): () => Promise<void> {
+      return closeActiveTab
+    },
+    get closeTabs(): (matches: (tab: OpenTab) => boolean) => Promise<void> {
+      return closeTabs
+    },
+    get closedTabs(): () => number {
+      return closedTabs
+    },
+    get commands(): typeof commands {
+      return commands
+    },
+    get controlPreview(): (command: import('@quajs/editor-core').PreviewCommand) => Promise<void> {
+      return controlPreview
+    },
+    get forgetClosed(): () => void {
+      return forgetClosed
+    },
+    get history(): NavigationHistory {
+      return history
+    },
+    get navigate(): (direction: -1 | 1) => Promise<void> {
+      return navigate
+    },
+    get openProject(): (request?: import('@quajs/editor-core').EditorCreateProject, recent?: string) => Promise<void> {
+      return openProject
+    },
+    get pinTab(): (tab?: OpenTab) => void {
+      return pinTab
+    },
+    get productionBuild(): typeof productionBuild {
+      return productionBuild
+    },
+    get recentProjects(): typeof recentProjects {
+      return recentProjects
+    },
+    get renderDocumentStatus(): () => void {
+      return renderDocumentStatus
+    },
+    get reopenTab(): () => Promise<void> {
+      return reopenTab
+    },
+    get run(): () => Promise<void> {
+      return run
+    },
+    get switchTab(): (direction: number, focusTab?: boolean) => Promise<void> {
+      return switchTab
+    },
+    get welcomeHints(): typeof welcomeHints {
+      return welcomeHints
+    },
+    get welcomeRecent(): typeof welcomeRecent {
+      return welcomeRecent
     },
     get workspaceBusy(): typeof workspaceBusy {
       return workspaceBusy

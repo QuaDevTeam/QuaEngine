@@ -35,6 +35,17 @@ function service(root: string) {
 }
 
 describe('local editor Git workflow', () => {
+  it('initializes a repository only where none exists, including parents', async () => {
+    const root = await temporary()
+    const api = service(root)
+    expect((await api.status(root)).state).toBe('not-repository')
+    expect((await api.init(root)).state).toBe('ready')
+    await expect(api.init(root)).rejects.toThrow('已在 Git 仓库中')
+    const nested = join(root, 'nested')
+    await mkdir(nested)
+    await expect(service(nested).init(nested)).rejects.toThrow('已在 Git 仓库中')
+  })
+
   it('handles unborn branches, literal Unicode paths, staged vs disk diffs and commits only the index', async () => {
     const root = await temporary()
     const api = service(root)

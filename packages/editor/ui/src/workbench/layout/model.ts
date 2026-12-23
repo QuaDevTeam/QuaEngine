@@ -4,7 +4,8 @@ export type DockEdge = 'center' | 'left' | 'right' | 'top' | 'bottom'
 export interface DockGroup { kind: 'group', id: string, views: string[], active: string }
 export interface DockSplit { kind: 'split', id: string, axis: 'horizontal' | 'vertical', ratio: number, first: DockNode, second: DockNode }
 export type DockNode = DockGroup | DockSplit
-export interface DockState { version: 1, root: DockNode | null, closed: string[], homes: Record<string, string> }
+/** `hidden` holds collapsed groups. Their views, order and position survive until reopened. */
+export interface DockState { version: 1, root: DockNode | null, closed: string[], homes: Record<string, string>, hidden: string[] }
 
 export function dockGroups(node: DockNode | null): DockGroup[] {
   return !node ? [] : node.kind === 'group' ? [node] : [...dockGroups(node.first), ...dockGroups(node.second)]
@@ -14,6 +15,7 @@ export function defaultDockState(panels: string[]): DockState {
     version: 1,
     closed: ['writer', 'extensions'],
     homes: {},
+    hidden: [],
     root: {
       kind: 'split',
       id: 'main',
@@ -47,7 +49,7 @@ export function readDockState(value: unknown): DockState | undefined {
       return false
     nodes.add(node.id)
     if (node.kind === 'group') {
-      if (!Array.isArray(node.views) || !node.views.length || node.views.length > 100 || !node.views.includes(node.active))
+      if (!Array.isArray(node.views) || node.views.length > 100 || (node.views.length ? !node.views.includes(node.active) : node.active !== ''))
         return false
       for (const id of node.views) {
         if (!valid(id) || names.has(id) || names.size >= 100)
@@ -68,6 +70,9 @@ export function readDockState(value: unknown): DockState | undefined {
   const homes = Object.entries(state.homes)
   if (homes.length > 100 || homes.some(([id, group]) => !valid(id) || !valid(group)))
     return
+  const hidden = state.hidden ?? []
+  if (!Array.isArray(hidden) || hidden.length > 100 || hidden.some(id => !valid(id)))
+    return
   // Older profiles included navigation views in arbitrary dock groups. Keep the
   // user's tool layout, removing only the views now owned by the fixed sidebar.
   const restored = structuredClone(state)
@@ -75,6 +80,9 @@ export function readDockState(value: unknown): DockState | undefined {
     if (!node)
       return null
     if (node.kind === 'group') {
+      // A closed view's group stays as an empty slot, so reopening restores its place.
+      if (!node.views.length)
+        return node
       node.views = node.views.filter(id => !isSidebarView(id))
       if (!node.views.includes(node.active))
         node.active = node.views[0] ?? ''
@@ -85,6 +93,7 @@ export function readDockState(value: unknown): DockState | undefined {
     return first && second ? { ...node, first, second } : first ?? second
   }
   restored.root = removeSidebar(restored.root)
+  restored.hidden = hidden.filter(id => dockGroups(restored.root).some(group => group.id === id))
   restored.closed = restored.closed.filter(id => !isSidebarView(id))
   restored.homes = Object.fromEntries(Object.entries(restored.homes).filter(([id]) => !isSidebarView(id)))
   return restored
@@ -104,30 +113,36 @@ export class DockModel {
     return Boolean(this.groupFor(id)) || this.state.closed.includes(id)
   }
 
+  isHidden(id: string): boolean {
+    return this.state.hidden.includes(id)
+  }
+
+  /** Collapse a group in place. Opening any of its views shows the whole group again. */
+  hide(id: string): void {
+    if (!this.isHidden(id) && this.groups().some(group => group.id === id && group.views.length))
+      this.state.hidden.push(id)
+  }
+
   open(id: string, preferred = 'tools'): void {
     if (isSidebarView(id))
       return
-    this.state.closed = this.state.closed.filter(view => view !== id)
-    let group = this.groupFor(id)
-    if (!group) {
-      group = this.groups().find(group => group.id === this.state.homes[id]) ?? this.groups().find(group => group.id === preferred)
-      if (!group) {
-        group = { kind: 'group', id: this.id(), views: [], active: id }
-        const root = this.state.root
-        this.state.root = root
-          ? {
-              kind: 'split',
-              id: this.id(),
-              axis: 'vertical',
-              ratio: 0.7,
-              first: root,
-              second: group,
-            }
-          : group
-      }
-      group.views.push(id)
-    }
+    const group = this.place(id, preferred)
     group.active = id
+    this.show(group.id)
+  }
+
+  /** Register a view contributed later without changing which views are showing. */
+  add(id: string, preferred = 'tools'): void {
+    if (isSidebarView(id) || this.knows(id))
+      return
+    const home = this.groups().find(group => group.id === preferred)
+    if (home && !home.views.length) {
+      this.state.homes[id] = home.id
+      this.state.closed.push(id)
+      return
+    }
+    const group = this.place(id, preferred)
+    group.active ||= id
   }
 
   close(id: string): void {
@@ -138,7 +153,7 @@ export class DockModel {
     this.remove(group, id)
     if (!this.state.closed.includes(id))
       this.state.closed.push(id)
-    this.state.root = this.prune(this.state.root)
+    this.prune()
   }
 
   move(id: string, targetId: string, edge: DockEdge, before?: string): void {
@@ -151,6 +166,7 @@ export class DockModel {
     if (source)
       this.remove(source, id)
     this.state.closed = this.state.closed.filter(view => view !== id)
+    this.show(target.id)
     if (edge === 'center') {
       const index = before ? target.views.indexOf(before) : -1
       target.views.splice(index < 0 ? target.views.length : index, 0, id)
@@ -162,7 +178,35 @@ export class DockModel {
       const split: DockSplit = { kind: 'split', id: this.id(), axis: edge === 'left' || edge === 'right' ? 'horizontal' : 'vertical', ratio: 0.5, first: first ? group : target, second: first ? target : group }
       this.state.root = this.replace(this.state.root!, target.id, split)
     }
-    this.state.root = this.prune(this.state.root)
+    this.prune()
+  }
+
+  private show(id: string): void {
+    this.state.hidden = this.state.hidden.filter(group => group !== id)
+  }
+
+  private place(id: string, preferred: string): DockGroup {
+    this.state.closed = this.state.closed.filter(view => view !== id)
+    let group = this.groupFor(id)
+    if (group)
+      return group
+    group = this.groups().find(group => group.id === this.state.homes[id]) ?? this.groups().find(group => group.id === preferred)
+    if (!group) {
+      group = { kind: 'group', id: this.id(), views: [], active: '' }
+      const root = this.state.root
+      this.state.root = root
+        ? {
+            kind: 'split',
+            id: this.id(),
+            axis: 'vertical',
+            ratio: 0.7,
+            first: root,
+            second: group,
+          }
+        : group
+    }
+    group.views.push(id)
+    return group
   }
 
   private id(): string {
@@ -186,13 +230,17 @@ export class DockModel {
     return node
   }
 
-  private prune(node: DockNode | null): DockNode | null {
-    if (!node || node.kind === 'group')
-      return node?.views.length ? node : null
-    const first = this.prune(node.first)
-    const second = this.prune(node.second)
-    if (!first || !second)
-      return first ?? second
-    return { ...node, first, second }
+  /** Drop groups that are empty and no closed view would return to. */
+  private prune(): void {
+    const homes = new Set(this.state.closed.map(id => this.state.homes[id]))
+    const visit = (node: DockNode | null): DockNode | null => {
+      if (!node || node.kind === 'group')
+        return node && (node.views.length || homes.has(node.id)) ? node : null
+      const first = visit(node.first)
+      const second = visit(node.second)
+      return first && second ? { ...node, first, second } : first ?? second
+    }
+    this.state.root = visit(this.state.root)
+    this.state.hidden = this.state.hidden.filter(id => this.groups().some(group => group.id === id && group.views.length))
   }
 }
