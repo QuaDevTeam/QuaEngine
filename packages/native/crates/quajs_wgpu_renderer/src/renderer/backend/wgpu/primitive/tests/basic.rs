@@ -53,13 +53,7 @@ fn lowers_execution_draws_into_wgpu_primitives() {
                 origin: MediaOrigin::default(),
                 source: LogicalRect::default(),
                 rotation_degrees: 0.0,
-                brightness: 1.0,
-                saturation: 1.0,
-                contrast: 1.0,
-                grayscale: 0.0,
-                sepia: 0.0,
-                hue_rotate_radians: 0.0,
-                invert: 0.0,
+                color_matrix: None,
             })),
             physical_bounds: physical_rect(0, 0, 1280, 720),
             clip_depth: 0,
@@ -124,8 +118,7 @@ fn lowers_execution_draws_into_wgpu_primitives() {
             origin,
             source,
             rotation_degrees,
-            brightness,
-            saturation,
+            color_matrix,
             ..
         } if asset_type == "images"
             && asset_name == "bg/school.png"
@@ -133,8 +126,7 @@ fn lowers_execution_draws_into_wgpu_primitives() {
             && origin == &MediaOrigin::default()
             && source == &LogicalRect::default()
             && *rotation_degrees == 0.0
-            && *brightness == 1.0
-            && *saturation == 1.0
+            && color_matrix.is_none()
     ));
     assert_eq!(
         image.resource_ids,

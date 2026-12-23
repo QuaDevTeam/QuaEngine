@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use crate::render_graph::{
     DrawCommand, LogicalRect, RenderGraph, UiControlDrawParam, UiControlPartsDrawParam,
 };
+use crate::stage_layout::StageHitTestPoint;
 
 use super::{
     NativePointerEventPhase, NativePointerEventResolution, PointerIntentResolution,
@@ -146,9 +147,12 @@ impl NativeUiControlInteractionState {
             return pointer;
         }
 
+        // The options open in the space of the control.
+        let local = command.local_point(pointer.point.x, pointer.point.y);
+        let is_over = |bounds: LogicalRect| local.is_some_and(|[x, y]| rect_contains(bounds, x, y));
         pointer.intent = select_option_rects(graph, command, control)
             .into_iter()
-            .find(|(_, bounds)| rect_contains(*bounds, pointer.point.x, pointer.point.y))
+            .find(|(_, bounds)| is_over(*bounds))
             .and_then(|(index, _)| {
                 control.options.get(index).map(|option| RendererIntentHit {
                     command_id: select_option_command_id(&command.id, index),
@@ -156,7 +160,7 @@ impl NativeUiControlInteractionState {
                 })
             })
             .or_else(|| {
-                if rect_contains(command.bounds, pointer.point.x, pointer.point.y) {
+                if is_over(command.bounds) {
                     control.selected_option().map(|option| RendererIntentHit {
                         command_id: command.id.clone(),
                         intent: option.intent.clone(),
@@ -184,7 +188,7 @@ impl NativeUiControlInteractionState {
             if let Some(command) = control_command(graph, &active.command_id) {
                 if let Some(control) = command.control.as_ref() {
                     active.selected_index =
-                        range_index_at(command, control, resolution.pointer.point.x);
+                        range_index_at(command, control, resolution.pointer.point);
                     self.local_selected_indices
                         .insert(command.id.clone(), active.selected_index);
                     resolution.intent_to_dispatch = match event.phase {
@@ -220,7 +224,7 @@ impl NativeUiControlInteractionState {
                 if let Some(control) = command.control.as_ref() {
                     if matches!(control.parts, UiControlPartsDrawParam::Range { .. }) {
                         let selected_index =
-                            range_index_at(command, control, resolution.pointer.point.x);
+                            range_index_at(command, control, resolution.pointer.point);
                         self.local_selected_indices
                             .insert(command.id.clone(), selected_index);
                         self.active_ranges.insert(
@@ -321,10 +325,17 @@ pub(crate) fn select_option_rects(
         .collect()
 }
 
-fn range_index_at(command: &DrawCommand, control: &UiControlDrawParam, x: f64) -> usize {
+fn range_index_at(
+    command: &DrawCommand,
+    control: &UiControlDrawParam,
+    point: StageHitTestPoint,
+) -> usize {
     if control.options.len() <= 1 || command.bounds.width <= 0.0 {
         return 0;
     }
+    let Some([x, _]) = command.local_point(point.x, point.y) else {
+        return 0;
+    };
     let progress = ((x - command.bounds.x) / command.bounds.width).clamp(0.0, 1.0);
     (progress * (control.options.len() - 1) as f64).round() as usize
 }

@@ -56,6 +56,8 @@ export interface CocosCreatorHostOptions {
   audio?: CocosCreatorAudioBridge
   video?: CocosCreatorVideoBridge
   spriteMaterial?: (sprite: any, resource: CocosHostResource | undefined, options: CocosHostSpriteOptions) => (() => void) | undefined
+  /** Blurs a node drawn together with its children. `measure` describes it before every draw. */
+  nodeBlur?: (native: any, measure: () => CocosCreatorNodeBlurFrame) => CocosCreatorNodeBlur
   fonts?: CocosCreatorFontBridge
   live2d?: CocosLive2DHost
   spine?: CocosSpineHost
@@ -65,9 +67,31 @@ export interface CocosCreatorHostOptions {
   layout?: CocosCreatorLayoutBridge
 }
 
+/** What a blurred node covers, in its own coordinates with y pointing up. */
+export interface CocosCreatorNodeBlurFrame {
+  area: CocosHostRect
+  radius: number
+  /** Scale of the node and everything around it. */
+  magnification: { x: number, y: number }
+  /** Number of nodes around it. */
+  depth: number
+}
+
+export interface CocosCreatorNodeBlur {
+  /** Takes the place of the node among its siblings. */
+  view: any
+  /** Leaves the node without a parent. */
+  dispose: () => void
+}
+
 /** Optional concrete decoder. All handles and decoded frames are transient. */
 export interface CocosCreatorVideoBridge {
   project: (node: any, resource: CocosHostResource, options: CocosHostSpriteOptions) => void
+  /**
+   * Applies the opacity and blur of a node and those around it to a video that
+   * is drawn outside the canvas. Returns false for one drawn inside it.
+   */
+  surround?: (node: any, opacity: number, blur: number) => boolean
   dispose: (node: any) => void
 }
 
@@ -210,9 +234,13 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
   const parentNodes = new Map<string, CocosCreatorNode>()
   const materialDisposers = new Map<string, () => void>()
   const slicedFrames = new Map<string, any>()
+  /** How far a tiled sprite's own pixels are magnified to draw its tiles at the requested size. */
+  const tileScales = new Map<string, { x: number, y: number }>()
   const visualNodes = new Map<string, Map<string, any>>()
   const solidColors = new Map<string, string>()
   const boxStyles = new Map<string, CocosHostBoxStyle>()
+  const nodeBlurs = new Map<string, CocosCreatorNodeBlur>()
+  const outsideVideos = new Set<CocosCreatorNode>()
   const textDisposers = new Map<string, () => void>()
   const textStyles = new Map<string, { node: CocosCreatorNode, kind: string, style: CocosHostTextStyle }>()
   const metadataByNode = new Map<string, Record<string, unknown>>()
@@ -539,6 +567,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
         }
       }
       options.video?.dispose(current.native)
+      outsideVideos.delete(current)
       for (const child of [...(childNodes.get(current.id) || [])]) {
         nodeHost.destroyNode(child)
       }
@@ -561,6 +590,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
       materialDisposers.delete(current.id)
       slicedFrames.get(current.id)?.destroy?.()
       slicedFrames.delete(current.id)
+      tileScales.delete(current.id)
     },
     appendChild(parent: CocosHostNode, child: CocosHostNode) {
       const parentNode = asCreatorNode(parent)
@@ -585,6 +615,9 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
       children.add(childNode)
       parentNodes.set(childNode.id, parentNode)
       projectTransform(childNode)
+      fadeBoxes(childNode)
+      projectBlur(childNode)
+      surroundVideos()
       sortChildren(parentNode)
     },
     removeChild(parent: CocosHostNode, child: CocosHostNode) {
@@ -592,6 +625,8 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
       const childNode = asCreatorNode(child)
       const parentNative = parentNode.native as any
       const childNative = childNode.native as any
+      nodeBlurs.get(childNode.id)?.dispose()
+      nodeBlurs.delete(childNode.id)
       if (parentNative?.removeChild)
         parentNative.removeChild(childNative)
       else
@@ -634,10 +669,15 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
     },
     setNodeTransform(node: CocosHostNode, transform: CocosHostTransform) {
       const current = asCreatorNode(node)
+      const { opacity } = current.transform
       Object.assign(current.transform, Object.fromEntries(Object.entries(transform).filter(([, value]) => value !== undefined)))
       projectTransform(current)
       for (const child of childNodes.get(current.id) || [])
         projectTransform(child)
+      if ((current.transform.opacity ?? 1) !== (opacity ?? 1))
+        fadeBoxes(current)
+      projectBlur(current)
+      surroundVideos()
       const parent = parentNodes.get(current.id)
       if (parent && transform.zIndex !== undefined)
         sortChildren(parent)
@@ -727,9 +767,13 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
       const native = asCreatorNode(node).native as any
       if (spriteOptions.mode === 'video' && resource && options.video) {
         options.video.project(native, resource, spriteOptions)
+        if (options.video.surround?.(native, 1, 0))
+          outsideVideos.add(asCreatorNode(node))
+        surroundVideos()
         return
       }
       options.video?.dispose(native)
+      outsideVideos.delete(asCreatorNode(node))
       const sprite = presentationComponent(asCreatorNode(node), 'sprite', options.cc?.Sprite, 'cc.Sprite')
       if (sprite) {
         const previousMaterial = materialDisposers.get(node.id)
@@ -760,6 +804,12 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
           }
         }
         applySpriteMode(options.cc, sprite, resource, spriteOptions)
+        const { tile } = spriteOptions
+        const image = sprite.spriteFrame?.rect ?? resource
+        if (spriteOptions.mode === 'tiled' && tile && tile.width > 0 && tile.height > 0 && image?.width > 0 && image?.height > 0)
+          tileScales.set(node.id, { x: tile.width / image.width, y: tile.height / image.height })
+        else
+          tileScales.delete(node.id)
         applySpriteVisualOptions(sprite, spriteOptions)
         // Assigning a SpriteFrame can resize the presentation child to the
         // imported texture. Restore logical bounds, including downsampled RTs.
@@ -1103,6 +1153,105 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
     updatePresentation(node)
   }
 
+  /** Neither opacity nor a blurred picture of the nodes around it reaches a video outside the canvas. */
+  function surroundVideos(): void {
+    for (const video of outsideVideos) {
+      let opacity = 1
+      let blur = 0
+      for (let current: CocosCreatorNode | undefined = video; current; current = parentNodes.get(current.id)) {
+        opacity *= clamp(current.transform.opacity ?? 1, 0, 1)
+        blur = Math.hypot(blur, current.transform.blur ?? 0)
+        projectBlur(current)
+      }
+      options.video?.surround?.(video.native, opacity, blur)
+    }
+  }
+
+  function holdsOutsideVideo(node: CocosCreatorNode): boolean {
+    return [...outsideVideos].some((video) => {
+      let current: CocosCreatorNode | undefined = video
+      while (current && current !== node) current = parentNodes.get(current.id)
+      return Boolean(current)
+    })
+  }
+
+  function projectBlur(node: CocosCreatorNode): void {
+    const parent = parentNodes.get(node.id)
+    const current = nodeBlurs.get(node.id)
+    const wanted = Boolean(parent) && (node.transform.blur ?? 0) > 0 && !holdsOutsideVideo(node)
+    if (wanted === Boolean(current))
+      return
+    if (current) {
+      current.dispose()
+      nodeBlurs.delete(node.id)
+      ;(parent?.native as any)?.addChild?.(node.native)
+    }
+    else if (options.nodeBlur) {
+      nodeBlurs.set(node.id, options.nodeBlur(node.native, () => measureBlur(node)))
+    }
+    else {
+      warn('Cocos Creator node blur requires the generated projection effect.')
+      return
+    }
+    fadeBoxes(node)
+    if (parent)
+      sortChildren(parent)
+  }
+
+  function measureBlur(node: CocosCreatorNode): CocosCreatorNodeBlurFrame {
+    const { width = 0, height = 0, anchorX = 0, anchorY = 0, blur: radius = 0 } = node.transform
+    let matrix = creatorNodeMatrix(node)
+    let depth = 0
+    for (let around = parentNodes.get(node.id); around; around = parentNodes.get(around.id)) {
+      matrix = multiplyMatrix(creatorNodeMatrix(around), matrix)
+      depth++
+    }
+    const reach = Math.ceil(radius * 3) + 1
+    const extent = nodeExtent(node, identityMatrix())
+    return {
+      area: {
+        x: extent.left - reach - anchorX * width,
+        y: anchorY * height - extent.bottom - reach,
+        width: extent.right - extent.left + reach * 2,
+        height: extent.bottom - extent.top + reach * 2,
+      },
+      radius,
+      magnification: { x: Math.hypot(matrix.a, matrix.b), y: Math.hypot(matrix.c, matrix.d) },
+      depth,
+    }
+  }
+
+  /** Everything a node and its children draw. */
+  function nodeExtent(node: CocosCreatorNode, matrix: HitTestMatrix): { left: number, top: number, right: number, bottom: number } {
+    const { width = 0, height = 0, clip } = node.transform
+    const boxes = [{ x: 0, y: 0, width, height }]
+    const shadow = boxStyles.get(node.id)?.boxShadow
+    if (shadow && !shadow.inset && !clip) {
+      const reach = shadow.spreadRadius + shadow.blurRadius
+      boxes.push({ x: shadow.offsetX - reach, y: shadow.offsetY - reach, width: width + reach * 2, height: height + reach * 2 })
+    }
+    const corners = boxes.flatMap(box => [0, 1].flatMap(right => [0, 1].map(bottom =>
+      transformPoint(matrix, { x: box.x + right * box.width, y: box.y + bottom * box.height }))))
+    const extent = {
+      left: Math.min(...corners.map(corner => corner.x)),
+      top: Math.min(...corners.map(corner => corner.y)),
+      right: Math.max(...corners.map(corner => corner.x)),
+      bottom: Math.max(...corners.map(corner => corner.y)),
+    }
+    if (clip)
+      return extent
+    for (const child of childNodes.get(node.id) || []) {
+      if ((child.native as any)?.active === false)
+        continue
+      const inner = nodeExtent(child, multiplyMatrix(matrix, creatorNodeMatrix(child)))
+      extent.left = Math.min(extent.left, inner.left)
+      extent.top = Math.min(extent.top, inner.top)
+      extent.right = Math.max(extent.right, inner.right)
+      extent.bottom = Math.max(extent.bottom, inner.bottom)
+    }
+    return extent
+  }
+
   function refreshFonts(): void {
     for (const { node, kind, style } of textStyles.values()) {
       const visual = visualNodes.get(node.id)?.get(kind) || node.native
@@ -1149,15 +1298,49 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
     return projected
   }
 
+  /** Creator fades images and text with the nodes around them, but not vector graphics. */
+  function boxOpacity(node: CocosCreatorNode): number {
+    let opacity = 1
+    for (let current: CocosCreatorNode | undefined = node; current; current = parentNodes.get(current.id)) {
+      opacity *= clamp(current.transform.opacity ?? 1, 0, 1)
+      // Its picture is an image.
+      if (nodeBlurs.has(current.id))
+        break
+    }
+    return opacity
+  }
+
+  function fadeBoxes(node: CocosCreatorNode): void {
+    const visuals = visualNodes.get(node.id)
+    if (visuals?.has('box') || visuals?.has('color'))
+      updatePresentation(node)
+    for (const child of childNodes.get(node.id) || [])
+      fadeBoxes(child)
+  }
+
   function updatePresentation(node: CocosCreatorNode): void {
     const visuals = visualNodes.get(node.id)
     if (!visuals)
       return
+    const opacity = boxOpacity(node)
+    const paint = (color?: string) => {
+      const value = parseCocosColor(options.cc, color) as any
+      if (opacity < 1 && value)
+        value.a = Math.round(value.a * opacity)
+      return value
+    }
     for (const [kind, visual] of visuals) {
       const ui = ensureComponent(visual, options.cc?.UITransform, 'cc.UITransform')
       ui?.setContentSize?.(node.transform.width ?? 0, node.transform.height ?? 0)
       ui?.setAnchorPoint?.(node.transform.anchorX ?? 0, 1 - (node.transform.anchorY ?? 0))
       visual.setPosition?.(0, 0, 0)
+      if (kind === 'sprite') {
+        // Creator repeats a SpriteFrame at its own size, so lay the sprite out
+        // at that size and scale the presentation child to the tile.
+        const scale = tileScales.get(node.id) ?? { x: 1, y: 1 }
+        ui?.setContentSize?.((node.transform.width ?? 0) / scale.x, (node.transform.height ?? 0) / scale.y)
+        visual.setScale?.(scale.x, scale.y, 1)
+      }
       const padding = (kind === 'label' || kind === 'rich-text') ? textStyles.get(node.id)?.style.padding : undefined
       if (padding) {
         ui?.setContentSize?.(Math.max(0, (node.transform.width ?? 0) - padding.left - padding.right), Math.max(0, (node.transform.height ?? 0) - padding.top - padding.bottom))
@@ -1173,7 +1356,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
           const y = -((1 - (node.transform.anchorY ?? 0)) * height)
           graphics.clear()
           if ((style.shape === 'chevron-down' || style.shape === 'chevron-up') && graphics.moveTo && graphics.lineTo && graphics.stroke) {
-            graphics.strokeColor = parseCocosColor(options.cc, style.backgroundColor ?? style.borderColor ?? '#ffffff')
+            graphics.strokeColor = paint(style.backgroundColor ?? style.borderColor ?? '#ffffff')
             graphics.lineWidth = Math.min(2, height / 3)
             const up = style.shape === 'chevron-up'
             graphics.moveTo(x + 1, y + (up ? 1 : height - 1))
@@ -1188,7 +1371,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
             const steps = shadow.blurRadius > 0 ? 24 : 1
             for (let step = steps; step >= 1; step--) {
               const extent = shadow.spreadRadius + shadow.blurRadius * step / steps
-              graphics.fillColor = parseCocosColor(options.cc, `rgba(${color.r},${color.g},${color.b},${color.a / 255 / steps})`)
+              graphics.fillColor = paint(`rgba(${color.r},${color.g},${color.b},${color.a / 255 / steps})`)
               const sx = x + shadow.offsetX - extent
               const sy = y - shadow.offsetY - extent
               if (graphics.roundRect)
@@ -1199,7 +1382,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
             }
           }
           if (style.backgroundColor) {
-            graphics.fillColor = parseCocosColor(options.cc, style.backgroundColor)
+            graphics.fillColor = paint(style.backgroundColor)
             if (style.borderRadius && graphics.roundRect)
               graphics.roundRect(x, y, width, height, style.borderRadius)
             else
@@ -1223,7 +1406,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
               const t = left === right ? 0 : Math.max(0, Math.min(1, (position - left.position) / (right.position - left.position)))
               const a = parseCocosColor(undefined, left.color) as any
               const b = parseCocosColor(undefined, right.color) as any
-              graphics.fillColor = parseCocosColor(options.cc, `rgba(${Math.round(a.r + (b.r - a.r) * t)},${Math.round(a.g + (b.g - a.g) * t)},${Math.round(a.b + (b.b - a.b) * t)},${(a.a + (b.a - a.a) * t) / 255})`)
+              graphics.fillColor = paint(`rgba(${Math.round(a.r + (b.r - a.r) * t)},${Math.round(a.g + (b.g - a.g) * t)},${Math.round(a.b + (b.b - a.b) * t)},${(a.a + (b.a - a.a) * t) / 255})`)
               if (vertical)
                 graphics.rect(x, y + height - offset - Math.min(2, length - offset), width, Math.min(2, length - offset))
               else
@@ -1236,7 +1419,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
             && !['Top', 'Right', 'Bottom', 'Left'].some(side => style[`border${side}Width` as keyof CocosHostBoxStyle] !== undefined || style[`border${side}Color` as keyof CocosHostBoxStyle] !== undefined)
           if (roundedBorder) {
             const inset = Math.min(style.borderWidth!, width / 2, height / 2) / 2
-            graphics.strokeColor = parseCocosColor(options.cc, style.borderColor)
+            graphics.strokeColor = paint(style.borderColor)
             graphics.lineWidth = inset * 2
             graphics.roundRect(x + inset, y + inset, width - inset * 2, height - inset * 2, Math.max(0, Math.min(style.borderRadius!, width / 2, height / 2) - inset))
             graphics.stroke()
@@ -1251,7 +1434,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
               ] as [string, number, number, number, number][]) {
             const color = style[`border${side}Color` as keyof CocosHostBoxStyle] || style.borderColor
             if (rw > 0 && rh > 0 && color) {
-              graphics.fillColor = parseCocosColor(options.cc, color as string)
+              graphics.fillColor = paint(color as string)
               graphics.rect(rx, ry, rw, rh)
               graphics.fill()
             }
@@ -1266,7 +1449,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
           const width = node.transform.width ?? 0
           const height = node.transform.height ?? 0
           graphics.clear()
-          graphics.fillColor = parseCocosColor(options.cc, color)
+          graphics.fillColor = paint(color)
           graphics.rect(-(node.transform.anchorX ?? 0) * width || 0, -((1 - (node.transform.anchorY ?? 0)) * height), width, height)
           graphics.fill()
         }
@@ -1285,7 +1468,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
       return order.indexOf(a) - order.indexOf(b)
     })
     visuals.forEach(([, visual], index) => visual.setSiblingIndex?.(index))
-    children.forEach((child, index) => (child.native as any)?.setSiblingIndex?.(visuals.length + index))
+    children.forEach((child, index) => (nodeBlurs.get(child.id)?.view ?? child.native as any)?.setSiblingIndex?.(visuals.length + index))
   }
 
   function registerNode(node: CocosCreatorNode): void {

@@ -15,18 +15,16 @@ use super::super::super::style::{
     resolve_background_color, resolve_border_color, resolve_border_edges, resolve_border_radius,
     resolve_border_width, resolve_font_family, resolve_font_size, resolve_font_style,
     resolve_font_weight, resolve_letter_spacing, resolve_line_height, resolve_object_fit,
-    resolve_object_position, resolve_padding, resolve_rotate_deg, resolve_text_align,
+    resolve_object_position, resolve_padding, resolve_text_align,
     resolve_text_color, resolve_text_decoration, resolve_text_overflow, resolve_text_transform,
     resolve_white_space,
 };
-use super::super::super::types::{
-    UiOverlayProjection, UiSurfaceNodeProjection, UiSurfaceResolvedStyle,
-};
-use super::super::helpers::renderer_intent;
+use super::super::super::types::{UiOverlayProjection, UiSurfaceResolvedStyle};
+use super::super::helpers::{renderer_intent, StageNode};
 
 pub(super) fn button_node_command(
     overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     command_id: String,
     bounds: LogicalRect,
 ) -> Option<DrawCommand> {
@@ -77,7 +75,7 @@ pub(super) fn button_node_command(
 }
 
 pub(super) fn text_node_command(
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     command_id: String,
     bounds: LogicalRect,
     kind: DrawCommandKind,
@@ -115,13 +113,13 @@ pub(super) fn text_node_command(
                 blur_radius: 0.0,
                 padding: resolve_padding(&node.style),
                 role: role.to_string(),
-                rotation_degrees: resolve_rotate_deg(&node.style),
+                rotation_degrees: 0.0,
             })),
     )
 }
 
 pub(super) fn image_node_command(
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     command_id: String,
     bounds: LogicalRect,
 ) -> Option<DrawCommand> {
@@ -129,8 +127,6 @@ pub(super) fn image_node_command(
         .image
         .as_ref()
         .filter(|image| is_safe_native_asset_ref(&image.asset_type, &image.asset_name))?;
-    let (brightness, saturation, contrast, grayscale, sepia, hue_rotate_radians, invert) =
-        super::super::super::style::resolve_image_filter(&node.style);
     let command = DrawCommand::new(
         command_id,
         RenderPlane::Screen,
@@ -148,14 +144,8 @@ pub(super) fn image_node_command(
         fit: resolve_object_fit(&node.style, MediaFit::Fill),
         origin: resolve_object_position(&node.style, MediaOrigin::default()),
         source: bounds,
-        rotation_degrees: resolve_rotate_deg(&node.style),
-        brightness,
-        saturation,
-        contrast,
-        grayscale,
-        sepia,
-        hue_rotate_radians,
-        invert,
+        rotation_degrees: 0.0,
+        color_matrix: None,
     }));
 
     Some(command)
@@ -163,7 +153,7 @@ pub(super) fn image_node_command(
 
 pub(super) fn embed_node_command(
     overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     command_id: String,
     bounds: LogicalRect,
     physical_scale: f64,
@@ -200,8 +190,6 @@ pub(super) fn embed_node_command(
         .intent
         .as_ref()
         .and_then(|intent| renderer_intent(overlay, node, intent));
-    let (brightness, saturation, contrast, grayscale, sepia, hue_rotate_radians, invert) =
-        super::super::super::style::resolve_image_filter(&node.style);
     Some(
         DrawCommand::new(
             command_id,
@@ -218,16 +206,10 @@ pub(super) fn embed_node_command(
             src: src.clone(),
             fit: resolve_object_fit(&node.style, MediaFit::Fill),
             origin: resolve_object_position(&node.style, MediaOrigin::default()),
-            rotation_degrees: resolve_rotate_deg(&node.style),
+            rotation_degrees: 0.0,
             flip_horizontal: false,
             flip_vertical: false,
-            brightness,
-            saturation,
-            contrast,
-            grayscale,
-            sepia,
-            hue_rotate_radians,
-            invert,
+            color_matrix: None,
         }))
         .embed_surface(EmbedSurfaceDescriptor {
             resource_id,
@@ -247,7 +229,7 @@ pub(super) fn embed_node_command(
 }
 
 pub(super) fn video_node_command(
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     id: String,
     bounds: LogicalRect,
 ) -> Option<DrawCommand> {
@@ -255,7 +237,7 @@ pub(super) fn video_node_command(
         .video
         .as_ref()
         .filter(|m| is_safe_native_asset_ref(&m.asset_type, &m.asset_name))?;
-    let mut paint = node.style.clone();
+    let mut paint = node.style.clone().into_owned();
     paint.object_fit = paint.object_fit.or(video.object_fit);
     let resources = crate::video::commands::ui_video_resources(&id, video);
     Some(
@@ -283,7 +265,7 @@ pub(super) fn video_node_command(
 }
 
 pub(in crate::projection::ui::surface) fn surface_panel_node_command(
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     command_id: String,
     bounds: LogicalRect,
     role: &str,
@@ -311,7 +293,7 @@ pub(in crate::projection::ui::surface) fn surface_panel_node_command(
         border: surface_border_params(&node.style),
         padding: resolve_padding(&node.style),
         intent,
-        rotation_degrees: resolve_rotate_deg(&node.style),
+        rotation_degrees: 0.0,
     }))
 }
 

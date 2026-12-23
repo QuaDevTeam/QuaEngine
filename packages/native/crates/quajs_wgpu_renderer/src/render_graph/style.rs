@@ -4,6 +4,7 @@ use crate::resources::ResourceId;
 use serde_json::Value;
 
 use super::command::LogicalRect;
+use super::composite::ColorMatrix;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaFit {
@@ -35,18 +36,9 @@ pub struct ImageDrawParams {
     pub origin: MediaOrigin,
     pub source: LogicalRect,
     pub rotation_degrees: f64,
-    pub brightness: f64,
-    pub saturation: f64,
-    /// CSS `contrast(N)` — 1.0 = unchanged. Packed into effect0.z.
-    pub contrast: f64,
-    /// CSS `grayscale(N)` — 0.0 = full color, 1.0 = fully gray. effect0.w.
-    pub grayscale: f64,
-    /// CSS `sepia(N)` — 0.0 = unchanged, 1.0 = fully sepia. effect1.y.
-    pub sepia: f64,
-    /// CSS `hue-rotate(Ndeg)` converted to radians. effect1.z.
-    pub hue_rotate_radians: f64,
-    /// CSS `invert(N)` — 0.0 = unchanged, 1.0 = fully inverted. effect1.w.
-    pub invert: f64,
+    /// CSS color filters of this picture alone, applied while sampling it.
+    /// Needs the default `sampling`; other pictures use a composite group.
+    pub color_matrix: Option<ColorMatrix>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -55,6 +47,9 @@ pub struct ImageSampling {
     pub frame: Option<LogicalRect>,
     pub flip_horizontal: bool,
     pub nine_slice: Option<NineSliceDrawParams>,
+    /// Tile the fitted picture horizontally and vertically over the bounds, as
+    /// `background-repeat` does.
+    pub repeat: Option<[bool; 2]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -251,40 +246,6 @@ pub enum ShadowDrawStyle {
     Inset,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DrawTransitionProperty {
-    All,
-    BackgroundColor,
-    BorderColor,
-    BoxShadow,
-    Color,
-    Filter,
-    Opacity,
-    Transform,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum DrawTransitionEasing {
-    Ease,
-    EaseIn,
-    EaseInOut,
-    EaseOut,
-    Linear,
-    /// CSS `cubic-bezier(x1, y1, x2, y2)` control points.
-    CubicBezier([f64; 4]),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DrawTransition {
-    pub property: DrawTransitionProperty,
-    pub duration_ms: f64,
-    /// CSS `transition-delay`: milliseconds before the transition begins.
-    /// Negative values start the transition mid-way (clamp to 0 for the
-    /// duration check).
-    pub delay_ms: f64,
-    pub easing: DrawTransitionEasing,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShadowDrawParams {
     pub role: String,
@@ -465,13 +426,8 @@ pub struct EmbedDrawParams {
     pub rotation_degrees: f64,
     pub flip_horizontal: bool,
     pub flip_vertical: bool,
-    pub brightness: f64,
-    pub saturation: f64,
-    pub contrast: f64,
-    pub grayscale: f64,
-    pub sepia: f64,
-    pub hue_rotate_radians: f64,
-    pub invert: f64,
+    /// CSS color filters of this picture alone, applied while sampling it.
+    pub color_matrix: Option<ColorMatrix>,
 }
 
 /// Parameters for a CSS `backdrop-filter: blur(r)` pass.  The draw command
@@ -479,6 +435,8 @@ pub struct EmbedDrawParams {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BackdropBlurDrawParams {
     pub blur_radius: f64,
+    /// Turns the blurred area, not the picture behind it.
+    pub rotation_degrees: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -496,4 +454,24 @@ pub enum DrawCommandParams {
     BackdropBlur(BackdropBlurDrawParams),
     #[default]
     None,
+}
+
+impl DrawCommandParams {
+    /// How far the draw itself is turned clockwise about its center, inside
+    /// any composite group.
+    pub fn rotation_degrees(&self) -> f64 {
+        let degrees = match self {
+            Self::Image(params) => params.rotation_degrees,
+            Self::Embed(params) => params.rotation_degrees,
+            Self::Character(params) => params.rotation_degrees,
+            Self::Panel(params) => params.rotation_degrees,
+            Self::BackdropBlur(params) => params.rotation_degrees,
+            _ => 0.0,
+        };
+        if degrees.is_finite() {
+            degrees
+        } else {
+            0.0
+        }
+    }
 }

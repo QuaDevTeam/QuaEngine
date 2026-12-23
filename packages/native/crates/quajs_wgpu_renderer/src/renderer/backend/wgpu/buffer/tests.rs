@@ -104,6 +104,7 @@ fn text_style(
     padding: EdgeInsetsDrawParam,
 ) -> WgpuNativeRenderTextStyle {
     WgpuNativeRenderTextStyle {
+        stretch_x: 1.0,
         inline: None,
         font_family: vec!["Inter".to_string()],
         font_size,

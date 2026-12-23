@@ -52,6 +52,7 @@
     "runtime/*.cs",
     "runtime/Cargo.lock",
     "runtime/Cargo.toml",
+    "runtime/Resources",
     "runtime/src",
     "unity-package.json"
   ],

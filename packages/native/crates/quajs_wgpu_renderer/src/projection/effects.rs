@@ -108,9 +108,24 @@ fn apply_shake(graph: &mut RenderGraph, effect: &EffectProjection) {
         return;
     }
     let target = effect.target.as_deref().unwrap_or("stage");
+    // Groups are shared, so one node alone cannot move their clips.
+    let everything = matches!(target, "screen" | "stage" | "stage:main");
     for command in graph.commands_mut() {
         if !effect_targets_command(target, command) {
             continue;
+        }
+        // The offset is on the stage. Find it in the space of the command.
+        let (mut x, mut y) = (x, y);
+        for group in &mut command.composite_groups {
+            if everything {
+                for clip in &mut group.clip_bounds {
+                    translate_and_scale_rect(clip, x, y, scale);
+                }
+            }
+            let origin = group.local_point([0.0, 0.0]);
+            if let (Some(from), Some(to)) = (origin, group.local_point([x, y])) {
+                (x, y) = (to[0] - from[0], to[1] - from[1]);
+            }
         }
         translate_and_scale_rect(&mut command.bounds, x, y, scale);
         for clip in &mut command.clip_bounds {
@@ -213,6 +228,7 @@ mod tests {
     use super::*;
     use crate::projection::background::BackgroundProjection;
     use crate::projection::view::{build_view_render_graph, ViewProjection};
+    use crate::render_graph::DrawCompositeGroup;
     use crate::stage_layout::{
         resolve_stage_layout, StageContainerInput, ViewLayoutInput, ViewLayoutOrientation,
     };
@@ -286,5 +302,46 @@ mod tests {
             .unwrap();
         assert_eq!(background.bounds.x, 12.0);
         assert_eq!(background.bounds.y, -8.0);
+    }
+
+    #[test]
+    fn shake_moves_a_turned_picture_by_the_stage_offset() {
+        let mut graph = RenderGraph::new(layout());
+        let clip = LogicalRect {
+            x: 100.0,
+            y: 100.0,
+            width: 300.0,
+            height: 200.0,
+        };
+        let mut command = DrawCommand::new(
+            "ui:menu:card",
+            RenderPlane::Screen,
+            DrawCommandKind::Rect,
+            LogicalRect {
+                x: 150.0,
+                y: 120.0,
+                width: 80.0,
+                height: 40.0,
+            },
+        );
+        command.composite_groups.push(DrawCompositeGroup {
+            id: "ui:menu:card".into(),
+            transform: DrawCompositeGroup::rotation(command.bounds.center(), 90.0, [0.0; 2]),
+            clip_bounds: vec![clip],
+            ..Default::default()
+        });
+        let before = command.stage_bounds();
+        graph.push(command);
+        let mut shake = effect("shake");
+        shake.target = Some("screen".into());
+        shake.x = Some(12.0);
+        shake.y = Some(-8.0);
+        apply_shake(&mut graph, &shake);
+        let command = &graph.commands()[0];
+        let after = command.stage_bounds();
+        assert!((after.x - before.x - 12.0).abs() < 1e-9);
+        assert!((after.y - before.y + 8.0).abs() < 1e-9);
+        let moved = command.composite_groups[0].clip_bounds[0];
+        assert_eq!((moved.x, moved.y), (112.0, 92.0));
     }
 }

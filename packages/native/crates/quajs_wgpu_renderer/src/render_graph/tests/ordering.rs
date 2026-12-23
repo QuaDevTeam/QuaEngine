@@ -100,3 +100,26 @@ fn a_high_scene_z_does_not_outrank_a_negative_screen_z() {
     assert_eq!(graph.commands()[1].id, "screen");
     assert_eq!(graph.hit_test(x, y).unwrap().id, "screen");
 }
+
+#[test]
+fn a_nodes_group_does_not_move_the_main_command_with_the_same_id() {
+    let mut graph = RenderGraph::new(test_layout());
+    let group = DrawCompositeGroup {
+        id: "ui:settings:card".into(),
+        opacity: 0.5,
+        ..Default::default()
+    };
+    let ids = [
+        "ui:settings:card:box-shadow",
+        "ui:settings:card:background-image",
+        "ui:settings:card",
+        "ui:settings:label",
+    ];
+    graph.extend(ids.map(|id| {
+        let mut command = command(id, RenderPlane::Screen, DrawCommandKind::Rect);
+        command.composite_groups.push(group.clone());
+        command
+    }));
+    let order: Vec<_> = graph.commands().iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(order, ids);
+}

@@ -373,9 +373,10 @@ impl NativeWindowSmokeInputState {
         else {
             return Ok(false);
         };
+        let bounds = command.stage_bounds();
         let logical = StageLogicalPoint {
-            x: command.bounds.x + command.bounds.width / 2.0,
-            y: command.bounds.y + command.bounds.height / 2.0,
+            x: bounds.x + bounds.width / 2.0,
+            y: bounds.y + bounds.height / 2.0,
         };
         let hit = frame.graph.hit_test(logical.x, logical.y);
         if hit.is_none_or(|hit| hit.id != command_id) {
@@ -430,9 +431,10 @@ impl NativeWindowSmokeInputState {
         else {
             return Ok(false);
         };
+        let bounds = command.stage_bounds();
         let logical = StageLogicalPoint {
-            x: command.bounds.x + command.bounds.width / 2.0,
-            y: command.bounds.y + command.bounds.height / 2.0,
+            x: bounds.x + bounds.width / 2.0,
+            y: bounds.y + bounds.height / 2.0,
         };
         let layout = frame.graph.layout;
         let client =

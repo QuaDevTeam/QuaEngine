@@ -1,3 +1,9 @@
+use std::borrow::Cow;
+use std::ops::Deref;
+
+use quaui::motion::Frame;
+use quaui::renderer::PaintNode;
+
 use crate::projection::common::{is_safe_native_dispatch_identifier, PackageProvenance};
 use crate::render_graph::{
     DrawCommand, LogicalRect, RendererIntent, UiControlDrawParam, UiControlOptionDrawParam,
@@ -7,9 +13,61 @@ use crate::render_graph::{
 
 use super::super::types::{
     UiIntentProjection, UiOverlayProjection, UiSurfaceControlProjection, UiSurfaceNodeProjection,
+    UiSurfaceNodeRect, UiSurfaceResolvedStyle,
 };
 
-pub(super) use quaui::renderer::Offset as SurfaceNodeOffset;
+/// One surface node as it is painted now, in stage units: its transition frame
+/// or interaction state, magnified by its own `scale` and those around it.
+/// Everything else is read from the authored node.
+#[derive(Clone)]
+pub(super) struct StageNode<'a> {
+    node: &'a UiSurfaceNodeProjection,
+    pub bounds: LogicalRect,
+    pub style: Cow<'a, UiSurfaceResolvedStyle>,
+    pub opacity: f32,
+    pub magnification: [f64; 2],
+    border_box: UiSurfaceNodeRect,
+}
+
+impl<'a> StageNode<'a> {
+    pub fn new<C>(entry: &PaintNode<'a, C>, frame: Frame<'a>) -> Self {
+        let scale = entry.magnification();
+        let border_box = entry.bounds();
+        Self {
+            node: entry.node,
+            bounds: logical_rect(border_box),
+            style: if scale.is_identity() {
+                frame.style
+            } else {
+                Cow::Owned(frame.style.magnified(scale).into_owned())
+            },
+            opacity: frame.opacity,
+            magnification: [scale.x, scale.y],
+            border_box,
+        }
+    }
+
+    /// The resting style, before any scale.
+    pub fn authored_style(&self) -> &UiSurfaceResolvedStyle {
+        &self.node.style
+    }
+
+    pub fn padding_box(&self) -> LogicalRect {
+        logical_rect(self.style.padding_box(self.border_box))
+    }
+
+    pub fn content_box(&self) -> LogicalRect {
+        logical_rect(self.style.content_box(self.border_box))
+    }
+}
+
+impl Deref for StageNode<'_> {
+    type Target = UiSurfaceNodeProjection;
+
+    fn deref(&self) -> &UiSurfaceNodeProjection {
+        self.node
+    }
+}
 
 pub(super) fn renderer_intent(
     overlay: &UiOverlayProjection,
@@ -212,13 +270,10 @@ fn is_projectable_native_ui_intent_event(event: &str) -> bool {
     matches!(event, "ui/intent" | "choice/select")
 }
 
-pub(super) fn node_rect(
-    rect: super::super::types::UiSurfaceNodeRect,
-    offset: SurfaceNodeOffset,
-) -> LogicalRect {
+pub(super) fn logical_rect(rect: UiSurfaceNodeRect) -> LogicalRect {
     LogicalRect {
-        x: rect.x + offset.x,
-        y: rect.y + offset.y,
+        x: rect.x,
+        y: rect.y,
         width: rect.width,
         height: rect.height,
     }

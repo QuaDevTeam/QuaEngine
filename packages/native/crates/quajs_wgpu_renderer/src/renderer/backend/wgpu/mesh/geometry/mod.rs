@@ -1,5 +1,6 @@
 mod clip;
 mod fit;
+mod tile;
 mod types;
 mod uv;
 mod vertices;
@@ -10,6 +11,9 @@ use super::vertex::WgpuNativeRenderVertex;
 
 use clip::media_scissor;
 use fit::media_vertex_rect;
+pub(super) use fit::primitive_rect;
+pub(super) use tile::tile_repeat;
+use tile::tiled;
 use uv::texture_uv_rect;
 use vertices::{
     apply_uv_flip_horizontal, apply_uv_flip_vertical, character_flip_horizontal, flip_vertical,
@@ -52,12 +56,12 @@ pub(super) fn primitive_geometry(
     } else {
         primitive
     };
-    let vertex_rect = media_vertex_rect(primitive, texture_size);
-    let mut vertices = quad_vertices(
-        vertex_rect,
-        texture_uv_rect(primitive),
-        rotation_degrees(primitive),
-    );
+    let mut vertex_rect = media_vertex_rect(primitive, texture_size);
+    let mut uv = texture_uv_rect(primitive);
+    if let Some(repeat) = tile_repeat(primitive) {
+        (vertex_rect, uv) = tiled(vertex_rect, primitive_rect(primitive), repeat);
+    }
+    let mut vertices = quad_vertices(vertex_rect, uv, rotation_degrees(primitive));
     if character_flip_horizontal(primitive) {
         apply_uv_flip_horizontal(&mut vertices);
     }

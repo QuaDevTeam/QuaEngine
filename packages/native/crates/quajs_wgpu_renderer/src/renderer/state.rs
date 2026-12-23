@@ -12,6 +12,7 @@ mod frame;
 mod navigation;
 pub use navigation::{FocusAction, FocusResult};
 mod input;
+mod interaction;
 mod lifecycle;
 
 #[derive(Clone, Debug, Default)]
@@ -30,6 +31,8 @@ pub struct NativeRendererState {
     video_backend_frame_resources: VideoBackendFrameResourceMap,
     // Resource bindings used to prepare the current graph, before media sync.
     frame_video_resources: VideoBackendFrameResourceMap,
+    interactive: Option<interaction::InteractiveView>,
+    clock: interaction::UiClock,
 }
 
 impl NativeRendererState {
@@ -55,15 +58,6 @@ impl NativeRendererState {
 
     pub fn pointer_interaction(&self) -> &NativePointerInteractionState {
         &self.pointer_interaction
-    }
-
-    pub fn has_active_interaction_transition(&self) -> bool {
-        self.frame.as_ref().is_some_and(|frame| {
-            crate::renderer::interaction_feedback::interaction_transition_active(
-                frame,
-                &self.pointer_interaction,
-            )
-        })
     }
 
     pub fn audio_backend_tracks(&self) -> &AudioBackendTrackStateMap {

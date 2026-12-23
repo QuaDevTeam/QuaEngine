@@ -55,6 +55,7 @@ fn run(text: &str, size: f64) -> InlineTextRun {
 }
 fn style(blocks: Vec<Vec<InlineTextRun>>) -> WgpuNativeRenderTextStyle {
     WgpuNativeRenderTextStyle {
+        stretch_x: 1.0,
         inline: Some(InlineTextDrawParams {
             blocks: blocks
                 .into_iter()

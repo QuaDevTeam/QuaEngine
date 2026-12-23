@@ -206,11 +206,7 @@ fn frame_json() -> Value {
                                     "bounds": { "x": 1060, "y": 140, "width": 640, "height": 800 },
                                     "zIndex": 2,
                                     "style": {
-                                        "filter": {
-                                            "brightness": 1.0,
-                                            "saturate": 1.0,
-                                            "invert": 1.0
-                                        }
+                                        "filter": [{ "name": "invert", "value": 1.0 }]
                                     },
                                     "embed": {}
                                 }

@@ -259,6 +259,31 @@ namespace QuaEngine.Unity
             if (stopRequested) StopModule();
         }
 
+        // Blurred nodes and turned clips draw through textures, the innermost first.
+        void LateUpdate()
+        {
+            if (!root) return;
+            var outer = canvas.rootCanvas;
+            float pixels = outer.scaleFactor * Mathf.Abs(root.Rect.lossyScale.x / Mathf.Max(.0001f, Mathf.Abs(outer.transform.lossyScale.x)));
+            // Outermost first: a turned clip inside a group no longer turns on its canvas.
+            var groups = nodes.Values.Where(n => n && n != root && n.MayGroup).Select(n => (node: n, depth: n.Depth)).OrderBy(n => n.depth).ToArray()
+                .Where(n => n.node.UpdateGroup(pixels)).ToArray();
+            if (groups.Length == 0) return;
+            Canvas.ForceUpdateCanvases();
+            foreach (var item in groups.OrderByDescending(n => n.depth)) item.node.DrawGroup();
+        }
+
+        Shader showShader, blurShader;
+        internal bool FilterShaders(out Shader show, out Shader blur)
+        {
+            if (!showShader) showShader = Resources.Load<Shader>("QuaProjection");
+            if (!blurShader) blurShader = Resources.Load<Shader>("QuaBlur");
+            show = showShader; blur = blurShader;
+            if (show && blur && show.isSupported && blur.isSupported) return true;
+            WarnOnce("filter-shaders", "QuaEngine filter shaders are missing or unsupported; filters are not drawn.");
+            return false;
+        }
+
         void OnGUI()
         {
             if (vm == null || !captureInput || !root) return;
@@ -340,11 +365,11 @@ namespace QuaEngine.Unity
                     if (nodes.ContainsKey(id)) throw new InvalidOperationException("Duplicate projection node " + id);
                     var item = new GameObject(args.Value<string>("name") ?? id, typeof(RectTransform)).AddComponent<ProjectionNode>();
                     item.gameObject.layer = gameObject.layer;
-                    item.Initialize(this, id, args.Value<string>("kind")); item.Rect.SetParent(nodes[args.Value<string>("parent") ?? "root"].Rect, false); nodes.Add(id, item);
+                    item.Initialize(this, id, args.Value<string>("kind")); item.SetParent(nodes[args.Value<string>("parent") ?? "root"]); nodes.Add(id, item);
                     if (item.Kind == "stage") stage = item; break;
                 case "node_destroy": if (node && node != root) RemoveNode(node); break;
-                case "node_clear": if (node) foreach (var child in nodes.Values.Where(n => n && n.Rect.parent == node.Rect).ToArray()) RemoveNode(child); break;
-                case "node_parent": if (node && node != root) node.Rect.SetParent(args["parent"] == null ? null : nodes[args.Value<string>("parent")].Rect, false); break;
+                case "node_clear": if (node) foreach (var child in Children(node).ToArray()) RemoveNode(child); break;
+                case "node_parent": if (node && node != root) node.SetParent(args["parent"] == null ? null : nodes[args.Value<string>("parent")]); break;
                 case "node_visible": if (node) node.gameObject.SetActive(args.Value<bool>("visible")); break;
                 case "node_transform": if (node) node.ApplyTransform((JObject)args["transform"]); break;
                 case "node_text": if (node) node.ApplyText(args.Value<string>("text") ?? "", args["style"] as JObject ?? new JObject(), args.Value<bool?>("rich") ?? false); break;
@@ -602,11 +627,12 @@ namespace QuaEngine.Unity
 
         JToken Hit(ProjectionNode node, Vector3 point, JObject options)
         {
-            if (!node || !node.gameObject.activeInHierarchy) return null;
+            if (!node || !node.gameObject.activeInHierarchy || !node.Place.gameObject.activeInHierarchy) return null;
+            point = node.Enter(point);
             Vector2 local = node.Rect.InverseTransformPoint(point);
             bool contains = node.Rect.rect.Contains(local);
             if (node.GetComponent<RectMask2D>() && !contains) return null;
-            foreach (var child in nodes.Values.Where(n => n && n.Rect.parent == node.Rect).OrderByDescending(n => n.Rect.GetSiblingIndex())) { var found = Hit(child, point, options); if (found != null) return found; }
+            foreach (var child in Children(node).OrderByDescending(n => n.Place.GetSiblingIndex())) { var found = Hit(child, point, options); if (found != null) return found; }
             if (!contains || node == root) return null;
             if (options.Value<string>("metadataKey") is string key && node.Metadata[key] == null) return null;
             if (options["metadataKeys"] is JArray names && !names.Any(name => node.Metadata[name.Value<string>()] != null)) return null;
@@ -656,7 +682,8 @@ namespace QuaEngine.Unity
         static void ValidateRelative(string path) { if (string.IsNullOrEmpty(path) || path.Contains('\\') || path.Contains(':') || path.Contains('\0') || path.Split('/').Any(part => part == "" || part == "." || part == "..")) throw new InvalidDataException("Invalid module-relative path"); }
         static void MoveFile(string source, string destination) { Directory.CreateDirectory(Path.GetDirectoryName(destination)); if (File.Exists(destination)) File.Replace(source, destination, null); else File.Move(source, destination); }
         static void AtomicWrite(string path, byte[] bytes) { Directory.CreateDirectory(Path.GetDirectoryName(path)); string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp"; try { File.WriteAllBytes(temp, bytes); MoveFile(temp, path); } finally { if (File.Exists(temp)) File.Delete(temp); } }
-        void RemoveNode(ProjectionNode node) { foreach (var child in nodes.Values.Where(n => n && n.Rect.parent == node.Rect).ToArray()) RemoveNode(child); nodes.Remove(node.Id); node.gameObject.SetActive(false); Destroy(node.gameObject); }
+        internal IEnumerable<ProjectionNode> Children(ProjectionNode parent) => nodes.Values.Where(n => n && n.Parent == parent);
+        void RemoveNode(ProjectionNode node) { foreach (var child in Children(node).ToArray()) RemoveNode(child); nodes.Remove(node.Id); node.DropGroup(true); node.gameObject.SetActive(false); Destroy(node.gameObject); }
         bool IsAudioClipReferenced(AudioClip clip)
         {
             if (!clip) return false;
@@ -669,7 +696,7 @@ namespace QuaEngine.Unity
             foreach (var mountId in mountedEmbeds.Keys.ToArray()) DisposeEmbedMount(mountId);
             mountedEmbeds.Clear();
             foreach (var item in audio.Values) { if (item.hrtfFilter && item.hrtfFilter.hrtfHandle != 0) { var h = item.hrtfFilter.hrtfHandle; item.hrtfFilter.hrtfHandle = 0; NativeVm.DestroyHrtf(h); } if (item.source) { item.source.Stop(); Destroy(item.source.gameObject); } } audio.Clear();
-            foreach (var node in nodes.Values.Where(n => n && n != root).ToArray()) if (node) Destroy(node.gameObject);
+            foreach (var node in nodes.Values.Where(n => n && n != root).ToArray()) if (node) { node.DropGroup(true); Destroy(node.gameObject); }
             var nonOwnedClips = new HashSet<AudioClip>();
             foreach (var resource in resources.Values)
             {

@@ -27,14 +27,8 @@ fn focus_center(graph: &RenderGraph, command: &DrawCommand) -> Option<(f64, f64)
     if bounds.width >= graph.layout.logical_width && bounds.height >= graph.layout.logical_height {
         return None;
     }
-    let (mut x, mut y) = (
-        bounds.x + bounds.width * 0.5,
-        bounds.y + bounds.height * 0.5,
-    );
-    for group in command.composite_groups.iter().rev() {
-        let [a, b, c, d, tx, ty] = group.transform;
-        (x, y) = (a * x + c * y + tx, b * x + d * y + ty);
-    }
+    let [x, y] = bounds.center();
+    let [x, y] = command.stage_point(x, y);
     if !(0.0..graph.layout.logical_width).contains(&x)
         || !(0.0..graph.layout.logical_height).contains(&y)
     {
@@ -48,6 +42,12 @@ fn focus_center(graph: &RenderGraph, command: &DrawCommand) -> Option<(f64, f64)
 
 impl NativeRendererState {
     pub fn navigate_focus(&mut self, action: FocusAction) -> FocusResult {
+        let result = self.move_focus(action);
+        self.refresh_interaction();
+        result
+    }
+
+    fn move_focus(&mut self, action: FocusAction) -> FocusResult {
         let Some(frame) = self.frame.as_ref() else {
             return FocusResult::Unhandled;
         };
@@ -124,7 +124,7 @@ impl NativeRendererState {
             FocusAction::Next | FocusAction::Right => focused.map_or(0, |i| (i + 1) % len),
         };
         let (command, _, _, intent) = &targets[index];
-        self.pointer_interaction.focus_command(&command.id);
+        self.pointer_interaction.focus_command(&command.id, true);
         if matches!(action, FocusAction::Activate) {
             if let Some(control) = command.control.as_ref() {
                 if matches!(control.parts, UiControlPartsDrawParam::Switch { .. }) {

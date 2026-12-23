@@ -132,10 +132,7 @@ fn append_select_menu(
         panel.id = format!("{}::option:{}::panel", command.id, index);
         panel.bounds = bounds;
         // Popup is a transient top-level surface, outside the owner Scroll clip.
-        panel.clip_bounds.clear();
-        panel.rounded_clips.clear();
-        panel.interaction_variants.clear();
-        panel.interaction_group_id = None;
+        leave_clips(&mut panel);
         panel.z_index = command.z_index.saturating_add(100 + index as i32 * 2);
         panel.interactive = false;
         panel.control = None;
@@ -172,10 +169,7 @@ fn append_select_menu(
             text.bounds = bounds;
             text.bounds.x += 12.0;
             text.bounds.width = (text.bounds.width - 24.0).max(0.0);
-            text.clip_bounds.clear();
-            text.rounded_clips.clear();
-            text.interaction_variants.clear();
-            text.interaction_group_id = None;
+            leave_clips(&mut text);
             text.z_index = command.z_index.saturating_add(101 + index as i32 * 2);
             text.interactive = false;
             text.control = None;
@@ -183,6 +177,27 @@ fn append_select_menu(
                 params.text = option.label.clone();
             }
             output.push(text);
+        }
+    }
+}
+
+/// A turned group has the clips around it, so a popup needs a copy without.
+fn leave_clips(command: &mut DrawCommand) {
+    command.clip_bounds.clear();
+    command.rounded_clips.clear();
+    let clipped = command.composite_groups.iter().position(|group| {
+        group.is_moved() && !(group.clip_bounds.is_empty() && group.rounded_clips.is_empty())
+    });
+    let Some(first) = clipped else {
+        return;
+    };
+    let groups = &mut command.composite_groups[first..];
+    groups[0].z_index = groups[0].z_index.saturating_add(100);
+    for group in groups {
+        group.id.push_str("::popup");
+        if group.is_moved() {
+            group.clip_bounds.clear();
+            group.rounded_clips.clear();
         }
     }
 }

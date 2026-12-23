@@ -69,15 +69,8 @@ pub(super) fn apply(graph: &mut RenderGraph, shaders: &[RenderLayerShader]) {
                     cmd.bounds,
                     &fx.shader,
                 )
-                .with_shader_clips(&cmd.clip_bounds, &cmd.rounded_clips);
-                cmd.composite_groups.push(group.clone());
-                for variant in cmd.interaction_variants.values_mut() {
-                    variant.composite_groups.push(
-                        group
-                            .clone()
-                            .with_shader_clips(&cmd.clip_bounds, &variant.rounded_clips),
-                    );
-                }
+                .with_clips(&cmd.clip_bounds, &cmd.rounded_clips);
+                cmd.composite_groups.push(group);
             }
         }
     }
@@ -98,9 +91,6 @@ pub(super) fn apply(graph: &mut RenderGraph, shaders: &[RenderLayerShader]) {
             );
             for cmd in graph.commands_mut().iter_mut().filter(|c| c.plane == id) {
                 cmd.composite_groups.insert(0, group.clone());
-                for variant in cmd.interaction_variants.values_mut() {
-                    variant.composite_groups.insert(0, group.clone());
-                }
             }
         }
     }
@@ -121,46 +111,45 @@ pub(super) fn apply_groups(graph: &mut RenderGraph, shaders: &[RenderLayerShader
                         c.composite_groups[scope + 1..]
                             .iter()
                             .rev()
-                            .fold(point, |[x, y], g| {
-                                let [a, b, c, d, tx, ty] = g.transform;
-                                [a * x + c * y + tx, b * x + d * y + ty]
-                            })
+                            .fold(point, |point, g| g.outer_point(point))
                     });
                     Some(LogicalRect::from_corners(points))
                 })
-                .reduce(|a, b| {
-                    let x = a.x.min(b.x);
-                    let y = a.y.min(b.y);
-                    LogicalRect {
-                        x,
-                        y,
-                        width: (a.x + a.width).max(b.x + b.width) - x,
-                        height: (a.y + a.height).max(b.y + b.height) - y,
-                    }
-                });
+                .reduce(LogicalRect::union);
             let Some(area) = area else { continue };
-            let mut members = graph
-                .commands()
-                .iter()
-                .filter(|c| c.composite_groups.iter().any(|g| &g.id == id));
-            let first = members.next().unwrap();
-            let mut clips = first.clip_bounds.clone();
-            let mut rounded = first.rounded_clips.clone();
-            for command in members {
-                clips.retain(|clip| command.clip_bounds.contains(clip));
-                rounded.retain(|clip| command.rounded_clips.contains(clip));
+            // The clips that every member has in the space of the group.
+            let mut members = graph.commands().iter().filter_map(|c| {
+                let scope = c.composite_groups.iter().position(|g| &g.id == id)?;
+                Some(
+                    c.composite_groups[scope + 1..]
+                        .iter()
+                        .find(|g| g.is_moved())
+                        .map_or((&c.clip_bounds, &c.rounded_clips), |g| {
+                            (&g.clip_bounds, &g.rounded_clips)
+                        }),
+                )
+            });
+            let (mut clips, mut rounded) = members
+                .next()
+                .map(|(clips, rounded)| (clips.clone(), rounded.clone()))
+                .unwrap();
+            for (member_clips, member_rounded) in members {
+                clips.retain(|clip| member_clips.contains(clip));
+                rounded.retain(|clip| member_rounded.contains(clip));
             }
             let group =
                 DrawCompositeGroup::shader(format!("shader:group:{}", fx.id), 0, area, &fx.shader)
-                    .with_shader_clips(&clips, &rounded);
+                    .with_clips(&clips, &rounded);
             for cmd in graph.commands_mut() {
-                if let Some(i) = cmd.composite_groups.iter().position(|g| &g.id == id) {
+                // A node's earlier filter passes are groups inside its own
+                // one. The shader draws what they filter.
+                let passes = format!("{id}:filter-");
+                if let Some(i) = cmd
+                    .composite_groups
+                    .iter()
+                    .rposition(|g| &g.id == id || g.id.starts_with(&passes))
+                {
                     cmd.composite_groups.insert(i + 1, group.clone());
-                    for variant in cmd.interaction_variants.values_mut() {
-                        if let Some(i) = variant.composite_groups.iter().position(|g| &g.id == id) {
-                            variant.composite_groups.insert(i + 1, group.clone());
-                        }
-                    }
                 }
             }
         }

@@ -25,7 +25,44 @@ use placeholder::{
     text_decoration_rect,
 };
 
+/// Lay out text at its font size, then stretch it to fill `bounds`.
 pub(super) fn text_placeholder_geometry(
+    bounds: WgpuPhysicalRect,
+    text: &str,
+    style: &WgpuNativeRenderTextStyle,
+    color: [f32; 4],
+    opacity: f32,
+    font_atlases: &FontBackendAtlasLayoutMap,
+) -> Option<(WgpuNativeRenderBufferGeometry, Option<ResourceId>)> {
+    let stretch = style.stretch_x;
+    if stretch == 1.0 || stretch.is_nan() || stretch <= 0.0 {
+        return unstretched_text_geometry(bounds, text, style, color, opacity, font_atlases);
+    }
+    let mut inner = style.clone();
+    inner.padding.left /= stretch;
+    inner.padding.right /= stretch;
+    let width = (f64::from(bounds.width) / stretch).ceil() as u32;
+    let (mut geometry, resource_id) = unstretched_text_geometry(
+        WgpuPhysicalRect { width, ..bounds },
+        text,
+        &inner,
+        color,
+        opacity,
+        font_atlases,
+    )?;
+    let left = f64::from(bounds.x);
+    let place = |x: f64| left + (x - left) * stretch;
+    for vertex in &mut geometry.vertices {
+        vertex.position[0] = place(f64::from(vertex.position[0])) as f32;
+    }
+    let painted = &mut geometry.physical_bounds;
+    let right = place(f64::from(painted.x) + f64::from(painted.width)).ceil();
+    painted.x = place(f64::from(painted.x)).floor().max(0.0) as u32;
+    painted.width = (right as u32).saturating_sub(painted.x);
+    Some((geometry, resource_id))
+}
+
+fn unstretched_text_geometry(
     bounds: WgpuPhysicalRect,
     text: &str,
     style: &WgpuNativeRenderTextStyle,

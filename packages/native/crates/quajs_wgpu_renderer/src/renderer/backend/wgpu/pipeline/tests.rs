@@ -70,6 +70,7 @@ fn texture(asset_name: &str) -> WgpuNativeRenderPaint {
 
 fn text_style() -> WgpuNativeRenderTextStyle {
     WgpuNativeRenderTextStyle {
+        stretch_x: 1.0,
         inline: None,
         font_family: vec!["Qua Sans".to_string()],
         font_size: 24.0,

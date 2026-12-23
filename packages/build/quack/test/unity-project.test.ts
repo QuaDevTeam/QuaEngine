@@ -92,6 +92,8 @@ export async function bootstrap(services) {
       expect((await readdir(join(content, 'qua'))).some(name => name.endsWith('.qpk.bytes'))).toBe(true)
       const host = await readFile(join(result.embeddedPackage, 'Runtime/QuaEngineHost.cs'), 'utf8')
       expect(host).not.toContain('Application.Quit(')
+      for (const file of ['ProjectionGroup.cs', 'Resources/QuaProjection.shader', 'Resources/QuaBlur.shader'])
+        expect(await readFile(join(result.embeddedPackage, 'Runtime', `${file}.meta`), 'utf8')).toMatch(/guid: [0-9a-f]{32}/)
       const setup = await readFile(join(result.embeddedPackage, 'Editor/GeneratedProject.cs'), 'utf8')
       expect(setup).toContain('.qua-generated.json')
       expect(setup).toContain('LoadAssetAtPath<Texture2D>("Assets/AppIcon.png")')

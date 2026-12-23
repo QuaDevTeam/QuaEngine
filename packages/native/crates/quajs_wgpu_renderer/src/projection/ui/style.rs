@@ -1,7 +1,7 @@
 use quaui::paint::resolve_positive_number;
 pub use quaui::paint::{
     resolve_border_radius, resolve_border_width, resolve_corner_radii, resolve_font_size,
-    resolve_image_filter, resolve_letter_spacing, resolve_line_height, resolve_rotate_deg,
+    resolve_letter_spacing, resolve_line_height, resolve_rotate_deg,
 };
 
 use crate::projection::common::is_safe_native_asset_ref;
@@ -15,11 +15,11 @@ use crate::render_graph::{
 };
 
 use super::types::{
-    UiSurfaceBackgroundPositionProjection, UiSurfaceBorderStyleProjection,
-    UiSurfaceFontStyleProjection, UiSurfaceImageProjection, UiSurfaceObjectFitProjection,
-    UiSurfaceResolvedStyle, UiSurfaceTextAlignProjection, UiSurfaceTextDecorationProjection,
-    UiSurfaceTextOverflowProjection, UiSurfaceTextTransformProjection,
-    UiSurfaceWhiteSpaceProjection,
+    UiSurfaceBackgroundPositionProjection, UiSurfaceBackgroundRepeatProjection,
+    UiSurfaceBorderStyleProjection, UiSurfaceFontStyleProjection, UiSurfaceImageProjection,
+    UiSurfaceObjectFitProjection, UiSurfaceResolvedStyle, UiSurfaceTextAlignProjection,
+    UiSurfaceTextDecorationProjection, UiSurfaceTextOverflowProjection,
+    UiSurfaceTextTransformProjection, UiSurfaceWhiteSpaceProjection,
 };
 
 pub fn resolve_background_color(style: &UiSurfaceResolvedStyle, fallback: &str) -> String {
@@ -49,6 +49,16 @@ pub fn resolve_background_position(
     fallback: MediaOrigin,
 ) -> MediaOrigin {
     resolve_media_origin(style.background_position, fallback)
+}
+
+/// Whether the image repeats horizontally and vertically.
+pub fn resolve_background_repeat(style: &UiSurfaceResolvedStyle) -> [bool; 2] {
+    use UiSurfaceBackgroundRepeatProjection as Repeat;
+    let repeat = style.background_repeat.unwrap_or(Repeat::Repeat);
+    [
+        matches!(repeat, Repeat::Repeat | Repeat::RepeatX),
+        matches!(repeat, Repeat::Repeat | Repeat::RepeatY),
+    ]
 }
 
 pub fn resolve_text_color(style: &UiSurfaceResolvedStyle, fallback: &str) -> String {

@@ -548,7 +548,7 @@ fn css_pipeline_planner_skips_offscreen_compositor_and_effect_shaders_when_unuse
                                                 "bounds": { "x": 40.0, "y": 40.0, "width": 320.0, "height": 240.0 },
                                                 "style": {
                                                     "opacity": 0.9,
-                                                    "filter": { "brightness": 1.0, "saturate": 1.0, "invert": 1.0 }
+                                                    "filter": [{ "name": "invert", "value": 1.0 }]
                                                 }
                                             }
                                         },
@@ -650,7 +650,7 @@ fn css_pipeline_planner_skips_offscreen_compositor_and_effect_shaders_when_unuse
                                     "visible": true,
                                     "bounds": { "x": 40.0, "y": 40.0, "width": 320.0, "height": 240.0 },
                                     "style": {
-                                        "filter": { "brightness": 1.0, "saturate": 1.0, "invert": 1.0 }
+                                        "filter": [{ "name": "invert", "value": 1.0 }]
                                     },
                                     "embed": {}
                                 },

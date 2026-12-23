@@ -142,7 +142,7 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
     // Managed sources share runtime/ with the Rust crate in the source package.
     // Copy explicitly: Runtime/ only appeared to work on case-insensitive macOS.
     await mkdir(join(packageDir, 'Runtime'), { recursive: true })
-    for (const file of ['QuaEngineHost.cs', 'NativeVm.cs', 'ProjectionNode.cs', 'QuaEngine.Unity.asmdef'])
+    for (const file of ['QuaEngineHost.cs', 'NativeVm.cs', 'ProjectionNode.cs', 'ProjectionGroup.cs', 'QuaEngine.Unity.asmdef', 'Resources/QuaProjection.shader', 'Resources/QuaBlur.shader'])
       await cp(join(hostPackage, 'runtime', file), join(packageDir, 'Runtime', file))
     await cp(join(hostPackage, 'Editor'), join(packageDir, 'Editor'), { recursive: true })
     await cp(join(hostPackage, 'unity-package.json'), join(packageDir, 'package.json'))
@@ -207,6 +207,12 @@ async function buildNativePlugin(root: string, hostPackage: string, packageDir: 
   await writeFile(`${destination}.meta`, `fileFormatVersion: 2\nguid: ${sha256(`unity/${file}/${platform}/${arch}`).slice(0, 32)}\nPluginImporter:\n  externalObjects: {}\n  serializedVersion: 2\n  isPreloaded: 0\n  isOverridable: 0\n  isExplicitlyReferenced: 0\n  validateReferences: 1\n  platformData:\n  - first:\n      Any: \n    second:\n      enabled: 0\n      settings: {}\n  - first:\n      Editor: Editor\n    second:\n      enabled: 1\n      settings: {CPU: ${cpu}, OS: ${os}}\n  - first:\n      Standalone: ${standalone}\n    second:\n      enabled: 1\n      settings: {CPU: ${cpu}}\n`)
 }
 
+const UNITY_IMPORTERS: Record<string, string | undefined> = {
+  '.cs': 'MonoImporter:\n  externalObjects: {}\n  serializedVersion: 2\n  defaultReferences: []\n  executionOrder: 0\n  icon: {instanceID: 0}',
+  '.asmdef': 'AssemblyDefinitionImporter:\n  externalObjects: {}',
+  '.shader': 'ShaderImporter:\n  externalObjects: {}\n  defaultTextures: []\n  nonModifiableTextures: []',
+}
+
 async function emitStableUnityMetadata(directory: string, prefix = ''): Promise<void> {
   for (const item of await readdir(directory, { withFileTypes: true })) {
     if (item.name.endsWith('.meta') || item.name.endsWith('~'))
@@ -216,8 +222,8 @@ async function emitStableUnityMetadata(directory: string, prefix = ''): Promise<
     if (item.isDirectory()) {
       await emitStableUnityMetadata(file, name)
     }
-    else if (item.name.endsWith('.cs') || item.name.endsWith('.asmdef')) {
-      const importer = item.name.endsWith('.cs') ? 'MonoImporter:\n  externalObjects: {}\n  serializedVersion: 2\n  defaultReferences: []\n  executionOrder: 0\n  icon: {instanceID: 0}' : 'AssemblyDefinitionImporter:\n  externalObjects: {}'
+    else if (UNITY_IMPORTERS[extname(item.name)]) {
+      const importer = UNITY_IMPORTERS[extname(item.name)]
       await writeFile(`${file}.meta`, `fileFormatVersion: 2\nguid: ${sha256(`com.quajs.unity-host${name}`).slice(0, 32)}\n${importer}\n`)
     }
   }

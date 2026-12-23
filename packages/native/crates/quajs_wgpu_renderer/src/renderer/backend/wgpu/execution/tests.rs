@@ -95,6 +95,7 @@ fn metadata() -> NativeBackendDrawCommandMetadata {
         },
         opacity: 1.0,
         params: DrawCommandParams::None,
+        magnification: [1.0; 2],
         owner_package_id: Some("runtime.menu".to_string()),
         required_package_ids: BTreeSet::from(["runtime.ui".to_string()]),
     }

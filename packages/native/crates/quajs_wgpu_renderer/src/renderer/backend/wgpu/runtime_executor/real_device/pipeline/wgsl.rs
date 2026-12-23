@@ -345,6 +345,17 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     if (input.effect2.z > 0.0 && input.effect2.w > 0.0) {
         uv = clamp(input.uv, input.effect2.xy, input.effect2.zw) * canvas_uv.xy + canvas_uv.zw;
         sample = textureSampleLevel(texture_source, texture_sampler, uv, 0.0);
+    } else if (input.effect2.z < 0.0) {
+        // A repeating background: UVs count tiles. Gradients come from the
+        // continuous UVs, which do not jump where a tile ends.
+        uv = fract(input.uv) * canvas_uv.xy + canvas_uv.zw;
+        sample = textureSampleGrad(
+            texture_source,
+            texture_sampler,
+            uv,
+            dpdx(input.uv) * canvas_uv.xy,
+            dpdy(input.uv) * canvas_uv.xy,
+        );
     }
     if (any(uv < vec2(0.0)) || any(uv > vec2(1.0))) { sample = vec4(0.0); }
     sample = vec4<f32>(sample.rgb / max(sample.a, 0.000001), sample.a);
@@ -402,81 +413,25 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     return output;
 }
 
-// CSS hue-rotate matrix (W3C SVG filter spec).
-fn hue_rotate(rgb: vec3<f32>, radians: f32) -> vec3<f32> {
-    let c = cos(radians);
-    let s = sin(radians);
-    let r = dot(rgb, vec3<f32>(
-        0.213 + c * 0.787 - s * 0.213,
-        0.715 - c * 0.715 - s * 0.715,
-        0.072 - c * 0.072 + s * 0.928));
-    let g = dot(rgb, vec3<f32>(
-        0.213 - c * 0.213 + s * 0.143,
-        0.715 + c * 0.285 + s * 0.140,
-        0.072 - c * 0.072 - s * 0.283));
-    let b = dot(rgb, vec3<f32>(
-        0.213 - c * 0.213 - s * 0.787,
-        0.715 - c * 0.715 + s * 0.715,
-        0.072 + c * 0.928 + s * 0.072));
-    return vec3<f32>(r, g, b);
-}
-
-// CSS sepia matrix.
-fn sepia(rgb: vec3<f32>, amount: f32) -> vec3<f32> {
-    let r = dot(rgb, vec3<f32>(0.393, 0.769, 0.189));
-    let g = dot(rgb, vec3<f32>(0.349, 0.686, 0.168));
-    let b = dot(rgb, vec3<f32>(0.272, 0.534, 0.131));
-    return mix(rgb, vec3<f32>(r, g, b), amount);
+// One CSS color filter chain: a row of [r, g, b, offset] for each channel.
+fn recolor(rgb: vec3<f32>, input: VertexOutput) -> vec3<f32> {
+    let color = vec4<f32>(rgb, 1.0);
+    return clamp(
+        vec3<f32>(dot(color, input.effect0), dot(color, input.effect1), dot(color, input.effect2)),
+        vec3<f32>(0.0),
+        vec3<f32>(1.0),
+    );
 }
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    var uv = clamp(input.uv, vec2(0.0), vec2(1.0)) * canvas_uv.xy + canvas_uv.zw;
+    let uv = clamp(input.uv, vec2(0.0), vec2(1.0)) * canvas_uv.xy + canvas_uv.zw;
     var sample = textureSample(texture_source, texture_sampler, uv);
-    if (input.effect2.z > 0.0 && input.effect2.w > 0.0) {
-        // A sliced image/atlas frame owns only these texels. Full-texture mip
-        // levels contain neighboring frames, so sample its clamped base level.
-        uv = clamp(input.uv, input.effect2.xy, input.effect2.zw) * canvas_uv.xy + canvas_uv.zw;
-        sample = textureSampleLevel(texture_source, texture_sampler, uv, 0.0);
-    }
     if (any(uv < vec2(0.0)) || any(uv > vec2(1.0))) { sample = vec4(0.0); }
     // Texture filtering operates on premultiplied pixels. Color filters and
     // this pipeline's straight-alpha blend operate on the recovered RGB.
     sample = vec4<f32>(sample.rgb / max(sample.a, 0.000001), sample.a);
-    if (input.effect1.x > 0.5) {
-        var rgb = sample.rgb;
-        // effect0: [brightness, saturation, contrast, grayscale]
-        // effect1: [activation, sepia_amount, hue_rotate_radians, invert]
-        let brightness    = max(input.effect0.x, 0.0);
-        let saturation    = max(input.effect0.y, 0.0);
-        let contrast      = max(input.effect0.z, 0.0);
-        let grayscale_amt = clamp(input.effect0.w, 0.0, 1.0);
-        let sepia_amt     = clamp(input.effect1.y, 0.0, 1.0);
-        let hue_rad       = input.effect1.z;
-        let invert_amt    = clamp(input.effect1.w, 0.0, 1.0);
-
-        // 1. Invert
-        rgb = mix(rgb, 1.0 - rgb, invert_amt);
-        // 2. Grayscale
-        let lum = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-        rgb = mix(rgb, vec3<f32>(lum), grayscale_amt);
-        // 3. Sepia
-        rgb = sepia(rgb, sepia_amt);
-        // 4. Hue-rotate (skip if near identity to avoid trig cost)
-        if (abs(hue_rad) > 0.001) {
-            rgb = hue_rotate(rgb, hue_rad);
-        }
-        // 5. Saturate
-        let lum2 = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-        rgb = mix(vec3<f32>(lum2), rgb, saturation);
-        // 6. Brightness
-        rgb = rgb * brightness;
-        // 7. Contrast: (rgb - 0.5) * contrast + 0.5
-        rgb = clamp((rgb - vec3<f32>(0.5)) * contrast + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
-
-        return vec4<f32>(rgb, sample.a) * input.color;
-    }
-    return sample * input.color;
+    return vec4<f32>(recolor(sample.rgb, input), sample.a) * input.color;
 }
 "#;
 
@@ -566,6 +521,7 @@ struct VertexOutput {
     @location(1) color:   vec4<f32>,
     @location(2) effect0: vec4<f32>,
     @location(3) effect1: vec4<f32>,
+    @location(4) effect2: vec4<f32>,
 };
 
 struct FrameUniforms {
@@ -604,26 +560,18 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     output.color = input.color;
     output.effect0 = input.effect0;
     output.effect1 = input.effect1;
+    output.effect2 = input.effect2;
     return output;
 }
 
-fn embed_hue_rotate(rgb: vec3<f32>, radians: f32) -> vec3<f32> {
-    let c = cos(radians);
-    let s = sin(radians);
-    return vec3<f32>(
-        dot(rgb, vec3<f32>(0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928)),
-        dot(rgb, vec3<f32>(0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.140, 0.072 - c * 0.072 - s * 0.283)),
-        dot(rgb, vec3<f32>(0.213 - c * 0.213 - s * 0.787, 0.715 - c * 0.715 + s * 0.715, 0.072 + c * 0.928 + s * 0.072))
+// One CSS color filter chain: a row of [r, g, b, offset] for each channel.
+fn recolor(rgb: vec3<f32>, input: VertexOutput) -> vec3<f32> {
+    let color = vec4<f32>(rgb, 1.0);
+    return clamp(
+        vec3<f32>(dot(color, input.effect0), dot(color, input.effect1), dot(color, input.effect2)),
+        vec3<f32>(0.0),
+        vec3<f32>(1.0),
     );
-}
-
-fn embed_sepia(rgb: vec3<f32>, amount: f32) -> vec3<f32> {
-    let transformed = vec3<f32>(
-        dot(rgb, vec3<f32>(0.393, 0.769, 0.189)),
-        dot(rgb, vec3<f32>(0.349, 0.686, 0.168)),
-        dot(rgb, vec3<f32>(0.272, 0.534, 0.131)),
-    );
-    return mix(rgb, transformed, amount);
 }
 
 @fragment
@@ -646,30 +594,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         sample = vec4<f32>(sample.rgb * sample.a, sample.a);
     }
 
-    if (input.effect1.x < 0.5) {
-        return sample * input.color.a;
-    }
-
-    var rgb = select(vec3<f32>(0.0), sample.rgb / max(sample.a, 0.000001), sample.a > 0.000001);
-    let brightness = max(input.effect0.x, 0.0);
-    let saturation = max(input.effect0.y, 0.0);
-    let contrast = max(input.effect0.z, 0.0);
-    let grayscale_amt = clamp(input.effect0.w, 0.0, 1.0);
-    let sepia_amt = clamp(input.effect1.y, 0.0, 1.0);
-    let hue_rad = input.effect1.z;
-    let invert_amt = clamp(input.effect1.w, 0.0, 1.0);
-
-    rgb = mix(rgb, 1.0 - rgb, invert_amt);
-    let lum = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-    rgb = mix(rgb, vec3<f32>(lum), grayscale_amt);
-    rgb = embed_sepia(rgb, sepia_amt);
-    if (abs(hue_rad) > 0.001) {
-        rgb = embed_hue_rotate(rgb, hue_rad);
-    }
-    let lum2 = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-    rgb = mix(vec3<f32>(lum2), rgb, saturation);
-    rgb = clamp((rgb * brightness - vec3<f32>(0.5)) * contrast + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
-    return vec4<f32>(rgb * sample.a, sample.a) * input.color.a;
+    let rgb = select(vec3<f32>(0.0), sample.rgb / max(sample.a, 0.000001), sample.a > 0.000001);
+    return vec4<f32>(recolor(rgb, input) * sample.a, sample.a) * input.color.a;
 }
 "#;
 

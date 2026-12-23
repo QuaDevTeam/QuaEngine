@@ -593,14 +593,15 @@ where
         .iter()
         .map(|command| {
             let text = command_text(command);
+            let bounds = command.stage_bounds();
             json!({
                 "id": command.id,
                 "kind": format!("{:?}", command.kind),
                 "bounds": {
-                    "x": command.bounds.x,
-                    "y": command.bounds.y,
-                    "width": command.bounds.width,
-                    "height": command.bounds.height,
+                    "x": bounds.x,
+                    "y": bounds.y,
+                    "width": bounds.width,
+                    "height": bounds.height,
                 },
                 "zIndex": command.z_index,
                 "interactive": command.interactive,

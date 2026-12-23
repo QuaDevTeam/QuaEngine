@@ -1,20 +1,28 @@
 mod command;
 mod helpers;
+mod rotation;
+mod tiles;
 mod traversal;
 
 use crate::projection::common::is_safe_native_dispatch_identifier;
 use crate::render_graph::DrawCommand;
 
 use super::types::{UiOverlayProjection, UiOverlaySurfaceProjection};
-use helpers::SurfaceNodeOffset;
+use quaui::motion::Motion;
+use quaui::renderer::Offset;
+pub(crate) use rotation::Canvas;
+pub(crate) use tiles::tile_pictures;
 use traversal::EngineSurfacePainter;
 
 const SURFACE_NODE_Z_OFFSET: i32 = 10_000;
-pub fn build_ui_surface_node_commands(
+/// Paint a surface at `now` of its `motion`. A new `Motion` paints it at rest.
+pub(super) fn build_ui_surface_node_commands(
     overlay: &UiOverlayProjection,
     surface: &UiOverlaySurfaceProjection,
     base_z_index: i32,
     layout: &crate::stage_layout::ResolvedStageLayout,
+    motion: &Motion,
+    now: f64,
 ) -> Vec<DrawCommand> {
     if !is_safe_native_dispatch_identifier(&overlay.element_id) {
         return Vec::new();
@@ -29,9 +37,11 @@ pub fn build_ui_surface_node_commands(
     let mut painter = EngineSurfacePainter {
         commands: &mut commands,
         overlay,
-        physical_scale: layout.physical_scale.max(0.01),
+        canvas: Canvas::new(layout),
         base: base_z_index.saturating_add(SURFACE_NODE_Z_OFFSET),
+        motion,
+        now,
     };
-    quaui::renderer::paint_surface(root, SurfaceNodeOffset { x, y }, &mut painter);
+    quaui::renderer::paint_surface(root, Offset::new(x, y), &mut painter);
     commands
 }

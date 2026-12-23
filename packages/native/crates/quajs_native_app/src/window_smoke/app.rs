@@ -43,6 +43,7 @@ use crate::product_window::{
 use crate::product_window_loop::NativeProductWindowInMemoryLoop;
 #[cfg(feature = "javascriptcore")]
 use quajs_wgpu_renderer::projection_runtime::NativeRendererProjectionRuntime;
+use quajs_wgpu_renderer::projection_runtime::ScrollInput;
 use quajs_wgpu_renderer::renderer::RealWgpuEncodedFrameCapture;
 
 mod controllers;
@@ -838,7 +839,7 @@ impl NativeWindowSmokeApp {
         let Some(point) = self.input.cursor_client_point() else {
             return false;
         };
-        self.scroll_window_at(point, delta_x, delta_y)
+        self.scroll_window_at(point, delta_x, delta_y, ScrollInput::Wheel)
     }
 
     fn scroll_window_at(
@@ -846,6 +847,7 @@ impl NativeWindowSmokeApp {
         point: quajs_wgpu_renderer::stage_layout::StageClientPoint,
         delta_x: f64,
         delta_y: f64,
+        input: ScrollInput,
     ) -> bool {
         #[cfg(feature = "javascriptcore")]
         if let Some(worker) = self.projection_worker.as_ref() {
@@ -871,6 +873,7 @@ impl NativeWindowSmokeApp {
                 logical.y,
                 delta_x / layout.scale,
                 delta_y / layout.scale,
+                input,
             );
         }
         false

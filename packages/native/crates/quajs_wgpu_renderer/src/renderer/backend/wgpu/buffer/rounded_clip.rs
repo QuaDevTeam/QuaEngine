@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::render_graph::command::rotate_about;
 use crate::render_graph::{RenderViewport, RoundedClip};
 use crate::renderer::backend::NativeRenderSubmission;
 
@@ -29,7 +30,7 @@ impl WgpuNativeRenderBufferPlan {
                         c.command
                             .rounded_clips
                             .iter()
-                            .map(|clip| polygon(*clip, source.viewport))
+                            .map(|clip| viewport_polygon(*clip, source.viewport))
                             .collect::<Vec<_>>(),
                     )
                 })
@@ -103,13 +104,48 @@ impl WgpuNativeRenderBufferPlan {
     }
 }
 
-fn polygon(clip: RoundedClip, viewport: RenderViewport) -> Vec<[f32; 2]> {
+/// Triangles that cover the part of a target all `clips` leave visible.
+/// Everything is in physical pixels.
+#[cfg(feature = "real-wgpu")]
+pub(crate) fn clipped_target(clips: &[RoundedClip], extent: [f32; 2]) -> Vec<[f32; 2]> {
+    let [width, height] = extent;
+    let corners = [[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]];
+    let points = clips.iter().fold(
+        corners
+            .map(|position| Vertex {
+                position,
+                ..Default::default()
+            })
+            .to_vec(),
+        |points, clip| intersect(points, &polygon(*clip, 1.0, [0.0; 2])),
+    );
+    (2..points.len())
+        .flat_map(|i| {
+            [
+                points[0].position,
+                points[i - 1].position,
+                points[i].position,
+            ]
+        })
+        .collect()
+}
+
+fn viewport_polygon(clip: RoundedClip, viewport: RenderViewport) -> Vec<[f32; 2]> {
+    let origin = [viewport.viewport_x, viewport.viewport_y];
+    polygon(
+        clip,
+        viewport.physical_scale,
+        origin.map(|v| v * viewport.device_pixel_ratio),
+    )
+}
+
+fn polygon(clip: RoundedClip, scale: f64, [left, top]: [f64; 2]) -> Vec<[f32; 2]> {
     let b = clip.bounds;
     let radii = clip.resolved_radii();
     let r = radii.into_iter().fold(0.0, f64::max);
     // At most 64 segments per quarter, with <= 0.25 physical px chord error
     // for normal UI radii. This matches the bounded native rounded geometry.
-    let physical_radius = r * viewport.physical_scale;
+    let physical_radius = r * scale;
     let steps = if physical_radius <= 0.25 {
         1
     } else {
@@ -146,12 +182,12 @@ fn polygon(clip: RoundedClip, viewport: RenderViewport) -> Vec<[f32; 2]> {
     ] {
         for step in 0..=steps {
             let a = start + std::f64::consts::FRAC_PI_2 * step as f64 / steps as f64;
-            points.push([
-                ((cx + r * a.cos()) * viewport.physical_scale
-                    + viewport.viewport_x * viewport.device_pixel_ratio) as f32,
-                ((cy + r * a.sin()) * viewport.physical_scale
-                    + viewport.viewport_y * viewport.device_pixel_ratio) as f32,
-            ]);
+            let [x, y] = rotate_about(
+                [cx + r * a.cos(), cy + r * a.sin()],
+                b.center(),
+                clip.rotation_degrees,
+            );
+            points.push([(x * scale + left) as f32, (y * scale + top) as f32]);
         }
     }
     points

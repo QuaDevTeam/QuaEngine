@@ -21,13 +21,7 @@ fn preserves_image_source_rect_when_lowering_primitives() {
                 origin: MediaOrigin::default(),
                 source,
                 rotation_degrees: 12.5,
-                brightness: 1.0,
-                saturation: 1.0,
-                contrast: 1.0,
-                grayscale: 0.0,
-                sepia: 0.0,
-                hue_rotate_radians: 0.0,
-                invert: 0.0,
+                color_matrix: None,
             })),
             physical_bounds: physical_rect(20, 30, 200, 100),
             clip_depth: 0,
@@ -46,8 +40,7 @@ fn preserves_image_source_rect_when_lowering_primitives() {
             origin,
             source: primitive_source,
             rotation_degrees,
-            brightness,
-            saturation,
+            color_matrix,
             ..
         } if asset_type == "images"
             && asset_name == "atlas/menu.png"
@@ -55,8 +48,7 @@ fn preserves_image_source_rect_when_lowering_primitives() {
             && origin == &MediaOrigin::default()
             && primitive_source == &source
             && *rotation_degrees == 12.5
-            && *brightness == 1.0
-            && *saturation == 1.0
+            && color_matrix.is_none()
     ));
 }
 
@@ -75,13 +67,7 @@ fn skips_empty_param_resource_ids_when_no_resources_are_bound() {
                 origin: MediaOrigin::default(),
                 source: LogicalRect::default(),
                 rotation_degrees: 0.0,
-                brightness: 1.0,
-                saturation: 1.0,
-                contrast: 1.0,
-                grayscale: 0.0,
-                sepia: 0.0,
-                hue_rotate_radians: 0.0,
-                invert: 0.0,
+                color_matrix: None,
             }),
         ),
         unbound_draw(
@@ -409,13 +395,7 @@ fn image_sampler_never_substitutes_an_auxiliary_mask_for_a_missing_source() {
             origin: MediaOrigin::default(),
             source: LogicalRect::default(),
             rotation_degrees: 0.0,
-            brightness: 1.0,
-            saturation: 1.0,
-            contrast: 1.0,
-            grayscale: 0.0,
-            sepia: 0.0,
-            hue_rotate_radians: 0.0,
-            invert: 0.0,
+            color_matrix: None,
         }),
     );
     for resources in [

@@ -1,3 +1,4 @@
+use crate::projection::ui::pose::UiPose;
 use crate::projection::view::ViewProjection;
 use crate::render_graph::plan_render_passes;
 use crate::resources::{plan_asset_requests, plan_render_graph_resources};
@@ -22,7 +23,13 @@ pub fn prepare_native_frame_with_video_frame_resources(
     view: &ViewProjection,
     video_frame_resources: &VideoBackendFrameResourceMap,
 ) -> PreparedNativeFrame {
-    prepare_native_frame_with_measurement(layout, view, video_frame_resources, &|_, _| None)
+    prepare_native_frame_with_measurement(
+        layout,
+        view,
+        video_frame_resources,
+        &|_, _| None,
+        UiPose::default(),
+    )
 }
 
 pub(crate) fn prepare_native_frame_with_measurement(
@@ -30,6 +37,7 @@ pub(crate) fn prepare_native_frame_with_measurement(
     view: &ViewProjection,
     video_frame_resources: &VideoBackendFrameResourceMap,
     measure: &crate::projection::dialogue::builder::TextHeightMeasurer<'_>,
+    pose: UiPose<'_>,
 ) -> PreparedNativeFrame {
     let mut graph = crate::render_graph::RenderGraph::new(layout);
     crate::projection::view::builder::append_view_commands_with_measurement(
@@ -37,6 +45,7 @@ pub(crate) fn prepare_native_frame_with_measurement(
         view,
         video_frame_resources,
         measure,
+        pose,
     );
     let summary = graph.summary();
     let resources = plan_render_graph_resources(&graph);

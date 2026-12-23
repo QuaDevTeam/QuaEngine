@@ -1,13 +1,13 @@
-use crate::render_graph::{DrawBatchPipeline, DrawCommandKind};
+use crate::render_graph::{ColorMatrix, DrawBatchPipeline, DrawCommandKind};
 use crate::resources::ResourceId;
 
 use super::super::physical::WgpuPhysicalRect;
 use super::super::primitive::{WgpuNativeRenderPrimitive, WgpuNativeRenderPrimitiveKind};
 use super::color::parse_color_literal;
-use super::geometry::primitive_geometry;
+use super::geometry::{primitive_geometry, primitive_rect, tile_repeat};
 use super::paint::{
-    has_active_css_color_filter, paint_from_primitive, WgpuNativeRenderPaint,
-    WgpuNativeRenderQuadBorder, WgpuNativeRenderTextOverlay,
+    paint_from_primitive, WgpuNativeRenderPaint, WgpuNativeRenderQuadBorder,
+    WgpuNativeRenderTextOverlay,
 };
 use super::vertex::WgpuNativeRenderVertex;
 
@@ -66,8 +66,9 @@ impl WgpuNativeRenderQuad {
         {
             let source_width = (*source_width as f32).max(1.0);
             let source_height = (*source_height as f32).max(1.0);
-            let source_x = primitive.physical_bounds.x as f32 + *source_offset_x as f32;
-            let source_y = primitive.physical_bounds.y as f32 + *source_offset_y as f32;
+            let bounds = primitive_rect(primitive);
+            let source_x = bounds.x + *source_offset_x as f32;
+            let source_y = bounds.y + *source_offset_y as f32;
             for vertex in &mut geometry.vertices {
                 vertex.uv = [
                     (vertex.position[0] - source_x) / source_width,
@@ -81,9 +82,15 @@ impl WgpuNativeRenderQuad {
         ) {
             apply_gradient_aspect_uv(&mut geometry.vertices, quad_aspect(primitive));
         }
-        let (effect0, effect1) = effect_params_from_primitive(primitive);
+        let (mut effect0, mut effect1) = effect_params_from_primitive(primitive);
         let mut effect2 = gradient_segment_params_from_primitive(primitive);
-        if let (WgpuNativeRenderPrimitiveKind::Image { sampling, .. }, Some((w, h))) =
+        if let Some(ColorMatrix(rows)) = color_matrix_from_primitive(primitive) {
+            // One row for each output channel, read by the filtered shaders.
+            [effect0, effect1, effect2] = rows;
+        } else if tile_repeat(primitive).is_some() {
+            // Texture coordinates count tiles, see TEXTURED_QUAD_WGSL.
+            effect2 = [0.0, 0.0, -1.0, 0.0];
+        } else if let (WgpuNativeRenderPrimitiveKind::Image { sampling, .. }, Some((w, h))) =
             (&primitive.kind, texture_size)
         {
             if let Some(frame) = sampling.frame.filter(|_| w > 0 && h > 0) {
@@ -100,7 +107,13 @@ impl WgpuNativeRenderQuad {
             command_id: primitive.command_id.clone(),
             pipeline: primitive.pipeline,
             draw_kind: primitive.draw_kind,
-            physical_bounds: primitive.physical_bounds,
+            physical_bounds: match primitive.kind {
+                // The blur is computed only where this draw can sample it.
+                WgpuNativeRenderPrimitiveKind::BackdropBlur {
+                    rotation_degrees, ..
+                } if rotation_degrees != 0.0 => covered_pixels(&geometry.vertices),
+                _ => primitive.physical_bounds,
+            },
             scissor: geometry.scissor,
             vertices: geometry.vertices,
             indices: QUAD_INDICES,
@@ -128,6 +141,61 @@ impl WgpuNativeRenderQuad {
             && self.opacity > 0.0
             && self.paint.is_drawable()
             && !self.paint.has_invalid_color()
+    }
+
+    /// Rounded boxes, borders and text are laid out on unsigned pixels. One
+    /// that the viewport cuts off is laid out whole, starting at the first
+    /// pixel at the earliest. The offset moves the result to its place.
+    pub(in crate::renderer::backend::wgpu) fn whole_box(&self) -> Option<(Self, [f32; 2])> {
+        let is_box = matches!(
+            self.paint,
+            WgpuNativeRenderPaint::Solid { .. }
+                | WgpuNativeRenderPaint::Gradient { .. }
+                | WgpuNativeRenderPaint::TextPlaceholder { .. }
+        );
+        let is_shaped = self.corner_radius > 0.0
+            || self.border.is_some()
+            || self.text_overlay.is_some()
+            || matches!(self.paint, WgpuNativeRenderPaint::TextPlaceholder { .. });
+        if !is_box || !is_shaped {
+            return None;
+        }
+        let (start, end) = (self.vertices[0].position, self.vertices[2].position);
+        let offset = start.map(|v| v.min(0.0));
+        let physical_bounds = WgpuPhysicalRect {
+            x: (start[0] - offset[0]) as u32,
+            y: (start[1] - offset[1]) as u32,
+            width: (end[0] - start[0]) as u32,
+            height: (end[1] - start[1]) as u32,
+        };
+        if physical_bounds == self.physical_bounds {
+            return None;
+        }
+        let mut whole = self.clone();
+        whole.physical_bounds = physical_bounds;
+        for vertex in &mut whole.vertices {
+            vertex.position[0] -= offset[0];
+            vertex.position[1] -= offset[1];
+        }
+        Some((whole, offset))
+    }
+}
+
+/// The whole pixels around a turned quad.
+fn covered_pixels(vertices: &[WgpuNativeRenderVertex; 4]) -> WgpuPhysicalRect {
+    let axis = |axis: usize| {
+        let values = vertices.map(|vertex| vertex.position[axis]);
+        let start = values.into_iter().fold(f32::INFINITY, f32::min);
+        let end = values.into_iter().fold(0.0, f32::max);
+        let start = start.floor().max(0.0) as u32;
+        (start, (end.ceil() as u32).saturating_sub(start))
+    };
+    let ((x, width), (y, height)) = (axis(0), axis(1));
+    WgpuPhysicalRect {
+        x,
+        y,
+        width,
+        height,
     }
 }
 
@@ -222,57 +290,19 @@ fn effect_params_from_primitive(primitive: &WgpuNativeRenderPrimitive) -> ([f32;
             };
             (end_color, parameters)
         }
-        WgpuNativeRenderPrimitiveKind::Image {
-            brightness,
-            saturation,
-            contrast,
-            grayscale,
-            sepia,
-            hue_rotate_radians,
-            invert,
-            ..
-        }
-        | WgpuNativeRenderPrimitiveKind::Embed {
-            brightness,
-            saturation,
-            contrast,
-            grayscale,
-            sepia,
-            hue_rotate_radians,
-            invert,
-            ..
-        } if has_active_css_color_filter(
-            *brightness,
-            *saturation,
-            *contrast,
-            *grayscale,
-            *sepia,
-            *hue_rotate_radians,
-            *invert,
-        ) =>
-        {
-            // effect0: [brightness, saturation, contrast, grayscale]
-            // effect1: [activation_flag, sepia, hue_rotate_radians, invert]
-            (
-                [
-                    *brightness as f32,
-                    *saturation as f32,
-                    *contrast as f32,
-                    *grayscale as f32,
-                ],
-                [
-                    1.0,
-                    *sepia as f32,
-                    *hue_rotate_radians as f32,
-                    *invert as f32,
-                ],
-            )
-        }
-        WgpuNativeRenderPrimitiveKind::BackdropBlur { blur_radius } => {
+        WgpuNativeRenderPrimitiveKind::BackdropBlur { blur_radius, .. } => {
             // effect0.x = physical-pixel blur radius, read by BACKDROP_BLUR_WGSL.
             ([*blur_radius as f32, 0.0, 0.0, 0.0], [0.0; 4])
         }
         _ => ([0.0; 4], [0.0; 4]),
+    }
+}
+
+fn color_matrix_from_primitive(primitive: &WgpuNativeRenderPrimitive) -> Option<ColorMatrix> {
+    match &primitive.kind {
+        WgpuNativeRenderPrimitiveKind::Image { color_matrix, .. }
+        | WgpuNativeRenderPrimitiveKind::Embed { color_matrix, .. } => *color_matrix,
+        _ => None,
     }
 }
 
@@ -307,8 +337,8 @@ fn gradient_uv_aspect(primitive: &WgpuNativeRenderPrimitive) -> f64 {
     ) {
         return 1.0;
     }
-    let width = primitive.physical_bounds.width as f64;
-    let height = primitive.physical_bounds.height as f64;
+    let bounds = primitive_rect(primitive);
+    let (width, height) = (f64::from(bounds.width), f64::from(bounds.height));
     if width > 0.0 && height > 0.0 {
         height / width
     } else {

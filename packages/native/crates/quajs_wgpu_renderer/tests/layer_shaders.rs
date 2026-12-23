@@ -382,3 +382,137 @@ fn presence_fade_flattens_overlapping_hud_content_before_applying_alpha() {
         .zip(faded)
         .all(|(v, f)| (i16::from(*v) - 2 * i16::from(f)).abs() <= 2));
 }
+
+/// One device pixel is 20 stage pixels.
+fn ui(root: Value) -> Value {
+    json!({"layout":{"preset":"landscape"},"container":{"width":96,"height":54,"devicePixelRatio":1},
+        "view":{"ui":{"visible":true,"overlays":[{"elementId":"menu","surface":{"key":"menu","root":root}}]}}})
+}
+
+fn capture(renderer: &mut Renderer, frame: &Value) -> impl Fn(usize, usize) -> [u8; 4] {
+    render(renderer, frame);
+    let captured = renderer
+        .backend()
+        .runtime_executor()
+        .device()
+        .capture_frame_rgba8()
+        .unwrap();
+    move |x, y| <[u8; 4]>::try_from(&captured.rgba8[(y * 96 + x) * 4..][..4]).unwrap()
+}
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn filters_run_in_written_order() {
+    use quajs_wgpu_renderer::renderer::backend::wgpu::RealWgpuDecodedTextureRgba8;
+    let mut r = renderer();
+    r.backend_mut()
+        .upload_decoded_texture_rgba8(
+            "images:white.png",
+            RealWgpuDecodedTextureRgba8::new(1, 1, vec![255; 4]),
+        )
+        .unwrap();
+    let half = |id: &str, x: i32, picture: bool, filter: Value| {
+        let bounds = json!({"x":x,"y":0,"width":960,"height":1080});
+        let mut node =
+            json!({"kind":"Box","visible":true,"id":id,"bounds":bounds,"style":{"filter":filter}});
+        if picture {
+            node["kind"] = json!("Image");
+            node["image"] = json!({"assetType":"images","assetName":"white.png"});
+            node["style"]["objectFit"] = json!("fill");
+        } else {
+            node["children"] = json!([{"kind":"Box","visible":true,"id":format!("{id}-child"),
+                "bounds":bounds,"style":{"backgroundColor":"#ffffff"}}]);
+        }
+        node
+    };
+    let dim = json!({"name":"brightness","value":0.5});
+    let invert = json!({"name":"invert","value":1});
+    let blur = json!({"name":"blur","value":1});
+    for picture in [false, true] {
+        for blurred in [false, true] {
+            let steps = |a: &Value, b: &Value| {
+                if blurred {
+                    json!([a, blur, b])
+                } else {
+                    json!([a, b])
+                }
+            };
+            let frame = ui(json!({"kind":"Box","visible":true,"id":"root",
+                "bounds":{"x":0,"y":0,"width":1920,"height":1080},
+                "children":[half("left", 0, picture, steps(&dim, &invert)),
+                    half("right", 960, picture, steps(&invert, &dim))]}));
+            let (left, right) = render(&mut r, &frame);
+            // Chromium paints rgb(128, 128, 128) and black.
+            assert!(
+                left[..3].iter().all(|v| v.abs_diff(128) <= 1) && left[3] == 255,
+                "picture={picture} blurred={blurred}: {left:?}"
+            );
+            assert_eq!(right, [0, 0, 0, 255], "picture={picture} blurred={blurred}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn backgrounds_repeat_at_their_natural_size_and_scale_with_the_node() {
+    use quajs_wgpu_renderer::renderer::backend::wgpu::RealWgpuDecodedTextureRgba8;
+    let mut r = renderer();
+    // 480x480 stage pixels: 24 device pixels, red on the left, blue on the right.
+    let pixels = (0..480 * 480)
+        .flat_map(|i| {
+            if i % 480 < 240 {
+                [255, 0, 0, 255]
+            } else {
+                [0, 0, 255, 255]
+            }
+        })
+        .collect::<Vec<u8>>();
+    r.backend_mut()
+        .upload_decoded_texture_rgba8(
+            "images:tile.png",
+            RealWgpuDecodedTextureRgba8::new(480, 480, pixels),
+        )
+        .unwrap();
+    let (red, blue, none) = ([255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0]);
+    let wall = |style: Value| {
+        let mut style = style;
+        style["backgroundImage"] = json!({"assetType":"images","assetName":"tile.png"});
+        ui(json!({"kind":"Box","visible":true,"id":"wall",
+            "bounds":{"x":0,"y":0,"width":1920,"height":1080},"style":style}))
+    };
+    let mut check = |style: Value, expected: &[(usize, usize, [u8; 4])]| {
+        let pixel = capture(&mut r, &wall(style.clone()));
+        for (x, y, color) in expected {
+            assert_eq!(pixel(*x, *y), *color, "({x}, {y}) with {style}");
+        }
+    };
+    check(
+        json!({}),
+        &[
+            (5, 5, red),
+            (17, 5, blue),
+            (29, 30, red),
+            (41, 50, blue),
+            (77, 5, red),
+            (89, 50, blue),
+        ],
+    );
+    check(
+        json!({"backgroundRepeat":"repeat-x"}),
+        &[(5, 5, red), (89, 5, blue), (5, 30, none)],
+    );
+    check(
+        json!({"backgroundRepeat":"no-repeat","backgroundPosition":{"x":1,"y":1}}),
+        &[(5, 5, none), (77, 40, red), (89, 40, blue)],
+    );
+    check(
+        json!({"scale":{"x":2,"y":2}}),
+        &[
+            (5, 5, red),
+            (17, 5, red),
+            (29, 5, blue),
+            (41, 5, blue),
+            (53, 50, red),
+        ],
+    );
+}

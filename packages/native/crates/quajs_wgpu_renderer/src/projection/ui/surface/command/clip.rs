@@ -1,11 +1,11 @@
 use crate::render_graph::{DrawCommand, DrawCommandKind, LogicalRect, RenderPlane};
 
-use super::super::super::types::{UiOverlayProjection, UiSurfaceNodeProjection};
-use super::super::helpers::apply_provenance;
+use super::super::super::types::UiOverlayProjection;
+use super::super::helpers::{apply_provenance, StageNode};
 
 pub(in crate::projection::ui::surface) fn scroll_clip_command(
     overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     z_index: i32,
     clip_bounds: &[LogicalRect],
     command_id: &str,

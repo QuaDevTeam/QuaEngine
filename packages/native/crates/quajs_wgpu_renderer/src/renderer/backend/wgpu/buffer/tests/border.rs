@@ -310,3 +310,51 @@ fn assert_uv_close(actual: [f32; 2], expected: [f32; 2]) {
         actual
     );
 }
+
+#[test]
+fn a_box_past_the_first_pixel_keeps_its_border_where_it_is() {
+    let mut panel = quad(
+        "ui:panel",
+        DrawBatchPipeline::Ui,
+        DrawCommandKind::RoundedRect,
+        WgpuNativeRenderPaint::Solid {
+            color: rgba(0x10, 0x20, 0x30, 0xff),
+            literal: "#102030".to_string(),
+        },
+        rect(0, 20, 60, 40),
+        Vec::new(),
+    );
+    // The viewport cuts 40 pixels off a box 100 pixels wide.
+    for vertex in &mut panel.vertices {
+        if vertex.position[0] == 0.0 {
+            vertex.position[0] = -40.0;
+        }
+    }
+    panel.border = Some(WgpuNativeRenderQuadBorder {
+        color: Some(rgba(0xff, 0x00, 0x00, 0xff)),
+        literal: Some("#f00".to_string()),
+        width: 2.0,
+    });
+
+    let plan = WgpuNativeRenderBufferPlan::from_mesh_plan(&mesh_plan(vec![panel]));
+
+    let pass = &plan.passes[0];
+    let draws = pass
+        .draw_calls
+        .iter()
+        .map(|draw| {
+            let first = pass.vertices[draw.first_vertex as usize].position;
+            (draw.command_id.as_str(), first, draw.physical_bounds)
+        })
+        .collect::<Vec<_>>();
+    // Nothing of the left border can be seen.
+    assert_eq!(
+        draws,
+        [
+            ("ui:panel", [-40.0, 20.0], rect(0, 20, 60, 40)),
+            ("ui:panel:border:top", [-40.0, 20.0], rect(0, 20, 60, 2)),
+            ("ui:panel:border:right", [58.0, 20.0], rect(58, 20, 2, 40)),
+            ("ui:panel:border:bottom", [-40.0, 58.0], rect(0, 58, 60, 2)),
+        ]
+    );
+}

@@ -6,6 +6,7 @@ use crate::frame::builder::prepare_native_frame_with_measurement;
 use crate::projection::audio::AudioProjection;
 use crate::projection::fonts::FontsProjection;
 use crate::projection::ui::media::SurfaceMedia;
+use crate::projection::ui::pose::UiPose;
 use crate::projection::view::ViewProjection;
 use crate::renderer::resource_update::{
     apply_audio_resource_sync, apply_font_resource_sync, apply_resource_sync,
@@ -42,6 +43,7 @@ impl NativeRendererState {
             view,
             &self.video_backend_frame_resources,
             measure,
+            UiPose::default(),
         );
         let resource_sync = plan_frame_resource_sync(&self.resources, &frame.resources);
         let texture_uploads = plan_texture_upload_requests(&frame.assets);
@@ -101,6 +103,7 @@ impl NativeRendererState {
         self.pointer_interaction.reconcile(&frame.graph);
         self.frame = Some(frame);
         self.frame_video_resources = self.video_backend_frame_resources.clone();
+        self.adopt_view(view);
 
         NativeRendererFrameUpdate {
             revision: self.revision,
@@ -133,6 +136,7 @@ impl NativeRendererState {
             view,
             &self.video_backend_frame_resources,
             measure,
+            UiPose::default(),
         );
         self.frame_video_resources
             .clone_from(&self.video_backend_frame_resources);
@@ -141,6 +145,7 @@ impl NativeRendererState {
         }
         self.pointer_interaction.reconcile(&frame.graph);
         self.frame = Some(frame);
+        self.adopt_view(view);
         true
     }
 }

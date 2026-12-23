@@ -33,8 +33,11 @@ const host = createCocosCreatorRuntimeHost({
 ```
 
 `projectionEffect` is the Creator-imported effect emitted by Quack from the
-`./creator-effect` export. It projects lighting, tone and backdrop blur on actual
-sprites. Image frames preserve the original transparent canvas; render textures
+`./creator-effect` export. It projects lighting, tone, backdrop blur and QSS
+`filter` on actual sprites. A UI node with `blur()` is drawn off screen with its
+children and shown as one picture; blur always comes last, so a colour filter that
+clips after it can differ slightly from CSS. Layers `1 << 18` and `1 << 19` are
+reserved for these passes. Image frames preserve the original transparent canvas; render textures
 use their captured rectangle. Fonts are imported Creator Font assets. Font IDs,
 logical asset names and package provenance remain distinct from physical files.
 
@@ -78,7 +81,7 @@ On native JSB, generic assets may expose only `nativeUrl`; the injected `native.
 
 Concrete processed audio multiplies track, bus and master controls without restarting or unpausing handles and supports gain above unity. Generic AudioSource-only hosts retain the SDK [0,1] volume clamp and declare amplification unsupported.
 
-Generated Creator Web shells enable transparent Canvas before graphics initialization and isolate the game container stacking context. SDK VideoPlayer uses a negative z-index; both are required for visible backgrounds beneath UI. Use HTTP Range for seekable imported video and verify actual browser pixels. Arbitrary video/image layer ordering, video filtering and non-muted video/audio synchronization have not been accepted by the full-screen muted H.264 fixture.
+Generated Creator Web shells enable transparent Canvas before graphics initialization and isolate the game container stacking context. SDK VideoPlayer uses a negative z-index; both are required for visible backgrounds beneath UI. Use HTTP Range for seekable imported video and verify actual browser pixels. QSS `filter` applies to every video. The SDK VideoPlayer is a DOM element, so `creator-dom-video.ts` sets CSS filters and opacity on it, including those of the nodes around it; such a node is not drawn off screen, so its other content stays sharp. Arbitrary video/image layer ordering and non-muted video/audio synchronization have not been accepted by the full-screen muted H.264 fixture.
 
 ## Creator 3.8.8 audio processing
 

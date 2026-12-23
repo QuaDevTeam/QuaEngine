@@ -1,6 +1,6 @@
 import type { AssetType } from '@quajs/assets'
 import type { Live2DLookAtConfig, Live2DMotionProjection, Live2DParameterOverride } from '@quajs/plugin-live2d/contracts'
-import type { NativeQssResolvedStyle, NativeUiSurfaceEmbedProjection, NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
+import type { NativeUiSurfaceEmbedProjection, NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
 import type {
   SceneHostEmbedHandle,
   SceneHostEmbedMountOptions,
@@ -11,6 +11,7 @@ import type {
   SceneHostSpineSkeletonOptions,
 } from '@quajs/scene-host'
 import type { SceneRendererHostContext } from './types'
+import { sceneMediaBox } from '@quajs/quaui/scene'
 import { RenderToLogicEvents } from '@quajs/render-core'
 import { loadLive2DBundle } from './plugins/live2d'
 import { loadSpineBundle } from './plugins/spine'
@@ -26,25 +27,6 @@ interface MountedQuiEmbedEntry {
   live2dHandle?: SceneHostLive2DHandle
   spineHandle?: SceneHostSpineHandle
   disposeEvent?: () => void
-}
-
-function contentBoundsForNode(bounds: Node['bounds'], style: NativeQssResolvedStyle | undefined) {
-  const edge = (side?: number) => style?.borderStyle === 'none' ? 0 : side ?? style?.borderWidth ?? 0
-  const borderL = edge(style?.borderLeftWidth)
-  const borderT = edge(style?.borderTopWidth)
-  const borderR = edge(style?.borderRightWidth)
-  const borderB = edge(style?.borderBottomWidth)
-  const padding = style?.padding
-  const padL = padding?.left ?? 0
-  const padT = padding?.top ?? 0
-  const padR = padding?.right ?? 0
-  const padB = padding?.bottom ?? 0
-  return {
-    x: borderL + padL,
-    y: borderT + padT,
-    width: Math.max(0, bounds.width - borderL - borderR - padL - padR),
-    height: Math.max(0, bounds.height - borderT - borderB - padT - padB),
-  }
 }
 
 /** Embedded QUI renderers outlive individual projection tree rebuilds by stable node key. */
@@ -85,7 +67,7 @@ export function createSceneSurfaceEmbed(host: SceneRendererHostContext) {
       provenance: Node['provenance'],
     ) {
       const key = JSON.stringify([overlayId, node.id, embed.type ?? '', embed.src ?? ''])
-      const content = contentBoundsForNode(node.bounds, node.style)
+      const content = sceneMediaBox(node, {}).clip
       const clip = nodes.createNode('clip', { parent, name: `${node.id}:embed-clip` })
       nodes.setNodeTransform(clip, {
         x: content.x,

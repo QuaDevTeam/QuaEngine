@@ -17,6 +17,7 @@ export const CREATOR_PROJECTION_EFFECT = `CCEffect %{
         blurStep: { value: [0, 0, 0, 0] }
         blurInfo: { value: [0, 0, 0, 0] }
         blurBounds: { value: [0, 0, 1, 1] }
+        colorInfo: { value: [0, 0, 0, 0] }
 }%
 CCProgram qua-vs %{
   precision highp float;
@@ -60,6 +61,9 @@ CCProgram qua-fs %{
     vec4 blurStep;
     vec4 blurInfo;
     vec4 blurBounds;
+    vec4 colorInfo;
+    // Rows of [r, g, b, offset], three for each of up to 8 matrices.
+    vec4 colorRows[24];
   };
   vec4 pixel(vec2 uv) {
     vec4 value = CCSampleWithAlphaSeparated(cc_spriteTexture, clamp(uv, blurBounds.xy, blurBounds.zw));
@@ -89,7 +93,13 @@ CCProgram qua-fs %{
     float luma = dot(o.rgb, vec3(0.2126, 0.7152, 0.0722));
     o.rgb = mix(vec3(luma), o.rgb, tone.z);
     o.rgb = mix(o.rgb, vec3(luma), tone.w);
-    return o * color;
+    o *= color;
+    for (int i = 0; i < 8; ++i) {
+      if (float(i) >= colorInfo.x) break;
+      vec4 value = vec4(clamp(o.rgb, 0.0, 1.0), 1.0);
+      o.rgb = vec3(dot(colorRows[i * 3], value), dot(colorRows[i * 3 + 1], value), dot(colorRows[i * 3 + 2], value));
+    }
+    return o;
   }
 }%
 `

@@ -1,13 +1,14 @@
 import type { CocosCreatorExtendedHost, CocosCreatorFileBridge, CocosCreatorInputBridge, CocosCreatorLayoutBridge } from './creator'
 import type { CreatorNativeAudioProcessor } from './creator-audio'
 import type { CreatorNativeVideoDecoder } from './creator-video'
-import type { CocosEmbedHost, CocosHostFileInfo, CocosHostResource, CocosHostResourceKind, CocosLive2DHost, CocosSpineHost } from './index'
+import type { CocosEmbedHost, CocosHostFileInfo, CocosHostResource, CocosHostResourceKind, CocosHostSpriteOptions, CocosLive2DHost, CocosSpineHost } from './index'
 import { isQuaAudio, isQuaAudioPointer } from '@quajs/quaaudio/header'
 import { inspectQuaLix, isQuaLix } from '@quajs/qualix/header'
 import { createCocosCreatorHost } from './creator'
 import { createCreatorProcessedAudioBridge } from './creator-audio'
 import { createCreatorSpriteBlur } from './creator-blur'
 import { installCreatorCancellation } from './creator-cancellation'
+import { createCreatorNodeBlur } from './creator-group'
 import { encodeCreatorPng } from './creator-png'
 import { createCreatorVideoBridge } from './creator-video'
 
@@ -169,6 +170,29 @@ export function createCocosCreatorRuntimeHost(options: CocosCreatorRuntimeOption
   if (!namespace || namespace.includes('\\') || namespace.includes(':') || namespace.includes('\0') || namespace.split('/').some(part => !part || part === '.' || part === '..'))
     throw new Error('Creator storage namespace must be a safe relative path.')
   const blur = createCreatorSpriteBlur(cc, rootNode, options.projectionEffect)
+  const projectionMaterial = (resource: CocosHostResource | undefined, projection: CocosHostSpriteOptions) => {
+    const filter = projection.filter ?? projection.composition?.filter
+    const light = projection.lighting
+    const material = new cc.Material()
+    const factors = cc.gfx.BlendFactor
+    const modes: Record<string, [number, number]> = { add: [factors.SRC_ALPHA, factors.ONE], multiply: [factors.DST_COLOR, factors.ONE_MINUS_SRC_ALPHA], screen: [factors.SRC_ALPHA, factors.ONE_MINUS_SRC_COLOR] }
+    const blend = projection.blendMode && modes[projection.blendMode]
+    material.initialize({ effectAsset: options.projectionEffect, defines: { USE_TEXTURE: true, SAMPLE_FROM_RT: resource?.metadata?.renderTexture === true }, ...(blend ? { states: { blendState: { targets: [{ blend: true, blendSrc: blend[0], blendDst: blend[1] }] } } } : {}) })
+    const vector = (values: readonly number[], fallback: number, max = 1.5) => new cc.Vec4(...[0, 1, 2].map(i => Math.min(max, Math.max(0, values[i] ?? fallback))), 1)
+    material.setProperty('ambient', vector(light?.ambient ?? [], 1))
+    material.setProperty('shade', vector(light?.shade?.color ?? [], 1, 1))
+    const from = light?.shade?.from ?? [0, 0]
+    const to = light?.shade?.to ?? [1, 1]
+    material.setProperty('shadeLine', new cc.Vec4(from[0], from[1], to[0], to[1]))
+    material.setProperty('tone', new cc.Vec4(filter?.brightness ?? 1, filter?.contrast ?? 1, filter?.saturate ?? 1, filter?.grayscale ?? 0))
+    if (filter?.color?.length) {
+      const rows = filter.color.flat().map(row => new cc.Vec4(...row))
+      while (rows.length < 24) rows.push(new cc.Vec4(0, 0, 0, 0))
+      material.setProperty('colorInfo', new cc.Vec4(filter.color.length, 0, 0, 0))
+      material.setProperty('colorRows', rows)
+    }
+    return material
+  }
   const fileUtils = options.native?.fileUtils
   const writableRoot = fileUtils ? `${fileUtils.getWritablePath()}${namespace}/` : `${namespace}/`
   const storage = cc.sys.localStorage
@@ -272,27 +296,16 @@ export function createCocosCreatorRuntimeHost(options: CocosCreatorRuntimeOption
     video: createCreatorVideoBridge(cc, options.videoDecoder && {
       ...options.videoDecoder,
       create: path => options.videoDecoder!.create(fileUtils?.fullPathForFilename?.(path) || path),
-    }),
+    }, options.projectionEffect && (projection => projectionMaterial(undefined, projection))),
     writableRoot,
+    nodeBlur: options.projectionEffect && createCreatorNodeBlur(cc, rootNode, options.projectionEffect),
     spriteMaterial: options.projectionEffect
       ? (sprite, resource, projection) => {
-          const filter = projection.filter ?? projection.composition?.filter
-          const light = projection.lighting
-          const material = new cc.Material()
-          const factors = cc.gfx.BlendFactor
-          const modes: Record<string, [number, number]> = { add: [factors.SRC_ALPHA, factors.ONE], multiply: [factors.DST_COLOR, factors.ONE_MINUS_SRC_ALPHA], screen: [factors.SRC_ALPHA, factors.ONE_MINUS_SRC_COLOR] }
-          const blend = projection.blendMode && modes[projection.blendMode]
-          material.initialize({ effectAsset: options.projectionEffect, defines: { USE_TEXTURE: true, SAMPLE_FROM_RT: resource?.metadata?.renderTexture === true }, ...(blend ? { states: { blendState: { targets: [{ blend: true, blendSrc: blend[0], blendDst: blend[1] }] } } } : {}) })
-          const vector = (values: readonly number[], fallback: number, max = 1.5) => new cc.Vec4(...[0, 1, 2].map(i => Math.min(max, Math.max(0, values[i] ?? fallback))), 1)
-          material.setProperty('ambient', vector(light?.ambient ?? [], 1))
-          material.setProperty('shade', vector(light?.shade?.color ?? [], 1, 1))
-          const from = light?.shade?.from ?? [0, 0]
-          const to = light?.shade?.to ?? [1, 1]
-          material.setProperty('shadeLine', new cc.Vec4(from[0], from[1], to[0], to[1]))
-          material.setProperty('tone', new cc.Vec4(filter?.brightness ?? 1, filter?.contrast ?? 1, filter?.saturate ?? 1, filter?.grayscale ?? 0))
+          const material = projectionMaterial(resource, projection)
           sprite.customMaterial = material
-          const disposeBlur = resource && (filter?.blur ?? 0) > 0
-            ? blur.project(sprite, resource, filter!.blur!, sprite.getMaterialInstance(0))
+          const radius = (projection.filter ?? projection.composition?.filter)?.blur ?? 0
+          const disposeBlur = resource && radius > 0
+            ? blur.project(sprite, resource, radius, sprite.getMaterialInstance(0))
             : undefined
           // Nodes are detached before teardown; resetting to a stripped native
           // builtin RT material can fail. A replacement is assigned before disposal.

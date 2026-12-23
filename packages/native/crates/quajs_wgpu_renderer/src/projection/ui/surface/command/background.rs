@@ -5,21 +5,50 @@ use crate::render_graph::{
 use crate::resources::ResourceId;
 
 use super::super::super::style::{
-    resolve_background_image, resolve_background_position, resolve_background_size,
-    resolve_image_filter,
+    resolve_background_image, resolve_background_position, resolve_background_repeat,
+    resolve_background_size,
 };
 use super::super::super::types::{
-    UiOverlayProjection, UiSurfaceGradientKindProjection, UiSurfaceNodeKind,
-    UiSurfaceNodeProjection, UiSurfaceRadialGradientShapeProjection,
+    UiOverlayProjection, UiSurfaceGradientKindProjection, UiSurfaceImageProjection,
+    UiSurfaceNodeKind, UiSurfaceRadialGradientShapeProjection,
 };
-use super::super::helpers::apply_provenance;
+use super::super::helpers::{apply_provenance, StageNode};
+use crate::projection::common::is_safe_native_asset_ref;
 
+/// A `background-image`: its natural size at the top left of the padding box,
+/// repeated, unless the style says otherwise.
 pub(in crate::projection::ui::surface) fn surface_background_image_command(
     overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     z_base: i32,
     clip_bounds: &[LogicalRect],
     command_id: &str,
+    effective_opacity: f32,
+) -> Option<DrawCommand> {
+    let mut command = surface_image_command(
+        overlay,
+        node,
+        z_base,
+        clip_bounds,
+        format!("{command_id}:background-image"),
+        node.padding_box(),
+        effective_opacity,
+    )?;
+    if let DrawCommandParams::Image(params) = &mut command.params {
+        params.fit = resolve_background_size(&node.style, MediaFit::None);
+        params.origin = resolve_background_position(&node.style, MediaOrigin { x: 0.0, y: 0.0 });
+        params.sampling.repeat = Some(resolve_background_repeat(&node.style));
+    }
+    Some(command)
+}
+
+/// The style's image stretched over `bounds`.
+pub(super) fn surface_image_command(
+    overlay: &UiOverlayProjection,
+    node: &StageNode<'_>,
+    z_base: i32,
+    clip_bounds: &[LogicalRect],
+    command_id: String,
     bounds: LogicalRect,
     effective_opacity: f32,
 ) -> Option<DrawCommand> {
@@ -28,10 +57,8 @@ pub(in crate::projection::ui::surface) fn surface_background_image_command(
     }
 
     let image = resolve_background_image(&node.style)?;
-    let (brightness, saturation, contrast, grayscale, sepia, hue_rotate_radians, invert) =
-        resolve_image_filter(&node.style);
-    let mut command = DrawCommand::new(
-        format!("{command_id}:background-image"),
+    let command = DrawCommand::new(
+        command_id,
         RenderPlane::Screen,
         DrawCommandKind::Image,
         bounds,
@@ -41,29 +68,79 @@ pub(in crate::projection::ui::surface) fn surface_background_image_command(
     .z_index(z_base)
     .opacity(effective_opacity)
     .clip_bounds(clip_bounds.iter().copied())
-    .resource(ResourceId::new(format!(
-        "{}:{}",
-        image.asset_type, image.asset_name
-    )))
+    .resource(image_resource_id(image))
     .params(DrawCommandParams::Image(ImageDrawParams {
         sampling: Default::default(),
         asset_type: image.asset_type.clone(),
         asset_name: image.asset_name.clone(),
-        fit: resolve_background_size(&node.style, MediaFit::Cover),
-        origin: resolve_background_position(&node.style, MediaOrigin::default()),
+        fit: MediaFit::Fill,
+        origin: MediaOrigin::default(),
         source: bounds,
         rotation_degrees: 0.0,
-        brightness,
-        saturation,
-        contrast,
-        grayscale,
-        sepia,
-        hue_rotate_radians,
-        invert,
+        color_matrix: None,
     }));
 
-    command = apply_provenance(command, &overlay.provenance);
+    let command = apply_provenance(command, &overlay.provenance);
     Some(apply_provenance(command, &node.provenance))
+}
+
+fn image_resource_id(image: &UiSurfaceImageProjection) -> ResourceId {
+    ResourceId::new(format!("{}:{}", image.asset_type, image.asset_name))
+}
+
+/// Images that only an interaction state paints. Undrawn commands keep them in
+/// the frame's resources, so they are loaded before the state is entered.
+pub(in crate::projection::ui::surface) fn surface_state_image_commands(
+    overlay: &UiOverlayProjection,
+    node: &StageNode<'_>,
+    z_base: i32,
+    command_id: &str,
+    painted: &[DrawCommand],
+) -> Vec<DrawCommand> {
+    if !supports_background_image(node.kind) {
+        return Vec::new();
+    }
+    let mut commands: Vec<DrawCommand> = Vec::new();
+    let images = std::iter::once(node.authored_style())
+        .chain(node.state_styles.values().map(|state| &state.style))
+        .flat_map(|style| {
+            resolve_background_image(style)
+                .into_iter()
+                .chain(style.border_image.as_ref().map(|border| &border.source))
+        })
+        .filter(|image| is_safe_native_asset_ref(&image.asset_type, &image.asset_name));
+    for image in images {
+        let resource = image_resource_id(image);
+        if painted
+            .iter()
+            .chain(&commands)
+            .any(|command| command.resource_ids.contains(&resource))
+        {
+            continue;
+        }
+        let command = DrawCommand::new(
+            format!("{command_id}:state-image-{}", commands.len()),
+            RenderPlane::Screen,
+            DrawCommandKind::Image,
+            node.bounds,
+        )
+        .z_index(z_base)
+        .opacity(0.0)
+        .resource(resource)
+        .params(DrawCommandParams::Image(ImageDrawParams {
+            sampling: Default::default(),
+            asset_type: image.asset_type.clone(),
+            asset_name: image.asset_name.clone(),
+            fit: MediaFit::Fill,
+            origin: MediaOrigin::default(),
+            source: node.bounds,
+            rotation_degrees: 0.0,
+            color_matrix: None,
+        }));
+        let command = apply_provenance(command, &overlay.provenance);
+        commands.push(apply_provenance(command, &node.provenance));
+    }
+    commands
 }
 
 /// Returns zero or more gradient draw commands for the node's background.
@@ -72,7 +149,7 @@ pub(in crate::projection::ui::surface) fn surface_background_image_command(
 /// the edge segments extend the first/last CSS stop colors.
 pub(in crate::projection::ui::surface) fn surface_background_gradient_command(
     overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     z_base: i32,
     clip_bounds: &[LogicalRect],
     command_id: &str,

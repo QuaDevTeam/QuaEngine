@@ -11,7 +11,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 
 use quajs_native_runtime::{JscPipelineMessage, NativeRendererIntent};
-use quajs_wgpu_renderer::projection_runtime::NativeRendererProjectionRuntime;
+use quajs_wgpu_renderer::projection_runtime::{NativeRendererProjectionRuntime, ScrollInput};
 use winit::event_loop::EventLoopProxy;
 
 use super::error::NativeWindowSmokeError;
@@ -190,6 +190,7 @@ impl NativeProjectionWorker {
         client_y: f64,
         delta_x: f64,
         delta_y: f64,
+        input: ScrollInput,
     ) -> bool {
         let Ok(mut runtime) = self.runtime.lock() else {
             return false;
@@ -199,6 +200,7 @@ impl NativeProjectionWorker {
             client_y,
             delta_x,
             delta_y,
+            input,
             Some(layout),
         );
         drop(runtime);

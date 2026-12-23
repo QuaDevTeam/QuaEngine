@@ -1,12 +1,14 @@
 use super::super::super::physical::WgpuPhysicalRect;
-use super::super::super::primitive::WgpuNativeRenderPrimitive;
+use super::super::super::primitive::{WgpuNativeRenderPrimitive, WgpuNativeRenderPrimitiveKind};
 use super::types::WgpuFloatRect;
 
 pub(super) fn media_scissor(
     primitive: &WgpuNativeRenderPrimitive,
     vertex_rect: WgpuFloatRect,
 ) -> Option<WgpuPhysicalRect> {
-    if media_rect_exceeds_bounds(vertex_rect, primitive.physical_bounds) {
+    // A glow can reach past the box of its text.
+    let is_text = matches!(primitive.kind, WgpuNativeRenderPrimitiveKind::Text { .. });
+    if !is_text && media_rect_exceeds_bounds(vertex_rect, primitive.physical_bounds) {
         return Some(match primitive.scissor {
             Some(scissor) => intersect_physical_rect(scissor, primitive.physical_bounds),
             None => primitive.physical_bounds,

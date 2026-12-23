@@ -1,5 +1,8 @@
 use std::collections::BTreeSet;
 
+use crate::frame::PreparedNativeFrame;
+use crate::projection::ui::surface::{tile_pictures, Canvas};
+use crate::render_graph::{plan_render_passes, DrawCommand};
 use crate::renderer::backend::{
     NativeRenderBackend, NativeRenderBackendError, NativeRenderBackendResult, NativeRenderFrameRef,
 };
@@ -50,25 +53,35 @@ impl NativeRendererState {
         }
     }
 
-    pub fn submit_latest_frame<B>(&self, backend: &mut B) -> NativeRenderBackendResult
+    pub fn submit_latest_frame<B>(&mut self, backend: &mut B) -> NativeRenderBackendResult
     where
         B: NativeRenderBackend,
     {
-        let frame = self
+        let scale = self
             .frame
             .as_ref()
+            .ok_or_else(NativeRenderBackendError::no_prepared_frame)?
+            .graph
+            .layout
+            .physical_scale;
+        self.pose_frame(&|text, width| backend.measure_text_height(text, width, scale));
+        let frame = self
+            .painted_frame()
             .ok_or_else(NativeRenderBackendError::no_prepared_frame)?;
 
         let feedback_frame = frame_with_interaction_feedback(frame, &self.pointer_interaction);
+        let frame = feedback_frame.as_ref().unwrap_or(frame);
+        let tiled_frame = frame_with_tiles(frame);
         backend.submit_frame(NativeRenderFrameRef {
             revision: self.revision,
-            frame: feedback_frame.as_ref().unwrap_or(frame),
+            frame: tiled_frame.as_ref().unwrap_or(frame),
             resources: &self.resources,
         })
     }
 
     pub fn clear(&mut self) -> Vec<NativeResourceRecord> {
         self.frame = None;
+        self.interactive = None;
         self.revision = self.revision.saturating_add(1);
         self.pointer_interaction.clear();
         self.active_audio_resource_ids.clear();
@@ -122,4 +135,18 @@ impl NativeRendererState {
         }
         packages
     }
+}
+
+/// Turned pictures that are too large for the canvas are painted in tiles.
+fn frame_with_tiles(frame: &PreparedNativeFrame) -> Option<PreparedNativeFrame> {
+    let is_oversized = |command: &DrawCommand| command.composite_groups.iter().any(|g| g.oversized);
+    if !frame.graph.commands().iter().any(is_oversized) {
+        return None;
+    }
+    let mut frame = frame.clone();
+    let canvas = Canvas::new(&frame.graph.layout);
+    tile_pictures(frame.graph.commands_mut(), canvas);
+    frame.summary = frame.graph.summary();
+    frame.passes = plan_render_passes(&frame.graph);
+    Some(frame)
 }

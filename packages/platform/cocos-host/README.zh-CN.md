@@ -26,7 +26,7 @@ const host = createCocosCreatorRuntimeHost({
 })
 ```
 
-`projectionEffect` 是 Quack 从 `./creator-effect` 导出并由 Creator 导入的特效资产，用于在实际精灵上投影光照、色调与背景模糊。图像帧保留原始透明画布；渲染纹理（RenderTexture）使用其捕获矩形区域。字体采用导入的 Creator Font 资产。字体 ID、逻辑资源名与资源包来源信息均与物理文件保持区分。
+`projectionEffect` 是 Quack 从 `./creator-effect` 导出并由 Creator 导入的特效资产，用于在实际精灵上投影光照、色调、背景模糊与 QSS `filter`。带 `blur()` 的 UI 节点会连同子节点先离屏绘制，再作为一张图显示；模糊总在最后执行，因此写在其后且会截断颜色的滤镜可能与 CSS 略有差异。`1 << 18` 与 `1 << 19` 两个图层保留给这些离屏绘制使用。图像帧保留原始透明画布；渲染纹理（RenderTexture）使用其捕获矩形区域。字体采用导入的 Creator Font 资产。字体 ID、逻辑资源名与资源包来源信息均与物理文件保持区分。
 
 上述原生全局变量由从 `./creator-native-products` 复制并编译进生成 macOS 项目的静态产物注册。仅传入全局变量名而未编译对应产物，不会具备音频处理或视频解码能力。生成项目会自动完成这项接线；自定义宿主也可改为注入兼容的可选桥接实现。
 
@@ -48,7 +48,7 @@ Canvas 尺寸变更通知会在 Creator 更新相机之后重新测量。生成�
 
 具体音频处理实现会在不重启或不取消暂停句柄的前提下，对轨道（track）、总线（bus）与主控（master）增益做乘算，并支持大于 1 的增益放大。仅使用 `AudioSource` 的通用宿主保留 SDK 的 `[0,1]` 音量截断，并声明不支持放大。
 
-生成的 Creator Web 启动壳会在图形初始化前启用透明 Canvas，并隔离游戏容器的层叠上下文。SDK `VideoPlayer` 使用负 `z-index`，这两项设置都是视频背景在 UI 下方正常可见的必要条件。支持跳转定位的导入视频需提供 HTTP Range 支持，并验证实际浏览器像素输出。全屏静音 H.264 测试夹具并未验收任意视频/图像图层排序、视频滤镜以及非静音音画同步。
+生成的 Creator Web 启动壳会在图形初始化前启用透明 Canvas，并隔离游戏容器的层叠上下文。SDK `VideoPlayer` 使用负 `z-index`，这两项设置都是视频背景在 UI 下方正常可见的必要条件。支持跳转定位的导入视频需提供 HTTP Range 支持，并验证实际浏览器像素输出。QSS `filter` 可作用于所有视频。SDK `VideoPlayer` 是 DOM 元素，因此由 `creator-dom-video.ts` 为它设置 CSS 滤镜与不透明度，其外层节点的模糊和不透明度也会计入；这样的外层节点不再离屏绘制，其中的其他内容保持清晰。全屏静音 H.264 测试夹具并未验收任意视频/图像图层排序以及非静音音画同步。
 
 ## Creator 3.8.8 音频处理
 

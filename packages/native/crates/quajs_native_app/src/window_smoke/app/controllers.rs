@@ -3,6 +3,7 @@ use crate::product_input::logical_client_point_from_physical;
 use crate::window_smoke::{
     error::NativeWindowSmokeError, gamepads::GamepadEvent, input::input_error,
 };
+use quajs_wgpu_renderer::projection_runtime::ScrollInput;
 
 impl NativeWindowSmokeApp {
     pub(super) fn dispatch_window_touch(
@@ -24,7 +25,7 @@ impl NativeWindowSmokeApp {
             .dispatch_touch(renderer, host, touch.id, touch.phase, point)
             .map_err(input_error)?
         {
-            self.scroll_window_at(delta.anchor, delta.dx, delta.dy);
+            self.scroll_window_at(delta.anchor, delta.dx, delta.dy, ScrollInput::Touch);
         }
         self.last_input_at = Some(std::time::Instant::now());
         self.flush_dev_renderer_intents()?;

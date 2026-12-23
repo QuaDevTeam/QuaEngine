@@ -218,8 +218,6 @@ pub fn build_background_commands_with_video_frame_resources(
                     z_index: if incoming { 1000 } else { 0 },
                     transition_shader: incoming.then(|| crate::render_graph::CompositeShader {
                         bounds: full_stage_rect(layout),
-                        clip: None,
-                        rounded_clips: Vec::new(),
                         source: transition.shader.wgsl.as_str().into(),
                         progress: transition.progress,
                         params: transition.shader.params,
@@ -292,8 +290,6 @@ fn mix_background_pictures(
             },
             transition_shader: (mix && incoming).then(|| crate::render_graph::CompositeShader {
                 bounds: full_stage_rect(layout),
-                clip: None,
-                rounded_clips: Vec::new(),
                 source: shader
                     .map_or(crate::render_graph::composite::CROSSFADE_WGSL, |s| {
                         s.wgsl.as_str()
@@ -353,13 +349,7 @@ fn background_image_command(
             origin: Default::default(),
             source: full_stage_rect(layout),
             rotation_degrees: 0.0,
-            brightness: 1.0,
-            saturation: 1.0,
-            contrast: 1.0,
-            grayscale: 0.0,
-            sepia: 0.0,
-            hue_rotate_radians: 0.0,
-            invert: 0.0,
+            color_matrix: None,
         }));
 
     Some(finish_picture(
@@ -639,6 +629,9 @@ fn composition_group(
         layer_shader: None,
         character_lighting: None,
         transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        oversized: false,
+        clip_bounds: Vec::new(),
+        rounded_clips: Vec::new(),
         id: id.to_string(),
         z_index,
         opacity,
@@ -657,6 +650,7 @@ fn composition_group(
             sepia: filter.sepia as f32,
             invert: filter.invert as f32,
         },
+        color_matrices: Vec::new(),
         drop_shadow: filter
             .drop_shadow
             .as_deref()

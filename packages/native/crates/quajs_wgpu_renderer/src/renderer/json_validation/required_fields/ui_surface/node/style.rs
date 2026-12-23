@@ -42,11 +42,19 @@ pub(super) fn validate_ui_surface_node_style_shape_required_fields(
     if !errors.is_empty() {
         return;
     }
+    validate_position_object_field(style_object, path, "scale", errors);
+    if !errors.is_empty() {
+        return;
+    }
+    validate_position_object_field(style_object, path, "transformOrigin", errors);
+    if !errors.is_empty() {
+        return;
+    }
     validate_gradient_object_field(style_object, path, errors);
     if !errors.is_empty() {
         return;
     }
-    validate_filter_object_field(style_object, path, errors);
+    validate_filter_field(style_object, path, errors);
     if !errors.is_empty() {
         return;
     }
@@ -176,28 +184,60 @@ fn validate_gradient_object_field(
     }
 }
 
-fn validate_filter_object_field(
+fn validate_filter_field(
     style_object: &serde_json::Map<String, Value>,
     path: &str,
     errors: &mut Vec<NativeRendererJsonValidationError>,
 ) {
-    let Some(filter) = validate_object_field(
-        style_object,
-        path,
-        "filter",
-        is_native_ui_surface_filter_field,
-        errors,
-    ) else {
+    let Some(filter) = style_object.get("filter") else {
         return;
     };
-    for required_field in ["brightness", "saturate"] {
-        if filter.get(required_field).is_none_or(Value::is_null) {
-            errors.push(NativeRendererJsonValidationError {
-                path: format!("{path}.style.filter.{required_field}"),
-                asset_name: String::new(),
-                reason: "must be explicitly provided for native UI surface filter in resolved projection JSON".to_string(),
-            });
-            return;
+    let mut invalid = |path: String, asset_name: &str, reason: &str| {
+        errors.push(NativeRendererJsonValidationError {
+            path,
+            asset_name: asset_name.to_string(),
+            reason: reason.to_string(),
+        });
+    };
+    let Some(functions) = filter.as_array() else {
+        return invalid(
+            format!("{path}.style.filter"),
+            "",
+            "must be an array of filter functions in the order they apply",
+        );
+    };
+    for (index, function) in functions.iter().enumerate() {
+        let path = format!("{path}.style.filter[{index}]");
+        let Some(function) = function.as_object() else {
+            return invalid(path, "", "must be an object with name and value fields");
+        };
+        if let Some(field) = function
+            .keys()
+            .find(|field| !matches!(field.as_str(), "name" | "value"))
+        {
+            return invalid(
+                format!("{path}.{field}"),
+                field,
+                "is not a supported native UI surface filter function field",
+            );
+        }
+        let name = function
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if !is_native_ui_surface_filter_function(name) {
+            return invalid(
+                format!("{path}.name"),
+                name,
+                "is not a supported native UI surface filter function",
+            );
+        }
+        if !function.get("value").is_some_and(Value::is_number) {
+            return invalid(
+                format!("{path}.value"),
+                "",
+                "must be explicitly provided as a number for every native UI surface filter function",
+            );
         }
     }
 }
@@ -321,6 +361,7 @@ fn is_native_ui_surface_style_field(field: &str) -> bool {
             | "filter"
             | "backdropFilter"
             | "backgroundPosition"
+            | "backgroundRepeat"
             | "backgroundSize"
             | "borderColor"
             | "borderTopColor"
@@ -351,11 +392,13 @@ fn is_native_ui_surface_style_field(field: &str) -> bool {
             | "opacity"
             | "padding"
             | "rotateDeg"
+            | "scale"
             | "textAlign"
             | "textDecoration"
             | "textOverflow"
             | "textShadow"
             | "textTransform"
+            | "transformOrigin"
             | "whiteSpace"
     )
 }
@@ -374,17 +417,17 @@ fn is_native_ui_surface_gradient_field(field: &str) -> bool {
     )
 }
 
-fn is_native_ui_surface_filter_field(field: &str) -> bool {
+fn is_native_ui_surface_filter_function(name: &str) -> bool {
     matches!(
-        field,
-        "brightness"
-            | "saturate"
-            | "blur"
+        name,
+        "blur"
+            | "brightness"
             | "contrast"
             | "grayscale"
-            | "sepia"
-            | "hueRotate"
+            | "hue-rotate"
             | "invert"
+            | "saturate"
+            | "sepia"
     )
 }
 

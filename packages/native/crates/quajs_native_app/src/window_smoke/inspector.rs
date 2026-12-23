@@ -71,7 +71,7 @@ impl InspectorSnapshot {
                 continue;
             }
             let text = super::control::command_text(command).unwrap_or_default();
-            draw_nodes.push(snapshot.node(&command.id, "qua-command", &text, command.bounds, &frame.graph.layout,
+            draw_nodes.push(snapshot.node(&command.id, "qua-command", &text, command.stage_bounds(), &frame.graph.layout,
                 json!({"kind": format!("{:?}", command.kind), "opacity": command.opacity, "z-index": command.z_index, "interactive": command.interactive}), Vec::new()));
         }
         children.push(json!({"nodeId":2,"nodeType":1,"nodeName":"QUA-DRAW-COMMANDS","localName":"qua-draw-commands","children":draw_nodes,"childNodeCount":draw_nodes.len()}));
@@ -102,7 +102,7 @@ impl InspectorSnapshot {
             height: rect["height"].as_f64().unwrap_or(0.0),
         };
         if let Some(command) = commands.get(id.as_str()) {
-            bounds = command.bounds;
+            bounds = command.stage_bounds();
             consumed.insert(id.clone());
         }
         let mut children = Vec::new();

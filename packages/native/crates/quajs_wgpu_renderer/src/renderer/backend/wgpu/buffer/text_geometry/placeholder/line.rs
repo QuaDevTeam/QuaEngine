@@ -184,6 +184,7 @@ mod tests {
 
     fn text_style(font_size: f64) -> WgpuNativeRenderTextStyle {
         WgpuNativeRenderTextStyle {
+            stretch_x: 1.0,
             inline: None,
             font_family: vec!["Inter".to_string()],
             font_size,

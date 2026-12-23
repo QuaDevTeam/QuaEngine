@@ -14,13 +14,7 @@ fn image(sampling: ImageSampling) -> WgpuNativeRenderPrimitive {
             origin: MediaOrigin::default(),
             source: LogicalRect::default(),
             rotation_degrees: 0.0,
-            brightness: 1.0,
-            saturation: 1.0,
-            contrast: 1.0,
-            grayscale: 0.0,
-            sepia: 0.0,
-            hue_rotate_radians: 0.0,
-            invert: 0.0,
+            color_matrix: None,
         },
         physical_rect(20, 40, 400, 200),
         vec![ResourceId::from("images:atlas.png")],
@@ -189,4 +183,44 @@ fn repeated_nine_slice_tiles_keep_geometry_and_mesh_growth_bounded() {
             && v.position[0] <= 420.0
             && v.position[1] >= 40.0
             && v.position[1] <= 240.0)));
+}
+
+#[test]
+fn a_repeating_picture_is_one_quad_that_counts_its_tiles() {
+    // The 200x100 box is drawn at twice its size on a 2x display.
+    let quad = |repeat, magnification: f64| {
+        let mut image = image(ImageSampling {
+            repeat: Some(repeat),
+            ..Default::default()
+        });
+        let WgpuNativeRenderPrimitiveKind::Image { fit, origin, .. } = &mut image.kind else {
+            unreachable!()
+        };
+        (*fit, *origin) = (MediaFit::None, MediaOrigin { x: 0.0, y: 0.0 });
+        image.magnification = [magnification; 2];
+        let plan = WgpuNativeRenderMeshPlan::from_primitive_plan_with_texture_dimensions(
+            &primitive_plan(vec![image]),
+            &[("images:atlas.png".into(), (64, 32))].into(),
+        );
+        plan.passes[0].quads[0].clone()
+    };
+
+    let tiled = quad([true, true], 1.0);
+    assert_eq!(tiled.vertices[0].position, [20.0, 40.0]);
+    assert_eq!(tiled.vertices[2].position, [420.0, 240.0]);
+    assert_eq!(tiled.vertices[0].uv, [0.0, 0.0]);
+    // Each tile is the picture's natural 64x32 logical pixels.
+    assert_eq!(tiled.vertices[2].uv, [3.125, 3.125]);
+    assert!(tiled.effect2[2] < 0.0);
+
+    let row = quad([true, false], 1.0);
+    assert_eq!(row.vertices[2].position, [420.0, 104.0]);
+    assert_eq!(row.vertices[2].uv, [3.125, 1.0]);
+
+    // `scale` magnifies the tiles with their node.
+    assert_eq!(quad([true, true], 2.0).vertices[2].uv, [1.5625, 1.5625]);
+
+    let once = quad([false, false], 1.0);
+    assert_eq!(once.vertices[2].position, [148.0, 104.0]);
+    assert_eq!(once.effect2, [0.0; 4]);
 }

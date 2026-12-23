@@ -1,8 +1,11 @@
-use crate::projection::safety::{is_safe_native_opacity, MAX_NATIVE_UI_STYLE_LOGICAL_VALUE};
-use crate::projection::ui::{
-    UiSurfaceBackgroundPositionProjection, UiSurfaceEdgeInsetsProjection, UiSurfaceResolvedStyle,
-    UiSurfaceShadowProjection,
+use crate::projection::safety::{
+    is_safe_native_opacity, is_safe_native_ui_scale, MAX_NATIVE_UI_STYLE_LOGICAL_VALUE,
 };
+use crate::projection::ui::{
+    UiSurfaceBackgroundPositionProjection, UiSurfaceEdgeInsetsProjection, UiSurfaceFilterFunction,
+    UiSurfaceFilterProjection, UiSurfaceResolvedStyle, UiSurfaceShadowProjection,
+};
+use quaui::paint::MAX_FILTER_FUNCTIONS;
 
 pub(super) fn invalid_native_json_ui_node_opacity_reason(value: f32) -> Option<String> {
     if !is_safe_native_opacity(value) {
@@ -18,7 +21,8 @@ pub(super) fn invalid_native_json_ui_style_number_reason(
         .or_else(|| validate_background_position(style.background_position))
         .or_else(|| validate_object_position(style.object_position))
         .or_else(|| validate_gradient(style.background_gradient.as_ref()))
-        .or_else(|| validate_filter(style.filter))
+        .or_else(|| validate_filter(style.filter.as_ref()))
+        .or_else(|| validate_scale(style))
         .or_else(|| {
             validate_optional_logical_value(
                 "backdropFilter.blurRadius",
@@ -115,34 +119,55 @@ fn validate_gradient_stops(
 }
 
 fn validate_filter(
-    filter: Option<crate::projection::ui::UiSurfaceFilterProjection>,
+    filter: Option<&UiSurfaceFilterProjection>,
 ) -> Option<(&'static str, String, String)> {
-    let filter = filter?;
-    for (field, value, range) in [
-        ("filter.brightness", filter.brightness, 0.0..=8.0),
-        ("filter.saturate", filter.saturate, 0.0..=8.0),
-        ("filter.blur", filter.blur, 0.0..=4096.0),
-        ("filter.contrast", filter.contrast, 0.0..=8.0),
-        ("filter.grayscale", filter.grayscale, 0.0..=1.0),
-        ("filter.sepia", filter.sepia, 0.0..=1.0),
-        ("filter.invert", filter.invert, 0.0..=1.0),
-    ] {
-        if !value.is_finite() || !range.contains(&value) {
-            return Some((
-                field,
-                value.to_string(),
-                "UI image filter values must be finite and between 0 and 8".to_string(),
-            ));
-        }
-    }
-    if !filter.hue_rotate.is_finite() || filter.hue_rotate.abs() > 360_000.0 {
+    use UiSurfaceFilterFunction as F;
+    let functions = filter?;
+    if functions.len() > MAX_FILTER_FUNCTIONS {
         return Some((
-            "filter.hueRotate",
-            filter.hue_rotate.to_string(),
-            "UI image hue rotation must be finite and bounded".to_string(),
+            "filter",
+            functions.len().to_string(),
+            format!("UI filters support at most {MAX_FILTER_FUNCTIONS} functions"),
         ));
     }
-    None
+    functions.iter().find_map(|function| {
+        let (field, value, range) = match *function {
+            F::Blur(value) => ("filter.blur", value, 0.0..=4096.0),
+            F::Brightness(value) => ("filter.brightness", value, 0.0..=8.0),
+            F::Contrast(value) => ("filter.contrast", value, 0.0..=8.0),
+            F::Saturate(value) => ("filter.saturate", value, 0.0..=8.0),
+            F::Grayscale(value) => ("filter.grayscale", value, 0.0..=1.0),
+            F::Invert(value) => ("filter.invert", value, 0.0..=1.0),
+            F::Sepia(value) => ("filter.sepia", value, 0.0..=1.0),
+            F::HueRotate(value) => ("filter.hue-rotate", value, -360_000.0..=360_000.0),
+        };
+        (!range.contains(&value)).then(|| {
+            (
+                field,
+                value.to_string(),
+                format!(
+                    "UI filter values must be finite and between {} and {}",
+                    range.start(),
+                    range.end()
+                ),
+            )
+        })
+    })
+}
+
+/// `scale` magnifies a node, and its origin was applied when it was compiled.
+fn validate_scale(style: &UiSurfaceResolvedStyle) -> Option<(&'static str, String, String)> {
+    let scale = style.scale?;
+    [("scale.x", scale.x), ("scale.y", scale.y)]
+        .into_iter()
+        .find(|(_, value)| !is_safe_native_ui_scale(*value))
+        .map(|(field, value)| {
+            (
+                field,
+                value.to_string(),
+                "UI scale must be finite, positive and at most 1000".to_string(),
+            )
+        })
 }
 
 fn validate_box_shadow(
@@ -362,6 +387,32 @@ mod tests {
         .unwrap();
         assert_eq!(border_width.0, "borderWidth");
         assert!(border_width.2.contains("must not be negative"));
+
+        for (filter, field) in [
+            (vec![UiSurfaceFilterFunction::Blur(-1.0)], "filter.blur"),
+            (
+                vec![
+                    UiSurfaceFilterFunction::HueRotate(-90.0),
+                    UiSurfaceFilterFunction::Sepia(f64::NAN),
+                ],
+                "filter.sepia",
+            ),
+            (vec![UiSurfaceFilterFunction::Invert(1.0); 9], "filter"),
+        ] {
+            let style = UiSurfaceResolvedStyle {
+                filter: Some(filter),
+                ..Default::default()
+            };
+            let invalid = invalid_native_json_ui_style_number_reason(&style).unwrap();
+            assert_eq!(invalid.0, field);
+        }
+
+        let scale = invalid_native_json_ui_style_number_reason(&UiSurfaceResolvedStyle {
+            scale: Some(quaui::UiSurfaceScaleProjection { x: 1.0, y: -2.0 }),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(scale.0, "scale.y");
 
         let padding = invalid_native_json_ui_style_number_reason(&UiSurfaceResolvedStyle {
             padding: Some(UiSurfaceEdgeInsetsProjection {

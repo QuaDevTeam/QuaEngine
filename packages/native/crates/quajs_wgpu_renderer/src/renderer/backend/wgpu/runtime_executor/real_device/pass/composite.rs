@@ -11,6 +11,7 @@ use super::super::pipeline::RealRuntimePipeline;
 use super::super::uniforms::RealRuntimeFrameUniforms;
 use super::super::{RealRuntimeBuffer, RealWgpuNativeRenderRuntimeTarget};
 use super::{materialize_pass, RealRuntimePass};
+use crate::renderer::backend::wgpu::buffer::clipped_target;
 use crate::renderer::backend::wgpu::runtime_executor::WgpuNativeRenderRuntimeError;
 
 /// One pipeline and at most one reusable target per nested stacking context.
@@ -24,6 +25,8 @@ pub(in super::super) struct Compositor {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
     fast_pipeline: wgpu::RenderPipeline,
+    /// The triangle that covers a whole target.
+    whole_target: wgpu::Buffer,
     targets: Vec<RealRuntimeFrameTarget>,
     shadow_blur: super::shadow_blur::ShadowBlur,
 }
@@ -98,6 +101,11 @@ impl Compositor {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
+        let area_layout = [Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x2],
+        })];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("qua-native::composite-pipeline"),
             layout: Some(&pipeline_layout),
@@ -105,7 +113,7 @@ impl Compositor {
                 module: &shader,
                 entry_point: Some("vs_main"),
                 compilation_options: Default::default(),
-                buffers: &[],
+                buffers: &area_layout,
             },
             primitive: Default::default(),
             depth_stencil: None,
@@ -137,7 +145,7 @@ impl Compositor {
                 module: &fast_shader,
                 entry_point: Some("vs_main"),
                 compilation_options: Default::default(),
-                buffers: &[],
+                buffers: &area_layout,
             },
             primitive: Default::default(),
             depth_stencil: None,
@@ -166,6 +174,7 @@ impl Compositor {
             layout,
             pipeline,
             fast_pipeline,
+            whole_target: area_buffer(device, &[[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]]),
             targets: Vec::new(),
             shadow_blur: super::shadow_blur::ShadowBlur::new(target),
         }
@@ -342,10 +351,10 @@ impl Compositor {
             .map(|s| (ShaderKind::Transition, s))
             .or_else(|| {
                 group.layer_shader.as_ref().map(|s| {
-                    let kind = if s.rounded_clips.is_empty() {
+                    let kind = if group.rounded_clips.is_empty() {
                         ShaderKind::Layer
                     } else {
-                        ShaderKind::LayerWithRoundedClips(s.rounded_clips.len() as u32)
+                        ShaderKind::LayerWithRoundedClips(group.rounded_clips.len() as u32)
                     };
                     (kind, s)
                 })
@@ -396,7 +405,6 @@ impl Compositor {
             // active destination attachment, even in an untaken shader branch.
             source.view()
         };
-        let f = &group.color_filter;
         let mask = group
             .mask_resource_id
             .as_ref()
@@ -431,17 +439,12 @@ impl Compositor {
             .map_or([0.0; 4], |c| c.to_gpu_rgba());
         let inverse = inverse_transform(group.transform);
         let lighting = group.character_lighting.as_ref();
+        let mut color_steps = group.color_steps();
+        color_steps.truncate(MAX_COLOR_STEPS);
         let values = [
             group.opacity,
             group.blur_radius as f32,
             group.blend_mode as u32 as f32,
-            f.brightness,
-            f.contrast,
-            f.saturation,
-            f.hue_rotate_radians,
-            f.grayscale,
-            f.sepia,
-            f.invert,
             mask.is_some() as u32 as f32,
             group.mask_mode as u32 as f32,
             area.x as f32,
@@ -493,6 +496,7 @@ impl Compositor {
             mask_uv[1],
             mask_uv[2],
             mask_uv[3],
+            color_steps.len() as f32,
         ];
         let bytes: Vec<u8> =
             if let Some((_, shader)) = program.filter(|_| custom_pipeline.is_some()) {
@@ -511,7 +515,7 @@ impl Compositor {
                     shader.bounds.height as f32,
                 ]
                 .into_iter()
-                .chain(shader.rounded_clips.iter().flat_map(|clip| {
+                .chain(group.rounded_clips.iter().flat_map(|clip| {
                     let rect = clip.bounds;
                     [rect.x, rect.y, rect.width, rect.height]
                         .into_iter()
@@ -521,8 +525,29 @@ impl Compositor {
                 .flat_map(f32::to_le_bytes)
                 .collect()
             } else {
-                values.into_iter().flat_map(f32::to_le_bytes).collect()
+                let rows = color_steps.iter().flat_map(|step| step.0).flatten();
+                let mut style: Vec<f32> = values.to_vec();
+                // The rows start at the next vec4 boundary.
+                style.resize(style.len().next_multiple_of(4), 0.0);
+                let end = style.len() + MAX_COLOR_STEPS * 12;
+                style.extend(rows);
+                style.resize(end, 0.0);
+                style.into_iter().flat_map(f32::to_le_bytes).collect()
             };
+        // Custom shaders apply the rounded clips themselves.
+        let mut area = None;
+        if custom_pipeline.is_none() && !group.rounded_clips.is_empty() {
+            let extent = target.extent();
+            let size = [extent.width as f32, extent.height as f32];
+            let points = clipped_target(&group.rounded_clips, size)
+                .into_iter()
+                .map(|[x, y]| [x / size[0] * 2.0 - 1.0, 1.0 - y / size[1] * 2.0])
+                .collect::<Vec<_>>();
+            if points.is_empty() {
+                return;
+            }
+            area = Some((area_buffer(target.device(), &points), points.len() as u32));
+        }
         let uniform = target
             .device()
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -579,7 +604,8 @@ impl Compositor {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if let Some(clip) = group.layer_shader.as_ref().and_then(|s| s.clip) {
+            let clips = group.clip_bounds.iter().copied();
+            if let Some(clip) = clips.reduce(LogicalRect::intersection) {
                 let extent = target.extent();
                 let x = clip.x.round().clamp(0.0, extent.width as f64) as u32;
                 let y = clip.y.round().clamp(0.0, extent.height as f64) as u32;
@@ -603,12 +629,34 @@ impl Compositor {
             });
             pass.set_pipeline(selected_pipeline);
             pass.set_bind_group(0, &bind_group, &[]);
+            let (area, count) = area
+                .as_ref()
+                .map_or((&self.whole_target, 3), |(buffer, count)| (buffer, *count));
+            pass.set_vertex_buffer(0, area.slice(..));
             target.record_draw();
-            pass.draw(0..3, 0..1);
+            pass.draw(0..count, 0..1);
         }
         destination.finish_pass();
     }
 }
+
+/// Triangle corners in clip space.
+fn area_buffer(device: &wgpu::Device, points: &[[f32; 2]]) -> wgpu::Buffer {
+    let bytes = points
+        .iter()
+        .flatten()
+        .flat_map(|value| value.to_le_bytes())
+        .collect::<Vec<_>>();
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("qua-native::composite-area"),
+        contents: &bytes,
+        usage: wgpu::BufferUsages::VERTEX,
+    })
+}
+
+/// Seven fixed scene background filters and the eight a UI node can list.
+/// `color_rows` in the shader holds three rows for each.
+const MAX_COLOR_STEPS: usize = 15;
 
 const SHADER: &str = include_str!("composite.wgsl");
 
@@ -616,8 +664,6 @@ const FAST_SHADER: &str = r#"
 @group(0) @binding(0) var source: texture_2d<f32>;
 struct CompositeFastStyle {
     opacity: f32, blur_radius: f32, blend_mode: f32,
-    brightness: f32, contrast: f32, saturation: f32,
-    hue: f32, grayscale: f32, sepia: f32, invert: f32,
     mask_enabled: f32, mask_mode: f32,
     mask_x: f32, mask_y: f32, mask_width: f32, mask_height: f32,
     tile_x: f32, tile_y: f32, tile_width: f32, tile_height: f32,
@@ -629,9 +675,8 @@ struct CompositeFastStyle {
 }
 @group(0) @binding(1) var<uniform> style: CompositeFastStyle;
 
-@vertex fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
-    let positions = array<vec2<f32>, 3>(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
-    return vec4(positions[index], 0.0, 1.0);
+@vertex fn vs_main(@location(0) position: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4(position, 0.0, 1.0);
 }
 
 fn source_pixel(position: vec2<f32>) -> vec4<f32> {

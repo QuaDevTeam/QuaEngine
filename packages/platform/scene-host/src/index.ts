@@ -33,8 +33,14 @@ export interface SceneHostTransform {
   height?: number
   scaleX?: number
   scaleY?: number
+  /** Clockwise degrees. */
   rotation?: number
   opacity?: number
+  /**
+   * Standard deviation, in the node's units, of a Gaussian blur of the node
+   * drawn together with its children.
+   */
+  blur?: number
   zIndex?: number
   anchorX?: number
   anchorY?: number
@@ -91,6 +97,12 @@ export interface SceneHostSpriteFilter {
   hueRotate?: number
   grayscale?: number
   sepia?: number
+  /**
+   * At most eight color matrices, applied in order after the amounts above. Each
+   * has red, green and blue rows of `[r, g, b, offset]` for straight-alpha sRGB,
+   * and its result is clamped to 0..1.
+   */
+  color?: readonly (readonly (readonly [number, number, number, number])[])[]
   dropShadow?: string
 }
 
@@ -125,6 +137,8 @@ export interface SceneHostSpriteOptions {
   video?: { paused?: boolean, playbackId?: string, onResult?: (outcome: 'ended' | 'error') => void, loop?: boolean, muted?: boolean, volume?: number, playbackRate?: number, seekMs?: number, offsetMs?: number }
   lighting?: { ambient?: readonly number[], shade?: { color: readonly number[], from: readonly number[], to: readonly number[] } }
   mode?: SceneHostSpriteMode
+  /** The drawn size of one repeat of a `tiled` sprite, from the node's top-left corner. Defaults to the image's own size. */
+  tile?: Readonly<{ width: number, height: number }>
   slice?: Partial<SceneHostInsets>
   fill?: boolean
   contentInsets?: Partial<SceneHostInsets>

@@ -4,8 +4,8 @@ use crate::render_graph::{
 };
 
 use super::super::super::style::resolve_border_edges;
-use super::super::super::types::{UiOverlayProjection, UiSurfaceNodeKind, UiSurfaceNodeProjection};
-use super::super::helpers::apply_provenance;
+use super::super::super::types::{UiOverlayProjection, UiSurfaceNodeKind};
+use super::super::helpers::{apply_provenance, StageNode};
 
 const SIDE_NAMES: [&str; 4] = ["top", "right", "bottom", "left"];
 
@@ -16,7 +16,7 @@ const SIDE_NAMES: [&str; 4] = ["top", "right", "bottom", "left"];
 /// renderer's hairline borders.
 pub(in crate::projection::ui::surface) fn surface_border_edge_commands(
     overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     z_base: i32,
     clip_bounds: &[LogicalRect],
     command_id: &str,
@@ -25,25 +25,23 @@ pub(in crate::projection::ui::surface) fn surface_border_edge_commands(
 ) -> Vec<DrawCommand> {
     if let Some(border) = &node.style.border_image {
         let mut image_node = node.clone();
-        image_node.style.background_image = Some(border.source.clone());
-        let Some(mut command) = super::background::surface_background_image_command(
+        image_node.style.to_mut().background_image = Some(border.source.clone());
+        let Some(mut command) = super::background::surface_image_command(
             overlay,
             &image_node,
             z_base,
             clip_bounds,
-            command_id,
+            format!("{command_id}:border-image"),
             bounds,
             effective_opacity,
         ) else {
             return Vec::new();
         };
-        command.id = format!("{command_id}:border-image");
         command.kind = DrawCommandKind::NineSlice;
         if let DrawCommandParams::Image(params) = &mut command.params {
             let edges = |value: &crate::projection::ui::UiSurfaceEdgeInsetsProjection| {
                 [value.top, value.right, value.bottom, value.left]
             };
-            params.fit = crate::render_graph::MediaFit::Fill;
             params.sampling.nine_slice = Some(crate::render_graph::NineSliceDrawParams {
                 slice: edges(&border.slice),
                 width: edges(border.width.as_ref().unwrap_or(&border.slice)),

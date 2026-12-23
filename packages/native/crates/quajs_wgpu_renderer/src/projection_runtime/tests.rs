@@ -254,6 +254,7 @@ mod easing {
 }
 
 mod scroll {
+    use super::super::ScrollInput;
     use super::NativeRendererProjectionRuntime;
 
     fn runtime_with_scroll_overlay(
@@ -493,6 +494,44 @@ mod scroll {
         assert!(!rt.scroll_at_logical(110.0, -1.0, 0.0, -1.0));
         rt.base_frame["view"]["ui"]["overlays"][0]["visible"] = serde_json::json!(false);
         assert!(!rt.scroll_at_logical(110.0, 60.0, 0.0, -1.0));
+    }
+
+    #[test]
+    fn scrolling_follows_turned_and_scaled_nodes() {
+        // The list is painted 100 wide and 200 high around (300, 300). It is
+        // laid out 100 wide and 50 high, with content 150 high.
+        let frame = serde_json::json!({"view": {"ui": {"overlays": [{
+            "elementId": "menu",
+            "surface": {"root": {
+                "id": "root", "kind": "Panel",
+                "bounds": {"x": 0, "y": 0, "width": 600, "height": 600},
+                "children": [{
+                    "id": "list", "kind": "Scroll",
+                    "bounds": {"x": 200, "y": 250, "width": 200, "height": 100},
+                    "style": {"rotateDeg": 90, "scale": {"x": 2, "y": 2}},
+                    "children": [{
+                        "id": "row", "kind": "Panel",
+                        "bounds": {"x": 200, "y": 250, "width": 100, "height": 150}
+                    }]
+                }]
+            }}
+        }]}}});
+        let mut rt = NativeRendererProjectionRuntime::from_frame_json(&frame.to_string()).unwrap();
+        let mut scroll = |x, y, dx, dy, input| {
+            rt.scroll_at_logical_with_layout(x, y, dx, dy, input, None)
+                .then(|| {
+                    let (x, y) = rt.scroll_offsets["menu/list"].offset;
+                    (x.round(), y.round())
+                })
+        };
+        assert_eq!(scroll(220.0, 300.0, 0.0, 10.0, ScrollInput::Wheel), None);
+        let wheel = scroll(300.0, 220.0, 0.0, 10.0, ScrollInput::Wheel);
+        assert_eq!(wheel, Some((0.0, 10.0)));
+        // The content runs to the left of the screen at twice its size.
+        let touch = scroll(300.0, 220.0, -20.0, 0.0, ScrollInput::Touch);
+        assert_eq!(touch, Some((0.0, 20.0)));
+        let end = scroll(300.0, 220.0, 0.0, 500.0, ScrollInput::Wheel);
+        assert_eq!(end, Some((0.0, 100.0)));
     }
 }
 

@@ -37,7 +37,7 @@ impl RenderGraph {
         &self.commands
     }
 
-    pub(crate) fn commands_mut(&mut self) -> &mut [DrawCommand] {
+    pub(crate) fn commands_mut(&mut self) -> &mut Vec<DrawCommand> {
         &mut self.commands
     }
 
@@ -57,46 +57,10 @@ impl RenderGraph {
     }
 
     pub fn hit_test(&self, x: f64, y: f64) -> Option<&DrawCommand> {
-        let mut hit = None;
-
-        for command in &self.commands {
-            let (mut x, mut y) = (x, y);
-            let mut visible = true;
-            for group in &command.composite_groups {
-                let [a, b, c, d, tx, ty] = group.transform;
-                let det = a * d - b * c;
-                // Opacity affects paint only; an invertible transparent box still receives input.
-                if det.abs() < 1e-12 {
-                    visible = false;
-                    break;
-                }
-                let (px, py) = (x - tx, y - ty);
-                x = (d * px - c * py) / det;
-                y = (-b * px + a * py) / det;
-            }
-            if visible
-                && command.interactive
-                && (super::command::RoundedClip {
-                    bounds: command.bounds,
-                    corner_radii: None,
-                    radius: match &command.params {
-                        super::style::DrawCommandParams::Panel(p) => p.corner_radius,
-                        super::style::DrawCommandParams::UiButton(p) => p.corner_radius,
-                        _ => 0.0,
-                    },
-                })
-                .contains(x, y)
-                && command.rounded_clips.iter().all(|clip| clip.contains(x, y))
-                && command
-                    .clip_bounds
-                    .iter()
-                    .all(|clip_bounds| rect_contains(*clip_bounds, x, y))
-            {
-                hit = Some(command);
-            }
-        }
-
-        hit
+        self.commands
+            .iter()
+            .rev()
+            .find(|command| command.interactive && command.is_at(x, y))
     }
 
     pub fn summary(&self) -> RenderGraphSummary {
@@ -176,29 +140,31 @@ impl RenderGraph {
     }
 
     pub(crate) fn sort_commands(&mut self) {
-        // A stacking context paints atomically at its parent's z position.
-        // Within it, preserve ordinary z ordering and insertion order.
-        let mut order = std::collections::BTreeMap::new();
-        for (index, command) in self.commands.iter().enumerate() {
-            for group in &command.composite_groups {
-                order.entry(group.id.clone()).or_insert(index);
-            }
-            order.entry(command.id.clone()).or_insert(index);
-        }
-        self.commands.sort_by_cached_key(|command| {
-            let mut path = command
-                .composite_groups
-                .iter()
-                .map(|g| (g.z_index, order[&g.id]))
-                .collect::<Vec<_>>();
-            path.push((command.z_index, order[&command.id]));
-            // Render passes present planes in this order. Pointer picking must
-            // observe the same order even for extreme authored z indices.
-            (command.plane, path)
-        });
+        sort_in_paint_order(&mut self.commands);
     }
 }
 
-fn rect_contains(rect: super::command::LogicalRect, x: f64, y: f64) -> bool {
-    x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height
+/// A stacking context paints atomically at its parent's z position. Within it,
+/// preserve ordinary z ordering and insertion order. A UI node's group has the
+/// same id as the node's main command, which need not be the first one in it.
+pub(crate) fn sort_in_paint_order(commands: &mut [DrawCommand]) {
+    let mut groups = std::collections::BTreeMap::new();
+    let mut order = std::collections::BTreeMap::new();
+    for (index, command) in commands.iter().enumerate() {
+        for group in &command.composite_groups {
+            groups.entry(group.id.clone()).or_insert(index);
+        }
+        order.entry(command.id.clone()).or_insert(index);
+    }
+    commands.sort_by_cached_key(|command| {
+        let mut path = command
+            .composite_groups
+            .iter()
+            .map(|g| (g.z_index, groups[&g.id]))
+            .collect::<Vec<_>>();
+        path.push((command.z_index, order[&command.id]));
+        // Render passes present planes in this order. Pointer picking must
+        // observe the same order even for extreme authored z indices.
+        (command.plane, path)
+    });
 }

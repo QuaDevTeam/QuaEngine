@@ -9,6 +9,9 @@ use quajs_native_runtime::NativeRendererIntent;
 use serde_json::{json, Map, Value};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::render_graph::command::rotate_about;
+use crate::render_graph::LogicalRect;
+
 const DEFAULT_TYPEWRITER_CPS: f64 = 36.0;
 const DEFAULT_TRANSITION_DURATION_MS: f64 = 320.0;
 
@@ -145,6 +148,15 @@ pub struct NativeRendererProjectionFrame {
     /// Target frame rate extracted from `view.renderer.targetFrameRate`, or
     /// `None` when absent/invalid. The native app threads this into the pacer.
     pub target_frame_rate: Option<u32>,
+}
+
+/// Where a scroll distance comes from. It matters inside a CSS `rotate` or
+/// `scale`: a wheel scrolls the content along its own axes, while a touch keeps
+/// the content under the finger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollInput {
+    Wheel,
+    Touch,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -539,7 +551,14 @@ impl NativeRendererProjectionRuntime {
         delta_x: f64,
         delta_y: f64,
     ) -> bool {
-        self.scroll_at_logical_with_layout(logical_x, logical_y, delta_x, delta_y, None)
+        self.scroll_at_logical_with_layout(
+            logical_x,
+            logical_y,
+            delta_x,
+            delta_y,
+            ScrollInput::Wheel,
+            None,
+        )
     }
 
     pub fn scroll_at_logical_with_layout(
@@ -548,6 +567,7 @@ impl NativeRendererProjectionRuntime {
         logical_y: f64,
         delta_x: f64,
         delta_y: f64,
+        input: ScrollInput,
         layout: Option<&crate::stage_layout::ResolvedStageLayout>,
     ) -> bool {
         if (!delta_x.is_finite() || !delta_y.is_finite()) || (delta_x == 0.0 && delta_y == 0.0) {
@@ -568,17 +588,22 @@ impl NativeRendererProjectionRuntime {
                     .as_array()
                     .and_then(|xy| Some([xy.first()?.as_f64()?, xy.get(1)?.as_f64()?]));
                 let (dx, dy) = layout.map_or((0.0, 0.0), |l| l.safe_area_anchor_offset(anchor));
+                let point = [logical_x - dx, logical_y - dy];
                 find_scroll_node(
                     &surface["root"],
-                    (logical_x - dx, logical_y - dy),
+                    [point, [point[0] + delta_x, point[1] + delta_y]],
                     overlay["elementId"].as_str().unwrap_or(""),
                     &self.scroll_offsets,
                     &mut best,
                 );
             }
         }
-        let Some((key, mut position, (max_x, max_y))) = best else {
+        let Some((key, mut position, (max_x, max_y), dragged)) = best else {
             return false;
+        };
+        let [delta_x, delta_y] = match input {
+            ScrollInput::Wheel => [delta_x, delta_y],
+            ScrollInput::Touch => dragged,
         };
         let (x, y) = position.offset;
         let next = (
@@ -1023,50 +1048,73 @@ impl NativeRendererProjectionRuntime {
 
 /// Compare the hit in the current node's authored coordinates. Crossing a
 /// scroll viewport adds its displayed offset before visiting its descendants.
+/// The scroll node to move, its position and limits, and the drag in its own
+/// pixels.
+type ScrollTarget = (String, ScrollPosition, (f64, f64), [f64; 2]);
+
+/// `drag` is the start and the end of a movement in the space around `node`.
 fn find_scroll_node(
     node: &Value,
-    point: (f64, f64),
+    drag: [[f64; 2]; 2],
     element: &str,
     offsets: &BTreeMap<String, ScrollPosition>,
-    best: &mut Option<(String, ScrollPosition, (f64, f64))>,
+    best: &mut Option<ScrollTarget>,
 ) {
     if node["visible"].as_bool() == Some(false) {
         return;
     }
     let scroll = node["kind"] == "Scroll";
-    let mut child_point = point;
-    if scroll || node["clipChildren"].as_bool() == Some(true) {
-        let bounds = &node["bounds"];
-        let (x, y) = (
-            bounds["x"].as_f64().unwrap_or(0.0),
-            bounds["y"].as_f64().unwrap_or(0.0),
-        );
-        if point.0 < x
-            || point.1 < y
-            || point.0 >= x + bounds["width"].as_f64().unwrap_or(0.0)
-            || point.1 >= y + bounds["height"].as_f64().unwrap_or(0.0)
-        {
+    let (bounds, degrees, scale) = node_box(node);
+    let upright = drag.map(|point| rotate_about(point, bounds.center(), -degrees));
+    if (scroll || node["clipChildren"].as_bool() == Some(true)) && !bounds.contains(upright[0]) {
+        return;
+    }
+    // The content is laid out before `scale`, from the top left of the box.
+    let mut content = upright.map(|[x, y]| {
+        [
+            bounds.x + (x - bounds.x) / scale.x,
+            bounds.y + (y - bounds.y) / scale.y,
+        ]
+    });
+    if scroll {
+        let Some(id) = node["id"].as_str() else {
             return;
-        }
-        if scroll {
-            let Some(id) = node["id"].as_str() else {
-                return;
-            };
-            let key = format!("{element}/{id}");
-            let requested = requested_scroll(node);
-            let position = offsets.get(&key).copied().unwrap_or(ScrollPosition {
-                requested,
-                offset: requested,
-            });
-            child_point = (point.0 + position.offset.0, point.1 + position.offset.1);
-            *best = Some((key, position, scroll_limits(node)));
-        }
+        };
+        let key = format!("{element}/{id}");
+        let requested = requested_scroll(node);
+        let position = offsets.get(&key).copied().unwrap_or(ScrollPosition {
+            requested,
+            offset: requested,
+        });
+        let [start, end] = content;
+        let dragged = [end[0] - start[0], end[1] - start[1]];
+        *best = Some((key, position, scroll_limits(node), dragged));
+        content = content.map(|[x, y]| [x + position.offset.0, y + position.offset.1]);
     }
     if let Some(children) = node["children"].as_array() {
         for child in children {
-            find_scroll_node(child, child_point, element, offsets, best);
+            find_scroll_node(child, content, element, offsets, best);
         }
     }
+}
+
+/// The painted box of a node before `rotate`, its angle and its `scale`.
+fn node_box(node: &Value) -> (LogicalRect, f64, quaui::UiSurfaceScaleProjection) {
+    let number = |value: &Value, fallback| value.as_f64().unwrap_or(fallback);
+    let (bounds, style) = (&node["bounds"], &node["style"]);
+    (
+        LogicalRect {
+            x: number(&bounds["x"], 0.0),
+            y: number(&bounds["y"], 0.0),
+            width: number(&bounds["width"], 0.0),
+            height: number(&bounds["height"], 0.0),
+        },
+        number(&style["rotateDeg"], 0.0),
+        quaui::UiSurfaceScaleProjection::new(
+            number(&style["scale"]["x"], 1.0),
+            number(&style["scale"]["y"], 1.0),
+        ),
+    )
 }
 
 fn requested_scroll(node: &Value) -> (f64, f64) {
@@ -1077,22 +1125,20 @@ fn requested_scroll(node: &Value) -> (f64, f64) {
 }
 
 fn scroll_limits(node: &Value) -> (f64, f64) {
-    let bounds = &node["bounds"];
-    let right = bounds["x"].as_f64().unwrap_or(0.0) + bounds["width"].as_f64().unwrap_or(0.0);
-    let bottom = bounds["y"].as_f64().unwrap_or(0.0) + bounds["height"].as_f64().unwrap_or(0.0);
+    let (bounds, _, scale) = node_box(node);
+    let right = bounds.x + bounds.width / scale.x;
+    let bottom = bounds.y + bounds.height / scale.y;
     let mut max = (0.0_f64, 0.0_f64);
     if let Some(children) = node["children"].as_array() {
         for child in children
             .iter()
             .filter(|child| child["visible"].as_bool() != Some(false))
         {
-            let b = &child["bounds"];
-            max.0 = max
-                .0
-                .max(b["x"].as_f64().unwrap_or(0.0) + b["width"].as_f64().unwrap_or(0.0) - right);
-            max.1 = max
-                .1
-                .max(b["y"].as_f64().unwrap_or(0.0) + b["height"].as_f64().unwrap_or(0.0) - bottom);
+            let (b, degrees, _) = node_box(child);
+            let corners = b.corners().map(|p| rotate_about(p, b.center(), degrees));
+            let b = LogicalRect::from_corners(corners);
+            max.0 = max.0.max(b.x + b.width - right);
+            max.1 = max.1.max(b.y + b.height - bottom);
         }
     }
     max

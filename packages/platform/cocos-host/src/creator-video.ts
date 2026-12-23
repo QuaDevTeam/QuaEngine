@@ -2,6 +2,7 @@ import type { QuaLixClipHandle } from '@quajs/qualix'
 import type { CocosCreatorVideoBridge } from './creator'
 import type { CocosHostSpriteOptions } from './index'
 import { openQuaLix } from '@quajs/qualix'
+import { createDomVideoPaint } from './creator-dom-video'
 
 export interface CreatorNativeVideoDecoder {
   create: (path: string) => number
@@ -11,15 +12,16 @@ export interface CreatorNativeVideoDecoder {
 }
 
 /** QuaLix (.qlx) frame player on Sprite textures, SDK VideoPlayer on Web, or AVFoundation on macOS. */
-export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: CreatorNativeVideoDecoder): CocosCreatorVideoBridge | undefined {
+export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: CreatorNativeVideoDecoder, filterMaterial?: (options: CocosHostSpriteOptions) => any): CocosCreatorVideoBridge | undefined {
   if (!decoder && (cc.sys?.isNative || !cc.VideoPlayer) && !(cc.Texture2D && cc.SpriteFrame && cc.Sprite && cc.director))
     return undefined
-  const handles = new Map<any, { resource: unknown, playbackId?: string, signature?: string, update: (options: CocosHostSpriteOptions) => void, dispose: () => void }>()
+  const handles = new Map<any, { resource: unknown, playbackId?: string, signature?: string, sprite?: any, dom?: ReturnType<typeof createDomVideoPaint>, material?: any, filter?: string, update: (options: CocosHostSpriteOptions) => void, dispose: () => void }>()
   return {
     project(node, resource, options) {
       let handle = handles.get(node)
       if (handle && (handle.resource !== resource.native || handle.playbackId !== options.video?.playbackId)) {
         handle.dispose()
+        handle.material?.destroy()
         handles.delete(node)
         handle = undefined
       }
@@ -138,6 +140,7 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
 
           handle = {
             resource: resource.native,
+            sprite,
             update: (projection) => {
               const video = projection.video ?? {}
               const now = nowMs()
@@ -204,7 +207,7 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
             }
           }
           cc.director.on(cc.Director.EVENT_BEFORE_DRAW, updateFrame)
-          handle = { resource: resource.native, update: (projection) => {
+          handle = { resource: resource.native, sprite, update: (projection) => {
             const video = projection.video ?? {}
             decoder.project(id, video.loop ?? true, video.muted ?? true, video.volume ?? 1, video.paused ? 0 : video.playbackRate ?? 1, video.seekMs ?? video.offsetMs ?? 0)
           }, dispose: () => {
@@ -229,8 +232,10 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
           let seekMs = -1
           let paused = false
           let ready = false
+          const dom = createDomVideoPaint(() => player.nativeVideo)
           const started = () => {
             ready = true
+            dom.paint()
             player.currentTime = Math.max(0, seekMs) / 1000
             if (!paused)
               player.play()
@@ -243,7 +248,7 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
           node.on(cc.VideoPlayer.EventType.COMPLETED, ended)
           node.on(cc.VideoPlayer.EventType.ERROR, failed)
           node.on(cc.VideoPlayer.EventType.READY_TO_PLAY, started)
-          handle = { resource: resource.native, update: (projection) => {
+          handle = { resource: resource.native, dom, update: (projection) => {
             const video = projection.video ?? {}
             const wasPaused = paused
             paused = video.paused === true
@@ -266,6 +271,7 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
             node.off(cc.VideoPlayer.EventType.COMPLETED, ended)
             node.off(cc.VideoPlayer.EventType.ERROR, failed)
             node.off(cc.VideoPlayer.EventType.READY_TO_PLAY, started)
+            dom.dispose()
             player.stop()
             player.destroy()
           } }
@@ -281,9 +287,26 @@ export function createCreatorVideoBridge(cc: Record<string, any>, decoder?: Crea
         handle.update(options)
         handle.signature = signature
       }
+      const filter = JSON.stringify(options.filter ?? {})
+      if (filter === (handle.filter ?? '{}'))
+        return
+      handle.filter = filter
+      handle.dom?.setFilter(options.filter)
+      if (handle.sprite && filterMaterial) {
+        const previous = handle.material
+        handle.material = handle.sprite.customMaterial = filterMaterial(options)
+        previous?.destroy()
+      }
+    },
+    surround(node, opacity, blur) {
+      const dom = handles.get(node)?.dom
+      dom?.surround(opacity, blur)
+      return Boolean(dom)
     },
     dispose(node) {
-      handles.get(node)?.dispose()
+      const handle = handles.get(node)
+      handle?.dispose()
+      handle?.material?.destroy()
       handles.delete(node)
     },
   }

@@ -1,13 +1,17 @@
 extends Control
 
 const GaussianBlur = preload("res://addons/quaengine/blur.gd")
+const Group = preload("res://addons/quaengine/group.gd")
 var blur_passes = GaussianBlur.new()
+var group = null
 var projection_id := ""
 var projection_kind := ""
 var projection_metadata: Dictionary = {}
 var projection_transform: Dictionary = {}
 var text_node: Label
 var image_node: Control
+# How far a tiled texture's own pixels are magnified to draw its tiles at the requested size.
+var image_scale := Vector2.ONE
 var video_playback_id := ""
 var video_node: VideoStreamPlayer
 var qlx_clip: RefCounted
@@ -27,6 +31,8 @@ var text_value := ""
 var text_style: Dictionary = {}
 var text_rich := false
 var host: Node
+# Whether edges are drawn at an angle, where the Compatibility renderer has no antialiasing.
+var turned := false
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -45,10 +51,59 @@ func apply_transform(value: Dictionary) -> void:
 	if is_instance_valid(text_node):
 		_layout_text()
 	if is_instance_valid(image_node):
-		image_node.size = size
+		_layout_image()
 	if is_instance_valid(video_node):
 		video_node.size = size
+	_smooth_media()
+	# A clip has to notice when something around it turns.
+	set_notify_transform(clip_contents)
+	_update_group()
+	_update_edges()
 	queue_redraw()
+
+# A blur applies to the finished group. A clip is always upright on its canvas,
+# so a turned one draws on a canvas of its own.
+func _update_group() -> void:
+	if not is_inside_tree(): return
+	var radius := maxf(0, float(projection_transform.get("blur", 0)))
+	var axis := get_global_transform().x
+	if radius <= 0 and not (clip_contents and absf(axis.y) > 0.0001 * absf(axis.x)):
+		if group != null: group.free_group()
+		group = null
+		return
+	if group == null: group = Group.new(self)
+	group.update(radius)
+
+# A group draws its node upright and turns the picture, which is smooth already.
+func _update_edges() -> void:
+	var parent := get_parent()
+	var around: bool = parent != null and parent.get("turned") == true
+	var next := group == null and (around or absf(sin(rotation * 2.0)) > 0.0001)
+	if next == turned: return
+	turned = next
+	_smooth_media()
+	queue_redraw()
+	for child in get_children():
+		if child.has_method("_update_edges"): child._update_edges()
+
+func _smooth_media() -> void:
+	for media in [image_node, video_node]:
+		if is_instance_valid(media) and media.material:
+			media.material.set_shader_parameter("edge_size", media.size if turned else Vector2.ZERO)
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_PARENTED: _update_edges()
+		NOTIFICATION_TRANSFORM_CHANGED:
+			_update_group()
+			_update_edges()
+		NOTIFICATION_ENTER_CANVAS:
+			if group != null: group.attach()
+			_update_group.call_deferred()
+		NOTIFICATION_EXIT_CANVAS:
+			if group != null: group.detach()
+		NOTIFICATION_PREDELETE:
+			if group != null: group.free_group()
 
 func apply_text(value: String, style: Dictionary, rich: bool = false) -> void:
 	text_value = value
@@ -81,6 +136,10 @@ func _layout_text() -> void:
 	var padding: Dictionary = text_style.get("padding", {})
 	text_node.position = Vector2(float(padding.get("left", 0)), float(padding.get("top", 0)))
 	text_node.size = (size - text_node.position - Vector2(float(padding.get("right", 0)), float(padding.get("bottom", 0)))).max(Vector2.ZERO)
+
+func _layout_image() -> void:
+	image_node.scale = image_scale
+	image_node.size = size / image_scale
 
 func apply_sprite(resource: Resource, options: Dictionary) -> void:
 	blur_passes.clear()
@@ -147,6 +206,8 @@ func apply_sprite(resource: Resource, options: Dictionary) -> void:
 		video_node.paused = bool(video.get("paused", false))
 		if video.has("seekMs") or (changed and video.has("offsetMs")):
 			video_node.stream_position = float(video.get("seekMs", video.get("offsetMs", 0))) / 1000.0
+		video_node.material = _filter_material(options.get("filter", {}))
+		_smooth_media()
 		return
 	var texture: Texture2D = resource as Texture2D
 	var sliced: bool = options.get("mode") == "sliced"
@@ -161,14 +222,20 @@ func apply_sprite(resource: Resource, options: Dictionary) -> void:
 		move_child(image_node, 0)
 	image_node.show()
 	image_node.set("texture", texture)
-	image_node.size = size
+	image_scale = Vector2.ONE
 	if image_node is TextureRect:
-		image_node.stretch_mode = TextureRect.STRETCH_TILE if options.get("mode", "sprite") == "tiled" else TextureRect.STRETCH_SCALE
+		var tiled: bool = options.get("mode", "sprite") == "tiled"
+		image_node.stretch_mode = TextureRect.STRETCH_TILE if tiled else TextureRect.STRETCH_SCALE
+		# STRETCH_TILE repeats a texture at its own size.
+		var tile: Dictionary = options.get("tile", {})
+		if tiled and texture and float(tile.get("width", 0)) > 0 and float(tile.get("height", 0)) > 0:
+			image_scale = Vector2(float(tile.width), float(tile.height)) / texture.get_size()
 	else:
 		var slice: Dictionary = options.get("slice", {})
 		for side in [["top", SIDE_TOP], ["right", SIDE_RIGHT], ["bottom", SIDE_BOTTOM], ["left", SIDE_LEFT]]:
 			image_node.set_patch_margin(side[1], int(slice.get(side[0], 0)))
 		image_node.draw_center = options.get("fill", true)
+	_layout_image()
 	image_node.modulate = host.parse_color(options.get("tint", "#ffffff"))
 	image_node.modulate.a *= float(options.get("opacity", 1))
 	var frame: Dictionary = options.get("frame", {})
@@ -177,19 +244,12 @@ func apply_sprite(resource: Resource, options: Dictionary) -> void:
 		atlas.atlas = texture
 		atlas.region = Rect2(float(frame.get("x", 0)), float(frame.get("y", 0)), float(frame.get("width", texture.get_width())), float(frame.get("height", texture.get_height())))
 		image_node.set("texture", atlas)
-	var material := ShaderMaterial.new()
-	material.shader = host.projection_shader
 	var filters: Dictionary = options.get("filter", options.get("composition", {}).get("filter", {}))
+	var material := _filter_material(filters)
 	var radius := maxf(0, float(filters.get("blur", 0)))
 	if radius > 0 and texture:
 		image_node.set("texture", blur_passes.render(self, image_node.get("texture"), size, radius))
 		material.set_shader_parameter("premultiplied", true)
-	material.set_shader_parameter("brightness", float(filters.get("brightness", 1)))
-	material.set_shader_parameter("contrast", float(filters.get("contrast", 1)))
-	material.set_shader_parameter("saturation", float(filters.get("saturate", 1)))
-	material.set_shader_parameter("grayscale", float(filters.get("grayscale", 0)))
-	material.set_shader_parameter("sepia", float(filters.get("sepia", 0)))
-	material.set_shader_parameter("hue", deg_to_rad(float(filters.get("hueRotate", 0))))
 	var mask: Dictionary = options.get("mask", options.get("composition", {}).get("mask", {}))
 	var mask_texture: Texture2D = host.resources.get(mask.get("resourceId", mask.get("resource", {}).get("id", "")))
 	material.set_shader_parameter("use_mask", mask_texture != null)
@@ -207,6 +267,7 @@ func apply_sprite(resource: Resource, options: Dictionary) -> void:
 	material.set_shader_parameter("shade_from", Vector2(from[0], from[1]))
 	material.set_shader_parameter("shade_to", Vector2(to[0], to[1]))
 	image_node.material = material
+	_smooth_media()
 	for feature in ["dropShadow"]:
 		if filters.get(feature):
 			host.warn_once("image-filter-" + feature, "Godot image filter is unavailable: " + feature)
@@ -216,9 +277,29 @@ func apply_sprite(resource: Resource, options: Dictionary) -> void:
 	if blend != "normal":
 		host.warn_once("blend-" + blend, "Godot blend mode is not implemented: " + blend)
 
+func _filter_material(filters: Dictionary) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = host.projection_shader
+	material.set_shader_parameter("brightness", float(filters.get("brightness", 1)))
+	material.set_shader_parameter("contrast", float(filters.get("contrast", 1)))
+	material.set_shader_parameter("saturation", float(filters.get("saturate", 1)))
+	material.set_shader_parameter("grayscale", float(filters.get("grayscale", 0)))
+	material.set_shader_parameter("sepia", float(filters.get("sepia", 0)))
+	material.set_shader_parameter("hue", deg_to_rad(float(filters.get("hueRotate", 0))))
+	var matrices: Array = filters.get("color", [])
+	var rows := PackedVector4Array()
+	for matrix in matrices:
+		for row in matrix: rows.append(Vector4(row[0], row[1], row[2], row[3]))
+	rows.resize(24)
+	material.set_shader_parameter("color_matrices", mini(8, matrices.size()))
+	material.set_shader_parameter("color_rows", rows)
+	return material
+
 func _process(_delta: float) -> void:
 	if qlx_clip != null:
 		_step_qlx()
+	# Children move and grow without telling the group around them.
+	if group != null: _update_group()
 
 func _stop_qlx() -> void:
 	qlx_clip = null
@@ -292,6 +373,8 @@ func _draw() -> void:
 		style.shadow_color = host.parse_color(shadow.get("color", "#00000000"))
 		style.shadow_offset = Vector2(float(shadow.get("offsetX", 0)), float(shadow.get("offsetY", 0)))
 		style.shadow_size = int(float(shadow.get("blurRadius", 0)) / 2)
+	# Square corners are only smoothed on a skewed box. This moves an edge by less than a tenth of a pixel.
+	if turned: style.skew = Vector2(0.00005, 0)
 	draw_style_box(style, Rect2(Vector2.ZERO, size))
 	# StyleBoxFlat has one border color; preserve authored per-edge accents.
 	for side in ["Top", "Right", "Bottom", "Left"]:
@@ -330,4 +413,22 @@ func _draw() -> void:
 			var direction := Vector2(sin(deg_to_rad(float(gradient.get("angleDegrees", 180)))), -cos(deg_to_rad(float(gradient.get("angleDegrees", 180))))) * 0.5
 			texture.fill_from = Vector2(0.5, 0.5) - direction
 			texture.fill_to = Vector2(0.5, 0.5) + direction
-		draw_texture_rect(texture, Rect2(Vector2.ZERO, size), false)
+		if turned: _draw_smooth_texture(texture)
+		else: draw_texture_rect(texture, Rect2(Vector2.ZERO, size), false)
+
+# The texture over the whole box, fading over the pixel around its edges.
+func _draw_smooth_texture(texture: Texture2D) -> void:
+	var fade := (Vector2(0.5, 0.5) / get_screen_transform().get_scale().abs().max(Vector2(0.01, 0.01))).min(size / 2)
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	for ring in [fade, -fade]:
+		for corner in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+			points.append(ring + corner * (size - ring * 2))
+			colors.append(Color(1, 1, 1, 1.0 if ring == fade else 0.0))
+			uvs.append((points[-1] / size).clamp(Vector2.ZERO, Vector2.ONE))
+	var indices := PackedInt32Array([0, 1, 2, 0, 2, 3])
+	for i in 4:
+		var next := (i + 1) % 4
+		indices.append_array([i, next, 4 + next, i, 4 + next, 4 + i])
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, points, colors, uvs, PackedInt32Array(), PackedFloat32Array(), texture.get_rid())

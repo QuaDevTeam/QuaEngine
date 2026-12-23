@@ -8,16 +8,17 @@ use crate::render_graph::{
     ShadowDrawParams, ShadowDrawStyle,
 };
 
-use super::super::types::{UiOverlayProjection, UiSurfaceNodeKind, UiSurfaceNodeProjection};
+use super::super::types::{UiOverlayProjection, UiSurfaceNodeKind};
 use super::helpers::{
-    apply_provenance, node_rect, renderer_control, renderer_intent, renderer_node_events,
-    renderer_text_field, renderer_toggle, SurfaceNodeOffset,
+    apply_provenance, renderer_control, renderer_intent, renderer_node_events, renderer_text_field,
+    renderer_toggle, StageNode,
 };
 use crate::projection::safety::is_transparent_native_color_literal;
 use nodes::{button_node_command, embed_node_command, image_node_command, text_node_command};
 
 pub(super) use background::{
     surface_background_gradient_command, surface_background_image_command,
+    surface_state_image_commands,
 };
 pub(super) use border::surface_border_edge_commands;
 pub(super) use clip::scroll_clip_command;
@@ -27,10 +28,9 @@ const MAX_NATIVE_SHADOW_BLUR_RADIUS: f64 = 256.0;
 
 pub(super) fn surface_box_shadow_commands(
     overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     z_base: i32,
     clip_bounds: &[LogicalRect],
-    offset: SurfaceNodeOffset,
     effective_opacity: f32,
     style: ShadowDrawStyle,
 ) -> Vec<DrawCommand> {
@@ -62,7 +62,7 @@ pub(super) fn surface_box_shadow_commands(
     {
         return Vec::new();
     }
-    let bounds = node_rect(node.bounds, offset);
+    let bounds = node.bounds;
     let blur_radius = shadow.blur_radius.clamp(0.0, MAX_NATIVE_SHADOW_BLUR_RADIUS);
     let spread_radius = shadow.spread_radius;
     if !shadow.inset
@@ -124,10 +124,9 @@ pub(super) fn surface_box_shadow_commands(
 
 pub(super) fn surface_text_shadow_commands(
     overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     z_base: i32,
     clip_bounds: &[LogicalRect],
-    offset: SurfaceNodeOffset,
     effective_opacity: f32,
 ) -> Vec<DrawCommand> {
     if !matches!(
@@ -142,7 +141,7 @@ pub(super) fn surface_text_shadow_commands(
     if shadow.inset || shadow.spread_radius != 0.0 {
         return Vec::new();
     }
-    let bounds = node_rect(node.bounds, offset);
+    let bounds = node.bounds;
     let kind = if node.kind == UiSurfaceNodeKind::RichText {
         DrawCommandKind::RichText
     } else {
@@ -183,21 +182,20 @@ pub(super) fn surface_text_shadow_commands(
 
 pub(super) fn surface_node_command(
     overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     z_base: i32,
     clip_bounds: &[LogicalRect],
-    offset: SurfaceNodeOffset,
     effective_opacity: f32,
     physical_scale: f64,
 ) -> Option<DrawCommand> {
-    let bounds = node_rect(node.bounds, offset);
+    let bounds = node.bounds;
     let command_id = format!("ui:{}:{}", overlay.element_id, node.id);
     let kind = if node.video.is_some() && node.kind == UiSurfaceNodeKind::Box {
         UiSurfaceNodeKind::Video
     } else {
         node.kind
     };
-    let content = node_rect(node.content_box(), offset);
+    let content = node.content_box();
     let mut command = match kind {
         UiSurfaceNodeKind::Box => surface_panel_node_command(
             node,
@@ -317,7 +315,7 @@ pub(super) fn surface_node_command(
 
 pub(super) fn surface_scroll_panel_command(
     overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
     z_base: i32,
     clip_bounds: &[LogicalRect],
     command_id: &str,
@@ -342,7 +340,7 @@ pub(super) fn surface_scroll_panel_command(
 
 fn surface_node_intent(
     overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
+    node: &StageNode<'_>,
 ) -> Option<RendererIntent> {
     node.intent
         .as_ref()

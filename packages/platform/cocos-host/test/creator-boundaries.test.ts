@@ -136,6 +136,29 @@ describe('creator native boundaries', () => {
     expect(sprite.trim).toBe(false)
   })
 
+  it('repeats a tiled sprite at the requested tile size', () => {
+    class Sprite {
+      static Type = { SIMPLE: 0, TILED: 2 }
+      type = 0
+      spriteFrame?: { rect: { width: number, height: number } }
+    }
+    const host = createCocosCreatorHost({ rootNode: new Node(), cc: { Node, UITransform, Sprite } })
+    const image = host.nodes.createNode('image', { parent: host.nodes.getRootNode() })
+    const resource = { id: 'pattern', kind: 'spriteFrame' as const, native: { rect: { width: 32, height: 16 } } }
+    host.nodes.setNodeTransform(image, { width: 300, height: 200 })
+    host.nodes.setNodeSprite(image, resource, { mode: 'tiled', tile: { width: 64, height: 8 } })
+    const visual = (image.native as Node).children[0]
+    // Creator draws 32 by 16 tiles, so 150 by 400 units of them cover the node.
+    expect(visual.getComponent(Sprite).type).toBe(Sprite.Type.TILED)
+    expect(visual.scale).toEqual({ x: 2, y: 0.5 })
+    expect(visual.getComponent(UITransform)).toMatchObject({ width: 150, height: 400 })
+    host.nodes.setNodeTransform(image, { width: 640 })
+    expect(visual.getComponent(UITransform)).toMatchObject({ width: 320, height: 400 })
+    host.nodes.setNodeSprite(image, resource, { mode: 'sprite' })
+    expect(visual.scale).toEqual({ x: 1, y: 1 })
+    expect(visual.getComponent(UITransform)).toMatchObject({ width: 640, height: 200 })
+  })
+
   it('inherits the parent render layer for projection nodes and presentation children', () => {
     class Sprite {}
     const root = new Node()

@@ -11,7 +11,7 @@ use quajs_native_runtime::{
 };
 use quajs_wgpu_renderer::{
     input::{NativePointerButton, NativePointerEventPhase},
-    projection_runtime::NativeRendererProjectionRuntime,
+    projection_runtime::{NativeRendererProjectionRuntime, ScrollInput},
     stage_layout::StageClientPoint,
 };
 use serde::Deserialize;
@@ -666,6 +666,7 @@ impl Session {
                                     logical.y,
                                     delta.dx / layout.scale,
                                     delta.dy / layout.scale,
+                                    ScrollInput::Touch,
                                     Some(layout),
                                 );
                             }

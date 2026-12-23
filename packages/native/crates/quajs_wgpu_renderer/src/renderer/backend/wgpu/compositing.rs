@@ -1,5 +1,5 @@
 use super::{WgpuNativeRenderRuntimeOperation, WgpuNativeRenderRuntimePlan};
-use crate::render_graph::{CompositeBlendMode, DrawCompositeGroup, RenderViewport};
+use crate::render_graph::{CompositeBlendMode, DrawCompositeGroup, LogicalRect, RenderViewport};
 use crate::renderer::backend::NativeRenderSubmission;
 use std::collections::{BTreeMap, HashMap};
 
@@ -46,28 +46,24 @@ fn scale_group_to_physical(
         tx * scale + ox - a * ox - c * oy,
         ty * scale + oy - b * ox - d * oy,
     ];
+    let to_physical = |bounds: &mut LogicalRect| {
+        bounds.x = bounds.x * scale + ox;
+        bounds.y = bounds.y * scale + oy;
+        bounds.width *= scale;
+        bounds.height *= scale;
+    };
     for shader in g.transition_shader.iter_mut().chain(&mut g.layer_shader) {
-        for bounds in std::iter::once(&mut shader.bounds).chain(&mut shader.clip) {
-            bounds.x = bounds.x * scale + ox;
-            bounds.y = bounds.y * scale + oy;
-            bounds.width *= scale;
-            bounds.height *= scale;
-        }
-        for clip in &mut shader.rounded_clips {
-            clip.bounds.x = clip.bounds.x * scale + ox;
-            clip.bounds.y = clip.bounds.y * scale + oy;
-            clip.bounds.width *= scale;
-            clip.bounds.height *= scale;
-            clip.radius *= scale;
-            clip.corner_radii = clip.corner_radii.map(|radii| radii.map(|r| r * scale));
-        }
+        to_physical(&mut shader.bounds);
+    }
+    g.clip_bounds.iter_mut().for_each(to_physical);
+    for clip in &mut g.rounded_clips {
+        to_physical(&mut clip.bounds);
+        clip.radius *= scale;
+        clip.corner_radii = clip.corner_radii.map(|radii| radii.map(|r| r * scale));
     }
     g.blur_radius *= scale;
     if let Some(lighting) = &mut g.character_lighting {
-        lighting.bounds.x = lighting.bounds.x * scale + ox;
-        lighting.bounds.y = lighting.bounds.y * scale + oy;
-        lighting.bounds.width *= scale;
-        lighting.bounds.height *= scale;
+        to_physical(&mut lighting.bounds);
     }
     if let Some(shadow) = &mut g.drop_shadow {
         shadow.sigma *= scale;
@@ -75,10 +71,7 @@ fn scale_group_to_physical(
     }
     g.mask_scale *= scale;
     if let Some(bounds) = &mut g.mask_bounds {
-        bounds.x = bounds.x * scale + ox;
-        bounds.y = bounds.y * scale + oy;
-        bounds.width *= scale;
-        bounds.height *= scale;
+        to_physical(bounds);
     }
     g
 }

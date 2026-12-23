@@ -1,8 +1,6 @@
 @group(0) @binding(0) var source: texture_2d<f32>;
 struct CompositeStyle {
     opacity: f32, blur_radius: f32, blend_mode: f32,
-    brightness: f32, contrast: f32, saturation: f32,
-    hue: f32, grayscale: f32, sepia: f32, invert: f32,
     mask_enabled: f32, mask_mode: f32,
     mask_x: f32, mask_y: f32, mask_width: f32, mask_height: f32,
     tile_x: f32, tile_y: f32, tile_width: f32, tile_height: f32,
@@ -17,15 +15,17 @@ struct CompositeStyle {
     light_x: f32, light_y: f32, light_width: f32, light_height: f32,
     light_cos: f32, light_sin: f32,
     mask_u: f32, mask_v: f32, mask_u_offset: f32, mask_v_offset: f32,
+    color_steps: f32,
+    // Three rows of [r, g, b, offset] for each color filter, in order.
+    color_rows: array<vec4<f32>, 45>,
 }
 @group(0) @binding(1) var<uniform> style: CompositeStyle;
 @group(0) @binding(2) var backdrop: texture_2d<f32>;
 @group(0) @binding(3) var mask_texture: texture_2d<f32>;
 @group(0) @binding(4) var shadow_texture: texture_2d<f32>;
 
-@vertex fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
-    let positions = array<vec2<f32>, 3>(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
-    return vec4(positions[index], 0.0, 1.0);
+@vertex fn vs_main(@location(0) position: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4(position, 0.0, 1.0);
 }
 
 fn source_pixel(position: vec2<f32>) -> vec4<f32> {
@@ -96,24 +96,14 @@ fn filtered_pixel(position: vec2<f32>) -> vec4<f32> {
     }
     if (pixel.a <= 0.0) { return vec4(0.0); }
     var rgb = pixel.rgb / pixel.a;
-    rgb = clamp(rgb * style.brightness, vec3(0.0), vec3(1.0));
-    rgb = clamp((rgb - 0.5) * style.contrast + 0.5, vec3(0.0), vec3(1.0));
-    let sat_lum = dot(rgb, vec3(0.213, 0.715, 0.072));
-    rgb = clamp(mix(vec3(sat_lum), rgb, style.saturation), vec3(0.0), vec3(1.0));
-    let c = cos(style.hue);
-    let s = sin(style.hue);
-    rgb = clamp(vec3(
-        dot(rgb, vec3(0.213 + 0.787*c - 0.213*s, 0.715 - 0.715*c - 0.715*s, 0.072 - 0.072*c + 0.928*s)),
-        dot(rgb, vec3(0.213 - 0.213*c + 0.143*s, 0.715 + 0.285*c + 0.140*s, 0.072 - 0.072*c - 0.283*s)),
-        dot(rgb, vec3(0.213 - 0.213*c - 0.787*s, 0.715 - 0.715*c + 0.715*s, 0.072 + 0.928*c + 0.072*s))
-    ), vec3(0.0), vec3(1.0));
-    rgb = mix(rgb, vec3(dot(rgb, vec3(0.2126, 0.7152, 0.0722))), style.grayscale);
-    rgb = clamp(mix(rgb, vec3(
-        dot(rgb, vec3(0.393, 0.769, 0.189)),
-        dot(rgb, vec3(0.349, 0.686, 0.168)),
-        dot(rgb, vec3(0.272, 0.534, 0.131))
-    ), style.sepia), vec3(0.0), vec3(1.0));
-    rgb = mix(rgb, 1.0 - rgb, style.invert);
+    for (var step = 0; step < i32(style.color_steps); step++) {
+        let color = vec4(rgb, 1.0);
+        rgb = clamp(vec3(
+            dot(color, style.color_rows[step * 3]),
+            dot(color, style.color_rows[step * 3 + 1]),
+            dot(color, style.color_rows[step * 3 + 2])
+        ), vec3(0.0), vec3(1.0));
+    }
     if (style.light_enabled > 0.5) {
         let size = max(vec2(style.light_width, style.light_height), vec2(0.000001));
         let center = vec2(style.light_x, style.light_y) + size * 0.5;

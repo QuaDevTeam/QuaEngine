@@ -10,7 +10,7 @@ use crate::projection::{
     effects::append_effect_commands,
     safety::{is_safe_native_opacity, is_safe_native_z_index},
     scene_transition::append_scene_transition_commands,
-    ui::append_ui_commands,
+    ui::{builder::append_posed_ui_commands, pose::UiPose},
 };
 use crate::render_graph::{
     DrawCommand, DrawCommandKind, DrawCommandParams, EmbedDrawParams, EmbedSurfaceDescriptor,
@@ -53,7 +53,13 @@ pub fn append_view_commands_with_video_frame_resources(
     view: &ViewProjection,
     video_frame_resources: &VideoBackendFrameResourceMap,
 ) {
-    append_view_commands_with_measurement(graph, view, video_frame_resources, &|_, _| None);
+    append_view_commands_with_measurement(
+        graph,
+        view,
+        video_frame_resources,
+        &|_, _| None,
+        UiPose::default(),
+    );
 }
 
 pub(crate) fn append_view_commands_with_measurement(
@@ -61,6 +67,7 @@ pub(crate) fn append_view_commands_with_measurement(
     view: &ViewProjection,
     video_frame_resources: &VideoBackendFrameResourceMap,
     measure: &TextHeightMeasurer<'_>,
+    pose: UiPose<'_>,
 ) {
     if let Some(background) = &view.background {
         append_background_commands_with_video_frame_resources(
@@ -99,7 +106,7 @@ pub(crate) fn append_view_commands_with_measurement(
 
     if let Some(ui) = &view.ui {
         let ui = super::shaders::ui_with_shaders(ui, &view.layer_shaders);
-        append_ui_commands(graph, &ui);
+        append_posed_ui_commands(graph, &ui, pose);
         for command in graph
             .commands_mut()
             .iter_mut()
@@ -341,13 +348,7 @@ fn append_embed_layer_commands(graph: &mut RenderGraph, layers: &[EmbedLayerProj
             rotation_degrees: layer.rotation,
             flip_horizontal: scale_x < 0.0,
             flip_vertical: scale_y < 0.0,
-            brightness: 1.0,
-            saturation: 1.0,
-            contrast: 1.0,
-            grayscale: 0.0,
-            sepia: 0.0,
-            hue_rotate_radians: 0.0,
-            invert: 0.0,
+            color_matrix: None,
         }))
         .embed_surface(EmbedSurfaceDescriptor {
             resource_id,

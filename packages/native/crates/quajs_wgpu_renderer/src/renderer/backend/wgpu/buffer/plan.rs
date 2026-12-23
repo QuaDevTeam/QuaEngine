@@ -171,6 +171,9 @@ impl WgpuNativeRenderBufferPass {
             }
 
             let draw_call_count_before = draw_calls.len();
+            let vertex_count_before = vertices.len();
+            let whole = quad.whole_box();
+            let quad = whole.as_ref().map_or(quad, |(whole, _)| whole);
             append_quad_buffers(
                 quad,
                 font_atlases,
@@ -192,6 +195,17 @@ impl WgpuNativeRenderBufferPass {
                 &mut indices,
                 &mut draw_calls,
             );
+            if let Some((_, offset)) = whole.as_ref().filter(|(_, by)| *by != [0.0; 2]) {
+                for vertex in &mut vertices[vertex_count_before..] {
+                    vertex.position[0] += offset[0];
+                    vertex.position[1] += offset[1];
+                }
+                let moved = draw_calls.split_off(draw_call_count_before);
+                draw_calls.extend(moved.into_iter().filter_map(|mut draw| {
+                    draw.physical_bounds = draw.physical_bounds.moved_back(*offset);
+                    (!draw.physical_bounds.is_empty()).then_some(draw)
+                }));
+            }
             if draw_calls.len() == draw_call_count_before {
                 skipped_quads.push(WgpuNativeRenderSkippedQuad::from_quad(quad));
             }

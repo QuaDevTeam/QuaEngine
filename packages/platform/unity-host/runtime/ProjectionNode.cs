@@ -17,6 +17,9 @@ namespace QuaEngine.Unity
         internal JObject TransformProjection = new JObject();
         internal JObject TextStyle = new JObject();
         internal RectTransform Rect;
+        internal ProjectionNode Parent;
+        ProjectionGroup group;
+        Material filterMaterial;
         internal float Z;
         internal QuaEngineHost Host;
         Text text;
@@ -42,6 +45,7 @@ namespace QuaEngine.Unity
         double? pendingVideoSeek;
         float videoVolume = 1;
         bool videoMuted;
+        Vector2? tile;
 
         internal void Initialize(QuaEngineHost host, string id, string kind)
         {
@@ -49,26 +53,140 @@ namespace QuaEngine.Unity
             Rect.anchorMin = Rect.anchorMax = new Vector2(0, 1); Rect.pivot = new Vector2(0, 1);
         }
 
+        // Where the node sits among its siblings, and where the pointer meets it.
+        internal RectTransform Place => group?.View ?? Rect;
+
+        internal void SetParent(ProjectionNode parent)
+        {
+            DropGroup(true);
+            Parent = parent;
+            Rect.SetParent(parent ? parent.Rect : null, false);
+        }
+
+        // A node on its way out must not return to a parent that is being taken down.
+        internal void DropGroup(bool leaving = false)
+        {
+            if (group == null) return;
+            group.Dispose(Parent && !leaving ? Parent.Rect : null); group = null;
+            ApplyPlace(Rect);
+        }
+
+        // A tiled sprite counts its repeats in uvRect, so they start at the top-left corner.
+        void LayoutTiles()
+        {
+            if (!image || !tile.HasValue) return;
+            float columns = Number(TransformProjection, "width", Rect.rect.width) / tile.Value.x;
+            float rows = Number(TransformProjection, "height", Rect.rect.height) / tile.Value.y;
+            image.uvRect = new Rect(0, 1 - rows, columns, rows);
+        }
+
         internal void ApplyTransform(JObject value)
         {
             foreach (var property in value.Properties()) TransformProjection[property.Name] = property.Value.DeepClone();
             var p = TransformProjection;
-            float width = Number(p, "width", Rect.rect.width), height = Number(p, "height", Rect.rect.height);
-            float ax = Number(p, "anchorX"), ay = Number(p, "anchorY");
-            Rect.pivot = new Vector2(ax, 1 - ay); Rect.sizeDelta = new Vector2(width, height);
-            Rect.anchoredPosition = new Vector2(Number(p, "x") + width * ax, -Number(p, "y") - height * ay);
-            Rect.localScale = new Vector3(Number(p, "scaleX", 1), Number(p, "scaleY", 1), 1);
-            Rect.localRotation = Quaternion.Euler(0, 0, -Number(p, "rotation"));
-            var group = GetComponent<CanvasGroup>() ?? gameObject.AddComponent<CanvasGroup>();
-            group.alpha = Mathf.Clamp01(Number(p, "opacity", 1)); group.blocksRaycasts = false;
+            Rect.pivot = new Vector2(Number(p, "anchorX"), 1 - Number(p, "anchorY"));
+            Rect.sizeDelta = new Vector2(Number(p, "width", Rect.rect.width), Number(p, "height", Rect.rect.height));
+            ApplyPlace(Place);
+            var fade = GetComponent<CanvasGroup>(); if (!fade) fade = gameObject.AddComponent<CanvasGroup>();
+            fade.alpha = Mathf.Clamp01(Number(p, "opacity", 1)); fade.blocksRaycasts = false;
             Z = Number(p, "zIndex");
+            LayoutTiles();
             if (value["clip"] is JObject)
             {
                 if (!GetComponent<RectMask2D>()) gameObject.AddComponent<RectMask2D>();
                 Host.WarnOnce("clip", "Unity clips to node bounds; inset clip rectangles need a custom projection plugin.");
             }
-            if (Rect.parent != null)
-                foreach (var child in Rect.parent.GetComponentsInChildren<ProjectionNode>(false).Where(n => n.Rect.parent == Rect.parent).OrderBy(n => n.Z)) child.Rect.SetAsLastSibling();
+            if (Parent) foreach (var child in Host.Children(Parent).OrderBy(n => n.Z).ToArray()) child.Place.SetAsLastSibling();
+        }
+
+        void ApplyPlace(RectTransform place)
+        {
+            var p = TransformProjection;
+            place.anchoredPosition = new Vector2(Number(p, "x") + Rect.sizeDelta.x * Number(p, "anchorX"), -Number(p, "y") - Rect.sizeDelta.y * Number(p, "anchorY"));
+            place.localScale = new Vector3(Number(p, "scaleX", 1), Number(p, "scaleY", 1), 1);
+            place.localRotation = Quaternion.Euler(0, 0, -Number(p, "rotation"));
+        }
+
+        internal bool MayGroup => group != null || Blur > 0 || GetComponent<RectMask2D>();
+        float Blur => Mathf.Max(0, Number(TransformProjection, "blur"));
+
+        internal int Depth { get { int depth = 0; for (var node = Parent; node; node = node.Parent) depth++; return depth; } }
+
+        // Its own turn and scale. y points up in both.
+        Matrix4x4 Linear => Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0, 0, -Number(TransformProjection, "rotation")), new Vector3(Number(TransformProjection, "scaleX", 1), Number(TransformProjection, "scaleY", 1), 1));
+
+        // True while the node is drawn through a texture. `pixels` is the pixel size of a host unit.
+        internal bool UpdateGroup(float pixels)
+        {
+            Matrix4x4 all = Linear, turn = all;
+            bool upright = false;
+            for (var node = Parent; node; node = node.Parent)
+            {
+                if (node.group != null) upright = true;
+                if (!upright) turn = node.Linear * turn;
+                all = node.Linear * all;
+            }
+            // RectMask2D clips to a box that is upright on the canvas.
+            bool turned = GetComponent<RectMask2D>() && Mathf.Abs(turn.m10) > .0001f * Mathf.Abs(turn.m00);
+            if (!Parent || (Blur <= 0 && !turned)) { DropGroup(); return false; }
+            if (group == null)
+            {
+                if (!Host.FilterShaders(out var show, out var blur)) return false;
+                group = new ProjectionGroup(this, show, blur);
+                ApplyPlace(Place);
+            }
+            group.View.gameObject.SetActive(gameObject.activeSelf);
+            if (!group.View.gameObject.activeInHierarchy) return false;
+            float reach = Mathf.Ceil(Blur * 3) + 1;
+            var area = Extent(Matrix4x4.identity);
+            area.min -= new Vector2(reach, reach); area.max += new Vector2(reach, reach);
+            group.Layout(area, new Vector2(new Vector2(all.m00, all.m10).magnitude, new Vector2(all.m01, all.m11).magnitude) * pixels);
+            return true;
+        }
+
+        internal void DrawGroup() { group?.Draw(Blur); }
+
+        // A point on the canvas around the node, on the canvas that draws it.
+        internal Vector3 Enter(Vector3 point) => group == null ? point : Rect.TransformPoint(group.View.InverseTransformPoint(point));
+
+        // Everything the node and its children draw.
+        Rect Extent(Matrix4x4 toGroup)
+        {
+            var own = Rect.rect;
+            Vector2 low = new Vector2(float.MaxValue, float.MaxValue), high = -low;
+            foreach (var corner in new[] { own.min, own.max, new Vector2(own.xMin, own.yMax), new Vector2(own.xMax, own.yMin) })
+            { Vector2 point = toGroup.MultiplyPoint3x4(corner); low = Vector2.Min(low, point); high = Vector2.Max(high, point); }
+            if (!GetComponent<RectMask2D>())
+                foreach (var child in Host.Children(this))
+                {
+                    if (!child.gameObject.activeSelf) continue;
+                    var p = child.TransformProjection;
+                    var pivot = new Vector2(own.xMin + Number(p, "x") + child.Rect.sizeDelta.x * Number(p, "anchorX"), own.yMax - Number(p, "y") - child.Rect.sizeDelta.y * Number(p, "anchorY"));
+                    var inner = child.Extent(toGroup * Matrix4x4.Translate(pivot) * child.Linear);
+                    low = Vector2.Min(low, inner.min); high = Vector2.Max(high, inner.max);
+                }
+            return UnityEngine.Rect.MinMaxRect(low.x, low.y, high.x, high.y);
+        }
+
+        // Rows of [r, g, b, offset], three for each matrix, applied in order.
+        void ApplyFilter(JObject filter)
+        {
+            var matrices = filter?["color"] as JArray;
+            var other = filter?.Properties().FirstOrDefault(property => property.Name != "color");
+            if (other != null) Host.WarnOnce("sprite:filter", "Unity base sprite projection does not implement filter." + other.Name + ".");
+            if (matrices == null || matrices.Count == 0 || !Host.FilterShaders(out var shader, out _))
+            {
+                image.material = null;
+                if (filterMaterial) Destroy(filterMaterial);
+                filterMaterial = null;
+                return;
+            }
+            if (!filterMaterial) filterMaterial = new Material(shader);
+            var rows = new Vector4[24];
+            int count = Math.Min(8, matrices.Count);
+            for (int i = 0; i < count * 3; i++) for (int j = 0; j < 4; j++) rows[i][j] = matrices[i / 3][i % 3][j].Value<float>();
+            filterMaterial.SetVectorArray("_MatrixRows", rows); filterMaterial.SetFloat("_MatrixCount", count);
+            image.material = filterMaterial; image.SetMaterialDirty();
         }
 
         RectTransform GraphicRect(string name)
@@ -138,6 +256,18 @@ namespace QuaEngine.Unity
                 image.uvRect = new Rect(Number(frame, "x") / resource.texture.width,
                     1 - (Number(frame, "y") + Number(frame, "height")) / resource.texture.height,
                     Number(frame, "width") / resource.texture.width, Number(frame, "height") / resource.texture.height);
+            tile = null;
+            if (resource?.texture && options.Value<string>("mode") == "tiled" && !(options["frame"] is JObject))
+            {
+                var size = options["tile"] as JObject ?? new JObject();
+                float tileWidth = Number(size, "width", resource.texture.width), tileHeight = Number(size, "height", resource.texture.height);
+                if (tileWidth > 0 && tileHeight > 0)
+                {
+                    resource.texture.wrapMode = TextureWrapMode.Repeat;
+                    tile = new Vector2(tileWidth, tileHeight);
+                    LayoutTiles();
+                }
+            }
             if (resource?.qlxHandle != 0)
             {
                 if (qlxHandle != resource.qlxHandle)
@@ -204,7 +334,8 @@ namespace QuaEngine.Unity
                 if (intent["seekMs"] != null && lastVideoSeek != Number(intent, "seekMs"))
                 { lastVideoSeek = Number(intent, "seekMs"); pendingVideoSeek = lastVideoSeek; ApplyVideoSeek(); }
             }
-            foreach (var key in new[] { "filter", "mask", "composition", "lighting", "slice" })
+            ApplyFilter(options["filter"] as JObject);
+            foreach (var key in new[] { "mask", "composition", "lighting", "slice" })
                 if (options[key] != null) Host.WarnOnce("sprite:" + key, "Unity base sprite projection does not implement " + key + ".");
             if (options.Value<string>("blendMode") is string blend && blend != "normal") Host.WarnOnce("blend", "Unity base sprites use normal alpha blending.");
         }
@@ -306,7 +437,7 @@ namespace QuaEngine.Unity
             lastVideoSeek = null;
             pendingVideoSeek = null;
         }
-        void OnDestroy() { StopVideo(); }
+        void OnDestroy() { StopVideo(); if (filterMaterial) Destroy(filterMaterial); }
         internal static float Number(JObject value, string key, float fallback = 0) => value[key]?.Type == JTokenType.Integer || value[key]?.Type == JTokenType.Float ? value.Value<float>(key) : fallback;
         internal static Color ColorValue(JToken value, Color fallback)
         {

@@ -184,6 +184,7 @@ fn character_commands(
                 }),
                 flip_horizontal,
                 nine_slice: None,
+                repeat: None,
             },
             fit: MediaFit::Contain,
             origin: MediaOrigin::default(),
@@ -194,13 +195,7 @@ fn character_commands(
                 } else {
                     layer_rotation
                 },
-            brightness: 1.0,
-            saturation: 1.0,
-            contrast: 1.0,
-            grayscale: 0.0,
-            sepia: 0.0,
-            hue_rotate_radians: 0.0,
-            invert: 0.0,
+            color_matrix: None,
         }));
         let blend_mode = layer
             .blend_mode
@@ -396,13 +391,7 @@ fn embed_character_commands(
         rotation_degrees,
         flip_horizontal,
         flip_vertical,
-        brightness: 1.0,
-        saturation: 1.0,
-        contrast: 1.0,
-        grayscale: 0.0,
-        sepia: 0.0,
-        hue_rotate_radians: 0.0,
-        invert: 0.0,
+        color_matrix: None,
     }))
     .embed_surface(EmbedSurfaceDescriptor {
         resource_id,

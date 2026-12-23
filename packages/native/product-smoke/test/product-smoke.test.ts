@@ -366,7 +366,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
       const settledCharacter = (settled.view.characters as Record<string, unknown>[])[0]
       delete settledCharacter.spriteLayerAnimationValues
       const baseline = await runNativeRendererSmokeFrame(settled)
-      expect(baseline.commandGraphSignature).toBe('fnv1a64:7234e2ec08023626')
+      expect(baseline.commandGraphSignature).toBe('fnv1a64:c9426070e970cd2f')
       settledCharacter.spriteBase = { asset: 'mira/focus.png', offsetX: 50 }
       const expected = await runNativeRendererSmokeFrame(settled)
       expect(rendererSummary.commandGraphSignature).toBe(expected.commandGraphSignature)

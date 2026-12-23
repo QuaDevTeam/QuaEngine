@@ -138,8 +138,9 @@ pub(in crate::renderer::backend::wgpu::runtime_executor::real_device) fn materia
 }
 
 /// Physical area a backdrop-blur draw can write, and therefore sample.
-/// Backdrop quads are never rotated or media-fitted, so their vertices are
-/// exactly `physical_bounds` (see `backdrop_blur_quads_cover_exactly_their_physical_bounds`).
+/// Backdrop quads are never media-fitted, so their vertices are exactly on or,
+/// when turned, just inside `physical_bounds` (see
+/// `backdrop_blur_quads_cover_exactly_their_physical_bounds`).
 fn backdrop_sampled_region(draw: &RealRuntimeDrawIndexed) -> WgpuPhysicalRect {
     let bounds = intersect_physical_rect(draw.physical_bounds, draw.viewport);
     draw.scissor

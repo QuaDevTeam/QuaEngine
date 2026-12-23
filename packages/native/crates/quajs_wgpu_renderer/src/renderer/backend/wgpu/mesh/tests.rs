@@ -75,6 +75,7 @@ fn primitive(
             width: 120.0,
             height: 36.0,
         },
+        magnification: [1.0; 2],
         physical_bounds,
         scissor: None,
         opacity: 1.0,
@@ -129,6 +130,7 @@ fn text_style(
     padding: EdgeInsetsDrawParam,
 ) -> WgpuNativeRenderTextStyle {
     WgpuNativeRenderTextStyle {
+        stretch_x: 1.0,
         inline: None,
         font_family: vec!["Inter".to_string()],
         font_size,
@@ -149,6 +151,7 @@ fn text_style(
 
 fn rich_text_style() -> WgpuNativeRenderTextStyle {
     WgpuNativeRenderTextStyle {
+        stretch_x: 1.0,
         inline: None,
         font_family: vec!["Inter".to_string(), "Noto Serif".to_string()],
         font_size: 24.0,
@@ -194,13 +197,7 @@ fn _draw_param_compile_guard() {
         origin: MediaOrigin::default(),
         source: LogicalRect::default(),
         rotation_degrees: 0.0,
-        brightness: 1.0,
-        saturation: 1.0,
-        contrast: 1.0,
-        grayscale: 0.0,
-        sepia: 0.0,
-        hue_rotate_radians: 0.0,
-        invert: 0.0,
+        color_matrix: None,
     });
     let _ = DrawCommandParams::Text(TextDrawParams {
         inline: None,

@@ -20,7 +20,7 @@ impl Default for WgpuNativeRenderUvRect {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct WgpuFloatRect {
+pub(in super::super) struct WgpuFloatRect {
     pub x: f32,
     pub y: f32,
     pub width: f32,

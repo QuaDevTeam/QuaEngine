@@ -8,15 +8,8 @@ pub(super) fn media_vertex_rect(
     primitive: &WgpuNativeRenderPrimitive,
     texture_size: Option<(u32, u32)>,
 ) -> WgpuFloatRect {
-    let base = primitive
-        .geometry_bounds
-        .map(|rect| WgpuFloatRect {
-            x: rect.x as f32,
-            y: rect.y as f32,
-            width: rect.width as f32,
-            height: rect.height as f32,
-        })
-        .unwrap_or_else(|| WgpuFloatRect::from(primitive.physical_bounds));
+    let base = primitive_rect(primitive);
+    let target = layout_bounds(primitive);
     match &primitive.kind {
         WgpuNativeRenderPrimitiveKind::Image {
             fit,
@@ -35,35 +28,46 @@ pub(super) fn media_vertex_rect(
             origin,
             source,
             ..
-        } => fit_media_rect(
-            base,
-            primitive.logical_bounds,
-            *source,
-            *fit,
-            *origin,
-            texture_size,
-        )
-        .unwrap_or(base),
+        } => fit_media_rect(base, target, *source, *fit, *origin, texture_size).unwrap_or(base),
         WgpuNativeRenderPrimitiveKind::Character { .. } => fit_media_rect(
             base,
-            primitive.logical_bounds,
-            primitive.logical_bounds,
+            target,
+            target,
             MediaFit::Contain,
             MediaOrigin::default(),
             texture_size,
         )
         .unwrap_or(base),
-        WgpuNativeRenderPrimitiveKind::Embed { fit, origin, .. } => fit_media_rect(
-            base,
-            primitive.logical_bounds,
-            primitive.logical_bounds,
-            *fit,
-            *origin,
-            texture_size,
-        )
-        .unwrap_or(base),
+        WgpuNativeRenderPrimitiveKind::Embed { fit, origin, .. } => {
+            fit_media_rect(base, target, target, *fit, *origin, texture_size).unwrap_or(base)
+        }
         _ => base,
     }
+}
+
+/// The whole box of a primitive in physical pixels.
+pub(in super::super) fn primitive_rect(primitive: &WgpuNativeRenderPrimitive) -> WgpuFloatRect {
+    primitive
+        .geometry_bounds
+        .map(|rect| WgpuFloatRect {
+            x: rect.x as f32,
+            y: rect.y as f32,
+            width: rect.width as f32,
+            height: rect.height as f32,
+        })
+        .unwrap_or_else(|| WgpuFloatRect::from(primitive.physical_bounds))
+}
+
+/// The bounds before any CSS `scale`. Pictures are fitted there, then scaled
+/// with their node.
+pub(super) fn layout_bounds(primitive: &WgpuNativeRenderPrimitive) -> LogicalRect {
+    let [x, y] = primitive.magnification;
+    let mut bounds = primitive.logical_bounds;
+    if x > 0.0 && y > 0.0 {
+        bounds.width /= x;
+        bounds.height /= y;
+    }
+    bounds
 }
 
 fn fit_media_rect(

@@ -96,6 +96,7 @@ fn draw_metadata(params: DrawCommandParams) -> WgpuNativeRenderDrawMetadata {
         },
         opacity: 1.0,
         params,
+        magnification: [1.0; 2],
         owner_package_id: Some("runtime.menu".to_string()),
         required_package_ids: BTreeSet::from(["runtime.ui".to_string()]),
     }

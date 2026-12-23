@@ -1,4 +1,4 @@
-use super::command::{LogicalRect, RoundedClip};
+use super::command::{turn, LogicalRect, RoundedClip};
 
 pub(crate) const CROSSFADE_WGSL: &str = "fn transition(uv: vec2<f32>) -> vec4<f32> { return mix(sampleFrom(uv), sampleTo(uv), progress); }";
 
@@ -63,6 +63,35 @@ pub struct CompositeColorFilter {
     pub invert: f32,
 }
 
+/// `[red, green, blue]` rows of `[r, g, b, offset]` for straight-alpha sRGB.
+/// Each result is clamped to `0..=1`, as after every CSS filter function.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColorMatrix(pub [[f32; 4]; 3]);
+
+impl ColorMatrix {
+    /// The one matrix that equals `matrices` applied in turn, or `None` when
+    /// there is none because a clamp in between can change the result.
+    pub fn chain(matrices: &[Self]) -> Option<Self> {
+        let (first, rest) = matrices.split_first()?;
+        rest.iter().try_fold(*first, |inner, outer| {
+            // Extremes of a linear row over the unit cube.
+            let in_range = inner.0.iter().all(|[r, g, b, offset]| {
+                let low: f32 = [r, g, b].map(|v| v.min(0.0)).iter().sum();
+                let high: f32 = [r, g, b].map(|v| v.max(0.0)).iter().sum();
+                low + offset >= -1e-4 && high + offset <= 1.0 + 1e-4
+            });
+            in_range.then(|| {
+                Self(outer.0.map(|row| {
+                    std::array::from_fn(|column| {
+                        let sum: f32 = (0..3).map(|i| row[i] * inner.0[i][column]).sum();
+                        sum + if column == 3 { row[3] } else { 0.0 }
+                    })
+                }))
+            })
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u32)]
 pub enum CompositeMaskMode {
@@ -95,6 +124,34 @@ impl CompositeColorFilter {
             && self.sepia.abs() <= 1e-5
             && self.invert.abs() <= 1e-5
     }
+
+    fn matrices(&self) -> Vec<ColorMatrix> {
+        use quaui::UiSurfaceFilterFunction as F;
+        if self.is_identity() {
+            return Vec::new();
+        }
+        let style = quaui::UiSurfaceResolvedStyle {
+            filter: Some(vec![
+                F::Brightness(self.brightness.into()),
+                F::Contrast(self.contrast.into()),
+                F::Saturate(self.saturation.into()),
+                F::HueRotate(f64::from(self.hue_rotate_radians).to_degrees()),
+                F::Grayscale(self.grayscale.into()),
+                F::Sepia(self.sepia.into()),
+                F::Invert(self.invert.into()),
+            ]),
+            ..Default::default()
+        };
+        quaui::paint::resolve_filter(&style)
+            .into_iter()
+            .filter_map(|step| match step {
+                quaui::paint::FilterStep::Color(matrix) => {
+                    Some(ColorMatrix(matrix.map(|row| row.map(|value| value as f32))))
+                }
+                quaui::paint::FilterStep::Blur(_) => None,
+            })
+            .collect()
+    }
 }
 
 pub fn is_identity_composite_transform([a, b, c, d, tx, ty]: [f64; 6]) -> bool {
@@ -124,12 +181,22 @@ pub struct DrawCompositeGroup {
     pub character_lighting: Option<CompositeCharacterLighting>,
     /// Local logical affine transform [a,b,c,d,tx,ty], applied after compositing.
     pub transform: [f64; 6],
+    /// The picture is too large for the canvas. It is painted in tiles when
+    /// the frame is submitted, so pointers still meet one picture.
+    pub(crate) oversized: bool,
+    /// Clips of the composited picture, in the space around the group. Only
+    /// groups with a layer shader or a transform need them. Elsewhere the
+    /// clips of the group's draws are enough.
+    pub clip_bounds: Vec<LogicalRect>,
+    pub rounded_clips: Vec<RoundedClip>,
     pub blur_radius: f64,
     pub id: String,
     pub opacity: f32,
     pub z_index: i32,
     pub blend_mode: CompositeBlendMode,
     pub color_filter: CompositeColorFilter,
+    /// CSS color filter functions in written order, after the blur.
+    pub color_matrices: Vec<ColorMatrix>,
     pub drop_shadow: Option<CompositeDropShadow>,
     pub mask_resource_id: Option<String>,
     pub mask_mode: CompositeMaskMode,
@@ -146,12 +213,16 @@ impl Default for DrawCompositeGroup {
             layer_shader: None,
             character_lighting: None,
             transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            oversized: false,
+            clip_bounds: Vec::new(),
+            rounded_clips: Vec::new(),
             blur_radius: 0.0,
             id: String::new(),
             opacity: 1.0,
             z_index: 0,
             blend_mode: CompositeBlendMode::Normal,
             color_filter: CompositeColorFilter::default(),
+            color_matrices: Vec::new(),
             drop_shadow: None,
             mask_resource_id: None,
             mask_mode: CompositeMaskMode::Alpha,
@@ -177,9 +248,6 @@ pub struct CompositeCharacterLighting {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompositeShader {
-    /// Ancestor overflow clip in the same coordinate space as bounds.
-    pub clip: Option<LogicalRect>,
-    pub rounded_clips: Vec<RoundedClip>,
     pub bounds: LogicalRect,
     pub source: std::sync::Arc<str>,
     pub progress: f32,
@@ -187,15 +255,32 @@ pub struct CompositeShader {
 }
 
 impl DrawCompositeGroup {
+    /// Every color step of this group, in the order it is applied.
+    pub fn color_steps(&self) -> Vec<ColorMatrix> {
+        let mut steps = self.color_filter.matrices();
+        steps.extend_from_slice(&self.color_matrices);
+        steps
+    }
+
+    fn recolors(&self) -> bool {
+        !self.color_filter.is_identity() || !self.color_matrices.is_empty()
+    }
+
+    /// The group of a UI node's filter pass that must finish before the pass
+    /// in the node's own group `id` starts.
+    pub(crate) fn filter_id(id: &str, index: usize) -> String {
+        format!("{id}:filter-{index}")
+    }
+
     pub fn requires_post_process(&self) -> bool {
         self.transition_shader.is_some()
             || self.layer_shader.is_some()
             || self.character_lighting.is_some()
-            || !is_identity_composite_transform(self.transform)
+            || self.is_moved()
             || self.blur_radius >= 0.001
             || (self.opacity - 1.0).abs() > 1e-5
             || self.blend_mode != CompositeBlendMode::Normal
-            || !self.color_filter.is_identity()
+            || self.recolors()
             || self.drop_shadow.is_some()
             || self.mask_resource_id.is_some()
     }
@@ -204,10 +289,10 @@ impl DrawCompositeGroup {
         self.transition_shader.is_none()
             && self.layer_shader.is_none()
             && self.character_lighting.is_none()
-            && is_identity_composite_transform(self.transform)
+            && !self.is_moved()
             && self.blur_radius < 0.001
             && self.blend_mode == CompositeBlendMode::Normal
-            && self.color_filter.is_identity()
+            && !self.recolors()
             && self.drop_shadow.is_none()
             && self.mask_resource_id.is_none()
     }
@@ -215,7 +300,7 @@ impl DrawCompositeGroup {
     pub fn requires_heavy_composite_shader(&self) -> bool {
         self.blur_radius >= 0.001
             || self.blend_mode != CompositeBlendMode::Normal
-            || !self.color_filter.is_identity()
+            || self.recolors()
             || self.drop_shadow.is_some()
             || self.mask_resource_id.is_some()
             || self.character_lighting.is_some()
@@ -247,8 +332,6 @@ impl DrawCompositeGroup {
             z_index,
             layer_shader: Some(CompositeShader {
                 source: std::sync::Arc::from(fx.wgsl.as_str()),
-                clip: None,
-                rounded_clips: Vec::new(),
                 bounds,
                 progress: fx.progress,
                 params: fx.params,
@@ -259,24 +342,42 @@ impl DrawCompositeGroup {
 }
 
 impl DrawCompositeGroup {
-    pub(crate) fn with_shader_clips(
-        mut self,
-        clips: &[LogicalRect],
-        rounded: &[RoundedClip],
-    ) -> Self {
-        if let Some(shader) = &mut self.layer_shader {
-            shader.rounded_clips = rounded.to_vec();
-            shader.clip = clips.iter().copied().reduce(|a, b| {
-                let x = a.x.max(b.x);
-                let y = a.y.max(b.y);
-                LogicalRect {
-                    x,
-                    y,
-                    width: ((a.x + a.width).min(b.x + b.width) - x).max(0.0),
-                    height: ((a.y + a.height).min(b.y + b.height) - y).max(0.0),
-                }
-            });
-        }
+    pub(crate) fn with_clips(mut self, clips: &[LogicalRect], rounded: &[RoundedClip]) -> Self {
+        self.clip_bounds = clips.to_vec();
+        self.rounded_clips = rounded.to_vec();
         self
+    }
+
+    /// Whether the picture is composited elsewhere than its draws place it.
+    pub fn is_moved(&self) -> bool {
+        !is_identity_composite_transform(self.transform)
+    }
+
+    /// Turn the picture clockwise about `center`, then move it by `offset`.
+    pub(crate) fn rotation([x, y]: [f64; 2], degrees: f64, offset: [f64; 2]) -> [f64; 6] {
+        let (sin, cos) = turn(degrees);
+        [
+            cos,
+            sin,
+            -sin,
+            cos,
+            x - cos * x + sin * y + offset[0],
+            y - sin * x - cos * y + offset[1],
+        ]
+    }
+
+    /// Where a point of the group's draws is in the space around the group.
+    pub(crate) fn outer_point(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        let [a, b, c, d, tx, ty] = self.transform;
+        [a * x + c * y + tx, b * x + d * y + ty]
+    }
+
+    /// The inverse of [`outer_point`](Self::outer_point), if there is one.
+    pub(crate) fn local_point(&self, [x, y]: [f64; 2]) -> Option<[f64; 2]> {
+        let [a, b, c, d, tx, ty] = self.transform;
+        let determinant = a * d - b * c;
+        let (x, y) = (x - tx, y - ty);
+        (determinant.abs() >= 1e-12)
+            .then(|| [(d * x - c * y) / determinant, (a * y - b * x) / determinant])
     }
 }

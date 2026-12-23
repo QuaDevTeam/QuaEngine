@@ -189,6 +189,7 @@ fn build_default_dialogue(
             .z_index(-3)
             .params(DrawCommandParams::BackdropBlur(BackdropBlurDrawParams {
                 blur_radius: 8.0,
+                rotation_degrees: 0.0,
             })),
             &dialogue.provenance,
         ),
@@ -537,13 +538,7 @@ pub(super) fn avatar_command(
         origin: MediaOrigin::default(),
         source: bounds,
         rotation_degrees: 0.0,
-        brightness: 1.0,
-        saturation: 1.0,
-        contrast: 1.0,
-        grayscale: 0.0,
-        sepia: 0.0,
-        hue_rotate_radians: 0.0,
-        invert: 0.0,
+        color_matrix: None,
     }));
 
     Some(apply_provenance(command, &avatar.provenance))

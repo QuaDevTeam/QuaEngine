@@ -1,13 +1,26 @@
 use super::*;
 use crate::projection::ui::{
+    builder::build_posed_ui_commands,
+    pose::{UiMotion, UiPose},
+};
+use crate::projection::ui::{
     UiSurfaceNodeStateProjection, UiSurfacePseudoStateProjection, UiSurfaceShadowProjection,
     UiSurfaceTransitionEasingProjection, UiSurfaceTransitionProjection,
     UiSurfaceTransitionPropertyProjection,
 };
-use crate::render_graph::{
-    DrawInteractionState, DrawTransitionEasing, DrawTransitionProperty, MediaOrigin,
-    ShadowDrawStyle,
-};
+use crate::render_graph::{DrawCommand, MediaOrigin, ShadowDrawStyle};
+use quaui::motion::Interaction;
+
+/// The commands `ms` after the pointer enters the node `id`.
+fn hovered_commands(ui: &UiProjection, id: &str, ms: f64) -> Vec<DrawCommand> {
+    let mut motion = UiMotion::default();
+    assert!(!motion.update(ui, 0.0, |_, _| Interaction::default()));
+    assert!(motion.update(ui, 0.0, |_, node| Interaction {
+        hovered: node.id == id,
+        ..Default::default()
+    }));
+    build_posed_ui_commands(&test_layout(), ui, UiPose::new(&motion, ms))
+}
 
 #[test]
 fn maps_resolved_qss_style_to_inline_surface_node_draw_params() {
@@ -366,8 +379,7 @@ fn projects_inset_shadow_after_the_surface_fill() {
 }
 
 #[test]
-fn carries_pseudo_state_commands_and_transitions_into_the_render_graph() {
-    let layout = test_layout();
+fn paints_a_pseudo_state_through_its_transitions() {
     let mut button = UiSurfaceNodeProjection::new(
         "start",
         UiSurfaceNodeKind::Button,
@@ -418,40 +430,35 @@ fn carries_pseudo_state_commands_and_transitions_into_the_render_graph() {
         ..UiOverlayProjection::new("menu")
     }]);
 
-    let commands = build_ui_commands(&layout, &ui);
-    let button = commands
-        .iter()
-        .find(|command| command.id == "ui:menu:start")
-        .unwrap();
-    let hover = button
-        .interaction_variants
-        .get(&DrawInteractionState::Hover)
-        .unwrap();
-    assert_eq!(hover.bounds.x, 223.0);
-    assert!(matches!(
-        &hover.params,
-        DrawCommandParams::UiButton(params)
-            if params.background_color == "transparent" && params.text_color == "#ffe8b3"
-    ));
-    assert!(button.interaction_transitions.iter().any(|transition| {
-        transition.property == DrawTransitionProperty::Transform
-            && transition.duration_ms == 160.0
-            && transition.easing == DrawTransitionEasing::EaseOut
-    }));
+    let button = |commands: &[DrawCommand]| {
+        let button = commands
+            .iter()
+            .find(|command| command.id == "ui:menu:start")
+            .unwrap();
+        let DrawCommandParams::UiButton(params) = &button.params else {
+            panic!("expected button params")
+        };
+        assert!(button.state_styled);
+        (button.bounds.x, params.text_color.clone())
+    };
+    let has_shadow = |commands: &[DrawCommand]| {
+        commands
+            .iter()
+            .any(|command| command.id == "ui:menu:start:box-shadow")
+    };
 
-    let shadow = commands
-        .iter()
-        .find(|command| command.id == "ui:menu:start:box-shadow")
-        .unwrap();
-    assert_eq!(shadow.opacity, 0.0);
-    assert_eq!(
-        shadow
-            .interaction_variants
-            .get(&DrawInteractionState::Hover)
-            .unwrap()
-            .opacity,
-        1.0
-    );
+    let resting = build_ui_commands(&test_layout(), &ui);
+    assert_eq!(button(&resting), (220.0, "#fffaf2".to_string()));
+    assert!(!has_shadow(&resting));
+
+    let (x, color) = button(&hovered_commands(&ui, "start", 80.0));
+    // `ease-out` is past the middle after half its time.
+    assert!(x > 221.5 && x < 223.0, "{x}");
+    assert!(color != "#fffaf2" && color != "#ffe8b3", "{color}");
+
+    let hovered = hovered_commands(&ui, "start", 160.0);
+    assert_eq!(button(&hovered), (223.0, "#ffe8b3".to_string()));
+    assert!(has_shadow(&hovered));
 }
 
 #[test]
@@ -485,29 +492,22 @@ fn hover_only_outer_shadow_stays_behind_the_surface_and_opacity_replaces_base_st
             },
         },
     );
-    let commands = build_ui_commands(
-        &test_layout(),
-        &UiProjection::new(vec![UiOverlayProjection {
-            surface: Some(UiOverlaySurfaceProjection::new("ui/test").with_root(button)),
-            ..UiOverlayProjection::new("test")
-        }]),
-    );
-    let shadow = commands
-        .iter()
-        .position(|c| c.id == "ui:test:hover:box-shadow")
-        .unwrap();
-    let surface = commands
-        .iter()
-        .position(|c| c.id == "ui:test:hover")
-        .unwrap();
-    assert!(shadow < surface);
-    assert_eq!(commands[surface].opacity, 1.0);
-    assert_eq!(commands[surface].composite_groups[0].opacity, 0.0);
-    assert_eq!(
-        commands[surface].interaction_variants[&DrawInteractionState::Hover].composite_groups[0]
-            .opacity,
-        0.4
-    );
+    let ui = UiProjection::new(vec![UiOverlayProjection {
+        surface: Some(UiOverlaySurfaceProjection::new("ui/test").with_root(button)),
+        ..UiOverlayProjection::new("test")
+    }]);
+    let position = |commands: &[DrawCommand], id: &str| commands.iter().position(|c| c.id == id);
+
+    let resting = build_ui_commands(&test_layout(), &ui);
+    let surface = position(&resting, "ui:test:hover").unwrap();
+    assert_eq!(resting[surface].opacity, 1.0);
+    assert_eq!(resting[surface].composite_groups[0].opacity, 0.0);
+
+    let hovered = hovered_commands(&ui, "hover", 0.0);
+    let surface = position(&hovered, "ui:test:hover").unwrap();
+    assert!(position(&hovered, "ui:test:hover:box-shadow").unwrap() < surface);
+    assert_eq!(hovered[surface].opacity, 1.0);
+    assert_eq!(hovered[surface].composite_groups[0].opacity, 0.4);
 }
 
 #[test]

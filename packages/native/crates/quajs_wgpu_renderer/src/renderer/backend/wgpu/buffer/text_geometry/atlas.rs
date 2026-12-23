@@ -1159,6 +1159,7 @@ mod tests {
 
     fn style(font_weight: Option<FontWeightDrawParam>) -> WgpuNativeRenderTextStyle {
         WgpuNativeRenderTextStyle {
+            stretch_x: 1.0,
             inline: None,
             font_family: vec!["Noto Sans".to_string()],
             font_size: 20.0,

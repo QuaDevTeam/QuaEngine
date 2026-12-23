@@ -115,10 +115,7 @@ fn applies_background_filters_after_subtree_rendering() {
     let DrawCommandParams::Image(params) = &commands[0].params else {
         panic!("expected image draw params")
     };
-    assert_eq!(params.brightness, 1.0);
-    assert_eq!(params.saturation, 1.0);
-    assert_eq!(params.contrast, 1.0);
-    assert_eq!(params.hue_rotate_radians, 0.0);
+    assert_eq!(params.color_matrix, None);
     assert!(commands[0]
         .resource_ids
         .contains(&ResourceId::from("images:masks/vignette.png")));

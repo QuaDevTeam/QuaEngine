@@ -1,8 +1,9 @@
 use crate::render_graph::{
-    BorderDrawParams, DrawBatchPipeline, DrawCommandKind, EdgeInsetsDrawParam, FontStyleDrawParam,
-    FontWeightDrawParam, GradientDrawKind, GradientDrawRadialShape, InlineTextDrawParams,
-    LogicalRect, MediaFit, MediaOrigin, TextAlign, TextDecorationDrawParam, TextDrawParams,
-    TextOverflowDrawParam, TextTransformDrawParam, UiButtonDrawParams, WhiteSpaceDrawParam,
+    BorderDrawParams, ColorMatrix, DrawBatchPipeline, DrawCommandKind, EdgeInsetsDrawParam,
+    FontStyleDrawParam, FontWeightDrawParam, GradientDrawKind, GradientDrawRadialShape,
+    InlineTextDrawParams, LogicalRect, MediaFit, MediaOrigin, TextAlign, TextDecorationDrawParam,
+    TextDrawParams, TextOverflowDrawParam, TextTransformDrawParam, UiButtonDrawParams,
+    WhiteSpaceDrawParam,
 };
 use crate::resources::ResourceId;
 
@@ -16,7 +17,10 @@ pub struct WgpuNativeRenderPrimitive {
     pub draw_kind: DrawCommandKind,
     pub kind: WgpuNativeRenderPrimitiveKind,
     pub logical_bounds: LogicalRect,
-    /// Unclipped signed device coordinates for sampled geometry; scissor stays separate.
+    /// Stage units per layout unit, see [`DrawCommand::magnification`](crate::render_graph::DrawCommand::magnification).
+    pub magnification: [f64; 2],
+    /// Unclipped signed device coordinates of sampled geometry and of boxes that
+    /// are turned or reach past the viewport. The scissor stays separate.
     pub geometry_bounds: Option<LogicalRect>,
     pub physical_bounds: WgpuPhysicalRect,
     pub scissor: Option<WgpuPhysicalRect>,
@@ -56,6 +60,9 @@ pub struct WgpuNativeRenderTextStyle {
     pub white_space: WhiteSpaceDrawParam,
     pub blur_radius: f64,
     pub padding: EdgeInsetsDrawParam,
+    /// Horizontal stretch of the laid out text. An unequal CSS `scale` sizes
+    /// the font for its vertical axis.
+    pub stretch_x: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -111,6 +118,7 @@ impl WgpuNativeRenderTextStyle {
             white_space: params.white_space,
             blur_radius: params.blur_radius * physical_scale,
             padding: scale_edge_insets(params.padding, physical_scale),
+            stretch_x: 1.0,
         }
     }
 
@@ -131,7 +139,15 @@ impl WgpuNativeRenderTextStyle {
             white_space: params.white_space,
             blur_radius: 0.0,
             padding: scale_edge_insets(params.padding, physical_scale),
+            stretch_x: 1.0,
         }
+    }
+
+    pub(super) fn stretched(mut self, [x, y]: [f64; 2]) -> Self {
+        if x > 0.0 && y > 0.0 {
+            self.stretch_x = x / y;
+        }
+        self
     }
 }
 
@@ -151,13 +167,8 @@ pub enum WgpuNativeRenderPrimitiveKind {
         origin: MediaOrigin,
         source: LogicalRect,
         rotation_degrees: f64,
-        brightness: f64,
-        saturation: f64,
-        contrast: f64,
-        grayscale: f64,
-        sepia: f64,
-        hue_rotate_radians: f64,
-        invert: f64,
+        /// CSS color filters of this picture alone, applied while sampling it.
+        color_matrix: Option<ColorMatrix>,
     },
     Embed {
         surface_id: String,
@@ -167,13 +178,8 @@ pub enum WgpuNativeRenderPrimitiveKind {
         rotation_degrees: f64,
         flip_horizontal: bool,
         flip_vertical: bool,
-        brightness: f64,
-        saturation: f64,
-        contrast: f64,
-        grayscale: f64,
-        sepia: f64,
-        hue_rotate_radians: f64,
-        invert: f64,
+        /// CSS color filters of this picture alone, applied while sampling it.
+        color_matrix: Option<ColorMatrix>,
     },
     VideoFallback {
         asset_type: String,
@@ -269,6 +275,7 @@ pub enum WgpuNativeRenderPrimitiveKind {
         /// Gaussian blur radius in physical pixels.  Passed as `effect0.x` to
         /// the fragment shader, which samples the backdrop-capture texture.
         blur_radius: f64,
+        rotation_degrees: f64,
     },
     Empty,
     Skipped {

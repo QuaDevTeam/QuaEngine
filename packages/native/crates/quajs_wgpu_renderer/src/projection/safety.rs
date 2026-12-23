@@ -32,6 +32,7 @@ pub(crate) const MAX_NATIVE_UI_SCROLL_OFFSET: f64 = 1_000_000.0;
 pub(crate) use quaui::paint::{
     is_safe_native_ui_style_logical_value, MAX_NATIVE_UI_STYLE_LOGICAL_VALUE,
 };
+const MAX_NATIVE_UI_SCALE: f64 = 1_000.0;
 pub(crate) const MAX_NATIVE_UI_TRANSITION_DURATION_MS: f64 = 5_000.0;
 pub(crate) const MAX_NATIVE_RICH_TEXT_LOGICAL_VALUE: f64 = 1_000_000.0;
 pub(crate) const MAX_NATIVE_TEXT_PAYLOAD_BYTES: usize = 64 * 1024;
@@ -147,9 +148,8 @@ pub(crate) fn is_safe_native_ui_surface_node_numbers(node: &UiSurfaceNodeProject
         })
 }
 
-pub(crate) fn is_safe_native_ui_surface_offset(x: f64, y: f64) -> bool {
-    is_safe_coordinate(x, MAX_NATIVE_UI_LOGICAL_COORDINATE)
-        && is_safe_coordinate(y, MAX_NATIVE_UI_LOGICAL_COORDINATE)
+pub(crate) fn is_safe_native_ui_scale(value: f64) -> bool {
+    value.is_finite() && value > 0.0 && value <= MAX_NATIVE_UI_SCALE
 }
 
 pub(crate) fn is_safe_native_ui_rect(rect: &UiSurfaceNodeRect) -> bool {
@@ -166,6 +166,9 @@ pub(crate) fn is_safe_native_ui_scroll_offset(value: f64) -> bool {
 pub(crate) fn is_safe_native_ui_style_numbers(style: &UiSurfaceResolvedStyle) -> bool {
     style.opacity.is_none_or(is_safe_native_opacity)
         && is_safe_native_ui_background_position(style.background_position)
+        && style.scale.is_none_or(|scale| {
+            is_safe_native_ui_scale(scale.x) && is_safe_native_ui_scale(scale.y)
+        })
         && is_safe_native_ui_gradient(style.background_gradient.as_ref())
         && is_safe_optional_logical_value(style.border_radius, MAX_NATIVE_UI_STYLE_LOGICAL_VALUE)
         && is_safe_optional_logical_value(style.border_width, MAX_NATIVE_UI_STYLE_LOGICAL_VALUE)

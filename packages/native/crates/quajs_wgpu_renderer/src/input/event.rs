@@ -1,5 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::time::Instant;
+use std::collections::BTreeMap;
 
 use crate::stage_layout::{StageClientPoint, StageClientRectOrigin};
 
@@ -81,22 +80,9 @@ pub struct NativePointerInteractionState {
     active_presses: BTreeMap<u64, NativePointerPress>,
     hovered_command_id: Option<String>,
     focused_command_id: Option<String>,
+    /// The focus came from a key or controller, or takes text input.
+    focus_visible: bool,
     pub(crate) controls: NativeUiControlInteractionState,
-    pub(crate) visual_transition: Option<NativePointerVisualTransition>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct NativePointerVisualTransition {
-    pub(crate) started_at: Instant,
-    pub(crate) hovered_command_id: Option<String>,
-    pub(crate) focused_command_id: Option<String>,
-    pub(crate) pressed_command_ids: BTreeSet<String>,
-    /// The transition this one interrupted, if any. Blink/WebKit reversing-
-    /// transition semantics: when a state change lands mid-transition, the new
-    /// interpolation must start from the value displayed at the interruption
-    /// point (evaluated through this chain) instead of jumping to the previous
-    /// state's finished variant.
-    pub(crate) superseded: Option<Box<NativePointerVisualTransition>>,
 }
 
 impl NativePointerInteractionState {
@@ -120,11 +106,15 @@ impl NativePointerInteractionState {
         self.hovered_command_id.as_deref()
     }
 
-    pub(crate) fn focus_command(&mut self, id: &str) {
-        let previous = self.visual_snapshot();
+    /// Focus a command. `visible` is whether CSS `:focus-visible` matches.
+    pub(crate) fn focus_command(&mut self, id: &str, visible: bool) {
         self.hovered_command_id = None;
         self.focused_command_id = Some(id.to_owned());
-        self.start_visual_transition(previous);
+        self.focus_visible = visible;
+    }
+
+    pub(crate) fn focus_visible(&self) -> bool {
+        self.focus_visible
     }
 
     pub fn focused_command_id(&self) -> Option<&str> {
@@ -144,21 +134,12 @@ impl NativePointerInteractionState {
             || self.controls.has_feedback()
     }
 
-    pub(crate) fn visual_transition(&self) -> Option<&NativePointerVisualTransition> {
-        self.visual_transition.as_ref()
-    }
-
     pub fn cancel_pointer(&mut self, pointer_id: u64) -> bool {
-        let previous = self.visual_snapshot();
         let press_changed = self.active_presses.remove(&pointer_id).is_some();
         let hover_changed = self.hovered_command_id.take().is_some();
         let focus_changed = self.focused_command_id.take().is_some();
         let control_changed = self.controls.cancel_pointer(pointer_id);
-        let changed = press_changed || hover_changed || focus_changed || control_changed;
-        if changed {
-            self.start_visual_transition(previous);
-        }
-        changed
+        press_changed || hover_changed || focus_changed || control_changed
     }
 
     /// Reconcile interaction state against the current render graph.
@@ -169,9 +150,7 @@ impl NativePointerInteractionState {
         if let Some(focused_id) = &self.focused_command_id {
             let still_exists = graph.commands().iter().any(|cmd| cmd.id == *focused_id);
             if !still_exists {
-                let previous = self.visual_snapshot();
                 self.focused_command_id = None;
-                self.start_visual_transition(previous);
             }
         }
         self.controls.reconcile(graph);
@@ -182,54 +161,6 @@ impl NativePointerInteractionState {
         self.hovered_command_id = None;
         self.focused_command_id = None;
         self.controls.clear();
-        self.visual_transition = None;
-    }
-
-    fn visual_snapshot(&self) -> NativePointerVisualTransition {
-        NativePointerVisualTransition {
-            started_at: Instant::now(),
-            hovered_command_id: self.hovered_command_id.clone(),
-            focused_command_id: self.focused_command_id.clone(),
-            pressed_command_ids: self
-                .active_presses
-                .values()
-                .map(|press| press.command_id.clone())
-                .collect(),
-            superseded: None,
-        }
-    }
-
-    /// Starts a new visual transition from `snapshot`, preserving the outgoing
-    /// transition as the superseded link so interpolation sources can be
-    /// evaluated from the displayed value at the interruption point. The chain
-    /// is capped: rapid hover/focus sweeps would otherwise grow it without
-    /// bound, and links deeper than the cap are long past their transition
-    /// duration in practice, so dropping them does not change the evaluated
-    /// interruption source.
-    pub(crate) fn start_visual_transition(&mut self, snapshot: NativePointerVisualTransition) {
-        let mut superseded = self.visual_transition.take().map(Box::new);
-        if let Some(chain) = superseded.as_mut() {
-            truncate_superseded_chain(chain, MAX_SUPERSEDED_CHAIN_DEPTH);
-        }
-        self.visual_transition = Some(NativePointerVisualTransition {
-            superseded,
-            ..snapshot
-        });
-    }
-}
-
-/// Deepest reversing-transition history kept per command. Each state change
-/// nests one more link, and `transition_source_variant` recurses the whole
-/// chain every frame, so the depth must stay bounded.
-const MAX_SUPERSEDED_CHAIN_DEPTH: usize = 8;
-
-fn truncate_superseded_chain(chain: &mut NativePointerVisualTransition, remaining_depth: usize) {
-    if remaining_depth == 0 {
-        chain.superseded = None;
-        return;
-    }
-    if let Some(next) = chain.superseded.as_mut() {
-        truncate_superseded_chain(next, remaining_depth - 1);
     }
 }
 
@@ -266,6 +197,9 @@ pub fn resolve_pointer_event_with_interaction(
 
     if event.phase == NativePointerEventPhase::Press && is_primary_button(&event) {
         interaction.focused_command_id = pointer.intent.as_ref().map(|hit| hit.command_id.clone());
+        if interaction.focused_command_id != previous_focus {
+            interaction.focus_visible = false;
+        }
     }
 
     let intent_to_dispatch = match event.phase {
@@ -294,19 +228,6 @@ pub fn resolve_pointer_event_with_interaction(
     let visual_state_changed = previous_hover != interaction.hovered_command_id
         || previous_focus != interaction.focused_command_id
         || previous_pressed != interaction.active_presses;
-    if visual_state_changed {
-        interaction.start_visual_transition(NativePointerVisualTransition {
-            started_at: Instant::now(),
-            hovered_command_id: previous_hover,
-            focused_command_id: previous_focus,
-            pressed_command_ids: previous_pressed
-                .values()
-                .map(|press| press.command_id.clone())
-                .collect(),
-            superseded: None,
-        });
-    }
-
     NativePointerEventResolution {
         event,
         pointer,

@@ -81,24 +81,6 @@ impl WgpuNativeRenderPaint {
     }
 }
 
-pub(super) fn has_active_css_color_filter(
-    brightness: f64,
-    saturation: f64,
-    contrast: f64,
-    grayscale: f64,
-    sepia: f64,
-    hue_rotate_radians: f64,
-    invert: f64,
-) -> bool {
-    (brightness - 1.0).abs() > 1e-5
-        || (saturation - 1.0).abs() > 1e-5
-        || (contrast - 1.0).abs() > 1e-5
-        || grayscale > 1e-5
-        || sepia > 1e-5
-        || hue_rotate_radians.abs() > 1e-5
-        || invert > 1e-5
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct WgpuNativeRenderQuadBorder {
     pub color: Option<WgpuNativeRenderPaintColor>,
@@ -123,27 +105,10 @@ pub(super) fn paint_from_primitive(
     Option<WgpuNativeRenderTextOverlay>,
 ) {
     match &primitive.kind {
-        WgpuNativeRenderPrimitiveKind::Image {
-            brightness,
-            saturation,
-            contrast,
-            grayscale,
-            sepia,
-            hue_rotate_radians,
-            invert,
-            ..
-        } => {
+        WgpuNativeRenderPrimitiveKind::Image { color_matrix, .. } => {
             let resource_id = texture_resource_id(primitive);
             let tint = WgpuNativeRenderColor::WHITE;
-            let paint = if has_active_css_color_filter(
-                *brightness,
-                *saturation,
-                *contrast,
-                *grayscale,
-                *sepia,
-                *hue_rotate_radians,
-                *invert,
-            ) {
+            let paint = if color_matrix.is_some() {
                 WgpuNativeRenderPaint::TextureFiltered { resource_id, tint }
             } else {
                 WgpuNativeRenderPaint::Texture { resource_id, tint }
@@ -164,25 +129,11 @@ pub(super) fn paint_from_primitive(
         WgpuNativeRenderPrimitiveKind::Embed {
             surface_id,
             slot_id,
-            brightness,
-            saturation,
-            contrast,
-            grayscale,
-            sepia,
-            hue_rotate_radians,
-            invert,
+            color_matrix,
             ..
         } => {
             let resource_id = texture_resource_id(primitive);
-            let paint = if has_active_css_color_filter(
-                *brightness,
-                *saturation,
-                *contrast,
-                *grayscale,
-                *sepia,
-                *hue_rotate_radians,
-                *invert,
-            ) {
+            let paint = if color_matrix.is_some() {
                 WgpuNativeRenderPaint::EmbedFiltered {
                     resource_id,
                     surface_id: surface_id.clone(),
@@ -238,7 +189,7 @@ pub(super) fn paint_from_primitive(
         WgpuNativeRenderPrimitiveKind::UiSurface { .. } | WgpuNativeRenderPrimitiveKind::Empty => {
             (WgpuNativeRenderPaint::None, 0.0, None, None)
         }
-        WgpuNativeRenderPrimitiveKind::BackdropBlur { blur_radius } => (
+        WgpuNativeRenderPrimitiveKind::BackdropBlur { blur_radius, .. } => (
             WgpuNativeRenderPaint::BackdropCapture {
                 blur_radius: *blur_radius as f32,
             },

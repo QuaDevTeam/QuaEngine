@@ -18,6 +18,9 @@ pub(super) fn rotation_degrees(primitive: &WgpuNativeRenderPrimitive) -> f32 {
         }
         | WgpuNativeRenderPrimitiveKind::Text {
             rotation_degrees, ..
+        }
+        | WgpuNativeRenderPrimitiveKind::BackdropBlur {
+            rotation_degrees, ..
         } => *rotation_degrees,
         _ => 0.0,
     };

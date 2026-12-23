@@ -4,7 +4,7 @@ use crate::resources::ResourceId;
 use crate::stage_layout::StageSafeArea;
 
 use super::style::{
-    DrawCommandParams, DrawTransition, RendererIntent, UiControlDrawParam, UiNodeEventsDrawParam,
+    DrawCommandParams, RendererIntent, UiControlDrawParam, UiNodeEventsDrawParam,
     UiTextFieldDrawParam, UiToggleDrawParam,
 };
 use super::DrawCompositeGroup;
@@ -62,14 +62,6 @@ pub enum DrawCommandKind {
     Custom,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum DrawInteractionState {
-    Active,
-    Focus,
-    FocusVisible,
-    Hover,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LogicalRect {
     pub x: f64,
@@ -84,11 +76,41 @@ pub struct RoundedClip {
     pub bounds: LogicalRect,
     pub radius: f64,
     pub corner_radii: Option<[f64; 4]>,
+    /// Clockwise, about the center of `bounds`.
+    pub rotation_degrees: f64,
+}
+
+/// `point` turned clockwise about `center`. Right angles are exact.
+pub(crate) fn rotate_about(point: [f64; 2], center: [f64; 2], degrees: f64) -> [f64; 2] {
+    if degrees == 0.0 {
+        return point;
+    }
+    let (sin, cos) = turn(degrees);
+    let (x, y) = (point[0] - center[0], point[1] - center[1]);
+    [center[0] + x * cos - y * sin, center[1] + x * sin + y * cos]
+}
+
+/// Sine and cosine, rounded so that right angles are exact.
+pub(crate) fn turn(degrees: f64) -> (f64, f64) {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let round = |value: f64| (value * 1e12).round() / 1e12;
+    (round(sin), round(cos))
 }
 
 impl RoundedClip {
+    /// An upright clip with square corners.
+    pub(crate) fn square(bounds: LogicalRect) -> Self {
+        Self {
+            bounds,
+            radius: 0.0,
+            corner_radii: None,
+            rotation_degrees: 0.0,
+        }
+    }
+
     pub fn contains(self, x: f64, y: f64) -> bool {
         let b = self.bounds;
+        let [x, y] = rotate_about([x, y], b.center(), -self.rotation_degrees);
         if b.is_empty() || x < b.x || y < b.y || x >= b.x + b.width || y >= b.y + b.height {
             return false;
         }
@@ -160,47 +182,23 @@ mod corner_tests {
             },
             radius: 0.0,
             corner_radii: Some([80.0, 80.0, 0.0, 0.0]),
+            rotation_degrees: 0.0,
         };
         assert_eq!(clip.resolved_radii(), [50.0, 50.0, 0.0, 0.0]);
         assert!(!clip.contains(1.0, 1.0));
         assert!(!clip.contains(99.0, 1.0));
         assert!(clip.contains(1.0, 99.0));
         assert!(clip.contains(99.0, 99.0));
-    }
-}
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct DrawCommandVariant {
-    pub composite_groups: Vec<DrawCompositeGroup>,
-    pub bounds: LogicalRect,
-    pub clip_bounds: Vec<LogicalRect>,
-    pub rounded_clips: Vec<RoundedClip>,
-    pub kind: DrawCommandKind,
-    pub opacity: f32,
-    pub params: DrawCommandParams,
-    pub resource_ids: Vec<ResourceId>,
-    pub z_index: i32,
-}
-
-impl DrawCommandVariant {
-    pub fn from_command(command: &DrawCommand) -> Self {
-        Self {
-            composite_groups: command.composite_groups.clone(),
-            bounds: command.bounds,
-            clip_bounds: command.clip_bounds.clone(),
-            rounded_clips: command.rounded_clips.clone(),
-            kind: command.kind,
-            opacity: command.opacity,
-            params: command.params.clone(),
-            resource_ids: command.resource_ids.clone(),
-            z_index: command.z_index,
-        }
-    }
-
-    pub fn hidden_from_command(command: &DrawCommand) -> Self {
-        let mut variant = Self::from_command(command);
-        variant.opacity = 0.0;
-        variant
+        // A clockwise quarter turn moves the round top edge to the right.
+        let turned = RoundedClip {
+            rotation_degrees: 90.0,
+            ..clip
+        };
+        assert!(turned.contains(1.0, 1.0));
+        assert!(!turned.contains(99.0, 1.0));
+        assert!(turned.contains(1.0, 99.0));
+        assert!(!turned.contains(99.0, 99.0));
     }
 }
 
@@ -228,6 +226,57 @@ impl LogicalRect {
         }
     }
 
+    pub(crate) fn center(self) -> [f64; 2] {
+        [self.x + self.width / 2.0, self.y + self.height / 2.0]
+    }
+
+    /// This box with `margin` more on each side.
+    pub(crate) fn grown(self, margin: f64) -> Self {
+        Self {
+            x: self.x - margin,
+            y: self.y - margin,
+            width: self.width + margin * 2.0,
+            height: self.height + margin * 2.0,
+        }
+    }
+
+    /// The upright box around this one turned clockwise about its center.
+    pub(crate) fn turned(self, degrees: f64) -> Self {
+        if degrees == 0.0 {
+            return self;
+        }
+        let turned = |point| rotate_about(point, self.center(), degrees);
+        Self::from_corners(self.corners().map(turned))
+    }
+
+    pub(crate) fn contains(self, [x, y]: [f64; 2]) -> bool {
+        x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height
+    }
+
+    /// The common part, with no size when there is none.
+    pub(crate) fn intersection(self, other: Self) -> Self {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let right = (self.x + self.width).min(other.x + other.width);
+        let bottom = (self.y + self.height).min(other.y + other.height);
+        Self {
+            x,
+            y,
+            width: (right - x).max(0.0),
+            height: (bottom - y).max(0.0),
+        }
+    }
+
+    /// The box around both.
+    pub(crate) fn union(self, other: Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        Self {
+            x,
+            y,
+            width: (self.x + self.width).max(other.x + other.width) - x,
+            height: (self.y + self.height).max(other.y + other.height) - y,
+        }
+    }
+
     pub fn from_safe_area(safe_area: StageSafeArea) -> Self {
         Self {
             x: safe_area.x,
@@ -240,6 +289,10 @@ impl LogicalRect {
     pub fn is_empty(self) -> bool {
         self.width <= 0.0 || self.height <= 0.0
     }
+}
+
+fn is_unclipped([x, y]: [f64; 2], clips: &[LogicalRect], rounded: &[RoundedClip]) -> bool {
+    clips.iter().all(|clip| clip.contains([x, y])) && rounded.iter().all(|c| c.contains(x, y))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -268,6 +321,8 @@ pub struct DrawCommand {
     pub bounds: LogicalRect,
     pub opacity: f32,
     pub resource_ids: Vec<ResourceId>,
+    /// Clips inside the innermost composite group that has a transform. Those
+    /// around it are on the group.
     pub clip_bounds: Vec<LogicalRect>,
     pub rounded_clips: Vec<RoundedClip>,
     pub params: DrawCommandParams,
@@ -280,9 +335,12 @@ pub struct DrawCommand {
     pub toggle: Option<UiToggleDrawParam>,
     pub node_events: Option<UiNodeEventsDrawParam>,
     pub label: Option<String>,
-    pub interaction_group_id: Option<String>,
-    pub interaction_variants: BTreeMap<DrawInteractionState, DrawCommandVariant>,
-    pub interaction_transitions: Vec<DrawTransition>,
+    /// The surface declares how this command looks while hovered, focused or
+    /// pressed, so the renderer adds no feedback of its own.
+    pub state_styled: bool,
+    /// Stage units per layout unit of a node inside a CSS `scale`. Media is
+    /// fitted, and pointer positions are reported, in layout units.
+    pub magnification: [f64; 2],
 }
 
 impl DrawCommand {
@@ -313,9 +371,8 @@ impl DrawCommand {
             toggle: None,
             node_events: None,
             label: None,
-            interaction_group_id: None,
-            interaction_variants: BTreeMap::new(),
-            interaction_transitions: Vec::new(),
+            state_styled: false,
+            magnification: [1.0; 2],
         }
     }
 
@@ -335,9 +392,73 @@ impl DrawCommand {
 
     pub(crate) fn prepend_group(&mut self, group: &DrawCompositeGroup) {
         self.composite_groups.insert(0, group.clone());
-        for variant in self.interaction_variants.values_mut() {
-            variant.composite_groups.insert(0, group.clone());
+    }
+
+    /// The point of the space of `bounds` that is painted at a stage point.
+    /// There is none when a group is scaled to nothing.
+    pub fn local_point(&self, x: f64, y: f64) -> Option<[f64; 2]> {
+        let point = self
+            .composite_groups
+            .iter()
+            .try_fold([x, y], |point, group| group.local_point(point))?;
+        Some(rotate_about(
+            point,
+            self.bounds.center(),
+            -self.params.rotation_degrees(),
+        ))
+    }
+
+    /// Where a point of the space of `bounds` is painted on the stage.
+    pub fn stage_point(&self, x: f64, y: f64) -> [f64; 2] {
+        let point = rotate_about([x, y], self.bounds.center(), self.params.rotation_degrees());
+        self.composite_groups
+            .iter()
+            .rev()
+            .fold(point, |point, group| group.outer_point(point))
+    }
+
+    /// The upright box around where `bounds` is painted on the stage.
+    pub fn stage_bounds(&self) -> LogicalRect {
+        if !self
+            .composite_groups
+            .iter()
+            .any(DrawCompositeGroup::is_moved)
+        {
+            return self.turned_bounds();
         }
+        LogicalRect::from_corners(self.bounds.corners().map(|[x, y]| self.stage_point(x, y)))
+    }
+
+    /// The upright box around the draw itself, inside its composite groups.
+    pub(crate) fn turned_bounds(&self) -> LogicalRect {
+        self.bounds.turned(self.params.rotation_degrees())
+    }
+
+    /// Whether a stage point is on this command and inside all its clips.
+    pub(crate) fn is_at(&self, x: f64, y: f64) -> bool {
+        let mut point = [x, y];
+        for group in &self.composite_groups {
+            // Opacity affects paint only; a transparent box still receives input.
+            let Some(inside) = group
+                .local_point(point)
+                .filter(|_| is_unclipped(point, &group.clip_bounds, &group.rounded_clips))
+            else {
+                return false;
+            };
+            point = inside;
+        }
+        let shape = RoundedClip {
+            bounds: self.bounds,
+            corner_radii: None,
+            radius: match &self.params {
+                DrawCommandParams::Panel(panel) => panel.corner_radius,
+                DrawCommandParams::UiButton(button) => button.corner_radius,
+                _ => 0.0,
+            },
+            rotation_degrees: self.params.rotation_degrees(),
+        };
+        shape.contains(point[0], point[1])
+            && is_unclipped(point, &self.clip_bounds, &self.rounded_clips)
     }
 
     pub fn z_index(mut self, z_index: i32) -> Self {
@@ -449,28 +570,6 @@ impl DrawCommand {
 
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
-        self
-    }
-
-    pub fn interaction_group(mut self, group_id: impl Into<String>) -> Self {
-        self.interaction_group_id = Some(group_id.into());
-        self
-    }
-
-    pub fn interaction_variant(
-        mut self,
-        state: DrawInteractionState,
-        variant: DrawCommandVariant,
-    ) -> Self {
-        self.interaction_variants.insert(state, variant);
-        self
-    }
-
-    pub fn interaction_transitions<I>(mut self, transitions: I) -> Self
-    where
-        I: IntoIterator<Item = DrawTransition>,
-    {
-        self.interaction_transitions.extend(transitions);
         self
     }
 }

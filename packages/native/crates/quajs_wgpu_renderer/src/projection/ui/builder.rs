@@ -9,28 +9,37 @@ use crate::render_graph::{
 };
 use crate::resources::ResourceId;
 use crate::stage_layout::ResolvedStageLayout;
+use quaui::motion::Motion;
 
 use super::layout::{
     compare_ui_overlay_projection, resolve_ui_overlay_placement, ui_overlay_bounds,
     ui_overlay_is_interactive, ui_overlay_render_mode, ui_overlay_render_mode_name,
     ui_overlay_surface, ResolvedUiOverlayPlacement,
 };
+use super::pose::UiPose;
 use super::surface::build_ui_surface_node_commands;
 use super::types::{UiIntentProjection, UiOverlayProjection, UiProjection};
 
 pub fn append_ui_commands(graph: &mut RenderGraph, ui: &UiProjection) {
-    graph.hide_hud_chrome = ui.visible && ui.hide_hud_chrome;
-    graph.extend(build_ui_commands(&graph.layout, ui));
+    append_posed_ui_commands(graph, ui, UiPose::default());
 }
 
-pub fn build_ui_commands(layout: &ResolvedStageLayout, ui: &UiProjection) -> Vec<DrawCommand> {
-    if !ui.visible || ui.overlays.is_empty() {
+pub(crate) fn append_posed_ui_commands(
+    graph: &mut RenderGraph,
+    ui: &UiProjection,
+    pose: UiPose<'_>,
+) {
+    graph.hide_hud_chrome = ui.visible && ui.hide_hud_chrome;
+    graph.extend(build_posed_ui_commands(&graph.layout, ui, pose));
+}
+
+/// The overlays that are drawn, in no particular order.
+pub(super) fn drawn_overlays(ui: &UiProjection) -> Vec<&UiOverlayProjection> {
+    if !ui.visible {
         return Vec::new();
     }
-
     let mut seen_overlay_ids = std::collections::BTreeSet::new();
-    let mut overlays = ui
-        .overlays
+    ui.overlays
         .iter()
         .filter(|overlay| {
             overlay.visible
@@ -40,7 +49,20 @@ pub fn build_ui_commands(layout: &ResolvedStageLayout, ui: &UiProjection) -> Vec
                     &overlay.element_id,
                 )
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+/// Paint the UI at rest, in its authored styles.
+pub fn build_ui_commands(layout: &ResolvedStageLayout, ui: &UiProjection) -> Vec<DrawCommand> {
+    build_posed_ui_commands(layout, ui, UiPose::default())
+}
+
+pub(crate) fn build_posed_ui_commands(
+    layout: &ResolvedStageLayout,
+    ui: &UiProjection,
+    pose: UiPose<'_>,
+) -> Vec<DrawCommand> {
+    let mut overlays = drawn_overlays(ui);
     overlays.sort_by(|left, right| compare_ui_overlay_projection(left, right));
 
     let mut commands = Vec::new();
@@ -48,7 +70,7 @@ pub fn build_ui_commands(layout: &ResolvedStageLayout, ui: &UiProjection) -> Vec
     for overlay in overlays {
         let mut placement = resolve_ui_overlay_placement(overlay);
         placement.effective_z_index = placement.effective_z_index.max(next_level);
-        let subtree = ui_overlay_commands(layout, ui, overlay, &placement);
+        let subtree = ui_overlay_commands(layout, ui, overlay, &placement, pose);
         next_level = subtree
             .iter()
             .map(|command| command.z_index)
@@ -65,16 +87,20 @@ fn ui_overlay_commands(
     ui: &UiProjection,
     overlay: &UiOverlayProjection,
     placement: &ResolvedUiOverlayPlacement,
+    pose: UiPose<'_>,
 ) -> Vec<DrawCommand> {
     let surface = ui_overlay_surface(overlay);
     let mut commands = vec![ui_overlay_command(layout, ui, overlay, placement, surface)];
 
     if let Some(surface) = surface {
+        let resting = Motion::new();
         commands.extend(build_ui_surface_node_commands(
             overlay,
             surface,
             placement.effective_z_index,
             layout,
+            pose.overlay(&overlay.element_id).unwrap_or(&resting),
+            pose.now,
         ));
     }
 

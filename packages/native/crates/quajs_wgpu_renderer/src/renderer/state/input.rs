@@ -34,9 +34,18 @@ impl NativeRendererState {
         &mut self,
         event: NativePointerEvent,
     ) -> Option<NativePointerEventResolution> {
+        let mut resolution = self.resolve_pointer_event(event)?;
+        resolution.visual_state_changed |= self.refresh_interaction();
+        Some(resolution)
+    }
+
+    fn resolve_pointer_event(
+        &mut self,
+        event: NativePointerEvent,
+    ) -> Option<NativePointerEventResolution> {
         let frame = self.frame.as_ref()?;
-        // Interaction geometry is authoritative from the projected frame. Visual
-        // hover variants may translate/resize paint, but must never move the hit
+        // Interaction geometry is authoritative from the projected frame. A
+        // pseudo-state may translate/resize paint, but must never move the hit
         // target underneath a stationary pointer (which causes hover flicker).
         let pointer = frame.pointer_intent(event.point, event.container_rect);
         let pointer = self
@@ -81,7 +90,8 @@ impl NativeRendererState {
                         .is_some_and(|ev| ev.key_down.is_some())
                 {
                     if self.pointer_interaction.focused_command_id() != Some(cmd.id.as_str()) {
-                        self.pointer_interaction.focus_command(&cmd.id);
+                        self.pointer_interaction
+                            .focus_command(&cmd.id, cmd.text_field.is_some());
                         resolution.visual_state_changed = true;
                     }
                 }
@@ -127,7 +137,15 @@ impl NativeRendererState {
         let point = resolution.pointer.point;
         let mut emit = |cmd: &crate::render_graph::DrawCommand, base: &RendererIntent| {
             let mut intent = base.clone();
-            for (axis, value) in [("x", point.x - cmd.bounds.x), ("y", point.y - cmd.bounds.y)] {
+            // Handlers receive the node's own pixels, before any `rotate` or `scale`.
+            let [scale_x, scale_y] = cmd.magnification;
+            let local = cmd.local_point(point.x, point.y).map(|[x, y]| {
+                [
+                    ("x", (x - cmd.bounds.x) / scale_x),
+                    ("y", (y - cmd.bounds.y) / scale_y),
+                ]
+            });
+            for (axis, value) in local.into_iter().flatten() {
                 if let Some(n) = serde_json::Number::from_f64(value) {
                     intent.metadata.insert(axis.to_owned(), Value::Number(n));
                 }
@@ -281,6 +299,7 @@ impl NativeRendererState {
             .remove(&pointer_id)
             .is_some();
         self.hovered_interactive_commands.remove(&pointer_id);
-        self.pointer_interaction.cancel_pointer(pointer_id) || removed_interactive
+        let cancelled = self.pointer_interaction.cancel_pointer(pointer_id);
+        self.refresh_interaction() || cancelled || removed_interactive
     }
 }

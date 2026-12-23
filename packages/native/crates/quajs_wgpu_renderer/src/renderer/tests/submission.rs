@@ -86,7 +86,7 @@ fn submits_latest_frame_to_backend() {
 
 #[test]
 fn rejects_submit_without_prepared_frame() {
-    let state = NativeRendererState::new();
+    let mut state = NativeRendererState::new();
     let mut backend = RecordingBackend::default();
 
     let error = state.submit_latest_frame(&mut backend).unwrap_err();

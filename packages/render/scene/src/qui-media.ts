@@ -1,5 +1,6 @@
 import type { AssetType } from '@quajs/assets'
 import type { NativeUiSurfaceMediaProjection as Media, NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
+import type { NativeUiColorMatrix } from '@quajs/quaui/scene'
 import type { SceneHostNode } from '@quajs/scene-host'
 import type { SceneRendererHostContext } from './types'
 import { sceneMediaBox } from '@quajs/quaui/scene'
@@ -33,7 +34,8 @@ export function createSceneSurfaceMedia(host: SceneRendererHostContext) {
         entry.parent = undefined
       }
     },
-    async present(scene: SceneRendererHostContext, overlayId: string, kind: 'audio' | 'video', media: Media, node: Node, parent: SceneHostNode, overlay: Parameters<typeof runtimePackageCandidatesFromMetadata>[0]) {
+    /** Returns how to draw a video with another color filter. */
+    async present(scene: SceneRendererHostContext, overlayId: string, kind: 'audio' | 'video', media: Media, node: Node, parent: SceneHostNode, overlay: Parameters<typeof runtimePackageCandidatesFromMetadata>[0], filter: readonly NativeUiColorMatrix[] = []) {
       const key = JSON.stringify([overlayId, node.id])
       const candidates = runtimePackageCandidatesFromMetadata(overlay)
       let resource
@@ -67,14 +69,17 @@ export function createSceneSurfaceMedia(host: SceneRendererHostContext) {
       else { nodes.appendChild(mask, player.node) }
       player.parent = mask
       nodes.setNodeTransform(player.node, { ...box.rect, x: box.rect.x - box.clip.x, y: box.rect.y - box.clip.y })
-      nodes.setNodeSprite(player.node, resource, { mode: 'video', video: {
+      const { node: playerNode } = player
+      const draw = (color: readonly NativeUiColorMatrix[]) => nodes.setNodeSprite(playerNode, resource, { mode: 'video', ...(color.length ? { filter: { color } } : {}), video: {
         paused: !media.autoplay,
         loop: media.looped ?? false,
         muted: media.muted ?? false,
         volume: media.volume,
         playbackRate: media.playbackRate,
       } })
+      draw(filter)
       scene.setLayerResource(layer, key, resource)
+      return draw
     },
     finish,
     dispose() {

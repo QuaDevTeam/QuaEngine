@@ -3,7 +3,9 @@ use crate::resources::ResourceId;
 
 use super::super::super::NativeBackendEncoderSkipReason;
 use super::super::execution::{WgpuNativeRenderDrawMetadata, WgpuNativeRenderExecutionOperation};
-use super::super::physical::WgpuPhysicalRect;
+use super::super::physical::{
+    is_cut_by_viewport, physical_viewport_rect, unclipped_physical_rect, WgpuPhysicalRect,
+};
 use super::{
     WgpuNativeRenderPrimitive, WgpuNativeRenderPrimitiveBorder, WgpuNativeRenderPrimitiveKind,
     WgpuNativeRenderTextStyle,
@@ -65,6 +67,14 @@ impl WgpuNativeRenderPrimitive {
         bound_resource_ids: Option<Vec<ResourceId>>,
         viewport: &crate::render_graph::RenderViewport,
     ) -> Self {
+        let is_sampled = matches!(
+            metadata.params,
+            DrawCommandParams::Image(_)
+                | DrawCommandParams::Embed(_)
+                | DrawCommandParams::Character(_)
+                | DrawCommandParams::Video(_)
+        );
+        let is_cut = !is_sampled && is_cut_by_viewport(viewport, metadata.bounds);
         Self {
             command_id: command_id.to_string(),
             pipeline,
@@ -73,26 +83,27 @@ impl WgpuNativeRenderPrimitive {
                 draw_kind,
                 &metadata.params,
                 metadata.bounds,
+                metadata.magnification,
                 viewport.physical_scale,
             ),
             logical_bounds: metadata.bounds,
-            geometry_bounds: matches!(
-                metadata.params,
-                DrawCommandParams::Image(_)
-                    | DrawCommandParams::Embed(_)
-                    | DrawCommandParams::Character(_)
-                    | DrawCommandParams::Video(_)
-            )
-            .then_some(LogicalRect {
-                x: viewport.viewport_x * viewport.device_pixel_ratio
-                    + metadata.bounds.x * viewport.physical_scale,
-                y: viewport.viewport_y * viewport.device_pixel_ratio
-                    + metadata.bounds.y * viewport.physical_scale,
-                width: metadata.bounds.width * viewport.physical_scale,
-                height: metadata.bounds.height * viewport.physical_scale,
-            }),
+            magnification: metadata.magnification,
+            geometry_bounds: match &metadata.params {
+                // Nothing is blurred outside the viewport.
+                DrawCommandParams::BackdropBlur(blur) if blur.rotation_degrees == 0.0 => None,
+                params if is_sampled || params.rotation_degrees() != 0.0 => Some(LogicalRect {
+                    x: viewport.viewport_x * viewport.device_pixel_ratio
+                        + metadata.bounds.x * viewport.physical_scale,
+                    y: viewport.viewport_y * viewport.device_pixel_ratio
+                        + metadata.bounds.y * viewport.physical_scale,
+                    width: metadata.bounds.width * viewport.physical_scale,
+                    height: metadata.bounds.height * viewport.physical_scale,
+                }),
+                // Upright boxes start and end on whole pixels.
+                _ => is_cut.then(|| unclipped_physical_rect(viewport, metadata.bounds)),
+            },
             physical_bounds,
-            scissor,
+            scissor: scissor.or_else(|| is_cut.then(|| physical_viewport_rect(viewport))),
             opacity: metadata.opacity,
             owner_package_id: metadata.owner_package_id.clone(),
             required_package_ids: metadata.required_package_ids.iter().cloned().collect(),
@@ -127,6 +138,7 @@ impl WgpuNativeRenderPrimitive {
                 missing_resource_ids: missing_resource_ids.clone(),
             },
             logical_bounds: metadata.bounds,
+            magnification: metadata.magnification,
             geometry_bounds: None,
             physical_bounds,
             scissor: None,
@@ -142,6 +154,7 @@ fn primitive_kind_from_params(
     draw_kind: DrawCommandKind,
     params: &DrawCommandParams,
     bounds: LogicalRect,
+    magnification: [f64; 2],
     physical_scale: f64,
 ) -> WgpuNativeRenderPrimitiveKind {
     match params {
@@ -153,13 +166,7 @@ fn primitive_kind_from_params(
             origin: params.origin,
             source: params.source,
             rotation_degrees: params.rotation_degrees,
-            brightness: params.brightness,
-            saturation: params.saturation,
-            contrast: params.contrast,
-            grayscale: params.grayscale,
-            sepia: params.sepia,
-            hue_rotate_radians: params.hue_rotate_radians,
-            invert: params.invert,
+            color_matrix: params.color_matrix,
         },
         DrawCommandParams::Embed(params) => WgpuNativeRenderPrimitiveKind::Embed {
             surface_id: params.surface_id.clone(),
@@ -169,13 +176,7 @@ fn primitive_kind_from_params(
             rotation_degrees: params.rotation_degrees,
             flip_horizontal: params.flip_horizontal,
             flip_vertical: params.flip_vertical,
-            brightness: params.brightness,
-            saturation: params.saturation,
-            contrast: params.contrast,
-            grayscale: params.grayscale,
-            sepia: params.sepia,
-            hue_rotate_radians: params.hue_rotate_radians,
-            invert: params.invert,
+            color_matrix: params.color_matrix,
         },
         DrawCommandParams::Video(params) => match &params.frame_resource_id {
             Some(frame_resource_id) if params.fallback_reason.is_none() => {
@@ -219,7 +220,8 @@ fn primitive_kind_from_params(
         DrawCommandParams::Text(params) => WgpuNativeRenderPrimitiveKind::Text {
             text: params.text.clone(),
             color: params.color.clone(),
-            style: WgpuNativeRenderTextStyle::from_text_params(params, physical_scale),
+            style: WgpuNativeRenderTextStyle::from_text_params(params, physical_scale)
+                .stretched(magnification),
             rotation_degrees: params.rotation_degrees,
         },
         DrawCommandParams::Panel(params) => WgpuNativeRenderPrimitiveKind::Panel {
@@ -265,7 +267,8 @@ fn primitive_kind_from_params(
             enabled: params.enabled,
             background_color: params.background_color.clone(),
             text_color: params.text_color.clone(),
-            text_style: WgpuNativeRenderTextStyle::from_button_params(params, physical_scale),
+            text_style: WgpuNativeRenderTextStyle::from_button_params(params, physical_scale)
+                .stretched(magnification),
             corner_radius: params.corner_radius * physical_scale,
             border: WgpuNativeRenderPrimitiveBorder::from_draw_params(
                 &params.border,
@@ -279,6 +282,7 @@ fn primitive_kind_from_params(
         },
         DrawCommandParams::BackdropBlur(params) => WgpuNativeRenderPrimitiveKind::BackdropBlur {
             blur_radius: params.blur_radius * physical_scale,
+            rotation_degrees: params.rotation_degrees,
         },
         DrawCommandParams::None => primitive_kind_from_draw_kind(draw_kind),
     }
