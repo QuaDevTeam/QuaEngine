@@ -5,7 +5,7 @@ import type {
   RichTextSpanProjection,
   ViewDialogueProjection,
 } from '@quajs/render-core'
-import { isRichTextDocument } from '@quajs/render-core'
+import { isRichTextDocument, splitGraphemes } from '@quajs/render-core'
 
 export interface SceneDialogueTypewriterProjectResult {
   dialogue: ViewDialogueProjection
@@ -137,7 +137,7 @@ export function sliceRichTextContent(content: RichTextContent, visibleCharacters
       : ''
   }
   if (!isRichTextDocument(content))
-    return graphemes(content).slice(0, count).join('')
+    return splitGraphemes(content).slice(0, count).join('')
 
   let remaining = count
   const blocks = content.blocks.map((block) => {
@@ -160,7 +160,7 @@ function sliceRichTextBlock(
   for (const span of block.spans) {
     if (remaining <= 0)
       break
-    const chars = graphemes(span.text)
+    const chars = splitGraphemes(span.text)
     const text = chars.slice(0, remaining).join('')
     if (text.length > 0) {
       spans.push({
@@ -215,12 +215,12 @@ function getDialogueSignature(dialogue: Readonly<ViewDialogueProjection>): strin
 
 function getTextLength(content: RichTextContent): number {
   if (!isRichTextDocument(content))
-    return graphemes(content).length
+    return splitGraphemes(content).length
   return content.blocks.reduce((total, block) => total + getBlockTextLength(block), 0)
 }
 
 function getBlockTextLength(block: Readonly<RichTextBlockProjection>): number {
-  return block.spans.reduce((total, span) => total + graphemes(span.text).length, 0)
+  return block.spans.reduce((total, span) => total + splitGraphemes(span.text).length, 0)
 }
 
 function resolveVisibleCharacters(totalCharacters: number, durationMs: number, elapsedMs: number): number {
@@ -228,17 +228,6 @@ function resolveVisibleCharacters(totalCharacters: number, durationMs: number, e
     return totalCharacters
   const raw = (Math.max(0, elapsedMs) / durationMs) * totalCharacters
   return Math.min(totalCharacters, Math.max(0, raw <= 0 ? 0 : Math.ceil(raw)))
-}
-
-function graphemes(text: string): string[] {
-  const Segmenter = (globalThis.Intl as unknown as {
-    Segmenter?: new (locale?: string, options?: { granularity?: 'grapheme' }) => {
-      segment: (value: string) => Iterable<{ segment: string }>
-    }
-  } | undefined)?.Segmenter
-  if (!Segmenter)
-    return Array.from(text)
-  return Array.from(new Segmenter(undefined, { granularity: 'grapheme' }).segment(text), part => part.segment)
 }
 
 function positiveNumber(value: unknown, fallback: number): number {

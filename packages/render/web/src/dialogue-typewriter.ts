@@ -9,7 +9,7 @@ import type {
 } from '@quajs/render-core'
 import { isAssetAffectedByChange } from '@quajs/assets'
 import { decodeQuaAudioToAudioBuffer, isQuaAudioPayload } from '@quajs/quaaudio/web-audio'
-import { isRichTextDocument } from '@quajs/render-core'
+import { isRichTextDocument, splitGraphemes } from '@quajs/render-core'
 import { getAssetWithTargetPackages, runtimePackageCandidatesFromMetadata, subscribeWebAssetChanges, WebAssetUrlHandle } from './assets'
 
 export interface DialogueTypewriterRuntimeOptions {
@@ -417,7 +417,7 @@ export function sliceRichTextContent(content: RichTextContent, visibleCharacters
       : ''
   }
   if (!isRichTextDocument(content)) {
-    return graphemes(content).slice(0, visibleCharacters).join('')
+    return splitGraphemes(content).slice(0, visibleCharacters).join('')
   }
 
   let remaining = visibleCharacters
@@ -442,7 +442,7 @@ function sliceRichTextBlock(
     if (remaining <= 0) {
       break
     }
-    const chars = graphemes(span.text)
+    const chars = splitGraphemes(span.text)
     const text = chars.slice(0, remaining).join('')
     if (text.length > 0) {
       spans.push({
@@ -532,25 +532,13 @@ function getContentSignature(content: RichTextContent | undefined): string | und
 
 function getTextLength(content: RichTextContent): number {
   if (!isRichTextDocument(content)) {
-    return graphemes(content).length
+    return splitGraphemes(content).length
   }
   return content.blocks.reduce((sum, block) => sum + getBlockTextLength(block), 0)
 }
 
 function getBlockTextLength(block: Readonly<RichTextBlockProjection>): number {
-  return block.spans.reduce((sum, span) => sum + graphemes(span.text).length, 0)
-}
-
-function graphemes(text: string): string[] {
-  const Segmenter = (globalThis.Intl as unknown as {
-    Segmenter?: new (locale?: string, options?: { granularity?: 'grapheme' }) => {
-      segment: (value: string) => Iterable<{ segment: string }>
-    }
-  } | undefined)?.Segmenter
-  if (!Segmenter) {
-    return Array.from(text)
-  }
-  return Array.from(new Segmenter(undefined, { granularity: 'grapheme' }).segment(text), part => part.segment)
+  return block.spans.reduce((sum, span) => sum + splitGraphemes(span.text).length, 0)
 }
 
 function dbToGain(db: number): number {

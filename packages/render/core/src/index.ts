@@ -24,6 +24,7 @@ export type {
   RendererControllerSnapshot,
   RendererControllerSnapshotListener,
 } from './controller'
+export { splitGraphemes } from './graphemes'
 export type {
   ResolvedStageLayout,
   StageClientPoint,

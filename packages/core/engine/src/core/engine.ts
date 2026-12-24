@@ -131,6 +131,7 @@ import type {
 import { assertValidAppVersion, normalizeLocale, normalizeTranslateOptions, QuaAssets } from '@quajs/assets'
 import { getPackageLogger } from '@quajs/logger'
 import { Pipeline } from '@quajs/pipeline'
+import { splitGraphemes } from '@quajs/render-core'
 import { createStore } from '@quajs/store'
 import { generateId } from '@quajs/utils'
 import {
@@ -5248,7 +5249,7 @@ function resolveDialogueTypewriterDurationMs(dialogue: QuaViewProjection['dialog
   if (isPositiveFiniteNumber(typewriter.durationMs)) {
     return typewriter.durationMs
   }
-  const textLength = countTextCharacters(richTextToPlainText(dialogue.text))
+  const textLength = splitGraphemes(richTextToPlainText(dialogue.text)).length
   if (textLength <= 0) {
     return 0
   }
@@ -5288,22 +5289,6 @@ function isActiveVoiceTrackRecord(value: unknown): value is Record<string, any> 
   return record.kind === 'voice'
     && record.state !== 'stopped'
     && record.state !== 'stopping'
-}
-
-function countTextCharacters(text: string): number {
-  return graphemes(text).length
-}
-
-function graphemes(text: string): string[] {
-  const Segmenter = (globalThis.Intl as unknown as {
-    Segmenter?: new (locale?: string, options?: { granularity?: 'grapheme' }) => {
-      segment: (value: string) => Iterable<{ segment: string }>
-    }
-  } | undefined)?.Segmenter
-  if (!Segmenter) {
-    return Array.from(text)
-  }
-  return Array.from(new Segmenter(undefined, { granularity: 'grapheme' }).segment(text), part => part.segment)
 }
 
 function isPositiveFiniteNumber(value: unknown): value is number {
