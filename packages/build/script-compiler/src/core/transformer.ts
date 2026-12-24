@@ -8,6 +8,7 @@ import type {
   QuaScriptChoice,
   QuaScriptDecorator,
   QuaScriptDialogue,
+  QuaScriptStep,
   SourceRange,
 } from './types'
 import generateModule from '@babel/generator'
@@ -21,6 +22,7 @@ import {
 } from './decorator-resolution'
 import { parseQuaScriptDocument } from './document'
 import { QuaScriptParser, scanTemplateText } from './parser'
+import { createStepIdentifier } from './step-identity'
 
 const HOST_SOURCE_PARSER_PLUGINS: ParserPlugin[] = ['typescript', 'jsx', 'decorators']
 const generateCode = resolveCallableDefault(generateModule)
@@ -55,11 +57,11 @@ export interface QuaScriptTransformerOptions {
   autoCollectDecorators?: boolean
   availableDecoratorMappings?: DecoratorMapping
   decoratorCompilers?: readonly DecoratorCompiler[]
-  runtimeModule?: {
-    moduleId: string
-    version?: string
-    stableSeed?: string
-  }
+  /**
+   * Names the module inside its game or package. Step ids are derived from it and stay the
+   * same between builds. Without it every compilation gives the steps new ids.
+   */
+  moduleId?: string | ((filePath: string) => string)
 }
 
 /**
@@ -79,7 +81,8 @@ export class QuaScriptTransformer {
   private usedEngineHelpers: Set<string> = new Set()
   private handledDecoratorModules: Set<string> = new Set()
   protected decoratorCompilerRegistry: DecoratorCompilerRegistry
-  private runtimeModule?: NonNullable<QuaScriptTransformerOptions['runtimeModule']>
+  private readonly moduleId?: QuaScriptTransformerOptions['moduleId']
+  private identifyStep?: (step: QuaScriptStep) => string
   private readonly editorPreview: boolean
 
   constructor(
@@ -96,7 +99,7 @@ export class QuaScriptTransformer {
     })
     this.decoratorCompilerRegistry = createDefaultDecoratorCompilerRegistry()
     this.registerDecoratorCompilers(options.decoratorCompilers || [])
-    this.runtimeModule = options.runtimeModule
+    this.moduleId = options.moduleId
     this.editorPreview = options.editorPreview === true
   }
 
@@ -146,6 +149,7 @@ export class QuaScriptTransformer {
     this.usedRuntimeHelpers.clear()
     this.usedEngineHelpers.clear()
     this.handledDecoratorModules.clear()
+    this.startModule(filePath)
 
     const ast = parse(source, {
       sourceType: 'module',
@@ -238,6 +242,7 @@ export class QuaScriptTransformer {
     this.usedRuntimeHelpers.clear()
     this.usedEngineHelpers.clear()
     this.handledDecoratorModules.clear()
+    this.startModule(filePath)
 
     this.throwDocumentDiagnostics(document.diagnostics)
     this.throwDocumentDiagnostics(parsed.diagnostics.filter(diagnostic => diagnostic.severity === 'error'))
@@ -417,7 +422,7 @@ export class QuaScriptTransformer {
     const compileState: Record<string, unknown> = {}
     const elements = parsed.steps.map((step, index) => {
       this.stepAssetHints = []
-      const stepUuid = this.resolveStepUuid(step, index)
+      const stepUuid = this.identifyStep?.(step) ?? step.uuid
       const metadataPoint = this.updateStoryPointCompileState(compileState, step)
       let stepExpression: t.ObjectExpression
       if (step.type === 'dialogue') {
@@ -536,19 +541,9 @@ export class QuaScriptTransformer {
       : []
   }
 
-  private resolveStepUuid(step: { uuid: string, range?: SourceRange }, index: number): string {
-    if (!this.runtimeModule)
-      return step.uuid
-
-    const seed = [
-      this.runtimeModule.moduleId,
-      this.runtimeModule.version || '',
-      this.runtimeModule.stableSeed || '',
-      index,
-      step.range?.start.offset ?? '',
-      step.range?.end.offset ?? '',
-    ].join('|')
-    return `qs:${this.runtimeModule.moduleId}:${stableHash(seed)}`
+  private startModule(filePath: string): void {
+    const moduleId = typeof this.moduleId === 'function' ? this.moduleId(filePath) : this.moduleId
+    this.identifyStep = moduleId ? createStepIdentifier(moduleId) : undefined
   }
 
   private createDialogueStep(
@@ -1332,15 +1327,6 @@ export class QuaScriptTransformer {
 
 function hasExportedScopeType(source: string): boolean {
   return /\bexport\s+(?:interface|type)\s+Scope\b/.test(source)
-}
-
-function stableHash(value: string): string {
-  let hash = 0x811C9DC5
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return (hash >>> 0).toString(36)
 }
 
 function isTerminatingEngineDecorator(decoratorName: string): boolean {

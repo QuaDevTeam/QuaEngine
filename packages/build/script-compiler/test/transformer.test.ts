@@ -7,7 +7,7 @@ import { animationDecoratorMappings, scriptCompiler as animationScriptCompiler }
 import { audioDecoratorMappings, scriptCompiler as audioScriptCompiler } from '@quajs/plugin-audio/script-compiler'
 import { backgroundDecoratorMappings, scriptCompiler as backgroundScriptCompiler } from '@quajs/plugin-background/script-compiler'
 import { describe, expect, it } from 'vitest'
-import { compileQuaScriptModuleToTs, createPluginAwareTransformerAsync, extractQuaScriptStoryDeclaration, generateQuaScriptModuleDeclaration } from '../src'
+import { compileQuaScript, compileQuaScriptModuleToTs, createPluginAwareTransformerAsync, extractQuaScriptStoryDeclaration, generateQuaScriptModuleDeclaration } from '../src'
 import { QuaScriptTransformer } from '../src/core/transformer'
 import { mergeDecoratorMappings } from '../src/core/types'
 
@@ -175,41 +175,51 @@ describe('quaScriptTransformer', () => {
     })).toThrow('Unknown QuaScript decorator @SetBackground')
   })
 
-  it('generates stable runtime module step ids for dynamic QuaScript packages', () => {
-    const source = `
-      Jack: Hello runtime package.
-      - Continue -> next
-    `
-    const first = compileQuaScriptModuleToTs(source, {
-      hotReload: false,
-      runtimeModule: {
-        moduleId: 'runtime.chapter1',
-        version: '1.0.0',
-        stableSeed: 'build-42',
-      },
-    })
-    const second = compileQuaScriptModuleToTs(source, {
-      hotReload: false,
-      runtimeModule: {
-        moduleId: 'runtime.chapter1',
-        version: '1.0.0',
-        stableSeed: 'build-42',
-      },
-    })
-    const changedSeed = compileQuaScriptModuleToTs(source, {
-      hotReload: false,
-      runtimeModule: {
-        moduleId: 'runtime.chapter1',
-        version: '1.0.0',
-        stableSeed: 'build-43',
-      },
+  describe('step ids', () => {
+    const compile = (source: string, moduleId = 'chapter1') => compileQuaScriptModuleToTs(source, { hotReload: false, moduleId })
+    const ids = (code: string) => Array.from(code.matchAll(/uuid: "(qs:[^"]+)"/g), match => match[1])
+
+    it('stay the same between builds and differ between modules', () => {
+      const source = 'Jack: Hello.\n\n- Continue -> next\n'
+      const first = ids(compile(source))
+
+      expect(first).toHaveLength(2)
+      expect(first.every(id => id.startsWith('qs:chapter1:'))).toBe(true)
+      expect(ids(compile(source))).toEqual(first)
+      expect(ids(compile(source, 'chapter2'))).not.toEqual(first)
     })
 
-    const ids = (code: string) => Array.from(code.matchAll(/uuid: "(qs:runtime\.chapter1:[^"]+)"/g), match => match[1])
+    it('do not depend on the surrounding steps, blank lines, comments or indentation', () => {
+      const [hello, bye] = ids(compile('Jack: Hello.\n\nJack: Bye.\n'))
+      const edited = ids(compile('Jack: A new line.\n\n\n    Jack: Hello.\n\n// A note.\n    Jack: Bye.\n'))
 
-    expect(ids(first)).toHaveLength(2)
-    expect(ids(first)).toEqual(ids(second))
-    expect(ids(first)).not.toEqual(ids(changedSeed))
+      expect(edited.slice(1)).toEqual([hello, bye])
+    })
+
+    it('change with the text of a step unless it has a line id', () => {
+      const plain = ids(compile('Jack: Helo.\n'))
+      const anchored = ids(compile('@LineId(\'intro.hello\')\nJack: Helo.\n'))
+
+      expect(ids(compile('Jack: Hello.\n'))).not.toEqual(plain)
+      expect(ids(compile('@LineId(\'intro.hello\')\nJack: Hello!\n'))).toEqual(anchored)
+    })
+
+    it('stay unique for repeated steps, also across the templates of one file', () => {
+      const repeated = ids(compile('Jack: ...\n\nJack: ...\n\nJack: ...\n'))
+      expect(new Set(repeated).size).toBe(3)
+
+      const inline = ids(compileQuaScript('const a = qs`Jack: ...`\nconst b = qs`Jack: ...`\n', { hotReload: false, moduleId: 'scenes.ts' }))
+      expect(new Set(inline).size).toBe(2)
+    })
+
+    it('are the ones the story declaration refers to', () => {
+      const source = '@Scene(\'classroom\')\n@Node(\'start\')\nJack: Hello.\n\n- Leave -> end\n'
+      const compiled = ids(compile(source))
+      const declaration = extractQuaScriptStoryDeclaration(source, { moduleId: 'chapter1' })
+
+      expect(compiled).toContain(declaration.nodes[0].point.stepId)
+      expect(declaration.choices[0].point?.stepId).toBe(compiled.at(-1))
+    })
   })
 
   it('should compile typed qs files with module and setup scripts', () => {

@@ -4,6 +4,7 @@ import * as t from '@babel/types'
 import { parseQuaScriptDocument } from './document'
 import { collectQuaScriptOutline } from './outline'
 import { QuaScriptParser } from './parser'
+import { createStepIdentifier } from './step-identity'
 
 const generateCode = resolveCallableDefault(generateModule)
 
@@ -46,8 +47,10 @@ function createStoryDeclaration(
   let currentEntryId: string | undefined
   let currentNodeId: string | undefined
   let currentLabelId: string | undefined
+  const identifyStep = options.moduleId ? createStepIdentifier(options.moduleId) : undefined
 
   parsed.steps.forEach((step) => {
+    const stepId = identifyStep?.(step) ?? step.uuid
     const decorators = step.type === 'dialogue'
       ? (step.content as QuaScriptDialogue).decorators
       : step.type === 'action'
@@ -55,7 +58,7 @@ function createStoryDeclaration(
         : []
     for (const decorator of decorators) {
       if (decorator.name === 'ChapterSelect') {
-        const nodeId = currentNodeId || currentLabelId || step.uuid
+        const nodeId = currentNodeId || currentLabelId || stepId
         const chapterSelect = toRecord(decorator.args[0], options) || {}
         const existing = nodes.find(node => node.id === nodeId)
         if (existing) {
@@ -67,7 +70,7 @@ function createStoryDeclaration(
         else {
           nodes.push({
             id: nodeId,
-            point: createPoint(step.uuid, options, { sceneId: currentSceneId, entryId: currentEntryId, nodeId, labelId: currentLabelId }),
+            point: createPoint(stepId, options, { sceneId: currentSceneId, entryId: currentEntryId, nodeId, labelId: currentLabelId }),
             chapterSelect,
           })
         }
@@ -90,7 +93,7 @@ function createStoryDeclaration(
         currentLabelId = undefined
         entries.push({
           id: value,
-          point: createPoint(step.uuid, options, { sceneId: currentSceneId, entryId: value, nodeId: currentNodeId || value, labelId: currentLabelId }),
+          point: createPoint(stepId, options, { sceneId: currentSceneId, entryId: value, nodeId: currentNodeId || value, labelId: currentLabelId }),
           metadata: toRecord(decorator.args[1], options),
         })
       }
@@ -100,7 +103,7 @@ function createStoryDeclaration(
         const metadata = toRecord(decorator.args[1], options)
         nodes.push({
           id: value,
-          point: createPoint(step.uuid, options, { sceneId: currentSceneId, entryId: currentEntryId, nodeId: value, labelId: currentLabelId }),
+          point: createPoint(stepId, options, { sceneId: currentSceneId, entryId: currentEntryId, nodeId: value, labelId: currentLabelId }),
           title: typeof metadata?.title === 'string' ? metadata.title : undefined,
           summary: typeof metadata?.summary === 'string' ? metadata.summary : undefined,
           presentation: toPresentation(decorator.args[1], options),
@@ -111,7 +114,7 @@ function createStoryDeclaration(
         currentLabelId = value
         labels.push({
           id: value,
-          point: createPoint(step.uuid, options, { sceneId: currentSceneId, entryId: currentEntryId, nodeId: currentNodeId || value, labelId: value }),
+          point: createPoint(stepId, options, { sceneId: currentSceneId, entryId: currentEntryId, nodeId: currentNodeId || value, labelId: value }),
           metadata: toRecord(decorator.args[1], options),
         })
       }
@@ -122,17 +125,17 @@ function createStoryDeclaration(
     }
 
     const choice = step.content as QuaScriptChoice
-    const from = currentNodeId || currentLabelId || step.uuid
+    const from = currentNodeId || currentLabelId || stepId
     choice.options.forEach((option, optionIndex) => {
       const target = normalizeTargetForDeclaration(option.target)
-      const id = option.id || `${step.uuid}:choice:${optionIndex + 1}`
+      const id = option.id || `${stepId}:choice:${optionIndex + 1}`
       choices.push({
         id,
         text: option.text,
         target,
         condition: option.condition,
         source: option.source,
-        point: createPoint(step.uuid, options, { sceneId: currentSceneId, entryId: currentEntryId, nodeId: currentNodeId, labelId: currentLabelId }),
+        point: createPoint(stepId, options, { sceneId: currentSceneId, entryId: currentEntryId, nodeId: currentNodeId, labelId: currentLabelId }),
       })
       const to = declarationTargetId(target) || id
       edges.push({

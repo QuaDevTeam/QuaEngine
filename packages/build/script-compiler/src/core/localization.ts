@@ -6,6 +6,7 @@ import { createPluginAwareTransformerAsync } from '../integrations/plugin-aware-
 import { resolveQuaScriptDecoratorCompileOptions } from './config'
 import { parseQuaScriptDocument } from './document'
 import { QuaScriptParser, scanTemplateText } from './parser'
+import { stableHash } from './stable-hash'
 import { QuaScriptTransformer } from './transformer'
 import { mergeDecoratorMappings } from './types'
 
@@ -712,15 +713,6 @@ function replaceSourceRanges(source: string, replacements: Array<{ range: Source
         `${current.slice(0, replacement.range.start.offset)}${replacement.text}${current.slice(replacement.range.end.offset)}`,
       source,
     )
-}
-
-function stableHash(value: string): string {
-  let hash = 0x811C9DC5
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return (hash >>> 0).toString(36)
 }
 
 function escapeSingleQuoted(value: string): string {

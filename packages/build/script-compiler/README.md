@@ -272,6 +272,12 @@ function part1() {
 }
 ```
 
+### Step IDs
+
+Saves, rewind and read progress refer to steps by ID: `qs:<moduleId>:<hash>`. The hash covers only the step's own source, so other lines can be added, moved or removed without affecting it. Editing a line gives it a new ID. A line released with a `@LineId` keeps its ID when its text changes. Identical steps are numbered (`:2`, `:3`).
+
+`moduleId` defaults to the script's path in the project for the CLI and the Vite plugin. Quack sets it for packages and bundles. Pass it yourself when you call the compiler directly; without it every compile creates new random IDs.
+
 ## Available Decorators
 
 Decorators are discovered from package metadata and package-local compiler subentries. The current workspace provides these core feature decorators:

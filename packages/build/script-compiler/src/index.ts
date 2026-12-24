@@ -146,7 +146,7 @@ export function compileQuaScript(
     /** Enable hot-reload features */
     hotReload?: boolean
     decoratorCompilers?: QuaScriptTransformerOptions['decoratorCompilers']
-    runtimeModule?: QuaScriptTransformerOptions['runtimeModule']
+    moduleId?: QuaScriptTransformerOptions['moduleId']
   },
 ): string {
   const { hotReload = process.env.NODE_ENV !== 'production', ...restOptions } = options || {}
@@ -163,7 +163,7 @@ export function compileQuaScript(
           projectRoot: restOptions.projectRoot,
           autoCollectDecorators: resolvedDecoratorOptions.autoCollectDecorators,
           decoratorCompilers: restOptions.decoratorCompilers,
-          runtimeModule: restOptions.runtimeModule,
+          moduleId: restOptions.moduleId,
         },
       )
     : createPluginAwareTransformer(
@@ -172,7 +172,7 @@ export function compileQuaScript(
           projectRoot: restOptions.projectRoot,
           autoCollectDecorators: resolvedDecoratorOptions.autoCollectDecorators,
           decoratorCompilers: restOptions.decoratorCompilers,
-          runtimeModule: restOptions.runtimeModule,
+          moduleId: restOptions.moduleId,
         },
       )
 
@@ -196,7 +196,7 @@ export async function compileQuaScriptAsync(
     projectRoot?: string
     /** Enable hot-reload features */
     hotReload?: boolean
-    runtimeModule?: QuaScriptTransformerOptions['runtimeModule']
+    moduleId?: QuaScriptTransformerOptions['moduleId']
   },
 ): Promise<string> {
   const { hotReload = false, ...restOptions } = options || {}
@@ -213,7 +213,7 @@ export async function compileQuaScriptAsync(
         projectRoot: restOptions.projectRoot,
         autoCollectDecorators: resolvedDecoratorOptions.autoCollectDecorators,
         decoratorCompilers: restOptions.decoratorCompilers,
-        runtimeModule: restOptions.runtimeModule,
+        moduleId: restOptions.moduleId,
       },
     )
     await transformer.updateDecoratorMappings({
@@ -230,7 +230,7 @@ export async function compileQuaScriptAsync(
       projectRoot: restOptions.projectRoot,
       autoCollectDecorators: resolvedDecoratorOptions.autoCollectDecorators,
       decoratorCompilers: restOptions.decoratorCompilers,
-      runtimeModule: restOptions.runtimeModule,
+      moduleId: restOptions.moduleId,
     },
   )
 
@@ -250,7 +250,7 @@ export function compileQuaScriptModuleToTs(
     /** Enable hot-reload features */
     hotReload?: boolean
     decoratorCompilers?: QuaScriptTransformerOptions['decoratorCompilers']
-    runtimeModule?: QuaScriptTransformerOptions['runtimeModule']
+    moduleId?: QuaScriptTransformerOptions['moduleId']
   },
 ): string {
   const { hotReload = process.env.NODE_ENV !== 'production', ...restOptions } = options || {}
@@ -267,7 +267,7 @@ export function compileQuaScriptModuleToTs(
           projectRoot: restOptions.projectRoot,
           autoCollectDecorators: resolvedDecoratorOptions.autoCollectDecorators,
           decoratorCompilers: restOptions.decoratorCompilers,
-          runtimeModule: restOptions.runtimeModule,
+          moduleId: restOptions.moduleId,
         },
       )
     : createPluginAwareTransformer(
@@ -276,7 +276,7 @@ export function compileQuaScriptModuleToTs(
           projectRoot: restOptions.projectRoot,
           autoCollectDecorators: resolvedDecoratorOptions.autoCollectDecorators,
           decoratorCompilers: restOptions.decoratorCompilers,
-          runtimeModule: restOptions.runtimeModule,
+          moduleId: restOptions.moduleId,
         },
       )
 
@@ -300,7 +300,7 @@ export async function compileQuaScriptModuleToTsAsync(
     projectRoot?: string
     /** Enable hot-reload features */
     hotReload?: boolean
-    runtimeModule?: QuaScriptTransformerOptions['runtimeModule']
+    moduleId?: QuaScriptTransformerOptions['moduleId']
   },
 ): Promise<string> {
   const { hotReload = false, ...restOptions } = options || {}
@@ -317,7 +317,7 @@ export async function compileQuaScriptModuleToTsAsync(
         projectRoot: restOptions.projectRoot,
         autoCollectDecorators: resolvedDecoratorOptions.autoCollectDecorators,
         decoratorCompilers: restOptions.decoratorCompilers,
-        runtimeModule: restOptions.runtimeModule,
+        moduleId: restOptions.moduleId,
       },
     )
     await transformer.updateDecoratorMappings({
@@ -334,7 +334,7 @@ export async function compileQuaScriptModuleToTsAsync(
       projectRoot: restOptions.projectRoot,
       autoCollectDecorators: resolvedDecoratorOptions.autoCollectDecorators,
       decoratorCompilers: restOptions.decoratorCompilers,
-      runtimeModule: restOptions.runtimeModule,
+      moduleId: restOptions.moduleId,
     },
   )
 

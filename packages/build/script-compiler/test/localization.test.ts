@@ -93,28 +93,29 @@ describe('quaScript localization helpers', () => {
     const baseSource = `
         @LineId('intro.opening')
         Yuki: Hello \${scope.playerName}
+
+        Yuki: Bye
       `
-    const runtimeModule = {
-      moduleId: 'intro',
-      version: '1',
-      stableSeed: 'test',
-    }
     const baseResult = compileQuaScriptModuleToTs(baseSource, {
       hotReload: false,
-      runtimeModule,
+      moduleId: 'intro',
     })
     const result = compileLocalizedQuaScriptModuleToTs({
       baseSource,
       localizedSource: `
         @LineId('intro.opening')
         Yuki: \${$t('intro.opening', { name: scope.playerName })}!!!
+
+        Yuki: 再见
       `,
       locale: 'zh-cn',
-      runtimeModule,
+      moduleId: 'intro',
     })
     const ids = (code: string) => Array.from(code.matchAll(/uuid: "(qs:intro:[^"]+)"/g), match => match[1])
 
+    expect(ids(result)).toHaveLength(2)
     expect(ids(result)).toEqual(ids(baseResult))
+    expect(result).not.toContain('Bye')
     expect(result).toContain('$t(\'intro.opening\'')
     expect(result).toContain('resolveQuaText')
   })

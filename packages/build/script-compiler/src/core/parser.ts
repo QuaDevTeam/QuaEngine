@@ -81,8 +81,10 @@ export class QuaScriptParser {
         break
       }
 
-      const step = this.parseStep()
-      if (step) {
+      const start = this.position
+      const parsed = this.parseStep()
+      if (parsed) {
+        const step: QuaScriptStep = { ...parsed, source: this.readSource(start, this.position) }
         steps.push(step)
 
         if (step.type === 'dialogue') {
@@ -160,7 +162,15 @@ export class QuaScriptParser {
       .some(line => line.trim() === '')
   }
 
-  private parseStep(): QuaScriptStep | null {
+  private readSource(start: number, end: number): string {
+    return this.lines
+      .slice(start, end)
+      .map(line => line.text)
+      .filter(text => text && !isCommentLine(text))
+      .join('\n')
+  }
+
+  private parseStep(): Omit<QuaScriptStep, 'source'> | null {
     const { decorators, shouldCreateSeparateAction } = this.parseDecorators()
     if (decorators.length === 1 && ['GotoScene', 'PushScene', 'PopScene'].includes(decorators[0].name)) {
       return { uuid: uuidv4(), type: 'action', content: { type: 'action', decorators }, range: decorators[0].range }

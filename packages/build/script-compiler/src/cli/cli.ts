@@ -278,6 +278,7 @@ async function runCompile(options: CompileOptions): Promise<number> {
     {
       autoCollectDecorators: options.autoCollectDecorators ?? config.decorators?.autoCollect ?? true,
       projectRoot: process.cwd(),
+      moduleId: relative(process.cwd(), inputPath).replaceAll('\\', '/'),
     },
   )
   const isStandaloneFile = inputPath.endsWith('.qs')

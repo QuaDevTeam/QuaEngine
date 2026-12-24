@@ -163,6 +163,8 @@ export interface QuaScriptChoiceDefinition {
 
 export interface QuaScriptStep {
   uuid: string
+  /** The step as written, without indentation, blank lines and comments. */
+  source: string
   type: 'dialogue' | 'action' | 'choice'
   content: QuaScriptDialogue | QuaScriptAction | QuaScriptChoice
   range?: SourceRange

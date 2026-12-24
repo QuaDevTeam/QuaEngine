@@ -1,6 +1,7 @@
 import type { Plugin, ViteDevServer } from 'vite'
 import type { QuaScriptTransformResult } from '../core/transformer'
 import type { DecoratorMapping } from '../core/types'
+import { relative } from 'node:path'
 import process from 'node:process'
 import { loadQuaScriptToolingConfig } from '../core/config'
 import { getHotReloadManager } from '../core/hot-reload'
@@ -51,6 +52,7 @@ export function quaScriptPlugin(options: QuaScriptPluginOptions = {}): Plugin {
         autoCollectDecorators: resolvedAutoCollectDecorators,
         projectRoot: root,
         editorPreview,
+        moduleId: filePath => relative(root, stripQuery(filePath)).replaceAll('\\', '/'),
       })
       await transformer.updateDecoratorMappings({
         autoCollectDecorators: resolvedAutoCollectDecorators,

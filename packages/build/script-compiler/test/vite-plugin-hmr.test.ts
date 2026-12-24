@@ -222,6 +222,23 @@ describe('vite Plugin Hot-Reload Integration', () => {
       )
     })
 
+    it('derives step ids from the path inside the project, so a rebuilt game resolves old saves', async () => {
+      const compile = async (root: string, query = '') => {
+        plugin = quaScriptPlugin({ hotReload: false })
+        await (plugin.configResolved as (config: any) => Promise<void>)({ command: 'build', root })
+        const transform = plugin.transform as (code: string, id: string) => Promise<any>
+        const script = await transform('Yuki: Hello\n', `${root}/src/chapter-1/intro.qs${query}`)
+        const inline = await transform('const steps = qs`Yuki: Hello`', `${root}/src/scene.ts`)
+        return [script, inline].map(result => /uuid: "([^"]+)"/.exec(result.code)![1])
+      }
+
+      const [script, inline] = await compile('/project')
+
+      expect(script).toMatch(/^qs:src\/chapter-1\/intro\.qs:/)
+      expect(inline).toMatch(/^qs:src\/scene\.ts:/)
+      expect(await compile('/elsewhere/checkout', '?v=2')).toEqual([script, inline])
+    })
+
     it('should not add HMR code when hot-reload is disabled', async () => {
       plugin = quaScriptPlugin({ hotReload: false })
 
