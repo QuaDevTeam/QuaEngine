@@ -1,19 +1,11 @@
 use godot::prelude::*;
-use rquickjs::{Context, Ctx, Function, IntoJs, Runtime, TypedArray, Value};
+use quajs_scene_vm::{HostFunction, Reply, SceneVm};
 use std::collections::VecDeque;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 const MAX_GODOT_MOUNTED_BANKS: usize = 4;
 type MountedBankStore = Arc<Mutex<VecDeque<(String, Arc<quaaudio::SolidBankArchive>)>>>;
-
-struct Bytes(Vec<u8>);
-impl<'js> IntoJs<'js> for Bytes {
-    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
-        TypedArray::<u8>::new(ctx.clone(), self.0)?.into_js(ctx)
-    }
-}
 
 struct QuaGodotExtension;
 
@@ -24,23 +16,9 @@ unsafe impl ExtensionLibrary for QuaGodotExtension {}
 #[derive(GodotClass)]
 #[class(base=RefCounted, init)]
 struct QuaJsRuntime {
-    context: Option<Context>,
-    runtime: Option<Runtime>,
+    vm: Option<SceneVm>,
     error: String,
     base: Base<RefCounted>,
-}
-
-fn exception(ctx: &Ctx<'_>, error: rquickjs::Error) -> String {
-    if error.is_exception() {
-        let value = ctx.catch();
-        if let Some(object) = value.as_object() {
-            let message = object.get::<_, String>("message").unwrap_or_default();
-            let stack = object.get::<_, String>("stack").unwrap_or_default();
-            return format!("{message}\n{stack}");
-        }
-        return format!("JavaScript exception: {value:?}");
-    }
-    error.to_string()
 }
 
 fn extract_json_string_field(json: &str, field: &str) -> Option<String> {
@@ -138,188 +116,116 @@ fn decode_quaaudio_for_godot(
     Ok(None)
 }
 
+/// Calls `bridge(method, argument, bytes?)` in host.gd.
+fn call_bridge<T: FromGodot>(
+    bridge: &Callable,
+    method: &str,
+    argument: &str,
+    bytes: Option<PackedByteArray>,
+) -> Result<T, String> {
+    let mut arguments = vec![method.to_variant(), argument.to_variant()];
+    arguments.extend(bytes.map(|bytes| bytes.to_variant()));
+    bridge
+        .call(&arguments)
+        .try_to()
+        .map_err(|error| format!("The Godot host failed in {method}: {error}"))
+}
+
+fn host_functions(bridge: &Callable) -> Vec<(&'static str, HostFunction)> {
+    let banks: MountedBankStore = Arc::default();
+    let has_bank = Arc::clone(&banks);
+    let mounts = Arc::clone(&banks);
+    let [call, read, write, resource] = std::array::from_fn(|_| bridge.clone());
+    vec![
+        (
+            "__quaHasQuaAudioBank",
+            Box::new(move |args| {
+                let key = args.text(0)?;
+                let banks = has_bank.lock().unwrap_or_else(|e| e.into_inner());
+                Ok(Reply::Flag(banks.iter().any(|(bank, _)| bank == key)))
+            }),
+        ),
+        (
+            "__quaMountQuaAudioBank",
+            Box::new(move |args| {
+                let (key, bytes) = (args.text(0)?, args.bytes(1)?);
+                let archive = quaaudio::SolidBankArchive::open(Arc::from(bytes))
+                    .map_err(|error| format!("Invalid QuaAudio bank \"{key}\": {error}"))?;
+                let mut banks = mounts.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(position) = banks.iter().position(|(bank, _)| bank == key) {
+                    banks.remove(position);
+                } else if banks.len() >= MAX_GODOT_MOUNTED_BANKS {
+                    banks.pop_back();
+                }
+                banks.push_front((key.into(), Arc::new(archive)));
+                Ok(Reply::Flag(true))
+            }),
+        ),
+        (
+            "__quaCall",
+            Box::new(move |args| {
+                call_bridge::<GString>(&call, args.text(0)?, args.text(1)?, None)
+                    .map(|reply| Reply::Text(reply.to_string()))
+            }),
+        ),
+        (
+            "__quaRead",
+            Box::new(move |args| {
+                call_bridge::<PackedByteArray>(&read, "read_bytes", args.text(0)?, None)
+                    .map(|bytes| Reply::Bytes(bytes.to_vec()))
+            }),
+        ),
+        (
+            "__quaWrite",
+            Box::new(move |args| {
+                let bytes = PackedByteArray::from(args.bytes(1)?);
+                call_bridge(&write, "write_bytes", args.text(0)?, Some(bytes)).map(Reply::Flag)
+            }),
+        ),
+        (
+            "__quaResource",
+            Box::new(move |args| {
+                let (metadata, raw) = (args.text(0)?, args.bytes(1)?);
+                let bytes = match decode_quaaudio_for_godot(metadata, raw, &banks) {
+                    Ok(Some(wav)) => PackedByteArray::from(wav.as_slice()),
+                    Ok(None) => PackedByteArray::from(raw),
+                    Err(message) => return Ok(Reply::Text(format!("{{\"error\":{message:?}}}"))),
+                };
+                call_bridge::<GString>(&resource, "resource_create", metadata, Some(bytes))
+                    .map(|reply| Reply::Text(reply.to_string()))
+            }),
+        ),
+    ]
+}
+
 #[godot_api]
 impl QuaJsRuntime {
     #[func]
-    fn start(&mut self, source: GString, bridge: Callable) -> bool {
+    fn start(&mut self, program: PackedByteArray, bridge: Callable) -> bool {
         self.stop();
         self.error.clear();
-        match self.initialize(source.to_string(), bridge) {
-            Ok(()) => true,
+        match SceneVm::start(program.as_slice(), host_functions(&bridge)) {
+            Ok(vm) => self.vm = Some(vm),
             Err(error) => {
                 self.error = error;
                 godot_error!("QuaEngine: {}", self.error);
-                self.stop();
-                false
             }
         }
-    }
-
-    fn initialize(&mut self, source: String, bridge: Callable) -> Result<(), String> {
-        let runtime = Runtime::new().map_err(|e| e.to_string())?;
-        runtime.set_memory_limit(1024 * 1024 * 1024);
-        runtime.set_max_stack_size(4 * 1024 * 1024);
-        let context = Context::full(&runtime).map_err(|e| e.to_string())?;
-        context.with(|ctx| -> Result<(), String> {
-            let json_bridge = bridge.clone();
-            let read_bridge = bridge.clone();
-            let write_bridge = bridge.clone();
-            let banks: MountedBankStore =
-                Arc::new(Mutex::new(VecDeque::with_capacity(MAX_GODOT_MOUNTED_BANKS)));
-            let banks_has = Arc::clone(&banks);
-            let banks_mount = Arc::clone(&banks);
-            let banks_res = Arc::clone(&banks);
-            let globals = ctx.globals();
-            let result = (|| -> rquickjs::Result<()> {
-                globals.set(
-                    "__quaHasQuaAudioBank",
-                    Function::new(ctx.clone(), move |key: String| {
-                        let guard = banks_has.lock().unwrap_or_else(|e| e.into_inner());
-                        guard.iter().any(|(k, _)| k == &key)
-                    })?,
-                )?;
-                globals.set(
-                    "__quaMountQuaAudioBank",
-                    Function::new(
-                        ctx.clone(),
-                        move |key: String, bytes: TypedArray<'_, u8>| {
-                            let raw = bytes.as_bytes().unwrap_or_default().to_vec();
-                            let archive = quaaudio::SolidBankArchive::open(Arc::from(raw))
-                                .map_err(|_| {
-                                    rquickjs::Error::new_from_js("TypedArray", "QuaAudioSolidBank")
-                                })?;
-                            let mut guard = banks_mount.lock().unwrap_or_else(|e| e.into_inner());
-                            if let Some(pos) = guard.iter().position(|(k, _)| k == &key) {
-                                guard.remove(pos);
-                            } else if guard.len() >= MAX_GODOT_MOUNTED_BANKS {
-                                guard.pop_back();
-                            }
-                            guard.push_front((key, Arc::new(archive)));
-                            Ok::<_, rquickjs::Error>(true)
-                        },
-                    )?,
-                )?;
-                globals.set(
-                    "__quaCall",
-                    Function::new(ctx.clone(), move |method: String, payload: String| {
-                        json_bridge
-                            .call(&[method.to_variant(), payload.to_variant()])
-                            .to::<GString>()
-                            .to_string()
-                    })?,
-                )?;
-                globals.set(
-                    "__quaRead",
-                    Function::new(ctx.clone(), move |path: String| {
-                        let value =
-                            read_bridge.call(&["read_bytes".to_variant(), path.to_variant()]);
-                        let bytes = value.try_to::<PackedByteArray>().map_err(|_| {
-                            rquickjs::Error::new_from_js("Variant", "PackedByteArray")
-                        })?;
-                        Ok::<_, rquickjs::Error>(Bytes(bytes.to_vec()))
-                    })?,
-                )?;
-                globals.set(
-                    "__quaWrite",
-                    Function::new(
-                        ctx.clone(),
-                        move |path: String, bytes: TypedArray<'_, u8>| {
-                            let bytes = PackedByteArray::from(bytes.as_bytes().unwrap_or_default());
-                            write_bridge
-                                .call(&[
-                                    "write_bytes".to_variant(),
-                                    path.to_variant(),
-                                    bytes.to_variant(),
-                                ])
-                                .to::<bool>()
-                        },
-                    )?,
-                )?;
-                globals.set(
-                    "__quaResource",
-                    Function::new(
-                        ctx.clone(),
-                        move |metadata: String, bytes: TypedArray<'_, u8>| {
-                            let raw = bytes.as_bytes().unwrap_or_default();
-                            let payload =
-                                match decode_quaaudio_for_godot(&metadata, raw, &banks_res) {
-                                    Ok(Some(wav)) => PackedByteArray::from(wav.as_slice()),
-                                    Ok(None) => PackedByteArray::from(raw),
-                                    Err(message) => return format!("{{\"error\":{message:?}}}"),
-                                };
-                            bridge
-                                .call(&[
-                                    "resource_create".to_variant(),
-                                    metadata.to_variant(),
-                                    payload.to_variant(),
-                                ])
-                                .to::<GString>()
-                                .to_string()
-                        },
-                    )?,
-                )?;
-                globals.set(
-                    "__quaDecodeUtf8",
-                    Function::new(ctx.clone(), |bytes: TypedArray<'_, u8>| {
-                        String::from_utf8_lossy(bytes.as_bytes().unwrap_or_default()).into_owned()
-                    })?,
-                )?;
-                globals.set(
-                    "__quaEncodeUtf8",
-                    Function::new(ctx.clone(), |text: String| Bytes(text.into_bytes()))?,
-                )?;
-                ctx.eval::<(), _>(source.as_bytes())?;
-                Ok(())
-            })();
-            result.map_err(|e| exception(&ctx, e))
-        })?;
-        self.runtime = Some(runtime);
-        self.context = Some(context);
-        Ok(())
+        self.vm.is_some()
     }
 
     #[func]
     fn tick(&mut self, now: f64, events: GString) -> bool {
-        if !self.error.is_empty() {
-            return false;
-        }
-        let Some(context) = &self.context else {
+        // An error was reported when it happened.
+        let Some(vm) = self.vm.as_mut().filter(|_| self.error.is_empty()) else {
             return false;
         };
-        let result = context.with(|ctx| {
-            let result = (|| -> rquickjs::Result<()> {
-                let tick: Function = ctx.globals().get("__quaTick")?;
-                tick.call::<_, ()>((now, events.to_string()))
-            })();
-            result.map_err(|e| exception(&ctx, e))
-        });
-        if let Err(error) = result {
+        if let Err(error) = vm.tick(now, &events.to_string()) {
             self.error = error;
-        } else if let Some(runtime) = &self.runtime {
-            // Yield between jobs so skip/bootstrap chains cannot monopolize a frame.
-            // Individual synchronous jobs still run to completion; never interrupt JS
-            // halfway through a store transaction or a native resource operation.
-            let deadline = Instant::now() + Duration::from_millis(4);
-            for _ in 0..4096 {
-                match runtime.execute_pending_job() {
-                    Ok(true) => {}
-                    Ok(false) => break,
-                    Err(error) => {
-                        self.error = error
-                            .0
-                            .with(|ctx| exception(&ctx, rquickjs::Error::Exception));
-                        break;
-                    }
-                }
-                if Instant::now() >= deadline {
-                    break;
-                }
-            }
-        }
-        if !self.error.is_empty() {
             godot_error!("QuaEngine: {}", self.error);
+            return false;
         }
-        self.error.is_empty()
+        true
     }
 
     #[func]
@@ -329,47 +235,29 @@ impl QuaJsRuntime {
 
     #[func]
     fn request_shutdown(&mut self) -> bool {
-        let Some(context) = &self.context else {
-            return true;
-        };
-        let result = context.with(|ctx| {
-            ctx.eval::<(), _>("if(typeof __quaShutdown === 'function') { __quaShutdown(); }")
-                .map_err(|error| exception(&ctx, error))
-        });
-        if let Err(error) = result {
-            self.error = error;
-            return false;
+        match self.vm.as_mut().map(SceneVm::request_shutdown) {
+            Some(Err(error)) => {
+                self.error = error;
+                false
+            }
+            _ => true,
         }
-        true
     }
 
     #[func]
     fn is_closed(&self) -> bool {
-        self.context
-            .as_ref()
-            .map(|context| {
-                context.with(|ctx| ctx.globals().get::<_, bool>("__quaClosed").unwrap_or(false))
-            })
-            .unwrap_or(true)
+        self.vm.as_ref().is_none_or(SceneVm::is_closed)
     }
 
     #[func]
     fn inspect(&self) -> GString {
-        let Some(context) = &self.context else {
-            return "{}".into();
-        };
-        let value = context.with(|ctx| {
-            ctx.eval::<String, _>("JSON.stringify(globalThis.__quaInspect?.() || {})")
-                .unwrap_or_else(|_| "{}".to_string())
-        });
-        value.as_str().into()
+        let state = self.vm.as_ref().map(SceneVm::inspect);
+        state.as_deref().unwrap_or("{}").into()
     }
 
     #[func]
     fn stop(&mut self) {
-        // Context must be dropped before its runtime, including editor reload/quit.
-        self.context.take();
-        self.runtime.take();
+        self.vm = None;
     }
 }
 

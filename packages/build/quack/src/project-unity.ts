@@ -1,4 +1,5 @@
 import type { TargetBundleManifest } from '@quajs/native-contracts'
+import type { SceneVm } from './project-scene-vm'
 import { createHash, randomUUID } from 'node:crypto'
 import { cp, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -15,6 +16,7 @@ import { createQuaHostCompatibility } from './project-host-compatibility'
 import { desktopIconPath, iconPng } from './project-icons'
 import { buildSceneScriptBundle } from './project-scene-bundle'
 import { createSceneTargetEntry } from './project-scene-entry'
+import { compileSceneProgram, resolveSceneVm, vendorSceneVm, writeSceneVmNotices } from './project-scene-vm'
 import { emitQuaTargetBundleManifest } from './project-target-bundle'
 import { readQpkBundle, readQpkSummary } from './qpk-reader'
 import { vendorStandaloneQualixCrate } from './vendor-qualix'
@@ -64,6 +66,7 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
     await mkdir(media, { recursive: true })
     const workspace = new WorkspaceManager(root)
     await workspace.loadConfig(options.workspaceConfig, { projectConfig: options.configPath })
+    const vm = await resolveSceneVm(root, target.build.jsEngine)
     const assetTarget = createQuaProjectAssetTargets(project).find(value => value.platform === 'unity')!
     const bundles: UnityBundle[] = []
     const buildNumber = `unity-${randomUUID()}`
@@ -134,10 +137,11 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
     }
     const entry = createSceneTargetEntry('unity', resolve(root, target.build.entry), bundles, { name: project.name, bundleId: project.bundleId, version: project.version }, target.layout, target.build.profile === 'debug', options.embedded)
     const dependencies = await buildSceneScriptBundle({ root, artifactDir: stage, outputDir: join(stage, 'qua'), target: 'unity', entry, viteConfig: target.build.viteConfig ? resolve(root, target.build.viteConfig) : undefined })
+    await compileSceneProgram(vm, { root, directory: join(stage, 'qua'), signal: options.signal, onLog: options.onLog })
     const manifest: TargetBundleManifest = { schemaVersion: 1, profile: target.build.profile, platform: 'unity', app: { bundleId: project.bundleId, version: project.version, buildNumber }, ...createTargetCoreSelection('unity'), dependencies, projectGraphs: [{ id: 'unity.workspace.post-bundle', kind: 'post-bundle', references: dependencies }] }
     await emitQuaTargetBundleManifest({ artifactDir: stage, expectedTarget: 'unity', manifest })
     assertTargetBundleManifest(manifest, { expectedTarget: 'unity' })
-    const compatibility = createQuaHostCompatibility('unity', target.editorVersion)
+    const compatibility = createQuaHostCompatibility('unity', target.editorVersion, vm.label)
     await writeFile(join(stage, 'qua-host-compatibility.json'), json(compatibility))
     // Managed sources share runtime/ with the Rust crate in the source package.
     // Copy explicitly: Runtime/ only appeared to work on case-insensitive macOS.
@@ -146,7 +150,7 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
       await cp(join(hostPackage, 'runtime', file), join(packageDir, 'Runtime', file))
     await cp(join(hostPackage, 'Editor'), join(packageDir, 'Editor'), { recursive: true })
     await cp(join(hostPackage, 'unity-package.json'), join(packageDir, 'package.json'))
-    await cp(join(hostPackage, 'THIRD-PARTY-NOTICES.md'), join(packageDir, 'THIRD-PARTY-NOTICES.md'))
+    await writeSceneVmNotices(vm, hostPackage, join(packageDir, 'THIRD-PARTY-NOTICES.md'))
     await mkdir(join(packageDir, 'Native~'), { recursive: true })
     await vendorStandaloneQualixCrate(resolve(hostPackage, '../../qualix/crates/qualix'), join(packageDir, 'Native~/vendor/qualix'))
     await mkdir(join(packageDir, 'Native~/vendor/quajs_audio_hrtf'), { recursive: true })
@@ -157,16 +161,17 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
       join(packageDir, 'Native~/Cargo.toml'),
       unityCargoToml
         .replace('../../../native/crates/quajs_audio_hrtf', 'vendor/quajs_audio_hrtf')
-        .replace('../../../qualix/crates/qualix', 'vendor/qualix'),
+        .replaceAll('../../../qualix/crates/qualix', 'vendor/qualix'),
     )
-    await buildNativePlugin(root, hostPackage, packageDir, target.build.profile === 'release', options)
+    await vendorSceneVm(vm, hostPackage, join(packageDir, 'Native~'))
+    await buildNativePlugin(root, hostPackage, packageDir, target.build.profile === 'release', vm, options)
     await mkdir(join(content, 'qua'), { recursive: true })
     for (const file of await readdir(join(stage, 'qua')))
       await rename(join(stage, 'qua', file), join(content, 'qua', `${file}${file.endsWith('.js') ? '.txt' : '.bytes'}`))
     await rm(join(stage, 'qua'), { recursive: true })
-    const runtime = await readFile(join(content, 'qua/runtime.js.txt'))
+    const runtime = await readFile(join(content, vm.engine === 'hermes' ? 'qua/runtime.hbc.bytes' : 'qua/runtime.js.txt'))
     await writeFile(join(content, 'target-bundle-manifest.json.txt'), json(manifest))
-    await writeFile(join(content, 'session.json.txt'), json({ schemaVersion: 1, target: 'unity', bundleId: project.bundleId, runtimeHash: sha256(runtime), host: `${platform}-${arch}`, editorVersion: target.editorVersion }))
+    await writeFile(join(content, 'session.json.txt'), json({ schemaVersion: 1, target: 'unity', bundleId: project.bundleId, runtime: `qua/${vm.program}`, runtimeHash: sha256(runtime), host: `${platform}-${arch}`, editorVersion: target.editorVersion }))
     await writeFile(join(packageDir, 'qua-host-compatibility.json'), json(compatibility))
     const icon = options.embedded ? undefined : desktopIconPath(root, project)
     await writeFile(join(packageDir, 'Editor/GeneratedProject.cs'), createUnityEditorSetup(prefix, project.name, target.layout === 'portrait', project.bundleId, Boolean(icon)))
@@ -177,16 +182,16 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
     await writeFile(join(stage, 'ProjectSettings/ProjectVersion.txt'), `m_EditorVersion: ${target.editorVersion}\n`)
     await writeFile(join(stage, 'Packages/manifest.json'), json({ dependencies: { 'com.unity.ugui': '2.0.0', 'com.unity.nuget.newtonsoft-json': '3.2.2', 'com.unity.modules.audio': '1.0.0', 'com.unity.modules.video': '1.0.0', 'com.unity.modules.ui': '1.0.0', 'com.unity.modules.imgui': '1.0.0', 'com.unity.modules.imageconversion': '1.0.0' } }))
     await emitStableUnityMetadata(packageDir)
-    await writeFile(join(stage, 'README.md'), `# ${project.name}: Unity\n\nGenerated for Unity ${target.editorVersion} (Unity 6.3 LTS series). See qua-host-compatibility.json for declared bounds and native plugin OS/architecture. SDK import, visible rendering, media, Player and IL2CPP acceptance must be run in Unity; generation does not claim those passed.\n\nOpen this directory in the matching Unity Editor. The generated-project marker allows the package Editor helper to create Assets/QuaEngine/Main.unity and its Canvas on first import. Open that scene and enter Play Mode. Packages/packages-lock.json is authored by Unity Package Manager on import; retain and review it for distribution.\n\nFor an existing Unity application, install only Packages/com.quajs.unity-host as a local UPM package. No project settings or scenes are changed without the generated-project marker. Add QuaEngineHost under your own Canvas/RectTransform, set autoStart=false and contentPrefix=${prefix}, set a stable account storageNamespace, then call StartModule()/StopModule(). Closing a module never calls Application.Quit. Each host owns a separate QuickJS VM. Do not copy this entire generated project over an authoring project.\n\nQPKs are build-time static only. Imported audio/video/fonts are content-addressed copies derived from verified QPK bytes; keep Runtime/Resources with the package. PNG/JPEG images decode from QPK bytes. Base uGUI projection does not claim effect, capture, text-shaping or all control parity. Unsupported effects warn. Native plugins are generated for ${platform}/${arch} only; build and validate on each additional host before shipping.\n\nRegenerate from the QuaEngine source with quack project build --target unity --all. Generated output is disposable; preserve authored integration code in the host project.\n`)
+    await writeFile(join(stage, 'README.md'), `# ${project.name}: Unity\n\nGenerated for Unity ${target.editorVersion} (Unity 6.3 LTS series). See qua-host-compatibility.json for declared bounds and native plugin OS/architecture. SDK import, visible rendering, media, Player and IL2CPP acceptance must be run in Unity; generation does not claim those passed.\n\nOpen this directory in the matching Unity Editor. The generated-project marker allows the package Editor helper to create Assets/QuaEngine/Main.unity and its Canvas on first import. Open that scene and enter Play Mode. Packages/packages-lock.json is authored by Unity Package Manager on import; retain and review it for distribution.\n\nFor an existing Unity application, install only Packages/com.quajs.unity-host as a local UPM package. No project settings or scenes are changed without the generated-project marker. Add QuaEngineHost under your own Canvas/RectTransform, set autoStart=false and contentPrefix=${prefix}, set a stable account storageNamespace, then call StartModule()/StopModule(). Closing a module never calls Application.Quit. Each host owns a separate JavaScript VM (${vm.label}). Do not copy this entire generated project over an authoring project.\n\nQPKs are build-time static only. Imported audio/video/fonts are content-addressed copies derived from verified QPK bytes; keep Runtime/Resources with the package. PNG/JPEG images decode from QPK bytes. Base uGUI projection does not claim effect, capture, text-shaping or all control parity. Unsupported effects warn. Native plugins are generated for ${platform}/${arch} only; build and validate on each additional host before shipping.\n\nRegenerate from the QuaEngine source with quack project build --target unity --all. Generated output is disposable; preserve authored integration code in the host project.\n`)
   } })
   return { target: 'unity', artifact: destination, manifest: join(destination, 'target-bundle-manifest.json'), embeddedPackage: join(destination, 'Packages/com.quajs.unity-host'), contentPrefix: prefix, hostPlatform: `${platform}-${arch}` }
 }
 
-async function buildNativePlugin(root: string, hostPackage: string, packageDir: string, release: boolean, options: QuaUnityWorkspaceBuildOptions): Promise<void> {
+async function buildNativePlugin(root: string, hostPackage: string, packageDir: string, release: boolean, vm: SceneVm, options: QuaUnityWorkspaceBuildOptions): Promise<void> {
   const file = platform === 'darwin' ? 'libquajs_unity_runtime.dylib' : platform === 'win32' ? 'quajs_unity_runtime.dll' : 'libquajs_unity_runtime.so'
   const destination = join(packageDir, 'Runtime/Plugins', `${platform}-${arch}`, file)
   await mkdir(dirname(destination), { recursive: true })
-  await cp(await buildHostLibrary({ manifestPath: join(hostPackage, 'runtime/Cargo.toml'), library: file, targetDirectory: join(root, 'node_modules/.cache/qua-unity-runtime'), release, signal: options.signal, onLog: options.onLog }), destination)
+  await cp(await buildHostLibrary({ manifestPath: join(hostPackage, 'runtime/Cargo.toml'), library: file, targetDirectory: join(root, 'node_modules/.cache/qua-unity-runtime'), release, ...vm.cargo, signal: options.signal, onLog: options.onLog }), destination)
   const os = platform === 'darwin' ? 'OSX' : platform === 'win32' ? 'Windows' : 'Linux'
   const standalone = platform === 'darwin' ? 'OSXUniversal' : platform === 'win32' ? 'Win64' : 'Linux64'
   const cpu = arch === 'arm64' ? 'ARM64' : 'x86_64'

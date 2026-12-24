@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,6 +25,11 @@ try {
   // The QPK holds QuaAudio. The native library hands the host WAV, which is what this scene plays.
   await cp(join(demo, 'assets/audio/qa-media/tone-a.wav'), join(fixture, 'tone.wav'))
   await cp(join(demo, '../packages/platform/godot-host/test/native-smoke.gd'), join(fixture, 'smoke.gd'))
+  await cp(join(demo, '../packages/platform/godot-host/test/scheduler.js'), join(fixture, 'scheduler.js'))
+  if (existsSync(join(project, 'qua/runtime.hbc'))) {
+    const sdk = process.env.QUA_HERMES_AOT_SDK_DIR || join(demo, '../.local/hermes-aot')
+    execFileSync(join(sdk, 'bin/hermesc'), ['-O', '-w', '-emit-binary', '-out', 'scheduler.hbc', 'scheduler.js'], { cwd: fixture, stdio: 'inherit' })
+  }
   await writeFile(join(fixture, 'smoke.tscn'), '[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://.native-smoke/smoke.gd" id="1"]\n[node name="NativeSmoke" type="Control"]\nlayout_mode=3\nanchors_preset=15\nanchor_right=1.0\nanchor_bottom=1.0\nscript=ExtResource("1")\n')
   await new Promise((resolve, reject) => {
     const child = spawn(godot, ['--path', project, 'res://.native-smoke/smoke.tscn'], { stdio: 'inherit' })

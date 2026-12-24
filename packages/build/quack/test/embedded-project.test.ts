@@ -25,7 +25,7 @@ export async function bootstrap(services){
   await writeFile(join(root, 'entry-web.js'), 'import \'./story.css\';export {bootstrap} from \'./entry.js\';')
   await writeFile(join(root, 'story.css'), '.qua-dialogue-box{position:absolute;left:120px;top:700px;width:1680px;height:200px;color:white;font-size:42px}')
   await writeFile(join(root, 'quack.workspace.json'), JSON.stringify({ name: 'fixture', version: '0.1.0', bundles: [{ name: 'main', source: './assets', format: 'qpk' }], output: './dist/assets' }))
-  await writeFile(join(root, 'qua.project.json'), JSON.stringify({ schemaVersion: 1, name: 'Embedded fixture', bundleId: 'dev.quajs.embedded.fixture', version: '0.1.0', icons: { source: 'assets/images/pixel.png' }, targets: { web: { build: { embeddedEntry: 'entry-web.js', embeddedOrigins: ['http://127.0.0.1:4189'] } }, cocos: { enabled: true, platforms: ['web-desktop'], creatorVersion: '3.8.8', build: { entry: 'entry.js' } }, godot: { build: { entry: 'entry.js' } }, unity: { build: { entry: 'entry.js' } } } }))
+  await writeFile(join(root, 'qua.project.json'), JSON.stringify({ schemaVersion: 1, name: 'Embedded fixture', bundleId: 'dev.quajs.embedded.fixture', version: '0.1.0', icons: { source: 'assets/images/pixel.png' }, targets: { web: { build: { embeddedEntry: 'entry-web.js', embeddedOrigins: ['http://127.0.0.1:4189'] } }, cocos: { enabled: true, platforms: ['web-desktop'], creatorVersion: '3.8.8', build: { entry: 'entry.js' } }, godot: { build: { entry: 'entry.js', jsEngine: 'quickjs' } }, unity: { build: { entry: 'entry.js', jsEngine: 'quickjs' } } } }))
   return root
 }
 describe('embedded module delivery', () => {

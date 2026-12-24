@@ -79,7 +79,9 @@ func _ready() -> void:
 		GDExtensionManager.load_extension("res://addons/quaengine/quaengine.gdextension")
 	var scheduler = ClassDB.instantiate("QuaJsRuntime")
 	if scheduler == null: return _fail("Scheduler GDExtension could not load")
-	if not scheduler.start("let completed = 0; function job() { const until = Date.now() + 1; while (Date.now() < until) {} if (++completed < 40) Promise.resolve().then(job); } Promise.resolve().then(job); globalThis.__quaTick = () => {}; globalThis.__quaInspect = () => ({completed});", Callable(self, "bridge")):
+	var program := "res://.native-smoke/scheduler.hbc"
+	if not FileAccess.file_exists(program): program = "res://.native-smoke/scheduler.js"
+	if not scheduler.start(FileAccess.get_file_as_bytes(program), Callable(self, "bridge")):
 		return _fail("Scheduler fixture failed to initialize")
 	scheduler.tick(0, "[]")
 	report.jobsAfterFirstTick = JSON.parse_string(scheduler.inspect()).completed

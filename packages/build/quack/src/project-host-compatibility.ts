@@ -3,7 +3,7 @@ import { arch, platform } from 'node:process'
 export type QuaSceneTarget = 'cocos' | 'godot' | 'unity'
 
 /** Declaration of implementation bounds, not fabricated SDK/runtime test evidence. */
-export function createQuaHostCompatibility(target: QuaSceneTarget, configuredVersion?: string) {
+export function createQuaHostCompatibility(target: QuaSceneTarget, configuredVersion?: string, runtime = 'Creator JSB / JavaScript') {
   const sdk = target === 'cocos'
     ? { name: 'Cocos Creator', minimum: '3.8.8', maximumExclusive: '3.8.9', series: '3.8.8', configuredVersion: configuredVersion || '3.8.8' }
     : target === 'godot'
@@ -14,7 +14,7 @@ export function createQuaHostCompatibility(target: QuaSceneTarget, configuredVer
     target,
     sdk,
     host: { platform, arch },
-    runtime: target === 'cocos' ? 'Creator JSB / JavaScript' : 'QuickJS',
+    runtime,
     runtimePackages: 'build-time-static-only',
     // Exporting source/binaries does not execute the target SDK.
     sdkRuntimeValidation: 'required-on-consumer-host',

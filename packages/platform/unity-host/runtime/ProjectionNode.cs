@@ -8,7 +8,7 @@ using UnityEngine.Video;
 
 namespace QuaEngine.Unity
 {
-    // Native presentation handles only. All narrative state stays in QuickJS.
+    // Native presentation handles only. All narrative state stays in JavaScript.
     internal sealed class ProjectionNode : MonoBehaviour
     {
         internal string Id;

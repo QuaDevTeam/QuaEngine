@@ -25,7 +25,7 @@ describe.skipIf(process.platform === 'win32')('buildHostLibrary', () => {
   }
 
   function build() {
-    return buildHostLibrary({ manifestPath: join(directory, 'Cargo.toml'), library, targetDirectory: join(directory, 'requested'), release: false })
+    return buildHostLibrary({ manifestPath: join(directory, 'Cargo.toml'), library, targetDirectory: join(directory, 'requested'), release: false, features: [] })
   }
 
   it('returns the library cargo built, not an older one in the requested directory', async () => {

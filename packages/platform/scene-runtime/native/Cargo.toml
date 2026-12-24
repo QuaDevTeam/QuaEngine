@@ -1,0 +1,21 @@
+[package]
+name = "quajs_scene_vm"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/QuaDevTeam/QuaEngine"
+description = "JavaScript VM shared by the QuaEngine hosts of game engines"
+
+[features]
+default = ["quickjs"]
+# Runs `runtime.js`. Works wherever a C compiler does.
+quickjs = ["dep:rquickjs"]
+# Runs `runtime.hbc` and needs the pinned Hermes SDK. Takes precedence over `quickjs`.
+hermes = ["dep:quajs_hermes"]
+
+[dependencies]
+quajs_hermes = { path = "../../../native/crates/quajs_hermes", optional = true }
+rquickjs = { version = "=0.12.1", optional = true }
+
+[build-dependencies]
+cc = "1"

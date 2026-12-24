@@ -177,7 +177,7 @@ namespace QuaEngine.Unity
                 if (Application.platform != RuntimePlatform.OSXEditor && Application.platform != RuntimePlatform.OSXPlayer
                     && Application.platform != RuntimePlatform.WindowsEditor && Application.platform != RuntimePlatform.WindowsPlayer
                     && Application.platform != RuntimePlatform.LinuxEditor && Application.platform != RuntimePlatform.LinuxPlayer)
-                    throw new NotSupportedException("QuaEngine QuickJS plugins currently target desktop Unity only.");
+                    throw new NotSupportedException("QuaEngine native plugins currently target desktop Unity only.");
                 canvas = GetComponentInParent<Canvas>();
                 if (!canvas) throw new InvalidOperationException("Mount QuaEngineHost under a host-owned Canvas.");
                 ValidateRelative(contentPrefix); ValidateRelative(storageNamespace);
@@ -197,9 +197,9 @@ namespace QuaEngine.Unity
                 rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one; rect.offsetMin = rect.offsetMax = Vector2.zero;
                 nodes.Add("root", root); previousSize = rect.rect.size;
                 stopRequested = false; focused = false; warnings.Clear();
-                var source = LoadBytes("qua/runtime.js");
-                if (Hash(source) != config.Value<string>("runtimeHash")) throw new InvalidDataException("Unity runtime bundle hash mismatch.");
-                vm = new NativeVm(Encoding.UTF8.GetString(source), Bridge);
+                var program = LoadBytes(config.Value<string>("runtime"));
+                if (Hash(program) != config.Value<string>("runtimeHash")) throw new InvalidDataException("Unity runtime bundle hash mismatch.");
+                vm = new NativeVm(program, Bridge);
             }
             catch (Exception error) { Release(); Notify(Failed, error); throw; }
         }

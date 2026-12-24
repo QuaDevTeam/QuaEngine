@@ -24,7 +24,9 @@ demo/assets/scripts/native-app.mjs
 .codex-tmp/
 *.tgz
 packages/native/target/
+packages/native/crates/quajs_hermes/target/
 packages/platform/godot-host/runtime/target/
+packages/platform/scene-runtime/native/target/
 packages/platform/unity-host/runtime/target/
 examples/*/.cache/
 examples/*/output/

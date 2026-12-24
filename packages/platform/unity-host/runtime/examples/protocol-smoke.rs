@@ -1,4 +1,4 @@
-//! Executes a generated consumer in the real QuickJS/C ABI. The drawing bridge is
+//! Executes a generated consumer in the real VM through the C ABI. The drawing bridge is
 //! a recording fake; this explicitly does not qualify Unity's C# API or rendering.
 use quajs_unity_runtime::*;
 use serde_json::{json, Value};

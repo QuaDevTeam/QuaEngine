@@ -139,12 +139,30 @@ name = "quajs_audio_hrtf"
 version = "0.1.0"
 
 [[package]]
+name = "quajs_hermes"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "quajs_scene_vm"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "quajs_hermes",
+ "rquickjs",
+]
+
+[[package]]
 name = "quajs_unity_runtime"
 version = "0.1.0"
 dependencies = [
  "quajs_audio_hrtf",
+ "quajs_scene_vm",
  "qualix",
- "rquickjs",
  "serde_json",
  "sha2",
 ]

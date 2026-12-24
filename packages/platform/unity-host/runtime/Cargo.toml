@@ -10,10 +10,16 @@ crate-type = [
   "rlib"
 ]
 
+[features]
+default = ["quickjs"]
+quickjs = ["quajs_scene_vm/quickjs"]
+# Runs Hermes bytecode instead of JavaScript source.
+hermes = ["quajs_scene_vm/hermes"]
+
 [dependencies]
 quajs_audio_hrtf = { path = "../../../native/crates/quajs_audio_hrtf" }
 qualix = { path = "../../../qualix/crates/qualix", default-features = false }
-rquickjs = "=0.12.1"
+quajs_scene_vm = { path = "../../scene-runtime/native", default-features = false }
 
 [dev-dependencies]
 qualix = { path = "../../../qualix/crates/qualix" }

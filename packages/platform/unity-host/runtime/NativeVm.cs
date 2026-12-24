@@ -5,7 +5,7 @@ using System.Text;
 
 namespace QuaEngine.Unity
 {
-    // Unity main-thread owner. Every instance gets a separate QuickJS realm.
+    // Unity main-thread owner. Every instance gets a separate JavaScript realm.
     internal sealed class NativeVm : IDisposable
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -17,7 +17,7 @@ namespace QuaEngine.Unity
             IntPtr payload, UIntPtr payloadLength, IntPtr bytes, UIntPtr bytesLength, out Reply reply);
 
         const string Library = "quajs_unity_runtime";
-        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern ulong qua_unity_create(byte[] source, UIntPtr length, Callback callback, IntPtr user);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern ulong qua_unity_create(byte[] program, UIntPtr length, Callback callback, IntPtr user);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_tick(ulong id, double now, byte[] events, UIntPtr length);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_shutdown(ulong id);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_is_closed(ulong id);
@@ -74,14 +74,13 @@ namespace QuaEngine.Unity
         ulong id;
         internal bool IsDispatching { get; private set; }
 
-        internal NativeVm(string source, Func<string, string, byte[], byte[]> bridge)
+        internal NativeVm(byte[] program, Func<string, string, byte[], byte[]> bridge)
         {
             this.bridge = bridge;
             owner = GCHandle.Alloc(this);
             try
             {
-                var bytes = Encoding.UTF8.GetBytes(source);
-                id = qua_unity_create(bytes, (UIntPtr)bytes.Length, callback, GCHandle.ToIntPtr(owner));
+                id = qua_unity_create(program, (UIntPtr)program.Length, callback, GCHandle.ToIntPtr(owner));
                 if (id == 0) throw new InvalidOperationException(LastError());
             }
             catch { Dispose(); throw; }

@@ -1,6 +1,6 @@
-# Unity native runtime notices
+# QuickJS notices
 
-The native plugin embeds rquickjs 0.12.1, rquickjs-core/rquickjs-sys 0.12.2 and QuickJS. Cargo.lock records the exact build dependency graph. Unity packages are resolved separately by Unity Package Manager.
+QuaEngine hosts that run JavaScript source embed rquickjs 0.12.1, rquickjs-core/rquickjs-sys 0.12.2 and QuickJS. Cargo.lock records the exact build dependency graph.
 
 ## rquickjs (MIT)
 

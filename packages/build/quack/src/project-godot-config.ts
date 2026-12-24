@@ -1,12 +1,14 @@
 import type { AssetBundleTarget } from './core/types'
 import type { QuaProjectLayoutInput } from './project'
+import type { QuaSceneJsEngine } from './project-scene-vm'
+import { normalizeSceneJsEngine } from './project-scene-vm'
 
 export interface QuaProjectGodotTargetConfig {
   enabled?: boolean
   projectDir?: string
   layout?: QuaProjectLayoutInput
   assetTarget?: AssetBundleTarget
-  build: { entry: string, viteConfig?: string, profile?: 'debug' | 'release' }
+  build: { entry: string, viteConfig?: string, profile?: 'debug' | 'release', jsEngine?: QuaSceneJsEngine }
 }
 
 export interface NormalizedQuaProjectGodotTarget {
@@ -14,7 +16,7 @@ export interface NormalizedQuaProjectGodotTarget {
   projectDir: string
   layout: QuaProjectLayoutInput
   assetTarget?: AssetBundleTarget
-  build: { entry: string, viteConfig?: string, profile: 'debug' | 'release' }
+  build: { entry: string, viteConfig?: string, profile: 'debug' | 'release', jsEngine: QuaSceneJsEngine }
 }
 
 export function normalizeGodotTarget(value: unknown, issues: string[]): NormalizedQuaProjectGodotTarget | undefined {
@@ -52,6 +54,6 @@ export function normalizeGodotTarget(value: unknown, issues: string[]): Normaliz
     projectDir: typeof record.projectDir === 'string' ? record.projectDir : 'dist/godot/workspace',
     layout: record.layout === 'portrait' || record.layout === 'landscape' || (record.layout && typeof record.layout === 'object') ? record.layout as QuaProjectLayoutInput : 'landscape',
     assetTarget,
-    build: { entry: build?.entry || '', viteConfig: build?.viteConfig, profile: build?.profile || 'debug' },
+    build: { entry: build?.entry || '', viteConfig: build?.viteConfig, profile: build?.profile || 'debug', jsEngine: normalizeSceneJsEngine(build?.jsEngine, 'targets.godot.build.jsEngine', issues) },
   }
 }

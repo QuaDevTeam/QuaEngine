@@ -45,7 +45,6 @@
   "files": [
     "Editor",
     "README.md",
-    "THIRD-PARTY-NOTICES.md",
     "dist",
     "package.json",
     "runtime/*.asmdef",

@@ -65,6 +65,7 @@ export {
   resolveNativeDistributionJsExecution,
 } from './project-native-distribution'
 
+export type { QuaSceneJsEngine } from './project-scene-vm'
 export {
   emitQuaTargetBundleManifest,
   QUA_TARGET_BUNDLE_MANIFEST_FILE,

@@ -75,7 +75,10 @@ func start_module() -> void:
 				review_dir = argument.trim_prefix("--qua-review-dir=")
 				DirAccess.make_dir_recursive_absolute(review_dir.path_join("requests"))
 				DirAccess.make_dir_recursive_absolute(review_dir.path_join("responses"))
-	var source := FileAccess.get_file_as_string(_mapped_path("res://qua/runtime.js"))
+	# The file matches the JavaScript engine that Quack built into the GDExtension.
+	var program := _mapped_path("res://qua/runtime.hbc")
+	if not FileAccess.file_exists(program): program = _mapped_path("res://qua/runtime.js")
+	var source := FileAccess.get_file_as_bytes(program)
 	if source.is_empty():
 		push_error("Missing QuaEngine Godot runtime bundle.")
 		_fail("QuaEngine Godot startup/runtime failed")

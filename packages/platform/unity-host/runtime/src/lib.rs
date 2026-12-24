@@ -1,20 +1,19 @@
 //! Main-thread C ABI for Unity. Each handle owns an independent JS realm.
 //! Callbacks borrow their output only until the next callback; it is copied here.
-use rquickjs::{Context, Ctx, Function, IntoJs, Runtime, TypedArray, Value};
+use quajs_scene_vm::{HostFunction, Reply, SceneVm};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant};
 
 const MAX_BYTES: usize = 512 * 1024 * 1024;
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static HRTF_PROCESSORS: LazyLock<Mutex<HashMap<u64, Arc<Mutex<quajs_audio_hrtf::HrtfProcessor>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 thread_local! {
-    static VMS: RefCell<HashMap<u64, Vm>> = RefCell::new(HashMap::new());
+    static VMS: RefCell<HashMap<u64, SceneVm>> = RefCell::new(HashMap::new());
     static QLX_CLIPS: RefCell<HashMap<u64, QlxClip>> = RefCell::new(HashMap::new());
     static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -60,7 +59,7 @@ struct Bridge {
 }
 
 impl Bridge {
-    fn call(self, method: &str, payload: &str, bytes: &[u8]) -> rquickjs::Result<Vec<u8>> {
+    fn call(self, method: &str, payload: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
         let mut reply = BridgeReply::default();
         let status = unsafe {
             (self.callback)(
@@ -75,11 +74,7 @@ impl Bridge {
             )
         };
         if reply.length > MAX_BYTES || (reply.data.is_null() && reply.length != 0) {
-            return Err(rquickjs::Error::new_from_js_message(
-                "host",
-                "bytes",
-                "Invalid host reply",
-            ));
+            return Err("Invalid host reply".into());
         }
         let data = if reply.length == 0 {
             Vec::new()
@@ -87,142 +82,44 @@ impl Bridge {
             unsafe { std::slice::from_raw_parts(reply.data, reply.length) }.to_vec()
         };
         if status != 0 {
-            return Err(rquickjs::Error::new_from_js_message(
-                "host",
-                "bytes",
-                String::from_utf8_lossy(&data),
-            ));
+            return Err(String::from_utf8_lossy(&data).into_owned());
         }
         Ok(data)
     }
-    fn text(self, method: &str, payload: &str, bytes: &[u8]) -> rquickjs::Result<String> {
-        String::from_utf8(self.call(method, payload, bytes)?).map_err(|error| {
-            rquickjs::Error::new_from_js_message("host", "string", error.to_string())
-        })
+    fn text(self, method: &str, payload: &str, bytes: &[u8]) -> Result<String, String> {
+        String::from_utf8(self.call(method, payload, bytes)?).map_err(|error| error.to_string())
     }
-}
-
-struct Bytes(Vec<u8>);
-impl<'js> IntoJs<'js> for Bytes {
-    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
-        TypedArray::<u8>::new(ctx.clone(), self.0)?.into_js(ctx)
-    }
-}
-
-// Drop order matters: context before runtime. Never share a VM across threads.
-struct Vm {
-    context: Context,
-    runtime: Runtime,
-    error: String,
-}
-
-fn exception(ctx: &Ctx<'_>, error: rquickjs::Error) -> String {
-    if error.is_exception() {
-        let value = ctx.catch();
-        if let Some(object) = value.as_object() {
-            let message = object.get::<_, String>("message").unwrap_or_default();
-            let stack = object.get::<_, String>("stack").unwrap_or_default();
-            return format!("{message}\n{stack}");
-        }
-        return format!("JavaScript exception: {value:?}");
-    }
-    error.to_string()
-}
-
-impl Vm {
-    fn new(source: &[u8], bridge: Bridge) -> Result<Self, String> {
-        let runtime = Runtime::new().map_err(|e| e.to_string())?;
-        runtime.set_memory_limit(1024 * 1024 * 1024);
-        runtime.set_max_stack_size(4 * 1024 * 1024);
-        let context = Context::full(&runtime).map_err(|e| e.to_string())?;
-        context.with(|ctx| {
-            let result = (|| -> rquickjs::Result<()> {
-                let globals = ctx.globals();
-                globals.set(
-                    "__quaCall",
-                    Function::new(ctx.clone(), move |method: String, payload: String| {
-                        bridge.text(&method, &payload, &[])
-                    })?,
-                )?;
-                globals.set(
-                    "__quaRead",
-                    Function::new(ctx.clone(), move |path: String| {
-                        bridge.call("read_bytes", &path, &[]).map(Bytes)
-                    })?,
-                )?;
-                globals.set(
-                    "__quaWrite",
-                    Function::new(
-                        ctx.clone(),
-                        move |path: String, bytes: TypedArray<'_, u8>| {
-                            bridge
-                                .text("write_bytes", &path, bytes.as_bytes().unwrap_or_default())
-                                .map(|value| value == "true")
-                        },
-                    )?,
-                )?;
-                globals.set(
-                    "__quaResource",
-                    Function::new(
-                        ctx.clone(),
-                        move |metadata: String, bytes: TypedArray<'_, u8>| {
-                            bridge.text(
-                                "resource_create",
-                                &metadata,
-                                bytes.as_bytes().unwrap_or_default(),
-                            )
-                        },
-                    )?,
-                )?;
-                globals.set(
-                    "__quaDecodeUtf8",
-                    Function::new(ctx.clone(), |bytes: TypedArray<'_, u8>| {
-                        String::from_utf8_lossy(bytes.as_bytes().unwrap_or_default()).into_owned()
-                    })?,
-                )?;
-                globals.set(
-                    "__quaEncodeUtf8",
-                    Function::new(ctx.clone(), |text: String| Bytes(text.into_bytes()))?,
-                )?;
-                ctx.eval::<(), _>(source)?;
-                Ok(())
-            })();
-            result.map_err(|error| exception(&ctx, error))
-        })?;
-        Ok(Self {
-            context,
-            runtime,
-            error: String::new(),
-        })
-    }
-    fn tick(&mut self, now: f64, events: &str) -> Result<(), String> {
-        if !self.error.is_empty() {
-            return Err(self.error.clone());
-        }
-        self.context.with(|ctx| {
-            let result = (|| -> rquickjs::Result<()> {
-                let tick: Function = ctx.globals().get("__quaTick")?;
-                tick.call::<_, ()>((now, events))
-            })();
-            result.map_err(|error| exception(&ctx, error))
-        })?;
-        // Yield between jobs, without interrupting a synchronous store transaction.
-        let deadline = Instant::now() + Duration::from_millis(4);
-        for _ in 0..4096 {
-            match self.runtime.execute_pending_job() {
-                Ok(true) => {}
-                Ok(false) => break,
-                Err(error) => {
-                    return Err(error
-                        .0
-                        .with(|ctx| exception(&ctx, rquickjs::Error::Exception)))
-                }
-            }
-            if Instant::now() >= deadline {
-                break;
-            }
-        }
-        Ok(())
+    fn functions(self) -> [(&'static str, HostFunction); 4] {
+        [
+            (
+                "__quaCall",
+                Box::new(move |args| {
+                    self.text(args.text(0)?, args.text(1)?, &[])
+                        .map(Reply::Text)
+                }),
+            ),
+            (
+                "__quaRead",
+                Box::new(move |args| {
+                    self.call("read_bytes", args.text(0)?, &[])
+                        .map(Reply::Bytes)
+                }),
+            ),
+            (
+                "__quaWrite",
+                Box::new(move |args| {
+                    self.text("write_bytes", args.text(0)?, args.bytes(1)?)
+                        .map(|value| Reply::Flag(value == "true"))
+                }),
+            ),
+            (
+                "__quaResource",
+                Box::new(move |args| {
+                    self.text("resource_create", args.text(0)?, args.bytes(1)?)
+                        .map(Reply::Text)
+                }),
+            ),
+        ]
     }
 }
 
@@ -260,7 +157,7 @@ pub unsafe extern "C" fn qua_unity_create(
         let result = (|| {
             let source = unsafe { input(source, length)? };
             let callback = callback.ok_or("Missing Unity host callback")?;
-            let vm = Vm::new(source, Bridge { callback, user })?;
+            let vm = SceneVm::start(source, Bridge { callback, user }.functions())?;
             let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
             VMS.with(|vms| {
                 vms.try_borrow_mut()
@@ -306,7 +203,6 @@ pub unsafe extern "C" fn qua_unity_tick(
             match result {
                 Ok(()) => 1,
                 Err(message) => {
-                    vm.error = message.clone();
                     error(message);
                     0
                 }
@@ -325,18 +221,13 @@ pub extern "C" fn qua_unity_shutdown(id: u64) -> i32 {
             let Some(vm) = map.get_mut(&id) else {
                 return 0;
             };
-            vm.context.with(|ctx| {
-                match ctx
-                    .eval::<(), _>("if (typeof __quaShutdown === 'function') { __quaShutdown(); }")
-                {
-                    Ok(()) => 1,
-                    Err(e) => {
-                        vm.error = exception(&ctx, e);
-                        error(vm.error.clone());
-                        0
-                    }
+            match vm.request_shutdown() {
+                Ok(()) => 1,
+                Err(message) => {
+                    error(message);
+                    0
                 }
-            })
+            }
         })
     })
 }
@@ -348,11 +239,7 @@ pub extern "C" fn qua_unity_is_closed(id: u64) -> i32 {
             let Ok(map) = vms.try_borrow() else {
                 return 0;
             };
-            map.get(&id).map_or(1, |vm| {
-                vm.context.with(|ctx| {
-                    i32::from(ctx.globals().get::<_, bool>("__quaClosed").unwrap_or(false))
-                })
-            })
+            map.get(&id).map_or(1, |vm| i32::from(vm.is_closed()))
         })
     })
 }
@@ -688,6 +575,7 @@ pub extern "C" fn qua_unity_hrtf_destroy(handle: u64) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(feature = "hermes"))]
     unsafe extern "C" fn bridge(
         _: *mut c_void,
         method: *const u8,
@@ -712,6 +600,8 @@ mod tests {
         };
         0
     }
+    // quajs_scene_vm runs its own tests on both engines. These start from JavaScript source.
+    #[cfg(not(feature = "hermes"))]
     fn create(source: &str) -> u64 {
         unsafe {
             qua_unity_create(
@@ -722,13 +612,15 @@ mod tests {
             )
         }
     }
+    #[cfg(not(feature = "hermes"))]
     fn tick(id: u64) -> i32 {
         unsafe { qua_unity_tick(id, 1.0, b"[]".as_ptr(), 2) }
     }
 
+    #[cfg(not(feature = "hermes"))]
     #[test]
     fn isolated_realms_bytes_promises_and_shutdown() {
-        let source = "globalThis.steps=0; globalThis.__quaTick=()=>{if(__quaRead('x')[2]!==255)throw Error('bytes');Promise.resolve().then(()=>steps++);}; globalThis.__quaShutdown=()=>{globalThis.__quaClosed=true};";
+        let source = "globalThis.steps=0; globalThis.__quaInspect=()=>steps; globalThis.__quaTick=()=>{if(__quaRead('x')[2]!==255)throw Error('bytes');Promise.resolve().then(()=>steps++);}; globalThis.__quaShutdown=()=>{globalThis.__quaClosed=true};";
         let a = create(source);
         let b = create(source);
         assert_ne!(a, 0);
@@ -736,18 +628,8 @@ mod tests {
         assert_eq!(tick(a), 1);
         VMS.with(|vms| {
             let map = vms.borrow();
-            assert_eq!(
-                map[&a]
-                    .context
-                    .with(|ctx| ctx.eval::<i32, _>("steps").unwrap()),
-                1
-            );
-            assert_eq!(
-                map[&b]
-                    .context
-                    .with(|ctx| ctx.eval::<i32, _>("steps").unwrap()),
-                0
-            );
+            assert_eq!(map[&a].inspect(), "1");
+            assert_eq!(map[&b].inspect(), "0");
         });
         assert_eq!(qua_unity_shutdown(a), 1);
         assert_eq!(qua_unity_is_closed(a), 1);
@@ -757,6 +639,7 @@ mod tests {
         assert_eq!(tick(b), 1);
         assert_eq!(qua_unity_drop(b), 1);
     }
+    #[cfg(not(feature = "hermes"))]
     #[test]
     fn errors_invalid_buffers_and_wrong_thread_are_rejected() {
         assert_eq!(

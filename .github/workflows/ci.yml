@@ -36,9 +36,11 @@ jobs:
 
       - name: Check Unity native VM independently of Unity Editor acceptance
         run: |
-          cargo fmt --manifest-path packages/platform/unity-host/runtime/Cargo.toml -- --check
-          cargo test --locked --manifest-path packages/platform/unity-host/runtime/Cargo.toml
-          cargo clippy --locked --manifest-path packages/platform/unity-host/runtime/Cargo.toml --all-targets -- -D warnings
+          for crate in packages/platform/scene-runtime/native packages/platform/unity-host/runtime; do
+            cargo fmt --manifest-path "$crate/Cargo.toml" -- --check
+            cargo test --locked --manifest-path "$crate/Cargo.toml"
+            cargo clippy --locked --manifest-path "$crate/Cargo.toml" --all-targets -- -D warnings
+          done
 
       - name: Run linting
         run: pnpm exec turbo run lint -- --max-warnings=0

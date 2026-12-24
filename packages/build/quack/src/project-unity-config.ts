@@ -1,5 +1,7 @@
 import type { AssetBundleTarget } from './core/types'
 import type { QuaProjectLayoutInput } from './project'
+import type { QuaSceneJsEngine } from './project-scene-vm'
+import { normalizeSceneJsEngine } from './project-scene-vm'
 
 export const QUA_UNITY_EDITOR_VERSION = '6000.3.28f1'
 export interface QuaProjectUnityTargetConfig {
@@ -8,7 +10,7 @@ export interface QuaProjectUnityTargetConfig {
   editorVersion?: string
   layout?: QuaProjectLayoutInput
   assetTarget?: AssetBundleTarget
-  build: { entry: string, viteConfig?: string, profile?: 'debug' | 'release' }
+  build: { entry: string, viteConfig?: string, profile?: 'debug' | 'release', jsEngine?: QuaSceneJsEngine }
 }
 export interface NormalizedQuaProjectUnityTarget {
   enabled: boolean
@@ -16,7 +18,7 @@ export interface NormalizedQuaProjectUnityTarget {
   editorVersion: string
   layout: QuaProjectLayoutInput
   assetTarget?: AssetBundleTarget
-  build: { entry: string, viteConfig?: string, profile: 'debug' | 'release' }
+  build: { entry: string, viteConfig?: string, profile: 'debug' | 'release', jsEngine: QuaSceneJsEngine }
 }
 
 export function normalizeUnityTarget(value: unknown, issues: string[]): NormalizedQuaProjectUnityTarget | undefined {
@@ -55,6 +57,6 @@ export function normalizeUnityTarget(value: unknown, issues: string[]): Normaliz
     editorVersion: typeof editorVersion === 'string' ? editorVersion : QUA_UNITY_EDITOR_VERSION,
     layout: (layout ?? 'landscape') as QuaProjectLayoutInput,
     assetTarget,
-    build: { entry: build?.entry || '', viteConfig: build?.viteConfig, profile: build?.profile || 'debug' },
+    build: { entry: build?.entry || '', viteConfig: build?.viteConfig, profile: build?.profile || 'debug', jsEngine: normalizeSceneJsEngine(build?.jsEngine, 'targets.unity.build.jsEngine', issues) },
   }
 }
