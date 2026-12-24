@@ -55,7 +55,7 @@
     });
   }
 
-  Object.defineProperty(globalThis, '__quaJscObservePromise', {
+  Object.defineProperty(globalThis, '__quaObservePromise', {
     value(value) {
       if (!(value instanceof Promise)) return null;
       const result = { state: 0, value: undefined };
@@ -887,7 +887,7 @@
       try {
         const result = fn(...args);
         if (result instanceof Promise) {
-          const obs = globalThis.__quaJscObservePromise(result);
+          const obs = globalThis.__quaObservePromise(result);
           return { pendingPromise: obs };
         }
         if (result === undefined) {
@@ -948,7 +948,7 @@
       try {
         const factoryResult = scope === undefined ? factory() : factory(scope);
         // Observed now, so that the microtasks before finishStepFactory can settle it.
-        return { factoryResult, observed: globalThis.__quaJscObservePromise(factoryResult), namespaceId };
+        return { factoryResult, observed: globalThis.__quaObservePromise(factoryResult), namespaceId };
       } catch (err) {
         return JSON.stringify({ ok: false, code: 'evaluationFailed', message: 'GameStep factory threw.', detail: formatError(err) });
       }
@@ -1022,7 +1022,7 @@
       const stepCtx = buildStepContext(baseCtx, state, handle.moduleNamespaceId);
       try {
         const ret = handle.run(stepCtx);
-        state.observed = ret instanceof Promise ? globalThis.__quaJscObservePromise(ret) : { state: 1, value: ret };
+        state.observed = ret instanceof Promise ? globalThis.__quaObservePromise(ret) : { state: 1, value: ret };
         return { stepState: state, resumeHandleId };
       } catch (err) {
         return JSON.stringify({ ok: false, code: 'stepRunFailed', message: 'GameStep run threw synchronously.', detail: formatError(err) });
@@ -1080,7 +1080,7 @@
       let observed = null;
       try {
         const ret = rec.listener(contextObj);
-        if (ret instanceof Promise) observed = globalThis.__quaJscObservePromise(ret);
+        if (ret instanceof Promise) observed = globalThis.__quaObservePromise(ret);
       } catch (err) {
         observed = { state: 2, value: err };
       }

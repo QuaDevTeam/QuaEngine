@@ -144,9 +144,20 @@ fn processed_source_upmixes_mono_to_binaural_hrtf_and_updates_position_live() {
     assert_eq!(processed.channels().get(), 2);
 
     let left_block: Vec<f32> = processed.by_ref().take(4096).collect();
-    let el1: f64 = left_block.chunks_exact(2).skip(256).map(|f| f64::from(f[0]).powi(2)).sum();
-    let er1: f64 = left_block.chunks_exact(2).skip(256).map(|f| f64::from(f[1]).powi(2)).sum();
-    assert!(el1 > er1 * 2.0, "left HRTF source must steer energy to left ear: L={el1:.2} R={er1:.2}");
+    let el1: f64 = left_block
+        .chunks_exact(2)
+        .skip(256)
+        .map(|f| f64::from(f[0]).powi(2))
+        .sum();
+    let er1: f64 = left_block
+        .chunks_exact(2)
+        .skip(256)
+        .map(|f| f64::from(f[1]).powi(2))
+        .sum();
+    assert!(
+        el1 > er1 * 2.0,
+        "left HRTF source must steer energy to left ear: L={el1:.2} R={er1:.2}"
+    );
 
     // Move live to right ear without restarting
     let mut right_spatial = AudioSpatialProjection::default();
@@ -155,9 +166,20 @@ fn processed_source_upmixes_mono_to_binaural_hrtf_and_updates_position_live() {
     controls.update_spatial("voice-1", Some(&right_spatial), None);
 
     let right_block: Vec<f32> = processed.take(6000).collect();
-    let el2: f64 = right_block.chunks_exact(2).skip(1500).map(|f| f64::from(f[0]).powi(2)).sum();
-    let er2: f64 = right_block.chunks_exact(2).skip(1500).map(|f| f64::from(f[1]).powi(2)).sum();
-    assert!(er2 > el2 * 2.0, "live spatial move to right ear must steer energy to right ear: L={el2:.2} R={er2:.2}");
+    let el2: f64 = right_block
+        .chunks_exact(2)
+        .skip(1500)
+        .map(|f| f64::from(f[0]).powi(2))
+        .sum();
+    let er2: f64 = right_block
+        .chunks_exact(2)
+        .skip(1500)
+        .map(|f| f64::from(f[1]).powi(2))
+        .sum();
+    assert!(
+        er2 > el2 * 2.0,
+        "live spatial move to right ear must steer energy to right ear: L={el2:.2} R={er2:.2}"
+    );
 }
 
 #[test]

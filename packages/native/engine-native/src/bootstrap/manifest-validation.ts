@@ -111,9 +111,9 @@ export function checkNativeRuntimeManifestCompatibility(
   if (!manifestRuntime)
     return diagnostics
 
-  if (manifestRuntime.jscVersion !== hostInfo.runtime.jscVersion) {
+  if (manifestRuntime.jsEngineVersion !== hostInfo.runtime.jsEngineVersion) {
     diagnostics.push(
-      `Native target bundle manifest JavaScript engine "${manifestRuntime.jscVersion}" does not match host JavaScript engine "${hostInfo.runtime.jscVersion}".`,
+      `Native target bundle manifest JavaScript engine "${manifestRuntime.jsEngineVersion}" does not match host JavaScript engine "${hostInfo.runtime.jsEngineVersion}".`,
     )
   }
   if (manifestRuntime.nativeRuntimeVersion !== hostInfo.runtime.nativeRuntimeVersion) {

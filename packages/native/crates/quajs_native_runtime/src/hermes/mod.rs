@@ -17,20 +17,20 @@ use quajs_hermes::QuaHermesStringOut;
 use serde::Deserialize;
 
 use crate::host::NativeRendererIntent;
-use crate::jsc::{
+use crate::js::{
     is_forbidden_native_module_payload, is_forbidden_runtime_module_asset_name,
-    validate_jsc_game_step_factory_call_request, validate_jsc_game_step_resume_request,
-    validate_jsc_game_step_run_request, validate_jsc_module_export_call_request,
-    validate_jsc_pipeline_listener_dispatch_request, JscEvaluationError, JscEvaluationErrorCode,
-    JscEvaluationRequest, JscEvaluationResponse, JscEvaluationResult, JscGameStepCommand,
-    JscGameStepDescriptor, JscGameStepFactoryCallRequest, JscGameStepFactoryCallResponse,
-    JscGameStepFactoryCallResult, JscGameStepHelperCallRequest, JscGameStepPipelineEmitRequest,
-    JscGameStepResumeRequest, JscGameStepRunRequest, JscGameStepRunResponse, JscGameStepRunResult,
-    JscGameStepTranslationRequest, JscGameStepWaitRequest, JscModuleEvaluator,
-    JscModuleExportCallRequest, JscModuleExportCallResponse, JscModuleExportCallResult,
-    JscPipelineListenerDispatchRequest, JscPipelineListenerDispatchResponse,
-    JscPipelineListenerDispatchResult, JscPipelineMessage, JscPipelineSubscriptionChange,
-    JscRendererIntentDispatchResult, JscSandboxLimits,
+    validate_js_game_step_factory_call_request, validate_js_game_step_resume_request,
+    validate_js_game_step_run_request, validate_js_module_export_call_request,
+    validate_js_pipeline_listener_dispatch_request, JsEvaluationError, JsEvaluationErrorCode,
+    JsEvaluationRequest, JsEvaluationResponse, JsEvaluationResult, JsGameStepCommand,
+    JsGameStepDescriptor, JsGameStepFactoryCallRequest, JsGameStepFactoryCallResponse,
+    JsGameStepFactoryCallResult, JsGameStepHelperCallRequest, JsGameStepPipelineEmitRequest,
+    JsGameStepResumeRequest, JsGameStepRunRequest, JsGameStepRunResponse, JsGameStepRunResult,
+    JsGameStepTranslationRequest, JsGameStepWaitRequest, JsModuleEvaluator,
+    JsModuleExportCallRequest, JsModuleExportCallResponse, JsModuleExportCallResult,
+    JsPipelineListenerDispatchRequest, JsPipelineListenerDispatchResponse,
+    JsPipelineListenerDispatchResult, JsPipelineMessage, JsPipelineSubscriptionChange,
+    JsRendererIntentDispatchResult, JsSandboxLimits,
 };
 
 pub use quajs_hermes::{
@@ -360,11 +360,11 @@ impl Drop for HermesAotEvaluator {
 }
 
 impl HermesAotEvaluator {
-    pub fn new() -> Result<Self, JscEvaluationError> {
+    pub fn new() -> Result<Self, JsEvaluationError> {
         Self::new_with_max_heap_bytes(0)
     }
 
-    pub fn new_with_max_heap_bytes(max_heap_bytes: u64) -> Result<Self, JscEvaluationError> {
+    pub fn new_with_max_heap_bytes(max_heap_bytes: u64) -> Result<Self, JsEvaluationError> {
         let mut err = QuaHermesStringOut::default();
         let raw = unsafe {
             qua_hermes_runtime_new(
@@ -380,8 +380,8 @@ impl HermesAotEvaluator {
             )
         };
         if raw.is_null() {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::EvaluationFailed,
                 message: "Failed to initialize Hermes AOT runtime.".to_string(),
                 asset_name: None,
                 detail: Some(err.into_string_or("Hermes runtime allocation failed")),
@@ -399,7 +399,7 @@ impl HermesAotEvaluator {
     pub fn install_product_storage(
         &mut self,
         operation: impl FnMut(&str, &str, Option<&str>) -> Result<String, String> + 'static,
-    ) -> Result<(), JscEvaluationError> {
+    ) -> Result<(), JsEvaluationError> {
         let mut boxed: Box<StorageBox> = Box::new(Box::new(operation));
         let user_data = (&mut *boxed) as *mut StorageBox as *mut c_void;
         let mut err = QuaHermesStringOut::default();
@@ -407,8 +407,8 @@ impl HermesAotEvaluator {
             qua_hermes_install_storage(self.raw, storage_trampoline, user_data, &mut err)
         };
         if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::EvaluationFailed,
                 message: "Failed to install Hermes product storage.".to_string(),
                 asset_name: None,
                 detail: Some(err.into_string_or("Storage binding failed")),
@@ -423,7 +423,7 @@ impl HermesAotEvaluator {
     pub fn install_host_service(
         &mut self,
         service: impl FnMut(&str, Option<&[u8]>) -> Result<HostServiceReply, String> + 'static,
-    ) -> Result<(), JscEvaluationError> {
+    ) -> Result<(), JsEvaluationError> {
         let mut boxed: Box<HostServiceBox> = Box::new(Box::new(service));
         let user_data = (&mut *boxed) as *mut HostServiceBox as *mut c_void;
         let mut err = QuaHermesStringOut::default();
@@ -431,8 +431,8 @@ impl HermesAotEvaluator {
             qua_hermes_install_host_service(self.raw, host_service_trampoline, user_data, &mut err)
         };
         if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::EvaluationFailed,
                 message: "Failed to install Hermes host services.".to_string(),
                 asset_name: None,
                 detail: Some(err.into_string_or("Host service binding failed")),
@@ -445,13 +445,13 @@ impl HermesAotEvaluator {
     /// Exposes `__quaNativeEvaluateBytecode(bytes, sourceUrl)` to the app bundle so it can
     /// activate runtime packages it has already verified. Never call this on a runtime that
     /// evaluates untrusted code, because Hermes does not validate bytecode.
-    pub fn install_resident_bytecode_loader(&mut self) -> Result<(), JscEvaluationError> {
+    pub fn install_resident_bytecode_loader(&mut self) -> Result<(), JsEvaluationError> {
         let mut err = QuaHermesStringOut::default();
         if unsafe { qua_hermes_install_bytecode_loader(self.raw, &mut err) } {
             return Ok(());
         }
-        Err(JscEvaluationError {
-            code: JscEvaluationErrorCode::EvaluationFailed,
+        Err(JsEvaluationError {
+            code: JsEvaluationErrorCode::EvaluationFailed,
             message: "Failed to install the Hermes bytecode loader.".to_string(),
             asset_name: None,
             detail: Some(err.into_string_or("Bytecode loader binding failed")),
@@ -464,11 +464,11 @@ impl HermesAotEvaluator {
         &mut self,
         bytes: Cow<'static, [u8]>,
         package_id: &str,
-        limits: &JscSandboxLimits,
-    ) -> JscEvaluationResult {
+        limits: &JsSandboxLimits,
+    ) -> JsEvaluationResult {
         if limits.max_execution_time_ms > 60_000 {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::InvalidArguments,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::InvalidArguments,
                 message: "Hermes AOT maxExecutionTimeMs must be between 0 and 60000.".to_string(),
                 asset_name: None,
                 detail: None,
@@ -492,7 +492,7 @@ impl HermesAotEvaluator {
         asset_name: &str,
         namespace_prefix: String,
         max_execution_time_ms: u64,
-    ) -> JscEvaluationResult {
+    ) -> JsEvaluationResult {
         self.next_namespace_index += 1;
         let ns_id = format!("{namespace_prefix}:ns:{}", self.next_namespace_index);
         let mut json_out = QuaHermesStringOut::default();
@@ -513,8 +513,8 @@ impl HermesAotEvaluator {
             )
         };
         if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::EvaluationFailed,
                 message: format!("Hermes AOT failed evaluating bytecode module \"{asset_name}\"."),
                 asset_name: Some(asset_name.to_string()),
                 detail: Some(err_out.into_string_or("HBC evaluation failed")),
@@ -526,38 +526,38 @@ impl HermesAotEvaluator {
         }
         self.execution_limits
             .insert(ns_id.clone(), max_execution_time_ms);
-        Ok(JscEvaluationResponse::success(ns_id))
+        Ok(JsEvaluationResponse::success(ns_id))
     }
 
     pub fn drain_native_pipeline_messages(
         &mut self,
-    ) -> Result<Vec<JscPipelineMessage>, JscEvaluationError> {
+    ) -> Result<Vec<JsPipelineMessage>, JsEvaluationError> {
         let mut json_out = QuaHermesStringOut::default();
         let mut err_out = QuaHermesStringOut::default();
         let ok = unsafe { qua_hermes_drain_pipeline_json(self.raw, &mut json_out, &mut err_out) };
         if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::EvaluationFailed,
                 message: "Native Hermes AOT pipeline bridge could not be drained.".to_string(),
                 asset_name: None,
                 detail: Some(err_out.into_string_or("drainPipelineJson failed")),
             });
         }
-        serde_json::from_str(&json_out.into_string_or("[]")).map_err(|err| JscEvaluationError {
-            code: JscEvaluationErrorCode::EvaluationFailed,
+        serde_json::from_str(&json_out.into_string_or("[]")).map_err(|err| JsEvaluationError {
+            code: JsEvaluationErrorCode::EvaluationFailed,
             message: "Invalid pipeline message JSON from Hermes AOT bridge.".to_string(),
             asset_name: None,
             detail: Some(err.to_string()),
         })
     }
 
-    pub fn native_job_delay(&self) -> Result<Option<Duration>, JscEvaluationError> {
+    pub fn native_job_delay(&self) -> Result<Option<Duration>, JsEvaluationError> {
         let mut millis = -1.0f64;
         let mut err_out = QuaHermesStringOut::default();
         let ok = unsafe { qua_hermes_next_timer_delay_ms(self.raw, &mut millis, &mut err_out) };
         if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::EvaluationFailed,
                 message: "Failed querying Hermes AOT timer deadline.".to_string(),
                 asset_name: None,
                 detail: Some(err_out.into_string_or("nextTimerDelayMs failed")),
@@ -570,13 +570,13 @@ impl HermesAotEvaluator {
         })
     }
 
-    pub fn pump_native_jobs(&mut self) -> Result<(), JscEvaluationError> {
+    pub fn pump_native_jobs(&mut self) -> Result<(), JsEvaluationError> {
         let budget = self.smallest_active_budget();
         let mut err_out = QuaHermesStringOut::default();
         let ok = unsafe { qua_hermes_pump_timers(self.raw, budget, &mut err_out) };
         if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::EvaluationFailed,
                 message: "Native Hermes AOT timer callback failed.".to_string(),
                 asset_name: None,
                 detail: Some(err_out.into_string_or("pumpTimers failed")),
@@ -636,12 +636,12 @@ impl HermesAotEvaluator {
     }
 }
 
-impl JscModuleEvaluator for HermesAotEvaluator {
-    fn evaluate_module(&mut self, request: &JscEvaluationRequest) -> JscEvaluationResult {
+impl JsModuleEvaluator for HermesAotEvaluator {
+    fn evaluate_module(&mut self, request: &JsEvaluationRequest) -> JsEvaluationResult {
         validate_hermes_hbc_request(request)?;
         if let Err(detail) = is_hermes_bytecode(&request.module.bytes) {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::UnsupportedModuleAsset,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::UnsupportedModuleAsset,
                 message: format!(
                     "Hermes AOT runtime rejected module \"{}\": precompiled .hbc bytecode is required.",
                     request.module.asset_name
@@ -661,9 +661,9 @@ impl JscModuleEvaluator for HermesAotEvaluator {
 
     fn call_module_export(
         &mut self,
-        request: &JscModuleExportCallRequest,
-    ) -> JscModuleExportCallResult {
-        validate_jsc_module_export_call_request(request)?;
+        request: &JsModuleExportCallRequest,
+    ) -> JsModuleExportCallResult {
+        validate_js_module_export_call_request(request)?;
         let budget = self.budget_for_namespace(&request.module_namespace_id);
         let (args_ptr, args_len, has_args) = match request.args_json.as_deref() {
             Some(args) => (args.as_ptr() as *const c_char, args.len(), true),
@@ -687,8 +687,8 @@ impl JscModuleEvaluator for HermesAotEvaluator {
             )
         };
         if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::EvaluationFailed,
                 message: format!("Hermes AOT export \"{}\" failed.", request.export_name),
                 asset_name: None,
                 detail: Some(err_out.into_string_or("callExport failed")),
@@ -698,14 +698,14 @@ impl JscModuleEvaluator for HermesAotEvaluator {
         if !reply.ok {
             return Err(reply.into_error());
         }
-        Ok(JscModuleExportCallResponse::success(reply.value_json))
+        Ok(JsModuleExportCallResponse::success(reply.value_json))
     }
 
     fn call_game_step_factory(
         &mut self,
-        request: &JscGameStepFactoryCallRequest,
-    ) -> JscGameStepFactoryCallResult {
-        validate_jsc_game_step_factory_call_request(request)?;
+        request: &JsGameStepFactoryCallRequest,
+    ) -> JsGameStepFactoryCallResult {
+        validate_js_game_step_factory_call_request(request)?;
         let budget = self.budget_for_namespace(&request.module_namespace_id);
         let (scope_ptr, scope_len, has_scope) = match request.scope_json.as_deref() {
             Some(s) => (s.as_ptr() as *const c_char, s.len(), true),
@@ -729,8 +729,8 @@ impl JscModuleEvaluator for HermesAotEvaluator {
             )
         };
         if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::EvaluationFailed,
                 message: "Hermes AOT GameStep factory call failed.".to_string(),
                 asset_name: None,
                 detail: Some(err_out.into_string_or("callStepFactory failed")),
@@ -740,13 +740,13 @@ impl JscModuleEvaluator for HermesAotEvaluator {
         if !reply.ok {
             return Err(reply.into_error());
         }
-        Ok(JscGameStepFactoryCallResponse::success(
+        Ok(JsGameStepFactoryCallResponse::success(
             reply.steps.unwrap_or_default(),
         ))
     }
 
-    fn call_game_step_run(&mut self, request: &JscGameStepRunRequest) -> JscGameStepRunResult {
-        validate_jsc_game_step_run_request(request)?;
+    fn call_game_step_run(&mut self, request: &JsGameStepRunRequest) -> JsGameStepRunResult {
+        validate_js_game_step_run_request(request)?;
         let budget = self.budget_for_prefixed_handle(&request.run_handle_id);
         let (ctx_ptr, ctx_len, has_ctx) = match request.ctx_json.as_deref() {
             Some(c) => (c.as_ptr() as *const c_char, c.len(), true),
@@ -769,8 +769,8 @@ impl JscModuleEvaluator for HermesAotEvaluator {
             )
         };
         if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::StepRunFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::StepRunFailed,
                 message: "Hermes AOT GameStep run failed.".to_string(),
                 asset_name: None,
                 detail: Some(err_out.into_string_or("startStepRun failed")),
@@ -780,8 +780,8 @@ impl JscModuleEvaluator for HermesAotEvaluator {
         reply.into_result()
     }
 
-    fn resume_game_step_run(&mut self, request: &JscGameStepResumeRequest) -> JscGameStepRunResult {
-        validate_jsc_game_step_resume_request(request)?;
+    fn resume_game_step_run(&mut self, request: &JsGameStepResumeRequest) -> JsGameStepRunResult {
+        validate_js_game_step_resume_request(request)?;
         let budget = self.budget_for_prefixed_handle(&request.resume_handle_id);
         let (pay_ptr, pay_len, has_pay) = match request.payload_json.as_deref() {
             Some(p) => (p.as_ptr() as *const c_char, p.len(), true),
@@ -804,8 +804,8 @@ impl JscModuleEvaluator for HermesAotEvaluator {
             )
         };
         if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::StepRunFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::StepRunFailed,
                 message: "Hermes AOT GameStep continuation resume failed.".to_string(),
                 asset_name: None,
                 detail: Some(err_out.into_string_or("beginStepResume failed")),
@@ -817,9 +817,9 @@ impl JscModuleEvaluator for HermesAotEvaluator {
 
     fn dispatch_pipeline_listener(
         &mut self,
-        request: &JscPipelineListenerDispatchRequest,
-    ) -> JscPipelineListenerDispatchResult {
-        validate_jsc_pipeline_listener_dispatch_request(request)?;
+        request: &JsPipelineListenerDispatchRequest,
+    ) -> JsPipelineListenerDispatchResult {
+        validate_js_pipeline_listener_dispatch_request(request)?;
         let budget = self.budget_for_prefixed_handle(&request.subscription_id);
         let mut json_out = QuaHermesStringOut::default();
         let mut err_out = QuaHermesStringOut::default();
@@ -836,8 +836,8 @@ impl JscModuleEvaluator for HermesAotEvaluator {
             )
         };
         if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::EvaluationFailed,
                 message: "Hermes AOT pipeline listener dispatch failed.".to_string(),
                 asset_name: None,
                 detail: Some(err_out.into_string_or("dispatchPipelineListener failed")),
@@ -847,7 +847,7 @@ impl JscModuleEvaluator for HermesAotEvaluator {
         if !reply.ok {
             return Err(reply.into_error());
         }
-        Ok(JscPipelineListenerDispatchResponse::success(
+        Ok(JsPipelineListenerDispatchResponse::success(
             reply.commands.unwrap_or_default(),
             reply.pipeline_subscriptions.unwrap_or_default(),
         ))
@@ -856,7 +856,7 @@ impl JscModuleEvaluator for HermesAotEvaluator {
     fn dispatch_renderer_intent(
         &mut self,
         intent: &NativeRendererIntent,
-    ) -> JscRendererIntentDispatchResult {
+    ) -> JsRendererIntentDispatchResult {
         let budget = self.smallest_active_budget();
         let (pay_ptr, pay_len, has_pay) = match intent.payload_json.as_deref() {
             Some(p) => (p.as_ptr() as *const c_char, p.len(), true),
@@ -878,8 +878,8 @@ impl JscModuleEvaluator for HermesAotEvaluator {
             )
         };
         if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
+            return Err(JsEvaluationError {
+                code: JsEvaluationErrorCode::EvaluationFailed,
                 message: "Hermes AOT renderer intent dispatch failed.".to_string(),
                 asset_name: None,
                 detail: Some(err_out.into_string_or("dispatchIntent failed")),
@@ -933,27 +933,27 @@ fn is_supported_hermes_module_asset(asset_name: &str) -> bool {
         || base.ends_with(".cjs")
 }
 
-fn validate_hermes_hbc_request(request: &JscEvaluationRequest) -> Result<(), JscEvaluationError> {
+fn validate_hermes_hbc_request(request: &JsEvaluationRequest) -> Result<(), JsEvaluationError> {
     let asset_name = request.module.asset_name.as_str();
     if request.limits.max_execution_time_ms > 60_000 {
-        return Err(JscEvaluationError {
-            code: JscEvaluationErrorCode::InvalidArguments,
+        return Err(JsEvaluationError {
+            code: JsEvaluationErrorCode::InvalidArguments,
             message: "Hermes AOT maxExecutionTimeMs must be between 0 and 60000.".to_string(),
             asset_name: Some(asset_name.to_string()),
             detail: None,
         });
     }
     if asset_name.is_empty() {
-        return Err(JscEvaluationError {
-            code: JscEvaluationErrorCode::MissingAssetName,
+        return Err(JsEvaluationError {
+            code: JsEvaluationErrorCode::MissingAssetName,
             message: "Hermes AOT module evaluation requires an assetName.".to_string(),
             asset_name: None,
             detail: None,
         });
     }
     if is_forbidden_runtime_module_asset_name(asset_name) {
-        return Err(JscEvaluationError {
-            code: JscEvaluationErrorCode::ForbiddenAssetName,
+        return Err(JsEvaluationError {
+            code: JsEvaluationErrorCode::ForbiddenAssetName,
             message: format!(
                 "Hermes AOT module assetName \"{asset_name}\" must be package-relative."
             ),
@@ -962,8 +962,8 @@ fn validate_hermes_hbc_request(request: &JscEvaluationRequest) -> Result<(), Jsc
         });
     }
     if is_forbidden_native_module_payload(asset_name) {
-        return Err(JscEvaluationError {
-            code: JscEvaluationErrorCode::ForbiddenNativePayload,
+        return Err(JsEvaluationError {
+            code: JsEvaluationErrorCode::ForbiddenNativePayload,
             message: format!(
                 "Hermes AOT module assetName \"{asset_name}\" must not reference a native payload."
             ),
@@ -972,16 +972,16 @@ fn validate_hermes_hbc_request(request: &JscEvaluationRequest) -> Result<(), Jsc
         });
     }
     if !is_supported_hermes_module_asset(asset_name) {
-        return Err(JscEvaluationError {
-            code: JscEvaluationErrorCode::UnsupportedModuleAsset,
+        return Err(JsEvaluationError {
+            code: JsEvaluationErrorCode::UnsupportedModuleAsset,
             message: format!("Hermes AOT module assetName \"{asset_name}\" must reference a .hbc or JS module asset."),
             asset_name: Some(asset_name.to_string()),
             detail: None,
         });
     }
     if request.module.bytes.len() as u64 > request.limits.max_module_bytes {
-        return Err(JscEvaluationError {
-            code: JscEvaluationErrorCode::ModuleTooLarge,
+        return Err(JsEvaluationError {
+            code: JsEvaluationErrorCode::ModuleTooLarge,
             message: format!("Hermes AOT module \"{asset_name}\" exceeds maxModuleBytes."),
             asset_name: Some(asset_name.to_string()),
             detail: Some(format!(
@@ -994,9 +994,9 @@ fn validate_hermes_hbc_request(request: &JscEvaluationRequest) -> Result<(), Jsc
     Ok(())
 }
 
-fn parse_prelude_json<T: for<'de> Deserialize<'de>>(json: &str) -> Result<T, JscEvaluationError> {
-    serde_json::from_str(json).map_err(|err| JscEvaluationError {
-        code: JscEvaluationErrorCode::EvaluationFailed,
+fn parse_prelude_json<T: for<'de> Deserialize<'de>>(json: &str) -> Result<T, JsEvaluationError> {
+    serde_json::from_str(json).map_err(|err| JsEvaluationError {
+        code: JsEvaluationErrorCode::EvaluationFailed,
         message: "Failed decoding Hermes AOT prelude response.".to_string(),
         asset_name: None,
         detail: Some(err.to_string()),
@@ -1017,7 +1017,7 @@ struct PreludeCounts {
 struct PreludeEvalReply {
     ok: bool,
     #[serde(default)]
-    code: Option<JscEvaluationErrorCode>,
+    code: Option<JsEvaluationErrorCode>,
     #[serde(default)]
     message: Option<String>,
     #[serde(default)]
@@ -1025,11 +1025,9 @@ struct PreludeEvalReply {
 }
 
 impl PreludeEvalReply {
-    fn into_error(self, asset_name: Option<String>) -> JscEvaluationError {
-        JscEvaluationError {
-            code: self
-                .code
-                .unwrap_or(JscEvaluationErrorCode::EvaluationFailed),
+    fn into_error(self, asset_name: Option<String>) -> JsEvaluationError {
+        JsEvaluationError {
+            code: self.code.unwrap_or(JsEvaluationErrorCode::EvaluationFailed),
             message: self
                 .message
                 .unwrap_or_else(|| "Hermes AOT evaluation failed.".to_string()),
@@ -1046,7 +1044,7 @@ struct PreludeExportReply {
     #[serde(default)]
     value_json: Option<String>,
     #[serde(default)]
-    code: Option<JscEvaluationErrorCode>,
+    code: Option<JsEvaluationErrorCode>,
     #[serde(default)]
     message: Option<String>,
     #[serde(default)]
@@ -1054,11 +1052,9 @@ struct PreludeExportReply {
 }
 
 impl PreludeExportReply {
-    fn into_error(self) -> JscEvaluationError {
-        JscEvaluationError {
-            code: self
-                .code
-                .unwrap_or(JscEvaluationErrorCode::EvaluationFailed),
+    fn into_error(self) -> JsEvaluationError {
+        JsEvaluationError {
+            code: self.code.unwrap_or(JsEvaluationErrorCode::EvaluationFailed),
             message: self
                 .message
                 .unwrap_or_else(|| "Hermes AOT export call failed.".to_string()),
@@ -1073,9 +1069,9 @@ impl PreludeExportReply {
 struct PreludeFactoryReply {
     ok: bool,
     #[serde(default)]
-    steps: Option<Vec<JscGameStepDescriptor>>,
+    steps: Option<Vec<JsGameStepDescriptor>>,
     #[serde(default)]
-    code: Option<JscEvaluationErrorCode>,
+    code: Option<JsEvaluationErrorCode>,
     #[serde(default)]
     message: Option<String>,
     #[serde(default)]
@@ -1083,11 +1079,9 @@ struct PreludeFactoryReply {
 }
 
 impl PreludeFactoryReply {
-    fn into_error(self) -> JscEvaluationError {
-        JscEvaluationError {
-            code: self
-                .code
-                .unwrap_or(JscEvaluationErrorCode::EvaluationFailed),
+    fn into_error(self) -> JsEvaluationError {
+        JsEvaluationError {
+            code: self.code.unwrap_or(JsEvaluationErrorCode::EvaluationFailed),
             message: self
                 .message
                 .unwrap_or_else(|| "Hermes AOT GameStep factory failed.".to_string()),
@@ -1102,19 +1096,19 @@ impl PreludeFactoryReply {
 struct PreludeStepRunReply {
     ok: bool,
     #[serde(default)]
-    commands: Option<Vec<JscGameStepCommand>>,
+    commands: Option<Vec<JsGameStepCommand>>,
     #[serde(default)]
-    pending_wait: Option<JscGameStepWaitRequest>,
+    pending_wait: Option<JsGameStepWaitRequest>,
     #[serde(default)]
-    pending_translation: Option<JscGameStepTranslationRequest>,
+    pending_translation: Option<JsGameStepTranslationRequest>,
     #[serde(default)]
-    pending_pipeline_emit: Option<JscGameStepPipelineEmitRequest>,
+    pending_pipeline_emit: Option<JsGameStepPipelineEmitRequest>,
     #[serde(default)]
-    pending_helper_call: Option<JscGameStepHelperCallRequest>,
+    pending_helper_call: Option<JsGameStepHelperCallRequest>,
     #[serde(default)]
-    pipeline_subscriptions: Option<Vec<JscPipelineSubscriptionChange>>,
+    pipeline_subscriptions: Option<Vec<JsPipelineSubscriptionChange>>,
     #[serde(default)]
-    code: Option<JscEvaluationErrorCode>,
+    code: Option<JsEvaluationErrorCode>,
     #[serde(default)]
     message: Option<String>,
     #[serde(default)]
@@ -1122,10 +1116,10 @@ struct PreludeStepRunReply {
 }
 
 impl PreludeStepRunReply {
-    fn into_result(self) -> JscGameStepRunResult {
+    fn into_result(self) -> JsGameStepRunResult {
         if !self.ok {
-            return Err(JscEvaluationError {
-                code: self.code.unwrap_or(JscEvaluationErrorCode::StepRunFailed),
+            return Err(JsEvaluationError {
+                code: self.code.unwrap_or(JsEvaluationErrorCode::StepRunFailed),
                 message: self
                     .message
                     .unwrap_or_else(|| "Hermes AOT GameStep run failed.".to_string()),
@@ -1136,15 +1130,15 @@ impl PreludeStepRunReply {
         let commands = self.commands.unwrap_or_default();
         let subscriptions = self.pipeline_subscriptions.unwrap_or_default();
         let resp = if let Some(wait) = self.pending_wait {
-            JscGameStepRunResponse::pending(commands, wait)
+            JsGameStepRunResponse::pending(commands, wait)
         } else if let Some(tr) = self.pending_translation {
-            JscGameStepRunResponse::pending_translation(commands, tr)
+            JsGameStepRunResponse::pending_translation(commands, tr)
         } else if let Some(pe) = self.pending_pipeline_emit {
-            JscGameStepRunResponse::pending_pipeline_emit(commands, pe)
+            JsGameStepRunResponse::pending_pipeline_emit(commands, pe)
         } else if let Some(hc) = self.pending_helper_call {
-            JscGameStepRunResponse::pending_helper_call(commands, hc)
+            JsGameStepRunResponse::pending_helper_call(commands, hc)
         } else {
-            JscGameStepRunResponse::success(commands)
+            JsGameStepRunResponse::success(commands)
         };
         Ok(resp.with_pipeline_subscriptions(subscriptions))
     }
@@ -1155,11 +1149,11 @@ impl PreludeStepRunReply {
 struct PreludeListenerReply {
     ok: bool,
     #[serde(default)]
-    commands: Option<Vec<JscGameStepCommand>>,
+    commands: Option<Vec<JsGameStepCommand>>,
     #[serde(default)]
-    pipeline_subscriptions: Option<Vec<JscPipelineSubscriptionChange>>,
+    pipeline_subscriptions: Option<Vec<JsPipelineSubscriptionChange>>,
     #[serde(default)]
-    code: Option<JscEvaluationErrorCode>,
+    code: Option<JsEvaluationErrorCode>,
     #[serde(default)]
     message: Option<String>,
     #[serde(default)]
@@ -1167,11 +1161,9 @@ struct PreludeListenerReply {
 }
 
 impl PreludeListenerReply {
-    fn into_error(self) -> JscEvaluationError {
-        JscEvaluationError {
-            code: self
-                .code
-                .unwrap_or(JscEvaluationErrorCode::EvaluationFailed),
+    fn into_error(self) -> JsEvaluationError {
+        JsEvaluationError {
+            code: self.code.unwrap_or(JsEvaluationErrorCode::EvaluationFailed),
             message: self
                 .message
                 .unwrap_or_else(|| "Hermes AOT pipeline listener dispatch failed.".to_string()),
@@ -1187,7 +1179,7 @@ mod bridge_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::jsc::{JscRuntimeModuleKind, JscRuntimeModuleRecord};
+    use crate::js::{JsRuntimeModuleKind, JsRuntimeModuleRecord};
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::process::Command;
@@ -1266,13 +1258,13 @@ mod tests {
             .evaluate_resident_bytecode(
                 resident_app_bytecode().into(),
                 "demo.native.aot",
-                &JscSandboxLimits::default(),
+                &JsSandboxLimits::default(),
             )
             .expect("embedded bytecode should evaluate");
         let ns_id = eval.module_namespace_id.unwrap();
 
         let boot = evaluator
-            .call_module_export(&JscModuleExportCallRequest {
+            .call_module_export(&JsModuleExportCallRequest {
                 module_namespace_id: ns_id.clone(),
                 export_name: "bootstrap".into(),
                 args_json: Some("[]".into()),
@@ -1288,7 +1280,7 @@ mod tests {
             .contains("\"proxyCount\":\"42\""));
 
         let stored = evaluator
-            .call_module_export(&JscModuleExportCallRequest {
+            .call_module_export(&JsModuleExportCallRequest {
                 module_namespace_id: ns_id.clone(),
                 export_name: "writeAndReadStorage".into(),
                 args_json: Some("[\"slot-1\",\"saved-ok\"]".into()),
@@ -1314,7 +1306,7 @@ mod tests {
             .contains("\"intentType\":\"ui/intent\""));
 
         evaluator
-            .call_module_export(&JscModuleExportCallRequest {
+            .call_module_export(&JsModuleExportCallRequest {
                 module_namespace_id: ns_id.clone(),
                 export_name: "scheduleDelayedPing".into(),
                 args_json: Some("[0]".into()),
@@ -1327,7 +1319,7 @@ mod tests {
         assert_eq!(timer_msgs[0].event, "timer/fired");
 
         evaluator
-            .call_module_export(&JscModuleExportCallRequest {
+            .call_module_export(&JsModuleExportCallRequest {
                 module_namespace_id: ns_id,
                 export_name: "destroy".into(),
                 args_json: Some("[]".into()),
@@ -1340,19 +1332,19 @@ mod tests {
         let mut evaluator = HermesAotEvaluator::new().unwrap();
         let plain_js = b"export function hello() { return 1; }";
         let err = evaluator
-            .evaluate_module(&JscEvaluationRequest {
-                module: JscRuntimeModuleRecord {
+            .evaluate_module(&JsEvaluationRequest {
+                module: JsRuntimeModuleRecord {
                     asset_name: "scripts/plain.js".into(),
                     bundle_name: "runtime.pkg".into(),
                     package_id: "runtime.pkg".into(),
-                    kind: JscRuntimeModuleKind::Script,
+                    kind: JsRuntimeModuleKind::Script,
                     code: String::from_utf8_lossy(plain_js).into_owned(),
                     bytes: plain_js.to_vec(),
                 },
-                limits: JscSandboxLimits::default(),
+                limits: JsSandboxLimits::default(),
             })
             .expect_err("Hermes AOT must reject plain-text JS");
-        assert_eq!(err.code, JscEvaluationErrorCode::UnsupportedModuleAsset);
+        assert_eq!(err.code, JsEvaluationErrorCode::UnsupportedModuleAsset);
     }
 
     #[test]
@@ -1379,16 +1371,16 @@ mod tests {
 
         let mut evaluator = HermesAotEvaluator::new().unwrap();
         let eval = evaluator
-            .evaluate_module(&JscEvaluationRequest {
-                module: JscRuntimeModuleRecord {
+            .evaluate_module(&JsEvaluationRequest {
+                module: JsRuntimeModuleRecord {
                     asset_name: "scripts/chapter.hbc".into(),
                     bundle_name: "runtime.ch2".into(),
                     package_id: "runtime.ch2".into(),
-                    kind: JscRuntimeModuleKind::Script,
+                    kind: JsRuntimeModuleKind::Script,
                     code: String::new(),
                     bytes: hbc,
                 },
-                limits: JscSandboxLimits {
+                limits: JsSandboxLimits {
                     max_module_bytes: 1024 * 1024,
                     max_execution_time_ms: 2000,
                 },
@@ -1398,7 +1390,7 @@ mod tests {
         assert_eq!(evaluator.namespace_count(), 1);
 
         let factory = evaluator
-            .call_game_step_factory(&JscGameStepFactoryCallRequest {
+            .call_game_step_factory(&JsGameStepFactoryCallRequest {
                 module_namespace_id: ns_id.clone(),
                 export_name: "default".into(),
                 scope_json: Some("{\"route\":\"true-end\"}".into()),
@@ -1410,7 +1402,7 @@ mod tests {
 
         // 1. Suspends on ctx.t
         let run1 = evaluator
-            .call_game_step_run(&JscGameStepRunRequest {
+            .call_game_step_run(&JsGameStepRunRequest {
                 run_handle_id: steps[0].run_handle_id.clone(),
                 ctx_json: Some("{\"stepId\":\"step.aot.1\"}".into()),
             })
@@ -1420,7 +1412,7 @@ mod tests {
 
         // 2. Resume translation -> records showDialogue -> suspends on helper call
         let run2 = evaluator
-            .resume_game_step_run(&JscGameStepResumeRequest {
+            .resume_game_step_run(&JsGameStepResumeRequest {
                 resume_handle_id: tr.resume_handle_id,
                 payload_json: Some("\"Hello, Rin!\"".into()),
             })
@@ -1435,7 +1427,7 @@ mod tests {
 
         // 3. Resume helper -> suspends on waitFor('choice/select')
         let run3 = evaluator
-            .resume_game_step_run(&JscGameStepResumeRequest {
+            .resume_game_step_run(&JsGameStepResumeRequest {
                 resume_handle_id: hc.resume_handle_id,
                 payload_json: Some("null".into()),
             })
@@ -1445,7 +1437,7 @@ mod tests {
 
         // Non-matching waitFor payload keeps waiting
         let run3_retry = evaluator
-            .resume_game_step_run(&JscGameStepResumeRequest {
+            .resume_game_step_run(&JsGameStepResumeRequest {
                 resume_handle_id: wait.resume_handle_id,
                 payload_json: Some("{\"id\":\"wrong\"}".into()),
             })
@@ -1456,7 +1448,7 @@ mod tests {
 
         // Matching waitFor payload -> suspends on pipeline.emit
         let run4 = evaluator
-            .resume_game_step_run(&JscGameStepResumeRequest {
+            .resume_game_step_run(&JsGameStepResumeRequest {
                 resume_handle_id: wait2.resume_handle_id,
                 payload_json: Some("{\"id\":\"c1\"}".into()),
             })
@@ -1468,7 +1460,7 @@ mod tests {
 
         // 4. Resume pipeline.emit -> emits gotoScene and finishes!
         let run5 = evaluator
-            .resume_game_step_run(&JscGameStepResumeRequest {
+            .resume_game_step_run(&JsGameStepResumeRequest {
                 resume_handle_id: pe.resume_handle_id,
                 payload_json: None,
             })
@@ -1489,16 +1481,16 @@ mod tests {
             compile_test_hbc(r#"(() => ({ spin() { while (true) {} } }))()"#, "watchdog");
         let mut evaluator = HermesAotEvaluator::new_with_max_heap_bytes(64 << 20).unwrap();
         let ns_id = evaluator
-            .evaluate_module(&JscEvaluationRequest {
-                module: JscRuntimeModuleRecord {
+            .evaluate_module(&JsEvaluationRequest {
+                module: JsRuntimeModuleRecord {
                     asset_name: "scripts/loop.hbc".into(),
                     bundle_name: "sandbox".into(),
                     package_id: "sandbox".into(),
-                    kind: JscRuntimeModuleKind::Script,
+                    kind: JsRuntimeModuleKind::Script,
                     code: String::new(),
                     bytes: loop_hbc,
                 },
-                limits: JscSandboxLimits {
+                limits: JsSandboxLimits {
                     max_module_bytes: 1024 * 1024,
                     max_execution_time_ms: 40,
                 },
@@ -1508,13 +1500,13 @@ mod tests {
             .unwrap();
 
         let err = evaluator
-            .call_module_export(&JscModuleExportCallRequest {
+            .call_module_export(&JsModuleExportCallRequest {
                 module_namespace_id: ns_id,
                 export_name: "spin".into(),
                 args_json: None,
             })
             .expect_err("watchdog must terminate runaway loop");
-        assert_eq!(err.code, JscEvaluationErrorCode::EvaluationFailed);
+        assert_eq!(err.code, JsEvaluationErrorCode::EvaluationFailed);
 
         // Exercise parallel independent runtime creation/destruction across threads.
         let echo_hbc = std::sync::Arc::new(compile_test_hbc(
@@ -1528,22 +1520,22 @@ mod tests {
                 for i in 0..25 {
                     let mut vm = HermesAotEvaluator::new_with_max_heap_bytes(32 << 20).unwrap();
                     let ns = vm
-                        .evaluate_module(&JscEvaluationRequest {
-                            module: JscRuntimeModuleRecord {
+                        .evaluate_module(&JsEvaluationRequest {
+                            module: JsRuntimeModuleRecord {
                                 asset_name: "scripts/ping.hbc".into(),
                                 bundle_name: "b".into(),
                                 package_id: "p".into(),
-                                kind: JscRuntimeModuleKind::Script,
+                                kind: JsRuntimeModuleKind::Script,
                                 code: String::new(),
                                 bytes: (*hbc).clone(),
                             },
-                            limits: JscSandboxLimits::default(),
+                            limits: JsSandboxLimits::default(),
                         })
                         .unwrap()
                         .module_namespace_id
                         .unwrap();
                     let val = vm
-                        .call_module_export(&JscModuleExportCallRequest {
+                        .call_module_export(&JsModuleExportCallRequest {
                             module_namespace_id: ns,
                             export_name: "ping".into(),
                             args_json: Some(format!("[{}]", t * 100 + i)),
@@ -1575,13 +1567,13 @@ mod tests {
                 .evaluate_resident_bytecode(
                     resident_app_bytecode().into(),
                     "demo.recreate",
-                    &JscSandboxLimits::default(),
+                    &JsSandboxLimits::default(),
                 )
                 .expect("embedded bytecode should evaluate in a fresh runtime")
                 .module_namespace_id
                 .unwrap();
             let boot = evaluator
-                .call_module_export(&JscModuleExportCallRequest {
+                .call_module_export(&JsModuleExportCallRequest {
                     module_namespace_id: ns_id.clone(),
                     export_name: "bootstrap".into(),
                     args_json: Some("[]".into()),
@@ -1592,7 +1584,7 @@ mod tests {
             assert_eq!(msgs.len(), 1);
             assert!(msgs[0].payload_json.contains("\"proxyCount\":\"42\""));
             let read_back = evaluator
-                .call_module_export(&JscModuleExportCallRequest {
+                .call_module_export(&JsModuleExportCallRequest {
                     module_namespace_id: ns_id.clone(),
                     export_name: "writeAndReadStorage".into(),
                     args_json: Some("[\"k\",\"v\"]".into()),
@@ -1603,7 +1595,7 @@ mod tests {
                 Some(format!("\"cycle-{cycle}\"").as_str())
             );
             evaluator
-                .call_module_export(&JscModuleExportCallRequest {
+                .call_module_export(&JsModuleExportCallRequest {
                     module_namespace_id: ns_id,
                     export_name: "destroy".into(),
                     args_json: Some("[]".into()),
@@ -1638,16 +1630,16 @@ mod tests {
         // Register namespaces 1..=9 with `max_execution_time_ms = 0` (unlimited) under the same package prefix.
         for idx in 1..=9 {
             let ns = evaluator
-                .evaluate_module(&JscEvaluationRequest {
-                    module: JscRuntimeModuleRecord {
+                .evaluate_module(&JsEvaluationRequest {
+                    module: JsRuntimeModuleRecord {
                         asset_name: format!("scripts/m{idx}.hbc"),
                         bundle_name: "pkg".into(),
                         package_id: "pkg".into(),
-                        kind: JscRuntimeModuleKind::Script,
+                        kind: JsRuntimeModuleKind::Script,
                         code: String::new(),
                         bytes: benign_hbc.clone(),
                     },
-                    limits: JscSandboxLimits {
+                    limits: JsSandboxLimits {
                         max_module_bytes: 1024 * 1024,
                         max_execution_time_ms: 0,
                     },
@@ -1660,16 +1652,16 @@ mod tests {
 
         // Namespace 10 shares prefix `hermes-hbc:pkg:ns:1` with namespace 1, but has a strict 40ms budget.
         let ns10 = evaluator
-            .evaluate_module(&JscEvaluationRequest {
-                module: JscRuntimeModuleRecord {
+            .evaluate_module(&JsEvaluationRequest {
+                module: JsRuntimeModuleRecord {
                     asset_name: "scripts/m10.hbc".into(),
                     bundle_name: "pkg".into(),
                     package_id: "pkg".into(),
-                    kind: JscRuntimeModuleKind::Script,
+                    kind: JsRuntimeModuleKind::Script,
                     code: String::new(),
                     bytes: runaway_step_hbc,
                 },
-                limits: JscSandboxLimits {
+                limits: JsSandboxLimits {
                     max_module_bytes: 1024 * 1024,
                     max_execution_time_ms: 40,
                 },
@@ -1680,7 +1672,7 @@ mod tests {
         assert!(ns10.ends_with(":ns:10"));
 
         let steps = evaluator
-            .call_game_step_factory(&JscGameStepFactoryCallRequest {
+            .call_game_step_factory(&JsGameStepFactoryCallRequest {
                 module_namespace_id: ns10,
                 export_name: "default".into(),
                 scope_json: None,
@@ -1690,14 +1682,14 @@ mod tests {
             .unwrap();
 
         let err = evaluator
-            .call_game_step_run(&JscGameStepRunRequest {
+            .call_game_step_run(&JsGameStepRunRequest {
                 run_handle_id: steps[0].run_handle_id.clone(),
                 ctx_json: None,
             })
             .expect_err(
                 "ns:10 step handle must enforce ns:10's 40ms watchdog, not ns:1's unlimited budget",
             );
-        assert_eq!(err.code, JscEvaluationErrorCode::StepRunFailed);
+        assert_eq!(err.code, JsEvaluationErrorCode::StepRunFailed);
     }
 
     #[test]
@@ -1744,16 +1736,16 @@ mod tests {
 
         let mut evaluator = HermesAotEvaluator::new().unwrap();
         let ns_id = evaluator
-            .evaluate_module(&JscEvaluationRequest {
-                module: JscRuntimeModuleRecord {
+            .evaluate_module(&JsEvaluationRequest {
+                module: JsRuntimeModuleRecord {
                     asset_name: "scripts/interleaved.hbc".into(),
                     bundle_name: "runtime.interleaved".into(),
                     package_id: "runtime.interleaved".into(),
-                    kind: JscRuntimeModuleKind::Script,
+                    kind: JsRuntimeModuleKind::Script,
                     code: String::new(),
                     bytes: hbc,
                 },
-                limits: JscSandboxLimits::default(),
+                limits: JsSandboxLimits::default(),
             })
             .unwrap()
             .module_namespace_id
@@ -1761,7 +1753,7 @@ mod tests {
 
         let check: serde_json::Value = serde_json::from_str(
             evaluator
-                .call_module_export(&JscModuleExportCallRequest {
+                .call_module_export(&JsModuleExportCallRequest {
                     module_namespace_id: ns_id.clone(),
                     export_name: "checkIsolation".into(),
                     args_json: None,
@@ -1782,7 +1774,7 @@ mod tests {
         assert_eq!(check["img"]["name"], "bg/sky.webp");
 
         let steps = evaluator
-            .call_game_step_factory(&JscGameStepFactoryCallRequest {
+            .call_game_step_factory(&JsGameStepFactoryCallRequest {
                 module_namespace_id: ns_id,
                 export_name: "default".into(),
                 scope_json: None,
@@ -1794,7 +1786,7 @@ mod tests {
 
         // Start Step A -> suspends on user/advance
         let a1 = evaluator
-            .call_game_step_run(&JscGameStepRunRequest {
+            .call_game_step_run(&JsGameStepRunRequest {
                 run_handle_id: steps[0].run_handle_id.clone(),
                 ctx_json: None,
             })
@@ -1804,7 +1796,7 @@ mod tests {
 
         // Start Step B while Step A is suspended -> suspends on user/choice_select
         let b1 = evaluator
-            .call_game_step_run(&JscGameStepRunRequest {
+            .call_game_step_run(&JsGameStepRunRequest {
                 run_handle_id: steps[1].run_handle_id.clone(),
                 ctx_json: None,
             })
@@ -1816,7 +1808,7 @@ mod tests {
 
         // Resume Step A -> resolveQuaText awaits ctx.t('hero.name')
         let a2 = evaluator
-            .resume_game_step_run(&JscGameStepResumeRequest {
+            .resume_game_step_run(&JsGameStepResumeRequest {
                 resume_handle_id: a_wait.resume_handle_id,
                 payload_json: Some("{}".into()),
             })
@@ -1828,7 +1820,7 @@ mod tests {
 
         // Resume Step A translation -> must suspend on Step A's showWithEngine helper (NOT Step B's state!)
         let a3 = evaluator
-            .resume_game_step_run(&JscGameStepResumeRequest {
+            .resume_game_step_run(&JsGameStepResumeRequest {
                 resume_handle_id: a_tr.resume_handle_id,
                 payload_json: Some("\"Rin\"".into()),
             })
@@ -1840,7 +1832,7 @@ mod tests {
 
         // Interleave Step B resume -> Step B must suspend on hideWithEngine independently
         let b2 = evaluator
-            .resume_game_step_run(&JscGameStepResumeRequest {
+            .resume_game_step_run(&JsGameStepResumeRequest {
                 resume_handle_id: b_wait.resume_handle_id,
                 payload_json: Some("{\"choiceId\":\"c1\"}".into()),
             })
@@ -1852,7 +1844,7 @@ mod tests {
 
         // Finish Step A
         let a4 = evaluator
-            .resume_game_step_run(&JscGameStepResumeRequest {
+            .resume_game_step_run(&JsGameStepResumeRequest {
                 resume_handle_id: a_hc.resume_handle_id,
                 payload_json: Some("null".into()),
             })
@@ -1868,7 +1860,7 @@ mod tests {
 
         // Finish Step B
         let b3 = evaluator
-            .resume_game_step_run(&JscGameStepResumeRequest {
+            .resume_game_step_run(&JsGameStepResumeRequest {
                 resume_handle_id: b_hc.resume_handle_id,
                 payload_json: Some("null".into()),
             })
@@ -1885,16 +1877,16 @@ mod tests {
         max_execution_time_ms: u64,
     ) -> String {
         evaluator
-            .evaluate_module(&JscEvaluationRequest {
-                module: JscRuntimeModuleRecord {
+            .evaluate_module(&JsEvaluationRequest {
+                module: JsRuntimeModuleRecord {
                     asset_name: format!("scripts/{tag}.hbc"),
                     bundle_name: "runtime.test".into(),
                     package_id: "runtime.test".into(),
-                    kind: JscRuntimeModuleKind::Script,
+                    kind: JsRuntimeModuleKind::Script,
                     code: String::new(),
                     bytes: compile_test_hbc(js_source, tag),
                 },
-                limits: JscSandboxLimits {
+                limits: JsSandboxLimits {
                     max_module_bytes: 1024 * 1024,
                     max_execution_time_ms,
                 },
@@ -1909,8 +1901,8 @@ mod tests {
         namespace: &str,
         export: &str,
         args: serde_json::Value,
-    ) -> Result<serde_json::Value, JscEvaluationError> {
-        let response = evaluator.call_module_export(&JscModuleExportCallRequest {
+    ) -> Result<serde_json::Value, JsEvaluationError> {
+        let response = evaluator.call_module_export(&JsModuleExportCallRequest {
             module_namespace_id: namespace.into(),
             export_name: export.into(),
             args_json: Some(args.to_string()),
@@ -2030,7 +2022,7 @@ mod tests {
             0,
         );
         let steps = evaluator
-            .call_game_step_factory(&JscGameStepFactoryCallRequest {
+            .call_game_step_factory(&JsGameStepFactoryCallRequest {
                 module_namespace_id: namespace,
                 export_name: "default".into(),
                 scope_json: None,
@@ -2039,7 +2031,7 @@ mod tests {
             .steps
             .unwrap();
         let subscriptions: BTreeMap<String, String> = evaluator
-            .call_game_step_run(&JscGameStepRunRequest {
+            .call_game_step_run(&JsGameStepRunRequest {
                 run_handle_id: steps[0].run_handle_id.clone(),
                 ctx_json: None,
             })
@@ -2050,7 +2042,7 @@ mod tests {
             .map(|change| (change.event, change.subscription_id))
             .collect();
         let mut dispatch = |event: &str| {
-            evaluator.dispatch_pipeline_listener(&JscPipelineListenerDispatchRequest {
+            evaluator.dispatch_pipeline_listener(&JsPipelineListenerDispatchRequest {
                 subscription_id: subscriptions[event].clone(),
                 context_json: serde_json::json!({ "event": { "type": event } }).to_string(),
             })
@@ -2059,7 +2051,7 @@ mod tests {
             let error = dispatch(event).expect_err("a listener cannot suspend");
             assert_eq!(
                 error.code,
-                JscEvaluationErrorCode::UnsupportedStepContextCommand,
+                JsEvaluationErrorCode::UnsupportedStepContextCommand,
                 "{event}"
             );
             assert!(
@@ -2073,7 +2065,7 @@ mod tests {
             assert_eq!(commands[0].method, "gotoScene");
         }
         let error = dispatch("test/throws").unwrap_err();
-        assert_eq!(error.code, JscEvaluationErrorCode::EvaluationFailed);
+        assert_eq!(error.code, JsEvaluationErrorCode::EvaluationFailed);
         assert!(error.detail.unwrap().contains("listener bug"));
     }
 

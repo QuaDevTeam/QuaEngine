@@ -11,8 +11,8 @@ pub(super) fn check_native_runtime_info(
     };
 
     check_required_runtime_field(
-        "jscVersion",
-        native_runtime.jsc_version.as_deref(),
+        "jsEngineVersion",
+        native_runtime.js_engine_version.as_deref(),
         diagnostics,
     );
     check_required_runtime_field(

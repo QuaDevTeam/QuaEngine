@@ -228,7 +228,7 @@ export function createHostInfo(version = '0.1.0'): QuaNativeHostInfo {
       capabilities: CAPABILITIES,
     },
     runtime: {
-      jscVersion: 'test-engine-1',
+      jsEngineVersion: 'test-engine-1',
       nativeRuntimeVersion: '0.1.0',
       assetAdapterVersion: '0.1.0',
       storeAdapterVersion: '0.1.0',
@@ -297,7 +297,7 @@ export function createNativeTargetBundleManifest(
       capabilityManifestHash: CAPABILITY_MANIFEST_HASH,
     },
     nativeRuntime: {
-      jscVersion: 'test-engine-1',
+      jsEngineVersion: 'test-engine-1',
       nativeRuntimeVersion: '0.1.0',
       assetAdapterVersion: '0.1.0',
       storeAdapterVersion: '0.1.0',

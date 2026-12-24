@@ -2,16 +2,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{JscEvaluationRequest, JscRuntimeModuleKind, JscRuntimeModuleRecord};
+use super::{JsEvaluationRequest, JsRuntimeModuleKind, JsRuntimeModuleRecord};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct JscModuleNamespaceRecord {
+pub struct JsModuleNamespaceRecord {
     pub id: String,
     pub package_id: String,
     pub bundle_name: String,
     pub asset_name: String,
-    pub kind: JscRuntimeModuleKind,
+    pub kind: JsRuntimeModuleKind,
     pub module_bytes: u64,
     pub code_bytes: u64,
     pub revision: u64,
@@ -19,7 +19,7 @@ pub struct JscModuleNamespaceRecord {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct JscModuleNamespaceSummary {
+pub struct JsModuleNamespaceSummary {
     pub namespace_count: usize,
     pub package_count: usize,
     pub module_bytes: u64,
@@ -28,12 +28,12 @@ pub struct JscModuleNamespaceSummary {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct JscModuleNamespaceRegistry {
-    namespaces: BTreeMap<String, JscModuleNamespaceRecord>,
+pub struct JsModuleNamespaceRegistry {
+    namespaces: BTreeMap<String, JsModuleNamespaceRecord>,
     revision: u64,
 }
 
-impl JscModuleNamespaceRegistry {
+impl JsModuleNamespaceRegistry {
     pub fn new() -> Self {
         Self::default()
     }
@@ -41,10 +41,10 @@ impl JscModuleNamespaceRegistry {
     pub fn register_evaluated_module(
         &mut self,
         module_namespace_id: impl Into<String>,
-        request: &JscEvaluationRequest,
-    ) -> JscModuleNamespaceRecord {
+        request: &JsEvaluationRequest,
+    ) -> JsModuleNamespaceRecord {
         self.revision += 1;
-        let record = JscModuleNamespaceRecord {
+        let record = JsModuleNamespaceRecord {
             id: module_namespace_id.into(),
             package_id: request.module.package_id.clone(),
             bundle_name: request.module.bundle_name.clone(),
@@ -58,7 +58,7 @@ impl JscModuleNamespaceRegistry {
         record
     }
 
-    pub fn get(&self, id: &str) -> Option<&JscModuleNamespaceRecord> {
+    pub fn get(&self, id: &str) -> Option<&JsModuleNamespaceRecord> {
         self.namespaces.get(id)
     }
 
@@ -74,15 +74,15 @@ impl JscModuleNamespaceRegistry {
         self.namespaces.is_empty()
     }
 
-    pub fn records(&self) -> impl Iterator<Item = &JscModuleNamespaceRecord> {
+    pub fn records(&self) -> impl Iterator<Item = &JsModuleNamespaceRecord> {
         self.namespaces.values()
     }
 
-    pub fn release_namespace(&mut self, id: &str) -> Option<JscModuleNamespaceRecord> {
+    pub fn release_namespace(&mut self, id: &str) -> Option<JsModuleNamespaceRecord> {
         self.namespaces.remove(id)
     }
 
-    pub fn release_package(&mut self, package_id: &str) -> Vec<JscModuleNamespaceRecord> {
+    pub fn release_package(&mut self, package_id: &str) -> Vec<JsModuleNamespaceRecord> {
         let ids = self
             .namespaces
             .values()
@@ -95,15 +95,15 @@ impl JscModuleNamespaceRegistry {
             .collect()
     }
 
-    pub fn clear(&mut self) -> Vec<JscModuleNamespaceRecord> {
+    pub fn clear(&mut self) -> Vec<JsModuleNamespaceRecord> {
         std::mem::take(&mut self.namespaces).into_values().collect()
     }
 
-    pub fn summary(&self) -> JscModuleNamespaceSummary {
+    pub fn summary(&self) -> JsModuleNamespaceSummary {
         summarize(self.namespaces.values())
     }
 
-    pub fn package_summary(&self, package_id: &str) -> JscModuleNamespaceSummary {
+    pub fn package_summary(&self, package_id: &str) -> JsModuleNamespaceSummary {
         summarize(
             self.namespaces
                 .values()
@@ -112,7 +112,7 @@ impl JscModuleNamespaceRegistry {
     }
 }
 
-pub fn jsc_module_namespace_id(module: &JscRuntimeModuleRecord) -> String {
+pub fn js_module_namespace_id(module: &JsRuntimeModuleRecord) -> String {
     format!(
         "{}:{}:{}",
         module.package_id, module.bundle_name, module.asset_name
@@ -120,10 +120,10 @@ pub fn jsc_module_namespace_id(module: &JscRuntimeModuleRecord) -> String {
 }
 
 fn summarize<'a>(
-    records: impl Iterator<Item = &'a JscModuleNamespaceRecord>,
-) -> JscModuleNamespaceSummary {
+    records: impl Iterator<Item = &'a JsModuleNamespaceRecord>,
+) -> JsModuleNamespaceSummary {
     let mut packages = BTreeSet::new();
-    let mut summary = JscModuleNamespaceSummary::default();
+    let mut summary = JsModuleNamespaceSummary::default();
 
     for record in records {
         summary.namespace_count += 1;
@@ -142,18 +142,18 @@ fn summarize<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::jsc::{
-        JscEvaluationRequest, JscRuntimeModuleKind, JscRuntimeModuleRecord, JscSandboxLimits,
+    use crate::js::{
+        JsEvaluationRequest, JsRuntimeModuleKind, JsRuntimeModuleRecord, JsSandboxLimits,
     };
 
     #[test]
     fn registers_package_aware_namespace_records() {
-        let mut registry = JscModuleNamespaceRegistry::new();
+        let mut registry = JsModuleNamespaceRegistry::new();
         let request = request_for_asset("runtime.chapter.native-ui", "scripts/opening.js");
 
-        let record = registry.register_evaluated_module("jsc:module:1", &request);
+        let record = registry.register_evaluated_module("js:module:1", &request);
 
-        assert_eq!(record.id, "jsc:module:1");
+        assert_eq!(record.id, "js:module:1");
         assert_eq!(record.package_id, "runtime.chapter.native-ui");
         assert_eq!(record.asset_name, "scripts/opening.js");
         assert_eq!(record.module_bytes, 3);
@@ -166,13 +166,13 @@ mod tests {
 
     #[test]
     fn updates_existing_namespace_and_tracks_revision() {
-        let mut registry = JscModuleNamespaceRegistry::new();
+        let mut registry = JsModuleNamespaceRegistry::new();
         let first = registry.register_evaluated_module(
-            "jsc:module:1",
+            "js:module:1",
             &request_for_asset("runtime.chapter.native-ui", "scripts/opening.js"),
         );
         let second = registry.register_evaluated_module(
-            "jsc:module:1",
+            "js:module:1",
             &request_for_asset("runtime.chapter.native-ui", "scripts/opening.js"),
         );
 
@@ -185,17 +185,17 @@ mod tests {
 
     #[test]
     fn releases_namespaces_by_package() {
-        let mut registry = JscModuleNamespaceRegistry::new();
+        let mut registry = JsModuleNamespaceRegistry::new();
         let runtime_a = registry.register_evaluated_module(
-            "jsc:a",
+            "js:a",
             &request_for_asset("runtime.chapter.a", "scripts/a.js"),
         );
         let runtime_b = registry.register_evaluated_module(
-            "jsc:b",
+            "js:b",
             &request_for_asset("runtime.chapter.b", "scripts/b.js"),
         );
         registry.register_evaluated_module(
-            "jsc:a-extra",
+            "js:a-extra",
             &request_for_asset("runtime.chapter.a", "scripts/a-extra.js"),
         );
 
@@ -215,17 +215,17 @@ mod tests {
         assert_eq!(registry.summary().total_bytes, 39);
     }
 
-    fn request_for_asset(package_id: &str, asset_name: &str) -> JscEvaluationRequest {
-        JscEvaluationRequest {
-            module: JscRuntimeModuleRecord {
+    fn request_for_asset(package_id: &str, asset_name: &str) -> JsEvaluationRequest {
+        JsEvaluationRequest {
+            module: JsRuntimeModuleRecord {
                 asset_name: asset_name.to_string(),
                 bundle_name: package_id.to_string(),
                 package_id: package_id.to_string(),
-                kind: JscRuntimeModuleKind::Script,
+                kind: JsRuntimeModuleKind::Script,
                 code: "export default function opening() {}".to_string(),
                 bytes: vec![1, 2, 3],
             },
-            limits: JscSandboxLimits::default(),
+            limits: JsSandboxLimits::default(),
         }
     }
 }

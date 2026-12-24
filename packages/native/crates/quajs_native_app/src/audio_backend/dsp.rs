@@ -285,7 +285,11 @@ impl<S: Source> ProcessedSource<S> {
     ) -> Self {
         let input_channels = source.channels().get() as usize;
         // Mono and stereo tracks always emit stereo when tracked so HRTF can engage/move live without restarting.
-        let output_channels = if input_channels <= 2 { 2 } else { input_channels };
+        let output_channels = if input_channels <= 2 {
+            2
+        } else {
+            input_channels
+        };
         let sample_rate = source.sample_rate().get() as f64;
         let mut instance = Self {
             source,
@@ -372,13 +376,18 @@ impl<S: Source> ProcessedSource<S> {
                 sample = filter.sample(sample, &mut history[channel_idx]);
             }
         }
-        if sample.is_finite() { sample } else { 0.0 }
+        if sample.is_finite() {
+            sample
+        } else {
+            0.0
+        }
     }
 }
 impl<S: Source> Iterator for ProcessedSource<S> {
     type Item = rodio::Sample;
     fn next(&mut self) -> Option<Self::Item> {
-        if self.spatial_track_id.is_some() && self.output_channels == 2 && self.input_channels <= 2 {
+        if self.spatial_track_id.is_some() && self.output_channels == 2 && self.input_channels <= 2
+        {
             if let Some(right) = self.pending_right.take() {
                 self.frames += 1;
                 return Some(right);

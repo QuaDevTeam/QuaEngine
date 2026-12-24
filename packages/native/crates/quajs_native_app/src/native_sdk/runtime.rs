@@ -5,7 +5,7 @@ use crate::{
 };
 use quajs_native_runtime::{
     dispatch_native_host_api_request, HermesAotEvaluator, InMemoryNativeHostApi,
-    JscModuleEvaluator, JscModuleExportCallRequest, JscSandboxLimits, NativeHostApi,
+    JsModuleEvaluator, JsModuleExportCallRequest, JsSandboxLimits, NativeHostApi,
     NativeHostApiRequest, NativeRendererIntent,
 };
 use quajs_wgpu_renderer::{
@@ -193,7 +193,7 @@ impl Session {
             .ok_or_else(|| format!("Missing {RUNTIME_FILE}"))?;
         let mut evaluator = HermesAotEvaluator::new().map_err(err)?;
         let response = evaluator
-            .evaluate_resident_bytecode(runtime.into(), &module_id, &JscSandboxLimits::default())
+            .evaluate_resident_bytecode(runtime.into(), &module_id, &JsSandboxLimits::default())
             .map_err(err)?;
         let namespace = response
             .module_namespace_id
@@ -224,7 +224,7 @@ impl Session {
     }
     fn call(&mut self, export: &str, args: Value) -> Result<Option<String>, String> {
         self.evaluator
-            .call_module_export(&JscModuleExportCallRequest {
+            .call_module_export(&JsModuleExportCallRequest {
                 module_namespace_id: self.namespace.clone(),
                 export_name: export.into(),
                 args_json: Some(args.to_string()),

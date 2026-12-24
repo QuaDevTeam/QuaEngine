@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   createNativeHostApiFromBridge,
-  createNativeJscEvaluationRequest,
+  createNativeJsEvaluationRequest,
   createNativeRendererIntent,
 } from '../../src'
 import { createHostInfo } from './helpers'
@@ -10,7 +10,7 @@ describe('native host bridge adapter contracts', () => {
   it('adapts host bridge dispatchers to the QuaNativeHostApi shape', async () => {
     const requests: unknown[] = []
     const namespaceRecord = {
-      id: 'jsc:module:1',
+      id: 'js:module:1',
       packageId: 'runtime.chapter.native-ui',
       bundleName: 'runtime.chapter.native-ui',
       assetName: 'scripts/opening.js',
@@ -56,22 +56,22 @@ describe('native host bridge adapter contracts', () => {
           return { ok: true, payload: { type: 'hash', value: 'sha256:test' } }
         case 'verifySignature':
           return { ok: true, payload: { type: 'signatureValid', value: true } }
-        case 'evaluateJscModule':
+        case 'evaluateJsModule':
           return {
             ok: true,
             payload: {
-              type: 'jscEvaluation',
+              type: 'jsEvaluation',
               value: {
                 ok: true,
                 moduleNamespaceId: `${request.params.module.packageId}:${request.params.module.assetName}`,
               },
             },
           }
-        case 'callJscModuleExport':
+        case 'callJsModuleExport':
           return {
             ok: true,
             payload: {
-              type: 'jscExportCall',
+              type: 'jsExportCall',
               value: {
                 ok: true,
                 valueJson: JSON.stringify({
@@ -82,11 +82,11 @@ describe('native host bridge adapter contracts', () => {
               },
             },
           }
-        case 'callJscGameStepFactory':
+        case 'callJsGameStepFactory':
           return {
             ok: true,
             payload: {
-              type: 'jscGameStepFactoryCall',
+              type: 'jsGameStepFactoryCall',
               value: {
                 ok: true,
                 steps: [{
@@ -100,11 +100,11 @@ describe('native host bridge adapter contracts', () => {
               },
             },
           }
-        case 'callJscGameStepRun':
+        case 'callJsGameStepRun':
           return {
             ok: true,
             payload: {
-              type: 'jscGameStepRun',
+              type: 'jsGameStepRun',
               value: {
                 ok: true,
                 commands: [{
@@ -115,11 +115,11 @@ describe('native host bridge adapter contracts', () => {
               },
             },
           }
-        case 'resumeJscGameStepRun':
+        case 'resumeJsGameStepRun':
           return {
             ok: true,
             payload: {
-              type: 'jscGameStepRun',
+              type: 'jsGameStepRun',
               value: {
                 ok: true,
                 commands: [{
@@ -130,11 +130,11 @@ describe('native host bridge adapter contracts', () => {
               },
             },
           }
-        case 'releaseJscModuleNamespace':
+        case 'releaseJsModuleNamespace':
           return {
             ok: true,
             payload: {
-              type: 'jscNamespace',
+              type: 'jsNamespace',
               value: request.params.moduleNamespaceId === 'missing'
                 ? null
                 : {
@@ -143,27 +143,27 @@ describe('native host bridge adapter contracts', () => {
                   },
             },
           }
-        case 'releaseJscPackageNamespaces':
+        case 'releaseJsPackageNamespaces':
           return {
             ok: true,
             payload: {
-              type: 'jscNamespaces',
+              type: 'jsNamespaces',
               value: [namespaceRecord],
             },
           }
-        case 'getJscNamespaceSummary':
+        case 'getJsNamespaceSummary':
           return {
             ok: true,
             payload: {
-              type: 'jscNamespaceSummary',
+              type: 'jsNamespaceSummary',
               value: namespaceSummary,
             },
           }
-        case 'getJscPackageNamespaceSummary':
+        case 'getJsPackageNamespaceSummary':
           return {
             ok: true,
             payload: {
-              type: 'jscNamespaceSummary',
+              type: 'jsNamespaceSummary',
               value: request.params.packageId === namespaceRecord.packageId
                 ? namespaceSummary
                 : {
@@ -192,7 +192,7 @@ describe('native host bridge adapter contracts', () => {
       signature: new Uint8Array([2]),
       algorithm: 'ecdsa-p384-sha384',
     })).resolves.toBe(true)
-    await expect(host.evaluateJscModule?.(createNativeJscEvaluationRequest({
+    await expect(host.evaluateJsModule?.(createNativeJsEvaluationRequest({
       assetName: 'scripts/opening.js',
       bundleName: 'runtime.chapter.native-ui',
       bytes: new Uint8Array([1, 2, 3]),
@@ -203,28 +203,28 @@ describe('native host bridge adapter contracts', () => {
       ok: true,
       moduleNamespaceId: 'runtime.chapter.native-ui:scripts/opening.js',
     })
-    await expect(host.callJscModuleExport?.({
-      moduleNamespaceId: 'jsc:module:1',
+    await expect(host.callJsModuleExport?.({
+      moduleNamespaceId: 'js:module:1',
       exportName: 'default',
       argsJson: '[{"scene":"opening"}]',
     })).resolves.toEqual({
       ok: true,
-      valueJson: '{"namespace":"jsc:module:1","exportName":"default","args":[{"scene":"opening"}]}',
+      valueJson: '{"namespace":"js:module:1","exportName":"default","args":[{"scene":"opening"}]}',
     })
-    await expect(host.callJscGameStepFactory?.({
-      moduleNamespaceId: 'jsc:module:1',
+    await expect(host.callJsGameStepFactory?.({
+      moduleNamespaceId: 'js:module:1',
       exportName: 'default',
       scopeJson: '{"title":"Opening"}',
     })).resolves.toEqual({
       ok: true,
       steps: [{
         uuid: 'intro.1',
-        runHandleId: 'jsc:module:1:run:1',
+        runHandleId: 'js:module:1:run:1',
         metadataJson: '{"exportName":"default","scope":{"title":"Opening"}}',
       }],
     })
-    await expect(host.callJscGameStepRun?.({
-      runHandleId: 'jsc:module:1:run:1',
+    await expect(host.callJsGameStepRun?.({
+      runHandleId: 'js:module:1:run:1',
       ctxJson: '{"stepId":"intro.1"}',
     })).resolves.toEqual({
       ok: true,
@@ -234,8 +234,8 @@ describe('native host bridge adapter contracts', () => {
         argsJson: '[]',
       }],
     })
-    await expect(host.resumeJscGameStepRun?.({
-      resumeHandleId: 'jsc:resume:1',
+    await expect(host.resumeJsGameStepRun?.({
+      resumeHandleId: 'js:resume:1',
       payloadJson: '{"choiceId":"go"}',
     })).resolves.toEqual({
       ok: true,
@@ -245,12 +245,12 @@ describe('native host bridge adapter contracts', () => {
         argsJson: '[]',
       }],
     })
-    await expect(host.releaseJscModuleNamespace?.('jsc:module:1')).resolves.toEqual(namespaceRecord)
-    await expect(host.releaseJscModuleNamespace?.('missing')).resolves.toBeUndefined()
-    await expect(host.releaseJscPackageNamespaces?.('runtime.chapter.native-ui')).resolves.toEqual([namespaceRecord])
-    await expect(host.getJscNamespaceSummary?.()).resolves.toEqual(namespaceSummary)
-    await expect(host.getJscPackageNamespaceSummary?.('runtime.chapter.native-ui')).resolves.toEqual(namespaceSummary)
-    await expect(host.getJscPackageNamespaceSummary?.('runtime.other')).resolves.toEqual({
+    await expect(host.releaseJsModuleNamespace?.('js:module:1')).resolves.toEqual(namespaceRecord)
+    await expect(host.releaseJsModuleNamespace?.('missing')).resolves.toBeUndefined()
+    await expect(host.releaseJsPackageNamespaces?.('runtime.chapter.native-ui')).resolves.toEqual([namespaceRecord])
+    await expect(host.getJsNamespaceSummary?.()).resolves.toEqual(namespaceSummary)
+    await expect(host.getJsPackageNamespaceSummary?.('runtime.chapter.native-ui')).resolves.toEqual(namespaceSummary)
+    await expect(host.getJsPackageNamespaceSummary?.('runtime.other')).resolves.toEqual({
       namespaceCount: 0,
       packageCount: 0,
       moduleBytes: 0,
@@ -264,41 +264,41 @@ describe('native host bridge adapter contracts', () => {
     expect(requests).toEqual(expect.arrayContaining([
       { method: 'readAssetBytes', params: { url: 'images/bg.png' } },
       { method: 'writeStorage', params: { key: 'profile/save-1', value: [7, 8] } },
-      expect.objectContaining({ method: 'evaluateJscModule' }),
+      expect.objectContaining({ method: 'evaluateJsModule' }),
       {
-        method: 'callJscModuleExport',
+        method: 'callJsModuleExport',
         params: {
-          moduleNamespaceId: 'jsc:module:1',
+          moduleNamespaceId: 'js:module:1',
           exportName: 'default',
           argsJson: '[{"scene":"opening"}]',
         },
       },
       {
-        method: 'callJscGameStepFactory',
+        method: 'callJsGameStepFactory',
         params: {
-          moduleNamespaceId: 'jsc:module:1',
+          moduleNamespaceId: 'js:module:1',
           exportName: 'default',
           scopeJson: '{"title":"Opening"}',
         },
       },
       {
-        method: 'callJscGameStepRun',
+        method: 'callJsGameStepRun',
         params: {
-          runHandleId: 'jsc:module:1:run:1',
+          runHandleId: 'js:module:1:run:1',
           ctxJson: '{"stepId":"intro.1"}',
         },
       },
       {
-        method: 'resumeJscGameStepRun',
+        method: 'resumeJsGameStepRun',
         params: {
-          resumeHandleId: 'jsc:resume:1',
+          resumeHandleId: 'js:resume:1',
           payloadJson: '{"choiceId":"go"}',
         },
       },
-      { method: 'releaseJscModuleNamespace', params: { moduleNamespaceId: 'jsc:module:1' } },
-      { method: 'releaseJscPackageNamespaces', params: { packageId: 'runtime.chapter.native-ui' } },
-      { method: 'getJscNamespaceSummary' },
-      { method: 'getJscPackageNamespaceSummary', params: { packageId: 'runtime.chapter.native-ui' } },
+      { method: 'releaseJsModuleNamespace', params: { moduleNamespaceId: 'js:module:1' } },
+      { method: 'releaseJsPackageNamespaces', params: { packageId: 'runtime.chapter.native-ui' } },
+      { method: 'getJsNamespaceSummary' },
+      { method: 'getJsPackageNamespaceSummary', params: { packageId: 'runtime.chapter.native-ui' } },
       { method: 'drainRendererIntents' },
       { method: 'emitRendererIntent', params: { type: 'ui/intent', payloadJson: '{"action":"close"}' } },
     ]))

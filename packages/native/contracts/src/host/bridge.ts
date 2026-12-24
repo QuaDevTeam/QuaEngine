@@ -78,45 +78,45 @@ export function createNativeHostApiFromBridge(dispatch: NativeHostBridgeDispatch
       method: 'verifySignature',
       params: createNativeSignatureVerifyWireRequest(request),
     }, 'signatureValid'),
-    evaluateJscModule: request => call({
-      method: 'evaluateJscModule',
+    evaluateJsModule: request => call({
+      method: 'evaluateJsModule',
       params: request,
-    }, 'jscEvaluation'),
-    callJscModuleExport: request => call({
-      method: 'callJscModuleExport',
+    }, 'jsEvaluation'),
+    callJsModuleExport: request => call({
+      method: 'callJsModuleExport',
       params: request,
-    }, 'jscExportCall'),
-    callJscGameStepFactory: request => call({
-      method: 'callJscGameStepFactory',
+    }, 'jsExportCall'),
+    callJsGameStepFactory: request => call({
+      method: 'callJsGameStepFactory',
       params: request,
-    }, 'jscGameStepFactoryCall'),
-    callJscGameStepRun: request => call({
-      method: 'callJscGameStepRun',
+    }, 'jsGameStepFactoryCall'),
+    callJsGameStepRun: request => call({
+      method: 'callJsGameStepRun',
       params: request,
-    }, 'jscGameStepRun'),
-    resumeJscGameStepRun: request => call({
-      method: 'resumeJscGameStepRun',
+    }, 'jsGameStepRun'),
+    resumeJsGameStepRun: request => call({
+      method: 'resumeJsGameStepRun',
       params: request,
-    }, 'jscGameStepRun'),
-    dispatchJscPipelineListener: request => call({
-      method: 'dispatchJscPipelineListener',
+    }, 'jsGameStepRun'),
+    dispatchJsPipelineListener: request => call({
+      method: 'dispatchJsPipelineListener',
       params: request,
-    }, 'jscPipelineListenerDispatch'),
-    releaseJscModuleNamespace: moduleNamespaceId => call({
-      method: 'releaseJscModuleNamespace',
+    }, 'jsPipelineListenerDispatch'),
+    releaseJsModuleNamespace: moduleNamespaceId => call({
+      method: 'releaseJsModuleNamespace',
       params: { moduleNamespaceId },
-    }, 'jscNamespace').then(value => value ?? undefined),
-    releaseJscPackageNamespaces: packageId => call({
-      method: 'releaseJscPackageNamespaces',
+    }, 'jsNamespace').then(value => value ?? undefined),
+    releaseJsPackageNamespaces: packageId => call({
+      method: 'releaseJsPackageNamespaces',
       params: { packageId },
-    }, 'jscNamespaces'),
-    getJscNamespaceSummary: () => call({
-      method: 'getJscNamespaceSummary',
-    }, 'jscNamespaceSummary'),
-    getJscPackageNamespaceSummary: packageId => call({
-      method: 'getJscPackageNamespaceSummary',
+    }, 'jsNamespaces'),
+    getJsNamespaceSummary: () => call({
+      method: 'getJsNamespaceSummary',
+    }, 'jsNamespaceSummary'),
+    getJsPackageNamespaceSummary: packageId => call({
+      method: 'getJsPackageNamespaceSummary',
       params: { packageId },
-    }, 'jscNamespaceSummary'),
+    }, 'jsNamespaceSummary'),
     emitRendererIntent(event) {
       void callVoid(dispatch, { method: 'emitRendererIntent', params: event })
     },

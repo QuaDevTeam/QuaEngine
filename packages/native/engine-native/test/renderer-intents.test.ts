@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   drainNativeRendererIntentsToPipeline,
   emitNativeRendererIntentToPipeline,
-  installNativeJscPipelineBridge,
-  installNativeJscRendererIntentBridge,
+  installNativeJsPipelineBridge,
+  installNativeJsRendererIntentBridge,
   installNativeProductInput,
   NativeHostPlugin,
 } from '../src'
@@ -30,7 +30,7 @@ function createHostInfo(): QuaNativeHostInfo {
       capabilities: [],
     },
     runtime: {
-      jscVersion: 'unsupported',
+      jsEngineVersion: 'unsupported',
       nativeRuntimeVersion: '0.1.0',
       assetAdapterVersion: '0.1.0',
       storeAdapterVersion: '0.1.0',
@@ -120,11 +120,11 @@ describe('@quajs/engine-native renderer intents', () => {
     }
   })
 
-  it('injects committed JavaScriptCore renderer intents into the existing pipeline', async () => {
+  it('injects committed JavaScript renderer intents into the existing pipeline', async () => {
     const pipeline = createTestPipeline()
     let listener: ((intent: ReturnType<typeof createNativeRendererIntent>) => void | Promise<void>) | undefined
     const unsubscribe = vi.fn()
-    const dispose = installNativeJscRendererIntentBridge({
+    const dispose = installNativeJsRendererIntentBridge({
       subscribe(next) {
         listener = next
         return unsubscribe
@@ -1194,7 +1194,7 @@ it.each([
 ])('forwards transient %s navigation through the existing pipeline and disposes the listener', async (event, payload) => {
   const pipeline = createTestPipeline()
   const bridge = { emit: vi.fn() }
-  const dispose = installNativeJscPipelineBridge(bridge, pipeline as any)
+  const dispose = installNativeJsPipelineBridge(bridge, pipeline as any)
   await pipeline.emit(event, payload)
   expect(bridge.emit).toHaveBeenCalledWith(event, payload)
   dispose()

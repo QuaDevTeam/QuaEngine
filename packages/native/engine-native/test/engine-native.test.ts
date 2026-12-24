@@ -18,7 +18,7 @@ describe('@quajs/engine-native', () => {
     let revision = 0
     const host = {
       ...createHost(),
-      releaseJscPackageNamespaces: vi.fn(async () => {
+      releaseJsPackageNamespaces: vi.fn(async () => {
         const current = ++revision
         if (current > 128)
           throw new Error(`cleanup ${current}`)
@@ -35,12 +35,12 @@ describe('@quajs/engine-native', () => {
     for (let i = 0; i < 256; i++) {
       await emitLogicToRender(pipeline, LogicToRenderEvents.RUNTIME_PACKAGE_UNLOAD, { packageId: 'runtime.test' })
     }
-    expect(host.releaseJscPackageNamespaces).toHaveBeenCalledTimes(256)
+    expect(host.releaseJsPackageNamespaces).toHaveBeenCalledTimes(256)
     expect(errors).toBe(128)
-    expect(plugin.getReleasedJscPackageNamespaces()).toHaveLength(64)
-    expect(plugin.getReleasedJscPackageNamespaces()[0].revision).toBe(65)
-    expect(plugin.getJscCleanupErrors()).toHaveLength(64)
-    expect(plugin.getJscCleanupErrors()[0].message).toBe('cleanup 193')
+    expect(plugin.getReleasedJsPackageNamespaces()).toHaveLength(64)
+    expect(plugin.getReleasedJsPackageNamespaces()[0].revision).toBe(65)
+    expect(plugin.getJsCleanupErrors()).toHaveLength(64)
+    expect(plugin.getJsCleanupErrors()[0].message).toBe('cleanup 193')
     plugin.destroy()
   })
 
@@ -182,9 +182,9 @@ describe('@quajs/engine-native', () => {
     ])
   })
 
-  it('releases package-owned JavaScriptCore namespaces after runtime package unload is emitted to renderers', async () => {
+  it('releases package-owned JavaScript namespaces after runtime package unload is emitted to renderers', async () => {
     const namespaceRecord = {
-      id: 'jsc:module:1',
+      id: 'js:module:1',
       packageId: 'runtime.chapter.native-ui',
       bundleName: 'runtime.chapter.native-ui',
       assetName: 'scripts/opening.js',
@@ -195,7 +195,7 @@ describe('@quajs/engine-native', () => {
     }
     const host = {
       ...createHost(),
-      releaseJscPackageNamespaces: vi.fn(async () => [namespaceRecord]),
+      releaseJsPackageNamespaces: vi.fn(async () => [namespaceRecord]),
     }
     const plugin = new NativeHostPlugin({ host })
     const pipeline = createTestPipeline()
@@ -212,8 +212,8 @@ describe('@quajs/engine-native', () => {
       bundleName: 'runtime.chapter.native-ui',
     })
 
-    expect(host.releaseJscPackageNamespaces).toHaveBeenCalledWith('runtime.chapter.native-ui')
-    expect(plugin.getReleasedJscPackageNamespaces()).toEqual([namespaceRecord])
+    expect(host.releaseJsPackageNamespaces).toHaveBeenCalledWith('runtime.chapter.native-ui')
+    expect(plugin.getReleasedJsPackageNamespaces()).toEqual([namespaceRecord])
 
     const noCleanupPipeline = createTestPipeline()
     const noCleanupPlugin = new NativeHostPlugin({ host: createHost() })
@@ -226,14 +226,14 @@ describe('@quajs/engine-native', () => {
     await emitLogicToRender(pipeline, LogicToRenderEvents.RUNTIME_PACKAGE_UNLOAD, {
       packageId: 'runtime.chapter.native-ui',
     })
-    expect(host.releaseJscPackageNamespaces).toHaveBeenCalledTimes(1)
+    expect(host.releaseJsPackageNamespaces).toHaveBeenCalledTimes(1)
   })
 
-  it('reports JavaScriptCore package namespace cleanup failures without blocking runtime package unload', async () => {
+  it('reports JavaScript package namespace cleanup failures without blocking runtime package unload', async () => {
     const cleanupError = new Error('native cleanup unavailable')
     const host = {
       ...createHost(),
-      releaseJscPackageNamespaces: vi.fn(async () => {
+      releaseJsPackageNamespaces: vi.fn(async () => {
         throw cleanupError
       }),
     }
@@ -249,14 +249,14 @@ describe('@quajs/engine-native', () => {
       bundleName: 'runtime.chapter.native-ui',
     })).resolves.toBeUndefined()
 
-    expect(host.releaseJscPackageNamespaces).toHaveBeenCalledWith('runtime.chapter.native-ui')
-    expect(plugin.getReleasedJscPackageNamespaces()).toEqual([])
-    expect(plugin.getJscCleanupErrors()).toEqual([cleanupError])
+    expect(host.releaseJsPackageNamespaces).toHaveBeenCalledWith('runtime.chapter.native-ui')
+    expect(plugin.getReleasedJsPackageNamespaces()).toEqual([])
+    expect(plugin.getJsCleanupErrors()).toEqual([cleanupError])
     expect(errors).toEqual([
       expect.objectContaining({
         message: 'native cleanup unavailable',
         source: 'native-renderer',
-        phase: 'jsc-cleanup',
+        phase: 'js-cleanup',
         recoverable: true,
         metadata: {
           runtimePackageId: 'runtime.chapter.native-ui',
@@ -265,10 +265,10 @@ describe('@quajs/engine-native', () => {
     ])
   })
 
-  it('moves JavaScriptCore namespace cleanup listeners when the native host plugin is reinitialized', async () => {
+  it('moves JavaScript namespace cleanup listeners when the native host plugin is reinitialized', async () => {
     const host = {
       ...createHost(),
-      releaseJscPackageNamespaces: vi.fn(async () => []),
+      releaseJsPackageNamespaces: vi.fn(async () => []),
     }
     const plugin = new NativeHostPlugin({ host })
     const firstPipeline = createTestPipeline()
@@ -286,16 +286,16 @@ describe('@quajs/engine-native', () => {
       bundleName: 'runtime.second',
     })
 
-    expect(host.releaseJscPackageNamespaces).toHaveBeenCalledTimes(1)
-    expect(host.releaseJscPackageNamespaces).toHaveBeenCalledWith('runtime.second')
+    expect(host.releaseJsPackageNamespaces).toHaveBeenCalledTimes(1)
+    expect(host.releaseJsPackageNamespaces).toHaveBeenCalledWith('runtime.second')
   })
 
-  it('keeps runtime package unload recoverable when JavaScriptCore cleanup error reporting fails', async () => {
+  it('keeps runtime package unload recoverable when JavaScript cleanup error reporting fails', async () => {
     const cleanupError = new Error('native cleanup unavailable')
     const renderErrorListenerFailure = new Error('render error listener failed')
     const host = {
       ...createHost(),
-      releaseJscPackageNamespaces: vi.fn(async () => {
+      releaseJsPackageNamespaces: vi.fn(async () => {
         throw cleanupError
       }),
     }
@@ -312,9 +312,9 @@ describe('@quajs/engine-native', () => {
       bundleName: 'runtime.chapter.native-ui',
     })).resolves.toBeUndefined()
 
-    expect(host.releaseJscPackageNamespaces).toHaveBeenCalledWith('runtime.chapter.native-ui')
-    expect(plugin.getReleasedJscPackageNamespaces()).toEqual([])
-    expect(plugin.getJscCleanupErrors()).toEqual([cleanupError])
+    expect(host.releaseJsPackageNamespaces).toHaveBeenCalledWith('runtime.chapter.native-ui')
+    expect(plugin.getReleasedJsPackageNamespaces()).toEqual([])
+    expect(plugin.getJsCleanupErrors()).toEqual([cleanupError])
   })
 
   it('checks runtime package native renderer compatibility before activation', () => {

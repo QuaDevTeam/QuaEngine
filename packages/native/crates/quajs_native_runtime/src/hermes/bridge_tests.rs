@@ -4,11 +4,11 @@ use serde_json::json;
 
 use super::tests::{call, load_script};
 use super::*;
-use crate::jsc::JscPipelineSubscriptionOperation;
+use crate::js::JsPipelineSubscriptionOperation;
 
 fn steps(evaluator: &mut HermesAotEvaluator, namespace: &str, export: &str) -> Vec<String> {
     evaluator
-        .call_game_step_factory(&JscGameStepFactoryCallRequest {
+        .call_game_step_factory(&JsGameStepFactoryCallRequest {
             module_namespace_id: namespace.into(),
             export_name: export.into(),
             scope_json: None,
@@ -21,8 +21,8 @@ fn steps(evaluator: &mut HermesAotEvaluator, namespace: &str, export: &str) -> V
         .collect()
 }
 
-fn run(evaluator: &mut HermesAotEvaluator, step: &str) -> JscGameStepRunResult {
-    evaluator.call_game_step_run(&JscGameStepRunRequest {
+fn run(evaluator: &mut HermesAotEvaluator, step: &str) -> JsGameStepRunResult {
+    evaluator.call_game_step_run(&JsGameStepRunRequest {
         run_handle_id: step.into(),
         ctx_json: Some(json!({ "stepId": "test" }).to_string()),
     })
@@ -32,8 +32,8 @@ fn resume(
     evaluator: &mut HermesAotEvaluator,
     handle: &str,
     payload: serde_json::Value,
-) -> JscGameStepRunResult {
-    evaluator.resume_game_step_run(&JscGameStepResumeRequest {
+) -> JsGameStepRunResult {
+    evaluator.resume_game_step_run(&JsGameStepResumeRequest {
         resume_handle_id: handle.into(),
         payload_json: Some(payload.to_string()),
     })
@@ -43,8 +43,8 @@ fn dispatch(
     evaluator: &mut HermesAotEvaluator,
     subscription: &str,
     payload: serde_json::Value,
-) -> JscPipelineListenerDispatchResult {
-    evaluator.dispatch_pipeline_listener(&JscPipelineListenerDispatchRequest {
+) -> JsPipelineListenerDispatchResult {
+    evaluator.dispatch_pipeline_listener(&JsPipelineListenerDispatchRequest {
         subscription_id: subscription.into(),
         context_json: json!({ "event": { "type": "test", "payload": payload } }).to_string(),
     })
@@ -83,31 +83,59 @@ fn exports_return_json_and_report_why_a_call_failed() {
         json!([false, true, "cancelled"])
     );
     for (export, args, code, detail) in [
-        ("missing", json!([]), JscEvaluationErrorCode::MissingExport, ""),
-        ("value", json!([]), JscEvaluationErrorCode::ExportNotCallable, ""),
-        ("add", json!({ "not": "array" }), JscEvaluationErrorCode::InvalidArguments, ""),
-        ("throws", json!([]), JscEvaluationErrorCode::EvaluationFailed, "TypeError: export bug"),
-        ("rejects", json!([]), JscEvaluationErrorCode::EvaluationFailed, "later bug"),
+        (
+            "missing",
+            json!([]),
+            JsEvaluationErrorCode::MissingExport,
+            "",
+        ),
+        (
+            "value",
+            json!([]),
+            JsEvaluationErrorCode::ExportNotCallable,
+            "",
+        ),
+        (
+            "add",
+            json!({ "not": "array" }),
+            JsEvaluationErrorCode::InvalidArguments,
+            "",
+        ),
+        (
+            "throws",
+            json!([]),
+            JsEvaluationErrorCode::EvaluationFailed,
+            "TypeError: export bug",
+        ),
+        (
+            "rejects",
+            json!([]),
+            JsEvaluationErrorCode::EvaluationFailed,
+            "later bug",
+        ),
     ] {
         let error = run(export, args).unwrap_err();
         assert_eq!(error.code, code, "{export}");
-        assert!(error.detail.unwrap_or_default().contains(detail), "{export}");
+        assert!(
+            error.detail.unwrap_or_default().contains(detail),
+            "{export}"
+        );
     }
 }
 
 #[test]
 fn a_time_limit_covers_loading_and_calls_and_the_runtime_recovers() {
     let mut evaluator = HermesAotEvaluator::new().unwrap();
-    let request = |source: &str, tag: &str| JscEvaluationRequest {
-        module: crate::jsc::JscRuntimeModuleRecord {
+    let request = |source: &str, tag: &str| JsEvaluationRequest {
+        module: crate::js::JsRuntimeModuleRecord {
             asset_name: format!("scripts/{tag}.hbc"),
             bundle_name: "runtime.test".into(),
             package_id: "runtime.test".into(),
-            kind: crate::jsc::JscRuntimeModuleKind::Script,
+            kind: crate::js::JsRuntimeModuleKind::Script,
             code: String::new(),
             bytes: super::tests::compile_test_hbc(source, tag),
         },
-        limits: JscSandboxLimits {
+        limits: JsSandboxLimits {
             max_module_bytes: 1024 * 1024,
             max_execution_time_ms: 20,
         },
@@ -115,7 +143,7 @@ fn a_time_limit_covers_loading_and_calls_and_the_runtime_recovers() {
     let error = evaluator
         .evaluate_module(&request("(() => { for (;;) {} })()", "endless-load"))
         .unwrap_err();
-    assert_eq!(error.code, JscEvaluationErrorCode::EvaluationFailed);
+    assert_eq!(error.code, JsEvaluationErrorCode::EvaluationFailed);
     assert_eq!(evaluator.namespace_count(), 0);
 
     let namespace = evaluator
@@ -269,7 +297,7 @@ fn step_factories_receive_the_scope_and_steps_receive_their_context() {
         0,
     );
     let mut factory = |export: &str| {
-        evaluator.call_game_step_factory(&JscGameStepFactoryCallRequest {
+        evaluator.call_game_step_factory(&JsGameStepFactoryCallRequest {
             module_namespace_id: namespace.clone(),
             export_name: export.into(),
             scope_json: Some(json!({ "title": "Opening" }).to_string()),
@@ -277,11 +305,11 @@ fn step_factories_receive_the_scope_and_steps_receive_their_context() {
     };
     assert_eq!(
         factory("notSteps").unwrap_err().code,
-        JscEvaluationErrorCode::InvalidStepFactoryResult
+        JsEvaluationErrorCode::InvalidStepFactoryResult
     );
     assert_eq!(
         factory("noRun").unwrap_err().code,
-        JscEvaluationErrorCode::InvalidStepDescriptor
+        JsEvaluationErrorCode::InvalidStepDescriptor
     );
     let step = factory("default").unwrap().steps.unwrap().remove(0);
     assert_eq!(step.uuid, "intro.1");
@@ -290,7 +318,7 @@ fn step_factories_receive_the_scope_and_steps_receive_their_context() {
         json!({ "title": "Opening", "point": { "nodeId": "intro" } })
     );
     let commands = evaluator
-        .call_game_step_run(&JscGameStepRunRequest {
+        .call_game_step_run(&JsGameStepRunRequest {
             run_handle_id: step.run_handle_id,
             ctx_json: Some(json!({ "stepId": "intro.1", "previousStepId": "intro.0" }).to_string()),
         })
@@ -299,7 +327,12 @@ fn step_factories_receive_the_scope_and_steps_receive_their_context() {
         .unwrap();
     let recorded: Vec<_> = commands
         .iter()
-        .map(|command| (command.method.as_str(), command.args_json.as_deref().unwrap()))
+        .map(|command| {
+            (
+                command.method.as_str(),
+                command.args_json.as_deref().unwrap(),
+            )
+        })
         .collect();
     assert_eq!(
         recorded,
@@ -408,7 +441,7 @@ fn steps_cannot_pass_unsafe_values_to_the_host() {
     ] {
         let step = steps(&mut evaluator, &namespace, export).remove(0);
         let error = run(&mut evaluator, &step).expect_err(export);
-        assert_eq!(error.code, JscEvaluationErrorCode::StepRunFailed, "{export}");
+        assert_eq!(error.code, JsEvaluationErrorCode::StepRunFailed, "{export}");
         assert_eq!(evaluator.step_resume_handle_count(), 0, "{export}");
     }
     let step = steps(&mut evaluator, &namespace, "translation").remove(0);
@@ -422,7 +455,7 @@ fn steps_cannot_pass_unsafe_values_to_the_host() {
         json!({ "text": "Hello" }),
     )
     .unwrap_err();
-    assert_eq!(error.code, JscEvaluationErrorCode::InvalidResumePayload);
+    assert_eq!(error.code, JsEvaluationErrorCode::InvalidResumePayload);
 }
 
 #[test]
@@ -462,7 +495,7 @@ fn listeners_receive_events_until_they_unsubscribe() {
         .pipeline_subscriptions
         .unwrap();
     assert_eq!(changes.len(), 1, "the same listener subscribes once");
-    assert_eq!(changes[0].op, JscPipelineSubscriptionOperation::Subscribe);
+    assert_eq!(changes[0].op, JsPipelineSubscriptionOperation::Subscribe);
     assert_eq!(changes[0].module_namespace_id, namespace);
     let subscription = changes[0].subscription_id.clone();
     let commands = dispatch(&mut evaluator, &subscription, json!({ "value": 42 }))
@@ -475,14 +508,14 @@ fn listeners_receive_events_until_they_unsubscribe() {
         .unwrap()
         .pipeline_subscriptions
         .unwrap();
-    assert_eq!(changes[0].op, JscPipelineSubscriptionOperation::Unsubscribe);
+    assert_eq!(changes[0].op, JsPipelineSubscriptionOperation::Unsubscribe);
     assert_eq!(changes[0].subscription_id, subscription);
     assert_eq!(evaluator.pipeline_listener_handle_count(), 0);
     assert_eq!(
         dispatch(&mut evaluator, &subscription, json!({}))
             .unwrap_err()
             .code,
-        JscEvaluationErrorCode::InvalidPipelineRequest
+        JsEvaluationErrorCode::InvalidPipelineRequest
     );
 
     let waiting = run(&mut evaluator, &steps[2]).unwrap();
@@ -493,7 +526,7 @@ fn listeners_receive_events_until_they_unsubscribe() {
         .unwrap()
         .pipeline_subscriptions
         .unwrap();
-    assert_eq!(changes[0].op, JscPipelineSubscriptionOperation::Unsubscribe);
+    assert_eq!(changes[0].op, JsPipelineSubscriptionOperation::Unsubscribe);
     let resumed = resume(
         &mut evaluator,
         &waiting.pending_wait.unwrap().resume_handle_id,
@@ -537,7 +570,7 @@ fn releasing_a_module_releases_its_steps_listeners_and_continuations() {
     assert_eq!(counts(&mut evaluator), [1, 3, 1, 1]);
     assert_eq!(
         run(&mut evaluator, &released_step).unwrap_err().code,
-        JscEvaluationErrorCode::MissingRunHandle
+        JsEvaluationErrorCode::MissingRunHandle
     );
 }
 

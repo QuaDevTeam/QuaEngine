@@ -257,7 +257,7 @@ export function nativeRendererInfo(): NonNullable<TargetBundleManifest['nativeRe
 
 export function nativeRuntimeInfo(): NonNullable<TargetBundleManifest['nativeRuntime']> {
   return createTargetBundleNativeRuntimeInfo({
-    jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100',
+    jsEngineVersion: 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100',
     nativeRuntimeVersion: '0.1.0',
     assetAdapterVersion: '0.1.0',
     storeAdapterVersion: '0.1.0',

@@ -2,26 +2,26 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   createHost,
   createModuleLoadContext,
-  createNativeHostJscGameStepModuleNamespaceResolver,
-  createNativeHostJscJsonModuleNamespaceResolver,
-  createNativeHostJscModuleEvaluator,
-  createNativeJscGameStepFactoryFunction,
-  createNativeJscJsonExportFunction,
-  createNativeJscPipelineSubscriptionBridge,
+  createNativeHostJsGameStepModuleNamespaceResolver,
+  createNativeHostJsJsonModuleNamespaceResolver,
+  createNativeHostJsModuleEvaluator,
+  createNativeJsGameStepFactoryFunction,
+  createNativeJsJsonExportFunction,
+  createNativeJsPipelineSubscriptionBridge,
   createNativeRuntimeAdapters,
   createNativeRuntimeModuleLoader,
-  executeNativeJscGameStepCommand,
-  executeNativeJscGameStepHelperCall,
+  executeNativeJsGameStepCommand,
+  executeNativeJsGameStepHelperCall,
 } from './helpers'
 
-describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge', () => {
-  it('can evaluate native runtime modules through the host JavaScriptCore bridge with an explicit namespace resolver', async () => {
+describe('@quajs/engine-native runtime module loader JavaScript host bridge', () => {
+  it('can evaluate native runtime modules through the host JavaScript bridge with an explicit namespace resolver', async () => {
     const { ctx } = createModuleLoadContext({
       'scripts/opening.js': 'export default function opening() {}',
     })
     const host = {
       ...createHost(),
-      evaluateJscModule: vi.fn(async request => ({
+      evaluateJsModule: vi.fn(async request => ({
         ok: true,
         moduleNamespaceId: `${request.module.packageId}:${request.module.assetName}`,
       })),
@@ -43,7 +43,7 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
       default: 'runtime.chapter.native-ui:scripts/opening.js',
       assetName: 'scripts/opening.js',
     })
-    expect(host.evaluateJscModule).toHaveBeenCalledWith(expect.objectContaining({
+    expect(host.evaluateJsModule).toHaveBeenCalledWith(expect.objectContaining({
       module: expect.objectContaining({
         assetName: 'scripts/opening.js',
         code: 'export default function opening() {}',
@@ -57,9 +57,9 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
     ])
   })
 
-  it('requires native host JavaScriptCore evaluation and a real module namespace object', async () => {
+  it('requires native host JavaScript evaluation and a real module namespace object', async () => {
     const { ctx } = createModuleLoadContext()
-    const evaluator = createNativeHostJscModuleEvaluator(createHost(), () => ({ default: undefined }))
+    const evaluator = createNativeHostJsModuleEvaluator(createHost(), () => ({ default: undefined }))
     const loader = createNativeRuntimeModuleLoader({ evaluator })
 
     await expect(loader.loadScriptModule?.({
@@ -67,37 +67,37 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
       packageId: 'runtime.chapter.native-ui',
       bundleName: 'runtime.chapter.native-ui',
       assetName: 'scripts/opening.js',
-    }, ctx)).rejects.toThrow(/does not provide JavaScriptCore module evaluation/)
+    }, ctx)).rejects.toThrow(/does not provide JavaScript module evaluation/)
 
     const failingHost = {
       ...createHost(),
-      evaluateJscModule: vi.fn(async () => ({
+      evaluateJsModule: vi.fn(async () => ({
         ok: false,
         error: {
           code: 'evaluationFailed' as const,
-          message: 'JavaScriptCore failed.',
+          message: 'JavaScript failed.',
         },
       })),
     }
     const failingLoader = createNativeRuntimeModuleLoader({
-      evaluator: createNativeHostJscModuleEvaluator(failingHost, () => ({ default: undefined })),
+      evaluator: createNativeHostJsModuleEvaluator(failingHost, () => ({ default: undefined })),
     })
     await expect(failingLoader.loadScriptModule?.({
       id: 'opening',
       packageId: 'runtime.chapter.native-ui',
       bundleName: 'runtime.chapter.native-ui',
       assetName: 'scripts/opening.js',
-    }, ctx)).rejects.toThrow(/JavaScriptCore failed/)
+    }, ctx)).rejects.toThrow(/JavaScript failed/)
 
     const nonObjectHost = {
       ...createHost(),
-      evaluateJscModule: vi.fn(async () => ({
+      evaluateJsModule: vi.fn(async () => ({
         ok: true,
         moduleNamespaceId: 'runtime.chapter.native-ui:scripts/opening.js',
       })),
     }
     const nonObjectLoader = createNativeRuntimeModuleLoader({
-      evaluator: createNativeHostJscModuleEvaluator(nonObjectHost, () => undefined),
+      evaluator: createNativeHostJsModuleEvaluator(nonObjectHost, () => undefined),
     })
     await expect(nonObjectLoader.loadScriptModule?.({
       id: 'opening',
@@ -107,15 +107,15 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
     }, ctx)).rejects.toThrow(/did not evaluate to a module namespace object/)
   })
 
-  it('validates JavaScriptCore evaluation requests before calling the native host', async () => {
+  it('validates JavaScript evaluation requests before calling the native host', async () => {
     const host = {
       ...createHost(),
-      evaluateJscModule: vi.fn(async () => ({
+      evaluateJsModule: vi.fn(async () => ({
         ok: true,
         moduleNamespaceId: 'runtime.chapter.native-ui:scripts/opening.js',
       })),
     }
-    const evaluator = createNativeHostJscModuleEvaluator(host, () => ({ default: undefined }))
+    const evaluator = createNativeHostJsModuleEvaluator(host, () => ({ default: undefined }))
 
     await expect(evaluator({
       assetName: '../escape.js',
@@ -145,13 +145,13 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
       },
     })).rejects.toThrow(/must be package-relative/)
 
-    expect(host.evaluateJscModule).not.toHaveBeenCalled()
+    expect(host.evaluateJsModule).not.toHaveBeenCalled()
   })
 
-  it('creates JSON-safe export proxy functions over native JavaScriptCore namespace handles', async () => {
+  it('creates JSON-safe export proxy functions over native JavaScript namespace handles', async () => {
     const host = {
       ...createHost(),
-      callJscModuleExport: vi.fn(async request => ({
+      callJsModuleExport: vi.fn(async request => ({
         ok: true,
         valueJson: JSON.stringify({
           namespace: request.moduleNamespaceId,
@@ -161,37 +161,37 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
       })),
     }
 
-    const callDefault = createNativeJscJsonExportFunction(host, 'jsc:1', 'default')
+    const callDefault = createNativeJsJsonExportFunction(host, 'js:1', 'default')
     await expect(callDefault({ scene: 'opening' })).resolves.toEqual({
-      namespace: 'jsc:1',
+      namespace: 'js:1',
       exportName: 'default',
       args: [{ scene: 'opening' }],
     })
 
-    const resolver = createNativeHostJscJsonModuleNamespaceResolver(host)
-    const namespace = await resolver('jsc:2', {} as any, {
+    const resolver = createNativeHostJsJsonModuleNamespaceResolver(host)
+    const namespace = await resolver('js:2', {} as any, {
       ok: true,
-      moduleNamespaceId: 'jsc:2',
+      moduleNamespaceId: 'js:2',
     }) as Record<string, unknown>
 
     expect('default' in namespace).toBe(true)
     expect(typeof namespace.default).toBe('function')
     await expect((namespace.default as (...args: unknown[]) => Promise<unknown>)('hello')).resolves.toEqual({
-      namespace: 'jsc:2',
+      namespace: 'js:2',
       exportName: 'default',
       args: ['hello'],
     })
-    expect(host.callJscModuleExport).toHaveBeenCalledWith({
-      moduleNamespaceId: 'jsc:2',
+    expect(host.callJsModuleExport).toHaveBeenCalledWith({
+      moduleNamespaceId: 'js:2',
       exportName: 'default',
       argsJson: '["hello"]',
     })
   })
 
-  it('creates GameStep factories over native JavaScriptCore step handles', async () => {
+  it('creates GameStep factories over native JavaScript step handles', async () => {
     const host = {
       ...createHost(),
-      callJscGameStepFactory: vi.fn(async request => ({
+      callJsGameStepFactory: vi.fn(async request => ({
         ok: true,
         steps: [{
           uuid: 'intro.1',
@@ -202,7 +202,7 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
           }),
         }],
       })),
-      callJscGameStepRun: vi.fn(async () => ({
+      callJsGameStepRun: vi.fn(async () => ({
         ok: true,
         commands: [{
           target: 'engine' as const,
@@ -214,13 +214,13 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
           argsJson: '[]',
         }],
       })),
-      resumeJscGameStepRun: vi.fn(async () => ({
+      resumeJsGameStepRun: vi.fn(async () => ({
         ok: true,
         commands: [],
       })),
     }
 
-    const factory = createNativeJscGameStepFactoryFunction(host, 'jsc:1', 'default')
+    const factory = createNativeJsGameStepFactoryFunction(host, 'js:1', 'default')
     const steps = await factory({ title: 'Opening' })
 
     expect(steps).toHaveLength(1)
@@ -245,30 +245,30 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
       },
     } as any)
 
-    expect(host.callJscGameStepFactory).toHaveBeenCalledWith({
-      moduleNamespaceId: 'jsc:1',
+    expect(host.callJsGameStepFactory).toHaveBeenCalledWith({
+      moduleNamespaceId: 'js:1',
       exportName: 'default',
       scopeJson: '{"title":"Opening"}',
     })
-    expect(host.callJscGameStepRun).toHaveBeenCalledWith({
-      runHandleId: 'jsc:1:run:1',
+    expect(host.callJsGameStepRun).toHaveBeenCalledWith({
+      runHandleId: 'js:1:run:1',
       ctxJson: '{"stepId":"intro.1","previousStepId":"intro.0"}',
     })
     expect(showChoices).toHaveBeenCalledWith([{ id: 'go', text: 'Go' }])
     expect(clearChoices).toHaveBeenCalledWith()
   })
 
-  it('resumes native JavaScriptCore GameSteps through real engine waits', async () => {
+  it('resumes native JavaScript GameSteps through real engine waits', async () => {
     const host = {
       ...createHost(),
-      callJscGameStepFactory: vi.fn(async request => ({
+      callJsGameStepFactory: vi.fn(async request => ({
         ok: true,
         steps: [{
           uuid: 'intro.wait',
           runHandleId: `${request.moduleNamespaceId}:run:wait`,
         }],
       })),
-      callJscGameStepRun: vi.fn(async () => ({
+      callJsGameStepRun: vi.fn(async () => ({
         ok: true,
         commands: [{
           target: 'engine' as const,
@@ -276,11 +276,11 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
           argsJson: '[[{"id":"go","text":"Go"}]]',
         }],
         pendingWait: {
-          resumeHandleId: 'jsc:resume:1',
+          resumeHandleId: 'js:resume:1',
           event: 'user/choice_select',
         },
       })),
-      resumeJscGameStepRun: vi.fn(async request => request.payloadJson === '{"choiceId":"retry"}'
+      resumeJsGameStepRun: vi.fn(async request => request.payloadJson === '{"choiceId":"retry"}'
         ? {
             ok: true,
             pendingWait: {
@@ -297,7 +297,7 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
             }],
           }),
     }
-    const factory = createNativeJscGameStepFactoryFunction(host, 'jsc:1', 'default')
+    const factory = createNativeJsGameStepFactoryFunction(host, 'js:1', 'default')
     const [step] = await factory()
     const showChoices = vi.fn(async () => {})
     const clearChoices = vi.fn(async () => {})
@@ -317,36 +317,36 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
     expect(showChoices).toHaveBeenCalledWith([{ id: 'go', text: 'Go' }])
     expect(waitFor).toHaveBeenCalledTimes(2)
     expect(waitFor).toHaveBeenNthCalledWith(1, 'user/choice_select')
-    expect(host.resumeJscGameStepRun).toHaveBeenNthCalledWith(1, {
-      resumeHandleId: 'jsc:resume:1',
+    expect(host.resumeJsGameStepRun).toHaveBeenNthCalledWith(1, {
+      resumeHandleId: 'js:resume:1',
       payloadJson: '{"choiceId":"retry"}',
     })
-    expect(host.resumeJscGameStepRun).toHaveBeenNthCalledWith(2, {
-      resumeHandleId: 'jsc:resume:1',
+    expect(host.resumeJsGameStepRun).toHaveBeenNthCalledWith(2, {
+      resumeHandleId: 'js:resume:1',
       payloadJson: '{"choiceId":"go"}',
     })
     expect(clearChoices).toHaveBeenCalledTimes(1)
   })
 
-  it('resumes native JavaScriptCore GameSteps through real StepContext translations', async () => {
+  it('resumes native JavaScript GameSteps through real StepContext translations', async () => {
     const host = {
       ...createHost(),
-      callJscGameStepFactory: vi.fn(async request => ({
+      callJsGameStepFactory: vi.fn(async request => ({
         ok: true,
         steps: [{
           uuid: 'intro.translate',
           runHandleId: `${request.moduleNamespaceId}:run:translate`,
         }],
       })),
-      callJscGameStepRun: vi.fn(async () => ({
+      callJsGameStepRun: vi.fn(async () => ({
         ok: true,
         pendingTranslation: {
-          resumeHandleId: 'jsc:resume:t1',
+          resumeHandleId: 'js:resume:t1',
           key: 'runtime.greeting',
           optionsJson: '{"values":{"name":"Mira"}}',
         },
       })),
-      resumeJscGameStepRun: vi.fn(async request => ({
+      resumeJsGameStepRun: vi.fn(async request => ({
         ok: true,
         commands: [{
           target: 'engine' as const,
@@ -355,7 +355,7 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
         }],
       })),
     }
-    const factory = createNativeJscGameStepFactoryFunction(host, 'jsc:1', 'default')
+    const factory = createNativeJsGameStepFactoryFunction(host, 'js:1', 'default')
     const [step] = await factory()
     const showDialogue = vi.fn(async () => {})
     const t = vi.fn(async () => 'Hello, Mira')
@@ -370,32 +370,32 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
     } as any)
 
     expect(t).toHaveBeenCalledWith('runtime.greeting', { values: { name: 'Mira' } })
-    expect(host.resumeJscGameStepRun).toHaveBeenCalledWith({
-      resumeHandleId: 'jsc:resume:t1',
+    expect(host.resumeJsGameStepRun).toHaveBeenCalledWith({
+      resumeHandleId: 'js:resume:t1',
       payloadJson: '"Hello, Mira"',
     })
     expect(showDialogue).toHaveBeenCalledWith({ text: 'Hello, Mira' })
   })
 
-  it('resumes native JavaScriptCore GameSteps through real pipeline emits', async () => {
+  it('resumes native JavaScript GameSteps through real pipeline emits', async () => {
     const host = {
       ...createHost(),
-      callJscGameStepFactory: vi.fn(async request => ({
+      callJsGameStepFactory: vi.fn(async request => ({
         ok: true,
         steps: [{
           uuid: 'intro.pipeline',
           runHandleId: `${request.moduleNamespaceId}:run:pipeline`,
         }],
       })),
-      callJscGameStepRun: vi.fn(async () => ({
+      callJsGameStepRun: vi.fn(async () => ({
         ok: true,
         pendingPipelineEmit: {
-          resumeHandleId: 'jsc:resume:p1',
+          resumeHandleId: 'js:resume:p1',
           event: 'plugin/custom_event',
           payloadJson: '{"value":42}',
         },
       })),
-      resumeJscGameStepRun: vi.fn(async () => ({
+      resumeJsGameStepRun: vi.fn(async () => ({
         ok: true,
         commands: [{
           target: 'engine' as const,
@@ -404,7 +404,7 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
         }],
       })),
     }
-    const factory = createNativeJscGameStepFactoryFunction(host, 'jsc:1', 'default')
+    const factory = createNativeJsGameStepFactoryFunction(host, 'js:1', 'default')
     const [step] = await factory()
     const emit = vi.fn(async () => {})
     const clearChoices = vi.fn(async () => {})
@@ -420,17 +420,17 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
     } as any)
 
     expect(emit).toHaveBeenCalledWith('plugin/custom_event', { value: 42 })
-    expect(host.resumeJscGameStepRun).toHaveBeenCalledWith({
-      resumeHandleId: 'jsc:resume:p1',
+    expect(host.resumeJsGameStepRun).toHaveBeenCalledWith({
+      resumeHandleId: 'js:resume:p1',
     })
     expect(clearChoices).toHaveBeenCalledTimes(1)
   })
 
-  it('bridges long-lived native JavaScriptCore pipeline listeners through the real StepContext pipeline', async () => {
+  it('bridges long-lived native JavaScript pipeline listeners through the real StepContext pipeline', async () => {
     const subscription = {
       op: 'subscribe' as const,
-      subscriptionId: 'jsc:1:pipeline:1',
-      moduleNamespaceId: 'jsc:1',
+      subscriptionId: 'js:1:pipeline:1',
+      moduleNamespaceId: 'js:1',
       event: 'plugin/custom_event',
     }
     const unsubscribe = {
@@ -439,20 +439,20 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
     }
     const host = {
       ...createHost(),
-      callJscGameStepFactory: vi.fn(async request => ({
+      callJsGameStepFactory: vi.fn(async request => ({
         ok: true,
         steps: [{
           uuid: 'intro.listener',
           runHandleId: `${request.moduleNamespaceId}:run:listener`,
         }],
       })),
-      callJscGameStepRun: vi.fn(async () => ({
+      callJsGameStepRun: vi.fn(async () => ({
         ok: true,
         commands: [],
         pipelineSubscriptions: [subscription],
       })),
-      resumeJscGameStepRun: vi.fn(async () => ({ ok: true })),
-      dispatchJscPipelineListener: vi.fn(async request => ({
+      resumeJsGameStepRun: vi.fn(async () => ({ ok: true })),
+      dispatchJsPipelineListener: vi.fn(async request => ({
         ok: true,
         commands: [{
           target: 'engine' as const,
@@ -491,8 +491,8 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
         await Promise.all(Array.from(listeners.get(event) || []).map(listener => listener(context)))
       }),
     }
-    const bridge = createNativeJscPipelineSubscriptionBridge(host)
-    const factory = createNativeJscGameStepFactoryFunction(host, 'jsc:1', 'default', {
+    const bridge = createNativeJsPipelineSubscriptionBridge(host)
+    const factory = createNativeJsGameStepFactoryFunction(host, 'js:1', 'default', {
       pipelineSubscriptionBridge: bridge,
     })
     const [step] = await factory()
@@ -511,39 +511,39 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
     expect(pipeline.on).toHaveBeenCalledWith('plugin/custom_event', expect.any(Function))
     await pipeline.emit('plugin/custom_event', { value: 42 })
 
-    expect(host.dispatchJscPipelineListener).toHaveBeenCalledWith({
-      subscriptionId: 'jsc:1:pipeline:1',
+    expect(host.dispatchJsPipelineListener).toHaveBeenCalledWith({
+      subscriptionId: 'js:1:pipeline:1',
       contextJson: '{"event":{"type":"plugin/custom_event","payload":{"value":42},"timestamp":123,"id":"evt-1"},"handled":false,"stopPropagation":false}',
     })
     expect(showDialogue).toHaveBeenCalledWith({ text: '42', mode: 'narration' })
     expect(pipeline.off).toHaveBeenCalledWith('plugin/custom_event', expect.any(Function))
 
     await pipeline.emit('plugin/custom_event', { value: 99 })
-    expect(host.dispatchJscPipelineListener).toHaveBeenCalledTimes(1)
+    expect(host.dispatchJsPipelineListener).toHaveBeenCalledTimes(1)
   })
 
-  it('fails clearly when JavaScriptCore returns pipeline subscriptions without a TS bridge', async () => {
+  it('fails clearly when JavaScript returns pipeline subscriptions without a TS bridge', async () => {
     const host = {
       ...createHost(),
-      callJscGameStepFactory: vi.fn(async request => ({
+      callJsGameStepFactory: vi.fn(async request => ({
         ok: true,
         steps: [{
           uuid: 'intro.listener',
           runHandleId: `${request.moduleNamespaceId}:run:listener`,
         }],
       })),
-      callJscGameStepRun: vi.fn(async () => ({
+      callJsGameStepRun: vi.fn(async () => ({
         ok: true,
         pipelineSubscriptions: [{
           op: 'subscribe' as const,
-          subscriptionId: 'jsc:1:pipeline:1',
-          moduleNamespaceId: 'jsc:1',
+          subscriptionId: 'js:1:pipeline:1',
+          moduleNamespaceId: 'js:1',
           event: 'plugin/custom_event',
         }],
       })),
-      resumeJscGameStepRun: vi.fn(async () => ({ ok: true })),
+      resumeJsGameStepRun: vi.fn(async () => ({ ok: true })),
     }
-    const factory = createNativeJscGameStepFactoryFunction(host, 'jsc:1', 'default')
+    const factory = createNativeJsGameStepFactoryFunction(host, 'js:1', 'default')
     const [step] = await factory()
 
     await expect(step.run({
@@ -560,26 +560,26 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
     } as any)).rejects.toThrow(/no pipeline subscription bridge/)
   })
 
-  it('resumes native JavaScriptCore GameSteps through registered helper modules', async () => {
+  it('resumes native JavaScript GameSteps through registered helper modules', async () => {
     const host = {
       ...createHost(),
-      callJscGameStepFactory: vi.fn(async request => ({
+      callJsGameStepFactory: vi.fn(async request => ({
         ok: true,
         steps: [{
           uuid: 'intro.helper',
           runHandleId: `${request.moduleNamespaceId}:run:helper`,
         }],
       })),
-      callJscGameStepRun: vi.fn(async () => ({
+      callJsGameStepRun: vi.fn(async () => ({
         ok: true,
         pendingHelperCall: {
-          resumeHandleId: 'jsc:resume:h1',
+          resumeHandleId: 'js:resume:h1',
           module: '@quajs/plugin-background',
           exportName: 'setBackgroundWithEngine',
           argsJson: '["bg/opening.png",{"transition":{"type":"fade"}}]',
         },
       })),
-      resumeJscGameStepRun: vi.fn(async request => ({
+      resumeJsGameStepRun: vi.fn(async request => ({
         ok: true,
         commands: [{
           target: 'engine' as const,
@@ -589,7 +589,7 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
       })),
     }
     const helper = vi.fn(async (_engine, assetName, options) => `${assetName}:${options.transition.type}`)
-    const factory = createNativeJscGameStepFactoryFunction(host, 'jsc:1', 'default', {
+    const factory = createNativeJsGameStepFactoryFunction(host, 'js:1', 'default', {
       helperModules: {
         '@quajs/plugin-background': {
           setBackgroundWithEngine: helper,
@@ -611,31 +611,31 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
     } as any)
 
     expect(helper).toHaveBeenCalledWith(engine, 'bg/opening.png', { transition: { type: 'fade' } })
-    expect(host.resumeJscGameStepRun).toHaveBeenCalledWith({
-      resumeHandleId: 'jsc:resume:h1',
+    expect(host.resumeJsGameStepRun).toHaveBeenCalledWith({
+      resumeHandleId: 'js:resume:h1',
       payloadJson: '"bg/opening.png:fade"',
     })
     expect(showDialogue).toHaveBeenCalledWith({ text: 'bg/opening.png:fade' })
   })
 
-  it('requires native JavaScriptCore helper calls to be registered on the host side', async () => {
-    await expect(executeNativeJscGameStepHelperCall({
+  it('requires native JavaScript helper calls to be registered on the host side', async () => {
+    await expect(executeNativeJsGameStepHelperCall({
       stepId: 'intro.helper',
       engine: {
         waitFor: vi.fn(),
       },
     } as any, {
-      resumeHandleId: 'jsc:resume:h2',
+      resumeHandleId: 'js:resume:h2',
       module: '@quajs/plugin-background',
       exportName: 'setBackgroundWithEngine',
       argsJson: '[]',
     })).rejects.toThrow(/not registered/)
   })
 
-  it('rejects unsupported native JavaScriptCore GameStep commands before dispatching to engine', async () => {
+  it('rejects unsupported native JavaScript GameStep commands before dispatching to engine', async () => {
     const quickSave = vi.fn()
     const markRollbackBoundary = vi.fn()
-    await executeNativeJscGameStepCommand({
+    await executeNativeJsGameStepCommand({
       stepId: 'intro.1',
       engine: {
         quickSave,
@@ -646,7 +646,7 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
       method: 'quickSave',
       argsJson: '[{"name":"Before choice"}]',
     })
-    await executeNativeJscGameStepCommand({
+    await executeNativeJsGameStepCommand({
       stepId: 'intro.1',
       engine: {
         quickSave,
@@ -661,7 +661,7 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
     expect(quickSave).toHaveBeenCalledWith({ name: 'Before choice' })
     expect(markRollbackBoundary).toHaveBeenCalledWith('no-rollback')
 
-    await expect(executeNativeJscGameStepCommand({
+    await expect(executeNativeJsGameStepCommand({
       stepId: 'intro.1',
       engine: {
         waitFor: vi.fn(),
@@ -679,21 +679,21 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
     })
     const host = {
       ...createHost(),
-      evaluateJscModule: vi.fn(async request => ({
+      evaluateJsModule: vi.fn(async request => ({
         ok: true,
         moduleNamespaceId: `${request.module.packageId}:${request.module.assetName}`,
       })),
-      callJscGameStepFactory: vi.fn(async request => ({
+      callJsGameStepFactory: vi.fn(async request => ({
         ok: true,
         steps: [{
           uuid: 'intro.1',
           runHandleId: `${request.moduleNamespaceId}:run:1`,
         }],
       })),
-      callJscGameStepRun: vi.fn(async () => ({
+      callJsGameStepRun: vi.fn(async () => ({
         ok: true,
       })),
-      resumeJscGameStepRun: vi.fn(async () => ({
+      resumeJsGameStepRun: vi.fn(async () => ({
         ok: true,
       })),
     }
@@ -712,8 +712,8 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
     const steps = await loaded?.default?.({ route: 'main' })
 
     expect(steps?.map(step => step.uuid)).toEqual(['intro.1'])
-    expect(host.evaluateJscModule).toHaveBeenCalled()
-    expect(host.callJscGameStepFactory).toHaveBeenCalledWith({
+    expect(host.evaluateJsModule).toHaveBeenCalled()
+    expect(host.callJsGameStepFactory).toHaveBeenCalledWith({
       moduleNamespaceId: 'runtime.chapter.native-ui:scripts/opening.js',
       exportName: 'default',
       scopeJson: '{"route":"main"}',
@@ -721,17 +721,17 @@ describe('@quajs/engine-native runtime module loader JavaScriptCore host bridge'
   })
 
   it('keeps the GameStep namespace resolver scoped to script modules', async () => {
-    const resolver = createNativeHostJscGameStepModuleNamespaceResolver({
-      callJscGameStepFactory: vi.fn(),
-      callJscGameStepRun: vi.fn(),
-      resumeJscGameStepRun: vi.fn(),
+    const resolver = createNativeHostJsGameStepModuleNamespaceResolver({
+      callJsGameStepFactory: vi.fn(),
+      callJsGameStepRun: vi.fn(),
+      resumeJsGameStepRun: vi.fn(),
     })
 
-    expect(() => resolver('jsc:1', {
+    expect(() => resolver('js:1', {
       kind: 'engine-plugin',
     } as any, {
       ok: true,
-      moduleNamespaceId: 'jsc:1',
+      moduleNamespaceId: 'js:1',
     })).toThrow(/only load script modules/)
   })
 })

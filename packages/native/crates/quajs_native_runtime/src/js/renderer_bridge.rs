@@ -3,14 +3,14 @@ use crate::host::{
     NativeMountedBundleInfo, NativeRendererIntent, NativeSignatureVerifyRequest,
 };
 
-use super::JscModuleEvaluator;
+use super::JsModuleEvaluator;
 
-pub struct JscRendererIntentHost<H, E> {
+pub struct JsRendererIntentHost<H, E> {
     host: H,
     evaluator: E,
 }
 
-impl<H, E> JscRendererIntentHost<H, E> {
+impl<H, E> JsRendererIntentHost<H, E> {
     pub fn new(host: H, evaluator: E) -> Self {
         Self { host, evaluator }
     }
@@ -36,10 +36,10 @@ impl<H, E> JscRendererIntentHost<H, E> {
     }
 }
 
-impl<H, E> NativeHostApi for JscRendererIntentHost<H, E>
+impl<H, E> NativeHostApi for JsRendererIntentHost<H, E>
 where
     H: NativeHostApi,
-    E: JscModuleEvaluator,
+    E: JsModuleEvaluator,
 {
     fn host_info(&self) -> NativeHostInfo {
         self.host.host_info()
@@ -93,7 +93,7 @@ where
             Ok(true) => Ok(()),
             Ok(false) => self.host.emit_renderer_intent(event),
             Err(error) => Err(NativeHostApiError::InvalidRequest(format!(
-                "Native renderer JavaScriptCore intent bridge failed: {}",
+                "Native renderer JavaScript intent bridge failed: {}",
                 error.message
             ))),
         }

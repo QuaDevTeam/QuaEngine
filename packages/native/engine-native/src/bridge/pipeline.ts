@@ -5,29 +5,29 @@ import { createNativeAssetPreloadProjection } from '../renderer/asset-preload'
 
 type NativePipeline = Parameters<typeof onLogicToRender>[0]
 
-export interface NativeJscPipelineBridge {
+export interface NativeJsPipelineBridge {
   emit: (event: string, payload: unknown) => void
 }
 
-export interface NativeJscPipelineBridgeOptions {
+export interface NativeJsPipelineBridgeOptions {
   assetPreload?: NativeAssetPreloadOptions
   events?: readonly LogicToRenderEvents[]
   initialView?: unknown
   onError?: (error: unknown, event: string) => void
 }
 
-export function resolveNativeJscPipelineBridge(): NativeJscPipelineBridge | undefined {
+export function resolveNativeJsPipelineBridge(): NativeJsPipelineBridge | undefined {
   const root = globalThis as typeof globalThis & {
-    __quaNativePipelineBridge?: NativeJscPipelineBridge
+    __quaNativePipelineBridge?: NativeJsPipelineBridge
   }
   const bridge = root.__quaNativePipelineBridge
   return bridge && typeof bridge.emit === 'function' ? bridge : undefined
 }
 
-export function installNativeJscPipelineBridge(
-  bridge: NativeJscPipelineBridge,
+export function installNativeJsPipelineBridge(
+  bridge: NativeJsPipelineBridge,
   pipeline: NativePipeline,
-  options: NativeJscPipelineBridgeOptions = {},
+  options: NativeJsPipelineBridgeOptions = {},
 ): () => void {
   const events = options.events ?? Object.values(LogicToRenderEvents)
   const disposers = events.map(event => onLogicToRender(

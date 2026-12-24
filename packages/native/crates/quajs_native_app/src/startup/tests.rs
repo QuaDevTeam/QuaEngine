@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use quajs_native_runtime::{jsc_runtime_version, NativeHostInfoBuilder};
+use quajs_native_runtime::{js_engine_version, NativeHostInfoBuilder};
 
 use crate::target_bundle::tests::native_manifest;
 
@@ -34,8 +34,8 @@ fn host_info_uses_signed_app_config_and_rust_renderer_capabilities() {
         .renderer
         .capability_manifest_hash
         .starts_with("sha256:"));
-    assert_eq!(host_info.runtime.jsc_version, jsc_runtime_version());
-    assert_ne!(host_info.runtime.jsc_version, "pending");
+    assert_eq!(host_info.runtime.js_engine_version, js_engine_version());
+    assert_ne!(host_info.runtime.js_engine_version, "pending");
     assert_eq!(
         host_info.runtime.native_runtime_version,
         env!("CARGO_PKG_VERSION")
@@ -180,7 +180,7 @@ fn rejects_renderer_backend_version_drift_after_building_host_info() {
                 .build_number(config.build_number)
                 .renderer_version(env!("CARGO_PKG_VERSION"))
                 .backend_version(Some("wgpu-host"))
-                .jsc_version(jsc_runtime_version())
+                .js_engine_version(js_engine_version())
                 .native_runtime_version(env!("CARGO_PKG_VERSION"))
                 .asset_adapter_version(env!("CARGO_PKG_VERSION"))
                 .store_adapter_version(env!("CARGO_PKG_VERSION"))
@@ -202,7 +202,7 @@ fn rejects_runtime_manifest_drift_after_building_host_info() {
         .native_runtime
         .as_mut()
         .expect("native runtime metadata exists");
-    native_runtime.jsc_version = Some("jsc-manifest".to_string());
+    native_runtime.js_engine_version = Some("js-manifest".to_string());
     native_runtime.asset_adapter_version = Some("assets-manifest".to_string());
     native_runtime.store_adapter_version = Some("store-manifest".to_string());
     let created = Cell::new(false);
@@ -213,7 +213,7 @@ fn rejects_runtime_manifest_drift_after_building_host_info() {
                 .app_version(config.version)
                 .build_number(config.build_number)
                 .renderer_version(env!("CARGO_PKG_VERSION"))
-                .jsc_version("jsc-host")
+                .js_engine_version("js-host")
                 .native_runtime_version(env!("CARGO_PKG_VERSION"))
                 .asset_adapter_version("assets-host")
                 .store_adapter_version("store-host")
@@ -224,7 +224,7 @@ fn rejects_runtime_manifest_drift_after_building_host_info() {
 
     assert!(created.get());
     assert!(error.to_string().contains(
-        "nativeRuntime.jscVersion \"jsc-manifest\" does not match host runtime value \"jsc-host\""
+        "nativeRuntime.jsEngineVersion \"js-manifest\" does not match host runtime value \"js-host\""
     ));
     assert!(error.to_string().contains(
         "nativeRuntime.assetAdapterVersion \"assets-manifest\" does not match host runtime value \"assets-host\""
@@ -241,7 +241,7 @@ fn rejects_a_bundle_built_for_another_engine_version() {
         .native_runtime
         .as_mut()
         .expect("native runtime metadata exists")
-        .jsc_version = Some("hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100".to_string());
+        .js_engine_version = Some("hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100".to_string());
 
     let error =
         create_native_startup_host_info_with(fixture_app_config(), Some(&manifest), |config| {
@@ -249,7 +249,7 @@ fn rejects_a_bundle_built_for_another_engine_version() {
                 .app_version(config.version)
                 .build_number(config.build_number)
                 .renderer_version(env!("CARGO_PKG_VERSION"))
-                .jsc_version("hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100")
+                .js_engine_version("hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100")
                 .native_runtime_version(env!("CARGO_PKG_VERSION"))
                 .asset_adapter_version(env!("CARGO_PKG_VERSION"))
                 .store_adapter_version(env!("CARGO_PKG_VERSION"))
@@ -259,7 +259,7 @@ fn rejects_a_bundle_built_for_another_engine_version() {
         .expect_err("a bridge version mismatch must fail");
 
     assert!(error.to_string().contains(
-        "nativeRuntime.jscVersion \"hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100\" does not match"
+        "nativeRuntime.jsEngineVersion \"hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100\" does not match"
     ));
 }
 

@@ -470,7 +470,7 @@ describe('qua project config', () => {
       selectedCorePluginFamily: 'native-core',
       selectedCoreAdapters: NATIVE_TARGET_BOOTSTRAP.coreAdapters,
       nativeRuntime: {
-        jscVersion: HERMES_AOT_PIN.runtimeVersion,
+        jsEngineVersion: HERMES_AOT_PIN.runtimeVersion,
         nativeRuntimeVersion: '0.1.0',
         assetAdapterVersion: '0.1.0',
         storeAdapterVersion: '0.1.0',
@@ -536,7 +536,7 @@ describe('qua project config', () => {
     const [plan] = createQuaProjectNativeArtifactPlans(project)
     const manifest = createQuaProjectNativeTargetBundleManifest(plan, {
       nativeRenderer: createTestNativeRendererInfo(),
-      nativeRuntime: createTestNativeRuntimeInfo({ jscVersion: 'unsupported' }),
+      nativeRuntime: createTestNativeRuntimeInfo({ jsEngineVersion: 'unsupported' }),
       dependencies: [
         '@quajs/engine',
         '@quajs/pipeline',
@@ -548,7 +548,7 @@ describe('qua project config', () => {
       ok: true,
       diagnostics: [],
     })
-    expect(manifest.nativeRuntime.jscVersion).toBe('unsupported')
+    expect(manifest.nativeRuntime.jsEngineVersion).toBe('unsupported')
   })
 
   it('rejects native project template graphs that redeclare target core adapters', () => {
@@ -641,7 +641,7 @@ describe('qua project config', () => {
       targetCoreResolver: 'native-core-resolver',
       selectedCorePluginFamily: 'native-core',
       nativeRuntime: {
-        jscVersion: HERMES_AOT_PIN.runtimeVersion,
+        jsEngineVersion: HERMES_AOT_PIN.runtimeVersion,
         nativeRuntimeVersion: '0.1.0',
         assetAdapterVersion: '0.1.0',
         storeAdapterVersion: '0.1.0',
@@ -1228,13 +1228,13 @@ function createTestNativeRendererInfo() {
 }
 
 function createTestNativeRuntimeInfo(overrides: Partial<{
-  jscVersion: string
+  jsEngineVersion: string
   nativeRuntimeVersion: string
   assetAdapterVersion: string
   storeAdapterVersion: string
 }> = {}) {
   return createTargetBundleNativeRuntimeInfo({
-    jscVersion: HERMES_AOT_PIN.runtimeVersion,
+    jsEngineVersion: HERMES_AOT_PIN.runtimeVersion,
     nativeRuntimeVersion: '0.1.0',
     assetAdapterVersion: '0.1.0',
     storeAdapterVersion: '0.1.0',

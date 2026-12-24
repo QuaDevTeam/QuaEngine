@@ -158,10 +158,10 @@ function assertNativeEngineCargoFeature(
   plan: QuaProjectNativeArtifactPlan,
   nativeRuntime: TargetBundleNativeRuntimeInfo,
 ): void {
-  if (nativeRuntime.jscVersion === 'unsupported' || hasQuaProjectNativeCargoFeature(plan.build, QUA_NATIVE_HERMES_AOT_CARGO_FEATURE))
+  if (nativeRuntime.jsEngineVersion === 'unsupported' || hasQuaProjectNativeCargoFeature(plan.build, QUA_NATIVE_HERMES_AOT_CARGO_FEATURE))
     return
   throw new Error(
-    `Native ${plan.profile}/${plan.platform} artifact declares JavaScript engine "${nativeRuntime.jscVersion}" but targets.native.build.cargoFeatures does not include "${QUA_NATIVE_HERMES_AOT_CARGO_FEATURE}".`,
+    `Native ${plan.profile}/${plan.platform} artifact declares JavaScript engine "${nativeRuntime.jsEngineVersion}" but targets.native.build.cargoFeatures does not include "${QUA_NATIVE_HERMES_AOT_CARGO_FEATURE}".`,
   )
 }
 

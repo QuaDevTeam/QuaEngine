@@ -194,7 +194,7 @@ describe('@quajs/engine-native target bootstrap', () => {
   it('rejects emitted native runtime metadata that drifts from host info', async () => {
     const hostInfo = createHostInfo()
     hostInfo.runtime = {
-      jscVersion: 'unsupported',
+      jsEngineVersion: 'unsupported',
       nativeRuntimeVersion: '0.2.0',
       assetAdapterVersion: '0.3.0',
       storeAdapterVersion: '0.4.0',
@@ -351,11 +351,11 @@ describe('@quajs/engine-native target bootstrap', () => {
 
   it('requires the exact JavaScript engine that the manifest was built for', async () => {
     const hostInfo = createHostInfo()
-    hostInfo.runtime.jscVersion = 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100'
-    const manifestFor = (jscVersion: string) => createNativeTargetBundleManifest({
-      nativeRuntime: { ...createNativeTargetBundleManifest().nativeRuntime!, jscVersion },
+    hostInfo.runtime.jsEngineVersion = 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100'
+    const manifestFor = (jsEngineVersion: string) => createNativeTargetBundleManifest({
+      nativeRuntime: { ...createNativeTargetBundleManifest().nativeRuntime!, jsEngineVersion },
     })
-    const matching = new NativeHostPlugin({ host: createHost(hostInfo), targetBundleManifest: manifestFor(hostInfo.runtime.jscVersion) })
+    const matching = new NativeHostPlugin({ host: createHost(hostInfo), targetBundleManifest: manifestFor(hostInfo.runtime.jsEngineVersion) })
     await expect(matching.init({} as any)).resolves.toBeUndefined()
 
     for (const version of ['hermes-static-00000000;hermes-aot-c-api-4;hbc-100', 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-99', 'unsupported']) {

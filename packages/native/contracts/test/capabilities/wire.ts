@@ -81,40 +81,40 @@ describe('native host wire contracts', () => {
     })
 
     expect(createNativeHostApiRequest({
-      method: 'callJscModuleExport',
+      method: 'callJsModuleExport',
       params: {
-        moduleNamespaceId: 'jsc:1',
+        moduleNamespaceId: 'js:1',
         exportName: 'default',
         argsJson: '[{"scene":"opening"}]',
       },
     })).toEqual({
-      method: 'callJscModuleExport',
+      method: 'callJsModuleExport',
       params: {
-        moduleNamespaceId: 'jsc:1',
+        moduleNamespaceId: 'js:1',
         exportName: 'default',
         argsJson: '[{"scene":"opening"}]',
       },
     })
 
     expect(createNativeHostApiRequest({
-      method: 'releaseJscModuleNamespace',
+      method: 'releaseJsModuleNamespace',
       params: {
-        moduleNamespaceId: 'jsc:module:1',
+        moduleNamespaceId: 'js:module:1',
       },
     })).toEqual({
-      method: 'releaseJscModuleNamespace',
+      method: 'releaseJsModuleNamespace',
       params: {
-        moduleNamespaceId: 'jsc:module:1',
+        moduleNamespaceId: 'js:module:1',
       },
     })
 
     expect(createNativeHostApiRequest({
-      method: 'getJscPackageNamespaceSummary',
+      method: 'getJsPackageNamespaceSummary',
       params: {
         packageId: 'runtime.chapter.native-ui',
       },
     })).toEqual({
-      method: 'getJscPackageNamespaceSummary',
+      method: 'getJsPackageNamespaceSummary',
       params: {
         packageId: 'runtime.chapter.native-ui',
       },

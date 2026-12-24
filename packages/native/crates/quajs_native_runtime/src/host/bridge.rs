@@ -5,15 +5,15 @@ use super::api::{
     NativeRendererIntent, NativeSignatureVerifyRequest,
 };
 use super::info::NativeHostInfo;
-use crate::jsc::{
-    call_jsc_game_step_factory, call_jsc_game_step_run, call_jsc_module_export,
-    dispatch_jsc_pipeline_listener, evaluate_jsc_module_with_registry, resume_jsc_game_step_run,
-    JscEvaluationRequest, JscEvaluationResponse, JscGameStepFactoryCallRequest,
-    JscGameStepFactoryCallResponse, JscGameStepResumeRequest, JscGameStepRunRequest,
-    JscGameStepRunResponse, JscModuleEvaluator, JscModuleExportCallRequest,
-    JscModuleExportCallResponse, JscModuleNamespaceRecord, JscModuleNamespaceRegistry,
-    JscModuleNamespaceSummary, JscPipelineListenerDispatchRequest,
-    JscPipelineListenerDispatchResponse, UnsupportedJscModuleEvaluator,
+use crate::js::{
+    call_js_game_step_factory, call_js_game_step_run, call_js_module_export,
+    dispatch_js_pipeline_listener, evaluate_js_module_with_registry, resume_js_game_step_run,
+    JsEvaluationRequest, JsEvaluationResponse, JsGameStepFactoryCallRequest,
+    JsGameStepFactoryCallResponse, JsGameStepResumeRequest, JsGameStepRunRequest,
+    JsGameStepRunResponse, JsModuleEvaluator, JsModuleExportCallRequest,
+    JsModuleExportCallResponse, JsModuleNamespaceRecord, JsModuleNamespaceRegistry,
+    JsModuleNamespaceSummary, JsPipelineListenerDispatchRequest,
+    JsPipelineListenerDispatchResponse, UnsupportedJsModuleEvaluator,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -28,16 +28,16 @@ pub enum NativeHostApiRequest {
     ListStorageKeys(NativeHostApiListStorageKeysRequest),
     HashBytes(NativeHostApiHashBytesRequest),
     VerifySignature(NativeSignatureVerifyRequest),
-    EvaluateJscModule(JscEvaluationRequest),
-    CallJscModuleExport(JscModuleExportCallRequest),
-    CallJscGameStepFactory(JscGameStepFactoryCallRequest),
-    CallJscGameStepRun(JscGameStepRunRequest),
-    ResumeJscGameStepRun(JscGameStepResumeRequest),
-    DispatchJscPipelineListener(JscPipelineListenerDispatchRequest),
-    ReleaseJscModuleNamespace(NativeJscReleaseNamespaceRequest),
-    ReleaseJscPackageNamespaces(NativeJscReleasePackageRequest),
-    GetJscNamespaceSummary,
-    GetJscPackageNamespaceSummary(NativeJscReleasePackageRequest),
+    EvaluateJsModule(JsEvaluationRequest),
+    CallJsModuleExport(JsModuleExportCallRequest),
+    CallJsGameStepFactory(JsGameStepFactoryCallRequest),
+    CallJsGameStepRun(JsGameStepRunRequest),
+    ResumeJsGameStepRun(JsGameStepResumeRequest),
+    DispatchJsPipelineListener(JsPipelineListenerDispatchRequest),
+    ReleaseJsModuleNamespace(NativeJsReleaseNamespaceRequest),
+    ReleaseJsPackageNamespaces(NativeJsReleasePackageRequest),
+    GetJsNamespaceSummary,
+    GetJsPackageNamespaceSummary(NativeJsReleasePackageRequest),
     EmitRendererIntent(NativeRendererIntent),
     DrainRendererIntents,
 }
@@ -70,13 +70,13 @@ pub struct NativeHostApiHashBytesRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NativeJscReleaseNamespaceRequest {
+pub struct NativeJsReleaseNamespaceRequest {
     pub module_namespace_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NativeJscReleasePackageRequest {
+pub struct NativeJsReleasePackageRequest {
     pub package_id: String,
 }
 
@@ -100,14 +100,14 @@ pub enum NativeHostApiResponsePayload {
     StorageKeys(Vec<String>),
     Hash(String),
     SignatureValid(bool),
-    JscEvaluation(JscEvaluationResponse),
-    JscExportCall(JscModuleExportCallResponse),
-    JscGameStepFactoryCall(JscGameStepFactoryCallResponse),
-    JscGameStepRun(JscGameStepRunResponse),
-    JscPipelineListenerDispatch(JscPipelineListenerDispatchResponse),
-    JscNamespace(Option<JscModuleNamespaceRecord>),
-    JscNamespaces(Vec<JscModuleNamespaceRecord>),
-    JscNamespaceSummary(JscModuleNamespaceSummary),
+    JsEvaluation(JsEvaluationResponse),
+    JsExportCall(JsModuleExportCallResponse),
+    JsGameStepFactoryCall(JsGameStepFactoryCallResponse),
+    JsGameStepRun(JsGameStepRunResponse),
+    JsPipelineListenerDispatch(JsPipelineListenerDispatchResponse),
+    JsNamespace(Option<JsModuleNamespaceRecord>),
+    JsNamespaces(Vec<JsModuleNamespaceRecord>),
+    JsNamespaceSummary(JsModuleNamespaceSummary),
     RendererIntents(Vec<NativeRendererIntent>),
 }
 
@@ -141,23 +141,23 @@ pub fn dispatch_native_host_api_request(
     host: &mut impl NativeHostApi,
     request: NativeHostApiRequest,
 ) -> NativeHostApiResponse {
-    let mut jsc = UnsupportedJscModuleEvaluator;
-    dispatch_native_host_api_request_with_jsc(host, &mut jsc, request)
+    let mut js = UnsupportedJsModuleEvaluator;
+    dispatch_native_host_api_request_with_js(host, &mut js, request)
 }
 
-pub fn dispatch_native_host_api_request_with_jsc(
+pub fn dispatch_native_host_api_request_with_js(
     host: &mut impl NativeHostApi,
-    jsc: &mut impl JscModuleEvaluator,
+    js: &mut impl JsModuleEvaluator,
     request: NativeHostApiRequest,
 ) -> NativeHostApiResponse {
-    let mut registry = JscModuleNamespaceRegistry::new();
-    dispatch_native_host_api_request_with_jsc_registry(host, jsc, &mut registry, request)
+    let mut registry = JsModuleNamespaceRegistry::new();
+    dispatch_native_host_api_request_with_js_registry(host, js, &mut registry, request)
 }
 
-pub fn dispatch_native_host_api_request_with_jsc_registry(
+pub fn dispatch_native_host_api_request_with_js_registry(
     host: &mut impl NativeHostApi,
-    jsc: &mut impl JscModuleEvaluator,
-    registry: &mut JscModuleNamespaceRegistry,
+    js: &mut impl JsModuleEvaluator,
+    registry: &mut JsModuleNamespaceRegistry,
     request: NativeHostApiRequest,
 ) -> NativeHostApiResponse {
     match request {
@@ -202,49 +202,49 @@ pub fn dispatch_native_host_api_request_with_jsc_registry(
             .map(NativeHostApiResponsePayload::SignatureValid)
             .map(NativeHostApiResponse::success)
             .unwrap_or_else(|error| NativeHostApiResponse::error(error.to_info())),
-        NativeHostApiRequest::EvaluateJscModule(request) => {
-            NativeHostApiResponse::success(NativeHostApiResponsePayload::JscEvaluation(
-                evaluate_jsc_module_with_registry(jsc, registry, &request),
+        NativeHostApiRequest::EvaluateJsModule(request) => {
+            NativeHostApiResponse::success(NativeHostApiResponsePayload::JsEvaluation(
+                evaluate_js_module_with_registry(js, registry, &request),
             ))
         }
-        NativeHostApiRequest::CallJscModuleExport(request) => NativeHostApiResponse::success(
-            NativeHostApiResponsePayload::JscExportCall(call_jsc_module_export(jsc, &request)),
+        NativeHostApiRequest::CallJsModuleExport(request) => NativeHostApiResponse::success(
+            NativeHostApiResponsePayload::JsExportCall(call_js_module_export(js, &request)),
         ),
-        NativeHostApiRequest::CallJscGameStepFactory(request) => {
-            NativeHostApiResponse::success(NativeHostApiResponsePayload::JscGameStepFactoryCall(
-                call_jsc_game_step_factory(jsc, &request),
+        NativeHostApiRequest::CallJsGameStepFactory(request) => {
+            NativeHostApiResponse::success(NativeHostApiResponsePayload::JsGameStepFactoryCall(
+                call_js_game_step_factory(js, &request),
             ))
         }
-        NativeHostApiRequest::CallJscGameStepRun(request) => NativeHostApiResponse::success(
-            NativeHostApiResponsePayload::JscGameStepRun(call_jsc_game_step_run(jsc, &request)),
+        NativeHostApiRequest::CallJsGameStepRun(request) => NativeHostApiResponse::success(
+            NativeHostApiResponsePayload::JsGameStepRun(call_js_game_step_run(js, &request)),
         ),
-        NativeHostApiRequest::ResumeJscGameStepRun(request) => NativeHostApiResponse::success(
-            NativeHostApiResponsePayload::JscGameStepRun(resume_jsc_game_step_run(jsc, &request)),
+        NativeHostApiRequest::ResumeJsGameStepRun(request) => NativeHostApiResponse::success(
+            NativeHostApiResponsePayload::JsGameStepRun(resume_js_game_step_run(js, &request)),
         ),
-        NativeHostApiRequest::DispatchJscPipelineListener(request) => {
+        NativeHostApiRequest::DispatchJsPipelineListener(request) => {
             NativeHostApiResponse::success(
-                NativeHostApiResponsePayload::JscPipelineListenerDispatch(
-                    dispatch_jsc_pipeline_listener(jsc, &request),
+                NativeHostApiResponsePayload::JsPipelineListenerDispatch(
+                    dispatch_js_pipeline_listener(js, &request),
                 ),
             )
         }
-        NativeHostApiRequest::ReleaseJscModuleNamespace(request) => {
+        NativeHostApiRequest::ReleaseJsModuleNamespace(request) => {
             let released = registry.release_namespace(&request.module_namespace_id);
             if let Some(record) = &released {
-                jsc.release_module_namespace(&record.id);
+                js.release_module_namespace(&record.id);
             }
-            NativeHostApiResponse::success(NativeHostApiResponsePayload::JscNamespace(released))
+            NativeHostApiResponse::success(NativeHostApiResponsePayload::JsNamespace(released))
         }
-        NativeHostApiRequest::ReleaseJscPackageNamespaces(request) => {
+        NativeHostApiRequest::ReleaseJsPackageNamespaces(request) => {
             let released = registry.release_package(&request.package_id);
-            jsc.release_module_namespaces(&released);
-            NativeHostApiResponse::success(NativeHostApiResponsePayload::JscNamespaces(released))
+            js.release_module_namespaces(&released);
+            NativeHostApiResponse::success(NativeHostApiResponsePayload::JsNamespaces(released))
         }
-        NativeHostApiRequest::GetJscNamespaceSummary => NativeHostApiResponse::success(
-            NativeHostApiResponsePayload::JscNamespaceSummary(registry.summary()),
+        NativeHostApiRequest::GetJsNamespaceSummary => NativeHostApiResponse::success(
+            NativeHostApiResponsePayload::JsNamespaceSummary(registry.summary()),
         ),
-        NativeHostApiRequest::GetJscPackageNamespaceSummary(request) => {
-            NativeHostApiResponse::success(NativeHostApiResponsePayload::JscNamespaceSummary(
+        NativeHostApiRequest::GetJsPackageNamespaceSummary(request) => {
+            NativeHostApiResponse::success(NativeHostApiResponsePayload::JsNamespaceSummary(
                 registry.package_summary(&request.package_id),
             ))
         }

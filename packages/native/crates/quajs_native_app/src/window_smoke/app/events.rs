@@ -48,7 +48,7 @@ impl ApplicationHandler for NativeWindowSmokeApp {
                 control.take_wake_pending();
             }
             #[cfg(feature = "hermes-aot")]
-            self.ingest_jsc_pipeline_updates(event_loop);
+            self.ingest_js_pipeline_updates(event_loop);
             if event_loop.exiting() {
                 return;
             }
@@ -76,7 +76,7 @@ impl ApplicationHandler for NativeWindowSmokeApp {
         }
         #[cfg(feature = "hermes-aot")]
         {
-            self.ingest_jsc_pipeline_updates(event_loop);
+            self.ingest_js_pipeline_updates(event_loop);
             if event_loop.exiting() {
                 return;
             }
@@ -405,7 +405,7 @@ impl ApplicationHandler for NativeWindowSmokeApp {
                 // Dev windows stay interactive after a frame that does not
                 // schedule another redraw. Smoke runs exit once their target
                 // frame count has been reached, while dev runs must wait for
-                // user input, resize, or a JavaScriptCore pipeline update.
+                // user input, resize, or a JavaScript pipeline update.
                 if self.demo_e2e.is_finished() || !native_window_interactive() {
                     event_loop.exit();
                 }
@@ -417,7 +417,7 @@ impl ApplicationHandler for NativeWindowSmokeApp {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.maintain_image_memory();
         #[cfg(feature = "hermes-aot")]
-        self.ingest_jsc_pipeline_updates(event_loop);
+        self.ingest_js_pipeline_updates(event_loop);
         if event_loop.exiting() {
             return;
         }
@@ -464,7 +464,7 @@ impl NativeWindowSmokeApp {
             return false;
         }
         #[cfg(feature = "hermes-aot")]
-        if self.jsc_product.is_some() {
+        if self.js_product.is_some() {
             let product_needs_frames = self
                 .product_shell
                 .as_ref()

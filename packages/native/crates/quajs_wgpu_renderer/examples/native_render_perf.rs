@@ -4,7 +4,7 @@
 //! Drives the same per-frame path the native window uses — Rust projection
 //! runtime (typewriter/animation clocks) → container composition → renderer
 //! JSON parse/validate/project/plan → real wgpu submission — against an
-//! offscreen target, without a window, QPK, or JavaScriptCore.
+//! offscreen target, without a window, QPK, or JavaScript engine.
 //!
 //! Device profiles:
 //! - `desktop`: high-performance adapter, default WebGPU limits.

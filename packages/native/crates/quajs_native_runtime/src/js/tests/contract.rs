@@ -1,25 +1,25 @@
 use super::super::*;
 
 #[test]
-fn reports_explicit_jsc_runtime_version() {
-    let version = jsc_runtime_version();
+fn reports_explicit_js_engine_version() {
+    let version = js_engine_version();
 
     assert!(!version.trim().is_empty());
     assert_ne!(version, "pending");
 }
 
 #[test]
-fn serializes_jsc_evaluation_request_with_ts_field_names() {
-    let request = JscEvaluationRequest {
-        module: JscRuntimeModuleRecord {
+fn serializes_js_evaluation_request_with_ts_field_names() {
+    let request = JsEvaluationRequest {
+        module: JsRuntimeModuleRecord {
             asset_name: "scripts/opening.js".to_string(),
             bundle_name: "runtime.chapter.native-ui".to_string(),
             package_id: "runtime.chapter.native-ui".to_string(),
-            kind: JscRuntimeModuleKind::Script,
+            kind: JsRuntimeModuleKind::Script,
             code: "export default function opening() {}".to_string(),
             bytes: vec![1, 2, 3],
         },
-        limits: JscSandboxLimits::default(),
+        limits: JsSandboxLimits::default(),
     };
 
     let json = serde_json::to_value(request).unwrap();
@@ -33,10 +33,10 @@ fn serializes_jsc_evaluation_request_with_ts_field_names() {
 
 #[test]
 fn serializes_evaluation_success_and_error_responses() {
-    let success = JscEvaluationResponse::success("runtime.chapter.native-ui:scripts/opening.js");
-    let error = JscEvaluationResponse::error(JscEvaluationError {
-        code: JscEvaluationErrorCode::UnsupportedRuntime,
-        message: "JavaScriptCore host is not initialized.".to_string(),
+    let success = JsEvaluationResponse::success("runtime.chapter.native-ui:scripts/opening.js");
+    let error = JsEvaluationResponse::error(JsEvaluationError {
+        code: JsEvaluationErrorCode::UnsupportedRuntime,
+        message: "JavaScript host is not initialized.".to_string(),
         asset_name: Some("scripts/opening.js".to_string()),
         detail: None,
     });
@@ -56,14 +56,14 @@ fn serializes_evaluation_success_and_error_responses() {
 
 #[test]
 fn serializes_module_export_call_requests_and_responses() {
-    let request = JscModuleExportCallRequest {
-        module_namespace_id: "jsc:1".to_string(),
+    let request = JsModuleExportCallRequest {
+        module_namespace_id: "js:1".to_string(),
         export_name: "default".to_string(),
         args_json: Some("[{\"scene\":\"opening\"}]".to_string()),
     };
-    let success = JscModuleExportCallResponse::success(Some("{\"ok\":true}".to_string()));
-    let error = JscModuleExportCallResponse::error(JscEvaluationError {
-        code: JscEvaluationErrorCode::MissingExport,
+    let success = JsModuleExportCallResponse::success(Some("{\"ok\":true}".to_string()));
+    let error = JsModuleExportCallResponse::error(JsEvaluationError {
+        code: JsEvaluationErrorCode::MissingExport,
         message: "Missing export.".to_string(),
         asset_name: None,
         detail: None,
@@ -73,7 +73,7 @@ fn serializes_module_export_call_requests_and_responses() {
     let success_json = serde_json::to_value(success).unwrap();
     let error_json = serde_json::to_value(error).unwrap();
 
-    assert_eq!(request_json["moduleNamespaceId"], "jsc:1");
+    assert_eq!(request_json["moduleNamespaceId"], "js:1");
     assert_eq!(request_json["exportName"], "default");
     assert_eq!(request_json["argsJson"], "[{\"scene\":\"opening\"}]");
     assert_eq!(success_json["ok"], true);
@@ -84,62 +84,62 @@ fn serializes_module_export_call_requests_and_responses() {
 
 #[test]
 fn serializes_game_step_factory_and_run_requests_and_responses() {
-    let factory_request = JscGameStepFactoryCallRequest {
-        module_namespace_id: "jsc:1".to_string(),
+    let factory_request = JsGameStepFactoryCallRequest {
+        module_namespace_id: "js:1".to_string(),
         export_name: "default".to_string(),
         scope_json: Some("{\"route\":\"main\"}".to_string()),
     };
-    let factory_success = JscGameStepFactoryCallResponse::success(vec![JscGameStepDescriptor {
+    let factory_success = JsGameStepFactoryCallResponse::success(vec![JsGameStepDescriptor {
         uuid: "intro.1".to_string(),
-        run_handle_id: "jsc:step:1".to_string(),
+        run_handle_id: "js:step:1".to_string(),
         metadata_json: Some("{\"title\":\"Opening\"}".to_string()),
     }]);
-    let run_request = JscGameStepRunRequest {
-        run_handle_id: "jsc:step:1".to_string(),
+    let run_request = JsGameStepRunRequest {
+        run_handle_id: "js:step:1".to_string(),
         ctx_json: Some("{\"stepId\":\"intro.1\"}".to_string()),
     };
-    let resume_request = JscGameStepResumeRequest {
-        resume_handle_id: "jsc:resume:1".to_string(),
+    let resume_request = JsGameStepResumeRequest {
+        resume_handle_id: "js:resume:1".to_string(),
         payload_json: Some("{\"choiceId\":\"go\"}".to_string()),
     };
-    let run_error = JscGameStepRunResponse::error(JscEvaluationError {
-        code: JscEvaluationErrorCode::MissingRunHandle,
+    let run_error = JsGameStepRunResponse::error(JsEvaluationError {
+        code: JsEvaluationErrorCode::MissingRunHandle,
         message: "Missing run handle.".to_string(),
         asset_name: None,
         detail: None,
     });
-    let run_success = JscGameStepRunResponse::success(vec![JscGameStepCommand {
+    let run_success = JsGameStepRunResponse::success(vec![JsGameStepCommand {
         target: "engine".to_string(),
         method: "showChoices".to_string(),
         args_json: Some("[[{\"id\":\"go\",\"text\":\"Go\"}]]".to_string()),
     }]);
-    let pending_run = JscGameStepRunResponse::pending(
+    let pending_run = JsGameStepRunResponse::pending(
         Vec::new(),
-        JscGameStepWaitRequest {
-            resume_handle_id: "jsc:resume:1".to_string(),
+        JsGameStepWaitRequest {
+            resume_handle_id: "js:resume:1".to_string(),
             event: "user/choice_select".to_string(),
         },
     );
-    let pending_translation_run = JscGameStepRunResponse::pending_translation(
+    let pending_translation_run = JsGameStepRunResponse::pending_translation(
         Vec::new(),
-        JscGameStepTranslationRequest {
-            resume_handle_id: "jsc:resume:2".to_string(),
+        JsGameStepTranslationRequest {
+            resume_handle_id: "js:resume:2".to_string(),
             key: "runtime.greeting".to_string(),
             options_json: Some("{\"values\":{\"name\":\"Mira\"}}".to_string()),
         },
     );
-    let pending_pipeline_run = JscGameStepRunResponse::pending_pipeline_emit(
+    let pending_pipeline_run = JsGameStepRunResponse::pending_pipeline_emit(
         Vec::new(),
-        JscGameStepPipelineEmitRequest {
-            resume_handle_id: "jsc:resume:3".to_string(),
+        JsGameStepPipelineEmitRequest {
+            resume_handle_id: "js:resume:3".to_string(),
             event: "plugin/custom_event".to_string(),
             payload_json: Some("{\"ok\":true}".to_string()),
         },
     );
-    let pending_helper_run = JscGameStepRunResponse::pending_helper_call(
+    let pending_helper_run = JsGameStepRunResponse::pending_helper_call(
         Vec::new(),
-        JscGameStepHelperCallRequest {
-            resume_handle_id: "jsc:resume:4".to_string(),
+        JsGameStepHelperCallRequest {
+            resume_handle_id: "js:resume:4".to_string(),
             module: "@quajs/plugin-background".to_string(),
             export_name: "setBackgroundWithEngine".to_string(),
             args_json: Some("[\"bg/opening.png\"]".to_string()),
@@ -157,22 +157,19 @@ fn serializes_game_step_factory_and_run_requests_and_responses() {
     let resume_request_json = serde_json::to_value(resume_request).unwrap();
     let run_error_json = serde_json::to_value(run_error).unwrap();
 
-    assert_eq!(factory_request_json["moduleNamespaceId"], "jsc:1");
+    assert_eq!(factory_request_json["moduleNamespaceId"], "js:1");
     assert_eq!(factory_request_json["exportName"], "default");
     assert_eq!(factory_request_json["scopeJson"], "{\"route\":\"main\"}");
     assert_eq!(factory_success_json["ok"], true);
     assert_eq!(factory_success_json["steps"][0]["uuid"], "intro.1");
-    assert_eq!(
-        factory_success_json["steps"][0]["runHandleId"],
-        "jsc:step:1"
-    );
+    assert_eq!(factory_success_json["steps"][0]["runHandleId"], "js:step:1");
     assert_eq!(
         factory_success_json["steps"][0]["metadataJson"],
         "{\"title\":\"Opening\"}"
     );
-    assert_eq!(run_request_json["runHandleId"], "jsc:step:1");
+    assert_eq!(run_request_json["runHandleId"], "js:step:1");
     assert_eq!(run_request_json["ctxJson"], "{\"stepId\":\"intro.1\"}");
-    assert_eq!(resume_request_json["resumeHandleId"], "jsc:resume:1");
+    assert_eq!(resume_request_json["resumeHandleId"], "js:resume:1");
     assert_eq!(resume_request_json["payloadJson"], "{\"choiceId\":\"go\"}");
     assert_eq!(run_success_json["ok"], true);
     assert_eq!(run_success_json["commands"][0]["target"], "engine");
@@ -185,7 +182,7 @@ fn serializes_game_step_factory_and_run_requests_and_responses() {
     assert_eq!(pending_run_json["commands"], serde_json::json!([]));
     assert_eq!(
         pending_run_json["pendingWait"]["resumeHandleId"],
-        "jsc:resume:1"
+        "js:resume:1"
     );
     assert_eq!(
         pending_run_json["pendingWait"]["event"],
@@ -194,7 +191,7 @@ fn serializes_game_step_factory_and_run_requests_and_responses() {
     assert_eq!(pending_translation_run_json["ok"], true);
     assert_eq!(
         pending_translation_run_json["pendingTranslation"]["resumeHandleId"],
-        "jsc:resume:2"
+        "js:resume:2"
     );
     assert_eq!(
         pending_translation_run_json["pendingTranslation"]["key"],
@@ -207,7 +204,7 @@ fn serializes_game_step_factory_and_run_requests_and_responses() {
     assert_eq!(pending_pipeline_run_json["ok"], true);
     assert_eq!(
         pending_pipeline_run_json["pendingPipelineEmit"]["resumeHandleId"],
-        "jsc:resume:3"
+        "js:resume:3"
     );
     assert_eq!(
         pending_pipeline_run_json["pendingPipelineEmit"]["event"],
@@ -220,7 +217,7 @@ fn serializes_game_step_factory_and_run_requests_and_responses() {
     assert_eq!(pending_helper_run_json["ok"], true);
     assert_eq!(
         pending_helper_run_json["pendingHelperCall"]["resumeHandleId"],
-        "jsc:resume:4"
+        "js:resume:4"
     );
     assert_eq!(
         pending_helper_run_json["pendingHelperCall"]["module"],
@@ -240,25 +237,25 @@ fn serializes_game_step_factory_and_run_requests_and_responses() {
 
 #[test]
 fn serializes_pipeline_listener_dispatch_requests_and_responses() {
-    let request = JscPipelineListenerDispatchRequest {
-        subscription_id: "jsc:1:pipeline:1".to_string(),
+    let request = JsPipelineListenerDispatchRequest {
+        subscription_id: "js:1:pipeline:1".to_string(),
         context_json: "{\"event\":{\"type\":\"plugin/custom_event\",\"payload\":{\"value\":42}}}"
             .to_string(),
     };
-    let subscribe = JscPipelineSubscriptionChange {
-        op: JscPipelineSubscriptionOperation::Subscribe,
-        subscription_id: "jsc:1:pipeline:1".to_string(),
-        module_namespace_id: "jsc:1".to_string(),
+    let subscribe = JsPipelineSubscriptionChange {
+        op: JsPipelineSubscriptionOperation::Subscribe,
+        subscription_id: "js:1:pipeline:1".to_string(),
+        module_namespace_id: "js:1".to_string(),
         event: "plugin/custom_event".to_string(),
     };
-    let unsubscribe = JscPipelineSubscriptionChange {
-        op: JscPipelineSubscriptionOperation::Unsubscribe,
+    let unsubscribe = JsPipelineSubscriptionChange {
+        op: JsPipelineSubscriptionOperation::Unsubscribe,
         ..subscribe.clone()
     };
-    let run_response = JscGameStepRunResponse::success(Vec::new())
+    let run_response = JsGameStepRunResponse::success(Vec::new())
         .with_pipeline_subscriptions(vec![subscribe.clone()]);
-    let dispatch_response = JscPipelineListenerDispatchResponse::success(
-        vec![JscGameStepCommand {
+    let dispatch_response = JsPipelineListenerDispatchResponse::success(
+        vec![JsGameStepCommand {
             target: "engine".to_string(),
             method: "showDialogue".to_string(),
             args_json: Some("[{\"text\":\"Dispatched\"}]".to_string()),
@@ -270,7 +267,7 @@ fn serializes_pipeline_listener_dispatch_requests_and_responses() {
     let run_response_json = serde_json::to_value(run_response).unwrap();
     let dispatch_response_json = serde_json::to_value(dispatch_response).unwrap();
 
-    assert_eq!(request_json["subscriptionId"], "jsc:1:pipeline:1");
+    assert_eq!(request_json["subscriptionId"], "js:1:pipeline:1");
     assert_eq!(
         request_json["contextJson"],
         "{\"event\":{\"type\":\"plugin/custom_event\",\"payload\":{\"value\":42}}}"
@@ -281,7 +278,7 @@ fn serializes_pipeline_listener_dispatch_requests_and_responses() {
     );
     assert_eq!(
         run_response_json["pipelineSubscriptions"][0]["moduleNamespaceId"],
-        "jsc:1"
+        "js:1"
     );
     assert_eq!(dispatch_response_json["ok"], true);
     assert_eq!(

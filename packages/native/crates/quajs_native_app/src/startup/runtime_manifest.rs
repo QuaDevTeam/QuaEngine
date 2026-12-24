@@ -28,9 +28,9 @@ fn check_manifest_runtime_metadata(
     diagnostics: &mut Vec<String>,
 ) {
     check_runtime_field(
-        "jscVersion",
-        runtime.jsc_version.as_deref(),
-        host_info.runtime.jsc_version.as_str(),
+        "jsEngineVersion",
+        runtime.js_engine_version.as_deref(),
+        host_info.runtime.js_engine_version.as_str(),
         diagnostics,
     );
     check_runtime_field(

@@ -25,7 +25,7 @@ use super::frame::{current_window_dimensions, normalized_physical_size, window_s
 use super::frame_composer::NativeWindowFrameComposer;
 use super::input::NativeWindowSmokeInputState;
 #[cfg(feature = "hermes-aot")]
-use super::jsc_product::NativeWindowJscProduct;
+use super::js_product::NativeWindowJsProduct;
 use super::metrics::{
     NativeWindowSmokeAudioMetrics, NativeWindowSmokeTextureMetrics, NativeWindowSmokeVideoMetrics,
 };
@@ -97,9 +97,9 @@ pub(super) struct NativeWindowSmokeApp {
     /// Used to compute input-to-first-frame latency in the HUD.
     last_input_at: Option<Instant>,
     #[cfg(feature = "hermes-aot")]
-    jsc_product: Option<NativeWindowJscProduct>,
+    js_product: Option<NativeWindowJsProduct>,
     #[cfg(feature = "hermes-aot")]
-    jsc_pipeline_sequence: u64,
+    js_pipeline_sequence: u64,
     #[cfg(feature = "hermes-aot")]
     renderer_redraw_pending: bool,
     #[cfg(feature = "hermes-aot")]
@@ -155,9 +155,9 @@ impl NativeWindowSmokeApp {
             target_fps_env_override,
             last_input_at: None,
             #[cfg(feature = "hermes-aot")]
-            jsc_product: None,
+            js_product: None,
             #[cfg(feature = "hermes-aot")]
-            jsc_pipeline_sequence: 0,
+            js_pipeline_sequence: 0,
             #[cfg(feature = "hermes-aot")]
             renderer_redraw_pending: false,
             #[cfg(feature = "hermes-aot")]
@@ -292,8 +292,7 @@ impl NativeWindowSmokeApp {
         );
         let texture_host = create_window_smoke_texture_host_from_env()?;
         #[cfg(feature = "hermes-aot")]
-        let jsc_product =
-            NativeWindowJscProduct::load(&texture_host, self.event_loop_proxy.clone())?;
+        let js_product = NativeWindowJsProduct::load(&texture_host, self.event_loop_proxy.clone())?;
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle_from_env(
                 Box::new(event_loop.owned_display_handle()),
@@ -350,11 +349,11 @@ impl NativeWindowSmokeApp {
         self.product_shell = Some(NativeProductAppShell::new(window_loop));
         #[cfg(feature = "hermes-aot")]
         {
-            self.jsc_product = jsc_product;
-            if let Some(product) = self.jsc_product.as_ref() {
+            self.js_product = js_product;
+            if let Some(product) = self.js_product.as_ref() {
                 let update = product.drain_pipeline_update()?;
                 if let Some(shell) = self.product_shell.as_mut() {
-                    super::jsc_product::apply_runtime_bundle_changes(
+                    super::js_product::apply_runtime_bundle_changes(
                         shell.window_loop_mut().runtime_mut().host_mut(),
                         update.bundle_changes,
                     )?;
@@ -393,7 +392,7 @@ impl NativeWindowSmokeApp {
                     projection_runtime,
                     self.event_loop_proxy.clone(),
                 )?);
-                self.jsc_pipeline_sequence = product.pipeline_sequence();
+                self.js_pipeline_sequence = product.pipeline_sequence();
                 self.renderer_redraw_pending = true;
                 window.request_redraw();
             }
@@ -655,7 +654,7 @@ impl NativeWindowSmokeApp {
         let synced_frame = synced_frame.frame;
         let frame_result = synced_frame.frame;
         #[cfg(feature = "hermes-aot")]
-        if self.jsc_product.is_some() {
+        if self.js_product.is_some() {
             self.renderer_redraw_pending =
                 !frame_result.texture_upload_sync.pending_requests.is_empty()
                     || product_frame.preload_work_pending
@@ -1018,7 +1017,7 @@ impl NativeWindowSmokeApp {
 
     fn request_redraw(&mut self) {
         #[cfg(feature = "hermes-aot")]
-        if self.jsc_product.is_some() {
+        if self.js_product.is_some() {
             self.renderer_redraw_pending = true;
         }
         if (!self.first_frame_ready && !self.pacing_enabled) || super::editor_preview::enabled() {
@@ -1044,7 +1043,7 @@ impl NativeWindowSmokeApp {
 
     fn flush_dev_renderer_intents(&mut self) -> Result<(), NativeWindowSmokeError> {
         #[cfg(feature = "hermes-aot")]
-        if self.jsc_product.is_some() {
+        if self.js_product.is_some() {
             let renderer_intents = {
                 let Some(product_shell) = self.product_shell.as_mut() else {
                     return Ok(());
@@ -1077,7 +1076,7 @@ impl NativeWindowSmokeApp {
                 intents.push(intent);
                 forwarded_renderer_intent_count = forwarded_renderer_intent_count.saturating_add(1);
             }
-            let Some(product) = self.jsc_product.as_mut() else {
+            let Some(product) = self.js_product.as_mut() else {
                 return Ok(());
             };
             for intent in intents {
@@ -1100,12 +1099,12 @@ impl NativeWindowSmokeApp {
     }
 
     #[cfg(feature = "hermes-aot")]
-    fn ingest_jsc_pipeline_updates(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(product) = self.jsc_product.as_ref() else {
+    fn ingest_js_pipeline_updates(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(product) = self.js_product.as_ref() else {
             return;
         };
         let sequence = product.pipeline_sequence();
-        if sequence == self.jsc_pipeline_sequence {
+        if sequence == self.js_pipeline_sequence {
             return;
         }
         let update = match product.drain_pipeline_update() {
@@ -1113,7 +1112,7 @@ impl NativeWindowSmokeApp {
             Err(error) => {
                 log::error!(
                     target: "quajs_native_app::pipeline",
-                    "Draining the JavaScriptCore pipeline update failed: {error}"
+                    "Draining the JavaScript pipeline update failed: {error}"
                 );
                 self.error = Some(error);
                 return;
@@ -1127,7 +1126,7 @@ impl NativeWindowSmokeApp {
             .iter()
             .any(|message| message.event == "app/quit")
         {
-            self.jsc_product.take();
+            self.js_product.take();
             if let Some(shell) = self.product_shell.as_mut() {
                 match shell
                     .window_loop_mut()
@@ -1160,7 +1159,7 @@ impl NativeWindowSmokeApp {
             return;
         }
         if let Some(shell) = self.product_shell.as_mut() {
-            if let Err(error) = super::jsc_product::apply_runtime_bundle_changes(
+            if let Err(error) = super::js_product::apply_runtime_bundle_changes(
                 shell.window_loop_mut().runtime_mut().host_mut(),
                 update.bundle_changes,
             ) {
@@ -1195,7 +1194,7 @@ impl NativeWindowSmokeApp {
             self.error = Some(error);
             return;
         }
-        self.jsc_pipeline_sequence = sequence;
+        self.js_pipeline_sequence = sequence;
         self.renderer_redraw_pending = true;
         self.request_redraw();
     }
@@ -1210,7 +1209,7 @@ impl NativeWindowSmokeApp {
                 .record_lifecycle_sync(&lifecycle_report);
         }
         #[cfg(feature = "hermes-aot")]
-        let request_redraw = action.request_redraw && self.jsc_product.is_none();
+        let request_redraw = action.request_redraw && self.js_product.is_none();
         #[cfg(not(feature = "hermes-aot"))]
         let request_redraw = action.request_redraw;
         if request_redraw {

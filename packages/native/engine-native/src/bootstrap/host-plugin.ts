@@ -1,7 +1,7 @@
 import type { EngineContext, EnginePlugin } from '@quajs/engine'
 import type {
   ExclusiveTargetBootstrapValidationResult,
-  NativeJscModuleNamespaceRecord,
+  NativeJsModuleNamespaceRecord,
   NativeRendererIntent,
   QuaNativeHostApi,
   QuaNativeHostInfo,
@@ -9,13 +9,13 @@ import type {
   TargetBundleManifestValidationResult,
 } from '@quajs/native-contracts'
 import type { UiFeatureSurfaceEntry } from '@quajs/render-core'
-import type { NativeJscRendererIntentBridge } from '../bridge/renderer'
+import type { NativeJsRendererIntentBridge } from '../bridge/renderer'
 import type { CreateNativeRendererJsonFrameInputOptions, NativeRendererEngineViewProjection, NativeRendererJsonFrameInput } from '../renderer/frame'
 import type { NativeRendererIntentBridgeDisposer, NativeRendererIntentDrainResult } from '../renderer/intents'
 import type { NativeSavePreviewCaptureProvider } from '../renderer/save-preview-capture'
-import type { NativeJscPipelineSubscriptionBridge } from '../runtime/module-loader'
+import type { NativeJsPipelineSubscriptionBridge } from '../runtime/module-loader'
 import { emitRenderToLogic, LogicToRenderEvents, onLogicToRender, RenderToLogicEvents } from '@quajs/engine'
-import { installNativeJscRendererIntentBridge, resolveNativeJscRendererIntentBridge } from '../bridge/renderer'
+import { installNativeJsRendererIntentBridge, resolveNativeJsRendererIntentBridge } from '../bridge/renderer'
 import { createNativeRendererJsonFrameInput } from '../renderer/frame'
 import { installNativeProductInput } from '../renderer/input'
 import { drainNativeRendererIntentsToPipeline, installNativeRendererIntentBridge } from '../renderer/intents'
@@ -36,8 +36,8 @@ export interface NativeHostPluginOptions {
   featureSurfaces?: readonly UiFeatureSurfaceEntry[]
   host: QuaNativeHostApi
   info?: QuaNativeHostInfo
-  jscPipelineSubscriptionBridge?: NativeJscPipelineSubscriptionBridge
-  jscRendererIntentBridge?: NativeJscRendererIntentBridge
+  jsPipelineSubscriptionBridge?: NativeJsPipelineSubscriptionBridge
+  jsRendererIntentBridge?: NativeJsRendererIntentBridge
   rendererId?: string
   targetBootstrapPackages?: readonly string[]
   targetBundleManifest?: TargetBundleManifest
@@ -59,12 +59,12 @@ export class NativeHostPlugin implements EnginePlugin {
   private hostInfo?: QuaNativeHostInfo
   private targetBootstrapValidation?: ExclusiveTargetBootstrapValidationResult
   private targetBundleManifestValidation?: TargetBundleManifestValidationResult
-  private releasedJscPackages: NativeJscModuleNamespaceRecord[] = []
+  private releasedJsPackages: NativeJsModuleNamespaceRecord[] = []
   private rendererIntentErrors: Error[] = []
-  private jscCleanupErrors: Error[] = []
+  private jsCleanupErrors: Error[] = []
   private disposeProductInput?: () => void
   private disposeRendererIntentBridge?: NativeRendererIntentBridgeDisposer
-  private disposeJscRendererIntentBridge?: () => void
+  private disposeJsRendererIntentBridge?: () => void
   private disposeRuntimePackageUnloadListener?: () => void
   private disposeSavePreviewCaptureResponder?: () => void
   private rendererIntentPipeline?: NonNullable<EngineContext['pipeline']>
@@ -88,19 +88,19 @@ export class NativeHostPlugin implements EnginePlugin {
         },
       }
       this.disposeRendererIntentBridge?.()
-      this.disposeJscRendererIntentBridge?.()
-      const jscRendererIntentBridge = this.options.jscRendererIntentBridge
-        || resolveNativeJscRendererIntentBridge()
-      if (jscRendererIntentBridge) {
+      this.disposeJsRendererIntentBridge?.()
+      const jsRendererIntentBridge = this.options.jsRendererIntentBridge
+        || resolveNativeJsRendererIntentBridge()
+      if (jsRendererIntentBridge) {
         this.disposeRendererIntentBridge = undefined
-        this.disposeJscRendererIntentBridge = installNativeJscRendererIntentBridge(
-          jscRendererIntentBridge,
+        this.disposeJsRendererIntentBridge = installNativeJsRendererIntentBridge(
+          jsRendererIntentBridge,
           context.pipeline,
           rendererIntentBridgeOptions,
         )
       }
       else {
-        this.disposeJscRendererIntentBridge = undefined
+        this.disposeJsRendererIntentBridge = undefined
         this.disposeRendererIntentBridge = installNativeRendererIntentBridge(
           this.options.host,
           context.pipeline,
@@ -111,7 +111,7 @@ export class NativeHostPlugin implements EnginePlugin {
       this.disposeRuntimePackageUnloadListener = onLogicToRender(
         context.pipeline,
         LogicToRenderEvents.RUNTIME_PACKAGE_UNLOAD,
-        async payload => this.releaseJscPackageNamespaces(context.pipeline!, payload.packageId),
+        async payload => this.releaseJsPackageNamespaces(context.pipeline!, payload.packageId),
       )
       this.disposeSavePreviewCaptureResponder?.()
       this.disposeSavePreviewCaptureResponder = installNativeSavePreviewCaptureResponder(
@@ -129,30 +129,30 @@ export class NativeHostPlugin implements EnginePlugin {
     this.disposeProductInput = undefined
     this.disposeRendererIntentBridge?.()
     this.disposeRendererIntentBridge = undefined
-    this.disposeJscRendererIntentBridge?.()
-    this.disposeJscRendererIntentBridge = undefined
+    this.disposeJsRendererIntentBridge?.()
+    this.disposeJsRendererIntentBridge = undefined
     this.disposeRuntimePackageUnloadListener?.()
     this.disposeRuntimePackageUnloadListener = undefined
     this.disposeSavePreviewCaptureResponder?.()
     this.disposeSavePreviewCaptureResponder = undefined
     this.rendererIntentPipeline = undefined
-    this.options.jscPipelineSubscriptionBridge?.dispose()
+    this.options.jsPipelineSubscriptionBridge?.dispose()
   }
 
   getHostInfo(): QuaNativeHostInfo | undefined {
     return this.hostInfo
   }
 
-  getReleasedJscPackageNamespaces(): NativeJscModuleNamespaceRecord[] {
-    return [...this.releasedJscPackages]
+  getReleasedJsPackageNamespaces(): NativeJsModuleNamespaceRecord[] {
+    return [...this.releasedJsPackages]
   }
 
   getRendererIntentErrors(): Error[] {
     return [...this.rendererIntentErrors]
   }
 
-  getJscCleanupErrors(): Error[] {
-    return [...this.jscCleanupErrors]
+  getJsCleanupErrors(): Error[] {
+    return [...this.jsCleanupErrors]
   }
 
   getTargetBootstrapValidation(): ExclusiveTargetBootstrapValidationResult | undefined {
@@ -228,21 +228,21 @@ export class NativeHostPlugin implements EnginePlugin {
       throw new Error(formatNativeManifestCompatibilityError(diagnostics))
   }
 
-  private async releaseJscPackageNamespaces(
+  private async releaseJsPackageNamespaces(
     pipeline: NonNullable<EngineContext['pipeline']>,
     packageId: string,
   ): Promise<void> {
-    if (!this.options.host.releaseJscPackageNamespaces)
+    if (!this.options.host.releaseJsPackageNamespaces)
       return
     try {
-      const released = await this.options.host.releaseJscPackageNamespaces(packageId)
+      const released = await this.options.host.releaseJsPackageNamespaces(packageId)
       for (const record of released) {
-        this.options.jscPipelineSubscriptionBridge?.releaseModuleNamespace(record.id)
+        this.options.jsPipelineSubscriptionBridge?.releaseModuleNamespace(record.id)
       }
-      appendDiagnostic(this.releasedJscPackages, released)
+      appendDiagnostic(this.releasedJsPackages, released)
     }
     catch (error) {
-      await this.recordJscCleanupError(pipeline, error, packageId).catch(() => undefined)
+      await this.recordJsCleanupError(pipeline, error, packageId).catch(() => undefined)
     }
   }
 
@@ -270,13 +270,13 @@ export class NativeHostPlugin implements EnginePlugin {
     })
   }
 
-  private async recordJscCleanupError(
+  private async recordJsCleanupError(
     pipeline: NonNullable<EngineContext['pipeline']>,
     error: unknown,
     packageId: string,
   ): Promise<void> {
     const normalized = error instanceof Error ? error : new Error(String(error))
-    appendDiagnostic(this.jscCleanupErrors, [normalized])
+    appendDiagnostic(this.jsCleanupErrors, [normalized])
     await emitRenderToLogic(pipeline, RenderToLogicEvents.RENDER_ERROR, {
       message: normalized.message,
       error: {
@@ -285,7 +285,7 @@ export class NativeHostPlugin implements EnginePlugin {
         stack: normalized.stack,
       },
       source: 'native-renderer',
-      phase: 'jsc-cleanup',
+      phase: 'js-cleanup',
       recoverable: true,
       timestamp: Date.now(),
       metadata: {

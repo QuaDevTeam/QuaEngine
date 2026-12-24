@@ -2,7 +2,7 @@ import type { QuaTargetBootstrap } from '../target/bootstrap'
 import type { TargetBundleManifest } from './index'
 
 export interface TargetBundleNativeRuntimeInfo {
-  jscVersion: string
+  jsEngineVersion: string
   nativeRuntimeVersion: string
   assetAdapterVersion: string
   storeAdapterVersion: string
@@ -22,13 +22,13 @@ export interface TargetBundleNativeRuntimeDiagnostic {
 }
 
 const NATIVE_RUNTIME_FIELDS = [
-  'jscVersion',
+  'jsEngineVersion',
   'nativeRuntimeVersion',
   'assetAdapterVersion',
   'storeAdapterVersion',
 ] as const satisfies readonly (keyof TargetBundleNativeRuntimeInfo)[]
 
-export const UNSUPPORTED_NATIVE_JSC_VERSION = 'unsupported'
+export const UNSUPPORTED_NATIVE_JS_ENGINE_VERSION = 'unsupported'
 export const NATIVE_HERMES_AOT_PROVIDER_PREFIX = 'hermes-static-'
 export const NATIVE_HERMES_AOT_BRIDGE_ABI_PREFIX = 'hermes-aot-c-api-'
 export const NATIVE_HERMES_HBC_TAG_PREFIX = 'hbc-'

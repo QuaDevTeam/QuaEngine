@@ -9,7 +9,7 @@ mod font_sync;
 #[cfg(any(test, feature = "image-decode"))]
 mod host_assets;
 #[cfg(feature = "hermes-aot")]
-mod jsc_bridge;
+mod js_bridge;
 mod logging;
 mod packaged_app;
 #[cfg(any(test, feature = "image-decode"))]
@@ -69,23 +69,22 @@ fn main() {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     packaged_app::initialize()?;
     if !packaged_app::enabled() {
-        if env_flag_enabled("QUA_NATIVE_JSC_BRIDGE")
-            && env_flag_enabled("QUA_NATIVE_PRODUCT_BRIDGE")
+        if env_flag_enabled("QUA_NATIVE_JS_BRIDGE") && env_flag_enabled("QUA_NATIVE_PRODUCT_BRIDGE")
         {
             return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "Native bridge modes are exclusive; set only one of QUA_NATIVE_JSC_BRIDGE or QUA_NATIVE_PRODUCT_BRIDGE.",
+            "Native bridge modes are exclusive; set only one of QUA_NATIVE_JS_BRIDGE or QUA_NATIVE_PRODUCT_BRIDGE.",
         )
         .into());
         }
 
         #[cfg(feature = "hermes-aot")]
-        if jsc_bridge::is_jsc_bridge_requested() {
-            jsc_bridge::run_jsc_bridge_from_stdio()?;
+        if js_bridge::is_js_bridge_requested() {
+            js_bridge::run_js_bridge_from_stdio()?;
             return Ok(());
         }
         #[cfg(not(feature = "hermes-aot"))]
-        if std::env::var_os("QUA_NATIVE_JSC_BRIDGE").is_some() {
+        if std::env::var_os("QUA_NATIVE_JS_BRIDGE").is_some() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
                 "The JavaScript bridge requires the hermes-aot Cargo feature.",

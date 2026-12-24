@@ -158,7 +158,7 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
       })
       const host = createHost()
       // A host JSON bridge supports scripts only and must not narrow the resident evaluator.
-      host.evaluateJscModule = host.callJscGameStepFactory = host.callJscGameStepRun = host.resumeJscGameStepRun = () => {
+      host.evaluateJsModule = host.callJsGameStepFactory = host.callJsGameStepRun = host.resumeJsGameStepRun = () => {
         throw new Error('The host bridge must not evaluate direct packages.')
       }
       const engineModule = { name: 'resident engine' }
@@ -254,7 +254,7 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
       ...baseHostInfo,
       runtime: {
         ...baseHostInfo.runtime,
-        jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100',
+        jsEngineVersion: 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100',
       },
     }
     const loader = createNativeRuntimeModuleLoader({

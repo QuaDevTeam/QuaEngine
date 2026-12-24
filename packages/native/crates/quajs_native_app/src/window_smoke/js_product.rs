@@ -6,8 +6,8 @@ use std::time::Duration;
 use winit::event_loop::EventLoopProxy;
 
 use quajs_native_runtime::{
-    HermesAotEvaluator, InMemoryNativeHostApi, JscModuleEvaluator, JscModuleExportCallRequest,
-    JscPipelineMessage, JscSandboxLimits, NativeHostApi, NativeMountedBundleInfo,
+    HermesAotEvaluator, InMemoryNativeHostApi, JsModuleEvaluator, JsModuleExportCallRequest,
+    JsPipelineMessage, JsSandboxLimits, NativeHostApi, NativeMountedBundleInfo,
     NativeRendererIntent,
 };
 
@@ -19,31 +19,31 @@ mod resident_host;
 /// Path of the Hermes bytecode that a development window runs. Packaged apps ignore it.
 pub(super) const WINDOW_DEV_APP_BYTECODE_ENV: &str = "QUA_NATIVE_RENDERER_WINDOW_DEV_APP_BYTECODE";
 
-const JSC_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
+const JS_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 
-pub(super) struct NativeWindowJscProduct {
-    sender: mpsc::Sender<JscProductCommand>,
-    latest: Arc<RwLock<JscProductSnapshot>>,
+pub(super) struct NativeWindowJsProduct {
+    sender: mpsc::Sender<JsProductCommand>,
+    latest: Arc<RwLock<JsProductSnapshot>>,
     pipeline_sequence: Arc<AtomicU64>,
     worker: Option<JoinHandle<()>>,
 }
 
-enum JscProductCommand {
+enum JsProductCommand {
     RendererIntent(NativeRendererIntent),
     Shutdown,
 }
 
 #[derive(Clone, Debug, Default)]
-struct JscProductSnapshot {
+struct JsProductSnapshot {
     projection_source: Option<Arc<str>>,
-    pending_messages: Vec<JscPipelineMessage>,
+    pending_messages: Vec<JsPipelineMessage>,
     pending_bundle_changes: Vec<RuntimeBundleChange>,
     error: Option<String>,
 }
 
-pub(super) struct JscPipelineUpdate {
+pub(super) struct JsPipelineUpdate {
     pub(super) projection_source: Arc<str>,
-    pub(super) messages: Vec<JscPipelineMessage>,
+    pub(super) messages: Vec<JsPipelineMessage>,
     /// Apply these before the messages, which may show the new assets.
     pub(super) bundle_changes: Vec<RuntimeBundleChange>,
 }
@@ -81,18 +81,18 @@ pub(super) fn apply_runtime_bundle_changes(
     Ok(())
 }
 
-struct JscPipelineBatch {
-    messages: Vec<JscPipelineMessage>,
+struct JsPipelineBatch {
+    messages: Vec<JsPipelineMessage>,
     bundle_changes: Vec<RuntimeBundleChange>,
 }
 
-struct JscProductModule {
+struct JsProductModule {
     evaluator: HermesAotEvaluator,
     namespace_id: String,
     bundle_changes: Arc<Mutex<Vec<RuntimeBundleChange>>>,
 }
 
-struct JscProductSource {
+struct JsProductSource {
     bytecode: std::borrow::Cow<'static, [u8]>,
     /// Missing in a development window, which keeps its state in memory.
     packaged: Option<PackagedServices>,
@@ -104,7 +104,7 @@ struct PackagedServices {
     bundle_changes: Arc<Mutex<Vec<RuntimeBundleChange>>>,
 }
 
-impl NativeWindowJscProduct {
+impl NativeWindowJsProduct {
     pub(super) fn load<H>(
         host: &H,
         event_loop_proxy: EventLoopProxy<()>,
@@ -119,7 +119,7 @@ impl NativeWindowJscProduct {
         } else {
             return Ok(None);
         };
-        let latest = Arc::new(RwLock::new(JscProductSnapshot::default()));
+        let latest = Arc::new(RwLock::new(JsProductSnapshot::default()));
         let pipeline_sequence = Arc::new(AtomicU64::new(0));
         let (sender, receiver) = mpsc::channel();
         let (startup_sender, startup_receiver) = mpsc::sync_channel(1);
@@ -128,7 +128,7 @@ impl NativeWindowJscProduct {
         let worker = std::thread::Builder::new()
             .name("quaengine-js".to_string())
             .spawn(move || {
-                run_jsc_product_worker(
+                run_js_product_worker(
                     source,
                     receiver,
                     worker_latest,
@@ -143,7 +143,7 @@ impl NativeWindowJscProduct {
                 ))
             })?;
         startup_receiver
-            .recv_timeout(JSC_STARTUP_TIMEOUT)
+            .recv_timeout(JS_STARTUP_TIMEOUT)
             .map_err(|error| {
                 NativeWindowSmokeError::new(format!(
                     "Resident QuaEngine JavaScript startup did not complete: {error}."
@@ -162,9 +162,7 @@ impl NativeWindowJscProduct {
         self.pipeline_sequence.load(Ordering::Acquire)
     }
 
-    pub(super) fn drain_pipeline_update(
-        &self,
-    ) -> Result<JscPipelineUpdate, NativeWindowSmokeError> {
+    pub(super) fn drain_pipeline_update(&self) -> Result<JsPipelineUpdate, NativeWindowSmokeError> {
         let mut snapshot = self.latest.write().map_err(|_| {
             NativeWindowSmokeError::new("Resident QuaEngine JavaScript pipeline lock was poisoned.")
         })?;
@@ -176,7 +174,7 @@ impl NativeWindowJscProduct {
                 "Resident QuaEngine JavaScript has not published a view projection.",
             )
         })?;
-        Ok(JscPipelineUpdate {
+        Ok(JsPipelineUpdate {
             projection_source,
             messages: std::mem::take(&mut snapshot.pending_messages),
             bundle_changes: std::mem::take(&mut snapshot.pending_bundle_changes),
@@ -188,7 +186,7 @@ impl NativeWindowJscProduct {
         intent: NativeRendererIntent,
     ) -> Result<(), NativeWindowSmokeError> {
         self.sender
-            .send(JscProductCommand::RendererIntent(intent))
+            .send(JsProductCommand::RendererIntent(intent))
             .map_err(|error| {
                 NativeWindowSmokeError::new(format!(
                     "Failed to queue renderer intent on the resident QuaEngine JavaScript thread: {error}."
@@ -197,24 +195,24 @@ impl NativeWindowJscProduct {
     }
 }
 
-impl Drop for NativeWindowJscProduct {
+impl Drop for NativeWindowJsProduct {
     fn drop(&mut self) {
-        let _ = self.sender.send(JscProductCommand::Shutdown);
+        let _ = self.sender.send(JsProductCommand::Shutdown);
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
     }
 }
 
-fn run_jsc_product_worker(
-    source: JscProductSource,
-    receiver: mpsc::Receiver<JscProductCommand>,
-    latest: Arc<RwLock<JscProductSnapshot>>,
+fn run_js_product_worker(
+    source: JsProductSource,
+    receiver: mpsc::Receiver<JsProductCommand>,
+    latest: Arc<RwLock<JsProductSnapshot>>,
     pipeline_sequence: Arc<AtomicU64>,
     event_loop_proxy: EventLoopProxy<()>,
     startup: mpsc::SyncSender<Result<(), String>>,
 ) {
-    let mut module = match JscProductModule::load(source) {
+    let mut module = match JsProductModule::load(source) {
         Ok(module) => module,
         Err(error) => {
             let message = error.to_string();
@@ -290,13 +288,13 @@ fn run_jsc_product_worker(
                     &latest,
                     &pipeline_sequence,
                     &event_loop_proxy,
-                    jsc_error(error).to_string(),
+                    js_error(error).to_string(),
                 );
                 break;
             }
         };
         match command {
-            Ok(JscProductCommand::RendererIntent(intent)) => {
+            Ok(JsProductCommand::RendererIntent(intent)) => {
                 let result = module.dispatch_renderer_intent(&intent).and_then(|()| {
                     module.pump_jobs()?;
                     module.drain_pipeline()
@@ -321,7 +319,7 @@ fn run_jsc_product_worker(
                     ),
                 }
             }
-            Ok(JscProductCommand::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Ok(JsProductCommand::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 let result = module.pump_jobs().and_then(|()| module.drain_pipeline());
                 match result {
@@ -344,31 +342,33 @@ fn run_jsc_product_worker(
     module.destroy();
 }
 
-impl JscProductModule {
-    fn load(source: JscProductSource) -> Result<Self, NativeWindowSmokeError> {
-        let mut evaluator = HermesAotEvaluator::new().map_err(jsc_error)?;
+impl JsProductModule {
+    fn load(source: JsProductSource) -> Result<Self, NativeWindowSmokeError> {
+        let mut evaluator = HermesAotEvaluator::new().map_err(js_error)?;
         let mut bundle_changes = Arc::default();
         if let Some(mut services) = source.packaged {
             bundle_changes = services.bundle_changes;
-            let mut store = product_storage::ProductStorage::open(&services.storage_path)
-                .map_err(|error| NativeWindowSmokeError::new(format!("Product storage: {error}")))?;
+            let mut store =
+                product_storage::ProductStorage::open(&services.storage_path).map_err(|error| {
+                    NativeWindowSmokeError::new(format!("Product storage: {error}"))
+                })?;
             evaluator
                 .install_product_storage(move |op, key, value| store.call(op, key, value))
-                .map_err(jsc_error)?;
+                .map_err(js_error)?;
             evaluator
                 .install_host_service(move |request, bytes| services.host.call(request, bytes))
-                .map_err(jsc_error)?;
+                .map_err(js_error)?;
             evaluator
                 .install_resident_bytecode_loader()
-                .map_err(jsc_error)?;
+                .map_err(js_error)?;
         }
         let response = evaluator
             .evaluate_resident_bytecode(
                 source.bytecode,
                 "qua.native.aot",
-                &JscSandboxLimits::default(),
+                &JsSandboxLimits::default(),
             )
-            .map_err(jsc_error)?;
+            .map_err(js_error)?;
         let namespace_id = response.module_namespace_id.ok_or_else(|| {
             NativeWindowSmokeError::new("Native app did not return a namespace id.")
         })?;
@@ -386,7 +386,7 @@ impl JscProductModule {
         match self
             .evaluator
             .dispatch_renderer_intent(intent)
-            .map_err(jsc_error)?
+            .map_err(js_error)?
         {
             true => Ok(()),
             false => Err(NativeWindowSmokeError::new(
@@ -396,18 +396,18 @@ impl JscProductModule {
     }
 
     fn pump_jobs(&mut self) -> Result<(), NativeWindowSmokeError> {
-        self.evaluator.pump_native_jobs().map_err(jsc_error)
+        self.evaluator.pump_native_jobs().map_err(js_error)
     }
 
-    fn drain_pipeline(&mut self) -> Result<JscPipelineBatch, NativeWindowSmokeError> {
+    fn drain_pipeline(&mut self) -> Result<JsPipelineBatch, NativeWindowSmokeError> {
         let messages = self
             .evaluator
             .drain_native_pipeline_messages()
-            .map_err(jsc_error)?;
+            .map_err(js_error)?;
         let mut changes = self.bundle_changes.lock().map_err(|_| {
             NativeWindowSmokeError::new("Runtime package mounts are unavailable after a crash.")
         })?;
-        Ok(JscPipelineBatch {
+        Ok(JsPipelineBatch {
             messages,
             bundle_changes: std::mem::take(&mut changes),
         })
@@ -416,19 +416,19 @@ impl JscProductModule {
     fn call_export(&mut self, export_name: &str) -> Result<Option<String>, NativeWindowSmokeError> {
         Ok(self
             .evaluator
-            .call_module_export(&JscModuleExportCallRequest {
+            .call_module_export(&JsModuleExportCallRequest {
                 module_namespace_id: self.namespace_id.clone(),
                 export_name: export_name.to_string(),
                 args_json: Some("[]".to_string()),
             })
-            .map_err(jsc_error)?
+            .map_err(js_error)?
             .value_json)
     }
 
     fn destroy(&mut self) {
         let _ = self
             .evaluator
-            .call_module_export(&JscModuleExportCallRequest {
+            .call_module_export(&JsModuleExportCallRequest {
                 module_namespace_id: self.namespace_id.clone(),
                 export_name: "destroy".to_string(),
                 args_json: Some("[]".to_string()),
@@ -439,7 +439,7 @@ impl JscProductModule {
 fn packaged_source<H>(
     host: &H,
     app: &crate::packaged_app::PackagedApp,
-) -> Result<JscProductSource, NativeWindowSmokeError>
+) -> Result<JsProductSource, NativeWindowSmokeError>
 where
     H: NativeHostApi,
 {
@@ -453,7 +453,7 @@ where
         bundle_changes.clone(),
     )
     .map_err(NativeWindowSmokeError::new)?;
-    Ok(JscProductSource {
+    Ok(JsProductSource {
         bytecode: crate::packaged_app::embedded_bytecode(&app.app_bytecode_sha256)
             .map_err(NativeWindowSmokeError::new)?
             .into(),
@@ -465,23 +465,23 @@ where
     })
 }
 
-fn development_source(path: &std::path::Path) -> Result<JscProductSource, NativeWindowSmokeError> {
+fn development_source(path: &std::path::Path) -> Result<JsProductSource, NativeWindowSmokeError> {
     let bytes = std::fs::read(path).map_err(|error| {
         NativeWindowSmokeError::new(format!("Cannot read {}: {error}.", path.display()))
     })?;
-    Ok(JscProductSource {
+    Ok(JsProductSource {
         bytecode: bytes.into(),
         packaged: None,
     })
 }
 
 fn publish_pipeline_batch(
-    latest: &RwLock<JscProductSnapshot>,
+    latest: &RwLock<JsProductSnapshot>,
     pipeline_sequence: &AtomicU64,
     event_loop_proxy: &EventLoopProxy<()>,
-    batch: JscPipelineBatch,
+    batch: JsPipelineBatch,
 ) {
-    let JscPipelineBatch {
+    let JsPipelineBatch {
         messages,
         bundle_changes,
     } = batch;
@@ -530,12 +530,12 @@ fn native_frame_from_view_update(payload_json: &str) -> Result<String, serde_jso
 }
 
 fn publish_error(
-    latest: &RwLock<JscProductSnapshot>,
+    latest: &RwLock<JsProductSnapshot>,
     pipeline_sequence: &AtomicU64,
     event_loop_proxy: &EventLoopProxy<()>,
     error: String,
 ) {
-    log::error!(target: "quajs_native_app::jsc", "{error}");
+    log::error!(target: "quajs_native_app::js", "{error}");
     if let Ok(mut snapshot) = latest.write() {
         snapshot.error = Some(error);
         pipeline_sequence.fetch_add(1, Ordering::Release);
@@ -550,7 +550,7 @@ fn host_error(error: quajs_native_runtime::NativeHostApiError) -> NativeWindowSm
     ))
 }
 
-fn jsc_error(error: quajs_native_runtime::JscEvaluationError) -> NativeWindowSmokeError {
+fn js_error(error: quajs_native_runtime::JsEvaluationError) -> NativeWindowSmokeError {
     let detail = error.detail.filter(|message| !message.is_empty());
     NativeWindowSmokeError::new(match detail {
         Some(detail) => format!("Native app failed: {} {detail}", error.message),

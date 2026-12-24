@@ -1,20 +1,20 @@
 import type {
-  NativeJscEvaluationRequest,
-  NativeJscEvaluationResponse,
-  NativeJscGameStepFactoryCallRequest,
-  NativeJscGameStepFactoryCallResponse,
-  NativeJscGameStepResumeRequest,
-  NativeJscGameStepRunRequest,
-  NativeJscGameStepRunResponse,
-  NativeJscModuleExportCallRequest,
-  NativeJscModuleExportCallResponse,
-  NativeJscModuleNamespaceRecord,
-  NativeJscModuleNamespaceSummary,
-  NativeJscPipelineListenerDispatchRequest,
-  NativeJscPipelineListenerDispatchResponse,
-  NativeJscReleaseNamespaceRequest,
-  NativeJscReleasePackageRequest,
-} from './jsc'
+  NativeJsEvaluationRequest,
+  NativeJsEvaluationResponse,
+  NativeJsGameStepFactoryCallRequest,
+  NativeJsGameStepFactoryCallResponse,
+  NativeJsGameStepResumeRequest,
+  NativeJsGameStepRunRequest,
+  NativeJsGameStepRunResponse,
+  NativeJsModuleExportCallRequest,
+  NativeJsModuleExportCallResponse,
+  NativeJsModuleNamespaceRecord,
+  NativeJsModuleNamespaceSummary,
+  NativeJsPipelineListenerDispatchRequest,
+  NativeJsPipelineListenerDispatchResponse,
+  NativeJsReleaseNamespaceRequest,
+  NativeJsReleasePackageRequest,
+} from './js'
 
 export {
   createNativeHostApiFromBridge,
@@ -65,7 +65,7 @@ export interface QuaNativeRendererInfo {
 }
 
 export interface QuaNativeRuntimeInfo {
-  jscVersion: string
+  jsEngineVersion: string
   nativeRuntimeVersion: string
   assetAdapterVersion: string
   storeAdapterVersion: string
@@ -126,16 +126,16 @@ export type NativeHostApiRequest
     | { method: 'listStorageKeys', params: NativeHostApiListStorageKeysRequest }
     | { method: 'hashBytes', params: NativeHostApiHashBytesRequest }
     | { method: 'verifySignature', params: NativeSignatureVerifyWireRequest }
-    | { method: 'evaluateJscModule', params: NativeJscEvaluationRequest }
-    | { method: 'callJscModuleExport', params: NativeJscModuleExportCallRequest }
-    | { method: 'callJscGameStepFactory', params: NativeJscGameStepFactoryCallRequest }
-    | { method: 'callJscGameStepRun', params: NativeJscGameStepRunRequest }
-    | { method: 'resumeJscGameStepRun', params: NativeJscGameStepResumeRequest }
-    | { method: 'dispatchJscPipelineListener', params: NativeJscPipelineListenerDispatchRequest }
-    | { method: 'releaseJscModuleNamespace', params: NativeJscReleaseNamespaceRequest }
-    | { method: 'releaseJscPackageNamespaces', params: NativeJscReleasePackageRequest }
-    | { method: 'getJscNamespaceSummary' }
-    | { method: 'getJscPackageNamespaceSummary', params: NativeJscReleasePackageRequest }
+    | { method: 'evaluateJsModule', params: NativeJsEvaluationRequest }
+    | { method: 'callJsModuleExport', params: NativeJsModuleExportCallRequest }
+    | { method: 'callJsGameStepFactory', params: NativeJsGameStepFactoryCallRequest }
+    | { method: 'callJsGameStepRun', params: NativeJsGameStepRunRequest }
+    | { method: 'resumeJsGameStepRun', params: NativeJsGameStepResumeRequest }
+    | { method: 'dispatchJsPipelineListener', params: NativeJsPipelineListenerDispatchRequest }
+    | { method: 'releaseJsModuleNamespace', params: NativeJsReleaseNamespaceRequest }
+    | { method: 'releaseJsPackageNamespaces', params: NativeJsReleasePackageRequest }
+    | { method: 'getJsNamespaceSummary' }
+    | { method: 'getJsPackageNamespaceSummary', params: NativeJsReleasePackageRequest }
     | { method: 'emitRendererIntent', params: NativeRendererIntent }
     | { method: 'drainRendererIntents' }
 
@@ -173,14 +173,14 @@ export interface NativeHostApiResponseValueByType {
   storageKeys: string[]
   hash: string
   signatureValid: boolean
-  jscEvaluation: NativeJscEvaluationResponse
-  jscExportCall: NativeJscModuleExportCallResponse
-  jscGameStepFactoryCall: NativeJscGameStepFactoryCallResponse
-  jscGameStepRun: NativeJscGameStepRunResponse
-  jscPipelineListenerDispatch: NativeJscPipelineListenerDispatchResponse
-  jscNamespace: NativeJscModuleNamespaceRecord | null | undefined
-  jscNamespaces: NativeJscModuleNamespaceRecord[]
-  jscNamespaceSummary: NativeJscModuleNamespaceSummary
+  jsEvaluation: NativeJsEvaluationResponse
+  jsExportCall: NativeJsModuleExportCallResponse
+  jsGameStepFactoryCall: NativeJsGameStepFactoryCallResponse
+  jsGameStepRun: NativeJsGameStepRunResponse
+  jsPipelineListenerDispatch: NativeJsPipelineListenerDispatchResponse
+  jsNamespace: NativeJsModuleNamespaceRecord | null | undefined
+  jsNamespaces: NativeJsModuleNamespaceRecord[]
+  jsNamespaceSummary: NativeJsModuleNamespaceSummary
   rendererIntents: NativeRendererIntent[]
 }
 
@@ -209,16 +209,16 @@ export interface QuaNativeHostApi {
   listStorageKeys?: (prefix: string) => Promise<string[]>
   hashBytes: (bytes: Uint8Array, algorithm: 'sha256') => Promise<string>
   verifySignature?: (request: NativeSignatureVerifyRequest) => Promise<boolean>
-  evaluateJscModule?: (request: NativeJscEvaluationRequest) => Promise<NativeJscEvaluationResponse>
-  callJscModuleExport?: (request: NativeJscModuleExportCallRequest) => Promise<NativeJscModuleExportCallResponse>
-  callJscGameStepFactory?: (request: NativeJscGameStepFactoryCallRequest) => Promise<NativeJscGameStepFactoryCallResponse>
-  callJscGameStepRun?: (request: NativeJscGameStepRunRequest) => Promise<NativeJscGameStepRunResponse>
-  resumeJscGameStepRun?: (request: NativeJscGameStepResumeRequest) => Promise<NativeJscGameStepRunResponse>
-  dispatchJscPipelineListener?: (request: NativeJscPipelineListenerDispatchRequest) => Promise<NativeJscPipelineListenerDispatchResponse>
-  releaseJscModuleNamespace?: (moduleNamespaceId: string) => Promise<NativeJscModuleNamespaceRecord | undefined>
-  releaseJscPackageNamespaces?: (packageId: string) => Promise<NativeJscModuleNamespaceRecord[]>
-  getJscNamespaceSummary?: () => Promise<NativeJscModuleNamespaceSummary>
-  getJscPackageNamespaceSummary?: (packageId: string) => Promise<NativeJscModuleNamespaceSummary>
+  evaluateJsModule?: (request: NativeJsEvaluationRequest) => Promise<NativeJsEvaluationResponse>
+  callJsModuleExport?: (request: NativeJsModuleExportCallRequest) => Promise<NativeJsModuleExportCallResponse>
+  callJsGameStepFactory?: (request: NativeJsGameStepFactoryCallRequest) => Promise<NativeJsGameStepFactoryCallResponse>
+  callJsGameStepRun?: (request: NativeJsGameStepRunRequest) => Promise<NativeJsGameStepRunResponse>
+  resumeJsGameStepRun?: (request: NativeJsGameStepResumeRequest) => Promise<NativeJsGameStepRunResponse>
+  dispatchJsPipelineListener?: (request: NativeJsPipelineListenerDispatchRequest) => Promise<NativeJsPipelineListenerDispatchResponse>
+  releaseJsModuleNamespace?: (moduleNamespaceId: string) => Promise<NativeJsModuleNamespaceRecord | undefined>
+  releaseJsPackageNamespaces?: (packageId: string) => Promise<NativeJsModuleNamespaceRecord[]>
+  getJsNamespaceSummary?: () => Promise<NativeJsModuleNamespaceSummary>
+  getJsPackageNamespaceSummary?: (packageId: string) => Promise<NativeJsModuleNamespaceSummary>
   emitRendererIntent?: (event: NativeRendererIntent) => void
   drainRendererIntents?: () => Promise<NativeRendererIntent[]>
 }

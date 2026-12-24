@@ -181,7 +181,7 @@ pub struct NativeRendererProjectionRuntime {
     /// Renderer-local scroll offsets keyed by `"<elementId>/<nodeId>"`. The
     /// engine owns scroll *content*; the pointer-driven offset is transient
     /// renderer state, like the typewriter reveal, so wheel input does not need
-    /// a round trip through JavaScriptCore to move a scroll panel.
+    /// a round trip through JavaScript to move a scroll panel.
     scroll_offsets: BTreeMap<String, ScrollPosition>,
     /// Recent `native-ui/focus` events, oldest first. Each frame carries them
     /// to the renderer, which owns the focus.

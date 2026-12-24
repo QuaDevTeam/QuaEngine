@@ -40,11 +40,11 @@ import {
 } from '@quajs/quack/project'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  createRealNativeJscBridge,
+  createRealNativeJsBridge,
   createRealNativeProductBridge,
   hermesSdkStaged,
   runNativeRendererSmokeFrame,
-} from './real-jsc-bridge'
+} from './real-js-bridge'
 
 const SIGNING_KEY_ID = 'studio'
 const signingKeys = generateP384KeyPair()
@@ -58,13 +58,13 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
   })
 
   it('starts real native bridges from the target manifest emitted by Quack packaging', async () => {
-    const probe = await createRealNativeJscBridge()
+    const probe = await createRealNativeJsBridge()
     const emitted = await emitNativeTargetBundleManifestFromHostInfo(probe.startupHostInfo)
     const targetBundleManifest = emitted.manifest
     await probe.close()
 
     try {
-      const bridge = await createRealNativeJscBridge({ targetBundleManifestPath: emitted.manifestPath })
+      const bridge = await createRealNativeJsBridge({ targetBundleManifestPath: emitted.manifestPath })
       try {
         expect(bridge.startupHostInfo.runtime).toEqual(targetBundleManifest.nativeRuntime)
         expect(bridge.startupHostInfo.renderer.capabilityManifestHash).toBe(
@@ -91,17 +91,17 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
         await productBridge.close()
       }
 
-      await expect(createRealNativeJscBridge({
+      await expect(createRealNativeJsBridge({
         targetBundleManifest: {
           ...targetBundleManifest,
           nativeRuntime: {
             ...targetBundleManifest.nativeRuntime!,
-            jscVersion: 'stale-engine',
+            jsEngineVersion: 'stale-engine',
           },
         },
-      })).rejects.toThrow(/nativeRuntime\.jscVersion "stale-engine" does not match host runtime value/)
+      })).rejects.toThrow(/nativeRuntime\.jsEngineVersion "stale-engine" does not match host runtime value/)
 
-      await expect(createRealNativeJscBridge({
+      await expect(createRealNativeJsBridge({
         targetBundleManifest: {
           ...targetBundleManifest,
           nativeRenderer: {
@@ -186,7 +186,7 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
         role: 'protagonist',
       },
     })
-    const bridge = await createRealNativeJscBridge()
+    const bridge = await createRealNativeJsBridge()
     const host = createVerifyingHost(bridge.host)
     const storyCode = `
       import { showWithEngine } from '@quajs/character';
@@ -269,7 +269,7 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
       const adapters = createNativeRuntimeAdapters(host, {
         requireSignature: true,
         keyPolicies: { [SIGNING_KEY_ID]: { trustLevel: 'trusted' } },
-        jscHelperModules: {
+        jsHelperModules: {
           '@quajs/character': { showWithEngine },
           '@quajs/character/animation': { playCharacterFadeWithEngine },
           '@quajs/plugin-animation': {
@@ -282,7 +282,7 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
       const animation = new AnimationPlugin()
       const nativeHostPlugin = new NativeHostPlugin({
         host,
-        jscPipelineSubscriptionBridge: adapters.jscPipelineSubscriptionBridge,
+        jsPipelineSubscriptionBridge: adapters.jsPipelineSubscriptionBridge,
       })
       const engine = new QuaEngine({
         assets: {
@@ -383,7 +383,7 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
   }, 180_000)
 
   it('loads a runtime QPK through real native Hermes and renders the engine projection in Rust', async () => {
-    const bridge = await createRealNativeJscBridge()
+    const bridge = await createRealNativeJsBridge()
     const host = createVerifyingHost(bridge.host)
     const storyCode = `
       import { resolveQuaText } from '@quajs/engine';
@@ -465,13 +465,13 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
       const adapters = createNativeRuntimeAdapters(host, {
         requireSignature: true,
         keyPolicies: { [SIGNING_KEY_ID]: { trustLevel: 'trusted' } },
-        jscHelperModules: {
+        jsHelperModules: {
           '@quajs/plugin-audio': { playBGMWithEngine },
         },
       })
       const nativeHostPlugin = new NativeHostPlugin({
         host,
-        jscPipelineSubscriptionBridge: adapters.jscPipelineSubscriptionBridge,
+        jsPipelineSubscriptionBridge: adapters.jsPipelineSubscriptionBridge,
       })
       const engine = new QuaEngine({
         assets: {
@@ -508,7 +508,7 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
       }))
 
       // Quack compiles the story and its import into one bytecode module.
-      const evaluationRequests = bridge.requests.filter(request => request.method === 'evaluateJscModule')
+      const evaluationRequests = bridge.requests.filter(request => request.method === 'evaluateJsModule')
       expect(evaluationRequests).toEqual([expect.objectContaining({
         params: expect.objectContaining({
           module: expect.objectContaining({
@@ -519,30 +519,30 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
           }),
         }),
       })])
-      const factoryRequest = bridge.requests.find(request => request.method === 'callJscGameStepFactory')
-      const factoryParams = factoryRequest?.method === 'callJscGameStepFactory'
+      const factoryRequest = bridge.requests.find(request => request.method === 'callJsGameStepFactory')
+      const factoryParams = factoryRequest?.method === 'callJsGameStepFactory'
         ? factoryRequest.params
         : undefined
       expect(factoryRequest).toEqual(expect.objectContaining({
-        method: 'callJscGameStepFactory',
+        method: 'callJsGameStepFactory',
         params: expect.objectContaining({
           exportName: 'default',
           scopeJson: '{"playerName":"Mira"}',
         }),
       }))
       expect(factoryParams?.moduleNamespaceId).toMatch(/^hermes-hbc:/)
-      expect(bridge.requests.some(request => request.method === 'callJscGameStepRun')).toBe(true)
+      expect(bridge.requests.some(request => request.method === 'callJsGameStepRun')).toBe(true)
       expect(bridge.requests.some(request =>
-        request.method === 'resumeJscGameStepRun'
+        request.method === 'resumeJsGameStepRun'
         && request.params.payloadJson === undefined,
       )).toBe(true)
       expect(customPipelineEvents).toEqual([{
         playerName: 'Mira',
         via: 'real-hermes',
       }])
-      const listenerDispatches = bridge.requests.filter(request => request.method === 'dispatchJscPipelineListener')
+      const listenerDispatches = bridge.requests.filter(request => request.method === 'dispatchJsPipelineListener')
       expect(listenerDispatches).toHaveLength(1)
-      const listenerParams = listenerDispatches[0]?.method === 'dispatchJscPipelineListener'
+      const listenerParams = listenerDispatches[0]?.method === 'dispatchJsPipelineListener'
         ? listenerDispatches[0].params
         : undefined
       expect(listenerParams).toEqual(expect.objectContaining({
@@ -556,7 +556,7 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
       }))
       await engine.getPipeline().emit('plugin/native_listener_probe', { value: 99 })
       await nextMacrotask()
-      expect(bridge.requests.filter(request => request.method === 'dispatchJscPipelineListener')).toHaveLength(1)
+      expect(bridge.requests.filter(request => request.method === 'dispatchJsPipelineListener')).toHaveLength(1)
 
       expect(engine.getViewState().dialogue).toEqual(expect.objectContaining({
         visible: true,
@@ -574,7 +574,7 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
         scriptModuleVersion: '1.0.0',
       }))
 
-      const namespaceSummary = await host.getJscPackageNamespaceSummary!('runtime.native.story')
+      const namespaceSummary = await host.getJsPackageNamespaceSummary!('runtime.native.story')
       expect(namespaceSummary).toEqual(expect.objectContaining({
         namespaceCount: 1,
         packageCount: 1,
@@ -661,11 +661,11 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
       }))
 
       await engine.unloadRuntimePackage('runtime.native.story', { force: true })
-      expect(nativeHostPlugin.getReleasedJscPackageNamespaces()).toEqual([expect.objectContaining({
+      expect(nativeHostPlugin.getReleasedJsPackageNamespaces()).toEqual([expect.objectContaining({
         packageId: 'runtime.native.story',
         assetName: 'story.hbc',
       })])
-      await expect(host.getJscPackageNamespaceSummary!('runtime.native.story')).resolves.toEqual(expect.objectContaining({
+      await expect(host.getJsPackageNamespaceSummary!('runtime.native.story')).resolves.toEqual(expect.objectContaining({
         namespaceCount: 0,
       }))
     }
@@ -675,8 +675,8 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
   }, 180_000)
 
   it('runs compiled QuaScript from a signed runtime QPK through real native Hermes and Rust rendering', async () => {
-    const bridge = await createRealNativeJscBridge()
-    expect(bridge.startupHostInfo.runtime.jscVersion).toMatch(/^hermes-static-.*;hermes-aot-c-api-4;hbc-100$/u)
+    const bridge = await createRealNativeJsBridge()
+    expect(bridge.startupHostInfo.runtime.jsEngineVersion).toMatch(/^hermes-static-.*;hermes-aot-c-api-4;hbc-100$/u)
     const host = createVerifyingHost(bridge.host)
 
     const qsSource = `
@@ -736,14 +736,14 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
       const adapters = createNativeRuntimeAdapters(host, {
         requireSignature: true,
         keyPolicies: { [SIGNING_KEY_ID]: { trustLevel: 'trusted' } },
-        jscHelperModules: {
+        jsHelperModules: {
           '@quajs/character': { narrateWithEngine, speakWithEngine },
           '@quajs/plugin-background': { setBackgroundWithEngine },
         },
       })
       const nativeHostPlugin = new NativeHostPlugin({
         host,
-        jscPipelineSubscriptionBridge: adapters.jscPipelineSubscriptionBridge,
+        jsPipelineSubscriptionBridge: adapters.jsPipelineSubscriptionBridge,
       })
       const engine = new QuaEngine({
         assets: {
@@ -816,13 +816,13 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
         text: 'Compiled QuaScript is running inside Hermes AOT via hbc-shared with translated text.',
       }))
       expect(bridge.requests.some(request =>
-        request.method === 'resumeJscGameStepRun'
+        request.method === 'resumeJsGameStepRun'
         && request.params.payloadJson === '"translated text"',
       )).toBe(true)
 
-      const evalReqs = bridge.requests.filter(r => r.method === 'evaluateJscModule')
+      const evalReqs = bridge.requests.filter(r => r.method === 'evaluateJsModule')
       expect(evalReqs).toEqual([expect.objectContaining({
-        method: 'evaluateJscModule',
+        method: 'evaluateJsModule',
         params: expect.objectContaining({
           module: expect.objectContaining({
             assetName: 'compiled-story.hbc',
@@ -868,11 +868,11 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
       }))
 
       await engine.unloadRuntimePackage('runtime.native.aot.story', { force: true })
-      expect(nativeHostPlugin.getReleasedJscPackageNamespaces()).toEqual([expect.objectContaining({
+      expect(nativeHostPlugin.getReleasedJsPackageNamespaces()).toEqual([expect.objectContaining({
         packageId: 'runtime.native.aot.story',
         assetName: 'compiled-story.hbc',
       })])
-      await expect(host.getJscPackageNamespaceSummary!('runtime.native.aot.story')).resolves.toEqual(expect.objectContaining({
+      await expect(host.getJsPackageNamespaceSummary!('runtime.native.aot.story')).resolves.toEqual(expect.objectContaining({
         namespaceCount: 0,
       }))
     }

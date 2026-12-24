@@ -4,11 +4,11 @@ export function createNativeEmbeddedEntry(entry: string, bundles: string[], proj
 import {createNativeHostApiFromBridge} from '@quajs/native-contracts';
 import {createNativeAssets,createNativeAssetsAdapter} from '@quajs/assets-native';
 import {createNativeStorageConfig} from '@quajs/store-native';
-import {createNativeEngineBootstrap,createNativeRendererViewProjection,installNativeJscPipelineBridge,resolveNativeJscPipelineBridge} from '@quajs/engine-native';
+import {createNativeEngineBootstrap,createNativeRendererViewProjection,installNativeJsPipelineBridge,resolveNativeJsPipelineBridge} from '@quajs/engine-native';
 import {createEmbeddedSession} from '@quajs/plugin-embedded/session';
 import {parseEmbeddedOpen,parseEmbeddedCancel} from '@quajs/plugin-embedded/protocol';
 import {bootstrap} from ${JSON.stringify(entry)};
-const bridge=resolveNativeJscPipelineBridge();
+const bridge=resolveNativeJsPipelineBridge();
 if(!bridge)throw new Error('Native pipeline bridge unavailable');
 let sequence=0,app,assets,session,starting,closing,disposePipeline;
 const pending=new Map();
@@ -40,7 +40,7 @@ export function open(request){
   const native=createNativeEngineBootstrap(host,{targetBundleManifest:manifest,featureSurfaces:app.featureSurfaces,targetBootstrapPackages:manifest.selectedCoreAdapters,runtimeModuleLoader:{loadScriptModule:async()=>{throw new Error('Static native module only');}},requireSignature:true});
   await app.engine.useRuntimePlugin(native.plugin);
   const projected={emit(event,payload){bridge.emit(event,event==='view/update'&&payload?.view?{...payload,view:app.projectNativeView?app.projectNativeView(payload.view):createNativeRendererViewProjection(payload.view,{projectAnimations:false,featureSurfaces:app.featureSurfaces})}:payload);}};
-  disposePipeline=installNativeJscPipelineBridge(projected,app.engine.getPipeline(),{initialView:app.engine.getViewState()});
+  disposePipeline=installNativeJsPipelineBridge(projected,app.engine.getPipeline(),{initialView:app.engine.getViewState()});
   await session.attach(app.engine,{beforeResult:outcome=>app.beforeEmbeddedResult?.(outcome),onResult:()=>{void Promise.resolve().then(close);}});
   app.engine.getPipeline().on('app/quit',()=>session.context.cancel('player-quit'));
   if(closing)return;

@@ -2,7 +2,7 @@ mod renderer_manifest;
 mod runtime_manifest;
 
 use quajs_native_runtime::{
-    current_platform, current_profile, jsc_runtime_version, NativeHostInfo, NativeHostInfoBuilder,
+    current_platform, current_profile, js_engine_version, NativeHostInfo, NativeHostInfoBuilder,
     NativePlatform, NativeProfile, RendererCapability,
 };
 #[cfg(all(
@@ -68,7 +68,7 @@ fn create_host_info(config: NativeAppConfig) -> NativeHostInfo {
         .app_version(config.version)
         .build_number(config.build_number)
         .renderer_version(env!("CARGO_PKG_VERSION"))
-        .jsc_version(jsc_runtime_version())
+        .js_engine_version(js_engine_version())
         .native_runtime_version(env!("CARGO_PKG_VERSION"))
         .asset_adapter_version(env!("CARGO_PKG_VERSION"))
         .store_adapter_version(env!("CARGO_PKG_VERSION"))

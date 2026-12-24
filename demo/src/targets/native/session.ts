@@ -1,9 +1,9 @@
-import type { NativeJscPipelineBridge, NativeRendererEngineViewProjection } from '@quajs/engine-native'
+import type { NativeJsPipelineBridge, NativeRendererEngineViewProjection } from '@quajs/engine-native'
 import type { NativeRendererIntent } from '@quajs/native-contracts'
 import { createMemoryAssetsAdapter } from '@quajs/assets-memory'
 import { clearCharacterRuntime, configureCharacterRuntime, resolveCharacterRef } from '@quajs/character'
 import { collectUpcomingAssetHints, LogicToRenderEvents, QuaEngine } from '@quajs/engine'
-import { emitNativeRendererIntentToPipeline, installNativeJscPipelineBridge, installNativeProductInput } from '@quajs/engine-native'
+import { emitNativeRendererIntentToPipeline, installNativeJsPipelineBridge, installNativeProductInput } from '@quajs/engine-native'
 import { parseNativeRendererIntentPayload } from '@quajs/native-contracts'
 import { ASSET_LOADING_RENDERER_PROGRESS, AssetLoadingPlugin } from '@quajs/plugin-asset-loading'
 import { resolveNativeProductStorage } from '@quajs/store-native'
@@ -58,8 +58,8 @@ export async function createDemoNativeSession() {
   const pipeline = runtime.engine.getPipeline()
   const disposeInput = installNativeProductInput(runtime.engine, pipeline)
   return {
-    connectPipelineBridge(bridge: NativeJscPipelineBridge) {
-      const projected: NativeJscPipelineBridge = {
+    connectPipelineBridge(bridge: NativeJsPipelineBridge) {
+      const projected: NativeJsPipelineBridge = {
         emit(event, payload) {
           const record = payload as Record<string, unknown> | undefined
           bridge.emit(event, event === LogicToRenderEvents.VIEW_UPDATE && record?.view
@@ -67,7 +67,7 @@ export async function createDemoNativeSession() {
             : payload)
         },
       }
-      const dispose = installNativeJscPipelineBridge(projected, pipeline, {
+      const dispose = installNativeJsPipelineBridge(projected, pipeline, {
         initialView: runtime.engine.getViewState(),
         assetPreload: { resolveCharacter: hint => resolveCharacterRef(hint.name).getSpriteAssets(hint) },
       })

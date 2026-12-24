@@ -14,7 +14,7 @@ mod gamepads;
 mod input;
 mod inspector;
 #[cfg(feature = "hermes-aot")]
-mod jsc_product;
+mod js_product;
 mod memory_budget;
 mod metrics;
 mod performance;

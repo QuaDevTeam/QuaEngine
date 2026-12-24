@@ -15,7 +15,11 @@ fn compile_bytecode(hermesc: &Path, source: &Path, output: &Path, extra_args: &[
         .current_dir(source.parent().unwrap())
         .status()
         .unwrap_or_else(|err| panic!("failed running {}: {err}", hermesc.display()));
-    assert!(status.success(), "hermesc failed compiling {}", source.display());
+    assert!(
+        status.success(),
+        "hermesc failed compiling {}",
+        source.display()
+    );
 }
 
 /// `quajs_hermes` has verified the SDK, links the VM and passes on what this shim needs.

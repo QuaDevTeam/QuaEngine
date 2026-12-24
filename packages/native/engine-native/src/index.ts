@@ -25,20 +25,20 @@ export {
   checkNativeTargetBundleManifest,
 } from './bootstrap/manifest-validation'
 export {
-  installNativeJscPipelineBridge,
-  resolveNativeJscPipelineBridge,
+  installNativeJsPipelineBridge,
+  resolveNativeJsPipelineBridge,
 } from './bridge/pipeline'
 export type {
-  NativeJscPipelineBridge,
-  NativeJscPipelineBridgeOptions,
+  NativeJsPipelineBridge,
+  NativeJsPipelineBridgeOptions,
 } from './bridge/pipeline'
 export {
-  installNativeJscRendererIntentBridge,
-  resolveNativeJscRendererIntentBridge,
+  installNativeJsRendererIntentBridge,
+  resolveNativeJsRendererIntentBridge,
 } from './bridge/renderer'
 export type {
-  NativeJscRendererIntentBridge,
-  NativeJscRendererIntentSubscriptionOptions,
+  NativeJsRendererIntentBridge,
+  NativeJsRendererIntentSubscriptionOptions,
 } from './bridge/renderer'
 export { resolveNativeResidentHost } from './bridge/resident-host'
 export type { NativeResidentHostOptions } from './bridge/resident-host'
@@ -83,36 +83,36 @@ export {
 } from './runtime/compatibility'
 export type { NativeRuntimePackageCompatibilityInput } from './runtime/compatibility'
 export {
-  callNativeJscGameStepFactory,
-  callNativeJscGameStepRun,
-  callNativeJscModuleExport,
-  callNativeJscPipelineListenerDispatch,
-  createNativeHostJscGameStepModuleNamespaceResolver,
-  createNativeHostJscJsonModuleNamespaceResolver,
-  createNativeHostJscModuleEvaluator,
-  createNativeJscGameStepFactoryFunction,
-  createNativeJscHelperCallExecutor,
-  createNativeJscJsonExportFunction,
-  createNativeJscPipelineSubscriptionBridge,
+  callNativeJsGameStepFactory,
+  callNativeJsGameStepRun,
+  callNativeJsModuleExport,
+  callNativeJsPipelineListenerDispatch,
+  createNativeHostJsGameStepModuleNamespaceResolver,
+  createNativeHostJsJsonModuleNamespaceResolver,
+  createNativeHostJsModuleEvaluator,
+  createNativeJsGameStepFactoryFunction,
+  createNativeJsHelperCallExecutor,
+  createNativeJsJsonExportFunction,
+  createNativeJsPipelineSubscriptionBridge,
   createNativeRuntimeModuleLoader,
-  executeNativeJscGameStepCommand,
-  executeNativeJscGameStepHelperCall,
-  getNativeJscNamespaceSummary,
-  getNativeJscPackageNamespaceSummary,
-  releaseNativeJscModuleNamespace,
-  releaseNativeJscPackageNamespaces,
+  executeNativeJsGameStepCommand,
+  executeNativeJsGameStepHelperCall,
+  getNativeJsNamespaceSummary,
+  getNativeJsPackageNamespaceSummary,
+  releaseNativeJsModuleNamespace,
+  releaseNativeJsPackageNamespaces,
 } from './runtime/module-loader'
 export type {
-  NativeJscGameStepFactoryFunction,
-  NativeJscHelperCallExecutor,
-  NativeJscHelperFunction,
-  NativeJscHelperModuleRegistry,
-  NativeJscJsonExportFunction,
-  NativeJscModuleNamespaceResolver,
-  NativeJscPipelineListenerDispatcher,
-  NativeJscPipelineSubscriptionBridge,
-  NativeJscStepCommandExecutor,
-  NativeJscStepContextSerializer,
+  NativeJsGameStepFactoryFunction,
+  NativeJsHelperCallExecutor,
+  NativeJsHelperFunction,
+  NativeJsHelperModuleRegistry,
+  NativeJsJsonExportFunction,
+  NativeJsModuleNamespaceResolver,
+  NativeJsPipelineListenerDispatcher,
+  NativeJsPipelineSubscriptionBridge,
+  NativeJsStepCommandExecutor,
+  NativeJsStepContextSerializer,
   NativeRuntimeModuleEvaluationContext,
   NativeRuntimeModuleEvaluator,
   NativeRuntimeModuleKind,

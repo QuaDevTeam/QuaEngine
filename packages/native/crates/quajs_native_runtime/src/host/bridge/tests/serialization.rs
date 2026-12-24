@@ -1,11 +1,11 @@
 use crate::host::bridge::{
     NativeAssetReadRequest, NativeHostApiRequest, NativeHostApiResponse,
-    NativeHostApiResponsePayload, NativeJscReleaseNamespaceRequest, NativeJscReleasePackageRequest,
+    NativeHostApiResponsePayload, NativeJsReleaseNamespaceRequest, NativeJsReleasePackageRequest,
     NativeRendererIntent,
 };
-use crate::jsc::{JscModuleExportCallRequest, JscModuleExportCallResponse};
+use crate::js::{JsModuleExportCallRequest, JsModuleExportCallResponse};
 
-use super::helpers::jsc_request_for_asset;
+use super::helpers::js_request_for_asset;
 
 #[test]
 fn serializes_bridge_requests_and_responses_with_ts_field_names() {
@@ -28,58 +28,58 @@ fn serializes_bridge_requests_and_responses_with_ts_field_names() {
     assert_eq!(response_json["payload"]["type"], "storageKeys");
     assert_eq!(response_json["payload"]["value"][0], "profile/save-1");
 
-    let jsc_request =
-        NativeHostApiRequest::EvaluateJscModule(jsc_request_for_asset("scripts/opening.js"));
-    let jsc_json = serde_json::to_value(jsc_request).unwrap();
-    assert_eq!(jsc_json["method"], "evaluateJscModule");
+    let js_request =
+        NativeHostApiRequest::EvaluateJsModule(js_request_for_asset("scripts/opening.js"));
+    let js_json = serde_json::to_value(js_request).unwrap();
+    assert_eq!(js_json["method"], "evaluateJsModule");
     assert_eq!(
-        jsc_json["params"]["module"]["assetName"],
+        js_json["params"]["module"]["assetName"],
         "scripts/opening.js"
     );
 
-    let call_export = serde_json::to_value(NativeHostApiRequest::CallJscModuleExport(
-        JscModuleExportCallRequest {
-            module_namespace_id: "jsc:1".to_string(),
+    let call_export = serde_json::to_value(NativeHostApiRequest::CallJsModuleExport(
+        JsModuleExportCallRequest {
+            module_namespace_id: "js:1".to_string(),
             export_name: "default".to_string(),
             args_json: Some("[{\"scene\":\"opening\"}]".to_string()),
         },
     ))
     .unwrap();
-    assert_eq!(call_export["method"], "callJscModuleExport");
-    assert_eq!(call_export["params"]["moduleNamespaceId"], "jsc:1");
+    assert_eq!(call_export["method"], "callJsModuleExport");
+    assert_eq!(call_export["params"]["moduleNamespaceId"], "js:1");
     assert_eq!(call_export["params"]["exportName"], "default");
 
     let call_response = serde_json::to_value(NativeHostApiResponse::success(
-        NativeHostApiResponsePayload::JscExportCall(JscModuleExportCallResponse::success(Some(
+        NativeHostApiResponsePayload::JsExportCall(JsModuleExportCallResponse::success(Some(
             "{\"ok\":true}".to_string(),
         ))),
     ))
     .unwrap();
-    assert_eq!(call_response["payload"]["type"], "jscExportCall");
+    assert_eq!(call_response["payload"]["type"], "jsExportCall");
     assert_eq!(
         call_response["payload"]["value"]["valueJson"],
         "{\"ok\":true}"
     );
 
-    let release_namespace = serde_json::to_value(NativeHostApiRequest::ReleaseJscModuleNamespace(
-        NativeJscReleaseNamespaceRequest {
-            module_namespace_id: "jsc:module:1".to_string(),
+    let release_namespace = serde_json::to_value(NativeHostApiRequest::ReleaseJsModuleNamespace(
+        NativeJsReleaseNamespaceRequest {
+            module_namespace_id: "js:module:1".to_string(),
         },
     ))
     .unwrap();
-    assert_eq!(release_namespace["method"], "releaseJscModuleNamespace");
+    assert_eq!(release_namespace["method"], "releaseJsModuleNamespace");
     assert_eq!(
         release_namespace["params"]["moduleNamespaceId"],
-        "jsc:module:1"
+        "js:module:1"
     );
 
-    let package_summary = serde_json::to_value(
-        NativeHostApiRequest::GetJscPackageNamespaceSummary(NativeJscReleasePackageRequest {
+    let package_summary = serde_json::to_value(NativeHostApiRequest::GetJsPackageNamespaceSummary(
+        NativeJsReleasePackageRequest {
             package_id: "runtime.chapter.native-ui".to_string(),
-        }),
-    )
+        },
+    ))
     .unwrap();
-    assert_eq!(package_summary["method"], "getJscPackageNamespaceSummary");
+    assert_eq!(package_summary["method"], "getJsPackageNamespaceSummary");
     assert_eq!(
         package_summary["params"]["packageId"],
         "runtime.chapter.native-ui"

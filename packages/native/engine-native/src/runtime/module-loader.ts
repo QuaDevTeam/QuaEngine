@@ -16,47 +16,47 @@ import type {
   StepContext,
 } from '@quajs/engine'
 import type {
-  NativeJscEvaluationRequest,
-  NativeJscEvaluationResponse,
-  NativeJscGameStepCommand,
-  NativeJscGameStepDescriptor,
-  NativeJscGameStepFactoryCallRequest,
-  NativeJscGameStepFactoryCallResponse,
-  NativeJscGameStepHelperCallRequest,
-  NativeJscGameStepResumeRequest,
-  NativeJscGameStepRunRequest,
-  NativeJscGameStepRunResponse,
-  NativeJscModuleExportCallRequest,
-  NativeJscModuleExportCallResponse,
-  NativeJscModuleNamespaceRecord,
-  NativeJscModuleNamespaceSummary,
-  NativeJscPipelineListenerDispatchRequest,
-  NativeJscPipelineListenerDispatchResponse,
-  NativeJscPipelineSubscriptionChange,
-  NativeJscRuntimeModuleKind,
-  NativeJscSandboxLimits,
+  NativeJsEvaluationRequest,
+  NativeJsEvaluationResponse,
+  NativeJsGameStepCommand,
+  NativeJsGameStepDescriptor,
+  NativeJsGameStepFactoryCallRequest,
+  NativeJsGameStepFactoryCallResponse,
+  NativeJsGameStepHelperCallRequest,
+  NativeJsGameStepResumeRequest,
+  NativeJsGameStepRunRequest,
+  NativeJsGameStepRunResponse,
+  NativeJsModuleExportCallRequest,
+  NativeJsModuleExportCallResponse,
+  NativeJsModuleNamespaceRecord,
+  NativeJsModuleNamespaceSummary,
+  NativeJsPipelineListenerDispatchRequest,
+  NativeJsPipelineListenerDispatchResponse,
+  NativeJsPipelineSubscriptionChange,
+  NativeJsRuntimeModuleKind,
+  NativeJsSandboxLimits,
   QuaNativeHostApi,
   QuaNativeHostInfo,
 } from '@quajs/native-contracts'
 import {
-  assertNativeJscEvaluationRequest,
-  assertNativeJscEvaluationResponse,
-  assertNativeJscGameStepCommand,
-  assertNativeJscGameStepFactoryCallResponse,
-  assertNativeJscGameStepHelperCallRequest,
-  assertNativeJscGameStepRunResponse,
-  assertNativeJscPipelineListenerDispatchResponse,
-  createNativeJscEvaluationRequest,
-  createNativeJscGameStepFactoryCallRequest,
-  createNativeJscGameStepResumeRequest,
-  createNativeJscGameStepRunRequest,
-  createNativeJscModuleExportCallRequest,
-  createNativeJscPipelineListenerDispatchRequest,
+  assertNativeJsEvaluationRequest,
+  assertNativeJsEvaluationResponse,
+  assertNativeJsGameStepCommand,
+  assertNativeJsGameStepFactoryCallResponse,
+  assertNativeJsGameStepHelperCallRequest,
+  assertNativeJsGameStepRunResponse,
+  assertNativeJsPipelineListenerDispatchResponse,
+  createNativeJsEvaluationRequest,
+  createNativeJsGameStepFactoryCallRequest,
+  createNativeJsGameStepResumeRequest,
+  createNativeJsGameStepRunRequest,
+  createNativeJsModuleExportCallRequest,
+  createNativeJsPipelineListenerDispatchRequest,
   extractHermesBytecodeVersion,
   isForbiddenNativeAssetReference,
   isForbiddenNativePayload,
   isHermesBytecodeModuleAsset,
-  parseNativeJscModuleExportCallResponse,
+  parseNativeJsModuleExportCallResponse,
 } from '@quajs/native-contracts'
 
 declare const TextDecoder: {
@@ -90,7 +90,7 @@ export interface NativeRuntimeModuleEvaluationContext {
   executionMode: RuntimePackageExecutionMode
   kind: NativeRuntimeModuleKind
   packageId: string
-  request: NativeJscEvaluationRequest
+  request: NativeJsEvaluationRequest
   record: NativeRuntimeModuleRecord
 }
 
@@ -112,136 +112,136 @@ export interface NativeRuntimeModuleLoaderOptions {
   sandboxEvaluator?: NativeRuntimeModuleEvaluator
   /** Optional host metadata resolver used to select precompiled `.hbc` variants on Hermes AOT hosts. */
   getHostInfo?: () => QuaNativeHostInfo | undefined | Promise<QuaNativeHostInfo | undefined>
-  limits?: Partial<NativeJscSandboxLimits>
+  limits?: Partial<NativeJsSandboxLimits>
   moduleKinds?: readonly NativeRuntimeModuleKind[]
 }
 
-export type NativeJscModuleNamespaceResolver = (
+export type NativeJsModuleNamespaceResolver = (
   moduleNamespaceId: string,
   ctx: NativeRuntimeModuleEvaluationContext,
-  response: NativeJscEvaluationResponse,
+  response: NativeJsEvaluationResponse,
 ) => unknown | Promise<unknown>
 
-export type NativeJscJsonExportFunction = (...args: readonly unknown[]) => Promise<unknown>
+export type NativeJsJsonExportFunction = (...args: readonly unknown[]) => Promise<unknown>
 
-export type NativeJscGameStepFactoryFunction = (scope?: unknown) => Promise<GameStep[]>
+export type NativeJsGameStepFactoryFunction = (scope?: unknown) => Promise<GameStep[]>
 
-export type NativeJscStepContextSerializer = (ctx: StepContext) => Record<string, unknown> | undefined
+export type NativeJsStepContextSerializer = (ctx: StepContext) => Record<string, unknown> | undefined
 
-export type NativeJscStepCommandExecutor = (
+export type NativeJsStepCommandExecutor = (
   ctx: StepContext,
-  command: NativeJscGameStepCommand,
+  command: NativeJsGameStepCommand,
 ) => Promise<void>
 
-export type NativeJscHelperFunction = (
+export type NativeJsHelperFunction = (
   engine: StepContext['engine'],
   ...args: readonly unknown[]
 ) => unknown | Promise<unknown>
 
-export type NativeJscHelperModuleRegistry = Readonly<Record<string, Readonly<Record<string, NativeJscHelperFunction>>>>
+export type NativeJsHelperModuleRegistry = Readonly<Record<string, Readonly<Record<string, NativeJsHelperFunction>>>>
 
-export type NativeJscHelperCallExecutor = (
+export type NativeJsHelperCallExecutor = (
   ctx: StepContext,
-  request: NativeJscGameStepHelperCallRequest,
+  request: NativeJsGameStepHelperCallRequest,
 ) => Promise<unknown>
 
-export type NativeJscPipelineListenerDispatcher = (
-  request: NativeJscPipelineListenerDispatchRequest,
-) => Promise<NativeJscPipelineListenerDispatchResponse>
+export type NativeJsPipelineListenerDispatcher = (
+  request: NativeJsPipelineListenerDispatchRequest,
+) => Promise<NativeJsPipelineListenerDispatchResponse>
 
-interface NativeJscPipelineSubscriptionRecord {
+interface NativeJsPipelineSubscriptionRecord {
   event: string
   listener: (context: any) => Promise<void>
   moduleNamespaceId: string
   pipeline: StepContext['pipeline']
 }
 
-export interface NativeJscPipelineSubscriptionBridge {
+export interface NativeJsPipelineSubscriptionBridge {
   apply: (
     ctx: StepContext,
-    changes: readonly NativeJscPipelineSubscriptionChange[] | undefined,
+    changes: readonly NativeJsPipelineSubscriptionChange[] | undefined,
   ) => void
   releaseModuleNamespace: (moduleNamespaceId: string) => void
   dispose: () => void
 }
 
-export function createNativeHostJscModuleEvaluator(
-  host: Pick<QuaNativeHostApi, 'evaluateJscModule'>,
-  resolveModuleNamespace: NativeJscModuleNamespaceResolver,
+export function createNativeHostJsModuleEvaluator(
+  host: Pick<QuaNativeHostApi, 'evaluateJsModule'>,
+  resolveModuleNamespace: NativeJsModuleNamespaceResolver,
 ): NativeRuntimeModuleEvaluator {
   return async (ctx) => {
-    if (!host.evaluateJscModule) {
-      throw new Error('Native host does not provide JavaScriptCore module evaluation.')
+    if (!host.evaluateJsModule) {
+      throw new Error('Native host does not provide JavaScript module evaluation.')
     }
-    assertNativeJscEvaluationRequest(ctx.request)
-    const response = await host.evaluateJscModule(ctx.request)
-    const moduleNamespaceId = assertNativeJscEvaluationResponse(response)
+    assertNativeJsEvaluationRequest(ctx.request)
+    const response = await host.evaluateJsModule(ctx.request)
+    const moduleNamespaceId = assertNativeJsEvaluationResponse(response)
     return await resolveModuleNamespace(moduleNamespaceId, ctx, response)
   }
 }
 
-export async function callNativeJscModuleExport(
-  host: Pick<QuaNativeHostApi, 'callJscModuleExport'>,
-  request: NativeJscModuleExportCallRequest,
+export async function callNativeJsModuleExport(
+  host: Pick<QuaNativeHostApi, 'callJsModuleExport'>,
+  request: NativeJsModuleExportCallRequest,
 ): Promise<unknown> {
-  if (!host.callJscModuleExport) {
-    throw new Error('Native host does not provide JavaScriptCore module export calls.')
+  if (!host.callJsModuleExport) {
+    throw new Error('Native host does not provide JavaScript module export calls.')
   }
-  const response: NativeJscModuleExportCallResponse = await host.callJscModuleExport(request)
-  return parseNativeJscModuleExportCallResponse(response)
+  const response: NativeJsModuleExportCallResponse = await host.callJsModuleExport(request)
+  return parseNativeJsModuleExportCallResponse(response)
 }
 
-export async function callNativeJscGameStepFactory(
-  host: Pick<QuaNativeHostApi, 'callJscGameStepFactory'>,
-  request: NativeJscGameStepFactoryCallRequest,
-): Promise<NativeJscGameStepDescriptor[]> {
-  if (!host.callJscGameStepFactory) {
-    throw new Error('Native host does not provide JavaScriptCore GameStep factory calls.')
+export async function callNativeJsGameStepFactory(
+  host: Pick<QuaNativeHostApi, 'callJsGameStepFactory'>,
+  request: NativeJsGameStepFactoryCallRequest,
+): Promise<NativeJsGameStepDescriptor[]> {
+  if (!host.callJsGameStepFactory) {
+    throw new Error('Native host does not provide JavaScript GameStep factory calls.')
   }
-  const response: NativeJscGameStepFactoryCallResponse = await host.callJscGameStepFactory(request)
-  return assertNativeJscGameStepFactoryCallResponse(response)
+  const response: NativeJsGameStepFactoryCallResponse = await host.callJsGameStepFactory(request)
+  return assertNativeJsGameStepFactoryCallResponse(response)
 }
 
-export async function callNativeJscGameStepRun(
-  host: Pick<QuaNativeHostApi, 'callJscGameStepRun'>,
-  request: NativeJscGameStepRunRequest,
-): Promise<NativeJscGameStepRunResponse> {
-  if (!host.callJscGameStepRun) {
-    throw new Error('Native host does not provide JavaScriptCore GameStep run calls.')
+export async function callNativeJsGameStepRun(
+  host: Pick<QuaNativeHostApi, 'callJsGameStepRun'>,
+  request: NativeJsGameStepRunRequest,
+): Promise<NativeJsGameStepRunResponse> {
+  if (!host.callJsGameStepRun) {
+    throw new Error('Native host does not provide JavaScript GameStep run calls.')
   }
-  const response: NativeJscGameStepRunResponse = await host.callJscGameStepRun(request)
-  return assertNativeJscGameStepRunResponse(response)
+  const response: NativeJsGameStepRunResponse = await host.callJsGameStepRun(request)
+  return assertNativeJsGameStepRunResponse(response)
 }
 
-export async function callNativeJscGameStepResume(
-  host: Pick<QuaNativeHostApi, 'resumeJscGameStepRun'>,
-  request: NativeJscGameStepResumeRequest,
-): Promise<NativeJscGameStepRunResponse> {
-  if (!host.resumeJscGameStepRun) {
-    throw new Error('Native host does not provide JavaScriptCore GameStep continuation resume calls.')
+export async function callNativeJsGameStepResume(
+  host: Pick<QuaNativeHostApi, 'resumeJsGameStepRun'>,
+  request: NativeJsGameStepResumeRequest,
+): Promise<NativeJsGameStepRunResponse> {
+  if (!host.resumeJsGameStepRun) {
+    throw new Error('Native host does not provide JavaScript GameStep continuation resume calls.')
   }
-  const response: NativeJscGameStepRunResponse = await host.resumeJscGameStepRun(request)
-  return assertNativeJscGameStepRunResponse(response)
+  const response: NativeJsGameStepRunResponse = await host.resumeJsGameStepRun(request)
+  return assertNativeJsGameStepRunResponse(response)
 }
 
-export async function callNativeJscPipelineListenerDispatch(
-  host: Pick<QuaNativeHostApi, 'dispatchJscPipelineListener'>,
-  request: NativeJscPipelineListenerDispatchRequest,
-): Promise<NativeJscPipelineListenerDispatchResponse> {
-  if (!host.dispatchJscPipelineListener) {
-    throw new Error('Native host does not provide JavaScriptCore pipeline listener dispatch calls.')
+export async function callNativeJsPipelineListenerDispatch(
+  host: Pick<QuaNativeHostApi, 'dispatchJsPipelineListener'>,
+  request: NativeJsPipelineListenerDispatchRequest,
+): Promise<NativeJsPipelineListenerDispatchResponse> {
+  if (!host.dispatchJsPipelineListener) {
+    throw new Error('Native host does not provide JavaScript pipeline listener dispatch calls.')
   }
-  const response: NativeJscPipelineListenerDispatchResponse = await host.dispatchJscPipelineListener(request)
-  return assertNativeJscPipelineListenerDispatchResponse(response)
+  const response: NativeJsPipelineListenerDispatchResponse = await host.dispatchJsPipelineListener(request)
+  return assertNativeJsPipelineListenerDispatchResponse(response)
 }
 
-export function createNativeJscJsonExportFunction(
-  host: Pick<QuaNativeHostApi, 'callJscModuleExport'>,
+export function createNativeJsJsonExportFunction(
+  host: Pick<QuaNativeHostApi, 'callJsModuleExport'>,
   moduleNamespaceId: string,
   exportName: string,
-): NativeJscJsonExportFunction {
+): NativeJsJsonExportFunction {
   return async (...args: readonly unknown[]) => {
-    return await callNativeJscModuleExport(host, createNativeJscModuleExportCallRequest({
+    return await callNativeJsModuleExport(host, createNativeJsModuleExportCallRequest({
       moduleNamespaceId,
       exportName,
       args,
@@ -249,19 +249,19 @@ export function createNativeJscJsonExportFunction(
   }
 }
 
-export function createNativeHostJscJsonModuleNamespaceResolver(
-  host: Pick<QuaNativeHostApi, 'callJscModuleExport'>,
-): NativeJscModuleNamespaceResolver {
+export function createNativeHostJsJsonModuleNamespaceResolver(
+  host: Pick<QuaNativeHostApi, 'callJsModuleExport'>,
+): NativeJsModuleNamespaceResolver {
   return (moduleNamespaceId) => {
     return new Proxy(Object.create(null), {
       get(_target, property) {
         if (property === Symbol.toStringTag)
-          return 'NativeJscJsonModuleNamespace'
+          return 'NativeJsJsonModuleNamespace'
         if (property === 'then')
           return undefined
         if (typeof property !== 'string')
           return undefined
-        return createNativeJscJsonExportFunction(host, moduleNamespaceId, property)
+        return createNativeJsJsonExportFunction(host, moduleNamespaceId, property)
       },
       has(_target, property) {
         return typeof property === 'string' && property !== 'then'
@@ -270,47 +270,47 @@ export function createNativeHostJscJsonModuleNamespaceResolver(
   }
 }
 
-export interface CreateNativeHostJscGameStepModuleNamespaceResolverOptions {
-  executeStepCommand?: NativeJscStepCommandExecutor
-  executeHelperCall?: NativeJscHelperCallExecutor
-  helperModules?: NativeJscHelperModuleRegistry
-  pipelineSubscriptionBridge?: NativeJscPipelineSubscriptionBridge
-  serializeStepContext?: NativeJscStepContextSerializer
+export interface CreateNativeHostJsGameStepModuleNamespaceResolverOptions {
+  executeStepCommand?: NativeJsStepCommandExecutor
+  executeHelperCall?: NativeJsHelperCallExecutor
+  helperModules?: NativeJsHelperModuleRegistry
+  pipelineSubscriptionBridge?: NativeJsPipelineSubscriptionBridge
+  serializeStepContext?: NativeJsStepContextSerializer
 }
 
-export function createNativeJscGameStepFactoryFunction(
-  host: Pick<QuaNativeHostApi, 'callJscGameStepFactory' | 'callJscGameStepRun' | 'resumeJscGameStepRun'>,
+export function createNativeJsGameStepFactoryFunction(
+  host: Pick<QuaNativeHostApi, 'callJsGameStepFactory' | 'callJsGameStepRun' | 'resumeJsGameStepRun'>,
   moduleNamespaceId: string,
   exportName: string,
-  options: CreateNativeHostJscGameStepModuleNamespaceResolverOptions = {},
-): NativeJscGameStepFactoryFunction {
+  options: CreateNativeHostJsGameStepModuleNamespaceResolverOptions = {},
+): NativeJsGameStepFactoryFunction {
   return async (scope?: unknown) => {
-    const descriptors = await callNativeJscGameStepFactory(host, createNativeJscGameStepFactoryCallRequest({
+    const descriptors = await callNativeJsGameStepFactory(host, createNativeJsGameStepFactoryCallRequest({
       moduleNamespaceId,
       exportName,
       scope,
     }))
-    return descriptors.map(descriptor => createNativeJscGameStepProxy(host, descriptor, options))
+    return descriptors.map(descriptor => createNativeJsGameStepProxy(host, descriptor, options))
   }
 }
 
-export function createNativeHostJscGameStepModuleNamespaceResolver(
-  host: Pick<QuaNativeHostApi, 'callJscGameStepFactory' | 'callJscGameStepRun' | 'resumeJscGameStepRun'>,
-  options: CreateNativeHostJscGameStepModuleNamespaceResolverOptions = {},
-): NativeJscModuleNamespaceResolver {
+export function createNativeHostJsGameStepModuleNamespaceResolver(
+  host: Pick<QuaNativeHostApi, 'callJsGameStepFactory' | 'callJsGameStepRun' | 'resumeJsGameStepRun'>,
+  options: CreateNativeHostJsGameStepModuleNamespaceResolverOptions = {},
+): NativeJsModuleNamespaceResolver {
   return (moduleNamespaceId, ctx) => {
     if (ctx.kind !== 'script') {
-      throw new Error(`Native JavaScriptCore GameStep namespace resolver can only load script modules, not ${ctx.kind} modules.`)
+      throw new Error(`Native JavaScript GameStep namespace resolver can only load script modules, not ${ctx.kind} modules.`)
     }
     return new Proxy(Object.create(null), {
       get(_target, property) {
         if (property === Symbol.toStringTag)
-          return 'NativeJscGameStepModuleNamespace'
+          return 'NativeJsGameStepModuleNamespace'
         if (property === 'then')
           return undefined
         if (typeof property !== 'string')
           return undefined
-        return createNativeJscGameStepFactoryFunction(host, moduleNamespaceId, property, options)
+        return createNativeJsGameStepFactoryFunction(host, moduleNamespaceId, property, options)
       },
       has(_target, property) {
         return typeof property === 'string' && property !== 'then'
@@ -319,28 +319,28 @@ export function createNativeHostJscGameStepModuleNamespaceResolver(
   }
 }
 
-function createNativeJscGameStepProxy(
-  host: Pick<QuaNativeHostApi, 'callJscGameStepRun' | 'resumeJscGameStepRun'>,
-  descriptor: NativeJscGameStepDescriptor,
-  options: CreateNativeHostJscGameStepModuleNamespaceResolverOptions,
+function createNativeJsGameStepProxy(
+  host: Pick<QuaNativeHostApi, 'callJsGameStepRun' | 'resumeJsGameStepRun'>,
+  descriptor: NativeJsGameStepDescriptor,
+  options: CreateNativeHostJsGameStepModuleNamespaceResolverOptions,
 ): GameStep {
   if (!descriptor.uuid || typeof descriptor.uuid !== 'string') {
-    throw new TypeError('Native JavaScriptCore GameStep descriptor requires a uuid.')
+    throw new TypeError('Native JavaScript GameStep descriptor requires a uuid.')
   }
   if (!descriptor.runHandleId || typeof descriptor.runHandleId !== 'string') {
-    throw new TypeError(`Native JavaScriptCore GameStep descriptor "${descriptor.uuid}" requires a runHandleId.`)
+    throw new TypeError(`Native JavaScript GameStep descriptor "${descriptor.uuid}" requires a runHandleId.`)
   }
   return {
     uuid: descriptor.uuid,
     ...(descriptor.metadataJson !== undefined ? { metadata: JSON.parse(descriptor.metadataJson) } : {}),
     run: async (ctx) => {
-      let response = await callNativeJscGameStepRun(host, createNativeJscGameStepRunRequest({
+      let response = await callNativeJsGameStepRun(host, createNativeJsGameStepRunRequest({
         runHandleId: descriptor.runHandleId,
-        ctx: (options.serializeStepContext || defaultNativeJscStepContextSerializer)(ctx),
+        ctx: (options.serializeStepContext || defaultNativeJsStepContextSerializer)(ctx),
       }))
-      const executeStepCommand = options.executeStepCommand || executeNativeJscGameStepCommand
+      const executeStepCommand = options.executeStepCommand || executeNativeJsGameStepCommand
       const executeHelperCall = options.executeHelperCall
-        || ((ctx, request) => executeNativeJscGameStepHelperCall(ctx, request, options.helperModules))
+        || ((ctx, request) => executeNativeJsGameStepHelperCall(ctx, request, options.helperModules))
       const pipelineSubscriptions = options.pipelineSubscriptionBridge
       while (true) {
         for (const command of response.commands || []) {
@@ -348,13 +348,13 @@ function createNativeJscGameStepProxy(
         }
         if (response.pipelineSubscriptions?.length) {
           if (!pipelineSubscriptions) {
-            throw new Error('Native JavaScriptCore GameStep returned pipeline subscription changes, but no pipeline subscription bridge is installed.')
+            throw new Error('Native JavaScript GameStep returned pipeline subscription changes, but no pipeline subscription bridge is installed.')
           }
           pipelineSubscriptions.apply(ctx, response.pipelineSubscriptions)
         }
         if (response.pendingWait) {
           const payload = await ctx.engine.waitFor(response.pendingWait.event as never)
-          response = await callNativeJscGameStepResume(host, createNativeJscGameStepResumeRequest({
+          response = await callNativeJsGameStepResume(host, createNativeJsGameStepResumeRequest({
             resumeHandleId: response.pendingWait.resumeHandleId,
             payload,
           }))
@@ -365,7 +365,7 @@ function createNativeJscGameStepProxy(
             ? undefined
             : JSON.parse(response.pendingTranslation.optionsJson)
           const payload = await ctx.t(response.pendingTranslation.key, options)
-          response = await callNativeJscGameStepResume(host, createNativeJscGameStepResumeRequest({
+          response = await callNativeJsGameStepResume(host, createNativeJsGameStepResumeRequest({
             resumeHandleId: response.pendingTranslation.resumeHandleId,
             payload,
           }))
@@ -376,14 +376,14 @@ function createNativeJscGameStepProxy(
             ? undefined
             : JSON.parse(response.pendingPipelineEmit.payloadJson)
           await ctx.pipeline.emit(response.pendingPipelineEmit.event, payload)
-          response = await callNativeJscGameStepResume(host, createNativeJscGameStepResumeRequest({
+          response = await callNativeJsGameStepResume(host, createNativeJsGameStepResumeRequest({
             resumeHandleId: response.pendingPipelineEmit.resumeHandleId,
           }))
           continue
         }
         if (response.pendingHelperCall) {
           const payload = await executeHelperCall(ctx, response.pendingHelperCall)
-          response = await callNativeJscGameStepResume(host, createNativeJscGameStepResumeRequest({
+          response = await callNativeJsGameStepResume(host, createNativeJsGameStepResumeRequest({
             resumeHandleId: response.pendingHelperCall.resumeHandleId,
             payload,
           }))
@@ -395,16 +395,16 @@ function createNativeJscGameStepProxy(
   }
 }
 
-export function createNativeJscPipelineSubscriptionBridge(
-  host: Pick<QuaNativeHostApi, 'dispatchJscPipelineListener'>,
+export function createNativeJsPipelineSubscriptionBridge(
+  host: Pick<QuaNativeHostApi, 'dispatchJsPipelineListener'>,
   options: {
-    executeStepCommand?: NativeJscStepCommandExecutor
+    executeStepCommand?: NativeJsStepCommandExecutor
     serializePipelineContext?: (context: any) => Record<string, unknown>
   } = {},
-): NativeJscPipelineSubscriptionBridge {
-  const subscriptions = new Map<string, NativeJscPipelineSubscriptionRecord>()
-  const executeStepCommand = options.executeStepCommand || executeNativeJscGameStepCommand
-  const serializePipelineContext = options.serializePipelineContext || defaultNativeJscPipelineContextSerializer
+): NativeJsPipelineSubscriptionBridge {
+  const subscriptions = new Map<string, NativeJsPipelineSubscriptionRecord>()
+  const executeStepCommand = options.executeStepCommand || executeNativeJsGameStepCommand
+  const serializePipelineContext = options.serializePipelineContext || defaultNativeJsPipelineContextSerializer
 
   const unsubscribe = (subscriptionId: string): void => {
     const existing = subscriptions.get(subscriptionId)
@@ -416,7 +416,7 @@ export function createNativeJscPipelineSubscriptionBridge(
 
   const applyChanges = (
     ctx: StepContext,
-    changes: readonly NativeJscPipelineSubscriptionChange[] | undefined,
+    changes: readonly NativeJsPipelineSubscriptionChange[] | undefined,
   ): void => {
     if (!changes?.length)
       return
@@ -426,9 +426,9 @@ export function createNativeJscPipelineSubscriptionBridge(
         continue
       }
       const listener = async (context: any) => {
-        const response = await callNativeJscPipelineListenerDispatch(
+        const response = await callNativeJsPipelineListenerDispatch(
           host,
-          createNativeJscPipelineListenerDispatchRequest({
+          createNativeJsPipelineListenerDispatchRequest({
             subscriptionId: change.subscriptionId,
             context: serializePipelineContext(context),
           }),
@@ -469,54 +469,54 @@ export function createNativeJscPipelineSubscriptionBridge(
   }
 }
 
-export async function executeNativeJscGameStepCommand(
+export async function executeNativeJsGameStepCommand(
   ctx: StepContext,
-  command: NativeJscGameStepCommand,
+  command: NativeJsGameStepCommand,
 ): Promise<void> {
-  assertNativeJscGameStepCommand(command)
+  assertNativeJsGameStepCommand(command)
   const args = command.argsJson === undefined ? [] : JSON.parse(command.argsJson)
   if (!Array.isArray(args)) {
-    throw new TypeError(`Native JavaScriptCore GameStep command ${command.target}.${command.method} argsJson must be a JSON array.`)
+    throw new TypeError(`Native JavaScript GameStep command ${command.target}.${command.method} argsJson must be a JSON array.`)
   }
   const method = ctx.engine?.[command.method as keyof typeof ctx.engine]
   if (typeof method !== 'function') {
-    throw new TypeError(`Native JavaScriptCore GameStep command ${command.target}.${command.method} is not available on StepContext.`)
+    throw new TypeError(`Native JavaScript GameStep command ${command.target}.${command.method} is not available on StepContext.`)
   }
   await (method as (...args: unknown[]) => unknown).apply(ctx.engine, args)
 }
 
-export function createNativeJscHelperCallExecutor(
-  helperModules: NativeJscHelperModuleRegistry,
-): NativeJscHelperCallExecutor {
-  return (ctx, request) => executeNativeJscGameStepHelperCall(ctx, request, helperModules)
+export function createNativeJsHelperCallExecutor(
+  helperModules: NativeJsHelperModuleRegistry,
+): NativeJsHelperCallExecutor {
+  return (ctx, request) => executeNativeJsGameStepHelperCall(ctx, request, helperModules)
 }
 
-export async function executeNativeJscGameStepHelperCall(
+export async function executeNativeJsGameStepHelperCall(
   ctx: StepContext,
-  request: NativeJscGameStepHelperCallRequest,
-  helperModules: NativeJscHelperModuleRegistry = {},
+  request: NativeJsGameStepHelperCallRequest,
+  helperModules: NativeJsHelperModuleRegistry = {},
 ): Promise<unknown> {
-  assertNativeJscGameStepHelperCallRequest(request)
+  assertNativeJsGameStepHelperCallRequest(request)
   const helperModule = helperModules[request.module]
   const helper = helperModule?.[request.exportName]
   if (typeof helper !== 'function') {
-    throw new TypeError(`Native JavaScriptCore helper ${request.module}.${request.exportName} is not registered in the host helper resolver.`)
+    throw new TypeError(`Native JavaScript helper ${request.module}.${request.exportName} is not registered in the host helper resolver.`)
   }
   const args = request.argsJson === undefined ? [] : JSON.parse(request.argsJson)
   if (!Array.isArray(args)) {
-    throw new TypeError(`Native JavaScriptCore helper ${request.module}.${request.exportName} argsJson must be a JSON array.`)
+    throw new TypeError(`Native JavaScript helper ${request.module}.${request.exportName} argsJson must be a JSON array.`)
   }
   return await helper(ctx.engine, ...args)
 }
 
-function defaultNativeJscStepContextSerializer(ctx: StepContext): Record<string, unknown> {
+function defaultNativeJsStepContextSerializer(ctx: StepContext): Record<string, unknown> {
   return {
     stepId: ctx.stepId,
     ...(ctx.previousStepId ? { previousStepId: ctx.previousStepId } : {}),
   }
 }
 
-function defaultNativeJscPipelineContextSerializer(context: any): Record<string, unknown> {
+function defaultNativeJsPipelineContextSerializer(context: any): Record<string, unknown> {
   return {
     event: {
       type: context.event?.type,
@@ -529,31 +529,31 @@ function defaultNativeJscPipelineContextSerializer(context: any): Record<string,
   }
 }
 
-export async function releaseNativeJscModuleNamespace(
-  host: Pick<QuaNativeHostApi, 'releaseJscModuleNamespace'>,
+export async function releaseNativeJsModuleNamespace(
+  host: Pick<QuaNativeHostApi, 'releaseJsModuleNamespace'>,
   moduleNamespaceId: string,
-): Promise<NativeJscModuleNamespaceRecord | undefined> {
-  return await host.releaseJscModuleNamespace?.(moduleNamespaceId)
+): Promise<NativeJsModuleNamespaceRecord | undefined> {
+  return await host.releaseJsModuleNamespace?.(moduleNamespaceId)
 }
 
-export async function releaseNativeJscPackageNamespaces(
-  host: Pick<QuaNativeHostApi, 'releaseJscPackageNamespaces'>,
+export async function releaseNativeJsPackageNamespaces(
+  host: Pick<QuaNativeHostApi, 'releaseJsPackageNamespaces'>,
   packageId: string,
-): Promise<NativeJscModuleNamespaceRecord[]> {
-  return await host.releaseJscPackageNamespaces?.(packageId) || []
+): Promise<NativeJsModuleNamespaceRecord[]> {
+  return await host.releaseJsPackageNamespaces?.(packageId) || []
 }
 
-export async function getNativeJscNamespaceSummary(
-  host: Pick<QuaNativeHostApi, 'getJscNamespaceSummary'>,
-): Promise<NativeJscModuleNamespaceSummary | undefined> {
-  return await host.getJscNamespaceSummary?.()
+export async function getNativeJsNamespaceSummary(
+  host: Pick<QuaNativeHostApi, 'getJsNamespaceSummary'>,
+): Promise<NativeJsModuleNamespaceSummary | undefined> {
+  return await host.getJsNamespaceSummary?.()
 }
 
-export async function getNativeJscPackageNamespaceSummary(
-  host: Pick<QuaNativeHostApi, 'getJscPackageNamespaceSummary'>,
+export async function getNativeJsPackageNamespaceSummary(
+  host: Pick<QuaNativeHostApi, 'getJsPackageNamespaceSummary'>,
   packageId: string,
-): Promise<NativeJscModuleNamespaceSummary | undefined> {
-  return await host.getJscPackageNamespaceSummary?.(packageId)
+): Promise<NativeJsModuleNamespaceSummary | undefined> {
+  return await host.getJsPackageNamespaceSummary?.(packageId)
 }
 
 export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoaderOptions): RuntimeModuleLoader {
@@ -569,7 +569,7 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
       cachedHostInfo = await options.getHostInfo()
       hostInfoResolved = true
     }
-    return cachedHostInfo ? extractHermesBytecodeVersion(cachedHostInfo.runtime.jscVersion) : undefined
+    return cachedHostInfo ? extractHermesBytecodeVersion(cachedHostInfo.runtime.jsEngineVersion) : undefined
   }
   const loadModule = async <TLoaded>(
     kind: NativeRuntimeModuleKind,
@@ -587,12 +587,12 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
       locale: ctx.locale,
     })
     const code = isHermesBytecodeModuleAsset(assetName) ? '' : new TextDecoder().decode(asset.data)
-    const request = createNativeJscEvaluationRequest({
+    const request = createNativeJsEvaluationRequest({
       assetName,
       bundleName: ctx.bundle.bundleName,
       bytes: asset.data,
       code,
-      kind: toJscRuntimeModuleKind(kind),
+      kind: toJsRuntimeModuleKind(kind),
       limits: options.limits,
       packageId: ctx.package.id,
     })
@@ -646,7 +646,7 @@ function resolveNativeRuntimeModuleEvaluator(
   return evaluator
 }
 
-function toJscRuntimeModuleKind(kind: NativeRuntimeModuleKind): NativeJscRuntimeModuleKind {
+function toJsRuntimeModuleKind(kind: NativeRuntimeModuleKind): NativeJsRuntimeModuleKind {
   switch (kind) {
     case 'engine-plugin':
       return 'enginePlugin'

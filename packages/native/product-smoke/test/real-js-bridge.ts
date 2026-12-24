@@ -24,14 +24,14 @@ interface PendingBridgeRequest<TResponse> {
   resolve: (response: TResponse) => void
 }
 
-export interface RealNativeJscBridge {
+export interface RealNativeJsBridge {
   close: () => Promise<void>
   host: QuaNativeHostApi
   requests: NativeHostApiRequest[]
   startupHostInfo: QuaNativeHostInfo
 }
 
-export interface CreateRealNativeJscBridgeOptions {
+export interface CreateRealNativeJsBridgeOptions {
   targetBundleManifest?: TargetBundleManifest
   targetBundleManifestPath?: string
 }
@@ -64,15 +64,15 @@ export const hermesSdkStaged = Boolean(process.env.QUA_HERMES_AOT_SDK_DIR)
   || existsSync(join(REPO_ROOT, '.local/hermes-aot/sdk-manifest.json'))
 const RENDERER_SMOKE_JSON_PREFIX = 'Qua native renderer smoke json: '
 
-export async function createRealNativeJscBridge(
-  options: CreateRealNativeJscBridgeOptions = {},
-): Promise<RealNativeJscBridge> {
+export async function createRealNativeJsBridge(
+  options: CreateRealNativeJsBridgeOptions = {},
+): Promise<RealNativeJsBridge> {
   const ownedManifestPath = !options.targetBundleManifestPath && options.targetBundleManifest
     ? await writeNativeTargetBundleManifest(options.targetBundleManifest)
     : undefined
   const manifestPath = options.targetBundleManifestPath || ownedManifestPath
   const child = spawnNativeApp({
-    QUA_NATIVE_JSC_BRIDGE: '1',
+    QUA_NATIVE_JS_BRIDGE: '1',
     ...(manifestPath ? { QUA_NATIVE_TARGET_BUNDLE_MANIFEST: manifestPath } : {}),
   })
   const stderr: string[] = []
@@ -84,7 +84,7 @@ export async function createRealNativeJscBridge(
   child.stderr.on('data', chunk => stderr.push(chunk))
   child.on('error', (error) => {
     closed = true
-    rejectPending(pending, new Error(`Native JavaScriptCore bridge failed to start: ${error.message}`))
+    rejectPending(pending, new Error(`Native JavaScript bridge failed to start: ${error.message}`))
   })
 
   const stdout = createInterface({ input: child.stdout })
@@ -96,19 +96,19 @@ export async function createRealNativeJscBridge(
       next.resolve(JSON.parse(line) as NativeHostApiResponse)
     }
     catch (error) {
-      next.reject(new Error(`Native JavaScriptCore bridge returned invalid JSON: ${String(error)}. Line: ${line}`))
+      next.reject(new Error(`Native JavaScript bridge returned invalid JSON: ${String(error)}. Line: ${line}`))
     }
   })
 
   child.on('exit', (code, signal) => {
     closed = true
-    const error = new Error(`Native JavaScriptCore bridge exited before replying: code=${code ?? 'none'} signal=${signal ?? 'none'} stderr=${stderr.join('').trim()}`)
+    const error = new Error(`Native JavaScript bridge exited before replying: code=${code ?? 'none'} signal=${signal ?? 'none'} stderr=${stderr.join('').trim()}`)
     rejectPending(pending, error)
   })
 
   const dispatch = (request: NativeHostApiRequest): Promise<NativeHostApiResponse> => {
     if (closed) {
-      return Promise.reject(new Error(`Native JavaScriptCore bridge is closed. stderr=${stderr.join('').trim()}`))
+      return Promise.reject(new Error(`Native JavaScript bridge is closed. stderr=${stderr.join('').trim()}`))
     }
     requests.push(request)
     return new Promise((resolve, reject) => {

@@ -629,7 +629,8 @@ impl std::fmt::Debug for QualixVideoStream {
 
 impl QualixVideoStream {
     fn open(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() < 4 || bytes[..3] != qualix::SIGNATURE || bytes[3] != qualix::FORMAT_VERSION {
+        if bytes.len() < 4 || bytes[..3] != qualix::SIGNATURE || bytes[3] != qualix::FORMAT_VERSION
+        {
             return None;
         }
         let shared: Arc<[u8]> = Arc::from(bytes);
@@ -665,14 +666,19 @@ impl QualixVideoStream {
     }
 
     fn frame(&mut self, index: usize) -> std::io::Result<Vec<u8>> {
-        let frame_idx = u32::try_from(index)
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "frame index overflow"))?;
+        let frame_idx = u32::try_from(index).map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "frame index overflow")
+        })?;
         let frame = self.decoder.decode(frame_idx)?;
         match self.color {
             qualix::Color::Srgb8 => Ok(frame.pixels.to_vec()),
             qualix::Color::Pq10 | qualix::Color::Hlg10 => {
                 self.rgba.resize(frame.pixels.len(), 0);
-                for (src, dst) in frame.pixels.chunks_exact(4).zip(self.rgba.chunks_exact_mut(4)) {
+                for (src, dst) in frame
+                    .pixels
+                    .chunks_exact(4)
+                    .zip(self.rgba.chunks_exact_mut(4))
+                {
                     let v = u32::from_le_bytes([src[0], src[1], src[2], src[3]]);
                     dst[0] = ((v & 0x3ff) >> 2) as u8;
                     dst[1] = (((v >> 10) & 0x3ff) >> 2) as u8;

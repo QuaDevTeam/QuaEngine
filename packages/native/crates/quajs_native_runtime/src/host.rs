@@ -9,11 +9,11 @@ pub use api::{
     NativeRendererIntent, NativeSignatureVerifyRequest,
 };
 pub use bridge::{
-    dispatch_native_host_api_request, dispatch_native_host_api_request_with_jsc,
-    dispatch_native_host_api_request_with_jsc_registry, NativeHostApiHashBytesRequest,
+    dispatch_native_host_api_request, dispatch_native_host_api_request_with_js,
+    dispatch_native_host_api_request_with_js_registry, NativeHostApiHashBytesRequest,
     NativeHostApiListStorageKeysRequest, NativeHostApiRequest, NativeHostApiResponse,
     NativeHostApiResponsePayload, NativeHostApiStorageKeyRequest, NativeHostApiWriteStorageRequest,
-    NativeJscReleaseNamespaceRequest, NativeJscReleasePackageRequest,
+    NativeJsReleaseNamespaceRequest, NativeJsReleasePackageRequest,
 };
 pub use crypto::{
     hash_bytes_hex, parse_p384_verifying_key, verify_p384_signature,

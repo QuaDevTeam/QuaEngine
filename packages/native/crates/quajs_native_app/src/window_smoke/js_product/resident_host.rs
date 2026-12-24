@@ -509,7 +509,10 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         let info = fixture.call(json!({"op": "getHostInfo"}), None).unwrap();
-        assert_eq!(info["runtime"]["jscVersion"], quajs_native_runtime::HERMES_AOT_RUNTIME_VERSION);
+        assert_eq!(
+            info["runtime"]["jsEngineVersion"],
+            quajs_native_runtime::HERMES_AOT_RUNTIME_VERSION
+        );
         assert!(fixture.call(json!({"op": "writeFile"}), None).is_err());
     }
 }

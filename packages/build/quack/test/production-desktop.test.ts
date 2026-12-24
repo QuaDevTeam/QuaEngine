@@ -56,7 +56,7 @@ it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)
         }] as const
         const renderer = createTargetBundleNativeRendererInfo({ version, backendVersion: 'test', capabilities }, input => digest(Buffer.from(input)))
         const runtime = createTargetBundleNativeRuntimeInfo({
-          jscVersion: hermes.HERMES_AOT_PIN.runtimeVersion,
+          jsEngineVersion: hermes.HERMES_AOT_PIN.runtimeVersion,
           nativeRuntimeVersion: version,
           assetAdapterVersion: version,
           storeAdapterVersion: version,
@@ -118,7 +118,7 @@ it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)
     expect(JSON.parse(manifest.toString())).toMatchObject({
       platform: target,
       app: { icon },
-      nativeRuntime: { jscVersion: hermes.HERMES_AOT_PIN.runtimeVersion },
+      nativeRuntime: { jsEngineVersion: hermes.HERMES_AOT_PIN.runtimeVersion },
     })
     const bytes = await readFile(join(resources, icon))
     if (target === 'linux') {

@@ -17,9 +17,9 @@ import type {
   TargetBundleManifest,
 } from '@quajs/native-contracts'
 import type { UiFeatureSurfaceEntry } from '@quajs/render-core'
-import type { NativeJscRendererIntentBridge } from '../bridge/renderer'
+import type { NativeJsRendererIntentBridge } from '../bridge/renderer'
 import type { NativeSavePreviewCaptureProvider } from '../renderer/save-preview-capture'
-import type { NativeJscHelperCallExecutor, NativeJscHelperModuleRegistry, NativeJscModuleNamespaceResolver, NativeJscPipelineSubscriptionBridge, NativeJscStepContextSerializer, NativeRuntimeModuleEvaluator } from '../runtime/module-loader'
+import type { NativeJsHelperCallExecutor, NativeJsHelperModuleRegistry, NativeJsModuleNamespaceResolver, NativeJsPipelineSubscriptionBridge, NativeJsStepContextSerializer, NativeRuntimeModuleEvaluator } from '../runtime/module-loader'
 import {
   base64UrlDecode,
   createRuntimePackageSignatureBytes,
@@ -27,7 +27,7 @@ import {
 } from '@quajs/assets'
 import { assertNativeRuntimePackageGuard } from '@quajs/native-contracts'
 import { assertNativeRuntimePackageCompatibility } from '../runtime/compatibility'
-import { createNativeHostJscGameStepModuleNamespaceResolver, createNativeHostJscModuleEvaluator, createNativeJscPipelineSubscriptionBridge, createNativeRuntimeModuleLoader } from '../runtime/module-loader'
+import { createNativeHostJsGameStepModuleNamespaceResolver, createNativeHostJsModuleEvaluator, createNativeJsPipelineSubscriptionBridge, createNativeRuntimeModuleLoader } from '../runtime/module-loader'
 import { createNativeResidentBytecodeEvaluator } from '../runtime/resident-bytecode'
 import { NativeHostPlugin } from './host-plugin'
 
@@ -37,7 +37,7 @@ declare const TextEncoder: {
 
 export interface NativeRuntimeAdapters {
   host: QuaNativeHostApi
-  jscPipelineSubscriptionBridge?: NativeJscPipelineSubscriptionBridge
+  jsPipelineSubscriptionBridge?: NativeJsPipelineSubscriptionBridge
   runtimeModuleLoader?: RuntimeModuleLoader
   trustPolicy: RuntimeTrustPolicy
 }
@@ -65,18 +65,18 @@ export interface NativeRuntimeAdaptersOptions {
   hostInfo?: QuaNativeHostInfo
   keyPolicies?: Readonly<Record<string, NativeRuntimeKeyTrustPolicy>>
   moduleEvaluator?: NativeRuntimeModuleEvaluator
-  moduleNamespaceResolver?: NativeJscModuleNamespaceResolver
-  jscHelperCallExecutor?: NativeJscHelperCallExecutor
-  jscHelperModules?: NativeJscHelperModuleRegistry
-  jscPipelineSubscriptionBridge?: NativeJscPipelineSubscriptionBridge
-  jscRendererIntentBridge?: NativeJscRendererIntentBridge
+  moduleNamespaceResolver?: NativeJsModuleNamespaceResolver
+  jsHelperCallExecutor?: NativeJsHelperCallExecutor
+  jsHelperModules?: NativeJsHelperModuleRegistry
+  jsPipelineSubscriptionBridge?: NativeJsPipelineSubscriptionBridge
+  jsRendererIntentBridge?: NativeJsRendererIntentBridge
   rendererId?: string
-  jscStepContextSerializer?: NativeJscStepContextSerializer
+  jsStepContextSerializer?: NativeJsStepContextSerializer
   requireSignature?: boolean
   runtimeModuleLoader?: RuntimeModuleLoader
   /**
    * Isolated evaluator for packages whose signing key resolves to `trustLevel: 'sandboxed'`.
-   * Those packages fail to load without it; `moduleEvaluator` and the host JSC bridge are never used for them.
+   * Those packages fail to load without it; `moduleEvaluator` and the host JS bridge are never used for them.
    */
   sandboxModuleEvaluator?: NativeRuntimeModuleEvaluator
   targetBootstrapPackages?: readonly string[]
@@ -84,27 +84,27 @@ export interface NativeRuntimeAdaptersOptions {
 }
 
 export function createNativeRuntimeAdapters(host: QuaNativeHostApi, options: NativeRuntimeAdaptersOptions = {}): NativeRuntimeAdapters {
-  const pipelineSubscriptionBridge = options.jscPipelineSubscriptionBridge
-    || (host.dispatchJscPipelineListener
-      ? createNativeJscPipelineSubscriptionBridge(host)
+  const pipelineSubscriptionBridge = options.jsPipelineSubscriptionBridge
+    || (host.dispatchJsPipelineListener
+      ? createNativeJsPipelineSubscriptionBridge(host)
       : undefined)
   const moduleNamespaceResolver = options.moduleNamespaceResolver
-    || (host.evaluateJscModule && host.callJscGameStepFactory && host.callJscGameStepRun && host.resumeJscGameStepRun
-      ? createNativeHostJscGameStepModuleNamespaceResolver(host, {
-          executeHelperCall: options.jscHelperCallExecutor,
-          helperModules: options.jscHelperModules,
+    || (host.evaluateJsModule && host.callJsGameStepFactory && host.callJsGameStepRun && host.resumeJsGameStepRun
+      ? createNativeHostJsGameStepModuleNamespaceResolver(host, {
+          executeHelperCall: options.jsHelperCallExecutor,
+          helperModules: options.jsHelperModules,
           pipelineSubscriptionBridge,
-          serializeStepContext: options.jscStepContextSerializer,
+          serializeStepContext: options.jsStepContextSerializer,
         })
       : undefined)
   const moduleEvaluator = options.moduleEvaluator
     || (moduleNamespaceResolver
-      ? createNativeHostJscModuleEvaluator(host, moduleNamespaceResolver)
+      ? createNativeHostJsModuleEvaluator(host, moduleNamespaceResolver)
       : undefined)
 
   return {
     host,
-    jscPipelineSubscriptionBridge: pipelineSubscriptionBridge,
+    jsPipelineSubscriptionBridge: pipelineSubscriptionBridge,
     runtimeModuleLoader: options.runtimeModuleLoader || ((moduleEvaluator || options.directModuleEvaluator || options.sandboxModuleEvaluator)
       ? createNativeRuntimeModuleLoader({
           evaluator: moduleEvaluator,
@@ -130,8 +130,8 @@ export function createNativeEngineBootstrap(host: QuaNativeHostApi, options: Nat
       featureSurfaces: options.featureSurfaces,
       host,
       info: options.hostInfo,
-      jscPipelineSubscriptionBridge: adapters.jscPipelineSubscriptionBridge,
-      jscRendererIntentBridge: options.jscRendererIntentBridge,
+      jsPipelineSubscriptionBridge: adapters.jsPipelineSubscriptionBridge,
+      jsRendererIntentBridge: options.jsRendererIntentBridge,
       rendererId: options.rendererId,
       targetBootstrapPackages: options.targetBootstrapPackages,
       targetBundleManifest: options.targetBundleManifest,

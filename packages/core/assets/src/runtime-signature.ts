@@ -109,7 +109,7 @@ function sortCanonical(value: unknown): unknown {
   return value
 }
 
-/** Platform-neutral RFC 4648 base64url encoder (works in Browser, Node, JSC, QuickJS). */
+/** Platform-neutral RFC 4648 base64url encoder (works in browsers, Node, Hermes and QuickJS). */
 export function base64UrlEncode(bytes: Uint8Array): string {
   let out = ''
   const len = bytes.length
