@@ -10,7 +10,7 @@ order: 2
 
 仓库开发要求 **Node.js 22.12+** 与 **pnpm 12.3.4**。
 
-- 如需改动 **Native、Godot、Unity 原生 VM 或 QuaLix**：另需安装 Rust / Cargo 与 C 编译器；运行 QuaLix 媒体集成测试需准备 FFmpeg 9。
+- 如需改动 **Native、Godot、Unity 原生 VM 或 QuaLix**：另需安装 Rust / Cargo、CMake 与 C++ 编译器，并[构建一次 Hermes SDK](/docs/platforms/native)，Quack 的测试也需要它；运行 QuaLix 媒体集成测试需准备 FFmpeg 9。
 - 如需在 macOS 上从源码构建 **QuaEngine Editor**：另需 Xcode Command Line Tools 及对应 Electron 版本的 Node-API 头文件。
 
 首次克隆请拉取全部子模块，并安装主工作区与三个生态子模块依赖：
@@ -33,7 +33,7 @@ pnpm --dir packages/qualix install --frozen-lockfile
 | `packages/core/`                                         | 平台中立核心（`@quajs/engine`、`store`、`pipeline`、`assets`、`plugin-discovery`）                                                                                                                                   |
 | `packages/game/`、`packages/plugins/`                    | 角色 API 与可组合游戏功能插件（背景、音频、动画、立绘、Live2D、Spine、故事图、嵌入会话等）                                                                                                                           |
 | `packages/render/`、`packages/platform/`                 | 渲染契约、Web/Vue/React/Svelte、共享场景投影，以及 Cocos / Godot / Unity 适配器与宿主                                                                                                                                |
-| `packages/native/`                                       | Rust + JavaScriptCore + wgpu 原生运行时、移动端构建、C ABI 1 与语言工具                                                                                                                                              |
+| `packages/native/`                                       | Rust + Hermes + wgpu 原生运行时、移动端构建、C ABI 1 与语言工具                                                                                                                                              |
 | `packages/build/`                                        | Quack、QuaScript 编译器、Vite 插件、`create-qua-game` 脚手架、项目检查与语言服务                                                                                                                                     |
 | `packages/editor/`                                       | Electron 创作工作区、角色/动画工具与 Novel Writer（**MPL-2.0**）                                                                                                                                                     |
 | `packages/quaui`、`packages/quaaudio`、`packages/qualix` | 独立 Git 子模块（[QuaUI](https://github.com/QuaDevTeam/QuaUI)、[QuaAudio](https://github.com/QuaDevTeam/QuaAudio)、[QuaLix](https://github.com/QuaDevTeam/QuaLix)）；请直接向对应仓库提 PR，再在主仓库更新子模块指针 |

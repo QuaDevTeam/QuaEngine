@@ -15,7 +15,7 @@ order: 5
 | Web 页面中的一个区域 | `QuaWebDomRenderer` 或 Vue、React、Svelte 适配器 | 用现有构建工具接入公开包，只挂载到模块自己的容器内 |
 | iframe / WebView 中的 Web 游戏 | 独立部署的 Web 产物 | 运行在独立 JS 运行域中；WebView 的文件协议、媒体、存储与宿主桥需按产品环境实测 |
 | 已有 Creator / Godot 工程 | Creator 的 `start()` 选项 / Godot 模块生命周期 | 挂载在父容器下，使用限定输入、账号存储与关闭回调；生成目录与作者工程分开维护 |
-| 已有原生应用中的库或子视图 | Native C ABI 1 库导出 | 目前支持 macOS；独立 JSC VM，由父应用提供 `CAMetalLayer` 并驱动 `tick` 与 `poll` |
+| 已有原生应用中的库或子视图 | Native C ABI 1 库导出 | 目前支持 macOS；独立 Hermes VM，由父应用提供 `CAMetalLayer` 并驱动 `tick` 与 `poll` |
 | Unity 工程 | 导出的 UPM 包与 `QuaEngineHost` | 初始 6.3 LTS 适配；独立 VM 与父 Canvas，仍待 Unity Editor 与 Player 实测验收 |
 
 **当前 `QuaEngine.getInstance()` 是单例入口。** 同一份引擎模块在同一个 JS 运行域内对应一个活跃会话。多个渲染器可以同时订阅这一个会话，但不能以此同时跑多个彼此独立的剧情。如果确实需要并存多套独立剧情，请使用独立 iframe 或独立的宿主 JS 运行域，并做好存储隔离，不要靠重复打包引擎代码来绕过单例限制。另外，调用 `resetInstance()` 只会清除全局入口引用，不会帮你销毁旧会话。

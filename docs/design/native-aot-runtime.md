@@ -1,8 +1,21 @@
 # Native AOT compilation and runtime design
 
-> Status: implemented. Native release builds compile the app to Hermes bytecode by default. For local HMR and the opt-in JIT path, see [Native JavaScriptCore runtime](./native-jsc-runtime.md).
+> Status: implemented. Hermes runs the game everywhere QuaEngine supplies the JavaScript engine. For the opt-in JIT path, see [Native JavaScriptCore runtime](./native-jsc-runtime.md).
 
 `quack project build --target native` compiles the app's JavaScript ahead of time to Hermes bytecode (`.hbc`), embeds it in the executable and runs it without a JIT. "AOT" in config and APIs (`jsExecution: 'aot'`, `executionMode: 'aot'`, the `hermes-aot` Cargo feature) means exactly this. No JavaScript is compiled to machine code.
+
+## One engine
+
+| Where JavaScript runs | Engine |
+| --- | --- |
+| Native development window, packaged apps and embeddable library | Hermes |
+| Signed runtime packages in packaged Native apps | Hermes |
+| Godot and Unity | Hermes. `build.jsEngine: quickjs` opts out |
+| Packaged Native apps with `jsExecution: jit` | JavaScriptCore |
+| Web, Cocos | The platform's own engine |
+| Dry run of generated packages in `@quajs/generative` | QuickJS compiled to WebAssembly, as a sandbox |
+
+Engines differ in ways a game can notice. QuickJS sorts `'a'` after `'B'` and formats dates its own way, so the same save or list could look different on two targets. Pinning one Hermes commit for all hosts removes that, and developers run what players run.
 
 ## Goals
 
@@ -67,7 +80,7 @@ Mobile releases need the host slice too, because Quack runs a host build to read
 The SDK differs from a stock Hermes build:
 
 - The heap limit raises an error instead of aborting (`HERMESVM_EXCEPTION_ON_OOM`).
-- Android uses Hermes's built-in Unicode tables, because the default backend needs `fbjni` and Java classes that a NativeActivity game does not ship. Dates, sorting and case mapping ignore the device locale there.
+- Text functions use Hermes's built-in Unicode tables (`HERMES_UNICODE_LITE`) on every target. The default backends call the operating system, so sorting, dates and case mapping would change with the system and its language.
 - `drainMicrotasks(n)` stops after `n` promise jobs. Hermes ignores that limit, which Godot and Unity need to spread long job chains over several frames.
 
 ## Execution policy
@@ -77,7 +90,7 @@ The SDK differs from a stock Hermes build:
 | `ios`, `ios-simulator` | `aot` | No |
 | `macos` with `mac-app-store` signing or `allowJit: false` | `aot` | No |
 | `macos`, `windows`, `linux`, `android` | `aot` | Yes |
-| `pnpm dev:native` | JavaScriptCore with HMR and CDP | Default |
+| `pnpm dev:native` | Bytecode with source maps, rebuilt on save | No |
 
 ```yaml
 targets:
@@ -86,7 +99,7 @@ targets:
       jsExecution: aot # 'aot' (default), 'auto' (same as 'aot') or 'jit'
 ```
 
-Forbidden combinations fail during config validation and again at startup. Quack swaps `javascriptcore` for `hermes-aot` in release builds, so projects can keep `javascriptcore` in `build.cargoFeatures` for development. macOS bytecode builds omit `com.apple.security.cs.allow-jit`. JIT builds keep `build.appAsset` as plain text in a QPK.
+Forbidden combinations fail during config validation and again at startup. Quack selects the matching Cargo feature, `hermes-aot` or `javascriptcore`, from `jsExecution`. macOS bytecode builds omit `com.apple.security.cs.allow-jit`. JIT builds keep `build.appAsset` as plain text in a QPK.
 
 ## Startup checks
 
@@ -107,7 +120,17 @@ The backend is [`src/hermes`](../../packages/native/crates/quajs_native_runtime/
 
 ## Runtime QPKs
 
-[Runtime QPKs](./dynamic-runtime-qpk.md) keep `nativeCode: false`. With `hermesAot: true`, `buildRuntimePackageBuffer` compiles each declared module and the package modules it can reach into one `.hbc` file, declares it as `variants["hermes-hbc-<version>"]` and signs it with the package. The original `.js` stays for other targets. Hermes hosts reject modules without a matching variant, and Quack warns when a package that declares Native compatibility has none.
+[Runtime QPKs](./dynamic-runtime-qpk.md) keep `nativeCode: false`. Quack compiles each declared module and the package modules it can reach into one `.hbc` file, declares it as `variants["hermes-hbc-<version>"]` and signs it with the package. The original `.js` stays for other targets. Hermes hosts reject modules without a matching variant.
+
+This happens by default when the package or one of its plugins declares Native support, through `metadata.nativeRenderer` or `metadata.renderers.native`. `buildRuntimePackageBuffer`, `QuackBundler` and locale packs follow the same rule:
+
+| `hermesAot` | Result |
+| --- | --- |
+| Not set | Bytecode for packages that target Native. A missing SDK fails the build |
+| `true` or `{ sdkDir }` | Bytecode for any package |
+| `false` | No bytecode. Quack warns if the package targets Native |
+
+`QuackBundler` skips bytecode when it builds for another platform. A module gets its own `.hbc` for each language that translates it or anything it imports. Other languages use the default version. `buildRuntimePackageBuffer` takes file names literally, so translate its packages with locale packs, whose scripts are `.qs` files. `@quajs/generative` takes `hermesAot` from the host, never from the generated draft.
 
 Hermes **does not validate bytecode**. A crafted `.hbc` file can corrupt memory, and a separate heap does not contain it.
 
@@ -171,7 +194,7 @@ await game.loadRuntimePackage(`https://packages.example.com/${index.event}`)
 
 ## Godot and Unity
 
-Both hosts can run the same bytecode in place of QuickJS. [`build.jsEngine`](../content/docs/en/platforms/godot.md#choose-the-javascript-engine) selects the engine.
+Both hosts run the same bytecode by default. [`build.jsEngine`](../content/docs/en/platforms/godot.md#choose-the-javascript-engine) can select QuickJS instead.
 
 - **One VM crate.** [`quajs_scene_vm`](../../packages/platform/scene-runtime/native) gives both hosts one API over either engine, and one test suite runs on both. [`quajs_hermes`](../../packages/native/crates/quajs_hermes) holds the pin, SDK checks and linking that Native uses too.
 - **Frame budget.** Promise jobs run for up to 4 ms per frame, then continue in the next frame. This needs the job limit from the patched SDK.

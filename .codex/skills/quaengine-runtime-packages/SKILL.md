@@ -13,7 +13,7 @@ Treat AI generated content as Runtime Packages:
 - QuaAssets mounts packages as side-by-side dynamic bundles.
 - Engine activates packages through `RuntimeContentManager`.
 - Renderer receives pipeline events and engine-owned view state only.
-- Runtime script factories may return `GameStep[]` synchronously or through a Promise. `RuntimeContentManager` must await package script factories so native JavaScriptCore, Web loaders, and other injected module loaders can bridge evaluated script modules without faking synchronous host execution.
+- Runtime script factories may return `GameStep[]` synchronously or through a Promise. `RuntimeContentManager` must await package script factories so Native hosts, Web loaders, and other injected module loaders can bridge evaluated script modules without faking synchronous host execution.
 
 Never implement generated content as loose resource pushes. Assets, scripts, store changes, story graph deltas, audio, sprites, animations, and plugins should all arrive through a QPK package.
 
@@ -137,10 +137,12 @@ Production runtime JS requires trust verification:
 - route trusted P-384 packages to `executionMode: 'direct'` (zero JSON serialization, side-effect capability limits, no default hard execution-time kill) and untrusted/UGC packages to `executionMode: 'sandboxed'`
 - unload and clean state after verification failure
 - keep actual Web/Native module loading in injected/platform loaders
-- build Native packages with `buildRuntimePackageBuffer({ ..., hermesAot: true })`: it signs a `variants["hermes-hbc-100"]` bytecode file per module and keeps `nativeCode: false`. Hermes hosts reject modules without it, and Quack warns with `missing-hermes-bytecode` when a package that declares Native compatibility has none
+- packages that declare Native support (`metadata.nativeRenderer` or `metadata.renderers.native`, on the package or a plugin) get a signed `variants["hermes-hbc-100"]` bytecode file per module, and one per locale that translates the module or anything it imports. They keep `nativeCode: false`. `buildRuntimePackageBuffer`, `QuackBundler` and locale packs share this rule through `runtime-package/bytecode.ts`; never add another compile path. A missing SDK fails the build. `hermesAot: false` leaves bytecode out and warns with `missing-hermes-bytecode`; `true` forces it. Hermes hosts reject modules without it. In `@quajs/generative`, only the host sets `hermesAot`, and SDK errors go to the host, not to the agent
 - load packages in a packaged Native app with `resolveNativeResidentHost({ trustedKeys })`, `createNativeResidentAssetsAdapter` and `createNativeResidentRuntimeAdapters`. They work only with `jsExecution: aot`. `.qpk` files come from the `qua-packages` data folder by name, or from a server in `targets.native.distribution.downloadOrigins` by URL. Bundle what the game needs to start
 - keep the download allow-list, HTTPS rule and size limit in the Rust host (`resident_host/downloads.rs`), never only in JavaScript. Store a download only after `commitBundle` succeeded, since that follows signature verification. Test a refused server, a missing file, a changed package that must not be stored, and an offline restart
 - keep `NativeResidentAssetStorage` mounting the new version before it unmounts the old one, and never mount a bundle that failed `verifyPackage`. Test accepted, unsigned, unknown-key and changed packages, an upgrade and an unload
+- a script switches language only if its entry declares `variants[<locale>]`. The `.qs` compiler adds it; plain `.js` entries must list it. Test a translated line, an untranslated locale and a locale pack
+- never write a build computer's path into a manifest. Native refuses packages with absolute paths, and they reveal the author's folders. Test packages from `QuackBundler` as well as `buildRuntimePackageBuffer`
 - treat `.hbc` as trusted code: Hermes does not validate it, and a separate heap does not contain a crafted file. Load it only from verified signatures with `executionMode: 'direct'`, never through a `sandboxModuleEvaluator`
 
 Development and tests may allow unsigned packages only through an explicit policy.

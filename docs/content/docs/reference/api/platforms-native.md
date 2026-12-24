@@ -18,7 +18,7 @@ QuaEngine 将宿主平台能力（文件系统、网络请求、IndexedDB、加�
 | `@quajs/assets-node` | `.` | `createNodeAssetsAdapter`、`createNodeAssets`、`FileSystemAssetStorage` | Node.js 工具链、SSR/CLI 校验与自动化测试 |
 | `@quajs/assets-memory` | `.` | `createMemoryAssetsAdapter`、`createMemoryAssets` | 单元测试、无持久化嵌入式沙箱 |
 | `@quajs/assets-cocos` | `.` | `createCocosAssetsAdapter`、`createCocosAssets`、`createCocosStaticAssets`、`getCocosHybridAssetManifest`、`shouldUseCocosNativeAsset`、`CocosAssetStorage`、`CocosAssetMaterializer` | Cocos Creator 静态/混合资源加载 |
-| `@quajs/assets-native` | `.` | `createNativeAssetsAdapter`、`createNativeAssets`、`NativeHostAssetStorage`、`createNativeResidentAssetsAdapter`、`NativeResidentAssetStorage` | Rust + JavaScriptCore Native 宿主 |
+| `@quajs/assets-native` | `.` | `createNativeAssetsAdapter`、`createNativeAssets`、`NativeHostAssetStorage`、`createNativeResidentAssetsAdapter`、`NativeResidentAssetStorage` | Rust + Hermes Native 宿主 |
 
 ---
 
@@ -97,7 +97,7 @@ Cocos、Godot 与 Unity 共用一套平台中立宿主契约（`@quajs/scene-hos
 
 ## Native 栈与 C ABI 1
 
-Native 目标基于 Rust + JavaScriptCore + wgpu + QuaUI（`packages/quaui` 子模块），配套以下 TypeScript 契约与运行时包：
+Native 目标基于 Rust + Hermes + wgpu + QuaUI（`packages/quaui` 子模块），配套以下 TypeScript 契约与运行时包：
 
 ### `@quajs/native-contracts`
 

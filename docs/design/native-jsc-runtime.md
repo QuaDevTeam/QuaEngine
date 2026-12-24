@@ -1,9 +1,14 @@
 # Native JavaScriptCore runtime
 
-The resident native engine and QPK script evaluator use JavaScriptCore. Build
-`quajs_native_runtime` or `quajs_native_app` with `--features javascriptcore`.
-`pnpm dev:native` and `pnpm native:e2e` select this feature automatically.
-Builds without it expose the unsupported evaluator explicitly.
+JavaScriptCore is an opt-in engine for packaged Native apps that set
+`targets.native.distribution.jsExecution: jit`. Everything else on Native,
+including development and the embeddable library, runs on
+[Hermes](./native-aot-runtime.md). An app that opts in runs on a different
+engine from the one you develop with, so test it separately.
+
+Build `quajs_native_runtime` or `quajs_native_app` with
+`--features javascriptcore`. `hermes-aot` wins when both features are on, and
+builds with neither expose the unsupported evaluator explicitly.
 
 ## Platform dependencies
 
@@ -107,9 +112,8 @@ script execution.
 cargo test --locked --manifest-path packages/native/Cargo.toml -p quajs_native_runtime --features javascriptcore
 cargo test --locked --manifest-path packages/native/Cargo.toml -p quajs_native_app --features javascriptcore
 cargo run --locked --manifest-path packages/native/Cargo.toml -p quajs_native_runtime --features javascriptcore --example jsc_performance
-pnpm native:e2e
 ```
 
 Compare benchmarks using the same Rust profile and fixture. Bridge timings do
-not measure overall gameplay speed or FPS. The full Demo gate exercises the
-resident engine, compiled QuaScript, QPK assets, UI flows and teardown.
+not measure overall gameplay speed or FPS. `pnpm native:e2e` runs on Hermes and
+does not cover this engine.

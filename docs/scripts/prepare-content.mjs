@@ -55,12 +55,12 @@ const packages = [
   ['render/scene', 'renderer-scene', '共享场景投影渲染器', 'Shared scene renderer', '供 Cocos、Godot 与 Unity 共用的平台中立场景投影、控件与插件层。', 'Target-neutral scene projection, controls, and plugin layer shared by Cocos, Godot, and Unity.'],
   ['platform/scene-host', 'scene-host', '共享场景宿主契约', 'Shared scene host contract', '多引擎目标共用的宿主能力描述、节点句柄与媒体桥接接口。', 'Neutral host capability descriptors, node handles, and media bridge contracts across game engines.'],
   ['render/godot', 'renderer-godot', 'Godot 渲染适配器', 'Godot renderer adapter', '基于共享场景渲染器的 Godot 4 适配层与插件子入口。', 'Godot 4 renderer adapter and plugin sub-entries built on @quajs/renderer-scene.'],
-  ['platform/godot-host', 'godot-host', 'Godot 宿主与独立项目', 'Godot host and standalone runtime', 'Godot 4 GDExtension / QuickJS 宿主桥接、独立项目布局与能力边界。', 'Godot 4 GDExtension/QuickJS host bridge, standalone project layout, and capability limits.'],
+  ['platform/godot-host', 'godot-host', 'Godot 宿主与独立项目', 'Godot host and standalone runtime', 'Godot 4 GDExtension / Hermes 宿主桥接、独立项目布局与能力边界。', 'Godot 4 GDExtension/Hermes host bridge, standalone project layout, and capability limits.'],
   ['platform/scene-runtime', 'scene-runtime', '共享场景脚本宿主', 'Shared scene script runtime', '面向场景引擎目标的字节读取、VM 调度与存档持久化共享层。', 'Shared byte loading, VM scheduling, and save persistence for scene-engine hosts.'],
   ['plugins/embedded', 'embedded', '嵌入会话插件', 'Embedded session plugin', '宿主应用启动、取消与回收视觉小说模块的会话参数与结果协议。', 'Session inputs, cancellation, persistence-before-result, and result callbacks for embedded modules.'],
   ['platform/unity-host', 'unity-host', 'Unity 宿主与嵌入包', 'Unity host and UPM package', 'Unity 6.3 LTS 宿主桥接、UPM 包结构与当前验收范围。', 'Unity 6.3 LTS host bridge, UPM package layout, and current verification scope.'],
   ['render/unity', 'renderer-unity', 'Unity 渲染适配器', 'Unity renderer adapter', '面向 Unity 6.3 LTS 的共享场景渲染适配层与子入口说明。', 'Unity 6.3 LTS renderer adapter and sub-entries built on @quajs/renderer-scene.'],
-  ['native', 'native-stack', 'Native 架构与移动端指南', 'Native runtime and mobile stack', 'Rust + wgpu + JavaScriptCore 原生运行时的架构、依赖与移动端接入说明。', 'Rust + wgpu + JavaScriptCore native stack architecture, dependencies, and mobile host notes.'],
+  ['native', 'native-stack', 'Native 架构与移动端指南', 'Native runtime and mobile stack', 'Rust + wgpu + Hermes 原生运行时的架构、依赖与移动端接入说明。', 'Rust + wgpu + Hermes native stack architecture, dependencies, and mobile host notes.'],
   ['native/sdk', 'native-sdk', 'Native C ABI 1 开发套件', 'Native C ABI 1 SDK', '将 QuaEngine 原生运行时作为共享库嵌入外部宿主应用的 C ABI 1 接口。', 'C ABI 1 shared-library interface for embedding the native QuaEngine runtime in host apps.'],
   ['native/vscode', 'native-vscode', 'Native UI 编辑扩展', 'Native UI VS Code extension', '在 VS Code 中编辑 QuaUI TSX/QSS 文件的语法支持与调试工具。', 'VS Code extension for authoring QuaUI TSX and QSS files.'],
   ['services/generative', 'generative', 'Generative ACP/MCP 生成服务', 'Generative ACP/MCP pipeline', '面向生成式 Runtime QPK 的 ACP + MCP 编排、内存验证、零源码 Host SDK 与版本迁移管线。', 'Standardized ACP + MCP orchestration, in-memory verification, zero-source Host SDK, and migration pipeline for generative Runtime QPKs.'],
@@ -139,8 +139,8 @@ const translatedDocsMeta = {
   ],
   'design/native-jsc-runtime': [
     'JavaScriptCore 运行时', 'Native JavaScriptCore runtime',
-    'Native 目标基于 JavaScriptCore 的脚本宿主、桥接边界与执行预算说明。',
-    'JavaScriptCore script host architecture, bridge boundaries, and execution budgets for Native builds.'
+    '可选 JavaScriptCore 引擎（jsExecution: jit）的脚本宿主、桥接边界与执行预算说明。',
+    'The opt-in JavaScriptCore engine (jsExecution: jit): script host, bridge boundaries, and execution budgets.'
   ],
   'design/native-aot-runtime': [
     '原生 AOT 编译与运行时', 'Native AOT compilation and runtime',

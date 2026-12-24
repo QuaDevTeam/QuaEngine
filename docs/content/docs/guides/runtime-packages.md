@@ -10,12 +10,14 @@ order: 3
 
 ## 生命周期与驻留模型
 
-1. 用 Quack（`QuackBundler` 或纯内存 `buildRuntimePackageBuffer`）构建包，生成对应的 `runtimePackage` 清单与合约声明。面向 Native 发布时还需传入 `hermesAot: true`，因为默认运行时只加载已签名的 Hermes 字节码。
+1. 用 Quack（`QuackBundler` 或纯内存 `buildRuntimePackageBuffer`）构建包，生成对应的 `runtimePackage` 清单与合约声明。声明支持 Native 的包还会为每个脚本的每种语言生成 Hermes 字节码，并随包一起签名，构建机需要先准备 [Hermes SDK](/docs/platforms/native)。传入 `hermesAot: false` 可以省略字节码，传入 `true` 则为任意包添加。
 2. QuaAssets 读取包字节，经 O(1) 资源路由索引注册并校验包身份、哈希与 `ecdsa-p384-sha384` 签名。
 3. 引擎的 `RuntimeContentManager` 按信任级别路由执行模式，解析依赖与版本兼容约束，激活脚本、场景、引擎插件、QuaUI 表面（`@quajs/plugin-ui-surface`）以及故事图增量。
 4. 只执行清单中声明过的幂等数据迁移，不覆写玩家当前进度。
 5. 当前视图投影、故事点与存档同步记录所依赖的运行期包。
 6. 为支持大量增量包长期挂载，引擎采用四级驻留状态（`indexed` → `dormant` → `loaded` / `active`）：默认先建轻量索引，首次进入或调用 `wakeRuntimePackage` 时才加载模块；可用 `evictDormantPackages` 主动释放不活跃包的模块内存并保留索引和作用域状态。
+
+只有清单条目的 `variants` 中列出某种语言，脚本才会随玩家切换到该语言。Quack 会为 `.qs` 脚本自动添加。普通 `.js` 脚本需要自行在 `variants` 中列出每个翻译文件。
 
 引擎暴露 `loadRuntimePackage`、`activateRuntimePackage`、`upgradeRuntimePackage`、`wakeRuntimePackage`、`evictDormantPackages`、`unloadRuntimePackage`、`getRuntimePackages`、`registerScriptModule` 与 `runScriptModule`。完整 manifest 与扩展字段见[动态 Runtime QPK](/docs/design/dynamic-runtime-qpk)。
 

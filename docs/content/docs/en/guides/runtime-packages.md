@@ -10,12 +10,14 @@ Deliver extra chapters, replacement story modules, or AI-generated storylines, m
 
 ## Lifecycle and residency
 
-1. Build the package with Quack (`QuackBundler` or in-memory `buildRuntimePackageBuffer`) to emit its `runtimePackage` manifest and contract declarations. For Native releases, also pass `hermesAot: true`: the default runtime loads only signed Hermes bytecode.
+1. Build the package with Quack (`QuackBundler` or in-memory `buildRuntimePackageBuffer`) to emit its `runtimePackage` manifest and contract declarations. A package that declares Native support also gets Hermes bytecode for each script, in every language, signed with the package. That needs the [Hermes SDK](/docs/en/platforms/native) on the build computer. Pass `hermesAot: false` to leave it out, or `true` to add it to any package.
 2. QuaAssets loads the bundle bytes, indexes assets through an O(1) routing index, and verifies package identity, hashes, and `ecdsa-p384-sha384` signatures.
 3. `RuntimeContentManager` routes execution mode by trust level, evaluates dependencies and version compatibility, and activates script modules, scenes, engine plugins, QuaUI surfaces (`@quajs/plugin-ui-surface`), and story graph deltas.
 4. Only idempotent store or plugin migrations declared in the manifest run; player progress is never overwritten arbitrarily.
 5. Active view projections, story points, and save slots record their required runtime packages.
 6. To scale cleanly as packages accumulate, packages move through four residency tiers (`indexed` → `dormant` → `loaded` / `active`). Packages can stay indexed until first accessed or woken via `wakeRuntimePackage`, and `evictDormantPackages` reclaims inactive module memory while keeping indexes and scope state intact.
+
+A script changes language with the player only if its manifest entry lists that language under `variants`. Quack adds this for `.qs` scripts. For a plain `.js` script, list each translated file under `variants` yourself.
 
 The engine exposes `loadRuntimePackage`, `activateRuntimePackage`, `upgradeRuntimePackage`, `wakeRuntimePackage`, `evictDormantPackages`, `unloadRuntimePackage`, `getRuntimePackages`, `registerScriptModule`, and `runScriptModule`. See [Dynamic Runtime QPK architecture](/docs/en/design/dynamic-runtime-qpk) for arguments and the full manifest schema.
 

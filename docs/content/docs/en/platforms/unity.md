@@ -6,13 +6,13 @@ order: 5
 
 ## Current adaptation scope
 
-Unity is a standalone `unity-core` target. `@quajs/unity-host` projects scenes onto C# uGUI and Unity media components, with each component instance owning an isolated JavaScript VM (Hermes or QuickJS) in a Rust plugin. `@quajs/renderer-unity` builds on `@quajs/renderer-scene`, and `@quajs/scene-runtime` shares byte loading, asset leases, input scheduling, and file persistence with Godot. No Node server, browser, or WebView is required at runtime.
+Unity is a standalone `unity-core` target. `@quajs/unity-host` projects scenes onto C# uGUI and Unity media components, with each component instance owning an isolated JavaScript VM (Hermes) in a Rust plugin. `@quajs/renderer-unity` builds on `@quajs/renderer-scene`, and `@quajs/scene-runtime` shares byte loading, asset leases, input scheduling, and file persistence with Godot. No Node server, browser, or WebView is required at runtime.
 
 The initial target line is **Unity 6.3 LTS (6000.3)**, with the default generated project pinned to **6000.3.28f1**. Configuration accepts stable patch releases in the same 6000.3 line and rejects other major versions or prereleases; exact declarations are written into `qua-host-compatibility.json`. Because this is an initial desktop/UPM adaptation, **live verification in real Unity Editor and Player builds has not been completed yet** (Unity Editor is not installed in the current build environment, so native-bridge and recording-host tests validate protocol and lifecycle logic only—they do not substitute for C# compilation or real rendering tests).
 
 ## Generate a project from source
 
-Install Node.js 22.12+, pnpm 12.3.4, Rust/Cargo, and a C compiler. On macOS, also [build the Hermes SDK](/docs/en/platforms/godot#choose-the-javascript-engine) once. Merge the block below into your existing `qua.project.yaml`, keeping your project identity and other targets:
+Install Node.js 22.12+, pnpm 12.3.4, Rust/Cargo, and a C compiler. Also [build the Hermes SDK](/docs/en/platforms/godot#choose-the-javascript-engine) once. Merge the block below into your existing `qua.project.yaml`, keeping your project identity and other targets:
 
 ```yaml
 targets:
@@ -27,7 +27,7 @@ targets:
       profile: debug
 ```
 
-`build.jsEngine` selects Hermes bytecode or QuickJS and works as on [Godot](/docs/en/platforms/godot#choose-the-javascript-engine). The default is Hermes on macOS and QuickJS on other systems.
+`build.jsEngine` selects Hermes bytecode (default) or QuickJS and works as on [Godot](/docs/en/platforms/godot#choose-the-javascript-engine).
 
 Your entry module must export an async `bootstrap(services)` function returning the initialized `engine` and `destroy()`. `services` supplies `host`, `assets`, `adapter`, `store`, `project`, `layout`, static-bundle trust policy, and a loader that rejects dynamic modules. Shared QUI surfaces, features, dialogue, and choice projections are reused alongside Godot and Cocos—see the [demo Unity entry](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/unity/main.ts) and [shared scene bootstrap](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/scene/main.ts). Do not import target cores inside ordinary plugins.
 

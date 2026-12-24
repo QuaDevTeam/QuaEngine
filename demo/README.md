@@ -39,7 +39,7 @@ pnpm --filter demo dev
 pnpm --filter demo typecheck
 pnpm --filter demo assets:build
 pnpm --filter demo build
-pnpm --filter demo exec vite build --config vite.native-jsc.config.ts
+pnpm --filter demo exec vite build --config vite.native.config.ts
 pnpm dev:native
 ```
 

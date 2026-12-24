@@ -20,6 +20,8 @@ pnpm install --frozen-lockfile
 pnpm --dir packages/quaui install --frozen-lockfile
 pnpm --dir packages/quaaudio install --frozen-lockfile
 pnpm --dir packages/qualix install --frozen-lockfile
+# Once per computer, for Native, Godot, Unity and Quack tests. Needs Python 3, CMake and a C++ compiler.
+python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 
 pnpm run build
 pnpm run typecheck

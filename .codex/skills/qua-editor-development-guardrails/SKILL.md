@@ -185,7 +185,7 @@ provides cleanup for scripts that do not own a profile. Use `demo-fixture.mjs` f
 Web/Native preview checks against installed builds, with isolated source/assets and
 normal preview adapters. Do not modify the live Demo or change dependency trust
 policy. Native fixtures can reuse built workspace packages while still bundling
-their own JSC/QPK and exercising the actual renderer. Match source rows by
+their own bytecode/QPK and exercising the actual renderer. Match source rows by
 `data-path` or their label instead of whitespace-sensitive whole-row text. Compare
 focus colors against resolved theme tokens. Keep geometry, real user interactions,
 retained resources and source safety assertions when updating old tests.

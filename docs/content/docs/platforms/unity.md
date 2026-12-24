@@ -6,13 +6,13 @@ order: 5
 
 ## 当前适配范围
 
-Unity 是独立的 `unity-core` 目标。`@quajs/unity-host` 通过 C# uGUI 和媒体组件投影画面，每个组件实例在 Rust 插件中拥有独立的 JavaScript VM（Hermes 或 QuickJS）；`@quajs/renderer-unity` 复用 `@quajs/renderer-scene`，而 `@quajs/scene-runtime` 则与 Godot 共用字节流、资源租约、输入调度和文件存储逻辑。运行时不依赖 Node 服务、浏览器或 WebView。
+Unity 是独立的 `unity-core` 目标。`@quajs/unity-host` 通过 C# uGUI 和媒体组件投影画面，每个组件实例在 Rust 插件中拥有独立的 JavaScript VM（Hermes）；`@quajs/renderer-unity` 复用 `@quajs/renderer-scene`，而 `@quajs/scene-runtime` 则与 Godot 共用字节流、资源租约、输入调度和文件存储逻辑。运行时不依赖 Node 服务、浏览器或 WebView。
 
 首个适配的目标系列是 **Unity 6.3 LTS（6000.3）**，默认工程版本固定为 **6000.3.28f1**。配置允许选用同系列的稳定补丁版本，但会拒绝其他大版本或预发布版本；具体的版本声明会随产物一并写入 `qua-host-compatibility.json`。由于当前属于初始桌面适配，**尚未在真实的 Unity Editor 和 Player 上完成实测验收**（当前构建环境没有安装 Unity Editor，因此底层的原生桥与录制宿主测试只能验证协议和逻辑正确性，不能代替真实的 C# 编译和画面渲染测试）。
 
 ## 从源项目生成工程
 
-开始前请准备好 Node.js 22.12+、pnpm 12.3.4、Rust/Cargo 和 C 编译器。在 macOS 上还需要[构建一次 Hermes SDK](/docs/platforms/godot#选择-javascript-引擎)。把下面的目标配置并入你现有的 `qua.project.yaml`，保留项目的身份信息和已有目标：
+开始前请准备好 Node.js 22.12+、pnpm 12.3.4、Rust/Cargo 和 C 编译器。还需要[构建一次 Hermes SDK](/docs/platforms/godot#选择-javascript-引擎)。把下面的目标配置并入你现有的 `qua.project.yaml`，保留项目的身份信息和已有目标：
 
 ```yaml
 targets:
@@ -27,7 +27,7 @@ targets:
       profile: debug
 ```
 
-`build.jsEngine` 用于选择 Hermes 字节码或 QuickJS，用法与 [Godot](/docs/platforms/godot#选择-javascript-引擎) 相同。默认在 macOS 上使用 Hermes，在其他系统上使用 QuickJS。
+`build.jsEngine` 用于选择 Hermes 字节码（默认）或 QuickJS，用法与 [Godot](/docs/platforms/godot#选择-javascript-引擎) 相同。
 
 业务入口导出异步的 `bootstrap(services)` 函数，返回初始化好的 `engine` 与 `destroy()`。传入的 `services` 包含 `host`、`assets`、`adapter`、`store`、`project`、`layout`、静态包信任策略以及拒绝动态模块的 loader。共享的 QUI surfaces、features 以及对白和选项投影都可以与 Godot、Cocos 共用，具体示例见 [Demo Unity 入口](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/unity/main.ts) 和 [共享业务入口](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/scene/main.ts)。注意不要在普通插件里再次引入目标核心。
 

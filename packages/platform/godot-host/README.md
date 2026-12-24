@@ -1,12 +1,12 @@
 # QuaEngine on Godot
 
-Generate a native Godot 4.7 project from the same engine, QuaScript, QPK assets and product UI used by Web. Hermes or QuickJS runs platform-neutral JavaScript in a Rust GDExtension; Godot draws the shared scene renderer's projections. Runtime needs neither a browser nor Node.
+Generate a native Godot 4.7 project from the same engine, QuaScript, QPK assets and product UI used by Web. Hermes runs platform-neutral JavaScript in a Rust GDExtension; Godot draws the shared scene renderer's projections. Runtime needs neither a browser nor Node.
 
-Start with the Chinese [Godot project guide](../../../docs/content/docs/platforms/godot.md). This target is separate from the JavaScriptCore/wgpu Native runtime. Shared projection and host contracts live in [renderer-scene](../../render/scene/README.md) and [scene-host](../scene-host/README.md); the thin adapter is [renderer-godot](../../render/godot/README.md).
+Start with the Chinese [Godot project guide](../../../docs/content/docs/platforms/godot.md). This target is separate from the wgpu Native runtime. Shared projection and host contracts live in [renderer-scene](../../render/scene/README.md) and [scene-host](../scene-host/README.md); the thin adapter is [renderer-godot](../../render/godot/README.md).
 
 ## Build the demo
 
-Install Godot 4.7+, Rust/Cargo and a C compiler. On macOS, also build the Hermes SDK once or set `build.jsEngine: quickjs`; see [Choose the JavaScript engine](https://quaengine.com/docs/en/platforms/godot/#choose-the-javascript-engine). Video conversion requires FFmpeg with libtheora/libvorbis (macOS: `brew install ffmpeg-full`). Build the workspace packages, then:
+Install Godot 4.7+, Rust/Cargo and a C compiler. Also build the Hermes SDK once; see [Choose the JavaScript engine](https://quaengine.com/docs/en/platforms/godot/#choose-the-javascript-engine). Video conversion requires FFmpeg with libtheora/libvorbis (macOS: `brew install ffmpeg-full`). Build the workspace packages, then:
 
 ```sh
 pnpm exec turbo run build --filter=demo^...

@@ -45,7 +45,7 @@ targets:
     build:
       cargoManifest: native/Cargo.toml
       cargoPackage: quajs_native_app
-      viteConfig: vite.native-jsc.config.ts
+      viteConfig: vite.native.config.ts
       appAsset: assets/scripts/native-app.mjs
       workspaceConfig: quack.workspace.ts
       cargoFeatures: [native-window, native-audio-rodio, javascriptcore]

@@ -15,7 +15,7 @@ When embedded, QuaEngine owns narrative state, choices, progression, saves, and 
 | Region inside a Web page | `QuaWebDomRenderer` or Vue, React, Svelte adapters | Import public packages with your existing bundler and mount inside a dedicated container |
 | Web game inside an iframe / WebView | Independently deployed Web build | Runs in its own JS realm; test WebView file protocols, media, storage, and host bridges on real targets |
 | Existing Creator / Godot project | Creator `start()` options / Godot module lifecycle | Mount under a parent container with scoped input, account storage, and close callbacks; keep generated directories separate from authored projects |
-| Library or subview inside a native app | Native C ABI 1 library export | macOS only today; isolated JSC VM where the parent app supplies `CAMetalLayer` and drives `tick` and `poll` |
+| Library or subview inside a native app | Native C ABI 1 library export | macOS only today; isolated Hermes VM where the parent app supplies `CAMetalLayer` and drives `tick` and `poll` |
 | Unity project | Exported UPM package and `QuaEngineHost` | Initial 6.3 LTS integration; isolated VM under a parent Canvas, still awaiting Unity Editor and Player verification |
 
 **`QuaEngine.getInstance()` is a singleton entry point.** One engine module instance corresponds to one active session per JS realm. Multiple renderers can subscribe to that session, but you cannot run independent stories in parallel inside the same realm. If you need multiple simultaneous stories, use separate iframes or isolated host JS realms with isolated storage rather than bundling duplicate engine copies. Note that calling `resetInstance()` only clears the global reference—it does not destroy an active session.

@@ -1,12 +1,12 @@
 ---
-title: "Native：Rust、JSC 与 wgpu"
+title: "Native：Rust、Hermes 与 wgpu"
 description: "理解原生运行时、QuaUI 表面、音视频与着色器合成、移动端构建以及当前操作系统验证边界。"
 order: 6
 ---
 
 ## 运行时结构
 
-Native 宿主采用 Rust 编写，JavaScript 业务代码运行在 JavaScriptCore（JSC）中，画面则通过 wgpu 渲染。UI 层由独立的 **`packages/quaui`（QuaUI）** Git 子模块提供 TSX/QUI 与 QSS 的布局和绘制能力，引擎则负责管线、覆盖层注册、QPK 资源查找、原生绘制命令转译与剧情状态管理。
+Native 宿主采用 Rust 编写，JavaScript 业务代码以 Hermes 字节码运行，画面则通过 wgpu 渲染。UI 层由独立的 **`packages/quaui`（QuaUI）** Git 子模块提供 TSX/QUI 与 QSS 的布局和绘制能力，引擎则负责管线、覆盖层注册、QPK 资源查找、原生绘制命令转译与剧情状态管理。
 
 ```bash
 pnpm --dir packages/quaui install --frozen-lockfile
@@ -14,19 +14,29 @@ pnpm dev:native
 pnpm native:e2e
 ```
 
-上述仓库命令会自动开启 JavaScriptCore 特性。Native 目标原先使用的 QuickJS 路径已经彻底移除，升级宿主后请重新生成原生 JS、QPK 以及 `target-bundle-manifest.json`。[Godot 目标](/docs/platforms/godot) 与 [Unity 目标](/docs/platforms/unity)使用各自独立的 Hermes 或 QuickJS 宿主，不在这条迁移路径上。
+开发窗口、打包应用、[嵌入库](#导出给父应用作为原生库)和已签名的运行时包都使用 Hermes，[Godot](/docs/platforms/godot) 与 [Unity](/docs/platforms/unity) 默认也是如此。升级宿主后请重新生成应用、QPK 以及 `target-bundle-manifest.json`。
+
+每台电脑需要构建一次 Hermes SDK，QuaEngine 更新 Hermes 版本后需要重新构建，大约需要十分钟：
+
+```sh
+python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
+```
+
+开发时，错误信息会指向原始源文件和行号。
 
 ## 桌面与移动平台依赖
 
-| 操作系统 / 目标     | JavaScriptCore 来源                                      | 额外准备与基线                                                      |
-| ------------------- | -------------------------------------------------------- | ------------------------------------------------------------------- |
-| macOS               | 系统自带 JavaScriptCore framework                        | Rust、Xcode Command Line Tools（deployment target 11.0+）           |
-| Linux               | JavaScriptCoreGTK（推荐 4.1）                            | 对应开发头文件包与系统链接器                                        |
-| Windows x64 MSVC    | 固定版本的 bun-webkit / otter-jsc-sys                    | MSVC 工具链与固定依赖下载                                           |
-| iOS / iOS Simulator | 系统自带 JavaScriptCore framework                        | Xcode 与 iOS 15.4+ SDK；通过 Quack `ios` / `ios-simulator` 平台构建 |
-| Android             | 随包预构建 JavaScriptCore 库（`prepare-android-jsc.py`） | Android NDK、API 28+（Vulkan 1.1+）；通过 Quack `android` 平台构建  |
+所有系统都需要 Hermes SDK 和 Rust。构建 SDK 还需要 Python 3、CMake 和 C++ 编译器。
 
-在 macOS 上以 Hardened Runtime 分发时，记得在签名 entitlements 里允许 JSC JIT。另外，`target-bundle-manifest.json` 中的 `nativeRuntime.jscVersion` 会校验宿主的 JSC 启用状态与桥接层 ABI（`javascriptcore-c-api-1`），底层系统 WebKit / GTK 版本仅用于运行时诊断。模块解析、执行预算与沙箱边界见 [JavaScriptCore 运行时](/docs/design/native-jsc-runtime)，完整的桌面与移动端构建细节见 [Native 架构与移动端指南](/docs/reference/native-stack)。
+| 操作系统 / 目标 | 额外准备 | Hermes 状态 |
+| --- | --- | --- |
+| macOS | Xcode Command Line Tools（deployment target 11.0+） | 已在 Demo 中测试 |
+| Linux | ALSA、libudev 与窗口系统开发包 | arm64 上 Native 运行时与共享 VM 测试通过，应用尚未测试 |
+| Windows x64 | MSVC 工具链 | 未测试 |
+| iOS / iOS Simulator | Xcode 与 iOS 15.4+ SDK；通过 Quack `ios` / `ios-simulator` 平台构建 | 可以编译，未在真机运行 |
+| Android | Android NDK、API 28+（Vulkan 1.1+）；通过 Quack `android` 平台构建 | 可以编译，未在真机运行 |
+
+`target-bundle-manifest.json` 中的 `nativeRuntime.jscVersion` 记录资源包对应的引擎，宿主会拒绝不匹配的引擎。启动校验、执行限制与运行时包见[原生字节码运行时](/docs/design/native-aot-runtime)。桌面和 Android 打包应用可以通过 `jsExecution: jit` 改用 [JavaScriptCore](/docs/design/native-jsc-runtime)。完整的桌面与移动端构建细节见 [Native 架构与移动端指南](/docs/reference/native-stack)。
 
 ## UI、媒体、着色器与显示特性
 
@@ -55,8 +65,8 @@ pnpm native:e2e
 
 - **2026-09-21 迁移验证**：涵盖 macOS 运行时、原生应用启动、动态 QPK 加载、Demo E2E 流程以及 Windows 交叉编译检查，详见 [迁移验证报告](/docs/reviews/native-jsc-migration-2026-09-21)。
 - **2026-11-21 移动端就绪度评估**：覆盖模糊管线、图集预算与移动端性能热点优化，详见 [Native 移动端性能评估](/docs/reviews/native-renderer-mobile-performance-2026-11-21)。
-- **尚未覆盖项**：上述记录不包含 Windows 实际链接与 JIT、Linux 实机运行，以及 iOS / Android 真机长时间游玩与发布包验收；GPU 离屏读回、编译通过与真实操作系统窗口呈现属于不同的验证层级，发布前仍需在目标设备实测。
+- **尚未覆盖项**：上述记录不包含 Windows 上的任何运行、Linux 上的应用实机运行，以及 iOS / Android 真机长时间游玩与发布包验收；GPU 离屏读回、编译通过与真实操作系统窗口呈现属于不同的验证层级，发布前仍需在目标设备实测。
 
 ## 导出给父应用作为原生库
 
-`quack project build --target native --embedded --all` 可以导出 C ABI 1 的动态库与静态库，并附带独立的 Cocoa 父窗口示例。父应用负责管理 Metal 视图、主事件循环与界面导航，独立的 JSC VM 接收 `open` 和 `cancel` 指令并返回业务结果，`close` / `closed` 则表示资源回收完毕。配置方式、文件锁、哈希锁定、签名及输入边界见 [Native 父应用集成](/docs/guides/exported-module#native-父应用) 与 [Native C ABI 1 SDK](/docs/reference/native-sdk)。该嵌入库入口目前仅支持构建 macOS 本机架构（Editor 自带的私有 compositor 预览不走这里），暂不提供 Windows、Linux、移动端嵌入式 SDK 或 IME 输入法支持。
+`quack project build --target native --embedded --all` 可以导出 C ABI 1 的动态库与静态库，并附带独立的 Cocoa 父窗口示例。父应用负责管理 Metal 视图、主事件循环与界面导航，独立的 Hermes VM 接收 `open` 和 `cancel` 指令并返回业务结果，`close` / `closed` 则表示资源回收完毕。配置方式、文件锁、哈希锁定、签名及输入边界见 [Native 父应用集成](/docs/guides/exported-module#native-父应用) 与 [Native C ABI 1 SDK](/docs/reference/native-sdk)。该嵌入库入口目前仅支持构建 macOS 本机架构（Editor 自带的私有 compositor 预览不走这里），暂不提供 Windows、Linux、移动端嵌入式 SDK 或 IME 输入法支持。

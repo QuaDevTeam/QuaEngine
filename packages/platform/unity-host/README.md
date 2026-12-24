@@ -1,10 +1,10 @@
 # @quajs/unity-host
 
-Initial Unity **6.3 LTS** host providing a per-component JavaScript VM (Hermes or QuickJS), scoped uGUI projection, static QPK assets, and namespaced file persistence. `@quajs/renderer-unity` reuses `@quajs/renderer-scene`, while `@quajs/scene-runtime` shares VM adapters, resource leases, ordered input, and typed file storage with Godot.
+Initial Unity **6.3 LTS** host providing a per-component JavaScript VM (Hermes), scoped uGUI projection, static QPK assets, and namespaced file persistence. `@quajs/renderer-unity` reuses `@quajs/renderer-scene`, while `@quajs/scene-runtime` shares VM adapters, resource leases, ordered input, and typed file storage with Godot.
 
 ## Build and compatibility
 
-Use Node.js 22.12+, pnpm 12.3.4, Rust/Cargo, and a C compiler. On macOS, also build the Hermes SDK once or set `build.jsEngine: quickjs`; see [Choose the JavaScript engine](https://quaengine.com/docs/en/platforms/godot/#choose-the-javascript-engine). Configure `targets.unity.build.entry` (exporting async `bootstrap(services)`), along with optional `build.viteConfig`, `build.profile`, `layout`, `projectDir`, and an exact `editorVersion` (defaults to **6000.3.28f1**; other stable `6000.3` patches are accepted, while other series and prereleases are rejected).
+Use Node.js 22.12+, pnpm 12.3.4, Rust/Cargo, and a C compiler. Also build the Hermes SDK once; see [Choose the JavaScript engine](https://quaengine.com/docs/en/platforms/godot/#choose-the-javascript-engine). Configure `targets.unity.build.entry` (exporting async `bootstrap(services)`), along with optional `build.viteConfig`, `build.profile`, `layout`, `projectDir`, and an exact `editorVersion` (defaults to **6000.3.28f1**; other stable `6000.3` patches are accepted, while other series and prereleases are rejected).
 
 ```sh
 pnpm exec quack project build --target unity --all

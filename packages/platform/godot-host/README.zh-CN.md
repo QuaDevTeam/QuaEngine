@@ -1,12 +1,12 @@
 # 在 Godot 上运行 QuaEngine
 
-使用与 Web 相同的引擎、QuaScript、QPK 资源包和产品 UI，生成原生 Godot 4.7 项目。Hermes 或 QuickJS 在 Rust GDExtension 中执行平台无关的 JavaScript，Godot 负责绘制共享场景渲染器的投影输出。运行时既不依赖浏览器，也不依赖 Node。
+使用与 Web 相同的引擎、QuaScript、QPK 资源包和产品 UI，生成原生 Godot 4.7 项目。Hermes 在 Rust GDExtension 中执行平台无关的 JavaScript，Godot 负责绘制共享场景渲染器的投影输出。运行时既不依赖浏览器，也不依赖 Node。
 
-建议先阅读 [Godot 项目指南](../../../docs/content/docs/platforms/godot.md)（中文）。该目标与 JavaScriptCore/wgpu Native 运行时相互独立。共享投影与宿主契约位于 [renderer-scene](../../render/scene/README.md) 和 [scene-host](../scene-host/README.md)，薄适配层位于 [renderer-godot](../../render/godot/README.md)。
+建议先阅读 [Godot 项目指南](../../../docs/content/docs/platforms/godot.md)（中文）。该目标与 wgpu Native 运行时相互独立。共享投影与宿主契约位于 [renderer-scene](../../render/scene/README.md) 和 [scene-host](../scene-host/README.md)，薄适配层位于 [renderer-godot](../../render/godot/README.md)。
 
 ## 构建示例项目
 
-先安装 Godot 4.7+、Rust/Cargo 以及 C 编译器。在 macOS 上还需要构建一次 Hermes SDK，或设置 `build.jsEngine: quickjs`，参见[选择 JavaScript 引擎](https://quaengine.com/docs/platforms/godot/#选择-javascript-引擎)。视频转码需要带 libtheora/libvorbis 支持的 FFmpeg（macOS 下可执行 `brew install ffmpeg-full`）。构建工作区包后运行：
+先安装 Godot 4.7+、Rust/Cargo 以及 C 编译器。还需要构建一次 Hermes SDK，参见[选择 JavaScript 引擎](https://quaengine.com/docs/platforms/godot/#选择-javascript-引擎)。视频转码需要带 libtheora/libvorbis 支持的 FFmpeg（macOS 下可执行 `brew install ffmpeg-full`）。构建工作区包后运行：
 
 ```sh
 pnpm exec turbo run build --filter=demo^...

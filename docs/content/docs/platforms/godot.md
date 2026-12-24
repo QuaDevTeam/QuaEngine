@@ -6,7 +6,7 @@ order: 4
 
 ## 运行时结构
 
-Godot 是独立的 `godot-core` 目标：由 Rust GDExtension 中的 [Hermes 或 QuickJS](#选择-javascript-引擎) 执行引擎和剧情 JavaScript，Godot 节点负责把共享场景投影画到屏幕上。运行时不需要 Node 服务、浏览器或 WebView，它和基于 JavaScriptCore + wgpu 的 [Native 目标](/docs/platforms/native) 分开构建。
+Godot 是独立的 `godot-core` 目标：由 Rust GDExtension 中的 [Hermes](#选择-javascript-引擎) 执行引擎和剧情 JavaScript，Godot 节点负责把共享场景投影画到屏幕上。运行时不需要 Node 服务、浏览器或 WebView，它和基于 wgpu 的 [Native 目标](/docs/platforms/native) 分开构建。
 
 `@quajs/renderer-scene` 和 `@quajs/scene-host` 提供 Cocos、Godot 与 Unity 共用的投影和宿主契约；`@quajs/renderer-godot` 是薄适配层，`@quajs/godot-host` 则具体实现 Godot 的资源读取、输入、媒体和持久化。故事状态依然归引擎和 store，玩家意图通过 pipeline 传回引擎。
 
@@ -76,9 +76,10 @@ godot --path dist/godot/workspace
 
 | 取值 | 工程包含 | 适用场景 |
 | --- | --- | --- |
-| `hermes` | `qua/runtime.hbc` 字节码 | 脚本更快，目前仅在 macOS arm64 上测试过 |
-| `quickjs` | `qua/runtime.js` JavaScript | 调试，以及需要在其他系统上重新构建的工程 |
-| `auto`（默认） | macOS 上使用 Hermes，其他系统使用 QuickJS | 大多数项目 |
+| `hermes`（默认） | `qua/runtime.hbc` 字节码 | 所有项目。引擎和运行结果与 Native 目标一致 |
+| `quickjs` | `qua/runtime.js` JavaScript | 需要在没有 Hermes SDK 的其他系统上重新构建 addon 的工程 |
+
+同一款游戏的所有目标应使用同一个引擎。两者对部分文本的排序和格式化结果不同：`'a'.localeCompare('B')` 在 QuickJS 中是 `1`，在 Hermes 中是 `-1`，日期格式也不一样。Hermes 自身的文本结果在任何系统和系统语言下都相同。
 
 Hermes 需要 SDK。每台电脑构建一次，QuaEngine 更新 Hermes 版本后需要重新构建，大约需要十分钟：
 
@@ -97,7 +98,8 @@ python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 | 启动到标题画面 | 1.9–2.3 s | 2.1–2.2 s |
 | 内存 | 1.6 GB | 1.4 GB |
 
-- **错误信息。** Hermes 的错误只包含函数名，没有源码行号。调试时请改用 `quickjs`。
+- **错误信息。** 使用 `profile: debug` 时，错误会指向原始文件和行号。发布构建的错误指向 `runtime.js` 中的位置，该文件不会随工程分发。
+- **系统。** 已在 macOS arm64 的 Godot 中测试。Linux arm64 上只运行过 VM 测试，Windows 尚未测试。
 - **重新构建 addon。** Hermes 工程内置生成时所在系统的 Hermes 库，约 12 MB。要支持其他系统，请在该系统上重新生成工程，或使用 `quickjs`。
 - **信任。** Hermes 不校验字节码。请像对待旁边的原生库一样对待 `runtime.hbc`。
 

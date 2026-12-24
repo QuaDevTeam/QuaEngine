@@ -33,7 +33,7 @@ pnpm dev:editor
 pnpm dev:native
 ```
 
-运行前需要安装 Rust 与当前操作系统的构建工具链。原生运行时使用 JavaScriptCore，各操作系统的依赖见[Native 平台](/docs/platforms/native)。
+运行前需要安装 Rust 与当前操作系统的构建工具链。原生运行时使用 Hermes，需要先构建一次 SDK，命令和各操作系统的依赖见[Native 平台](/docs/platforms/native)。
 
 其他引擎目标各自通过独立构建入口生成：
 

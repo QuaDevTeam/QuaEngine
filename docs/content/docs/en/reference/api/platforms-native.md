@@ -18,7 +18,7 @@ Each asset adapter produces a runtime matching the `@quajs/assets` `AssetRuntime
 | `@quajs/assets-node` | `.` | `createNodeAssetsAdapter`, `createNodeAssets`, `FileSystemAssetStorage` | Node.js tooling, SSR/CLI validation, and automated tests |
 | `@quajs/assets-memory` | `.` | `createMemoryAssetsAdapter`, `createMemoryAssets` | Unit tests and in-memory embedded sandboxes |
 | `@quajs/assets-cocos` | `.` | `createCocosAssetsAdapter`, `createCocosAssets`, `createCocosStaticAssets`, `getCocosHybridAssetManifest`, `shouldUseCocosNativeAsset`, `CocosAssetStorage`, `CocosAssetMaterializer` | Cocos Creator static and hybrid asset loading |
-| `@quajs/assets-native` | `.` | `createNativeAssetsAdapter`, `createNativeAssets`, `NativeHostAssetStorage`, `createNativeResidentAssetsAdapter`, `NativeResidentAssetStorage` | Rust + JavaScriptCore Native host |
+| `@quajs/assets-native` | `.` | `createNativeAssetsAdapter`, `createNativeAssets`, `NativeHostAssetStorage`, `createNativeResidentAssetsAdapter`, `NativeResidentAssetStorage` | Rust + Hermes Native host |
 
 ---
 
@@ -97,7 +97,7 @@ A TypeScript-only contract package with zero runtime dependencies. The top-level
 
 ## Native Stack and C ABI 1
 
-The Native target runs on Rust + JavaScriptCore + wgpu + QuaUI (the `packages/quaui` submodule), paired with the following TypeScript contract and runtime packages:
+The Native target runs on Rust + Hermes + wgpu + QuaUI (the `packages/quaui` submodule), paired with the following TypeScript contract and runtime packages:
 
 ### `@quajs/native-contracts`
 

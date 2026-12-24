@@ -1,10 +1,10 @@
 # @quajs/unity-host
 
-面向 Unity **6.3 LTS** 的初期宿主实现，提供组件级隔离的 JavaScript 虚拟机（Hermes 或 QuickJS）、限定作用域的 uGUI 投影、静态 QPK 资源包以及按命名空间隔离的文件持久化。`@quajs/renderer-unity` 复用 `@quajs/renderer-scene`，`@quajs/scene-runtime` 则与 Godot 共享虚拟机适配器、资源租约、有序输入及强类型文件存储。
+面向 Unity **6.3 LTS** 的初期宿主实现，提供组件级隔离的 JavaScript 虚拟机（Hermes）、限定作用域的 uGUI 投影、静态 QPK 资源包以及按命名空间隔离的文件持久化。`@quajs/renderer-unity` 复用 `@quajs/renderer-scene`，`@quajs/scene-runtime` 则与 Godot 共享虚拟机适配器、资源租约、有序输入及强类型文件存储。
 
 ## 构建与兼容性
 
-环境要求：Node.js 22.12+、pnpm 12.3.4、Rust/Cargo 与 C 编译器。在 macOS 上还需要构建一次 Hermes SDK，或设置 `build.jsEngine: quickjs`，参见[选择 JavaScript 引擎](https://quaengine.com/docs/platforms/godot/#选择-javascript-引擎)。在项目配置中设置 `targets.unity.build.entry`（导出 `async bootstrap(services)`），按需配置 `build.viteConfig`、`build.profile`、`layout`、`projectDir` 及精确的 `editorVersion`（默认为 **6000.3.28f1**；支持其他 `6000.3` 正式补丁版本，拒绝其他大版本及预览版）。
+环境要求：Node.js 22.12+、pnpm 12.3.4、Rust/Cargo 与 C 编译器。还需要构建一次 Hermes SDK，参见[选择 JavaScript 引擎](https://quaengine.com/docs/platforms/godot/#选择-javascript-引擎)。在项目配置中设置 `targets.unity.build.entry`（导出 `async bootstrap(services)`），按需配置 `build.viteConfig`、`build.profile`、`layout`、`projectDir` 及精确的 `editorVersion`（默认为 **6000.3.28f1**；支持其他 `6000.3` 正式补丁版本，拒绝其他大版本及预览版）。
 
 ```sh
 pnpm exec quack project build --target unity --all

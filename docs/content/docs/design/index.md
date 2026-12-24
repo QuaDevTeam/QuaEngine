@@ -26,7 +26,7 @@ QuaEngine 将 **逻辑与权威状态**、**事件管线**、**共享生态组�
    - **[QuaAudio](https://github.com/QuaDevTeam/QuaAudio)**（`packages/quaaudio`，`@quajs/quaaudio` / Rust）：无专利负担的频谱无损与空间 VBR 音频编解码器及 `.qaa` / `.qaab` 固实音库，直接集成进 Quack 打包流程。
    - **[QuaLix](https://qualix.quaengine.com/)**（`packages/qualix`，`@quajs/qualix` / Rust & WASM）：支持无损 RGBA、感知 VBR、严格 CBR 与 10-bit HDR 的 `.qlx` 游戏视频编解码器与多引擎运行时。
    - **共享场景层**（`@quajs/renderer-scene`、`@quajs/scene-host`、`@quajs/scene-runtime`）：为 Cocos、Godot 与 Unity 复用统一场景投影、资源租约与脚本宿主契约。
-6. **五套互斥目标核心家族**：**Web**（Vue / React / Svelte）、**Cocos**（Creator 3.8.8）、**Godot**（4.7.x GDExtension）、**Unity**（6.3 LTS UPM）与 **Native**（Rust + JavaScriptCore + wgpu，覆盖桌面端、iOS/Android 与 C ABI 1）。每次构建仅激活一套目标核心，所有启动壳与工程生成器只消费产物中的 `target-bundle-manifest.json`。
+6. **五套互斥目标核心家族**：**Web**（Vue / React / Svelte）、**Cocos**（Creator 3.8.8）、**Godot**（4.7.x GDExtension）、**Unity**（6.3 LTS UPM）与 **Native**（Rust + Hermes + wgpu，覆盖桌面端、iOS/Android 与 C ABI 1）。每次构建仅激活一套目标核心，所有启动壳与工程生成器只消费产物中的 `target-bundle-manifest.json`。
 
 ## 运行期与资产
 

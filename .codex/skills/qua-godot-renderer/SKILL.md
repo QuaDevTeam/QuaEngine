@@ -1,11 +1,11 @@
 ---
 name: qua-godot-renderer
-description: Build and validate standalone Godot projects with the GDExtension host on Hermes or QuickJS, shared scene renderer, QPK assets, native persistence and active-target isolation.
+description: Build and validate standalone Godot projects with the GDExtension host on Hermes, shared scene renderer, QPK assets, native persistence and active-target isolation.
 ---
 
 # Godot target
 
-Pair with quaengine-development-guardrails, qua-project-configuration and quack-configuration. Godot is a separate `godot-core` family from JavaScriptCore/wgpu `native-core`.
+Pair with quaengine-development-guardrails, qua-project-configuration and quack-configuration. Godot is a separate `godot-core` family from wgpu `native-core`.
 
 ## Responsibility and setup
 
@@ -13,7 +13,7 @@ Pair with quaengine-development-guardrails, qua-project-configuration and quack-
 - `@quajs/scene-host` owns host contracts; `@quajs/renderer-scene` owns shared projection, stage layout, animation, QUI and feature plugins. Cocos and Godot renderer packages are thin adapters. Shared plugin contexts use `context.scene`; plugin identities are `@quajs/renderer-scene/<feature>`.
 - `@quajs/godot-host` implements TypeScript services, GDScript projection nodes and a portable Rust GDExtension. Runtime must not require a WebView or Node server.
 - `quajs_scene_vm` (`packages/platform/scene-runtime/native`) owns the JavaScript VM for Godot and Unity. It runs QuickJS (`quickjs` feature) or Hermes bytecode (`hermes`, which wins when both are on). Keep one API and one test file for both engines, and never add engine-specific behavior to a host.
-- `build.jsEngine` (`auto|hermes|quickjs`) selects the engine; `auto` means Hermes on macOS and QuickJS elsewhere. Hermes projects ship `qua/runtime.hbc` instead of `runtime.js` and vendor the Hermes slice of the build computer. Load the program as bytes, never as text. All of this lives in Quack's `project-scene-vm.ts`.
+- `build.jsEngine` (`hermes|quickjs`) selects the engine. The default is `hermes` on every build system, so games behave as on Native: QuickJS sorts and formats some text differently. Never make the default depend on the build computer. With `profile: debug`, `hermesc` gets Vite's source map and errors name original files. Hermes projects ship `qua/runtime.hbc` instead of `runtime.js` and vendor the Hermes slice of the build computer. Load the program as bytes, never as text. All of this lives in Quack's `project-scene-vm.ts`.
 - Generated crates must build on their own: every `path` in a vendored `Cargo.toml` stays inside the project.
 - Configure `targets.godot.build.entry` (business module exporting `bootstrap(services)`), optional `viteConfig`, `profile: debug|release`, `projectDir`, `layout` and `assetTarget`. See the host README and `demo/src/targets/scene/main.ts` for the service/return contracts.
 - Build public package dist entries, then `quack project build --target godot --all`. Output includes project.godot, main scene, JS, QPKs, active manifest, current-host binary and Rust source.

@@ -24,7 +24,7 @@ Place your cursor on a dialogue line or choice and click To Cursor (**到光标*
 
 Projects register a recoverable baseline and script factories so seeking can reset to that baseline and replay the target `.qs` file sequentially. It does not guess branch variables from earlier chapters, so prepare an appropriate development baseline when your scene depends on prior state.
 
-Saving a `.qs` file reloads the preview and tries to restore the current step. If the step was removed or no longer matches, playback restarts from the top of the file; deleting the file returns to project startup. Web refreshes the browser session, while Native rebuilds JavaScriptCore/QPK and restarts its process. Changes to engine packages or Rust code still require a normal rebuild.
+Saving a `.qs` file reloads the preview and tries to restore the current step. If the step was removed or no longer matches, playback restarts from the top of the file; deleting the file returns to project startup. Web refreshes the browser session, while Native rebuilds the app bytecode and QPK and restarts its process. Changes to engine packages or Rust code still require a normal rebuild.
 
 ## Popout, fullscreen, and mute
 

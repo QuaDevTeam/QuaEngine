@@ -1,6 +1,6 @@
 # Native packages
 
-This directory contains the JavaScriptCore/wgpu target, the engine-side UI
+This directory contains the Hermes/wgpu target, the engine-side UI
 authoring tools, and the native host adapters. Within each package,
 implementation files are grouped by responsibility inside each `src` directory.
 Consumers should use package exports rather than internal source paths.
@@ -8,19 +8,19 @@ Consumers should use package exports rather than internal source paths.
 | Package           | Source organization                                                                                                                                                                                                                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `contracts`       | `host/` defines host capabilities and wire protocols; `target/` selects and isolates target cores; `target-bundle/` validates artifact manifests; `compatibility/` checks renderer requirements; `package-guard/` rejects unsafe runtime package content.                              |
-| `engine-native`   | `bootstrap/` validates startup manifests and installs adapters; `runtime/` checks compatibility and loads restricted JSC modules; `bridge/` forwards JSC pipeline and renderer messages; `renderer/` serializes frames, forwards intents and handles preload/save-preview projections. |
+| `engine-native`   | `bootstrap/` validates startup manifests and installs adapters; `runtime/` checks compatibility and loads restricted modules; `bridge/` forwards pipeline and renderer messages; `renderer/` serializes frames, forwards intents and handles preload/save-preview projections. |
 | `assets-native`   | `storage/` owns cache records, paths, index persistence and the host storage adapter. The root entry creates the QuaAssets adapter.                                                                                                                                                    |
 | `store-native`    | `storage/` owns the native persistence backend, storage keys and record serialization. The root entry exports the public API.                                                                                                                                                          |
 | `language-server` | `language/` adapts compiler document operations; `project/` indexes documents, assets and references; `lsp/` owns protocol conversion, code actions, session settings and session coordination; `shared/` contains source-range conversion. `server.ts` is the process entry.          |
 | `vscode`          | One extension entry plus language configuration, snippets, grammars and extension packaging.                                                                                                                                                                                           |
 | `vite-plugin`     | One plugin entry for build-time native UI compilation.                                                                                                                                                                                                                                 |
 | `benchmarks`      | `authoring/` contains deterministic fixtures and benchmark definitions; `measurement/` contains timing, memory sampling and threshold checks. `bench-smoke.ts` is the CLI entry.                                                                                                       |
-| `product-smoke`   | Integration tests using compiled QuaScript, QPK assets and the real Rust/JSC bridge.                                                                                                                                                                                                   |
+| `product-smoke`   | Integration tests using compiled QuaScript, QPK assets and the real Rust bridge.                                                                                                                                                                                                   |
 
 The Rust workspace already follows domain modules:
 
-- `quajs_native_runtime`: `host/` owns host APIs and metadata; `jsc/` owns the
-  evaluator, closed module graph, rooted values and namespace registry.
+- `quajs_native_runtime`: `host/` owns host APIs and metadata; `hermes/` owns the
+  default evaluator; `jsc/` owns the opt-in JavaScriptCore evaluator, closed module graph, rooted values and namespace registry.
 - `quajs_wgpu_renderer`: projection, layout, render graph, input, resource and
   media modules, with GPU execution under `renderer/backend/wgpu/`.
 - `quajs_native_app`: startup and target manifests, product/window coordinators,
@@ -101,8 +101,8 @@ See the [Quack production build guide](../build/quack/docs/production-build.md).
 
 Android builds use a macOS or Linux build host, JDK 17+, Rust target
 `aarch64-linux-android`, SDK platform 35, Build Tools 35.0.0, and NDK
-28.2.13676358. Set `ANDROID_HOME` and `JAVA_HOME`, then prepare
-JavaScriptCore as described below. Devices require Android 9 (API 28) or
+28.2.13676358. Set `ANDROID_HOME` and `JAVA_HOME`, then build the
+[Hermes SDK](../../docs/design/native-aot-runtime.md#toolchain) for the host and Android. Devices require Android 9 (API 28) or
 later and Vulkan 1.1.
 To emit an installable signed APK, set `QUA_ANDROID_KEYSTORE`,
 `QUA_ANDROID_KEY_ALIAS` and `QUA_ANDROID_STORE_PASSWORD` before building.
@@ -118,7 +118,7 @@ internal files directory. On iOS it lives under Application Support in the sandb
 
 ### Android JavaScriptCore
 
-From the repository root, prepare the arm64 library once per build machine.
+Only builds with `jsExecution: jit` need this. From the repository root, prepare the arm64 library once per build machine.
 
 ```sh
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"

@@ -1,8 +1,21 @@
 # 原生 AOT 编译与运行时设计
 
-> 状态：已实现。Native 发布构建默认把应用编译为 Hermes 字节码。本地热更新与可选 JIT 路径见 [原生 JavaScriptCore 运行时](./native-jsc-runtime.md)。
+> 状态：已实现。凡是由 QuaEngine 提供 JavaScript 引擎的地方，游戏都由 Hermes 运行。可选的 JIT 路径见 [原生 JavaScriptCore 运行时](./native-jsc-runtime.md)。
 
 `quack project build --target native` 会把应用的 JavaScript 提前编译成 Hermes 字节码（`.hbc`），嵌入可执行文件，并在不使用 JIT 的情况下运行。配置和 API 中的 “AOT”（`jsExecution: 'aot'`、`executionMode: 'aot'`、Cargo feature `hermes-aot`）指的就是这一点。JavaScript 不会被编译成机器码。
+
+## 统一引擎
+
+| JavaScript 运行位置 | 引擎 |
+| --- | --- |
+| Native 开发窗口、打包应用与嵌入库 | Hermes |
+| Native 打包应用中的已签名运行时包 | Hermes |
+| Godot 与 Unity | Hermes，可用 `build.jsEngine: quickjs` 改用 QuickJS |
+| 设置 `jsExecution: jit` 的 Native 打包应用 | JavaScriptCore |
+| Web、Cocos | 平台自带的引擎 |
+| `@quajs/generative` 对生成包的试运行 | 编译为 WebAssembly 的 QuickJS，用作沙箱 |
+
+引擎差异会影响游戏表现。QuickJS 把 `'a'` 排在 `'B'` 之后，日期格式也不同，因此同一个存档或列表在两个目标上可能显示不同。所有宿主固定使用同一个 Hermes 提交，可以消除这种差异，开发者运行的也正是玩家运行的引擎。
 
 ## 目标
 
@@ -67,7 +80,7 @@ python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot --targets aa
 该 SDK 与标准 Hermes 构建有以下不同：
 
 - 达到堆上限时抛出错误，而不是中止进程（`HERMESVM_EXCEPTION_ON_OOM`）。
-- Android 使用 Hermes 内置的 Unicode 表，因为默认后端需要 `fbjni` 和 Java 类，而 NativeActivity 游戏不包含它们。因此 Android 上的日期、排序和大小写转换不跟随设备语言。
+- 所有目标的文本函数都使用 Hermes 内置的 Unicode 表（`HERMES_UNICODE_LITE`）。默认后端会调用操作系统，排序、日期和大小写转换会随系统及其语言变化。
 - `drainMicrotasks(n)` 执行 `n` 个 Promise 任务后停止。原版 Hermes 会忽略这个上限，而 Godot 和 Unity 需要用它把很长的任务链分摊到多帧。
 
 ## 执行策略
@@ -77,7 +90,7 @@ python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot --targets aa
 | `ios`、`ios-simulator` | `aot` | 否 |
 | `macos`，使用 `mac-app-store` 签名或 `allowJit: false` | `aot` | 否 |
 | `macos`、`windows`、`linux`、`android` | `aot` | 是 |
-| `pnpm dev:native` | JavaScriptCore，带 HMR 与 CDP | 默认 |
+| `pnpm dev:native` | 带 source map 的字节码，保存后重新编译 | 否 |
 
 ```yaml
 targets:
@@ -86,7 +99,7 @@ targets:
       jsExecution: aot # 'aot'（默认）、'auto'（等同 'aot'）或 'jit'
 ```
 
-被禁止的组合会在配置校验时失败，启动时也会再次拒绝。发布构建中 Quack 会把 `javascriptcore` 换成 `hermes-aot`，因此项目可以在 `build.cargoFeatures` 中保留 `javascriptcore` 供开发使用。macOS 字节码构建不包含 `com.apple.security.cs.allow-jit`。JIT 构建仍以明文形式把 `build.appAsset` 保存在 QPK 中。
+被禁止的组合会在配置校验时失败，启动时也会再次拒绝。Quack 会根据 `jsExecution` 选择对应的 Cargo feature，即 `hermes-aot` 或 `javascriptcore`。macOS 字节码构建不包含 `com.apple.security.cs.allow-jit`。JIT 构建仍以明文形式把 `build.appAsset` 保存在 QPK 中。
 
 ## 启动校验
 
@@ -107,7 +120,17 @@ targets:
 
 ## 动态 Runtime QPK
 
-[Runtime QPK](./dynamic-runtime-qpk.md) 保持 `nativeCode: false`。设置 `hermesAot: true` 后，`buildRuntimePackageBuffer` 会把每个声明的模块及其可达的包内模块编译成一个 `.hbc` 文件，声明为 `variants["hermes-hbc-<version>"]`，并随包一起签名。原始 `.js` 保留给其他目标。Hermes 宿主拒绝没有匹配变体的模块。如果某个包声明了 Native 兼容性却没有字节码，Quack 会给出警告。
+[Runtime QPK](./dynamic-runtime-qpk.md) 保持 `nativeCode: false`。Quack 会把每个声明的模块及其可达的包内模块编译成一个 `.hbc` 文件，声明为 `variants["hermes-hbc-<version>"]`，并随包一起签名。原始 `.js` 保留给其他目标。Hermes 宿主拒绝没有匹配变体的模块。
+
+只要包或其中某个插件通过 `metadata.nativeRenderer` 或 `metadata.renderers.native` 声明支持 Native，就会默认生成字节码。`buildRuntimePackageBuffer`、`QuackBundler` 和语言包遵循同一规则：
+
+| `hermesAot` | 结果 |
+| --- | --- |
+| 未设置 | 为面向 Native 的包生成字节码，缺少 SDK 时构建失败 |
+| `true` 或 `{ sdkDir }` | 为任意包生成字节码 |
+| `false` | 不生成字节码。如果包面向 Native，Quack 会给出警告 |
+
+`QuackBundler` 为其他平台构建时会跳过字节码。只要某种语言翻译了模块本身或它导入的任何模块，该语言就有自己的 `.hbc`，其他语言使用默认版本。`buildRuntimePackageBuffer` 按字面处理文件名，因此请用语言包翻译它生成的包，语言包中的脚本为 `.qs` 文件。`@quajs/generative` 的 `hermesAot` 只由宿主设置，不接受生成草稿中的值。
 
 Hermes **不校验字节码**。恶意构造的 `.hbc` 可以破坏内存，独立的堆无法隔离它。
 
@@ -171,7 +194,7 @@ await game.loadRuntimePackage(`https://packages.example.com/${index.event}`)
 
 ## Godot 与 Unity
 
-这两个宿主可以用同样的字节码替代 QuickJS，由 [`build.jsEngine`](../content/docs/platforms/godot.md#选择-javascript-引擎) 选择引擎。
+这两个宿主默认运行同样的字节码，也可以用 [`build.jsEngine`](../content/docs/platforms/godot.md#选择-javascript-引擎) 改用 QuickJS。
 
 - **共用一个 VM crate。** [`quajs_scene_vm`](../../packages/platform/scene-runtime/native) 为两个宿主提供同一套 API，可使用任一引擎，并用同一套测试覆盖两者。[`quajs_hermes`](../../packages/native/crates/quajs_hermes) 保存固定版本、SDK 校验和链接逻辑，Native 也使用它。
 - **帧预算。** 每帧最多用 4 ms 执行 Promise 任务，其余留到下一帧。这依赖修改后的 SDK 提供的任务数上限。

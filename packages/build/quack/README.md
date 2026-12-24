@@ -372,7 +372,7 @@ publication. The copied workspace needs no repository links or QuaEngine server.
 
 Configure `targets.godot` with `enabled: true`, `build.entry` exporting
 `bootstrap(services)`, and optionally `projectDir`, `layout`, `build.viteConfig`,
-`build.profile: debug|release`, `build.jsEngine: auto|hermes|quickjs` and
+`build.profile: debug|release`, `build.jsEngine: hermes|quickjs` and
 `assetTarget`. Godot uses static QPKs; video
 conversion should use `video: { format: ogv, rewriteExtension: false }` in the
 asset target pipeline. The [Godot project guide](../../../docs/content/docs/platforms/godot.md)

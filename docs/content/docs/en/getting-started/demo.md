@@ -33,7 +33,7 @@ Open the repository's `demo` directory. Once the preview is running, you can rea
 pnpm dev:native
 ```
 
-This requires Rust and your OS build toolchain. The native runtime runs scripts on JavaScriptCore; see the [Native platform guide](/docs/en/platforms/native) for per-OS dependencies.
+This requires Rust and your OS build toolchain. The native runtime runs scripts on Hermes, whose SDK you build once; see the [Native platform guide](/docs/en/platforms/native) for the command and per-OS dependencies.
 
 Other engine targets are generated through their own build scripts:
 

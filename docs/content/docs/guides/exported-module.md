@@ -174,7 +174,7 @@ module.OpenStory("npc-42-attempt-1", "{\"questId\":\"npc-42\"}");
 
 ## Native 父应用
 
-执行 `--target native --embedded` 会导出当前 macOS 架构的动态库与静态库，底层使用系统自带的 JavaScriptCore 与 wgpu / Metal。需要为它配置专门的嵌入式业务入口，不能直接复用独立桌面应用的窗口入口：
+执行 `--target native --embedded` 会导出当前 macOS 架构的动态库与静态库，底层使用 Hermes 与 wgpu / Metal，构建机需要先准备 [Hermes SDK](/docs/platforms/native)。需要为它配置专门的嵌入式业务入口，不能直接复用独立桌面应用的窗口入口：
 
 ```yaml
 icons:
@@ -202,11 +202,11 @@ targets:
 4. 只在故事视图拥有焦点时，把焦点区域内的指针、推进和焦点事件通过 `qua_native_input` 传给模块；窗口缩放时传入物理像素和 backing scale，指针 `x`/`y` 采用左上角为原点的视图坐标（points）。
 5. 导航退出时先调用 close，并继续循环 `tick` 和 `poll` 直到收到 `closed`，再销毁 handle 并移除视图。遇到关闭超时，由父应用决定是否明确调用 abort；强制释放不保证业务结果或最后一次存档已写入。需要再次开启剧情时，创建新的 handle。
 
-每个 handle 严格绑定创建它的线程，挂载了 Metal 图层的会话必须全程运行在 macOS 主线程上。每个 handle 拥有独立 JSC VM，不同玩家账号应使用不同的 `storageNamespace`。同一模块和账号命名空间之间通过独占文件锁防止并发写坏数据，记录更新采用原子文件替换，父应用跨进程重新打开也能继续读档（注意这套存储不是跨记录的数据库事务，也不会自动加密）。如果上一次进程异常崩溃留下 `session.lock` 或 `records.pending`，父应用在确认旧进程确实不再存活后才应执行恢复，绝不能抢占仍在运行的活跃会话。升级完整模块前先关闭旧实例，更换 SDK 后应重启父应用；同一进程内不要重复加载 install name 冲突的不同版本 dylib。
+每个 handle 严格绑定创建它的线程，挂载了 Metal 图层的会话必须全程运行在 macOS 主线程上。每个 handle 拥有独立的 Hermes VM，不同玩家账号应使用不同的 `storageNamespace`。同一模块和账号命名空间之间通过独占文件锁防止并发写坏数据，记录更新采用原子文件替换，父应用跨进程重新打开也能继续读档（注意这套存储不是跨记录的数据库事务，也不会自动加密）。如果上一次进程异常崩溃留下 `session.lock` 或 `records.pending`，父应用在确认旧进程确实不再存活后才应执行恢复，绝不能抢占仍在运行的活跃会话。升级完整模块前先关闭旧实例，更换 SDK 后应重启父应用；同一进程内不要重复加载 install name 冲突的不同版本 dylib。
 
-正式打包时，把动态库放进父应用的 `Frameworks` 目录，配置好 runpath 并随主应用一起签名（导出产物自带的 ad-hoc 签名仅用于本机测试）。父应用还需自行验证 sandbox 存储授权、JSC JIT entitlement、后台音频策略和系统中断处理。
+正式打包时，把动态库放进父应用的 `Frameworks` 目录，配置好 runpath 并随主应用一起签名（导出产物自带的 ad-hoc 签名仅用于本机测试）。父应用还需自行验证 sandbox 存储授权、后台音频策略和系统中断处理。
 
-导出目录自带 `examples/macos-parent.m`（独立 Cocoa / Metal 父窗口示例）和 `examples/protocol.c`（无窗口的纯 JSC 协议消费示例），Cocoa 编译命令写在源码注释里，可用于测试父窗口持续计时、缩放和接收结果。C ABI 1 已支持指针、主触控、标准手柄按钮、推进与焦点输入，但 IME 输入法、滚轮与自定义键盘快捷键映射仍需由父应用自行处理；Windows、Linux、iOS、Android 与 universal 二进制导出也尚未实现。`macOS 11.0` 仅是构建时的 deployment target，不代表已在对应旧系统上实际跑过。详见[Native C ABI 1 SDK](/docs/reference/native-sdk)。
+导出目录自带 `examples/macos-parent.m`（独立 Cocoa / Metal 父窗口示例）和 `examples/protocol.c`（无窗口的协议消费示例），Cocoa 编译命令写在源码注释里，可用于测试父窗口持续计时、缩放和接收结果。C ABI 1 已支持指针、主触控、标准手柄按钮、推进与焦点输入，但 IME 输入法、滚轮与自定义键盘快捷键映射仍需由父应用自行处理；Windows、Linux、iOS、Android 与 universal 二进制导出也尚未实现。`macOS 11.0` 仅是构建时的 deployment target，不代表已在对应旧系统上实际跑过。详见[Native C ABI 1 SDK](/docs/reference/native-sdk)。
 
 ## 协议和验收
 
@@ -214,4 +214,4 @@ targets:
 
 `result.outcome` 的形态为 `completed`（带 `value`）、`cancelled`（带 `reason`）或 `error`（带 `code` 与 `message`）。父工程在发放奖励或处理支付前，务必核对 `sessionId` 和业务结果版本并做幂等控制，防止重放、读档或重试时重复发奖。如果清理过程失败，还会额外产生 error 消息，不要把这种情况当成正常关闭。
 
-仓库里的消费者测试已覆盖 Web、Godot、Creator 和 Unity 的导出流程、目标隔离、文件哈希以及真实原生插件中的结果往返；`demo/scripts/embedded-module-smoke.mjs <四目标模块父目录>` 会用真实浏览器和 Godot 验证完成、取消、持久化报错、初始化期间关闭以及父工程继续运行；Creator 另有 `demo/scripts/cocos-embedding-smoke.mjs <cocos模块目录>` 验证 Web 结果与输入释放；Native 库则由 `native-embedded-project.test.ts` 验证真实 JSC 与跨进程存档，设置 `QUA_NATIVE_VISUAL_SMOKE=1` 还能拉起真实的 Cocoa 父窗口做视觉验证。最终集成到父工程后，仍需按[集成交付验收清单](/docs/guides/embedding#集成交付验收)走一遍真机实测。
+仓库里的消费者测试已覆盖 Web、Godot、Creator 和 Unity 的导出流程、目标隔离、文件哈希以及真实原生插件中的结果往返；`demo/scripts/embedded-module-smoke.mjs <四目标模块父目录>` 会用真实浏览器和 Godot 验证完成、取消、持久化报错、初始化期间关闭以及父工程继续运行；Creator 另有 `demo/scripts/cocos-embedding-smoke.mjs <cocos模块目录>` 验证 Web 结果与输入释放；Native 库则由 `native-embedded-project.test.ts` 验证真实 Hermes 执行与跨进程存档，设置 `QUA_NATIVE_VISUAL_SMOKE=1` 还能拉起真实的 Cocoa 父窗口做视觉验证。最终集成到父工程后，仍需按[集成交付验收清单](/docs/guides/embedding#集成交付验收)走一遍真机实测。

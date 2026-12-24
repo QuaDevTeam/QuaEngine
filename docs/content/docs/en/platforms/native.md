@@ -1,12 +1,12 @@
 ---
-title: "Native: Rust, JSC, and wgpu"
+title: "Native: Rust, Hermes, and wgpu"
 description: "Architecture, QuaUI surfaces, media and shader compositing, mobile toolchains, C ABI 1 embedding, and OS verification limits for the Native target."
 order: 6
 ---
 
 ## Runtime architecture
 
-The Native host is written in Rust, runs JavaScript application code inside JavaScriptCore (JSC), and renders through wgpu. The UI layer comes from the standalone **`packages/quaui` (QuaUI)** Git submodule for TSX/QUI and QSS layout and drawing, while QuaEngine owns the event pipeline, overlay registration, QPK asset lookup, native draw command translation, and story state.
+The Native host is written in Rust, runs JavaScript application code as Hermes bytecode, and renders through wgpu. The UI layer comes from the standalone **`packages/quaui` (QuaUI)** Git submodule for TSX/QUI and QSS layout and drawing, while QuaEngine owns the event pipeline, overlay registration, QPK asset lookup, native draw command translation, and story state.
 
 ```bash
 pnpm --dir packages/quaui install --frozen-lockfile
@@ -14,19 +14,29 @@ pnpm dev:native
 pnpm native:e2e
 ```
 
-These commands enable the JavaScriptCore feature automatically. The legacy QuickJS path on the Native target has been removed; after upgrading the host, regenerate native JS, QPK bundles, and `target-bundle-manifest.json`. The [Godot target](/docs/en/platforms/godot) and [Unity target](/docs/en/platforms/unity) use their own Hermes or QuickJS hosts and are not part of that migration.
+The development window, packaged apps, the [embeddable library](#export-as-a-native-library-for-parent-apps) and signed runtime packages all run on Hermes. So do [Godot](/docs/en/platforms/godot) and [Unity](/docs/en/platforms/unity) by default. After upgrading the host, regenerate the app, QPK bundles, and `target-bundle-manifest.json`.
+
+Build the Hermes SDK once per computer, and again when QuaEngine updates its Hermes version. This takes about ten minutes:
+
+```sh
+python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
+```
+
+During development, errors name your original source file and line.
 
 ## Desktop and mobile dependencies
 
-| OS / Target | JavaScriptCore source | Prerequisites and baseline |
-| --- | --- | --- |
-| macOS | System JavaScriptCore framework | Rust, Xcode Command Line Tools (deployment target 11.0+) |
-| Linux | JavaScriptCoreGTK (4.1 recommended) | Matching development headers and system linker |
-| Windows x64 MSVC | Pinned bun-webkit / otter-jsc-sys | MSVC toolchain and pinned prebuilt download |
-| iOS / iOS Simulator | System JavaScriptCore framework | Xcode and iOS 15.4+ SDK; built via Quack `ios` / `ios-simulator` platforms |
-| Android | Bundled prebuilt JavaScriptCore (`prepare-android-jsc.py`) | Android NDK, API 28+ (Vulkan 1.1+); built via Quack `android` platform |
+Every system needs the Hermes SDK and Rust. Building the SDK also takes Python 3, CMake and a C++ compiler.
 
-When distributing on macOS with Hardened Runtime, allow JSC JIT in your signing entitlements. `nativeRuntime.jscVersion` in `target-bundle-manifest.json` validates the host's JSC availability and bridge ABI (`javascriptcore-c-api-1`), while underlying WebKit / GTK engine versions remain diagnostic metadata. See [Native JavaScriptCore runtime](/docs/en/design/native-jsc-runtime) for module resolution, execution budgets, and sandbox limits, and [Native runtime and mobile stack](/docs/en/reference/native-stack) for desktop and mobile build instructions.
+| OS / Target | Also needed | State of Hermes |
+| --- | --- | --- |
+| macOS | Xcode Command Line Tools (deployment target 11.0+) | Tested in the demo |
+| Linux | ALSA, libudev and window system development packages | Native runtime and shared VM tests pass on arm64. The app is untested |
+| Windows x64 | MSVC toolchain | Untested |
+| iOS / iOS Simulator | Xcode and iOS 15.4+ SDK; built via Quack `ios` / `ios-simulator` platforms | Compiles. Not run on a device |
+| Android | Android NDK, API 28+ (Vulkan 1.1+); built via Quack `android` platform | Compiles. Not run on a device |
+
+`nativeRuntime.jscVersion` in `target-bundle-manifest.json` names the engine a bundle was built for, and the host refuses a different one. See [Native bytecode runtime](/docs/en/design/native-aot-runtime) for startup checks, execution limits, and runtime packages. Packaged desktop and Android apps can opt into [JavaScriptCore](/docs/en/design/native-jsc-runtime) with `jsExecution: jit`. See [Native runtime and mobile stack](/docs/en/reference/native-stack) for desktop and mobile build instructions.
 
 ## UI, media, shaders, and display features
 
@@ -55,8 +65,8 @@ Launch desktop builds in borderless fullscreen with `--fullscreen`, or toggle wi
 
 - **2026-09-21 migration validation**: Covered macOS runtime, native app launch, dynamic QPK loading, demo E2E flow, and Windows cross-compile checks; see [Native JavaScriptCore migration validation (2026-09-21)](/docs/en/reviews/native-jsc-migration-2026-09-21).
 - **2026-11-21 mobile readiness review**: Covered blur pipelines, atlas budgets, and mobile performance hotspots; see [Native renderer mobile performance review (2026-11-21)](/docs/en/reviews/native-renderer-mobile-performance-2026-11-21).
-- **Not yet covered**: Real Windows linking and JIT execution, live Linux runs, and long-session iOS/Android physical-device playtests and release builds. Offscreen GPU readback, compilation checks, and real OS window presentation are separate validation tiers—always test on target hardware before release.
+- **Not yet covered**: Any Windows run, live Linux app runs, and long-session iOS/Android physical-device playtests and release builds. Offscreen GPU readback, compilation checks, and real OS window presentation are separate validation tiers—always test on target hardware before release.
 
 ## Export as a native library for parent apps
 
-`quack project build --target native --embedded --all` exports C ABI 1 dynamic and static libraries together with a standalone Cocoa parent-window example. The parent app owns the Metal view, main event loop, and navigation; an isolated JSC VM receives `open` and `cancel` commands, emits business results, and sends `close` / `closed` once cleanup completes. For configuration, file locking, hash pinning, signing, and input limits, see the Native parent app section of [Embedding exported modules](/docs/en/guides/exported-module) and [Native C ABI 1 SDK](/docs/en/reference/native-sdk). This embedded library target currently builds for the local macOS architecture only (the Editor's private compositor preview does not use this entry) and does not yet provide Windows, Linux, mobile embedded SDKs, or IME input support.
+`quack project build --target native --embedded --all` exports C ABI 1 dynamic and static libraries together with a standalone Cocoa parent-window example. The parent app owns the Metal view, main event loop, and navigation; an isolated Hermes VM receives `open` and `cancel` commands, emits business results, and sends `close` / `closed` once cleanup completes. For configuration, file locking, hash pinning, signing, and input limits, see the Native parent app section of [Embedding exported modules](/docs/en/guides/exported-module) and [Native C ABI 1 SDK](/docs/en/reference/native-sdk). This embedded library target currently builds for the local macOS architecture only (the Editor's private compositor preview does not use this entry) and does not yet provide Windows, Linux, mobile embedded SDKs, or IME input support.

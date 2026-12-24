@@ -10,7 +10,7 @@ Contributions to QuaEngine—across runtime behavior, platform targets, plugins,
 
 Repository development requires **Node.js 22.12+** and **pnpm 12.3.4**.
 
-- For **Native, Godot, Unity VM, or QuaLix** work: install Rust/Cargo and a C compiler. QuaLix media integration tests also require FFmpeg 9.
+- For **Native, Godot, Unity VM, or QuaLix** work: install Rust/Cargo, CMake and a C++ compiler, and [build the Hermes SDK](/docs/en/platforms/native) once. Quack's tests need the SDK too. QuaLix media integration tests also require FFmpeg 9.
 - For building **QuaEngine Editor** from source on macOS: install Xcode Command Line Tools and Node-API headers matching the repository's Electron version.
 
 Clone with submodules and install the root workspace plus the three companion ecosystem submodules:
@@ -33,7 +33,7 @@ pnpm --dir packages/qualix install --frozen-lockfile
 | `packages/core/`                                         | Platform-neutral core (`@quajs/engine`, `store`, `pipeline`, `assets`, `plugin-discovery`)                                                                                                                                                                      |
 | `packages/game/`, `packages/plugins/`                    | Character APIs and composable feature plugins (background, audio, animation, sprites, Live2D, Spine, story graph, embedded sessions, etc.)                                                                                                                      |
 | `packages/render/`, `packages/platform/`                 | Renderer contracts, Web/Vue/React/Svelte, shared scene projection, and Cocos / Godot / Unity adapters and hosts                                                                                                                                                 |
-| `packages/native/`                                       | Rust + JavaScriptCore + wgpu native stack, mobile targets, C ABI 1, and native authoring tools                                                                                                                                                                  |
+| `packages/native/`                                       | Rust + Hermes + wgpu native stack, mobile targets, C ABI 1, and native authoring tools                                                                                                                                                                  |
 | `packages/build/`                                        | Quack bundler, QuaScript compiler, Vite plugin, `create-qua-game`, project inspector, and language server                                                                                                                                                       |
 | `packages/editor/`                                       | Standalone Electron workbench, character/animation tools, and Novel Writer (**MPL-2.0**)                                                                                                                                                                        |
 | `packages/quaui`, `packages/quaaudio`, `packages/qualix` | Independent Git submodules ([QuaUI](https://github.com/QuaDevTeam/QuaUI), [QuaAudio](https://github.com/QuaDevTeam/QuaAudio), [QuaLix](https://github.com/QuaDevTeam/QuaLix)); open PRs in their own repositories first, then update the submodule pointer here |

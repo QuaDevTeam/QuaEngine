@@ -343,7 +343,7 @@ Quack 生成的是工作区，而不是最终的平台可执行应用。请将�
 
 ### Godot 工作区
 
-在 `targets.godot` 中配置 `enabled: true`、指向导出 `bootstrap(services)` 的 `build.entry`，以及可选的 `projectDir`、`layout`、`build.viteConfig`、`build.profile: debug|release`、`build.jsEngine: auto|hermes|quickjs` 和 `assetTarget`。Godot 目标使用静态 QPK 资源包；视频转码应在资源目标管线中配置 `video: { format: ogv, rewriteExtension: false }`。完整配置与示例命令见 [Godot 项目指南](../../../docs/content/docs/platforms/godot.md)。
+在 `targets.godot` 中配置 `enabled: true`、指向导出 `bootstrap(services)` 的 `build.entry`，以及可选的 `projectDir`、`layout`、`build.viteConfig`、`build.profile: debug|release`、`build.jsEngine: hermes|quickjs` 和 `assetTarget`。Godot 目标使用静态 QPK 资源包；视频转码应在资源目标管线中配置 `video: { format: ogv, rewriteExtension: false }`。完整配置与示例命令见 [Godot 项目指南](../../../docs/content/docs/platforms/godot.md)。
 
 ```bash
 quack project build --target godot --all

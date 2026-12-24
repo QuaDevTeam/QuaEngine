@@ -1,22 +1,22 @@
 # Native 包目录
 
-本目录包含 JavaScriptCore/wgpu 原生目标、引擎侧 UI 编写工具以及原生宿主适配器。各包内部在 `src` 目录下按职责划分实现文件。调用方应通过包的公开导出使用，不要直接引用内部源码路径。
+本目录包含 Hermes/wgpu 原生目标、引擎侧 UI 编写工具以及原生宿主适配器。各包内部在 `src` 目录下按职责划分实现文件。调用方应通过包的公开导出使用，不要直接引用内部源码路径。
 
 | 包名              | 源码组织                                                                                                                                                                                  |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `contracts`       | `host/` 定义宿主能力与通信协议；`target/` 负责选择并隔离目标核心；`target-bundle/` 校验产物清单；`compatibility/` 检查渲染器要求；`package-guard/` 拒绝不安全的运行时包内容。             |
-| `engine-native`   | `bootstrap/` 校验启动清单并安装适配器；`runtime/` 检查兼容性并加载受限 JSC 模块；`bridge/` 转发 JSC 管线与渲染器消息；`renderer/` 负责帧序列化、转发用户意图以及处理预加载/存档预览投影。 |
+| `engine-native`   | `bootstrap/` 校验启动清单并安装适配器；`runtime/` 检查兼容性并加载受限模块；`bridge/` 转发管线与渲染器消息；`renderer/` 负责帧序列化、转发用户意图以及处理预加载/存档预览投影。 |
 | `assets-native`   | `storage/` 负责缓存记录、路径、索引持久化与宿主存储适配器；根入口用于创建 QuaAssets 适配器。                                                                                              |
 | `store-native`    | `storage/` 负责原生持久化后端、存储键与记录序列化；根入口导出公开 API。                                                                                                                   |
 | `language-server` | `language/` 适配编译器的文档操作；`project/` 索引文档、资源与引用；`lsp/` 负责协议转换、代码操作、会话设置与会话协调；`shared/` 包含源码区间转换；`server.ts` 为进程入口。                |
 | `vscode`          | 单一扩展入口，以及语言配置、代码片段、语法高亮定义与扩展打包配置。                                                                                                                        |
 | `vite-plugin`     | 单一插件入口，用于构建期原生 UI 编译。                                                                                                                                                    |
 | `benchmarks`      | `authoring/` 包含确定性测试样本与基准测试定义；`measurement/` 包含计时、内存采样与阈值检查；`bench-smoke.ts` 为 CLI 入口。                                                                |
-| `product-smoke`   | 基于编译后的 QuaScript、QPK 资源包与真实 Rust/JSC 桥接的集成测试。                                                                                                                        |
+| `product-smoke`   | 基于编译后的 QuaScript、QPK 资源包与真实 Rust 桥接的集成测试。                                                                                                                        |
 
 Rust 工作区按领域模块划分：
 
-- `quajs_native_runtime`：`host/` 负责宿主 API 与元数据；`jsc/` 负责求值器、封闭模块图、持根值（rooted values）与命名空间注册表。
+- `quajs_native_runtime`：`host/` 负责宿主 API 与元数据；`hermes/` 负责默认求值器；`jsc/` 负责可选的 JavaScriptCore 求值器、封闭模块图、持根值（rooted values）与命名空间注册表。
 - `quajs_wgpu_renderer`：包含投影、布局、渲染图、输入、资源与媒体模块，GPU 执行位于 `renderer/backend/wgpu/`。
 - `quajs_native_app`：包含启动与目标清单、产品/窗口协调器、媒体后端与同步机制，以及独立的渲染器/窗口冒烟测试模块。现有子目录存放各模块的辅助代码与测试。
 
@@ -61,14 +61,14 @@ iOS 最低部署目标为 15.4。Apple 平台构建需要安装 Xcode 的 macOS 
 
 若需导出可安装的开发版或 Ad-Hoc IPA，将 `QUA_IOS_SIGNING_IDENTITY` 设为本地签名证书的 SHA-1 指纹，并将 `QUA_IOS_PROVISIONING_PROFILE` 设为 Xcode 已安装的对应设备描述文件。执行同一条 `--platform ios` 构建命令即可校验描述文件、对归档签名并在本地导出 `Game.ipa`。真机安装要求描述文件包含该设备；未提供上述环境变量时，构建会生成未签名归档。另见 [Quack 生产构建指南](../build/quack/docs/production-build.md)。
 
-Android 构建支持 macOS 或 Linux 构建宿主机，要求 JDK 17+、Rust target `aarch64-linux-android`、SDK Platform 35、Build Tools 35.0.0 以及 NDK 28.2.13676358。先设置 `ANDROID_HOME` 和 `JAVA_HOME`，再按下文步骤准备 JavaScriptCore。目标设备需运行 Android 9（API 28）及以上并支持 Vulkan 1.1。
+Android 构建支持 macOS 或 Linux 构建宿主机，要求 JDK 17+、Rust target `aarch64-linux-android`、SDK Platform 35、Build Tools 35.0.0 以及 NDK 28.2.13676358。先设置 `ANDROID_HOME` 和 `JAVA_HOME`，再为宿主机和 Android 构建 [Hermes SDK](../../docs/design/native-aot-runtime.zh-CN.md#工具链)。目标设备需运行 Android 9（API 28）及以上并支持 Vulkan 1.1。
 如需生成可安装的签名 APK，构建前请设置 `QUA_ANDROID_KEYSTORE`、`QUA_ANDROID_KEY_ALIAS` 和 `QUA_ANDROID_STORE_PASSWORD`；若密钥使用独立密码，还需设置 `QUA_ANDROID_KEY_PASSWORD`。产物会按平台归档至配置的原生输出目录。iOS 与 Android 均通过原生解析器加载项目的 QPK 资源包，并使用 wgpu 渲染共享 QUI。单独导出的嵌入式 C SDK 仅面向 macOS。
 
 签名后的独立游戏会将存档槽与设置保存在应用私有数据目录中。槽位数据与索引会一并提交，在进程终止后依然保留。在 Android 上数据位于 `NativeActivity` 的内部文件目录；在 iOS 上位于沙盒的 `Application Support` 目录。
 
 ### Android JavaScriptCore
 
-在仓库根目录中，每台构建机只需准备一次 arm64 动态库：
+只有设置 `jsExecution: jit` 的构建需要这一步。在仓库根目录中，每台构建机只需准备一次 arm64 动态库：
 
 ```sh
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"

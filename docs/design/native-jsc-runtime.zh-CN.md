@@ -1,6 +1,8 @@
 # 原生 JavaScriptCore 运行时
 
-常驻原生引擎和 QPK 脚本求值器均使用 JavaScriptCore。构建 `quajs_native_runtime` 或 `quajs_native_app` 时需要加上 `--features javascriptcore`。`pnpm dev:native` 和 `pnpm native:e2e` 会自动启用该 feature。未启用该 feature 的构建会显式暴露不支持该求值器的状态。
+JavaScriptCore 是 Native 打包应用的可选引擎，仅在设置 `targets.native.distribution.jsExecution: jit` 时使用。Native 的其他部分，包括开发和嵌入库，都运行在 [Hermes](./native-aot-runtime.md) 上。选用它的应用与开发时使用的引擎不同，需要单独测试。
+
+构建 `quajs_native_runtime` 或 `quajs_native_app` 时需要加上 `--features javascriptcore`。两个 feature 同时启用时以 `hermes-aot` 为准，都未启用的构建会显式暴露不支持求值器的状态。
 
 ## 平台依赖
 
@@ -46,7 +48,6 @@ TS/Rust 通信协议 API 使用 `Jsc` / `jsc` 命名。通过设置 `QUA_NATIVE_
 cargo test --locked --manifest-path packages/native/Cargo.toml -p quajs_native_runtime --features javascriptcore
 cargo test --locked --manifest-path packages/native/Cargo.toml -p quajs_native_app --features javascriptcore
 cargo run --locked --manifest-path packages/native/Cargo.toml -p quajs_native_runtime --features javascriptcore --example jsc_performance
-pnpm native:e2e
 ```
 
-对比基准测试数据时应使用相同的 Rust 编译 profile 和测试夹具。桥接耗时不能代表整体游戏运行速度或帧率。完整的 Demo 门禁测试会覆盖常驻引擎、编译后的 QuaScript、QPK 资源、UI 流程以及销毁清理。
+对比基准测试数据时应使用相同的 Rust 编译 profile 和测试夹具。桥接耗时不能代表整体游戏运行速度或帧率。`pnpm native:e2e` 运行在 Hermes 上，不覆盖该引擎。

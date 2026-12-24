@@ -26,7 +26,7 @@ QuaEngine strictly separates **narrative logic and authoritative state**, **even
    - **[QuaAudio](https://github.com/QuaDevTeam/QuaAudio)** (`packages/quaaudio`, `@quajs/quaaudio` / Rust): Cleanroom spectral lossless and perceptual spatial VBR audio codec with `.qaa`/`.qaab` solid audio banks integrated into Quack.
    - **[QuaLix](https://qualix.quaengine.com/en/)** (`packages/qualix`, `@quajs/qualix` / Rust & WASM): Game video codec (`.qlx`) supporting bit-exact lossless RGBA, perceptual VBR, strict CBR, and 10-bit HDR across all targets.
    - **Shared scene layer** (`@quajs/renderer-scene`, `@quajs/scene-host`, `@quajs/scene-runtime`): Shared scene projection, resource leases, and VM scheduling contracts reused by Cocos, Godot, and Unity.
-6. **Five mutually exclusive target core families**: **Web** (Vue / React / Svelte), **Cocos** (Creator 3.8.8), **Godot** (4.7.x GDExtension), **Unity** (6.3 LTS UPM), and **Native** (Rust + JavaScriptCore + wgpu for desktop, iOS/Android, and C ABI 1). Every build activates exactly one target core family and emits a single `target-bundle-manifest.json` consumed by project generators and startup shells.
+6. **Five mutually exclusive target core families**: **Web** (Vue / React / Svelte), **Cocos** (Creator 3.8.8), **Godot** (4.7.x GDExtension), **Unity** (6.3 LTS UPM), and **Native** (Rust + Hermes + wgpu for desktop, iOS/Android, and C ABI 1). Every build activates exactly one target core family and emits a single `target-bundle-manifest.json` consumed by project generators and startup shells.
 
 ## Runtime and assets
 

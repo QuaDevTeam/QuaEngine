@@ -6,7 +6,7 @@ order: 4
 
 ## Runtime architecture
 
-Godot is a standalone `godot-core` target: a Rust GDExtension runs the engine and story JavaScript in [Hermes or QuickJS](#choose-the-javascript-engine), while Godot nodes draw the shared scene projection. The runtime needs no Node server, browser, or WebView, and is built separately from the JavaScriptCore + wgpu [Native target](/docs/en/platforms/native).
+Godot is a standalone `godot-core` target: a Rust GDExtension runs the engine and story JavaScript in [Hermes](#choose-the-javascript-engine), while Godot nodes draw the shared scene projection. The runtime needs no Node server, browser, or WebView, and is built separately from the Hermes + wgpu [Native target](/docs/en/platforms/native).
 
 `@quajs/renderer-scene` and `@quajs/scene-host` define the projection layer and host contracts shared across Cocos, Godot, and Unity. `@quajs/renderer-godot` is a thin adapter, and `@quajs/godot-host` implements Godot asset loading, input, media, and persistence. Story state stays in the engine and store; player intents return to the engine through `@quajs/pipeline`.
 
@@ -76,9 +76,10 @@ The generator stages QPKs, JavaScript, the dynamic library, and manifests in a t
 
 | Value | The project ships | Use it for |
 | --- | --- | --- |
-| `hermes` | Bytecode in `qua/runtime.hbc` | Faster scripts. Tested on macOS arm64 only |
-| `quickjs` | JavaScript in `qua/runtime.js` | Debugging, and projects that are rebuilt on other systems |
-| `auto` (default) | Hermes on macOS, QuickJS on other systems | Most projects |
+| `hermes` (default) | Bytecode in `qua/runtime.hbc` | Every project. Same engine and results as the Native target |
+| `quickjs` | JavaScript in `qua/runtime.js` | Projects whose addon is rebuilt on other systems without the Hermes SDK |
+
+Keep one engine for all targets of a game. The two sort and format some text differently: in QuickJS `'a'.localeCompare('B')` is `1`, in Hermes it is `-1`, and dates look different too. Hermes itself gives the same text results on every system and in every system language.
 
 Hermes needs an SDK, which you build once per computer and again when QuaEngine updates its Hermes version. This takes about ten minutes:
 
@@ -97,7 +98,8 @@ In release builds of the demo on an M5 Max that was busy with other work, playin
 | Launch to title screen | 1.9–2.3 s | 2.1–2.2 s |
 | Memory | 1.6 GB | 1.4 GB |
 
-- **Errors.** Hermes errors name the function but not the source line. Switch to `quickjs` to debug.
+- **Errors.** With `profile: debug`, errors name your original file and line. Release errors point into `runtime.js`, which is not shipped.
+- **Systems.** Tested in Godot on macOS arm64. On Linux arm64, only the VM tests have run. Windows is untested.
 - **Rebuilding the addon.** A Hermes project contains the Hermes library for the system that generated it, about 12 MB. To support another system, generate the project there or use `quickjs`.
 - **Trust.** Hermes does not validate bytecode. Treat `runtime.hbc` like the native library next to it.
 
