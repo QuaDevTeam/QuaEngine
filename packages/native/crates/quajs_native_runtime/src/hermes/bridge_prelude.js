@@ -799,17 +799,9 @@
     return ctx;
   };
 
-  const registerNamespace = (namespaceId, rawCandidate) => {
-    let candidate = rawCandidate;
+  const registerNamespace = (namespaceId, candidate) => {
     if (candidate instanceof Promise) {
-      const obs = globalThis.__quaJscObservePromise(candidate);
-      if (!obs || obs.state === 0) {
-        return JSON.stringify({ ok: false, code: 'evaluationFailed', message: 'Hermes bytecode module returned an unresolved top-level Promise.' });
-      }
-      if (obs.state === 2) {
-        return JSON.stringify({ ok: false, code: 'evaluationFailed', message: formatError(obs.value) });
-      }
-      candidate = obs.value;
+      return JSON.stringify({ ok: false, code: 'evaluationFailed', message: 'Native script modules cannot use top-level await.' });
     }
     if (!candidate || typeof candidate !== 'object') {
       return JSON.stringify({ ok: false, code: 'missingModuleNamespace', message: 'Hermes bytecode module did not register a namespace object.' });
@@ -954,18 +946,18 @@
         }
       }
       try {
-        const out = scope === undefined ? factory() : factory(scope);
-        return { factoryResult: out, namespaceId };
+        const factoryResult = scope === undefined ? factory() : factory(scope);
+        // Observed now, so that the microtasks before finishStepFactory can settle it.
+        return { factoryResult, observed: globalThis.__quaJscObservePromise(factoryResult), namespaceId };
       } catch (err) {
         return JSON.stringify({ ok: false, code: 'evaluationFailed', message: 'GameStep factory threw.', detail: formatError(err) });
       }
     },
     finishStepFactory(holder) {
       let stepsRaw = holder.factoryResult;
-      const namespaceId = holder.namespaceId;
-      if (stepsRaw instanceof Promise) {
-        const obs = globalThis.__quaJscObservePromise(stepsRaw);
-        if (!obs || obs.state === 0) {
+      const { observed: obs, namespaceId } = holder;
+      if (obs) {
+        if (obs.state === 0) {
           return JSON.stringify({ ok: false, code: 'invalidStepFactoryResult', message: 'Async GameStep factory did not settle within microtasks.' });
         }
         if (obs.state === 2) {
@@ -1072,7 +1064,7 @@
     dispatchPipelineListener(subscriptionId, contextJson) {
       const rec = pipelineListenerHandles.get(subscriptionId);
       if (!rec) {
-        return JSON.stringify({ ok: false, code: 'evaluationFailed', message: `Unknown pipeline subscription "${subscriptionId}".` });
+        return JSON.stringify({ ok: false, code: 'invalidPipelineRequest', message: `Unknown pipeline subscription "${subscriptionId}".` });
       }
       let contextObj;
       try {

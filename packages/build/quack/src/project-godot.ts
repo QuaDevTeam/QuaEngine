@@ -94,7 +94,6 @@ export async function buildQuaProjectGodotWorkspace(options: QuaGodotWorkspaceBu
         assetTargets: [],
         assetTarget,
         plugins: [new AssetPipelinePlugin()],
-        ignore: ['**/native-app.mjs'],
         compression: { algorithm: 'none' },
         encryption: { enabled: false, algorithm: 'none' },
         versioning: { bundleVersion: 1, buildNumber, incrementVersion: false },

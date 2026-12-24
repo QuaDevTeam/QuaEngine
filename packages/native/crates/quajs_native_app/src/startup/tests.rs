@@ -235,43 +235,13 @@ fn rejects_runtime_manifest_drift_after_building_host_info() {
 }
 
 #[test]
-fn accepts_different_underlying_jsc_engine_builds_with_matching_bridge_abi() {
+fn rejects_a_bundle_built_for_another_engine_version() {
     let mut manifest = native_manifest();
     manifest
         .native_runtime
         .as_mut()
         .expect("native runtime metadata exists")
-        .jsc_version = Some("javascriptcore-22625.2.8.11.9;javascriptcore-c-api-1".to_string());
-
-    let host_info =
-        create_native_startup_host_info_with(fixture_app_config(), Some(&manifest), |config| {
-            NativeHostInfoBuilder::new(config.name, config.bundle_id)
-                .app_version(config.version)
-                .build_number(config.build_number)
-                .renderer_version(env!("CARGO_PKG_VERSION"))
-                .jsc_version("javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1")
-                .native_runtime_version(env!("CARGO_PKG_VERSION"))
-                .asset_adapter_version(env!("CARGO_PKG_VERSION"))
-                .store_adapter_version(env!("CARGO_PKG_VERSION"))
-                .capabilities(native_startup_renderer_capabilities())
-                .build()
-        })
-        .expect("different WebKit revisions sharing javascriptcore-c-api-1 are compatible");
-
-    assert_eq!(
-        host_info.runtime.jsc_version,
-        "javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1"
-    );
-}
-
-#[test]
-fn rejects_jsc_bridge_abi_mismatch_even_when_engine_provider_matches() {
-    let mut manifest = native_manifest();
-    manifest
-        .native_runtime
-        .as_mut()
-        .expect("native runtime metadata exists")
-        .jsc_version = Some("javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1".to_string());
+        .jsc_version = Some("hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100".to_string());
 
     let error =
         create_native_startup_host_info_with(fixture_app_config(), Some(&manifest), |config| {
@@ -279,16 +249,18 @@ fn rejects_jsc_bridge_abi_mismatch_even_when_engine_provider_matches() {
                 .app_version(config.version)
                 .build_number(config.build_number)
                 .renderer_version(env!("CARGO_PKG_VERSION"))
-                .jsc_version("javascriptcore-22626.1.17.11.6;javascriptcore-c-api-2")
+                .jsc_version("hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100")
                 .native_runtime_version(env!("CARGO_PKG_VERSION"))
                 .asset_adapter_version(env!("CARGO_PKG_VERSION"))
                 .store_adapter_version(env!("CARGO_PKG_VERSION"))
                 .capabilities(native_startup_renderer_capabilities())
                 .build()
         })
-        .expect_err("bridge ABI mismatch must fail");
+        .expect_err("a bridge version mismatch must fail");
 
-    assert!(error.to_string().contains("nativeRuntime.jscVersion"));
+    assert!(error.to_string().contains(
+        "nativeRuntime.jscVersion \"hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100\" does not match"
+    ));
 }
 
 #[test]
@@ -334,65 +306,6 @@ fn rejects_manifest_app_identity_mismatch_before_building_host_info() {
     assert!(error
         .to_string()
         .contains("app.bundleId expected \"dev.quajs.other\""));
-}
-
-#[test]
-fn rejects_execution_mode_mismatch_against_jsc_and_hermes_aot_hosts() {
-    let mut aot_manifest = native_manifest();
-    {
-        let rt = aot_manifest.native_runtime.as_mut().unwrap();
-        rt.jsc_version = Some("hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100".to_string());
-        rt.execution_mode = Some("aot".to_string());
-    }
-    let jsc_err = create_native_startup_host_info_with(
-        fixture_app_config(),
-        Some(&aot_manifest),
-        |config| {
-            NativeHostInfoBuilder::new(config.name, config.bundle_id)
-                .app_version(config.version)
-                .build_number(config.build_number)
-                .renderer_version(env!("CARGO_PKG_VERSION"))
-                .jsc_version("javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1")
-                .execution_mode(None::<&str>)
-                .native_runtime_version(env!("CARGO_PKG_VERSION"))
-                .asset_adapter_version(env!("CARGO_PKG_VERSION"))
-                .store_adapter_version(env!("CARGO_PKG_VERSION"))
-                .capabilities(native_startup_renderer_capabilities())
-                .build()
-        },
-    )
-    .expect_err("JSC host must reject executionMode aot");
-    assert!(jsc_err
-        .to_string()
-        .contains("executionMode \"aot\" requires a Hermes AOT host runtime"));
-
-    let mut jit_manifest = native_manifest();
-    {
-        let rt = jit_manifest.native_runtime.as_mut().unwrap();
-        rt.jsc_version = Some("javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1".to_string());
-        rt.execution_mode = Some("jit".to_string());
-    }
-    let hermes_err = create_native_startup_host_info_with(
-        fixture_app_config(),
-        Some(&jit_manifest),
-        |config| {
-            NativeHostInfoBuilder::new(config.name, config.bundle_id)
-                .app_version(config.version)
-                .build_number(config.build_number)
-                .renderer_version(env!("CARGO_PKG_VERSION"))
-                .jsc_version("hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100")
-                .execution_mode(Some("aot"))
-                .native_runtime_version(env!("CARGO_PKG_VERSION"))
-                .asset_adapter_version(env!("CARGO_PKG_VERSION"))
-                .store_adapter_version(env!("CARGO_PKG_VERSION"))
-                .capabilities(native_startup_renderer_capabilities())
-                .build()
-        },
-    )
-    .expect_err("Hermes AOT host must reject executionMode jit");
-    assert!(hermes_err
-        .to_string()
-        .contains("executionMode \"jit\" does not match host runtime value \"aot\""));
 }
 
 fn fixture_app_config() -> NativeAppConfig {

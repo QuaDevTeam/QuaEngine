@@ -8,8 +8,6 @@ pub use hermes::{
     hermes_bytecode_version, is_hermes_bytecode, HermesAotEvaluator,
     HostServiceReply, HERMES_AOT_PIN_JSON, HERMES_AOT_RUNTIME_VERSION,
 };
-#[cfg(feature = "javascriptcore")]
-pub use jsc::{compile_direct_module_bundle, transpile_esm_to_system_js, JavaScriptCoreEvaluator};
 
 pub use host::{
     capability_manifest_hash, current_platform, current_profile, dispatch_native_host_api_request,
@@ -26,9 +24,9 @@ pub use host::{
     QUA_RUNTIME_SIGNATURE_RAW_BYTES,
 };
 pub use jsc::{
-    are_jsc_runtime_versions_compatible, call_jsc_game_step_factory, call_jsc_game_step_run,
+    call_jsc_game_step_factory, call_jsc_game_step_run,
     call_jsc_module_export, dispatch_jsc_pipeline_listener, dispatch_jsc_renderer_intent,
-    evaluate_jsc_module, evaluate_jsc_module_with_registry, extract_jsc_bridge_abi,
+    evaluate_jsc_module, evaluate_jsc_module_with_registry,
     is_forbidden_runtime_module_asset_name, jsc_module_namespace_id, jsc_runtime_version,
     resume_jsc_game_step_run, validate_jsc_evaluation_request,
     validate_jsc_game_step_factory_call_request, validate_jsc_game_step_resume_request,
@@ -45,7 +43,5 @@ pub use jsc::{
     JscPipelineListenerDispatchResult, JscPipelineMessage, JscPipelineSubscriptionChange,
     JscPipelineSubscriptionOperation, JscRendererIntentDispatchResult, JscRendererIntentHost,
     JscRuntimeModuleKind, JscRuntimeModuleRecord, JscSandboxLimits, UnsupportedJscModuleEvaluator,
-    JSC_BRIDGE_ABI_PREFIX, JSC_PROVIDER_PREFIX, UNSUPPORTED_JSC_VERSION,
+    UNSUPPORTED_JSC_VERSION,
 };
-
-pub const MOBILE_JSC_DISTRIBUTIONS: &str = include_str!("../mobile-jsc.json");

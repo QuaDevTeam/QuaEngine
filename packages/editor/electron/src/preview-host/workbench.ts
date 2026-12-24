@@ -69,7 +69,7 @@ export class PreviewWorkbench {
   changed(before: EditorProject, after: EditorProject): void {
     if (before.root !== after.root || after.root !== this.request?.projectRoot)
       return
-    const key = (project: EditorProject) => new Map(project.entries.filter(entry => entry.path !== 'assets/scripts/native-app.mjs').map(entry => [entry.path, `${entry.modified}:${entry.size}`]))
+    const key = (project: EditorProject) => new Map(project.entries.map(entry => [entry.path, `${entry.modified}:${entry.size}`]))
     const old = key(before)
     const next = key(after)
     if (old.size === next.size && [...next].every(([path, value]) => old.get(path) === value))

@@ -37,9 +37,7 @@ export async function indexCharacters(
     entry =>
       entry.kind === 'document'
       && /\.[cm]?[jt]sx?$/.test(entry.path)
-      && !/\.d\.[cm]?ts$/.test(entry.path)
-      // Generated Native application bundles are not authoring source.
-      && entry.path !== 'assets/scripts/native-app.mjs',
+      && !/\.d\.[cm]?ts$/.test(entry.path),
   )
   for (const entry of sources) {
     if (documents.size >= 512 || bytes + entry.size > 16 * 1024 * 1024) {

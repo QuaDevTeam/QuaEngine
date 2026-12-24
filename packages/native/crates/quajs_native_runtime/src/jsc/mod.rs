@@ -1,19 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-#[cfg(feature = "javascriptcore")]
-mod jsc_backend;
-#[cfg(feature = "javascriptcore")]
-mod modules;
 mod registry;
 mod renderer_bridge;
 mod validation;
-#[cfg(feature = "javascriptcore")]
-mod value;
 
-#[cfg(feature = "javascriptcore")]
-pub use jsc_backend::{jsc_runtime_backend_version, JavaScriptCoreEvaluator, JSC_BACKEND_VERSION};
-#[cfg(feature = "javascriptcore")]
-pub use modules::{compile_direct_module_bundle, transpile_esm_to_system_js};
 pub use registry::{
     jsc_module_namespace_id, JscModuleNamespaceRecord, JscModuleNamespaceRegistry,
     JscModuleNamespaceSummary,
@@ -28,67 +18,16 @@ pub use validation::{
 };
 
 pub const UNSUPPORTED_JSC_VERSION: &str = "unsupported";
-pub const JSC_PROVIDER_PREFIX: &str = "javascriptcore-";
-pub const JSC_BRIDGE_ABI_PREFIX: &str = "javascriptcore-c-api-";
 
 pub fn jsc_runtime_version() -> &'static str {
     #[cfg(feature = "hermes-aot")]
     {
         crate::hermes::HERMES_AOT_RUNTIME_VERSION
     }
-    #[cfg(all(not(feature = "hermes-aot"), feature = "javascriptcore"))]
-    {
-        jsc_runtime_backend_version()
-    }
-    #[cfg(not(any(feature = "javascriptcore", feature = "hermes-aot")))]
+    #[cfg(not(feature = "hermes-aot"))]
     {
         UNSUPPORTED_JSC_VERSION
     }
-}
-
-/// Extracts the QuaEngine JavaScriptCore bridge ABI tag (for example
-/// `"javascriptcore-c-api-1"`) from a canonical `<provider>;<abi>` descriptor.
-/// Underlying WebKit / GTK / bun-webkit build identifiers remain diagnostic-only.
-pub fn extract_jsc_bridge_abi(version: &str) -> Option<&str> {
-    if version.is_empty() || version.trim() != version || version.chars().any(char::is_whitespace) {
-        return None;
-    }
-    let (provider, abi) = version.split_once(';')?;
-    if abi.contains(';') {
-        return None;
-    }
-    if !provider.starts_with(JSC_PROVIDER_PREFIX) || provider.len() <= JSC_PROVIDER_PREFIX.len() {
-        return None;
-    }
-    if !abi.starts_with(JSC_BRIDGE_ABI_PREFIX) || abi.len() <= JSC_BRIDGE_ABI_PREFIX.len() {
-        return None;
-    }
-    Some(abi)
-}
-
-/// Checks whether a bundle manifest's `nativeRuntime.jscVersion` is compatible
-/// with the running native host. Only JavaScriptCore availability (`unsupported`
-/// vs enabled) and the QuaEngine bridge ABI (`javascriptcore-c-api-*`) are
-/// enforced; underlying WebKit / GTK / bun-webkit engine revisions may vary.
-pub fn are_jsc_runtime_versions_compatible(manifest_version: &str, host_version: &str) -> bool {
-    if manifest_version.is_empty()
-        || host_version.is_empty()
-        || manifest_version.trim() != manifest_version
-        || host_version.trim() != host_version
-    {
-        return false;
-    }
-    if manifest_version == UNSUPPORTED_JSC_VERSION || host_version == UNSUPPORTED_JSC_VERSION {
-        return manifest_version == UNSUPPORTED_JSC_VERSION
-            && host_version == UNSUPPORTED_JSC_VERSION;
-    }
-    if let (Some(manifest_abi), Some(host_abi)) = (
-        extract_jsc_bridge_abi(manifest_version),
-        extract_jsc_bridge_abi(host_version),
-    ) {
-        return manifest_abi == host_abi;
-    }
-    manifest_version == host_version
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -132,8 +71,6 @@ impl Default for JscSandboxLimits {
 #[serde(rename_all = "camelCase")]
 pub struct JscEvaluationRequest {
     pub module: JscRuntimeModuleRecord,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub module_graph: Vec<JscRuntimeModuleRecord>,
     pub limits: JscSandboxLimits,
 }
 

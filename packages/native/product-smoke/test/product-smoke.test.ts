@@ -1,11 +1,9 @@
 import type { ViewChoiceProjection } from '@quajs/engine'
-import type { QuaNativeHostInfo } from '@quajs/native-contracts'
-import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import type { NativeSignatureVerifyRequest, QuaNativeHostApi, QuaNativeHostInfo } from '@quajs/native-contracts'
+import { createHash, createPublicKey, verify } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { MemoryAssetStorage } from '@quajs/assets'
 import {
   clearCharacterRegistry,
@@ -30,10 +28,7 @@ import {
 } from '@quajs/plugin-animation'
 import { playBGMWithEngine } from '@quajs/plugin-audio'
 import { setBackgroundWithEngine } from '@quajs/plugin-background'
-import {
-  backgroundDecoratorMappings,
-  createBackgroundDecoratorCompiler,
-} from '@quajs/plugin-background/script-compiler'
+import { backgroundDecoratorMappings } from '@quajs/plugin-background/script-compiler'
 import {
   buildRuntimePackageBuffer,
   generateP384KeyPair,
@@ -43,16 +38,20 @@ import {
   emitQuaProjectNativeTargetBundleManifest,
   normalizeQuaProjectConfig,
 } from '@quajs/quack/project'
-import { compileQuaScriptModuleToTsAsync } from '@quajs/script-compiler'
-import ts from 'typescript'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createRealNativeJscBridge,
   createRealNativeProductBridge,
+  hermesSdkStaged,
   runNativeRendererSmokeFrame,
 } from './real-jsc-bridge'
 
-describe('@quajs/engine-native runtime product smoke', () => {
+const SIGNING_KEY_ID = 'studio'
+const signingKeys = generateP384KeyPair()
+const signingPublicKey = createPublicKey(signingKeys.publicKeyPem)
+
+// The real app needs the staged Hermes SDK.
+describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', () => {
   afterEach(() => {
     clearCharacterRegistry()
     QuaEngine.resetInstance()
@@ -97,10 +96,10 @@ describe('@quajs/engine-native runtime product smoke', () => {
           ...targetBundleManifest,
           nativeRuntime: {
             ...targetBundleManifest.nativeRuntime!,
-            jscVersion: 'stale-jsc',
+            jscVersion: 'stale-engine',
           },
         },
-      })).rejects.toThrow(/nativeRuntime\.jscVersion "stale-jsc" does not match host runtime value/)
+      })).rejects.toThrow(/nativeRuntime\.jscVersion "stale-engine" does not match host runtime value/)
 
       await expect(createRealNativeJscBridge({
         targetBundleManifest: {
@@ -188,10 +187,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
       },
     })
     const bridge = await createRealNativeJscBridge()
-    const host = {
-      ...bridge.host,
-      verifySignature: vi.fn(async () => true),
-    }
+    const host = createVerifyingHost(bridge.host)
     const storyCode = `
       import { showWithEngine } from '@quajs/character';
       import { playCharacterFadeWithEngine } from '@quajs/character/animation';
@@ -249,13 +245,13 @@ describe('@quajs/engine-native runtime product smoke', () => {
         }];
       }
     `
-    const manifest = createRuntimeBundleManifest({
-      id: 'runtime.native.character-animation',
+    const qpk = await buildSignedPackage({
+      packageId: 'runtime.native.character-animation',
       version: '1.0.0',
       scripts: [{
         id: 'runtime.native.character-animation',
         version: '1.0.0',
-        assetName: 'character-animation.js',
+        assetName: 'scripts/character-animation.ts',
       }],
       metadata: {
         nativeRenderer: {
@@ -266,16 +262,13 @@ describe('@quajs/engine-native runtime product smoke', () => {
           nativeCode: false,
         },
       },
-      integrity: { hash: 'native-character-animation-hash', algorithm: 'sha256' },
-      signature: { value: 'signed-character-animation', algorithm: 'ecdsa-p384-sha384' },
+      files: { 'scripts/character-animation.ts': storyCode },
     })
-    const qpk = createQpkBundle(manifest, new Map([
-      ['assets/scripts/character-animation.js', utf8(storyCode)],
-    ]))
 
     try {
       const adapters = createNativeRuntimeAdapters(host, {
         requireSignature: true,
+        keyPolicies: { [SIGNING_KEY_ID]: { trustLevel: 'trusted' } },
         jscHelperModules: {
           '@quajs/character': { showWithEngine },
           '@quajs/character/animation': { playCharacterFadeWithEngine },
@@ -296,7 +289,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
           endpoint: 'https://cdn.example.com',
           adapter: createMemoryAdapter({
             'https://cdn.example.com/native-character-animation.qpk': qpk,
-          }, 'native-character-animation-hash'),
+          }),
         },
         runtimeModuleLoader: adapters.runtimeModuleLoader,
         trustPolicy: adapters.trustPolicy,
@@ -389,17 +382,13 @@ describe('@quajs/engine-native runtime product smoke', () => {
     }
   }, 180_000)
 
-  it('loads a runtime QPK through real native JavaScriptCore and renders the engine projection in Rust', async () => {
+  it('loads a runtime QPK through real native Hermes and renders the engine projection in Rust', async () => {
     const bridge = await createRealNativeJscBridge()
-    const verifySignature = vi.fn(async () => true)
-    const host = {
-      ...bridge.host,
-      verifySignature,
-    }
+    const host = createVerifyingHost(bridge.host)
     const storyCode = `
       import { resolveQuaText } from '@quajs/engine';
       import { playBGMWithEngine } from '@quajs/plugin-audio';
-      import { choiceText, sharedLabel } from './shared.js';
+      import { choiceText, sharedLabel } from './shared';
 
       export default async function nativeStory(scope = {}) {
         const runtimeLabel = await Promise.resolve(sharedLabel);
@@ -448,22 +437,17 @@ describe('@quajs/engine-native runtime product smoke', () => {
       }
     `
     const sharedCode = `
-      export const sharedLabel = 'real-jsc';
-      export const choiceText = 'Stay with native JavaScriptCore';
+      export const sharedLabel = 'real-hermes';
+      export const choiceText = 'Stay with native Hermes';
     `
-    const manifest = createRuntimeBundleManifest({
-      id: 'runtime.native.story',
+    const qpk = await buildSignedPackage({
+      packageId: 'runtime.native.story',
       version: '1.0.0',
       priority: 7,
       scripts: [{
         id: 'runtime.native.story',
         version: '1.0.0',
-        assetName: 'story.js',
-        metadata: {
-          nativeJsc: {
-            imports: ['shared.js'],
-          },
-        },
+        assetName: 'scripts/story.ts',
       }],
       metadata: {
         nativeRenderer: {
@@ -475,16 +459,12 @@ describe('@quajs/engine-native runtime product smoke', () => {
           nativeCode: false,
         },
       },
-      integrity: { hash: 'native-story-hash', algorithm: 'sha256' },
-      signature: { value: 'signed', algorithm: 'ecdsa-p384-sha384' },
+      files: { 'scripts/story.ts': storyCode, 'scripts/shared.ts': sharedCode },
     })
-    const qpk = createQpkBundle(manifest, new Map([
-      ['assets/scripts/story.js', utf8(storyCode)],
-      ['assets/scripts/shared.js', utf8(sharedCode)],
-    ]))
     try {
       const adapters = createNativeRuntimeAdapters(host, {
         requireSignature: true,
+        keyPolicies: { [SIGNING_KEY_ID]: { trustLevel: 'trusted' } },
         jscHelperModules: {
           '@quajs/plugin-audio': { playBGMWithEngine },
         },
@@ -498,7 +478,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
           endpoint: 'https://cdn.example.com',
           adapter: createMemoryAdapter({
             'https://cdn.example.com/native-story.qpk': qpk,
-          }, 'native-story-hash'),
+          }),
         },
         runtimeModuleLoader: adapters.runtimeModuleLoader,
         trustPolicy: adapters.trustPolicy,
@@ -522,31 +502,23 @@ describe('@quajs/engine-native runtime product smoke', () => {
         state: 'active',
         priority: 7,
       }))
-      expect(verifySignature).toHaveBeenCalledWith(expect.objectContaining({
+      expect(host.verifySignature).toHaveBeenCalledWith(expect.objectContaining({
         algorithm: 'ecdsa-p384-sha384',
-        keyId: undefined,
+        keyId: SIGNING_KEY_ID,
       }))
 
-      const evaluationRequest = bridge.requests.find(request => request.method === 'evaluateJscModule')
-      expect(evaluationRequest).toEqual(expect.objectContaining({
-        method: 'evaluateJscModule',
+      // Quack compiles the story and its import into one bytecode module.
+      const evaluationRequests = bridge.requests.filter(request => request.method === 'evaluateJscModule')
+      expect(evaluationRequests).toEqual([expect.objectContaining({
         params: expect.objectContaining({
           module: expect.objectContaining({
-            assetName: 'story.js',
+            assetName: 'story.hbc',
             bundleName: 'runtime.native.story',
-            code: storyCode,
+            code: '',
             packageId: 'runtime.native.story',
           }),
-          moduleGraph: [{
-            assetName: 'shared.js',
-            bundleName: 'runtime.native.story',
-            packageId: 'runtime.native.story',
-            kind: 'script',
-            code: sharedCode,
-            bytes: Array.from(utf8(sharedCode)),
-          }],
         }),
-      }))
+      })])
       const factoryRequest = bridge.requests.find(request => request.method === 'callJscGameStepFactory')
       const factoryParams = factoryRequest?.method === 'callJscGameStepFactory'
         ? factoryRequest.params
@@ -558,7 +530,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
           scopeJson: '{"playerName":"Mira"}',
         }),
       }))
-      expect(factoryParams?.moduleNamespaceId).toMatch(/^jsc:/)
+      expect(factoryParams?.moduleNamespaceId).toMatch(/^hermes-hbc:/)
       expect(bridge.requests.some(request => request.method === 'callJscGameStepRun')).toBe(true)
       expect(bridge.requests.some(request =>
         request.method === 'resumeJscGameStepRun'
@@ -566,7 +538,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
       )).toBe(true)
       expect(customPipelineEvents).toEqual([{
         playerName: 'Mira',
-        via: 'real-jsc',
+        via: 'real-hermes',
       }])
       const listenerDispatches = bridge.requests.filter(request => request.method === 'dispatchJscPipelineListener')
       expect(listenerDispatches).toHaveLength(1)
@@ -574,7 +546,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
         ? listenerDispatches[0].params
         : undefined
       expect(listenerParams).toEqual(expect.objectContaining({
-        subscriptionId: expect.stringMatching(/^jsc:/),
+        subscriptionId: expect.stringMatching(/^hermes-hbc:/),
       }))
       expect(JSON.parse(listenerParams?.contextJson ?? '{}')).toEqual(expect.objectContaining({
         event: expect.objectContaining({
@@ -588,11 +560,11 @@ describe('@quajs/engine-native runtime product smoke', () => {
 
       expect(engine.getViewState().dialogue).toEqual(expect.objectContaining({
         visible: true,
-        text: 'Native line for Mira via real-jsc',
+        text: 'Native line for Mira via real-hermes',
         mode: 'narration',
       }))
       expect(engine.getViewState().choices).toEqual([
-        expect.objectContaining({ id: 'stay', text: 'Stay with native JavaScriptCore', enabled: true }),
+        expect.objectContaining({ id: 'stay', text: 'Stay with native Hermes', enabled: true }),
         expect.objectContaining({ id: 'leave', text: 'Leave', enabled: false }),
       ])
       expect(engine.getStoryPoint()).toEqual(expect.objectContaining({
@@ -616,7 +588,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
       expect(frame.layout).toEqual(engine.getViewState().layout)
       expect(frame.view.dialogue).toEqual(expect.objectContaining({
         visible: true,
-        text: 'Native line for Mira via real-jsc',
+        text: 'Native line for Mira via real-hermes',
         mode: 'narration',
         provenance: {
           contentPackageId: 'runtime.native.story',
@@ -626,7 +598,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
         visible: true,
         choices: [{
           id: 'stay',
-          text: 'Stay with native JavaScriptCore',
+          text: 'Stay with native Hermes',
           enabled: true,
           provenance: {
             contentPackageId: 'runtime.native.story',
@@ -691,7 +663,7 @@ describe('@quajs/engine-native runtime product smoke', () => {
       await engine.unloadRuntimePackage('runtime.native.story', { force: true })
       expect(nativeHostPlugin.getReleasedJscPackageNamespaces()).toEqual([expect.objectContaining({
         packageId: 'runtime.native.story',
-        assetName: 'story.js',
+        assetName: 'story.hbc',
       })])
       await expect(host.getJscPackageNamespaceSummary!('runtime.native.story')).resolves.toEqual(expect.objectContaining({
         namespaceCount: 0,
@@ -702,285 +674,10 @@ describe('@quajs/engine-native runtime product smoke', () => {
     }
   }, 180_000)
 
-  it('runs compiled QuaScript from a runtime QPK through real native JavaScriptCore and Rust rendering', async () => {
+  it('runs compiled QuaScript from a signed runtime QPK through real native Hermes and Rust rendering', async () => {
     const bridge = await createRealNativeJscBridge()
-    const verifySignature = vi.fn(async () => true)
-    const host = {
-      ...bridge.host,
-      verifySignature,
-    }
-    const qsSource = `
-<script lang="ts">
-import { formatRuntimeLabel } from './qs-shared.js'
-</script>
-
-<script setup lang="ts">
-const displayName = scope.playerName || 'Player'
-const runtimeLabel = formatRuntimeLabel(scope.runtimeLabel || 'native JavaScriptCore')
-</script>
-
-@SetBackground('bg/native-route.png', {
-  fit: 'cover',
-  metadata: {
-    contentPackageId: 'runtime.native.qs.story',
-    requiredRuntimePackages: ['runtime.native.qs.story']
-  }
-})
-The native route greets \${displayName}.
-Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.native.qs.translation', { fallback: 'translated text' })}.
-- Stay with compiled QS if scope.allowStay
-- Leave if false
-`
-    const storyCode = await compileQuaScriptToRuntimeJs(qsSource, 'runtime.native.qs.story')
-    const qsSharedCode = `
-      export function formatRuntimeLabel(value) {
-        return value + ' via qs-shared';
-      }
-    `
-    const manifest = createRuntimeBundleManifest({
-      id: 'runtime.native.qs.story',
-      version: '1.0.0',
-      priority: 8,
-      scripts: [{
-        id: 'runtime.native.qs.story',
-        version: '1.0.0',
-        assetName: 'compiled-story.js',
-        metadata: {
-          nativeJsc: {
-            imports: ['qs-shared.js'],
-          },
-        },
-      }],
-      metadata: {
-        nativeRenderer: {
-          packageName: '@quajs/native-renderer',
-          versionRange: '>=0.1.0',
-          capabilityIds: ['native-wgpu.input.pointer@1'],
-          intentEvents: ['choice/select'],
-          nativeCode: false,
-        },
-      },
-      integrity: { hash: 'native-qs-story-hash', algorithm: 'sha256' },
-      signature: { value: 'signed-qs', algorithm: 'ecdsa-p384-sha384' },
-    })
-    const qpk = createQpkBundle(manifest, new Map([
-      ['assets/scripts/compiled-story.js', utf8(storyCode)],
-      ['assets/scripts/qs-shared.js', utf8(qsSharedCode)],
-    ]))
-    try {
-      const adapters = createNativeRuntimeAdapters(host, {
-        requireSignature: true,
-        jscHelperModules: {
-          '@quajs/character': { narrateWithEngine, speakWithEngine },
-          '@quajs/plugin-background': { setBackgroundWithEngine },
-        },
-      })
-      const nativeHostPlugin = new NativeHostPlugin({
-        host,
-        jscPipelineSubscriptionBridge: adapters.jscPipelineSubscriptionBridge,
-      })
-      const engine = new QuaEngine({
-        assets: {
-          endpoint: 'https://cdn.example.com',
-          adapter: createMemoryAdapter({
-            'https://cdn.example.com/native-qs-story.qpk': qpk,
-          }, 'native-qs-story-hash'),
-        },
-        runtimeModuleLoader: adapters.runtimeModuleLoader,
-        trustPolicy: adapters.trustPolicy,
-      })
-      engine.use(nativeHostPlugin)
-
-      await engine.init()
-      engine.registerStoryTargetResolver((target) => {
-        if (target.kind !== 'node' || target.id !== 'stay-with-compiled-qs') {
-          return undefined
-        }
-        return {
-          target,
-          requiredRuntimePackages: ['runtime.native.qs.story'],
-          point: {
-            nodeId: target.id,
-            stepId: 'runtime.native.qs.story.after-choice',
-            contentPackageId: 'runtime.native.qs.story',
-            requiredRuntimePackages: ['runtime.native.qs.story'],
-            scriptModuleId: 'runtime.native.qs.story',
-            scriptModuleVersion: '1.0.0',
-          },
-        }
-      })
-      const state = await engine.loadRuntimePackage('native-qs-story.qpk')
-      const running = engine.runScriptModule('runtime.native.qs.story', {
-        allowStay: true,
-        playerName: 'Mira',
-        runtimeLabel: 'real JavaScriptCore',
-      })
-      const runningState = trackRunningScript(running)
-      await advancePastDialogue(engine, 'The native route greets Mira.', runningState)
-      await advancePastDialogue(engine, 'Compiled QuaScript is running inside real JavaScriptCore via qs-shared with translated text.', runningState)
-      const choices = await waitForChoiceProjection(engine, 'stay-with-compiled-qs', runningState)
-
-      expect(state).toEqual(expect.objectContaining({
-        id: 'runtime.native.qs.story',
-        state: 'active',
-        priority: 8,
-      }))
-      expect(verifySignature).toHaveBeenCalledWith(expect.objectContaining({
-        algorithm: 'ecdsa-p384-sha384',
-        keyId: undefined,
-      }))
-      expect(choices).toEqual([
-        expect.objectContaining({
-          id: 'stay-with-compiled-qs',
-          text: 'Stay with compiled QS',
-          enabled: true,
-          metadata: expect.objectContaining({
-            contentPackageId: 'runtime.native.qs.story',
-          }),
-        }),
-        expect.objectContaining({
-          id: 'leave',
-          text: 'Leave',
-          enabled: false,
-          metadata: expect.objectContaining({
-            contentPackageId: 'runtime.native.qs.story',
-          }),
-        }),
-      ])
-      expect(engine.getViewState().dialogue).toEqual(expect.objectContaining({
-        visible: true,
-        characterName: 'Mira',
-        text: 'Compiled QuaScript is running inside real JavaScriptCore via qs-shared with translated text.',
-      }))
-
-      const evaluationRequest = bridge.requests.find(request => request.method === 'evaluateJscModule')
-      expect(evaluationRequest).toEqual(expect.objectContaining({
-        method: 'evaluateJscModule',
-        params: expect.objectContaining({
-          module: expect.objectContaining({
-            assetName: 'compiled-story.js',
-            bundleName: 'runtime.native.qs.story',
-            code: storyCode,
-            packageId: 'runtime.native.qs.story',
-          }),
-          moduleGraph: [{
-            assetName: 'qs-shared.js',
-            bundleName: 'runtime.native.qs.story',
-            packageId: 'runtime.native.qs.story',
-            kind: 'script',
-            code: qsSharedCode,
-            bytes: Array.from(utf8(qsSharedCode)),
-          }],
-        }),
-      }))
-      expect(bridge.requests.some(request => request.method === 'callJscGameStepRun')).toBe(true)
-      expect(bridge.requests.some(request => request.method === 'resumeJscGameStepRun')).toBe(true)
-      expect(bridge.requests.some(request =>
-        request.method === 'resumeJscGameStepRun'
-        && request.params.payloadJson === '"translated text"',
-      )).toBe(true)
-      expect(engine.getViewState().background).toEqual(expect.objectContaining({
-        mode: 'image',
-        assetName: 'bg/native-route.png',
-        fit: 'cover',
-        metadata: expect.objectContaining({
-          contentPackageId: 'runtime.native.qs.story',
-          requiredRuntimePackages: ['runtime.native.qs.story'],
-        }),
-      }))
-
-      const frame = createNativeRendererJsonFrameInput(engine.getViewState(), {
-        container: { width: 1600, height: 1000, devicePixelRatio: 1 },
-      })
-      expect(frame.view.background).toEqual(expect.objectContaining({
-        mode: 'image',
-        assetName: 'bg/native-route.png',
-        fit: 'cover',
-        provenance: {
-          contentPackageId: 'runtime.native.qs.story',
-          requiredRuntimePackages: ['runtime.native.qs.story'],
-        },
-      }))
-      expect(frame.view.dialogue).toEqual(expect.objectContaining({
-        text: 'Compiled QuaScript is running inside real JavaScriptCore via qs-shared with translated text.',
-        provenance: {
-          contentPackageId: 'runtime.native.qs.story',
-        },
-      }))
-      expect(frame.view.choices).toEqual({
-        visible: true,
-        choices: [
-          expect.objectContaining({
-            id: 'stay-with-compiled-qs',
-            provenance: {
-              contentPackageId: 'runtime.native.qs.story',
-            },
-          }),
-          expect.objectContaining({
-            id: 'leave',
-            enabled: false,
-            provenance: {
-              contentPackageId: 'runtime.native.qs.story',
-            },
-          }),
-        ],
-        provenance: {
-          contentPackageId: 'runtime.native.qs.story',
-        },
-      })
-
-      const rendererSummary = await runNativeRendererSmokeFrame(frame)
-      expect(rendererSummary.revision).toBe(1)
-      expect(rendererSummary.commandCount).toBeGreaterThan(0)
-      expect(rendererSummary.missingResourceCount).toBe(0)
-
-      await emitRenderToLogic(engine.getPipeline(), RenderToLogicEvents.USER_CHOICE_SELECT, {
-        choiceId: 'stay-with-compiled-qs',
-      })
-      await running
-      expect(engine.getViewState().choices).toEqual([])
-      expect(engine.getStoryPoint()).toEqual(expect.objectContaining({
-        nodeId: 'stay-with-compiled-qs',
-        stepId: 'runtime.native.qs.story.after-choice',
-        contentPackageId: 'runtime.native.qs.story',
-        scriptModuleId: 'runtime.native.qs.story',
-        scriptModuleVersion: '1.0.0',
-      }))
-
-      await engine.unloadRuntimePackage('runtime.native.qs.story', { force: true })
-      expect(nativeHostPlugin.getReleasedJscPackageNamespaces()).toEqual([expect.objectContaining({
-        packageId: 'runtime.native.qs.story',
-        assetName: 'compiled-story.js',
-      })])
-      await expect(host.getJscPackageNamespaceSummary!('runtime.native.qs.story')).resolves.toEqual(expect.objectContaining({
-        namespaceCount: 0,
-      }))
-    }
-    finally {
-      await bridge.close()
-    }
-  }, 180_000)
-
-  const hermesSdkStaged = existsSync(
-    resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../../.local/hermes-aot/sdk-manifest.json'),
-  )
-  it.skipIf(!hermesSdkStaged)('runs compiled QuaScript from a P-384 v2-signed .hbc runtime QPK through real Hermes AOT and Rust rendering', async () => {
-    const bridge = await createRealNativeJscBridge({ cargoFeature: 'hermes-aot' })
-    expect(bridge.startupHostInfo.runtime.executionMode).toBe('aot')
     expect(bridge.startupHostInfo.runtime.jscVersion).toMatch(/^hermes-static-.*;hermes-aot-c-api-4;hbc-100$/u)
-
-    const keys = generateP384KeyPair()
-    const { createPublicKey, verify: nodeVerify } = await import('node:crypto')
-    const publicKeyObj = createPublicKey(keys.publicKeyPem)
-    const verifySignature = vi.fn(async (req: { bytes: Uint8Array, signature: Uint8Array, keyId?: string, algorithm: string }) => {
-      if (req.algorithm !== 'ecdsa-p384-sha384' || req.keyId !== 'studio-aot')
-        return false
-      return nodeVerify('sha384', Buffer.from(req.bytes), { key: publicKeyObj, dsaEncoding: 'ieee-p1363' }, Buffer.from(req.signature))
-    })
-    const host = {
-      ...bridge.host,
-      verifySignature,
-    }
+    const host = createVerifyingHost(bridge.host)
 
     const qsSource = `
 <script lang="ts">
@@ -1008,27 +705,19 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
   return value + ' via hbc-shared'
 }\n`
 
-    // 1. Fail-closed QPK without .hbc variants must be rejected by Hermes AOT loader
-    const plainJsPkg = await buildRuntimePackageBuffer({
-      packageId: 'runtime.native.plain.js',
+    const files = { 'scripts/compiled-story.qs': qsSource, 'scripts/qs-shared.ts': qsSharedTs }
+    const textOnlyQpk = await buildSignedPackage({
+      packageId: 'runtime.native.text',
       version: '1.0.0',
       hermesAot: false,
-      signing: { keyId: 'studio-aot', privateKey: keys.privateKeyPem },
       baseDecorators: backgroundDecoratorMappings,
-      scripts: [{ id: 'runtime.native.plain.js', assetName: 'scripts/compiled-story.qs' }],
-      files: {
-        'scripts/compiled-story.qs': qsSource,
-        'scripts/qs-shared.ts': qsSharedTs,
-      },
+      scripts: [{ id: 'runtime.native.text', assetName: 'scripts/compiled-story.qs' }],
+      files,
     })
-
-    // 2. Signed .hbc QPK built with hermesAot: true
-    const aotPkg = await buildRuntimePackageBuffer({
+    const storyQpk = await buildSignedPackage({
       packageId: 'runtime.native.aot.story',
       version: '1.0.0',
       priority: 9,
-      hermesAot: true,
-      signing: { keyId: 'studio-aot', privateKey: keys.privateKeyPem },
       baseDecorators: backgroundDecoratorMappings,
       scripts: [{ id: 'runtime.native.aot.story', version: '1.0.0', assetName: 'scripts/compiled-story.qs' }],
       metadata: {
@@ -1040,19 +729,13 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
           nativeCode: false,
         },
       },
-      files: {
-        'scripts/compiled-story.qs': qsSource,
-        'scripts/qs-shared.ts': qsSharedTs,
-      },
+      files,
     })
-    expect(aotPkg.runtimePackage.scripts?.[0]?.variants?.['hermes-hbc-100']?.assetName).toBe('compiled-story.hbc')
 
     try {
       const adapters = createNativeRuntimeAdapters(host, {
         requireSignature: true,
-        keyPolicies: {
-          'studio-aot': { trustLevel: 'trusted' },
-        },
+        keyPolicies: { [SIGNING_KEY_ID]: { trustLevel: 'trusted' } },
         jscHelperModules: {
           '@quajs/character': { narrateWithEngine, speakWithEngine },
           '@quajs/plugin-background': { setBackgroundWithEngine },
@@ -1066,8 +749,8 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
         assets: {
           endpoint: 'https://cdn.example.com',
           adapter: createMemoryAdapter({
-            'https://cdn.example.com/plain-js-only.qpk': new Uint8Array(plainJsPkg.buffer),
-            'https://cdn.example.com/native-hermes-aot-story.qpk': new Uint8Array(aotPkg.buffer),
+            'https://cdn.example.com/text-only.qpk': textOnlyQpk,
+            'https://cdn.example.com/native-qs-story.qpk': storyQpk,
           }),
         },
         runtimeModuleLoader: adapters.runtimeModuleLoader,
@@ -1076,10 +759,10 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
       engine.use(nativeHostPlugin)
       await engine.init()
 
-      // Running a JS-only QPK script on Hermes AOT fails closed before executing plain-text JS
-      await engine.loadRuntimePackage('plain-js-only.qpk')
-      await expect(engine.runScriptModule('runtime.native.plain.js', {})).rejects.toThrow(/hermes-hbc-100/u)
-      await engine.unloadRuntimePackage('runtime.native.plain.js', { force: true })
+      // A package without bytecode is refused before any of its code runs.
+      await engine.loadRuntimePackage('text-only.qpk')
+      await expect(engine.runScriptModule('runtime.native.text', {})).rejects.toThrow(/hermes-hbc-100/u)
+      await engine.unloadRuntimePackage('runtime.native.text', { force: true })
 
       engine.registerStoryTargetResolver((target) => {
         if (target.kind !== 'node' || target.id !== 'stay-with-hermes-aot') {
@@ -1099,15 +782,15 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
         }
       })
 
-      const state = await engine.loadRuntimePackage('native-hermes-aot-story.qpk')
+      const state = await engine.loadRuntimePackage('native-qs-story.qpk')
       expect(state).toEqual(expect.objectContaining({
         id: 'runtime.native.aot.story',
         state: 'active',
         priority: 9,
       }))
-      expect(verifySignature).toHaveBeenCalledWith(expect.objectContaining({
+      expect(host.verifySignature).toHaveBeenCalledWith(expect.objectContaining({
         algorithm: 'ecdsa-p384-sha384',
-        keyId: 'studio-aot',
+        keyId: SIGNING_KEY_ID,
       }))
 
       const running = engine.runScriptModule('runtime.native.aot.story', {
@@ -1127,6 +810,15 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
         expect.objectContaining({ id: 'stay-with-hermes-aot', text: 'Stay with Hermes AOT', enabled: true }),
         expect.objectContaining({ id: 'leave', text: 'Leave', enabled: false }),
       ])
+      expect(engine.getViewState().dialogue).toEqual(expect.objectContaining({
+        visible: true,
+        characterName: 'Mira',
+        text: 'Compiled QuaScript is running inside Hermes AOT via hbc-shared with translated text.',
+      }))
+      expect(bridge.requests.some(request =>
+        request.method === 'resumeJscGameStepRun'
+        && request.params.payloadJson === '"translated text"',
+      )).toBe(true)
 
       const evalReqs = bridge.requests.filter(r => r.method === 'evaluateJscModule')
       expect(evalReqs).toEqual([expect.objectContaining({
@@ -1143,6 +835,22 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
       const frame = createNativeRendererJsonFrameInput(engine.getViewState(), {
         container: { width: 1600, height: 1000, devicePixelRatio: 1 },
       })
+      const provenance = { contentPackageId: 'runtime.native.aot.story' }
+      expect(frame.view.background).toEqual(expect.objectContaining({
+        mode: 'image',
+        assetName: 'bg/native-aot-route.png',
+        fit: 'cover',
+        provenance: { ...provenance, requiredRuntimePackages: ['runtime.native.aot.story'] },
+      }))
+      expect(frame.view.dialogue).toEqual(expect.objectContaining({ provenance }))
+      expect(frame.view.choices).toEqual({
+        visible: true,
+        choices: [
+          expect.objectContaining({ id: 'stay-with-hermes-aot', provenance }),
+          expect.objectContaining({ id: 'leave', enabled: false, provenance }),
+        ],
+        provenance,
+      })
       const rendererSummary = await runNativeRendererSmokeFrame(frame)
       expect(rendererSummary.commandCount).toBeGreaterThan(0)
       expect(rendererSummary.missingResourceCount).toBe(0)
@@ -1153,7 +861,10 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
       await running
       expect(engine.getStoryPoint()).toEqual(expect.objectContaining({
         nodeId: 'stay-with-hermes-aot',
+        stepId: 'runtime.native.aot.story.after-choice',
         contentPackageId: 'runtime.native.aot.story',
+        scriptModuleId: 'runtime.native.aot.story',
+        scriptModuleVersion: '1.0.0',
       }))
 
       await engine.unloadRuntimePackage('runtime.native.aot.story', { force: true })
@@ -1171,20 +882,23 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
   }, 180_000)
 })
 
-async function compileQuaScriptToRuntimeJs(source: string, moduleId: string): Promise<string> {
-  const compiledTs = await compileQuaScriptModuleToTsAsync(source, {
-    autoCollectDecorators: false,
-    decoratorCompilers: [createBackgroundDecoratorCompiler()],
-    decoratorMappings: backgroundDecoratorMappings,
-    hotReload: false,
-    moduleId,
+async function buildSignedPackage(input: Parameters<typeof buildRuntimePackageBuffer>[0]): Promise<Uint8Array> {
+  const { buffer } = await buildRuntimePackageBuffer({
+    hermesAot: true,
+    signing: { keyId: SIGNING_KEY_ID, privateKey: signingKeys.privateKeyPem },
+    ...input,
   })
-  return ts.transpileModule(compiledTs, {
-    compilerOptions: {
-      module: ts.ModuleKind.ESNext,
-      target: ts.ScriptTarget.ES2020,
-    },
-  }).outputText
+  return new Uint8Array(buffer)
+}
+
+function createVerifyingHost(host: QuaNativeHostApi) {
+  return {
+    ...host,
+    verifySignature: vi.fn(async (request: NativeSignatureVerifyRequest) =>
+      request.algorithm === 'ecdsa-p384-sha384'
+      && request.keyId === SIGNING_KEY_ID
+      && verify('sha384', request.bytes, { key: signingPublicKey, dsaEncoding: 'ieee-p1363' }, request.signature)),
+  }
 }
 
 async function waitForChoiceProjection(
@@ -1279,7 +993,7 @@ function delay(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-function createMemoryAdapter(files: Record<string, Uint8Array> = {}, hash = '') {
+function createMemoryAdapter(files: Record<string, Uint8Array>) {
   const fileMap = new Map(Object.entries(files))
   return {
     name: 'engine-native-product-smoke-memory',
@@ -1295,134 +1009,10 @@ function createMemoryAdapter(files: Record<string, Uint8Array> = {}, hash = '') 
     },
     crypto: {
       async sha256(bytes: Uint8Array) {
-        return hash && bytes[0] === 0x51 && bytes[1] === 0x50 && bytes[2] === 0x4B ? hash : createHash('sha256').update(bytes).digest('hex')
+        return createHash('sha256').update(bytes).digest('hex')
       },
     },
   }
-}
-
-function createRuntimeBundleManifest(runtimePackage: Record<string, any>) {
-  const integrity = {
-    ...(runtimePackage.integrity || {}),
-    algorithm: runtimePackage.integrity?.algorithm || 'sha256',
-    hash: runtimePackage.integrity?.hash || `merkle:${runtimePackage.id}:${runtimePackage.version}`,
-  }
-  const runtimePackageWithIntegrity = {
-    ...runtimePackage,
-    integrity,
-  }
-
-  return {
-    name: runtimePackageWithIntegrity.id,
-    version: runtimePackageWithIntegrity.version,
-    bundler: '@quajs/quack',
-    created: new Date(0).toISOString(),
-    createdAt: 0,
-    format: 'qpk',
-    bundleVersion: 1,
-    buildNumber: 'engine-native-product-smoke',
-    compression: { algorithm: 'none' },
-    encryption: { enabled: false, algorithm: 'none' },
-    locales: ['default'],
-    defaultLocale: 'default',
-    assets: {
-      scripts: Object.fromEntries(
-        collectScriptAssetNames(runtimePackage).map(assetName => [assetName, createScriptAssetInfo(assetName)]),
-      ),
-    },
-    totalFiles: 0,
-    totalSize: 0,
-    merkleRoot: integrity.hash,
-    compatibility: runtimePackageWithIntegrity.compatibility,
-    runtimePackage: runtimePackageWithIntegrity,
-  }
-}
-
-function collectScriptAssetNames(runtimePackage: Record<string, any>): string[] {
-  const assetNames = new Set<string>()
-  for (const script of runtimePackage.scripts || []) {
-    if (typeof script.assetName === 'string') {
-      assetNames.add(script.assetName)
-    }
-    const imports = script.metadata?.nativeJsc?.imports
-    if (Array.isArray(imports)) {
-      for (const entry of imports) {
-        const assetName = typeof entry === 'string'
-          ? entry
-          : entry?.assetName || entry?.module || entry?.path || entry?.relativePath
-        if (typeof assetName === 'string') {
-          assetNames.add(assetName)
-        }
-      }
-    }
-  }
-  return [...assetNames]
-}
-
-function createScriptAssetInfo(name: string) {
-  return {
-    name,
-    path: `scripts/${name}`,
-    relativePath: `scripts/${name}`,
-    size: 0,
-    hash: '',
-    type: 'scripts' as const,
-    locales: ['default'],
-    mimeType: 'text/javascript',
-  }
-}
-
-function createQpkBundle(manifest: ReturnType<typeof createRuntimeBundleManifest>, files: Map<string, Uint8Array>): Uint8Array {
-  for (const records of Object.values(manifest.assets)) {
-    for (const asset of Object.values(records || {})) {
-      const bytes = files.get(`assets/${asset.relativePath}`)
-      if (bytes && !asset.hash)
-        asset.hash = createHash('sha256').update(bytes).digest('hex')
-    }
-  }
-  const entries = Array.from(files.entries()).map(([path, data]) => {
-    const pathBytes = utf8(path)
-    const entry = new Uint8Array(4 + pathBytes.byteLength + 4 + data.byteLength)
-    const view = new DataView(entry.buffer)
-    view.setUint32(0, pathBytes.byteLength, true)
-    entry.set(pathBytes, 4)
-    view.setUint32(4 + pathBytes.byteLength, data.byteLength, true)
-    entry.set(data, 4 + pathBytes.byteLength + 4)
-    return entry
-  })
-  const dataSection = concatBytes(entries)
-  const manifestBytes = utf8(JSON.stringify(manifest))
-  const headerSize = 32
-  const bytes = new Uint8Array(headerSize + dataSection.byteLength + manifestBytes.byteLength)
-  const view = new DataView(bytes.buffer)
-  view.setUint32(0, 0x51504B00, false)
-  view.setUint32(4, 1, true)
-  view.setUint32(8, 0, true)
-  view.setUint32(12, headerSize, true)
-  setUint64LE(view, 16, headerSize + dataSection.byteLength)
-  setUint64LE(view, 24, manifestBytes.byteLength)
-  bytes.set(dataSection, headerSize)
-  bytes.set(manifestBytes, headerSize + dataSection.byteLength)
-  return bytes
-}
-
-function concatBytes(chunks: Uint8Array[]): Uint8Array {
-  const result = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0))
-  let offset = 0
-  for (const chunk of chunks) {
-    result.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return result
-}
-
-function setUint64LE(view: DataView, offset: number, value: number): void {
-  view.setUint32(offset, value >>> 0, true)
-  view.setUint32(offset + 4, Math.floor(value / 2 ** 32), true)
-}
-
-function utf8(value: string): Uint8Array {
-  return new TextEncoder().encode(value)
 }
 
 async function emitNativeTargetBundleManifestFromHostInfo(hostInfo: QuaNativeHostInfo) {
@@ -1446,7 +1036,7 @@ async function emitNativeTargetBundleManifestFromHostInfo(hostInfo: QuaNativeHos
           buildNumber: hostInfo.app.buildNumber,
           icon: 'AppIcon.icns',
         },
-        build: { cargoFeatures: ['javascriptcore'] },
+        build: { cargoFeatures: ['hermes-aot'] },
       },
     },
   })

@@ -1,7 +1,6 @@
 import type { TargetBundleNativeRendererInfo, TargetBundleNativeRuntimeInfo } from '@quajs/native-contracts'
 import type { NormalizedQuaProjectConfig } from '../project'
 import type { QuaNativeDistributionPlatform } from '../project-native-distribution'
-import type { NativeHermesBytecode } from './hermes-bytecode'
 import type { QuaProductionProgressListener } from './progress'
 import { createHash, randomUUID } from 'node:crypto'
 import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -14,8 +13,7 @@ import { QuackBundler } from '../core/bundler'
 import { loadQuaProjectConfig } from '../project'
 import { iconPng, writeLinuxLauncher, writeWindowsIcon } from '../project-icons'
 import { createQuaProjectNativeArtifactPlans, emitQuaProjectNativeTargetBundleManifest } from '../project-native'
-import { QUA_NATIVE_HERMES_AOT_CARGO_FEATURE, QUA_NATIVE_JSC_CARGO_FEATURE } from '../project-native-build'
-import { resolveNativeDistributionJsExecution } from '../project-native-distribution'
+import { QUA_NATIVE_HERMES_AOT_CARGO_FEATURE } from '../project-native-build'
 import { emitQuaTargetBundleManifest } from '../project-target-bundle'
 import { readQpkEntries, readQpkSummary } from '../qpk-reader'
 import { WorkspaceManager } from '../workspace/workspace'
@@ -41,7 +39,6 @@ export interface QuaProductionBuildResult {
   target: 'web' | 'native'
   artifact: string
   manifest: string
-  jsExecution?: 'aot' | 'jit'
   signing?: 'adhoc' | 'developer-id' | 'mac-app-store'
   notarized?: boolean
 }
@@ -114,16 +111,12 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
     throw new Error(`Enable targets.native with platform ${ios ? 'ios' : platform} and profile release.`)
   if (ios || platform === 'macos')
     validateAppleMetadata(project)
-  const jsExecution = resolveNativeDistributionJsExecution(platform, native.distribution)
-  const sdk = android ? await androidTools(env, native.app, jsExecution) : undefined
+  const sdk = android ? await androidTools(env, native.app) : undefined
   const build = native.build
-  if (!build.cargoManifest || !build.viteConfig || !build.appAsset)
-    throw new Error('Native production requires build.cargoManifest, build.viteConfig and build.appAsset in qua.project.yaml.')
-  const hasRuntimeFeature = Boolean(
-    build.cargoFeatures?.includes(QUA_NATIVE_JSC_CARGO_FEATURE)
-    || build.cargoFeatures?.includes(QUA_NATIVE_HERMES_AOT_CARGO_FEATURE),
-  )
-  if (!build.cargoFeatures?.includes('native-window') || !hasRuntimeFeature)
+  if (!build.cargoManifest || !build.viteConfig)
+    throw new Error('Native production requires build.cargoManifest and build.viteConfig in qua.project.yaml.')
+  const cargoFeatures = build.cargoFeatures ?? []
+  if (!cargoFeatures.includes('native-window') || !cargoFeatures.includes(QUA_NATIVE_HERMES_AOT_CARGO_FEATURE))
     throw new Error('Native production requires cargoFeatures: [native-window, hermes-aot].')
   const icon = plan.app.icon
   if (!icon || !await stat(resolve(root, icon)).then(file => file.isFile()).catch(() => false))
@@ -144,42 +137,27 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
     await mkdir(resources, { recursive: true })
     if (!android)
       await mkdir(dirname(executable), { recursive: true })
-    const graphPath = join(stage, 'graph.json')
     progress('prepare', 'completed')
     progress('compile', 'running')
-    let bytecode: NativeHermesBytecode | undefined
-    let dependencies: string[]
-    if (jsExecution === 'aot') {
-      log('Building native Hermes bytecode application (production)…\n')
-      bytecode = await buildNativeHermesBytecode({
-        root,
-        viteConfig: resolve(root, build.viteConfig),
-        stageDir: stage,
-        // The metadata probe below links the host slice, even for mobile releases.
-        rustTargets: [resolveNativeRustTarget(hostDesktop as QuaNativeDistributionPlatform), resolveNativeRustTarget(platform)],
-        env,
-        run,
-      })
-      dependencies = bytecode.dependencies
-    }
-    else {
-      log('Building native JavaScriptCore application (production)…\n')
-      await buildProductionVite(root, resolve(root, build.viteConfig), undefined, graphPath, run)
-      dependencies = JSON.parse(await readFile(graphPath, 'utf8'))
-    }
+    log('Building native Hermes bytecode application (production)…\n')
+    const bytecode = await buildNativeHermesBytecode({
+      root,
+      viteConfig: resolve(root, build.viteConfig),
+      stageDir: stage,
+      // The metadata probe below links the host slice, even for mobile releases.
+      rustTargets: [resolveNativeRustTarget(hostDesktop as QuaNativeDistributionPlatform), resolveNativeRustTarget(platform)],
+      env,
+      run,
+    })
     progress('compile', 'completed')
     progress('bundle', 'running')
     const workspace = new WorkspaceManager(root)
     await workspace.loadConfig(build.workspaceConfig ? resolve(root, build.workspaceConfig) : undefined, { projectConfig: options.configPath })
     const deferredStartup = build.startupAssets !== undefined
-    const startAssets = deferredStartup
-      ? new Set(jsExecution === 'aot' ? build.startupAssets!.filter(path => path !== build.appAsset) : [build.appAsset, ...build.startupAssets!])
-      : undefined
-    const appAssetRelative = build.appAsset.replace(/^assets\//u, '')
+    const startAssets = deferredStartup ? new Set(build.startupAssets) : undefined
     const startSource = join(stage, 'startup-source')
     const startupHashes = new Map<string, string>()
     const bundles: { file: string, sha256: string, deferred?: { name: string, paths: string[], texture?: string, version?: number, hash?: string, packageId?: string } }[] = []
-    let hasApp = false
     const buildOrder = workspace.getBundlesBuildOrder()
     if (buildOrder.length + Number(Boolean(startAssets && startAssets.size > 0)) > 128)
       throw new Error('Native applications support up to 128 mounted QPKs including the startup QPK.')
@@ -190,12 +168,8 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
       const directory = join(stage, `bundle-${index}`)
       await mkdir(directory)
       const config = workspace.createBundleConfig(bundle.name)
-      const bundleIgnore = jsExecution === 'aot'
-        ? [...(config.ignore ?? []), build.appAsset, appAssetRelative, `**/${appAssetRelative}`]
-        : config.ignore
       await new QuackBundler({
         ...config,
-        ...(bundleIgnore ? { ignore: bundleIgnore } : {}),
         output: join(directory, 'content.qpk'),
         format: 'qpk',
         assetTargets: [],
@@ -203,7 +177,7 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
         compression: { algorithm: 'none' },
         encryption: { enabled: false },
         versioning: { bundleVersion: 1, buildNumber: native.app.buildNumber, incrementVersion: false, versionFile: join(directory, 'version.json') },
-      }).bundle(bundle.name, { allowEmpty: jsExecution === 'aot' })
+      }).bundle(bundle.name, { allowEmpty: true })
       const files = (await readdir(directory)).filter(file => file.endsWith('.qpk'))
       if (files.length !== 1)
         throw new Error(`Expected one native QPK for ${bundle.name}.`)
@@ -211,10 +185,6 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
       const summary = await readQpkSummary(source)
       if (summary.errors.length || summary.header.flags !== 0)
         throw new Error(`Native QPK is invalid: ${summary.errors.join('; ')}`)
-      const containsAppAsset = summary.assets.some(asset => asset.path === build.appAsset)
-      if (jsExecution === 'aot' && containsAppAsset)
-        throw new Error(`Hermes AOT bundle ${bundle.name} must not retain plain-text ${build.appAsset}.`)
-      hasApp ||= containsAppAsset
       const file = `content-${index}.qpk`
       await copyFile(source, join(resources, file))
       const deferred = deferredStartup
@@ -257,8 +227,6 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
       await rm(directory, { recursive: true })
       progress('bundle', 'running', bundle.displayName || bundle.name, { completed: index + 1, total: buildOrder.length })
     }
-    if (jsExecution === 'jit' && !hasApp)
-      throw new Error(`Native appAsset ${build.appAsset} was not emitted into any QPK.`)
     if (startAssets && startAssets.size > 0) {
       for (const path of startAssets) {
         if (!startupHashes.has(path))
@@ -286,19 +254,16 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
       await rm(directory, { recursive: true })
     }
     progress('bundle', 'completed')
-    const activeCargoFeatures = jsExecution === 'aot'
-      ? [...new Set([...build.cargoFeatures!.filter(feature => feature !== QUA_NATIVE_JSC_CARGO_FEATURE), QUA_NATIVE_HERMES_AOT_CARGO_FEATURE])]
-      : [...new Set([...build.cargoFeatures!.filter(feature => feature !== QUA_NATIVE_HERMES_AOT_CARGO_FEATURE), QUA_NATIVE_JSC_CARGO_FEATURE])]
     const compileEnv = {
       ...env,
       QUA_NATIVE_APP_NAME: project.name,
       QUA_NATIVE_BUNDLE_ID: native.app.bundleId,
       QUA_NATIVE_APP_VERSION: native.app.version,
       QUA_NATIVE_BUILD_NUMBER: native.app.buildNumber,
-      ...(bytecode && { QUA_HERMES_AOT_SDK_DIR: bytecode.sdkDir }),
+      QUA_HERMES_AOT_SDK_DIR: bytecode.sdkDir,
       ...(hostDesktop === 'macos' && { MACOSX_DEPLOYMENT_TARGET: native.distribution.macos?.minimumSystemVersion ?? '11.0' }),
     }
-    const cargoArgs = ['build', '--release', '--manifest-path', resolve(root, build.cargoManifest), '-p', build.cargoPackage ?? 'quajs_native_app', '--features', [...new Set([...activeCargoFeatures, 'native-log-strip-release'])].join(','), '--message-format=json-render-diagnostics']
+    const cargoArgs = ['build', '--release', '--manifest-path', resolve(root, build.cargoManifest), '-p', build.cargoPackage ?? 'quajs_native_app', '--features', [...new Set([...cargoFeatures, 'native-log-strip-release'])].join(','), '--message-format=json-render-diagnostics']
     const compile = async (environment: NodeJS.ProcessEnv, target?: string): Promise<string> => {
       const local = hideLocalPaths(resolve(root, build.cargoManifest!), environment)
       const output = await run('cargo', [...cargoArgs, ...local.args, ...hostOrTargetArgs(target)], local.env)
@@ -314,10 +279,10 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
         throw new Error('Cargo did not emit a native executable.')
       return path
     }
-    log(`Compiling native release runtime (${jsExecution})…\n`)
+    log('Compiling native release runtime…\n')
     progress('runtime', 'running')
     const probe = await compile(compileEnv)
-    const hostOutput = await run(probe, (ios || android) && jsExecution === 'jit' ? ['--describe-mobile-distributions'] : [], compileEnv)
+    const hostOutput = await run(probe, [], compileEnv)
     const descriptorRecords = hostOutput.split('\n').flatMap((line) => {
       try {
         return [JSON.parse(line)]
@@ -327,14 +292,6 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
     const host = descriptorRecords.find(record => record.renderer && record.runtime)
     if (!host)
       throw new Error('Native executable did not report renderer/runtime metadata.')
-    const mobileJsc = descriptorRecords.find(record => record.mobileJsc)?.mobileJsc
-    const targetRuntime = { ...host.runtime, executionMode: jsExecution }
-    if ((ios || android) && jsExecution === 'jit') {
-      const distribution = mobileJsc?.[ios ? 'ios' : 'android']
-      if (!distribution?.runtimeVersion || (sdk?.jscLibrary && sha256(await readFile(sdk.jscLibrary)) !== distribution.librarySha256))
-        throw new Error('Mobile JavaScriptCore distribution does not match the native runtime descriptor.')
-      targetRuntime.jscVersion = distribution.runtimeVersion
-    }
     progress('runtime', 'completed')
     progress('manifest', 'running')
     const renderer: TargetBundleNativeRendererInfo = { ...host.renderer, capabilityIds: host.renderer.capabilities.map((item: { id: string }) => item.id) }
@@ -343,41 +300,31 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
     const emitted = await emitQuaProjectNativeTargetBundleManifest(
       {
         ...plan,
-        build: { ...plan.build, cargoFeatures: activeCargoFeatures },
         app: { ...plan.app, icon: packagedIcon },
         artifactDir: resources,
       },
       {
         nativeRenderer: renderer,
-        nativeRuntime: targetRuntime as TargetBundleNativeRuntimeInfo,
-        dependencies,
+        nativeRuntime: host.runtime as TargetBundleNativeRuntimeInfo,
+        dependencies: bytecode.dependencies,
         rendererEntries: [{ specifier: '@quajs/native-renderer/builtin', target: 'native' }],
       },
     )
     progress('manifest', 'completed')
     progress('executable', 'running')
-    const launchPayload = jsExecution === 'aot'
-      ? {
-          appDelivery: {
-            mode: 'hermes-bytecode',
-            sha256: bytecode!.sha256,
-          },
-          downloadOrigins: native.distribution.downloadOrigins,
-          bundles,
-          targetManifestSha256: sha256(await readFile(emitted.manifestPath)),
-        }
-      : {
-          appAsset: build.appAsset,
-          bundles,
-          targetManifestSha256: sha256(await readFile(emitted.manifestPath)),
-        }
+    const launchPayload = {
+      appBytecodeSha256: bytecode.sha256,
+      downloadOrigins: native.distribution.downloadOrigins,
+      bundles,
+      targetManifestSha256: sha256(await readFile(emitted.manifestPath)),
+    }
     const launch = Buffer.from(`${JSON.stringify(launchPayload, null, 2)}\n`)
     await writeFile(join(resources, 'native-app.json'), launch)
     log('Pinning packaged resources into the executable…\n')
     const pinned = {
       ...compileEnv,
       QUA_NATIVE_DISTRIBUTION_SHA256: sha256(launch),
-      ...(bytecode && { QUA_NATIVE_APP_BYTECODE: bytecode.bytecodePath }),
+      QUA_NATIVE_APP_BYTECODE: bytecode.bytecodePath,
     }
     let result: QuaProductionBuildResult
     if (sdk) {
@@ -386,7 +333,7 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
       const apk = await buildAndroidApk(project, stage, resolve(root, icon), library, sdk, run, env)
       await copyFile(emitted.manifestPath, join(stage, 'target-bundle-manifest.json'))
       await rm(dirname(resources), { recursive: true })
-      result = { target: 'native', jsExecution, artifact: join(artifact, apk), manifest: join(artifact, 'target-bundle-manifest.json') }
+      result = { target: 'native', artifact: join(artifact, apk), manifest: join(artifact, 'target-bundle-manifest.json') }
     }
     else if (ios) {
       const simulator = platform === 'ios-simulator'
@@ -396,7 +343,7 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
       progress('executable', 'completed')
       const relativeApp = await buildIosApp(project, stage, appName, resolve(root, icon), simulator, run)
       const ipa = !simulator && await exportIosDeviceIpa(stage, relativeApp, native.app.bundleId, env, run)
-      result = { target: 'native', jsExecution, artifact: join(artifact, ipa ? 'Game.ipa' : simulator ? appName : 'Game.xcarchive'), manifest: join(artifact, relativeApp, 'QuaContent/target-bundle-manifest.json') }
+      result = { target: 'native', artifact: join(artifact, ipa ? 'Game.ipa' : simulator ? appName : 'Game.xcarchive'), manifest: join(artifact, relativeApp, 'QuaContent/target-bundle-manifest.json') }
     }
     else if (portable) {
       progress('icon', 'running')
@@ -417,7 +364,7 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
       await copyFile(await compile(compileOptions), executable)
       await chmod(executable, 0o755)
       progress('executable', 'completed')
-      result = { target: 'native', jsExecution, artifact: join(artifact, appName), manifest: join(artifact, appName, 'resources/target-bundle-manifest.json') }
+      result = { target: 'native', artifact: join(artifact, appName), manifest: join(artifact, appName, 'resources/target-bundle-manifest.json') }
     }
     else {
       await copyFile(await compile(pinned), executable)
@@ -428,12 +375,11 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
       await macosIcon(resolve(root, icon), resources, run)
       progress('icon', 'completed')
       log('Signing macOS application…\n')
-      const signed = await signMacos(project, root, app, run, options.onProgress, jsExecution)
+      const signed = await signMacos(project, root, app, run, options.onProgress)
       await rm(join(stage, 'entitlements.plist'), { force: true })
-      result = { target: 'native', jsExecution, artifact: join(artifact, appName), manifest: join(artifact, appName, 'Contents/Resources/target-bundle-manifest.json'), ...signed }
+      result = { target: 'native', artifact: join(artifact, appName), manifest: join(artifact, appName, 'Contents/Resources/target-bundle-manifest.json'), ...signed }
     }
     progress('publish', 'running')
-    await rm(graphPath, { force: true })
     await writeFile(join(stage, 'build-result.json'), `${JSON.stringify(result, null, 2)}\n`)
     options.signal?.throwIfAborted()
     await rename(stage, artifact)

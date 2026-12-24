@@ -1182,6 +1182,9 @@ impl PreludeListenerReply {
 }
 
 #[cfg(test)]
+mod bridge_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::jsc::{JscRuntimeModuleKind, JscRuntimeModuleRecord};
@@ -1198,7 +1201,7 @@ mod tests {
         })
     }
 
-    fn compile_test_hbc(js_source: &str, tag: &str) -> Vec<u8> {
+    pub(super) fn compile_test_hbc(js_source: &str, tag: &str) -> Vec<u8> {
         let sdk_dir = std::env::var_os("QUA_HERMES_AOT_SDK_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
@@ -1346,7 +1349,6 @@ mod tests {
                     code: String::from_utf8_lossy(plain_js).into_owned(),
                     bytes: plain_js.to_vec(),
                 },
-                module_graph: vec![],
                 limits: JscSandboxLimits::default(),
             })
             .expect_err("Hermes AOT must reject plain-text JS");
@@ -1386,7 +1388,6 @@ mod tests {
                     code: String::new(),
                     bytes: hbc,
                 },
-                module_graph: vec![],
                 limits: JscSandboxLimits {
                     max_module_bytes: 1024 * 1024,
                     max_execution_time_ms: 2000,
@@ -1497,7 +1498,6 @@ mod tests {
                     code: String::new(),
                     bytes: loop_hbc,
                 },
-                module_graph: vec![],
                 limits: JscSandboxLimits {
                     max_module_bytes: 1024 * 1024,
                     max_execution_time_ms: 40,
@@ -1537,7 +1537,6 @@ mod tests {
                                 code: String::new(),
                                 bytes: (*hbc).clone(),
                             },
-                            module_graph: vec![],
                             limits: JscSandboxLimits::default(),
                         })
                         .unwrap()
@@ -1648,7 +1647,6 @@ mod tests {
                         code: String::new(),
                         bytes: benign_hbc.clone(),
                     },
-                    module_graph: vec![],
                     limits: JscSandboxLimits {
                         max_module_bytes: 1024 * 1024,
                         max_execution_time_ms: 0,
@@ -1671,7 +1669,6 @@ mod tests {
                     code: String::new(),
                     bytes: runaway_step_hbc,
                 },
-                module_graph: vec![],
                 limits: JscSandboxLimits {
                     max_module_bytes: 1024 * 1024,
                     max_execution_time_ms: 40,
@@ -1756,7 +1753,6 @@ mod tests {
                     code: String::new(),
                     bytes: hbc,
                 },
-                module_graph: vec![],
                 limits: JscSandboxLimits::default(),
             })
             .unwrap()
@@ -1882,7 +1878,7 @@ mod tests {
         assert_eq!(b_cmds[0].method, "gotoScene");
     }
 
-    fn load_script(
+    pub(super) fn load_script(
         evaluator: &mut HermesAotEvaluator,
         js_source: &str,
         tag: &str,
@@ -1898,7 +1894,6 @@ mod tests {
                     code: String::new(),
                     bytes: compile_test_hbc(js_source, tag),
                 },
-                module_graph: vec![],
                 limits: JscSandboxLimits {
                     max_module_bytes: 1024 * 1024,
                     max_execution_time_ms,
@@ -1909,7 +1904,7 @@ mod tests {
             .unwrap()
     }
 
-    fn call(
+    pub(super) fn call(
         evaluator: &mut HermesAotEvaluator,
         namespace: &str,
         export: &str,

@@ -16,13 +16,8 @@ import { nativeAppIcon } from './project-native'
 import {
   nativeAssetTargetForPlatform,
   normalizeQuaProjectNativeBuildConfig,
-
 } from './project-native-build'
-import {
-  isNativePlatformJitForbidden,
-  normalizeNativeDistribution,
-  resolveNativeDistributionJsExecution,
-} from './project-native-distribution'
+import { normalizeNativeDistribution } from './project-native-distribution'
 import { normalizeUnityTarget } from './project-unity-config'
 
 export { buildQuaProjectProduction } from './production/build'
@@ -57,15 +52,9 @@ export {
   normalizeQuaProjectNativeBuildConfig,
   normalizeQuaProjectNativeCargoFeatures,
   QUA_NATIVE_HERMES_AOT_CARGO_FEATURE,
-  QUA_NATIVE_JSC_CARGO_FEATURE,
   type QuaProjectNativeBuildConfig,
 } from './project-native-build'
-export {
-  isNativePlatformJitForbidden,
-  type QuaNativeDistributionJsExecution,
-  type QuaProjectNativeDistribution,
-  resolveNativeDistributionJsExecution,
-} from './project-native-distribution'
+export type { QuaProjectNativeDistribution } from './project-native-distribution'
 
 export type { QuaSceneJsEngine } from './project-scene-vm'
 export {
@@ -960,15 +949,6 @@ async function doctorNativeTarget(
     target: 'native',
     message: `Native target profiles: ${native.profiles.join(', ')}.`,
   })
-  const executionSummary = native.platforms
-    .map(platform => `${platform}:${resolveNativeDistributionJsExecution(platform, native.distribution)}${isNativePlatformJitForbidden(platform, native.distribution) ? ' (locked)' : ''}`)
-    .join(', ')
-  issues.push({
-    id: 'native.js-execution',
-    severity: 'info',
-    target: 'native',
-    message: `Native release JS execution mode: ${executionSummary}.`,
-  })
   issues.push({
     id: 'native.output',
     severity: 'info',
@@ -1157,9 +1137,6 @@ function normalizeNativeTarget(
   const app = asRecord(record.app) || {}
   const layout = normalizeLayout(record.layout)
   const distribution = normalizeNativeDistribution(record.distribution)
-  for (const platform of platforms) {
-    resolveNativeDistributionJsExecution(platform, distribution)
-  }
 
   return {
     enabled: true,

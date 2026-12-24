@@ -206,7 +206,7 @@ describe('@quajs/engine-native target bootstrap', () => {
     })
 
     await expect(plugin.init({} as any)).rejects.toThrow(
-      /Native manifest compatibility validation failed.*JavaScriptCore version "2025-04-26" does not match host JavaScriptCore version "unsupported".*native runtime version "0\.1\.0" does not match host native runtime version "0\.2\.0".*asset adapter version "0\.1\.0" does not match host asset adapter version "0\.3\.0".*store adapter version "0\.1\.0" does not match host store adapter version "0\.4\.0"/,
+      /Native manifest compatibility validation failed.*JavaScript engine "test-engine-1" does not match host JavaScript engine "unsupported".*native runtime version "0\.1\.0" does not match host native runtime version "0\.2\.0".*asset adapter version "0\.1\.0" does not match host asset adapter version "0\.3\.0".*store adapter version "0\.1\.0" does not match host store adapter version "0\.4\.0"/,
     )
     expect(plugin.getTargetBundleManifestValidation()?.ok).toBe(true)
     expect(host.getHostInfo).toHaveBeenCalledTimes(1)
@@ -349,33 +349,18 @@ describe('@quajs/engine-native target bootstrap', () => {
     expect(host.getHostInfo).not.toHaveBeenCalled()
   })
 
-  it('accepts differing underlying JavaScriptCore engine builds when the bridge ABI matches and rejects ABI drift', async () => {
+  it('requires the exact JavaScript engine that the manifest was built for', async () => {
     const hostInfo = createHostInfo()
-    hostInfo.runtime.jscVersion = 'javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1'
-    const compatibleManifest = createNativeTargetBundleManifest({
-      nativeRuntime: {
-        ...createNativeTargetBundleManifest().nativeRuntime!,
-        jscVersion: 'javascriptcore-22625.2.8.11.9;javascriptcore-c-api-1',
-      },
+    hostInfo.runtime.jscVersion = 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100'
+    const manifestFor = (jscVersion: string) => createNativeTargetBundleManifest({
+      nativeRuntime: { ...createNativeTargetBundleManifest().nativeRuntime!, jscVersion },
     })
-    expect(checkNativeRuntimeManifestCompatibility(hostInfo, compatibleManifest.nativeRuntime)).toEqual([])
+    const matching = new NativeHostPlugin({ host: createHost(hostInfo), targetBundleManifest: manifestFor(hostInfo.runtime.jscVersion) })
+    await expect(matching.init({} as any)).resolves.toBeUndefined()
 
-    const compatiblePlugin = new NativeHostPlugin({
-      host: createHost(hostInfo),
-      targetBundleManifest: compatibleManifest,
-    })
-    await expect(compatiblePlugin.init({} as any)).resolves.toBeUndefined()
-
-    const mismatchedAbiManifest = createNativeTargetBundleManifest({
-      nativeRuntime: {
-        ...createNativeTargetBundleManifest().nativeRuntime!,
-        jscVersion: 'javascriptcore-22626.1.17.11.6;javascriptcore-c-api-2',
-      },
-    })
-    const mismatchedPlugin = new NativeHostPlugin({
-      host: createHost(hostInfo),
-      targetBundleManifest: mismatchedAbiManifest,
-    })
-    await expect(mismatchedPlugin.init({} as any)).rejects.toThrow(/JavaScriptCore version/)
+    for (const version of ['hermes-static-00000000;hermes-aot-c-api-4;hbc-100', 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-99', 'unsupported']) {
+      const plugin = new NativeHostPlugin({ host: createHost(hostInfo), targetBundleManifest: manifestFor(version) })
+      await expect(plugin.init({} as any), version).rejects.toThrow(/does not match host JavaScript engine/)
+    }
   })
 })

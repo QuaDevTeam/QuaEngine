@@ -11,6 +11,7 @@ import type {
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { existsSync } from 'node:fs'
 import { rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -31,7 +32,6 @@ export interface RealNativeJscBridge {
 }
 
 export interface CreateRealNativeJscBridgeOptions {
-  cargoFeature?: 'javascriptcore' | 'hermes-aot'
   targetBundleManifest?: TargetBundleManifest
   targetBundleManifestPath?: string
 }
@@ -50,7 +50,7 @@ export interface CreateRealNativeProductBridgeOptions {
 
 const CURRENT_DIR = fileURLToPath(new URL('.', import.meta.url))
 const REPO_ROOT = resolve(CURRENT_DIR, '../../../..')
-const NATIVE_JSC_CARGO_ARGS = [
+const NATIVE_APP_CARGO_ARGS = [
   'run',
   '--quiet',
   '--manifest-path',
@@ -58,18 +58,10 @@ const NATIVE_JSC_CARGO_ARGS = [
   '-p',
   'quajs_native_app',
   '--features',
-  'javascriptcore',
+  'image-decode,hermes-aot',
 ]
-const NATIVE_PRODUCT_CARGO_ARGS = [
-  'run',
-  '--quiet',
-  '--manifest-path',
-  'packages/native/Cargo.toml',
-  '-p',
-  'quajs_native_app',
-  '--features',
-  'image-decode,javascriptcore',
-]
+export const hermesSdkStaged = Boolean(process.env.QUA_HERMES_AOT_SDK_DIR)
+  || existsSync(join(REPO_ROOT, '.local/hermes-aot/sdk-manifest.json'))
 const RENDERER_SMOKE_JSON_PREFIX = 'Qua native renderer smoke json: '
 
 export async function createRealNativeJscBridge(
@@ -79,23 +71,10 @@ export async function createRealNativeJscBridge(
     ? await writeNativeTargetBundleManifest(options.targetBundleManifest)
     : undefined
   const manifestPath = options.targetBundleManifestPath || ownedManifestPath
-  const feature = options.cargoFeature ?? 'javascriptcore'
-  const cargoArgs = feature === 'javascriptcore'
-    ? NATIVE_JSC_CARGO_ARGS
-    : [
-        'run',
-        '--quiet',
-        '--manifest-path',
-        'packages/native/Cargo.toml',
-        '-p',
-        'quajs_native_app',
-        '--features',
-        feature,
-      ]
   const child = spawnNativeApp({
     QUA_NATIVE_JSC_BRIDGE: '1',
     ...(manifestPath ? { QUA_NATIVE_TARGET_BUNDLE_MANIFEST: manifestPath } : {}),
-  }, cargoArgs, feature === 'javascriptcore')
+  })
   const stderr: string[] = []
   const pending: PendingBridgeRequest<NativeHostApiResponse>[] = []
   const requests: NativeHostApiRequest[] = []
@@ -184,7 +163,7 @@ export async function createRealNativeProductBridge(
   const child = spawnNativeApp({
     QUA_NATIVE_PRODUCT_BRIDGE: '1',
     ...(manifestPath ? { QUA_NATIVE_TARGET_BUNDLE_MANIFEST: manifestPath } : {}),
-  }, NATIVE_PRODUCT_CARGO_ARGS)
+  })
   const stderr: string[] = []
   const pending: PendingBridgeRequest<NativeProductBridgeResponse>[] = []
   const requests: NativeProductBridgeRequest[] = []
@@ -286,14 +265,12 @@ export async function runNativeRendererSmokeFrame(frame: unknown): Promise<Recor
 
 function spawnNativeApp(
   extraEnv: Record<string, string>,
-  cargoArgs: string[] = NATIVE_JSC_CARGO_ARGS,
-  allowPrebuiltTestApp = true,
 ): ChildProcessWithoutNullStreams {
   const env = nativeAppEnv(extraEnv)
   // Allow a fixed, already-built test app so parallel feature builds cannot
   // replace the executable between Cargo finishing and the bridge starting.
-  const testApp = allowPrebuiltTestApp ? process.env.QUA_NATIVE_TEST_APP : undefined
-  return spawn(testApp || 'cargo', testApp ? [] : cargoArgs, {
+  const testApp = process.env.QUA_NATIVE_TEST_APP
+  return spawn(testApp || 'cargo', testApp ? [] : NATIVE_APP_CARGO_ARGS, {
     cwd: REPO_ROOT,
     env,
     stdio: ['pipe', 'pipe', 'pipe'],

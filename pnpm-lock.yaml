@@ -1429,15 +1429,9 @@ importers:
       '@quajs/quack':
         specifier: workspace:*
         version: link:../../build/quack
-      '@quajs/script-compiler':
-        specifier: workspace:*
-        version: link:../../build/script-compiler
       '@types/node':
         specifier: 'catalog:'
         version: 25.6.2
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.3
 
   packages/native/store-native:
     dependencies:

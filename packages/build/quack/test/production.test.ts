@@ -32,63 +32,31 @@ describe('native distribution configuration and signing', () => {
     expect(() => project({ macos: { signing: { mode: 'developer-id' } } })).toThrow('Invalid')
     expect(() => project({ macos: { signing: { mode: 'adhoc' }, notarization: { enabled: 'false' } } })).toThrow('Invalid')
   })
-  it('enforces AOT fail-closed on iOS and JIT-forbidden macOS distributions and omits cs.allow-jit in AOT signing', async () => {
-    expect(() => normalizeQuaProjectConfig({
-      schemaVersion: 1,
-      name: 'Game',
-      bundleId: 'dev.qua.game',
-      version: '1.0.0',
-      targets: { web: false, native: { platforms: ['ios'], distribution: { jsExecution: 'jit' } } },
-    })).toThrow('forbids runtime JIT')
-
-    expect(() => project({
-      jsExecution: 'jit',
-      macos: { signing: { mode: 'mac-app-store', identity: '3rd Party Mac Developer Application: Test' } },
-    })).toThrow('forbids runtime JIT')
-
-    expect(() => project({
-      jsExecution: 'jit',
-      macos: { signing: { mode: 'developer-id', identity: 'Developer ID Application: Test', allowJit: false } },
-    })).toThrow('forbids runtime JIT')
-
-    const root = await mkdtemp(join(tmpdir(), 'qua-aot-sign-'))
+  it('rejects settings it does not know instead of ignoring them', () => {
+    const signing = { mode: 'developer-id', identity: 'Developer ID Application: Test' }
+    expect(() => project({ jsExecution: 'jit' })).toThrow('Unknown targets.native.distribution settings: jsExecution.')
+    expect(() => project({ macos: { signing: { ...signing, allowJit: true } } })).toThrow('Unknown targets.native.distribution.macos.signing settings: allowJit.')
+  })
+  it('signs with the hardened runtime and no entitlements by default', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'qua-sign-'))
     temporary.push(root)
-    const aotCalls: string[][] = []
+    const calls: string[][] = []
     await signMacos(
       project({ macos: { signing: { mode: 'developer-id', identity: 'Developer ID Application: Test' } } }),
       root,
       join(root, 'Game.app'),
       async (cmd, args) => {
-        aotCalls.push([cmd, ...args])
+        calls.push([cmd, ...args])
         return ''
       },
-      undefined,
-      'aot',
     )
-    expect(aotCalls[0]).not.toContain('--entitlements')
-
-    let capturedPlist = ''
-    await signMacos(
-      project({ jsExecution: 'jit', macos: { signing: { mode: 'developer-id', identity: 'Developer ID Application: Test' } } }),
-      root,
-      join(root, 'Game.app'),
-      async (cmd, args) => {
-        const entIdx = args.indexOf('--entitlements')
-        if (cmd === 'codesign' && entIdx >= 0) {
-          capturedPlist = await readFile(args[entIdx + 1]!, 'utf8')
-        }
-        return ''
-      },
-      undefined,
-      'jit',
-    )
-    expect(capturedPlist).toContain('com.apple.security.cs.allow-jit')
+    expect(calls[0].join(' ')).toContain('--options runtime')
+    expect(calls[0]).not.toContain('--entitlements')
   })
   it('grants network access only to apps that list download servers', async () => {
     for (const origin of ['http://cdn.example.com', 'https://cdn.example.com/packages', 'https://cdn.example.com/', 'https://*', 'cdn.example.com', 'ftp://localhost', 7])
       expect(() => project({ downloadOrigins: [origin] }), String(origin)).toThrow('downloadOrigins')
     expect(() => project({ downloadOrigins: 'https://cdn.example.com' })).toThrow('downloadOrigins')
-    expect(() => project({ jsExecution: 'jit', downloadOrigins: ['https://cdn.example.com'] })).toThrow('Hermes bytecode')
     const origins = ['https://cdn.example.com', 'https://cdn.example.com:8443', 'http://127.0.0.1:8080']
     expect(project({ downloadOrigins: [...origins, origins[0]] }).targets.native!.distribution.downloadOrigins).toEqual(origins)
 
@@ -220,7 +188,7 @@ it('keeps the full Android portrait inside the launcher mask and mirrors the out
 })
 
 describe('iOS app metadata', () => {
-  it('uses the system JavaScriptCore deployment floor for both the app and compiled assets', async () => {
+  it('uses one deployment floor for both the app and compiled assets', async () => {
     const stage = await mkdtemp(join(tmpdir(), 'qua-ios-assets-'))
     temporary.push(stage)
     const app = 'Game.app'
@@ -337,7 +305,7 @@ export const loadTool = async (name: string) => await import(/* @vite-ignore */ 
   ssr: { noExternal: true },
   build: {
     ssr: ${JSON.stringify(join(projectDir, 'src/entry.ts'))},
-    rollupOptions: { output: [{ entryFileNames: 'native-app.mjs', chunkFileNames: '[name].mjs' }] },
+    rollupOptions: { output: [{ entryFileNames: 'custom-name.mjs', chunkFileNames: '[name].mjs' }] },
   },
 }
 `)

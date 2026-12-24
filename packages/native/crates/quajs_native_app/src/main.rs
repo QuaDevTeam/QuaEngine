@@ -8,7 +8,7 @@ mod font_backend;
 mod font_sync;
 #[cfg(any(test, feature = "image-decode"))]
 mod host_assets;
-#[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
+#[cfg(feature = "hermes-aot")]
 mod jsc_bridge;
 mod logging;
 mod packaged_app;
@@ -67,13 +67,6 @@ fn main() {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    if !packaged_app::enabled()
-        && std::env::args().nth(1).as_deref() == Some("--describe-mobile-distributions")
-    {
-        let distributions: serde_json::Value =
-            serde_json::from_str(quajs_native_runtime::MOBILE_JSC_DISTRIBUTIONS)?;
-        println!("{}", serde_json::json!({"mobileJsc": distributions}));
-    }
     packaged_app::initialize()?;
     if !packaged_app::enabled() {
         if env_flag_enabled("QUA_NATIVE_JSC_BRIDGE")
@@ -86,16 +79,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .into());
         }
 
-        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
+        #[cfg(feature = "hermes-aot")]
         if jsc_bridge::is_jsc_bridge_requested() {
             jsc_bridge::run_jsc_bridge_from_stdio()?;
             return Ok(());
         }
-        #[cfg(not(any(feature = "javascriptcore", feature = "hermes-aot")))]
+        #[cfg(not(feature = "hermes-aot"))]
         if std::env::var_os("QUA_NATIVE_JSC_BRIDGE").is_some() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
-                "Native JavaScriptCore bridge requires the javascriptcore or hermes-aot Cargo feature.",
+                "The JavaScript bridge requires the hermes-aot Cargo feature.",
             )
             .into());
         }

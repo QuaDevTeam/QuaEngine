@@ -81,7 +81,7 @@ export const DEMO_GAME_ACTIONS = [
   { id: 'title', label: '返回标题' },
 ] as const
 
-/** Shared chapter label and timestamp formatting, including JavaScriptCore without Intl. */
+/** Shared chapter label and timestamp formatting, including Hermes, which has no Intl. */
 export function demoChapterLabel(chapter: string) {
   const index = Number(chapter)
   return index === 0 ? '序章' : index === 8 ? '尾声' : `第${'一二三四五六七'[index - 1] || index}章`

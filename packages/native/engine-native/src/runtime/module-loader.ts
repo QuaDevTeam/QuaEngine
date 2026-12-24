@@ -82,14 +82,6 @@ interface NativeRuntimeModuleRecordWithVariants {
   variants?: Record<string, NativeRuntimeModuleVariantRecord>
 }
 
-interface NativeRuntimeModuleRecordWithNativeJscMetadata {
-  metadata?: {
-    nativeJsc?: {
-      imports?: readonly (string | { assetName?: string, module?: string, path?: string, relativePath?: string })[]
-    }
-  }
-}
-
 export interface NativeRuntimeModuleEvaluationContext {
   assetName: string
   bundleName: string
@@ -594,9 +586,7 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
       targetPackageId: ctx.package.id,
       locale: ctx.locale,
     })
-    const isHbc = isHermesBytecodeModuleAsset(assetName)
-    const code = isHbc ? '' : new TextDecoder().decode(asset.data)
-    const moduleGraph = isHbc ? undefined : await loadNativeJscModuleGraph(record, kind, ctx)
+    const code = isHermesBytecodeModuleAsset(assetName) ? '' : new TextDecoder().decode(asset.data)
     const request = createNativeJscEvaluationRequest({
       assetName,
       bundleName: ctx.bundle.bundleName,
@@ -604,7 +594,6 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
       code,
       kind: toJscRuntimeModuleKind(kind),
       limits: options.limits,
-      moduleGraph,
       packageId: ctx.package.id,
     })
     const loaded = await evaluator({
@@ -655,53 +644,6 @@ function resolveNativeRuntimeModuleEvaluator(
   if (!evaluator)
     throw new Error(`Native runtime requires an evaluator for ${executionMode} execution.`)
   return evaluator
-}
-
-async function loadNativeJscModuleGraph(
-  record: NativeRuntimeModuleRecord,
-  kind: NativeRuntimeModuleKind,
-  ctx: RuntimeModuleLoadContext,
-): Promise<NativeJscEvaluationRequest['moduleGraph']> {
-  const assetNames = getNativeJscModuleGraphAssetNames(record, kind)
-  if (assetNames.length === 0) {
-    return undefined
-  }
-  const modules: NonNullable<NativeJscEvaluationRequest['moduleGraph']> = []
-  const seen = new Set<string>()
-  for (const assetName of assetNames) {
-    if (seen.has(assetName))
-      continue
-    seen.add(assetName)
-    const asset = await ctx.assets.getAsset('scripts', assetName, {
-      bundleName: ctx.bundle.bundleName,
-      ...(ctx.bundle.bundleVersionKey && { bundleVersionKey: ctx.bundle.bundleVersionKey }),
-      targetPackageId: ctx.package.id,
-      locale: ctx.locale,
-    })
-    modules.push({
-      assetName,
-      bundleName: ctx.bundle.bundleName,
-      packageId: ctx.package.id,
-      kind: toJscRuntimeModuleKind(kind),
-      code: new TextDecoder().decode(asset.data),
-      bytes: Array.from(asset.data),
-    })
-  }
-  return modules
-}
-
-function getNativeJscModuleGraphAssetNames(
-  record: NativeRuntimeModuleRecord,
-  kind: NativeRuntimeModuleKind,
-): string[] {
-  const imports = (record as NativeRuntimeModuleRecordWithNativeJscMetadata).metadata?.nativeJsc?.imports || []
-  return imports.map((entry, index) => {
-    const assetName = typeof entry === 'string'
-      ? entry
-      : entry.assetName || entry.module || entry.path || entry.relativePath || ''
-    assertNativeRuntimeModuleAssetName(assetName, kind, `metadata.nativeJsc.imports.${index}`)
-    return assetName
-  })
 }
 
 function toJscRuntimeModuleKind(kind: NativeRuntimeModuleKind): NativeJscRuntimeModuleKind {

@@ -47,7 +47,7 @@ impl ApplicationHandler for NativeWindowSmokeApp {
             if let Some(control) = &self.control {
                 control.take_wake_pending();
             }
-            #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
+            #[cfg(feature = "hermes-aot")]
             self.ingest_jsc_pipeline_updates(event_loop);
             if event_loop.exiting() {
                 return;
@@ -74,7 +74,7 @@ impl ApplicationHandler for NativeWindowSmokeApp {
         {
             self.request_redraw();
         }
-        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
+        #[cfg(feature = "hermes-aot")]
         {
             self.ingest_jsc_pipeline_updates(event_loop);
             if event_loop.exiting() {
@@ -416,7 +416,7 @@ impl ApplicationHandler for NativeWindowSmokeApp {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.maintain_image_memory();
-        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
+        #[cfg(feature = "hermes-aot")]
         self.ingest_jsc_pipeline_updates(event_loop);
         if event_loop.exiting() {
             return;
@@ -463,7 +463,7 @@ impl NativeWindowSmokeApp {
         if !self.can_draw() || self.demo_e2e.is_finished() {
             return false;
         }
-        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
+        #[cfg(feature = "hermes-aot")]
         if self.jsc_product.is_some() {
             let product_needs_frames = self
                 .product_shell

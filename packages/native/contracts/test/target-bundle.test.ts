@@ -229,45 +229,10 @@ describe('target bundle manifest validation', () => {
     ]))
   })
 
-  it('validates Hermes AOT runtime versions and blocks iOS JIT target bundle manifests fail-closed', () => {
+  it('reads the bytecode version from a Hermes runtime version', () => {
     expect(isHermesAotRuntimeVersion('hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100')).toBe(true)
     expect(extractHermesBytecodeVersion('hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100')).toBe(100)
-    expect(isHermesAotRuntimeVersion('javascriptcore-macos-system;javascriptcore-c-api-1')).toBe(false)
-
-    const validIosAot = validateTargetBundleManifest(targetBundleManifest({
-      platform: 'ios',
-      nativeRuntime: {
-        ...targetBundleManifest().nativeRuntime!,
-        jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100',
-        executionMode: 'aot',
-      },
-    }))
-    expect(validIosAot.ok).toBe(true)
-
-    const forbiddenIosJit = validateTargetBundleManifest(targetBundleManifest({
-      platform: 'ios',
-      nativeRuntime: {
-        ...targetBundleManifest().nativeRuntime!,
-        jscVersion: 'javascriptcore-ios-system;javascriptcore-c-api-1',
-        executionMode: 'jit',
-      },
-    }))
-    expect(forbiddenIosJit.ok).toBe(false)
-    expect(forbiddenIosJit.diagnostics).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        code: 'TARGET_BUNDLE_NATIVE_RUNTIME_FIELD_INVALID',
-        field: 'executionMode',
-      }),
-    ]))
-
-    const mismatchedAot = validateTargetBundleManifest(targetBundleManifest({
-      platform: 'macos',
-      nativeRuntime: {
-        ...targetBundleManifest().nativeRuntime!,
-        jscVersion: 'javascriptcore-macos-system;javascriptcore-c-api-1',
-        executionMode: 'aot',
-      },
-    }))
-    expect(mismatchedAot.ok).toBe(false)
+    for (const version of ['unsupported', 'hermes-static-d660d29e;hermes-aot-c-api-4', 'hermes-static-;hermes-aot-c-api-4;hbc-100', 'other-static-1;hermes-aot-c-api-4;hbc-100'])
+      expect(isHermesAotRuntimeVersion(version), version).toBe(false)
   })
 })

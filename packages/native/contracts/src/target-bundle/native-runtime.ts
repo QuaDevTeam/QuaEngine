@@ -6,7 +6,6 @@ export interface CreateTargetBundleNativeRuntimeInfoInput {
   nativeRuntimeVersion: string
   assetAdapterVersion: string
   storeAdapterVersion: string
-  executionMode?: 'aot' | 'jit'
 }
 
 export function createTargetBundleNativeRuntimeInfo(
@@ -17,6 +16,5 @@ export function createTargetBundleNativeRuntimeInfo(
     nativeRuntimeVersion: input.nativeRuntimeVersion,
     assetAdapterVersion: input.assetAdapterVersion,
     storeAdapterVersion: input.storeAdapterVersion,
-    ...(input.executionMode !== undefined ? { executionMode: input.executionMode } : {}),
   }
 }

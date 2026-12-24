@@ -826,7 +826,7 @@ fn handle_cdp_request(
             "product": "QuaEngine Native Renderer",
             "revision": "0",
             "userAgent": "QuaEngine Native CDP",
-            "jsVersion": "JavaScriptCore",
+            "jsVersion": "Hermes",
         }))),
         "Target.getTargets" => Some(Ok(json!({
             "targetInfos": [target_info_json()],

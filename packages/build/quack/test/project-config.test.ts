@@ -15,6 +15,7 @@ import {
   WEB_TARGET_BOOTSTRAP,
 } from '@quajs/native-contracts'
 import { afterEach, describe, expect, it } from 'vitest'
+import { HERMES_AOT_PIN } from '../src/production/hermes-bytecode'
 import {
   createQuaProjectAssetTargets,
   createQuaProjectNativeArtifactPlans,
@@ -25,7 +26,7 @@ import {
   loadQuaProjectConfig,
   mergeQuaProjectAssetTargets,
   normalizeQuaProjectConfig,
-  QUA_NATIVE_JSC_CARGO_FEATURE,
+  QUA_NATIVE_HERMES_AOT_CARGO_FEATURE,
   QUA_NATIVE_TARGET_BUNDLE_MANIFEST_FILE,
   QUA_TARGET_BUNDLE_MANIFEST_FILE,
   syncQuaProjectCocos,
@@ -322,7 +323,7 @@ describe('qua project config', () => {
             icon: 'assets/app/icon.png',
           },
           build: {
-            features: `native-window ${QUA_NATIVE_JSC_CARGO_FEATURE} ${QUA_NATIVE_JSC_CARGO_FEATURE}`,
+            features: `native-window ${QUA_NATIVE_HERMES_AOT_CARGO_FEATURE} ${QUA_NATIVE_HERMES_AOT_CARGO_FEATURE}`,
           },
         },
       },
@@ -341,7 +342,7 @@ describe('qua project config', () => {
         icon: 'assets/app/icon.png',
       },
       build: {
-        cargoFeatures: ['native-window', QUA_NATIVE_JSC_CARGO_FEATURE],
+        cargoFeatures: ['native-window', QUA_NATIVE_HERMES_AOT_CARGO_FEATURE],
       },
     })
   })
@@ -368,7 +369,7 @@ describe('qua project config', () => {
           },
           build: {
             hardening: true,
-            cargoFeatures: ['native-window', QUA_NATIVE_JSC_CARGO_FEATURE],
+            cargoFeatures: ['native-window', QUA_NATIVE_HERMES_AOT_CARGO_FEATURE],
           },
         },
       },
@@ -401,7 +402,7 @@ describe('qua project config', () => {
       },
       build: {
         hardening: true,
-        cargoFeatures: ['native-window', QUA_NATIVE_JSC_CARGO_FEATURE],
+        cargoFeatures: ['native-window', QUA_NATIVE_HERMES_AOT_CARGO_FEATURE],
       },
     })
     expect(new Set(plans.map(plan => plan.versionSegment))).toEqual(new Set(['1.2.3-beta-build-42']))
@@ -421,7 +422,7 @@ describe('qua project config', () => {
           platforms: ['macos'],
           profiles: ['release'],
           outputDir: 'dist/native-apps',
-          build: nativeJscBuild(),
+          build: nativeEngineBuild(),
           app: {
             icon: 'assets/app/AppIcon.icns',
           },
@@ -469,7 +470,7 @@ describe('qua project config', () => {
       selectedCorePluginFamily: 'native-core',
       selectedCoreAdapters: NATIVE_TARGET_BOOTSTRAP.coreAdapters,
       nativeRuntime: {
-        jscVersion: '2025-04-26',
+        jscVersion: HERMES_AOT_PIN.runtimeVersion,
         nativeRuntimeVersion: '0.1.0',
         assetAdapterVersion: '0.1.0',
         storeAdapterVersion: '0.1.0',
@@ -491,7 +492,7 @@ describe('qua project config', () => {
     })
   })
 
-  it('requires javascriptcore Cargo feature when a native artifact declares JavaScriptCore support', () => {
+  it('requires the hermes-aot Cargo feature when a native artifact declares a JavaScript engine', () => {
     const project = normalizeQuaProjectConfig({
       ...createProjectConfig(),
       targets: {
@@ -515,10 +516,10 @@ describe('qua project config', () => {
         '@quajs/pipeline',
         ...NATIVE_TARGET_BOOTSTRAP.coreAdapters,
       ],
-    })).toThrow(`targets.native.build.cargoFeatures does not include "${QUA_NATIVE_JSC_CARGO_FEATURE}"`)
+    })).toThrow(`targets.native.build.cargoFeatures does not include "${QUA_NATIVE_HERMES_AOT_CARGO_FEATURE}"`)
   })
 
-  it('allows no-JavaScriptCore native artifacts to emit unsupported JavaScriptCore runtime metadata', () => {
+  it('lets native artifacts without a JavaScript engine declare it unsupported', () => {
     const project = normalizeQuaProjectConfig({
       ...createProjectConfig(),
       targets: {
@@ -558,7 +559,7 @@ describe('qua project config', () => {
           platforms: ['macos'],
           profiles: ['release'],
           outputDir: 'dist/native-apps',
-          build: nativeJscBuild(),
+          build: nativeEngineBuild(),
           app: {
             icon: 'assets/app/AppIcon.icns',
           },
@@ -611,7 +612,7 @@ describe('qua project config', () => {
           platforms: ['macos'],
           profiles: ['release'],
           outputDir: join(root, 'dist/native-apps'),
-          build: nativeJscBuild(),
+          build: nativeEngineBuild(),
           app: {
             icon: 'assets/app/AppIcon.icns',
           },
@@ -640,7 +641,7 @@ describe('qua project config', () => {
       targetCoreResolver: 'native-core-resolver',
       selectedCorePluginFamily: 'native-core',
       nativeRuntime: {
-        jscVersion: '2025-04-26',
+        jscVersion: HERMES_AOT_PIN.runtimeVersion,
         nativeRuntimeVersion: '0.1.0',
         assetAdapterVersion: '0.1.0',
         storeAdapterVersion: '0.1.0',
@@ -663,7 +664,7 @@ describe('qua project config', () => {
           platforms: ['macos'],
           profiles: ['release'],
           outputDir: join(root, 'dist/native-apps'),
-          build: nativeJscBuild(),
+          build: nativeEngineBuild(),
           app: {
             icon: 'assets/app/AppIcon.icns',
           },
@@ -707,7 +708,7 @@ describe('qua project config', () => {
           platforms: ['macos'],
           profiles: ['debug'],
           outputDir: join(root, 'dist/native-apps'),
-          build: nativeJscBuild(),
+          build: nativeEngineBuild(),
           app: {
             icon: 'assets/app/AppIcon.icns',
           },
@@ -751,7 +752,7 @@ describe('qua project config', () => {
           platforms: ['macos'],
           profiles: ['release'],
           outputDir: join(root, 'dist/native-apps'),
-          build: nativeJscBuild(),
+          build: nativeEngineBuild(),
           app: {
             icon: 'assets/app/AppIcon.icns',
           },
@@ -1233,7 +1234,7 @@ function createTestNativeRuntimeInfo(overrides: Partial<{
   storeAdapterVersion: string
 }> = {}) {
   return createTargetBundleNativeRuntimeInfo({
-    jscVersion: '2025-04-26',
+    jscVersion: HERMES_AOT_PIN.runtimeVersion,
     nativeRuntimeVersion: '0.1.0',
     assetAdapterVersion: '0.1.0',
     storeAdapterVersion: '0.1.0',
@@ -1241,8 +1242,8 @@ function createTestNativeRuntimeInfo(overrides: Partial<{
   })
 }
 
-function nativeJscBuild() {
-  return { cargoFeatures: [QUA_NATIVE_JSC_CARGO_FEATURE] }
+function nativeEngineBuild() {
+  return { cargoFeatures: [QUA_NATIVE_HERMES_AOT_CARGO_FEATURE] }
 }
 
 function createTargetBundleManifestFixture(target: QuaTargetBootstrap): TargetBundleManifest {

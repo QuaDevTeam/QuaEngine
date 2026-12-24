@@ -9,7 +9,6 @@ export function nativeAssetTargetForPlatform(target: AssetBundleTarget | undefin
   return { ...target, nativeTextures: { ...target.nativeTextures, format } } satisfies AssetBundleTarget
 }
 
-export const QUA_NATIVE_JSC_CARGO_FEATURE = 'javascriptcore'
 export const QUA_NATIVE_HERMES_AOT_CARGO_FEATURE = 'hermes-aot'
 
 export interface QuaProjectNativeBuildConfig extends Record<string, unknown> {
@@ -18,8 +17,7 @@ export interface QuaProjectNativeBuildConfig extends Record<string, unknown> {
   cargoManifest?: string
   cargoPackage?: string
   viteConfig?: string
-  appAsset?: string
-  /** Exact QPK member paths needed before the first project frame. The app script is included automatically. */
+  /** Exact QPK member paths needed before the first project frame. */
   startupAssets?: string[]
   /** Library business factory exporting bootstrap(services); independent of the application entry. */
   embeddedEntry?: string
@@ -29,7 +27,7 @@ export interface QuaProjectNativeBuildConfig extends Record<string, unknown> {
 
 export function normalizeQuaProjectNativeBuildConfig(value: unknown): QuaProjectNativeBuildConfig {
   const record = asRecord(value) || {}
-  for (const key of ['cargoManifest', 'cargoPackage', 'viteConfig', 'appAsset', 'workspaceConfig', 'embeddedEntry', 'embeddedViteConfig']) {
+  for (const key of ['cargoManifest', 'cargoPackage', 'viteConfig', 'workspaceConfig', 'embeddedEntry', 'embeddedViteConfig']) {
     const entry = record[key]
     if (entry !== undefined && (typeof entry !== 'string' || !entry.trim() || [...entry].some(character => character.charCodeAt(0) < 32)))
       throw new Error(`targets.native.build.${key} must be a nonempty string without control characters.`)

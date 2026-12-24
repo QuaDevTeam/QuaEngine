@@ -14,13 +14,7 @@ export default defineConfig({
   ssr: { noExternal: true },
   build: {
     ssr: resolve(root, 'src/targets/native/main.ts'),
-    outDir: resolve(root, 'assets/scripts'),
-    emptyOutDir: false,
-    rollupOptions: {
-      output: {
-        entryFileNames: 'native-app.mjs',
-        codeSplitting: false,
-      },
-    },
+    // Quack replaces the output with one bytecode file. This is for checking the build on its own.
+    outDir: resolve(root, '.generated/native-app'),
   },
 })

@@ -64,14 +64,11 @@ export interface QuaNativeRendererInfo {
   capabilities: readonly RendererTargetCapability[]
 }
 
-export type QuaNativeJsExecutionMode = 'aot' | 'jit'
-
 export interface QuaNativeRuntimeInfo {
   jscVersion: string
   nativeRuntimeVersion: string
   assetAdapterVersion: string
   storeAdapterVersion: string
-  executionMode?: QuaNativeJsExecutionMode
 }
 
 export interface QuaNativeHostInfo {

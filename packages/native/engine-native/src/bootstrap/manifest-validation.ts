@@ -7,8 +7,6 @@ import type {
   TargetBundleNativeRuntimeInfo,
 } from '@quajs/native-contracts'
 import {
-  areNativeJscVersionsCompatible,
-  isHermesAotRuntimeVersion,
   validateExclusiveTargetBootstrap,
   validateTargetBundleManifest,
 } from '@quajs/native-contracts'
@@ -113,23 +111,9 @@ export function checkNativeRuntimeManifestCompatibility(
   if (!manifestRuntime)
     return diagnostics
 
-  if (!areNativeJscVersionsCompatible(manifestRuntime.jscVersion, hostInfo.runtime.jscVersion)) {
+  if (manifestRuntime.jscVersion !== hostInfo.runtime.jscVersion) {
     diagnostics.push(
-      `Native target bundle manifest JavaScriptCore version "${manifestRuntime.jscVersion}" does not match host JavaScriptCore version "${hostInfo.runtime.jscVersion}".`,
-    )
-  }
-  if (
-    manifestRuntime.executionMode !== undefined
-    && hostInfo.runtime.executionMode !== undefined
-    && manifestRuntime.executionMode !== hostInfo.runtime.executionMode
-  ) {
-    diagnostics.push(
-      `Native target bundle manifest executionMode "${manifestRuntime.executionMode}" does not match host executionMode "${hostInfo.runtime.executionMode}".`,
-    )
-  }
-  if (manifestRuntime.executionMode === 'aot' && !isHermesAotRuntimeVersion(hostInfo.runtime.jscVersion)) {
-    diagnostics.push(
-      `Native target bundle manifest executionMode "aot" requires a Hermes AOT host runtime, not "${hostInfo.runtime.jscVersion}".`,
+      `Native target bundle manifest JavaScript engine "${manifestRuntime.jscVersion}" does not match host JavaScript engine "${hostInfo.runtime.jscVersion}".`,
     )
   }
   if (manifestRuntime.nativeRuntimeVersion !== hostInfo.runtime.nativeRuntimeVersion) {

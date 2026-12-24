@@ -5,20 +5,15 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use winit::event_loop::EventLoopProxy;
 
-#[cfg(feature = "hermes-aot")]
-use quajs_native_runtime::HermesAotEvaluator as ActiveProductEvaluator;
-#[cfg(all(not(feature = "hermes-aot"), feature = "javascriptcore"))]
-use quajs_native_runtime::JavaScriptCoreEvaluator as ActiveProductEvaluator;
 use quajs_native_runtime::{
-    InMemoryNativeHostApi, JscEvaluationRequest, JscModuleEvaluator, JscModuleExportCallRequest,
-    JscPipelineMessage, JscRuntimeModuleKind, JscRuntimeModuleRecord, JscSandboxLimits,
-    NativeAssetReadRequest, NativeHostApi, NativeMountedBundleInfo, NativeRendererIntent,
+    HermesAotEvaluator, InMemoryNativeHostApi, JscModuleEvaluator, JscModuleExportCallRequest,
+    JscPipelineMessage, JscSandboxLimits, NativeHostApi, NativeMountedBundleInfo,
+    NativeRendererIntent,
 };
 
 use super::error::NativeWindowSmokeError;
 
 mod product_storage;
-#[cfg(feature = "hermes-aot")]
 mod resident_host;
 
 /// Path of the Hermes bytecode that a development window runs. Packaged apps ignore it.
@@ -56,7 +51,6 @@ pub(super) struct JscPipelineUpdate {
 /// A runtime package the app mounted or unmounted. The window thread owns the assets the
 /// renderer reads, so it applies the change.
 #[derive(Clone, Debug)]
-#[cfg_attr(not(feature = "hermes-aot"), allow(dead_code))]
 pub(super) enum RuntimeBundleChange {
     Mount {
         bundle: NativeMountedBundleInfo,
@@ -93,35 +87,21 @@ struct JscPipelineBatch {
 }
 
 struct JscProductModule {
-    evaluator: ActiveProductEvaluator,
+    evaluator: HermesAotEvaluator,
     namespace_id: String,
     bundle_changes: Arc<Mutex<Vec<RuntimeBundleChange>>>,
 }
 
-enum JscProductSource {
-    /// JavaScript text in a packaged app that runs on JavaScriptCore.
-    Asset(JscProductAsset),
-    #[cfg(feature = "hermes-aot")]
-    Bytecode {
-        bytes: std::borrow::Cow<'static, [u8]>,
-        /// Missing in a development window, which keeps its state in memory.
-        packaged: Option<PackagedServices>,
-    },
+struct JscProductSource {
+    bytecode: std::borrow::Cow<'static, [u8]>,
+    /// Missing in a development window, which keeps its state in memory.
+    packaged: Option<PackagedServices>,
 }
 
-#[cfg(feature = "hermes-aot")]
 struct PackagedServices {
     storage_path: std::path::PathBuf,
     host: Box<resident_host::ResidentHost>,
     bundle_changes: Arc<Mutex<Vec<RuntimeBundleChange>>>,
-}
-
-struct JscProductAsset {
-    asset_name: String,
-    bundle_name: String,
-    code: String,
-    bytes: Vec<u8>,
-    storage_path: std::path::PathBuf,
 }
 
 impl NativeWindowJscProduct {
@@ -132,56 +112,12 @@ impl NativeWindowJscProduct {
     where
         H: NativeHostApi,
     {
-        let source = if let Some(delivery) = crate::packaged_app::config()
-            .and_then(|app| app.app_delivery.as_ref())
-            .filter(|delivery| delivery.mode == crate::packaged_app::HERMES_BYTECODE_DELIVERY)
-        {
-            #[cfg(feature = "hermes-aot")]
-            {
-                let storage_path = product_storage::directory().ok_or_else(|| {
-                    NativeWindowSmokeError::new("Missing application data directory.")
-                })?;
-                let bundle_changes = Arc::new(Mutex::new(Vec::new()));
-                JscProductSource::Bytecode {
-                    bytes: crate::packaged_app::embedded_bytecode(
-                        delivery.sha256.as_deref().unwrap_or_default(),
-                    )
-                    .map_err(NativeWindowSmokeError::new)?
-                    .into(),
-                    packaged: Some(PackagedServices {
-                        host: Box::new(
-                            resident_host::ResidentHost::new(
-                                host,
-                                storage_path.with_file_name("qua-packages"),
-                                crate::packaged_app::config()
-                                    .map(|app| app.download_origins.clone())
-                                    .unwrap_or_default(),
-                                bundle_changes.clone(),
-                            )
-                            .map_err(NativeWindowSmokeError::new)?,
-                        ),
-                        bundle_changes,
-                        storage_path,
-                    }),
-                }
-            }
-            #[cfg(not(feature = "hermes-aot"))]
-            {
-                let _ = delivery;
-                return Err(NativeWindowSmokeError::new(
-                    "Packaged Hermes bytecode requires the hermes-aot runtime feature.",
-                ));
-            }
-        } else if let Some(app) = crate::packaged_app::config() {
-            let Some(asset_url) = &app.app_asset else {
-                return Ok(None);
-            };
-            JscProductSource::Asset(load_product_asset(host, asset_url)?)
-        } else {
-            let Some(path) = std::env::var_os(WINDOW_DEV_APP_BYTECODE_ENV) else {
-                return Ok(None);
-            };
+        let source = if let Some(app) = crate::packaged_app::config() {
+            packaged_source(host, app)?
+        } else if let Some(path) = std::env::var_os(WINDOW_DEV_APP_BYTECODE_ENV) {
             development_source(std::path::Path::new(&path))?
+        } else {
+            return Ok(None);
         };
         let latest = Arc::new(RwLock::new(JscProductSnapshot::default()));
         let pipeline_sequence = Arc::new(AtomicU64::new(0));
@@ -410,64 +346,29 @@ fn run_jsc_product_worker(
 
 impl JscProductModule {
     fn load(source: JscProductSource) -> Result<Self, NativeWindowSmokeError> {
-        let mut evaluator = ActiveProductEvaluator::new().map_err(jsc_error)?;
-        let storage_path = match &source {
-            JscProductSource::Asset(asset) => Some(asset.storage_path.clone()),
-            #[cfg(feature = "hermes-aot")]
-            JscProductSource::Bytecode { packaged, .. } => packaged
-                .as_ref()
-                .map(|services| services.storage_path.clone()),
-        };
-        if let Some(path) = storage_path {
-            let mut store = product_storage::ProductStorage::open(&path).map_err(|error| {
-                NativeWindowSmokeError::new(format!("Product storage: {error}"))
-            })?;
+        let mut evaluator = HermesAotEvaluator::new().map_err(jsc_error)?;
+        let mut bundle_changes = Arc::default();
+        if let Some(mut services) = source.packaged {
+            bundle_changes = services.bundle_changes;
+            let mut store = product_storage::ProductStorage::open(&services.storage_path)
+                .map_err(|error| NativeWindowSmokeError::new(format!("Product storage: {error}")))?;
             evaluator
                 .install_product_storage(move |op, key, value| store.call(op, key, value))
                 .map_err(jsc_error)?;
+            evaluator
+                .install_host_service(move |request, bytes| services.host.call(request, bytes))
+                .map_err(jsc_error)?;
+            evaluator
+                .install_resident_bytecode_loader()
+                .map_err(jsc_error)?;
         }
-        let (response, bundle_changes) = match source {
-            JscProductSource::Asset(asset) => (
-                evaluator
-                    .evaluate_module(&JscEvaluationRequest {
-                        module: JscRuntimeModuleRecord {
-                            asset_name: asset.asset_name,
-                            bundle_name: asset.bundle_name,
-                            package_id: "demo.native.app".to_string(),
-                            kind: JscRuntimeModuleKind::Script,
-                            code: asset.code,
-                            bytes: asset.bytes,
-                        },
-                        module_graph: Vec::new(),
-                        limits: JscSandboxLimits::default(),
-                    })
-                    .map_err(jsc_error)?,
-                Arc::default(),
-            ),
-            #[cfg(feature = "hermes-aot")]
-            JscProductSource::Bytecode { bytes, packaged } => {
-                let mut bundle_changes = Arc::default();
-                if let Some(mut services) = packaged {
-                    bundle_changes = services.bundle_changes;
-                    evaluator
-                        .install_host_service(move |request, bytes| {
-                            services.host.call(request, bytes)
-                        })
-                        .map_err(jsc_error)?;
-                    evaluator
-                        .install_resident_bytecode_loader()
-                        .map_err(jsc_error)?;
-                }
-                let response = evaluator
-                    .evaluate_resident_bytecode(
-                        bytes,
-                        "qua.native.aot",
-                        &JscSandboxLimits::default(),
-                    )
-                    .map_err(jsc_error)?;
-                (response, bundle_changes)
-            }
-        };
+        let response = evaluator
+            .evaluate_resident_bytecode(
+                source.bytecode,
+                "qua.native.aot",
+                &JscSandboxLimits::default(),
+            )
+            .map_err(jsc_error)?;
         let namespace_id = response.module_namespace_id.ok_or_else(|| {
             NativeWindowSmokeError::new("Native app did not return a namespace id.")
         })?;
@@ -535,61 +436,42 @@ impl JscProductModule {
     }
 }
 
-#[cfg(feature = "hermes-aot")]
+fn packaged_source<H>(
+    host: &H,
+    app: &crate::packaged_app::PackagedApp,
+) -> Result<JscProductSource, NativeWindowSmokeError>
+where
+    H: NativeHostApi,
+{
+    let storage_path = product_storage::directory()
+        .ok_or_else(|| NativeWindowSmokeError::new("Missing application data directory."))?;
+    let bundle_changes = Arc::new(Mutex::new(Vec::new()));
+    let resident_host = resident_host::ResidentHost::new(
+        host,
+        storage_path.with_file_name("qua-packages"),
+        app.download_origins.clone(),
+        bundle_changes.clone(),
+    )
+    .map_err(NativeWindowSmokeError::new)?;
+    Ok(JscProductSource {
+        bytecode: crate::packaged_app::embedded_bytecode(&app.app_bytecode_sha256)
+            .map_err(NativeWindowSmokeError::new)?
+            .into(),
+        packaged: Some(PackagedServices {
+            storage_path,
+            host: Box::new(resident_host),
+            bundle_changes,
+        }),
+    })
+}
+
 fn development_source(path: &std::path::Path) -> Result<JscProductSource, NativeWindowSmokeError> {
     let bytes = std::fs::read(path).map_err(|error| {
         NativeWindowSmokeError::new(format!("Cannot read {}: {error}.", path.display()))
     })?;
-    Ok(JscProductSource::Bytecode {
-        bytes: bytes.into(),
+    Ok(JscProductSource {
+        bytecode: bytes.into(),
         packaged: None,
-    })
-}
-
-#[cfg(not(feature = "hermes-aot"))]
-fn development_source(_path: &std::path::Path) -> Result<JscProductSource, NativeWindowSmokeError> {
-    Err(NativeWindowSmokeError::new(format!(
-        "{WINDOW_DEV_APP_BYTECODE_ENV} needs an executable built with the hermes-aot feature."
-    )))
-}
-
-fn load_product_asset<H>(
-    host: &H,
-    asset_url: &str,
-) -> Result<JscProductAsset, NativeWindowSmokeError>
-where
-    H: NativeHostApi,
-{
-    let mounted_bundles = host.list_mounted_bundles().map_err(host_error)?;
-    // Use an unscoped read (`bundle_name: None`) so `InMemoryNativeHostApi`
-    // resolves `asset_owners` to the eager `startup.qpk` override (or whichever
-    // bundle actually owns `appAsset`) without forcing synchronous verification
-    // of deferred `content-*.qpk` archives at launch.
-    let bytes = host
-        .read_asset_bytes(&NativeAssetReadRequest {
-            url: asset_url.to_string(),
-            bundle_name: None,
-            asset_id: None,
-        })
-        .map_err(host_error)?;
-    let code = String::from_utf8(bytes.clone()).map_err(|error| {
-        NativeWindowSmokeError::new(format!(
-            "Native app asset {asset_url} is not UTF-8: {error}."
-        ))
-    })?;
-    Ok(JscProductAsset {
-        storage_path: product_storage::directory()
-            .ok_or_else(|| NativeWindowSmokeError::new("Missing application data directory."))?,
-        asset_name: asset_url
-            .strip_prefix("assets/")
-            .unwrap_or(asset_url)
-            .to_string(),
-        bundle_name: mounted_bundles
-            .last()
-            .map(|bundle| bundle.name.clone())
-            .unwrap_or_else(|| "native-app".to_string()),
-        code,
-        bytes,
     })
 }
 
@@ -674,69 +556,4 @@ fn jsc_error(error: quajs_native_runtime::JscEvaluationError) -> NativeWindowSmo
         Some(detail) => format!("Native app failed: {} {detail}", error.message),
         None => format!("Native app failed: {}", error.message),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
-
-    use quajs_native_runtime::{
-        InMemoryNativeHostApi, NativeHostApiError, NativeMountedBundleInfo,
-    };
-
-    use crate::startup::{compile_time_native_app_config, create_native_startup_host_info};
-
-    use super::load_product_asset;
-
-    #[test]
-    fn load_product_asset_prefers_eager_startup_bundle_without_opening_deferred_content() {
-        let host_info = create_native_startup_host_info(compile_time_native_app_config(), None)
-            .expect("host info should build");
-        let deferred_loads = Arc::new(AtomicUsize::new(0));
-        let deferred_counter = deferred_loads.clone();
-        let host = InMemoryNativeHostApi::new(host_info)
-            .with_deferred_bundle(
-                NativeMountedBundleInfo {
-                    name: "main-native-dev".to_string(),
-                    logical_name: Some("main".to_string()),
-                    version: Some(1),
-                    hash: None,
-                    runtime_package_id: None,
-                },
-                &[
-                    "assets/scripts/native-app.mjs".to_string(),
-                    "assets/images/bg.webp".to_string(),
-                ],
-                None,
-                move || {
-                    deferred_counter.fetch_add(1, Ordering::SeqCst);
-                    Err(NativeHostApiError::InvalidRequest(
-                        "deferred bundle must not load during eager startup".to_string(),
-                    ))
-                },
-            )
-            .with_bundle_assets(
-                NativeMountedBundleInfo {
-                    name: "qua-startup-native-dev".to_string(),
-                    logical_name: Some("qua-startup".to_string()),
-                    version: Some(1),
-                    hash: None,
-                    runtime_package_id: None,
-                },
-                vec![(
-                    "assets/scripts/native-app.mjs".to_string(),
-                    b"export function bootstrap() { return true; }".to_vec(),
-                )],
-                None,
-            );
-
-        let asset = load_product_asset(&host, "assets/scripts/native-app.mjs")
-            .expect("eager startup bundle should satisfy appAsset");
-
-        assert_eq!(deferred_loads.load(Ordering::SeqCst), 0);
-        assert_eq!(asset.asset_name, "scripts/native-app.mjs");
-        assert_eq!(asset.bundle_name, "qua-startup-native-dev");
-        assert_eq!(asset.code, "export function bootstrap() { return true; }");
-    }
 }

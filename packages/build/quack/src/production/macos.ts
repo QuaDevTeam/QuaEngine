@@ -45,7 +45,6 @@ export async function signMacos(
   app: string,
   run: BuildRunner,
   onProgress?: QuaProductionProgressListener,
-  jsExecution: 'aot' | 'jit' = 'aot',
 ): Promise<{ signing: 'adhoc' | 'developer-id' | 'mac-app-store', notarized: boolean }> {
   const progress = productionProgress(onProgress)
   progress('sign', 'running')
@@ -55,7 +54,6 @@ export async function signMacos(
   const args = ['--force', '--sign', identity]
   if (signing === 'developer-id' || signing === 'mac-app-store') {
     args.push('--options', 'runtime', '--timestamp')
-    const requiresJitEntitlement = jsExecution === 'jit' || config?.signing?.allowJit === true
     if (config?.signing?.entitlements) {
       args.push('--entitlements', resolve(root, config.signing.entitlements))
     }
@@ -63,12 +61,6 @@ export async function signMacos(
       const entitlements = join(app, '..', 'entitlements.plist')
       const network = project.targets.native!.distribution.downloadOrigins ? '<key>com.apple.security.network.client</key><true/>' : ''
       await writeFile(entitlements, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/>${network}</dict></plist>`)
-      args.push('--entitlements', entitlements)
-    }
-    else if (requiresJitEntitlement) {
-      // System JavaScriptCore's JIT requires this under hardened runtime; Hermes AOT omits it.
-      const entitlements = join(app, '..', 'entitlements.plist')
-      await writeFile(entitlements, '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>')
       args.push('--entitlements', entitlements)
     }
   }

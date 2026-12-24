@@ -1,20 +1,11 @@
 import type { NativeTextureOptions } from './core/types'
 
-export type QuaNativeDistributionJsExecution = 'aot' | 'jit' | 'auto'
-
 export type QuaNativeDistributionPlatform = 'macos' | 'windows' | 'linux' | 'ios' | 'ios-simulator' | 'android'
 
 export interface QuaProjectNativeDistribution {
   /**
-   * Production JavaScript execution mode across Native targets.
-   * Defaults to `'aot'` (Hermes bytecode compiled during the build, no JIT).
-   * `'auto'` also selects `'aot'`. `'jit'` is strictly rejected on JIT-forbidden platforms
-   * (`ios`, `ios-simulator`, and `macos` with `mac-app-store` or `allowJit: false`).
-   */
-  jsExecution?: QuaNativeDistributionJsExecution
-  /**
    * Servers a packaged app may download runtime packages from, such as `https://cdn.example.com`.
-   * Requires Hermes bytecode. Adds the network permission on Android and for the Mac App Store.
+   * Adds the network permission on Android and for the Mac App Store.
    */
   downloadOrigins?: string[]
   /** Override the common texture settings for desktop release packages. */
@@ -26,39 +17,10 @@ export interface QuaProjectNativeDistribution {
       mode: 'adhoc' | 'developer-id' | 'mac-app-store'
       identity?: string
       entitlements?: string
-      allowJit?: boolean
     }
     /** A profile previously stored with xcrun notarytool store-credentials. */
     notarization?: { enabled: boolean, keychainProfile?: string }
   }
-}
-
-export function isNativePlatformJitForbidden(
-  platform: QuaNativeDistributionPlatform,
-  distribution?: QuaProjectNativeDistribution,
-): boolean {
-  if (platform === 'ios' || platform === 'ios-simulator')
-    return true
-  if (platform === 'macos') {
-    const signing = distribution?.macos?.signing
-    if (signing?.mode === 'mac-app-store' || signing?.allowJit === false)
-      return true
-  }
-  return false
-}
-
-export function resolveNativeDistributionJsExecution(
-  platform: QuaNativeDistributionPlatform,
-  distribution?: QuaProjectNativeDistribution,
-): 'aot' | 'jit' {
-  const requested = distribution?.jsExecution ?? 'aot'
-  const resolved = requested === 'auto' ? 'aot' : requested
-  if (resolved === 'jit' && isNativePlatformJitForbidden(platform, distribution)) {
-    throw new Error(
-      `Native ${platform} distribution forbids runtime JIT execution; use targets.native.distribution.jsExecution: "aot".`,
-    )
-  }
-  return resolved
 }
 
 function isDownloadOrigin(value: unknown): boolean {
@@ -68,18 +30,22 @@ function isDownloadOrigin(value: unknown): boolean {
   return origin === value && !hostname.includes('*') && (protocol === 'https:' || (protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(hostname)))
 }
 
+function rejectUnknownSettings(path: string, value: object, known: readonly string[]): void {
+  const unknown = Object.keys(value).filter(key => !known.includes(key))
+  if (unknown.length)
+    throw new Error(`Unknown ${path} settings: ${unknown.join(', ')}.`)
+}
+
 export function normalizeNativeDistribution(value: unknown): QuaProjectNativeDistribution {
   if (value === undefined)
     return {}
   const fail = (): never => {
-    throw new Error('Invalid targets.native.distribution: use jsExecution, downloadOrigins, desktopTextures, or macos with signing and notarization settings.')
+    throw new Error('Invalid targets.native.distribution: use downloadOrigins, desktopTextures, or macos with signing and notarization settings.')
   }
   if (!value || typeof value !== 'object' || Array.isArray(value))
     return fail()
-  const { macos, desktopTextures, jsExecution, downloadOrigins } = value as QuaProjectNativeDistribution
-  if (jsExecution !== undefined && !['aot', 'jit', 'auto'].includes(jsExecution)) {
-    throw new Error('Invalid targets.native.distribution.jsExecution. Expected "aot", "jit", or "auto".')
-  }
+  rejectUnknownSettings('targets.native.distribution', value, ['downloadOrigins', 'desktopTextures', 'macos'])
+  const { macos, desktopTextures, downloadOrigins } = value as QuaProjectNativeDistribution
   if (desktopTextures !== undefined && (!desktopTextures || !['auto', 'astc', 'bc7'].includes(desktopTextures.format)
     || (desktopTextures.ktx !== undefined && (typeof desktopTextures.ktx !== 'string' || !desktopTextures.ktx.trim()))
     || (desktopTextures.paths !== undefined && (!Array.isArray(desktopTextures.paths) || desktopTextures.paths.some(path => typeof path !== 'string' || !path))))) {
@@ -88,11 +54,8 @@ export function normalizeNativeDistribution(value: unknown): QuaProjectNativeDis
   if (downloadOrigins !== undefined) {
     if (!Array.isArray(downloadOrigins) || !downloadOrigins.every(isDownloadOrigin))
       throw new Error('Invalid targets.native.distribution.downloadOrigins. List origins without a path, such as "https://cdn.example.com". Plain http is accepted for localhost only.')
-    if (downloadOrigins.length && jsExecution === 'jit')
-      throw new Error('targets.native.distribution.downloadOrigins needs Hermes bytecode; remove jsExecution: "jit".')
   }
   const base: QuaProjectNativeDistribution = {
-    ...(jsExecution !== undefined ? { jsExecution } : {}),
     ...(downloadOrigins?.length ? { downloadOrigins: [...new Set(downloadOrigins)] } : {}),
     ...(desktopTextures ? { desktopTextures } : {}),
   }
@@ -112,10 +75,7 @@ export function normalizeNativeDistribution(value: unknown): QuaProjectNativeDis
       return fail()
     if ((signing.mode === 'developer-id' || signing.mode === 'mac-app-store') && (!signing.identity || signing.identity === '-'))
       return fail()
-    if (signing.allowJit !== undefined && typeof signing.allowJit !== 'boolean')
-      return fail()
-    if (signing.mode === 'mac-app-store' && signing.allowJit === true)
-      throw new Error('Mac App Store signing forbids com.apple.security.cs.allow-jit; use Hermes AOT.')
+    rejectUnknownSettings('targets.native.distribution.macos.signing', signing, ['mode', 'identity', 'entitlements'])
   }
   if (notarization && typeof notarization.enabled !== 'boolean')
     return fail()
@@ -129,7 +89,6 @@ export function normalizeNativeDistribution(value: unknown): QuaProjectNativeDis
         mode: signing.mode,
         identity: signing.identity,
         entitlements: signing.entitlements,
-        ...(signing.allowJit !== undefined ? { allowJit: signing.allowJit } : {}),
       },
       notarization: notarization && {
         enabled: notarization.enabled,

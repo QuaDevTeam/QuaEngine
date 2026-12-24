@@ -20,18 +20,12 @@ pub struct NativeHostInfoBuilder {
     native_runtime_version: String,
     asset_adapter_version: String,
     store_adapter_version: String,
-    execution_mode: Option<String>,
     capabilities: Vec<RendererCapability>,
 }
 
 impl NativeHostInfoBuilder {
     pub fn new(app_name: impl Into<String>, bundle_id: impl Into<String>) -> Self {
         let package_version = env!("CARGO_PKG_VERSION").to_string();
-        let default_execution_mode = if cfg!(feature = "hermes-aot") {
-            Some("aot".to_string())
-        } else {
-            None
-        };
         Self {
             app_name: app_name.into(),
             bundle_id: bundle_id.into(),
@@ -46,7 +40,6 @@ impl NativeHostInfoBuilder {
             native_runtime_version: package_version.clone(),
             asset_adapter_version: package_version.clone(),
             store_adapter_version: package_version,
-            execution_mode: default_execution_mode,
             capabilities: Vec::new(),
         }
     }
@@ -106,11 +99,6 @@ impl NativeHostInfoBuilder {
         self
     }
 
-    pub fn execution_mode(mut self, mode: Option<impl Into<String>>) -> Self {
-        self.execution_mode = mode.map(Into::into);
-        self
-    }
-
     pub fn capabilities(mut self, capabilities: Vec<RendererCapability>) -> Self {
         self.capabilities = capabilities;
         self
@@ -140,7 +128,6 @@ impl NativeHostInfoBuilder {
                 native_runtime_version: self.native_runtime_version,
                 asset_adapter_version: self.asset_adapter_version,
                 store_adapter_version: self.store_adapter_version,
-                execution_mode: self.execution_mode,
             },
         }
     }

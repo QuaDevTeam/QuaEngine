@@ -20,17 +20,12 @@ fn binary_runs_renderer_smoke_frame_from_projection_json() {
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Qua native host ready: renderer="));
-    #[cfg(not(any(feature = "javascriptcore", feature = "hermes-aot")))]
+    #[cfg(not(feature = "hermes-aot"))]
     assert!(stdout.contains("\"jscVersion\":\"unsupported\""));
     #[cfg(feature = "hermes-aot")]
     {
         assert!(stdout.contains("\"jscVersion\":\"hermes-static-"));
         assert!(stdout.contains("hermes-aot-c-api-4"));
-    }
-    #[cfg(all(not(feature = "hermes-aot"), feature = "javascriptcore"))]
-    {
-        assert!(stdout.contains("\"jscVersion\":\"javascriptcore-"));
-        assert!(stdout.contains("javascriptcore-c-api-1"));
     }
     assert!(stdout.contains("Qua native renderer smoke: revision=1 passes="));
     assert!(stdout.contains("missingResources=0"));

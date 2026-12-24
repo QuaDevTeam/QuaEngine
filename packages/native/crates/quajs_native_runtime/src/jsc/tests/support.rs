@@ -10,7 +10,6 @@ pub(super) fn request_for_asset(asset_name: &str, bytes: Vec<u8>) -> JscEvaluati
             code: String::new(),
             bytes,
         },
-        module_graph: Vec::new(),
         limits: JscSandboxLimits::default(),
     }
 }

@@ -90,7 +90,7 @@ export async function buildEmbeddedNative(root: string, output: string, project:
   await mkdir(join(output, 'qua'))
   for (const definition of workspace.getBundlesBuildOrder()) {
     options.signal?.throwIfAborted()
-    await new QuackBundler(workspace.createBundleConfig(definition.name, { output: join(output, 'qua', `${definition.name}.qpk`), format: 'qpk', assetTargets: [], assetTarget: createQuaProjectNativeAssetTarget(native, 'macos'), plugins: [new AssetPipelinePlugin()], ignore: ['**/native-app.mjs'], compression: { algorithm: 'none' }, encryption: { enabled: false, algorithm: 'none' }, versioning: { bundleVersion: 1, buildNumber, incrementVersion: false } })).bundle(definition.name)
+    await new QuackBundler(workspace.createBundleConfig(definition.name, { output: join(output, 'qua', `${definition.name}.qpk`), format: 'qpk', assetTargets: [], assetTarget: createQuaProjectNativeAssetTarget(native, 'macos'), plugins: [new AssetPipelinePlugin()], compression: { algorithm: 'none' }, encryption: { enabled: false, algorithm: 'none' }, versioning: { bundleVersion: 1, buildNumber, incrementVersion: false } })).bundle(definition.name)
     const file = (await readdir(join(output, 'qua'))).find(file => file.startsWith(`${definition.name}.`) && file.endsWith('.qpk'))
     if (!file)
       throw new Error('Missing Native library QPK')

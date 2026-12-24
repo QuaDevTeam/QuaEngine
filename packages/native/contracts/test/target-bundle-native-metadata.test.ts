@@ -1,10 +1,8 @@
 import type { TargetBundleManifest } from '../src'
 import { describe, expect, it } from 'vitest'
 import {
-  areNativeJscVersionsCompatible,
   createTargetBundleNativeRendererInfo,
   createTargetBundleNativeRuntimeInfo,
-  extractNativeJscBridgeAbi,
   validateTargetBundleManifest,
 } from '../src'
 import {
@@ -58,7 +56,7 @@ describe('target bundle native metadata validation', () => {
 
   it('creates native runtime manifest metadata from host runtime info', () => {
     expect(nativeRuntimeInfo()).toEqual({
-      jscVersion: '2025-04-26',
+      jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100',
       nativeRuntimeVersion: '0.1.0',
       assetAdapterVersion: '0.1.0',
       storeAdapterVersion: '0.1.0',
@@ -350,34 +348,5 @@ describe('target bundle native metadata validation', () => {
         value: 'tvos',
       }),
     ]))
-  })
-
-  it('compares JavaScriptCore runtime versions by availability and bridge ABI', () => {
-    expect(extractNativeJscBridgeAbi('javascriptcore-22625.2.8.11.9;javascriptcore-c-api-1')).toBe('javascriptcore-c-api-1')
-    expect(extractNativeJscBridgeAbi('unsupported')).toBeUndefined()
-    expect(extractNativeJscBridgeAbi('stale-jsc')).toBeUndefined()
-
-    expect(areNativeJscVersionsCompatible(
-      'javascriptcore-22625.2.8.11.9;javascriptcore-c-api-1',
-      'javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1',
-    )).toBe(true)
-    expect(areNativeJscVersionsCompatible(
-      'javascriptcore-bun-webkit-aaf3f80b;javascriptcore-c-api-1',
-      'javascriptcore-bun-webkit-6ef83cb6;javascriptcore-c-api-1',
-    )).toBe(true)
-    expect(areNativeJscVersionsCompatible('unsupported', 'unsupported')).toBe(true)
-
-    expect(areNativeJscVersionsCompatible(
-      'javascriptcore-22625.2.8.11.9;javascriptcore-c-api-1',
-      'javascriptcore-22626.1.17.11.6;javascriptcore-c-api-2',
-    )).toBe(false)
-    expect(areNativeJscVersionsCompatible(
-      'javascriptcore-22625.2.8.11.9;javascriptcore-c-api-1',
-      'unsupported',
-    )).toBe(false)
-    expect(areNativeJscVersionsCompatible(
-      'stale-jsc',
-      'javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1',
-    )).toBe(false)
   })
 })

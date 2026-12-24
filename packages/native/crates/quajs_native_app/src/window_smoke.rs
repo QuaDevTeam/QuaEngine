@@ -13,13 +13,13 @@ mod frame_composer;
 mod gamepads;
 mod input;
 mod inspector;
-#[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
+#[cfg(feature = "hermes-aot")]
 mod jsc_product;
 mod memory_budget;
 mod metrics;
 mod performance;
 mod performance_hud;
-#[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
+#[cfg(feature = "hermes-aot")]
 mod projection_worker;
 mod report;
 mod report_builder;

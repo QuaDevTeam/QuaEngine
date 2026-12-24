@@ -9,58 +9,6 @@ fn reports_explicit_jsc_runtime_version() {
 }
 
 #[test]
-fn checks_jsc_version_compatibility_by_availability_and_bridge_abi() {
-    assert_eq!(
-        extract_jsc_bridge_abi("javascriptcore-22625.2.8.11.9;javascriptcore-c-api-1"),
-        Some("javascriptcore-c-api-1")
-    );
-    assert_eq!(extract_jsc_bridge_abi("unsupported"), None);
-    assert_eq!(extract_jsc_bridge_abi("stale-jsc"), None);
-    assert_eq!(
-        extract_jsc_bridge_abi("javascriptcore-;javascriptcore-c-api-1"),
-        None
-    );
-    assert_eq!(
-        extract_jsc_bridge_abi("javascriptcore-22626.1;javascriptcore-c-api-"),
-        None
-    );
-
-    assert!(are_jsc_runtime_versions_compatible(
-        "javascriptcore-22625.2.8.11.9;javascriptcore-c-api-1",
-        "javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1"
-    ));
-    assert!(are_jsc_runtime_versions_compatible(
-        "javascriptcore-bun-webkit-aaf3f80b;javascriptcore-c-api-1",
-        "javascriptcore-bun-webkit-6ef83cb6;javascriptcore-c-api-1"
-    ));
-    assert!(are_jsc_runtime_versions_compatible(
-        "javascriptcore-gtk-2.44.1;javascriptcore-c-api-1",
-        "javascriptcore-gtk-2.46.2;javascriptcore-c-api-1"
-    ));
-    assert!(are_jsc_runtime_versions_compatible(
-        "unsupported",
-        "unsupported"
-    ));
-
-    assert!(!are_jsc_runtime_versions_compatible(
-        "javascriptcore-22625.2.8.11.9;javascriptcore-c-api-1",
-        "javascriptcore-22626.1.17.11.6;javascriptcore-c-api-2"
-    ));
-    assert!(!are_jsc_runtime_versions_compatible(
-        "javascriptcore-22625.2.8.11.9;javascriptcore-c-api-1",
-        "unsupported"
-    ));
-    assert!(!are_jsc_runtime_versions_compatible(
-        "unsupported",
-        "javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1"
-    ));
-    assert!(!are_jsc_runtime_versions_compatible(
-        "stale-jsc",
-        "javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1"
-    ));
-}
-
-#[test]
 fn serializes_jsc_evaluation_request_with_ts_field_names() {
     let request = JscEvaluationRequest {
         module: JscRuntimeModuleRecord {
@@ -71,14 +19,6 @@ fn serializes_jsc_evaluation_request_with_ts_field_names() {
             code: "export default function opening() {}".to_string(),
             bytes: vec![1, 2, 3],
         },
-        module_graph: vec![JscRuntimeModuleRecord {
-            asset_name: "scripts/helper.js".to_string(),
-            bundle_name: "runtime.chapter.native-ui".to_string(),
-            package_id: "runtime.chapter.native-ui".to_string(),
-            kind: JscRuntimeModuleKind::Script,
-            code: "export const helper = true".to_string(),
-            bytes: vec![4, 5, 6],
-        }],
         limits: JscSandboxLimits::default(),
     };
 
@@ -88,11 +28,6 @@ fn serializes_jsc_evaluation_request_with_ts_field_names() {
     assert_eq!(json["module"]["bundleName"], "runtime.chapter.native-ui");
     assert_eq!(json["module"]["packageId"], "runtime.chapter.native-ui");
     assert_eq!(json["module"]["kind"], "script");
-    assert_eq!(json["moduleGraph"][0]["assetName"], "scripts/helper.js");
-    assert_eq!(
-        json["moduleGraph"][0]["bytes"],
-        serde_json::json!([4, 5, 6])
-    );
     assert_eq!(json["limits"]["maxModuleBytes"], 4 * 1024 * 1024);
 }
 

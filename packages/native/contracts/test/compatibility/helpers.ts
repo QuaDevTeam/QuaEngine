@@ -76,7 +76,7 @@ export function createHostInfo(
       ...overrides,
     },
     runtime: {
-      jscVersion: '2025-04-26',
+      jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100',
       nativeRuntimeVersion: '0.1.0',
       assetAdapterVersion: '0.1.0',
       storeAdapterVersion: '0.1.0',

@@ -79,14 +79,13 @@ export async function buildIosApp(project: NormalizedQuaProjectConfig, stage: st
   return relative
 }
 
-export async function androidTools(env: NodeJS.ProcessEnv, app: Native['app'], jsExecution: 'aot' | 'jit' = 'aot') {
+export async function androidTools(env: NodeJS.ProcessEnv, app: Native['app']) {
   if (!/^[A-Z]\w*(?:\.[A-Z]\w*)+$/iu.test(app.bundleId) || !/^\d+$/u.test(app.buildNumber) || Number(app.buildNumber) < 1 || Number(app.buildNumber) > 2100000000)
     throw new Error('Android requires a Java package name and integer app.buildNumber in 1..2100000000.')
   const sdk = env.ANDROID_HOME ?? env.ANDROID_SDK_ROOT
   const ndk = env.ANDROID_NDK_HOME
-  const jsc = env.QUA_ANDROID_JSC_LIB_DIR
-  if (!sdk || !ndk || (jsExecution === 'jit' && !jsc))
-    throw new Error(jsExecution === 'jit' ? 'Android JIT requires ANDROID_HOME, ANDROID_NDK_HOME and QUA_ANDROID_JSC_LIB_DIR.' : 'Android requires ANDROID_HOME and ANDROID_NDK_HOME.')
+  if (!sdk || !ndk)
+    throw new Error('Android requires ANDROID_HOME and ANDROID_NDK_HOME.')
   if (!['darwin', 'linux'].includes(process.platform))
     throw new Error('Android cross-packaging uses a macOS or Linux NDK host.')
   const toolchain = join(ndk, 'toolchains/llvm/prebuilt', process.platform === 'darwin' ? 'darwin-x86_64' : 'linux-x86_64')
@@ -94,13 +93,12 @@ export async function androidTools(env: NodeJS.ProcessEnv, app: Native['app'], j
   const cxx = `${cc}++`
   const tools = join(sdk, 'build-tools/35.0.0')
   const jar = join(sdk, 'platforms/android-35/android.jar')
-  const jscLibrary = jsExecution === 'jit' && jsc ? join(jsc, 'libjsc.so') : undefined
   const cppLibrary = join(toolchain, 'sysroot/usr/lib/aarch64-linux-android/libc++_shared.so')
-  for (const path of [cc, cxx, jar, ...(jscLibrary ? [jscLibrary] : []), cppLibrary, join(tools, 'aapt2'), join(tools, 'zipalign')]) {
+  for (const path of [cc, cxx, jar, cppLibrary, join(tools, 'aapt2'), join(tools, 'zipalign')]) {
     if (!await stat(path).then(s => s.isFile()).catch(() => false))
       throw new Error(`Missing Android build dependency: ${path}`)
   }
-  return { tools, jar, jscLibrary, cppLibrary, readElf: join(toolchain, 'bin/llvm-readelf'), compileEnv: {
+  return { tools, jar, cppLibrary, readElf: join(toolchain, 'bin/llvm-readelf'), compileEnv: {
     CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: cc,
     CC_aarch64_linux_android: cc,
     CXX_aarch64_linux_android: cxx,
@@ -150,9 +148,7 @@ export async function buildAndroidApk(project: NormalizedQuaProjectConfig, stage
   await run(aapt, ['compile', '--dir', res, '-o', flat])
   await run(aapt, ['link', '-o', unaligned, '--manifest', manifest, '-I', sdk.jar, '-A', join(stage, 'apk-assets'), '-0', 'qpk', flat])
   await copyFile(library, join(libs, 'libquajs_native.so'))
-  if (sdk.jscLibrary)
-    await copyFile(sdk.jscLibrary, join(libs, 'libjsc.so'))
-  const dynamic = await run(sdk.readElf, ['--dynamic-table', library, ...(sdk.jscLibrary ? [sdk.jscLibrary] : [])])
+  const dynamic = await run(sdk.readElf, ['--dynamic-table', library])
   if (/\(NEEDED\).*\[libc\+\+_shared\.so\]/u.test(dynamic))
     await copyFile(sdk.cppLibrary, join(libs, basename(sdk.cppLibrary)))
   const jar = env.JAVA_HOME ? join(env.JAVA_HOME, 'bin/jar') : 'jar'

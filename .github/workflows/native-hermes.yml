@@ -25,5 +25,10 @@ jobs:
       - uses: ./.github/actions/hermes-sdk
       - name: Test the Native runtime
         run: cargo test --locked --manifest-path packages/native/Cargo.toml -p quajs_native_runtime --features hermes-aot --lib
+      - name: Test the Native app's host bridge and startup
+        run: cargo test --locked --manifest-path packages/native/Cargo.toml -p quajs_native_app --features hermes-aot
+      - name: Build the Windows window and audio integration
+        if: runner.os == 'Windows'
+        run: cargo build --locked --manifest-path packages/native/Cargo.toml -p quajs_native_app --features native-window,native-audio-rodio,hermes-aot
       - name: Test the VM that Godot and Unity share
         run: cargo test --locked --manifest-path packages/platform/scene-runtime/native/Cargo.toml --no-default-features --features hermes

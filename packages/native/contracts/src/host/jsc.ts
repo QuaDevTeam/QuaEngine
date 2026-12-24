@@ -71,7 +71,7 @@ export interface NativeJscRuntimeModuleRecord {
 export interface NativeJscSandboxLimits {
   maxModuleBytes: number
   /**
-   * Optional CPU execution budget per entry into JSC in milliseconds.
+   * Optional CPU execution budget per entry into the JavaScript engine in milliseconds.
    * `0` disables the hard execution-time watchdog (recommended default for trusted/generative runtime packages).
    * Positive integers (`1..=60_000`) enforce a hard interrupt limit for untrusted sandboxes.
    */
@@ -80,7 +80,6 @@ export interface NativeJscSandboxLimits {
 
 export interface NativeJscEvaluationRequest {
   module: NativeJscRuntimeModuleRecord
-  moduleGraph?: NativeJscRuntimeModuleRecord[]
   limits: NativeJscSandboxLimits
 }
 
@@ -269,7 +268,6 @@ export interface CreateNativeJscEvaluationRequestInput {
   kind: NativeJscRuntimeModuleKind
   code: string
   bytes: Uint8Array
-  moduleGraph?: readonly NativeJscRuntimeModuleRecord[]
   limits?: Partial<NativeJscSandboxLimits>
 }
 
@@ -285,7 +283,6 @@ export function createNativeJscEvaluationRequest(
       code: input.code,
       bytes: nativeBytesToWire(input.bytes),
     },
-    ...(input.moduleGraph?.length ? { moduleGraph: input.moduleGraph.map(module => ({ ...module })) } : {}),
     limits: {
       ...DEFAULT_NATIVE_JSC_SANDBOX_LIMITS,
       ...(input.limits || {}),
@@ -649,65 +646,6 @@ export function validateNativeJscEvaluationRequest(
   const maxModuleBytes = request.limits.maxModuleBytes
   collectJscModuleByteLimitErrors(errors, assetName, 'module bytes', request.module.bytes.length, maxModuleBytes)
   collectJscModuleByteLimitErrors(errors, assetName, 'code bytes', utf8ByteLength(request.module.code), maxModuleBytes)
-
-  const moduleGraph = request.moduleGraph || []
-  const seenGraphAssets = new Set<string>()
-  for (const graphModule of moduleGraph) {
-    const graphAssetName = graphModule.assetName
-    if (seenGraphAssets.has(graphAssetName)) {
-      errors.push({
-        code: 'forbiddenAssetName',
-        assetName: graphAssetName,
-        message: `Native JavaScriptCore module graph contains duplicate assetName "${graphAssetName}".`,
-      })
-    }
-    seenGraphAssets.add(graphAssetName)
-    if (stripAssetReferenceSuffix(graphAssetName) === stripAssetReferenceSuffix(assetName)) {
-      errors.push({
-        code: 'forbiddenAssetName',
-        assetName: graphAssetName,
-        message: `Native JavaScriptCore module graph asset "${graphAssetName}" must not duplicate the entry module assetName.`,
-      })
-    }
-    if (graphModule.packageId !== request.module.packageId || graphModule.bundleName !== request.module.bundleName) {
-      errors.push({
-        code: 'forbiddenAssetName',
-        assetName: graphAssetName,
-        message: `Native JavaScriptCore module graph asset "${graphAssetName}" must belong to the same runtime package and bundle as the entry module.`,
-      })
-    }
-    if (!graphAssetName) {
-      errors.push({
-        code: 'missingAssetName',
-        message: 'Native JavaScriptCore module graph entries require package-relative assetName values.',
-      })
-    }
-    else {
-      if (isForbiddenNativeJscModuleAssetName(graphAssetName)) {
-        errors.push({
-          code: 'forbiddenAssetName',
-          assetName: graphAssetName,
-          message: `Native JavaScriptCore module graph assetName "${graphAssetName}" must be package-relative and use forward-slash package paths.`,
-        })
-      }
-      if (isForbiddenNativePayload(graphAssetName, forbiddenExtensions)) {
-        errors.push({
-          code: 'forbiddenNativePayload',
-          assetName: graphAssetName,
-          message: `Native JavaScriptCore module graph assetName "${graphAssetName}" must not reference a native payload.`,
-        })
-      }
-      if (!isNativeJscModuleAsset(graphAssetName)) {
-        errors.push({
-          code: 'unsupportedModuleAsset',
-          assetName: graphAssetName,
-          message: `Native JavaScriptCore module graph assetName "${graphAssetName}" must reference a JavaScript or Hermes bytecode module asset (.js, .mjs, .cjs, or .hbc).`,
-        })
-      }
-    }
-    collectJscModuleByteLimitErrors(errors, graphAssetName, 'module graph bytes', graphModule.bytes.length, maxModuleBytes)
-    collectJscModuleByteLimitErrors(errors, graphAssetName, 'module graph code bytes', utf8ByteLength(graphModule.code), maxModuleBytes)
-  }
 
   return {
     ok: errors.length === 0,

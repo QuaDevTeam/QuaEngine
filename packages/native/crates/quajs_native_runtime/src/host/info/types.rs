@@ -70,8 +70,6 @@ pub struct NativeRuntimeInfo {
     pub native_runtime_version: String,
     pub asset_adapter_version: String,
     pub store_adapter_version: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub execution_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
