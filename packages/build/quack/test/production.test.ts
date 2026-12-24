@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { buildNativeHermesBytecode, HERMES_AOT_PIN, resolveNativeRustTarget, verifyHermesAotSdk } from '../src/production/hermes-bytecode'
 import { exportIosDeviceIpa } from '../src/production/ios-export'
 import { macosInfoPlist, signMacos } from '../src/production/macos'
-import { buildIosApp, writeAndroidIcon } from '../src/production/mobile'
+import { androidManifest, buildIosApp, writeAndroidIcon } from '../src/production/mobile'
 import { buildRunner, productionEnvironment } from '../src/production/process'
 import { normalizeQuaProjectConfig } from '../src/project'
 import { buildRuntimePackageBuffer } from '../src/runtime-package'
@@ -83,6 +83,32 @@ describe('native distribution configuration and signing', () => {
       'jit',
     )
     expect(capturedPlist).toContain('com.apple.security.cs.allow-jit')
+  })
+  it('grants network access only to apps that list download servers', async () => {
+    for (const origin of ['http://cdn.example.com', 'https://cdn.example.com/packages', 'https://cdn.example.com/', 'https://*', 'cdn.example.com', 'ftp://localhost', 7])
+      expect(() => project({ downloadOrigins: [origin] }), String(origin)).toThrow('downloadOrigins')
+    expect(() => project({ downloadOrigins: 'https://cdn.example.com' })).toThrow('downloadOrigins')
+    expect(() => project({ jsExecution: 'jit', downloadOrigins: ['https://cdn.example.com'] })).toThrow('Hermes bytecode')
+    const origins = ['https://cdn.example.com', 'https://cdn.example.com:8443', 'http://127.0.0.1:8080']
+    expect(project({ downloadOrigins: [...origins, origins[0]] }).targets.native!.distribution.downloadOrigins).toEqual(origins)
+
+    const root = await mkdtemp(join(tmpdir(), 'qua-network-'))
+    temporary.push(root)
+    const macos = { signing: { mode: 'mac-app-store', identity: '3rd Party Mac Developer Application: Test' } }
+    for (const downloadOrigins of [undefined, [], origins]) {
+      const config = project({ macos, downloadOrigins })
+      let entitlements = ''
+      await signMacos(config, root, join(root, 'Game.app'), async (_, args) => {
+        const index = args.indexOf('--entitlements')
+        if (index >= 0)
+          entitlements = await readFile(args[index + 1]!, 'utf8')
+        return ''
+      })
+      expect(entitlements).toContain('com.apple.security.app-sandbox')
+      const granted = Boolean(downloadOrigins?.length)
+      expect(entitlements.includes('com.apple.security.network.client')).toBe(granted)
+      expect(androidManifest(config).includes('android.permission.INTERNET')).toBe(granted)
+    }
   })
   it('emits and P-384 v2-signs precompiled Hermes .hbc variants for dynamic Runtime QPKs', async () => {
     const keys = generateP384KeyPair()

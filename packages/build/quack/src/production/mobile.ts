@@ -121,25 +121,29 @@ export async function writeAndroidIcon(res: string, icon: string): Promise<void>
 </adaptive-icon>`)
 }
 
-export async function buildAndroidApk(project: NormalizedQuaProjectConfig, stage: string, icon: string, library: string, sdk: Awaited<ReturnType<typeof androidTools>>, run: BuildRunner, env: NodeJS.ProcessEnv): Promise<string> {
+export function androidManifest(project: NormalizedQuaProjectConfig): string {
   const native = project.targets.native!
-  const work = join(stage, 'android-work')
-  const res = join(work, 'res')
-  const libs = join(work, 'lib/arm64-v8a')
-  await writeAndroidIcon(res, icon)
-  await mkdir(libs, { recursive: true })
-  const manifest = join(work, 'AndroidManifest.xml')
-  await writeFile(manifest, `<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${xml(native.app.bundleId)}" android:versionCode="${Number(native.app.buildNumber)}" android:versionName="${xml(native.app.version)}">
+  return `<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${xml(native.app.bundleId)}" android:versionCode="${Number(native.app.buildNumber)}" android:versionName="${xml(native.app.version)}">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
   <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00401000" android:required="true"/>
-  <uses-feature android:name="android.hardware.gamepad" android:required="false"/>
+  <uses-feature android:name="android.hardware.gamepad" android:required="false"/>${native.distribution.downloadOrigins ? '\n  <uses-permission android:name="android.permission.INTERNET"/>' : ''}
   <application android:hasCode="false" android:label="${xml(project.name)}" android:icon="@mipmap/icon" android:roundIcon="@mipmap/icon" android:extractNativeLibs="false">
     <activity android:name="android.app.NativeActivity" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" android:screenOrientation="${portrait(native) ? 'sensorPortrait' : 'sensorLandscape'}" android:configChanges="orientation|keyboardHidden|keyboard|screenSize|density|screenLayout|uiMode">
       <meta-data android:name="android.app.lib_name" android:value="quajs_native"/>
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
   </application>
-</manifest>`)
+</manifest>`
+}
+
+export async function buildAndroidApk(project: NormalizedQuaProjectConfig, stage: string, icon: string, library: string, sdk: Awaited<ReturnType<typeof androidTools>>, run: BuildRunner, env: NodeJS.ProcessEnv): Promise<string> {
+  const work = join(stage, 'android-work')
+  const res = join(work, 'res')
+  const libs = join(work, 'lib/arm64-v8a')
+  await writeAndroidIcon(res, icon)
+  await mkdir(libs, { recursive: true })
+  const manifest = join(work, 'AndroidManifest.xml')
+  await writeFile(manifest, androidManifest(project))
   const aapt = join(sdk.tools, 'aapt2')
   const flat = join(work, 'compiled.zip')
   const unaligned = join(work, 'base.apk')

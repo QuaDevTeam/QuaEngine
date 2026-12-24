@@ -46,7 +46,7 @@ When retiring an earlier mechanic, UI panel, or branch in a live or generative g
 - Browser `Blob`, object URL, dynamic `import()`, and WebCrypto handling stays in `@quajs/security-web` and Web adapters; engine core receives `runtimeModuleLoader` and `trustPolicy` by injection.
 - With a strict CSP, a manifest entry can name a same-origin `module` URL instead of using Blob modules. The loader runs it only when that file, and every file it imports relatively, equals the one in the verified package. Use a separate URL for each package version.
 - A manifest may declare compatibility for multiple platforms, but activation evaluates only the block for the active build target. Runtime packages cannot install another target's core or override Native host capability declarations.
-- A packaged Native app loads signed packages from its `qua-packages` data folder with `resolveNativeResidentHost`, `createNativeResidentAssetsAdapter` and `createNativeResidentRuntimeAdapters`. This needs the default `jsExecution: aot`. See [Native bytecode runtime](/docs/en/design/native-aot-runtime).
+- A packaged Native app loads signed packages with `resolveNativeResidentHost`, `createNativeResidentAssetsAdapter` and `createNativeResidentRuntimeAdapters`, from its `qua-packages` data folder by name or from a server by URL. List each server in `targets.native.distribution.downloadOrigins`. This needs the default `jsExecution: aot`. See [Native bytecode runtime](/docs/en/design/native-aot-runtime).
 - The [Godot target](/docs/en/platforms/godot) currently supports build-time static QPKs only and rejects dynamic Runtime Packages and executable modules; regenerate the project after content updates.
 
 ## Base-game upgrades and in-place hot migration

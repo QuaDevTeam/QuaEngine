@@ -23,6 +23,10 @@ pub(crate) struct PackagedApp {
     pub app_asset: Option<String>,
     #[serde(default)]
     pub app_delivery: Option<PackagedAppDelivery>,
+    /// Servers this app may download from.
+    #[serde(default)]
+    #[cfg_attr(not(feature = "hermes-aot"), allow(dead_code))]
+    pub download_origins: Vec<String>,
     pub bundles: Vec<PackagedResource>,
     pub target_manifest_sha256: String,
     #[serde(skip)]

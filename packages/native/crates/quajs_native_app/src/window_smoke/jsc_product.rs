@@ -140,6 +140,9 @@ impl NativeWindowJscProduct {
                         resident_host::ResidentHost::new(
                             host,
                             storage_path.with_file_name("qua-packages"),
+                            crate::packaged_app::config()
+                                .map(|app| app.download_origins.clone())
+                                .unwrap_or_default(),
                             bundle_changes.clone(),
                         )
                         .map_err(NativeWindowSmokeError::new)?,

@@ -362,6 +362,7 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
             mode: 'hermes-bytecode',
             sha256: bytecode!.sha256,
           },
+          downloadOrigins: native.distribution.downloadOrigins,
           bundles,
           targetManifestSha256: sha256(await readFile(emitted.manifestPath)),
         }

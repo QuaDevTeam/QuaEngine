@@ -238,9 +238,20 @@ export interface NativeRuntimeBundleMount {
   assets: Iterable<NativeRuntimeBundleAsset>
 }
 
+export interface NativeDownloadOptions {
+  /** The file is a package, which `keepDownload` may store. */
+  package?: boolean
+  /** Milliseconds without new data before the download fails. */
+  timeout?: number
+  /** An `AbortSignal`, or any object with `aborted`. */
+  signal?: unknown
+  /** `total` is 0 when the server does not announce a size. */
+  onProgress?: (loaded: number, total: number) => void
+}
+
 /**
  * Host services of a packaged Hermes app, whose JavaScript runs in the app process.
- * Every call completes synchronously.
+ * Every call except `download` completes synchronously.
  */
 export interface QuaNativeResidentHost {
   getHostInfo: () => QuaNativeHostInfo
@@ -253,6 +264,12 @@ export interface QuaNativeResidentHost {
   /** Names of the `.qpk` files in the app's `qua-packages` data folder. */
   listInstalledPackages: () => string[]
   readInstalledPackage: (name: string) => Uint8Array
+  /** Downloads from a server listed in `targets.native.distribution.downloadOrigins`. */
+  download: (url: string, options?: NativeDownloadOptions) => Promise<Uint8Array>
+  /** Stores the downloaded package with this SHA-256 for later starts. Call it once the signature is verified. */
+  keepDownload: (hash: string) => void
+  readDownloadedPackage: (url: string) => Uint8Array | undefined
+  removeDownloadedPackage: (url: string) => void
 }
 
 export function createNativeRendererIntent(input: NativeRendererIntentInput): NativeRendererIntent {

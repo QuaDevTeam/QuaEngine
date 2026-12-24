@@ -133,11 +133,38 @@ for (const file of host.listInstalledPackages())
   await game.loadRuntimePackage(file)
 ```
 
-- **Delivery.** The app reads `.qpk` files by name from `qua-packages`, next to `qua-store` in its data folder. An installer, a store add-on or a platform downloader puts them there. QuaEngine has no downloader for packaged apps. Links, subfolders and files over 1 GiB are refused.
+- **Delivery.** Ship what the game needs to start as bundles in the app. Later packages can be downloaded, as described below, or placed in `qua-packages`, next to `qua-store` in the app's data folder, by an installer or store add-on. Files there are loaded by name. Links, subfolders and files over 1 GiB are refused.
 - **Trust.** The keys are part of the app's bytecode, which the signed executable pins. The first call fixes them for the process. Unsigned packages, unknown keys and changed files are refused before anything is mounted.
 - **Rendering.** The asset adapter copies the active version of each package, without its scripts, to the renderer. Package images and sounds are visible under the package's id. A package cannot replace a base game asset for other content.
 - **Upgrades.** An upgrade takes everything the package was showing off screen. Show the new version's content yourself, for example by running its script again.
 - **Shared modules.** List every module that packages import from the app. Sharing a whole module keeps all its exports in the app bundle. A computed `import()` that Vite cannot resolve rejects at run time.
+
+### Downloading packages
+
+List each server in the project configuration. The signed app pins the list, and its Native host refuses every other address:
+
+```yaml
+targets:
+  native:
+    distribution:
+      downloadOrigins:
+        - https://packages.example.com
+```
+
+Then load a package by URL, as on Web. `assetsAdapter` is the adapter you passed to the engine:
+
+```ts
+const index = await assetsAdapter.fetcher!.fetchJSON!<{ event: string }>('https://packages.example.com/index.json')
+await game.loadRuntimePackage(`https://packages.example.com/${index.event}`)
+```
+
+- **Addresses.** Only HTTPS is accepted, except plain HTTP from `localhost`, `127.0.0.1` and `[::1]` for development. An HTTPS server may redirect to another HTTPS server, such as a CDN.
+- **Trust.** Downloaded packages pass the same signature check as local ones. An index or other JSON file is not signed, so use it only to choose what to load.
+- **Stored copies.** A package is stored once its signature is verified. Later loads of the same URL use that copy and need no connection. Give every version its own URL. `host.removeDownloadedPackage(url)` deletes a copy.
+- **Progress and cancelling.** `host.download(url, { package: true, onProgress, signal, timeout })` always downloads and returns the bytes. Pass them to `loadRuntimePackage`, which stores them the same way.
+- **Limits.** A file can be up to 1 GiB. A transfer that receives nothing for 30 seconds fails, or for the `timeout` in milliseconds that you pass to `host.download`. Interrupted downloads start again from the beginning.
+- **Permissions.** Quack adds the Android `INTERNET` permission and the Mac App Store network entitlement only when the list is not empty. A custom macOS entitlements file must include `com.apple.security.network.client` itself.
+- **iOS backups.** Stored packages count towards the player's device backup.
 
 ## Other targets
 

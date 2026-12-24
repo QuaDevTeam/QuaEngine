@@ -133,11 +133,38 @@ for (const file of host.listInstalledPackages())
   await game.loadRuntimePackage(file)
 ```
 
-- **投递。** 应用按文件名读取数据目录下 `qua-packages` 中的 `.qpk` 文件，该目录与 `qua-store` 同级。文件由安装程序、商店附加内容或平台下载器放入。QuaEngine 没有为打包后的应用提供下载功能。链接、子目录和超过 1 GiB 的文件会被拒绝。
+- **投递。** 游戏启动所需的内容应作为资源包随应用发布。后续的包可以按下文的方式下载，也可以由安装程序或商店附加内容放入数据目录下与 `qua-store` 同级的 `qua-packages`，再按文件名加载。链接、子目录和超过 1 GiB 的文件会被拒绝。
 - **信任。** 公钥是应用字节码的一部分，由已签名的可执行文件锁定。首次调用后，公钥在进程内不可更改。未签名的包、未知密钥和被修改的文件都会在挂载前被拒绝。
 - **渲染。** 资源适配器把每个包当前生效的版本复制给渲染器，脚本除外。图片和声音归属于包 id，包不能替其他内容覆盖基础游戏的资源。
 - **升级。** 升级会移除该包正在显示的全部内容。请自行重新显示新版本的内容，例如再次运行它的脚本。
 - **共享模块。** 列出包会从应用导入的所有模块。共享整个模块会把它的全部导出保留在应用包中。Vite 无法解析的动态 `import()` 会在运行时以拒绝状态返回。
+
+### 下载运行时包
+
+在项目配置中列出每个服务器。该列表由已签名的应用锁定，Native 宿主会拒绝其他地址：
+
+```yaml
+targets:
+  native:
+    distribution:
+      downloadOrigins:
+        - https://packages.example.com
+```
+
+然后与 Web 一样按 URL 加载。`assetsAdapter` 是传给引擎的资源适配器：
+
+```ts
+const index = await assetsAdapter.fetcher!.fetchJSON!<{ event: string }>('https://packages.example.com/index.json')
+await game.loadRuntimePackage(`https://packages.example.com/${index.event}`)
+```
+
+- **地址。** 只接受 HTTPS。开发时可以从 `localhost`、`127.0.0.1` 和 `[::1]` 使用普通 HTTP。HTTPS 服务器可以重定向到其他 HTTPS 服务器，例如 CDN。
+- **信任。** 下载的包与本地包经过相同的签名校验。索引等 JSON 文件没有签名，只能用来决定加载什么。
+- **本地副本。** 包通过签名校验后才会保存。之后加载同一 URL 时直接使用副本，无需联网。每个版本应使用各自的 URL。`host.removeDownloadedPackage(url)` 删除副本。
+- **进度与取消。** `host.download(url, { package: true, onProgress, signal, timeout })` 总是重新下载并返回字节。把结果传给 `loadRuntimePackage`，包会以同样的方式保存。
+- **限制。** 单个文件最大 1 GiB。30 秒内没有收到任何数据时下载失败，可以在 `host.download` 的 `timeout` 中以毫秒为单位修改该时长。中断的下载会从头开始。
+- **权限。** 只有列表不为空时，Quack 才会添加 Android 的 `INTERNET` 权限和 Mac App Store 的网络权限。自定义的 macOS entitlements 文件需要自行包含 `com.apple.security.network.client`。
+- **iOS 备份。** 保存的包会计入玩家的设备备份。
 
 ## 其他目标
 

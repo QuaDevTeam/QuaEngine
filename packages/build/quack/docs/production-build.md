@@ -51,6 +51,7 @@ targets:
       cargoFeatures: [native-window, native-audio-rodio, javascriptcore]
     distribution:
       jsExecution: aot # default ('aot' | 'auto' -> Hermes bytecode; 'jit' opt-in only on JIT-permitted platforms)
+      downloadOrigins: [https://packages.example.com] # optional servers for runtime packages; needs 'aot'
       desktopTextures:
         format: auto
       macos:
@@ -116,6 +117,8 @@ Configure the identity in macOS Keychain and create the profile with `xcrun nota
 When enabled, packaging submits an archive to Apple, waits for **Accepted**, staples and validates the ticket, and runs Gatekeeper assessment. Rejection fails the build without publishing a completed artifact. Ordinary ad-hoc builds only verify their local signature and do not submit anything to Apple.
 
 The executable pins the launch metadata SHA-256; launch metadata pins target-manifest and QPK hashes. Startup resolves resources relative to the executable and verifies bytes before JavaScriptCore evaluation. Packaged builds ignore developer title, bridge, CDP and editor-embedding environment switches. Dynamic Runtime QPK activation remains governed by the engine's separate trust/lifecycle rules.
+
+`downloadOrigins` lists the HTTPS servers from which the app may download runtime packages. Without it, the Native host refuses every download and Quack adds no network permission. See [Downloading packages](../../../../docs/design/native-aot-runtime.md#downloading-packages).
 
 ### GPU texture compression for Native
 

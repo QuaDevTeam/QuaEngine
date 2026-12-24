@@ -12,6 +12,11 @@ export interface QuaProjectNativeDistribution {
    * (`ios`, `ios-simulator`, and `macos` with `mac-app-store` or `allowJit: false`).
    */
   jsExecution?: QuaNativeDistributionJsExecution
+  /**
+   * Servers a packaged app may download runtime packages from, such as `https://cdn.example.com`.
+   * Requires Hermes bytecode. Adds the network permission on Android and for the Mac App Store.
+   */
+  downloadOrigins?: string[]
   /** Override the common texture settings for desktop release packages. */
   desktopTextures?: NativeTextureOptions
   macos?: {
@@ -56,15 +61,22 @@ export function resolveNativeDistributionJsExecution(
   return resolved
 }
 
+function isDownloadOrigin(value: unknown): boolean {
+  if (typeof value !== 'string' || !URL.canParse(value))
+    return false
+  const { origin, protocol, hostname } = new URL(value)
+  return origin === value && !hostname.includes('*') && (protocol === 'https:' || (protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(hostname)))
+}
+
 export function normalizeNativeDistribution(value: unknown): QuaProjectNativeDistribution {
   if (value === undefined)
     return {}
   const fail = (): never => {
-    throw new Error('Invalid targets.native.distribution: use jsExecution, desktopTextures, or macos with signing and notarization settings.')
+    throw new Error('Invalid targets.native.distribution: use jsExecution, downloadOrigins, desktopTextures, or macos with signing and notarization settings.')
   }
   if (!value || typeof value !== 'object' || Array.isArray(value))
     return fail()
-  const { macos, desktopTextures, jsExecution } = value as QuaProjectNativeDistribution
+  const { macos, desktopTextures, jsExecution, downloadOrigins } = value as QuaProjectNativeDistribution
   if (jsExecution !== undefined && !['aot', 'jit', 'auto'].includes(jsExecution)) {
     throw new Error('Invalid targets.native.distribution.jsExecution. Expected "aot", "jit", or "auto".')
   }
@@ -73,8 +85,15 @@ export function normalizeNativeDistribution(value: unknown): QuaProjectNativeDis
     || (desktopTextures.paths !== undefined && (!Array.isArray(desktopTextures.paths) || desktopTextures.paths.some(path => typeof path !== 'string' || !path))))) {
     throw new Error('Invalid targets.native.distribution.desktopTextures. Use format auto, astc or bc7 and optional paths or ktx.')
   }
+  if (downloadOrigins !== undefined) {
+    if (!Array.isArray(downloadOrigins) || !downloadOrigins.every(isDownloadOrigin))
+      throw new Error('Invalid targets.native.distribution.downloadOrigins. List origins without a path, such as "https://cdn.example.com". Plain http is accepted for localhost only.')
+    if (downloadOrigins.length && jsExecution === 'jit')
+      throw new Error('targets.native.distribution.downloadOrigins needs Hermes bytecode; remove jsExecution: "jit".')
+  }
   const base: QuaProjectNativeDistribution = {
     ...(jsExecution !== undefined ? { jsExecution } : {}),
+    ...(downloadOrigins?.length ? { downloadOrigins: [...new Set(downloadOrigins)] } : {}),
     ...(desktopTextures ? { desktopTextures } : {}),
   }
   if (macos === undefined)

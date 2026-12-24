@@ -1,5 +1,5 @@
 //! Services the packaged app calls to install runtime packages: signature checks, the
-//! installed-package folder, and mounts the renderer can read.
+//! installed-package folder, downloads, and mounts the renderer can read.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -12,6 +12,9 @@ use serde::Deserialize;
 
 use super::RuntimeBundleChange;
 use crate::host_assets::validate_package_relative_asset_name;
+use downloads::Downloads;
+
+mod downloads;
 
 const MAX_PACKAGE_BYTES: u64 = 1024 * 1024 * 1024;
 
@@ -46,6 +49,29 @@ enum Request {
     ReadInstalledPackage {
         name: String,
     },
+    StartDownload {
+        url: String,
+    },
+    PollDownload {
+        id: u32,
+    },
+    TakeDownload {
+        id: u32,
+        package: bool,
+    },
+    CancelDownload {
+        id: u32,
+    },
+    /// Keeps the verified package with this SHA-256 for later starts.
+    KeepDownload {
+        hash: String,
+    },
+    ReadDownloadedPackage {
+        url: String,
+    },
+    RemoveDownloadedPackage {
+        url: String,
+    },
 }
 
 pub(super) struct ResidentHost {
@@ -54,6 +80,7 @@ pub(super) struct ResidentHost {
     base_bundles: BTreeSet<String>,
     staged: BTreeMap<String, Arc<[u8]>>,
     packages: PathBuf,
+    downloads: Downloads,
     changes: Arc<Mutex<Vec<RuntimeBundleChange>>>,
 }
 
@@ -61,6 +88,7 @@ impl ResidentHost {
     pub(super) fn new(
         base: &impl NativeHostApi,
         packages: PathBuf,
+        download_origins: Vec<String>,
         changes: Arc<Mutex<Vec<RuntimeBundleChange>>>,
     ) -> Result<Self, String> {
         let bundles = base.list_mounted_bundles().map_err(|e| e.message())?;
@@ -69,6 +97,7 @@ impl ResidentHost {
             trusted_keys: None,
             base_bundles: bundles.into_iter().map(|bundle| bundle.name).collect(),
             staged: BTreeMap::new(),
+            downloads: Downloads::new(download_origins, packages.join(".downloads")),
             packages,
             changes,
         })
@@ -126,6 +155,28 @@ impl ResidentHost {
             }
             Request::ListInstalledPackages => self.list_installed_packages(),
             Request::ReadInstalledPackage { name } => self.read_installed_package(&name),
+            Request::StartDownload { url } => json(&self.downloads.start(url)?),
+            Request::PollDownload { id } => json(&self.downloads.poll(id)?),
+            Request::TakeDownload { id, package } => self
+                .downloads
+                .take(id, package)
+                .map(HostServiceReply::Bytes),
+            Request::CancelDownload { id } => {
+                self.downloads.cancel(id);
+                json(&true)
+            }
+            Request::KeepDownload { hash } => {
+                self.downloads.keep(&hash);
+                json(&true)
+            }
+            Request::ReadDownloadedPackage { url } => match self.downloads.read(&url) {
+                Some(bytes) => Ok(HostServiceReply::Bytes(bytes)),
+                None => json(&()),
+            },
+            Request::RemoveDownloadedPackage { url } => {
+                self.downloads.remove(&url);
+                json(&true)
+            }
         }
     }
 
@@ -286,8 +337,13 @@ mod tests {
             );
             let changes = Arc::new(Mutex::new(Vec::new()));
             Self {
-                service: ResidentHost::new(&base, directory.join("packages"), changes.clone())
-                    .unwrap(),
+                service: ResidentHost::new(
+                    &base,
+                    directory.join("packages"),
+                    Vec::new(),
+                    changes.clone(),
+                )
+                .unwrap(),
                 changes,
                 directory,
             }

@@ -2,14 +2,20 @@ import type { AssetRuntimeAdapter, StoredAsset, StoredBundle } from '@quajs/asse
 import type { NativeRuntimeBundleAsset, QuaNativeResidentHost } from '@quajs/native-contracts'
 import { MemoryAssetStorage } from '@quajs/assets'
 
+declare const TextDecoder: {
+  new(): { decode: (input: Uint8Array) => string }
+}
+
 export interface NativeResidentAssetsAdapterOptions {
   host: QuaNativeResidentHost
   now?: () => number
 }
 
 /**
- * Creates the QuaAssets adapter of a packaged Hermes app. Bundles are fetched by file name from
- * the app's package folder, and the renderer can read every runtime package that is loaded.
+ * Creates the QuaAssets adapter of a packaged Hermes app. Bundles come from the app's package
+ * folder by file name or from an allowed server by URL. A downloaded package is stored once its
+ * signature is verified, so later starts need no connection. The renderer can read every runtime
+ * package that is loaded.
  */
 export function createNativeResidentAssetsAdapter(options: NativeResidentAssetsAdapterOptions): AssetRuntimeAdapter {
   const { host, now } = options
@@ -17,17 +23,23 @@ export function createNativeResidentAssetsAdapter(options: NativeResidentAssetsA
     name: 'native-resident',
     storage: new NativeResidentAssetStorage(host),
     fetcher: {
-      async fetchBytes(name) {
-        const data = host.readInstalledPackage(name)
+      async fetchBytes(source, { cache = true, ...download } = {}) {
+        const data = !isUrl(source)
+          ? host.readInstalledPackage(source)
+          : (cache && host.readDownloadedPackage(source)) || await host.download(source, { ...download, package: true })
         return { data, size: data.byteLength }
       },
-      async fetchJSON() {
-        throw new Error('A packaged Native app can only fetch installed packages.')
+      async fetchJSON(url, { signal, timeout } = {}) {
+        return JSON.parse(new TextDecoder().decode(await host.download(url, { signal, timeout })))
       },
     },
     crypto: { sha256: async data => host.hashBytes(data) },
     now,
   }
+}
+
+function isUrl(source: string): boolean {
+  return /^[a-z][a-z\d+.-]*:\/\//i.test(source)
 }
 
 /** Keeps assets in memory and mounts the active version of each runtime package for the renderer. */
@@ -61,6 +73,9 @@ export class NativeResidentAssetStorage extends MemoryAssetStorage {
       this.bundles = previous
       throw error
     }
+    // The engine only stores a runtime package after it has verified the signature.
+    if (bundle.runtimePackageId && bundle.hash)
+      this.host.keepDownload(bundle.hash)
   }
 
   override async deleteBundle(name: string): Promise<void> {

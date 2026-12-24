@@ -61,7 +61,8 @@ export async function signMacos(
     }
     else if (signing === 'mac-app-store') {
       const entitlements = join(app, '..', 'entitlements.plist')
-      await writeFile(entitlements, '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/></dict></plist>')
+      const network = project.targets.native!.distribution.downloadOrigins ? '<key>com.apple.security.network.client</key><true/>' : ''
+      await writeFile(entitlements, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/>${network}</dict></plist>`)
       args.push('--entitlements', entitlements)
     }
     else if (requiresJitEntitlement) {

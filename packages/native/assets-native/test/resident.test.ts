@@ -9,6 +9,9 @@ function setup() {
   const host = {
     hashBytes: vi.fn(() => 'digest'),
     readInstalledPackage: vi.fn(() => new Uint8Array([1, 2, 3])),
+    download: vi.fn(async () => new TextEncoder().encode('{"latest":"2"}')),
+    keepDownload: vi.fn(),
+    readDownloadedPackage: vi.fn((): Uint8Array | undefined => undefined),
     mountRuntimeBundle: vi.fn((mount: NativeRuntimeBundleMount) => {
       const files = Object.fromEntries(Array.from(mount.assets, asset => [asset.path, Array.from(asset.data)]))
       mounts.set(mount.bundle.name, { mount, files })
@@ -76,6 +79,35 @@ describe('resident Native assets', () => {
     await expect(adapter.fetcher!.fetchBytes('event.qpk')).resolves.toEqual({ data: new Uint8Array([1, 2, 3]), size: 3 })
     expect(host.readInstalledPackage).toHaveBeenCalledWith('event.qpk')
     await expect(adapter.crypto.sha256(new Uint8Array([1]))).resolves.toBe('digest')
+  })
+
+  it('downloads by URL unless a verified copy is stored', async () => {
+    const { adapter, host } = setup()
+    const url = 'https://cdn.example.com/event.qpk'
+    const onProgress = vi.fn()
+    await expect(adapter.fetcher!.fetchBytes(url, { onProgress, timeout: 5 })).resolves.toMatchObject({ size: 14 })
+    expect(host.download).toHaveBeenLastCalledWith(url, { onProgress, timeout: 5, package: true })
+
+    host.readDownloadedPackage.mockReturnValue(new Uint8Array([9]))
+    await expect(adapter.fetcher!.fetchBytes(url)).resolves.toEqual({ data: new Uint8Array([9]), size: 1 })
+    expect(host.download).toHaveBeenCalledTimes(1)
+    await adapter.fetcher!.fetchBytes(url, { cache: false })
+    expect(host.download).toHaveBeenCalledTimes(2)
+
+    await expect(adapter.fetcher!.fetchJSON!('https://cdn.example.com/index.json')).resolves.toEqual({ latest: '2' })
+    expect(host.download).toHaveBeenLastCalledWith('https://cdn.example.com/index.json', {})
+    expect(host.readInstalledPackage).not.toHaveBeenCalled()
+  })
+
+  it('stores a download only when its package was committed and mounted', async () => {
+    const { commit, host } = setup()
+    host.mountRuntimeBundle.mockImplementationOnce(() => {
+      throw new Error('rejected')
+    })
+    await expect(commit(1)).rejects.toThrow('rejected')
+    expect(host.keepDownload).not.toHaveBeenCalled()
+    await commit(1)
+    expect(host.keepDownload.mock.calls).toEqual([['hash-1']])
   })
 
   it('mounts a runtime package under the paths the renderer reads', async () => {

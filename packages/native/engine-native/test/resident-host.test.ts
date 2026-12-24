@@ -20,8 +20,8 @@ function installService(replies: Record<string, (request: any, bytes?: Uint8Arra
   globals.__quaNativeHostService = (text: string, bytes?: Uint8Array) => {
     const request = JSON.parse(text)
     requests.push(bytes ? { ...request, bytes: Array.from(bytes) } : request)
-    const reply = replies[request.op]?.(request, bytes) ?? true
-    return reply instanceof ArrayBuffer ? reply : JSON.stringify(reply)
+    const reply = request.op in replies ? replies[request.op](request, bytes) : true
+    return reply instanceof ArrayBuffer ? reply : JSON.stringify(reply ?? null)
   }
   return requests
 }
@@ -65,6 +65,75 @@ describe('resident Native host', () => {
     ])
     expect(() => host.mountRuntimeBundle({ bundle, assets: [{ path: '../a.png', data: new Uint8Array() }] })).toThrow('traversal')
     expect(requests.at(-1)).toEqual({ op: 'discardStagedAssets' })
+  })
+})
+
+describe('downloads', () => {
+  const url = 'https://cdn.example.com/event.qpk'
+
+  /** `states` are the answers to successive polls. The last one repeats. */
+  function setup(states: Array<{ loaded: number, total: number, done: boolean } | Error>) {
+    vi.useFakeTimers()
+    const requests = installService({
+      startDownload: () => 7,
+      pollDownload: () => {
+        const state = states.length > 1 ? states.shift()! : states[0]
+        if (state instanceof Error)
+          throw state
+        return state
+      },
+      takeDownload: () => new Uint8Array([1, 2]).buffer,
+    })
+    const host = resolveNativeResidentHost({ trustedKeys: {} })!
+    return { host, ops: () => requests.slice(1).map(request => request.op), requests }
+  }
+
+  afterEach(() => vi.useRealTimers())
+
+  it('reports progress and returns the finished file', async () => {
+    const { host, requests } = setup([
+      { loaded: 0, total: 0, done: false },
+      { loaded: 1, total: 2, done: false },
+      { loaded: 1, total: 2, done: false },
+      { loaded: 2, total: 2, done: true },
+    ])
+    const onProgress = vi.fn()
+    const result = host.download(url, { onProgress, package: true })
+    await vi.runAllTimersAsync()
+    await expect(result).resolves.toEqual(new Uint8Array([1, 2]))
+    expect(onProgress.mock.calls).toEqual([[1, 2], [2, 2]])
+    expect(requests[1]).toEqual({ op: 'startDownload', url })
+    expect(requests.at(-1)).toEqual({ op: 'takeDownload', id: 7, package: true })
+  })
+
+  it('cancels a transfer that fails, stalls or is aborted', async () => {
+    const failed = setup([new Error('HTTP status 404')])
+    await expect(failed.host.download(url)).rejects.toThrow('404')
+    expect(failed.ops().at(-1)).toBe('cancelDownload')
+
+    const stalled = setup([{ loaded: 1, total: 2, done: false }])
+    const stall = expect(stalled.host.download(url, { timeout: 1000 })).rejects.toThrow('timed out')
+    await vi.advanceTimersByTimeAsync(900)
+    expect(stalled.ops().at(-1)).toBe('pollDownload')
+    await vi.advanceTimersByTimeAsync(200)
+    await stall
+    expect(stalled.ops().at(-1)).toBe('cancelDownload')
+
+    const aborted = setup([{ loaded: 1, total: 2, done: false }])
+    const signal = { aborted: false, reason: new Error('left the menu') }
+    const abort = expect(aborted.host.download(url, { signal })).rejects.toThrow('left the menu')
+    await vi.advanceTimersByTimeAsync(100)
+    signal.aborted = true
+    await vi.advanceTimersByTimeAsync(100)
+    await abort
+    expect(aborted.ops().at(-1)).toBe('cancelDownload')
+  })
+
+  it('tells a missing copy from a stored one', () => {
+    installService({ readDownloadedPackage: request => request.url === url ? new Uint8Array([3]).buffer : null })
+    const host = resolveNativeResidentHost({ trustedKeys: {} })!
+    expect(host.readDownloadedPackage(url)).toEqual(new Uint8Array([3]))
+    expect(host.readDownloadedPackage(`${url}?v=2`)).toBeUndefined()
   })
 })
 
