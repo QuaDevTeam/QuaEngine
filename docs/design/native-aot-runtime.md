@@ -25,6 +25,15 @@ An earlier version compiled the bundle to C with Static Hermes and linked the ma
 | JavaScriptCore without JIT | 26–29 |
 | QuickJS | 89.5–96.3 |
 
+That benchmark runs only the JavaScript, without pauses. In the packaged macOS Demo, JIT brings no gain. Launching and advancing 12 lines, four runs each on an M5 Max that was busy with other work:
+
+| | Hermes bytecode | JavaScriptCore with JIT |
+| --- | --- | --- |
+| Launch to title screen | 0.7–0.9 s | 0.9 s (first launch 2.6 s) |
+| Median click to new text | 47–48 ms | 49–52 ms |
+| CPU time | 3.1–3.4 s | 3.5–3.6 s |
+| Memory | 633–636 MB | 792–804 MB |
+
 | | Bytecode | Machine code |
 | --- | --- | --- |
 | Demo output | 5.2 MB, same file for every target | 76 MB of C per target |
