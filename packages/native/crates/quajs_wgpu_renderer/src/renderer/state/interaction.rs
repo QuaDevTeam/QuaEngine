@@ -78,7 +78,7 @@ impl NativeRendererState {
                 .collect(),
             hovered,
             focused: pointer.focused_command_id().map(str::to_owned),
-            focus_visible: pointer.focus_visible(),
+            focus_visible: pointer.focus.ring().is_some(),
         }
     }
 

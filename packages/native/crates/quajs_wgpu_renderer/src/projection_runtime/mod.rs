@@ -9,6 +9,7 @@ use quajs_native_runtime::NativeRendererIntent;
 use serde_json::{json, Map, Value};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::projection::ui::UiFocusRequest;
 use crate::render_graph::command::rotate_about;
 use crate::render_graph::LogicalRect;
 
@@ -22,6 +23,8 @@ const CHARACTER_ENTER_MS: f64 = 220.0;
 const CHARACTER_EXIT_MS: f64 = 180.0;
 const OVERLAY_ENTER_MS: f64 = 180.0;
 const OVERLAY_EXIT_MS: f64 = 160.0;
+/// More than an app asks for between two frames.
+const MAX_FOCUS_REQUESTS: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum PresencePhase {
@@ -180,6 +183,9 @@ pub struct NativeRendererProjectionRuntime {
     /// renderer state, like the typewriter reveal, so wheel input does not need
     /// a round trip through JavaScriptCore to move a scroll panel.
     scroll_offsets: BTreeMap<String, ScrollPosition>,
+    /// Recent `native-ui/focus` events, oldest first. Each frame carries them
+    /// to the renderer, which owns the focus.
+    focus_requests: Vec<UiFocusRequest>,
 }
 
 impl NativeRendererProjectionRuntime {
@@ -197,6 +203,7 @@ impl NativeRendererProjectionRuntime {
             cached_static_projection_json: None,
             presence: PresenceState::default(),
             scroll_offsets: BTreeMap::new(),
+            focus_requests: Vec::new(),
         };
         runtime.sync_dialogue(epoch);
         runtime.sync_presence(epoch);
@@ -243,6 +250,7 @@ impl NativeRendererProjectionRuntime {
                 Ok(true)
             }
             "native-ui/scroll" => Ok(self.scroll_to_edge(&payload)),
+            "native-ui/focus" => Ok(self.request_focus(&payload)),
             "scene/change" => {
                 // Discard per-overlay scroll positions from the previous scene; they
                 // are renderer-local state keyed by elementId/nodeId, which may not
@@ -327,6 +335,7 @@ impl NativeRendererProjectionRuntime {
                 }
                 view.remove("animations");
                 apply_scroll_offsets(view, &self.scroll_offsets);
+                apply_focus_requests(view, &self.focus_requests)?;
             }
             let json = serde_json::to_string(&frame)?;
             self.cached_static_projection_json = Some(json.clone());
@@ -351,6 +360,7 @@ impl NativeRendererProjectionRuntime {
             animation_transitions = animation::apply_animations(view, &animations, now_ms);
             local_work_active |= animation_transitions > 0;
             apply_scroll_offsets(view, &self.scroll_offsets);
+            apply_focus_requests(view, &self.focus_requests)?;
             view.remove("animations");
         }
         Ok(NativeRendererProjectionFrame {
@@ -686,6 +696,35 @@ impl NativeRendererProjectionRuntime {
         true
     }
 
+    fn request_focus(&mut self, payload: &Value) -> bool {
+        let Some(element_id) = payload["elementId"].as_str() else {
+            return false;
+        };
+        let is_open = self
+            .base_frame
+            .pointer("/view/ui/overlays")
+            .and_then(Value::as_array)
+            .is_some_and(|overlays| overlays.iter().any(|o| o["elementId"] == element_id));
+        if !is_open {
+            return false;
+        }
+        // The clock keeps the sequence growing across runtimes, since the
+        // renderer outlives a reload.
+        let last = self.focus_requests.last().map_or(0, |last| last.sequence);
+        self.focus_requests.push(UiFocusRequest {
+            sequence: (last + 1).max(current_epoch_ms() as u64),
+            element_id: element_id.to_string(),
+            node_id: payload["nodeId"].as_str().map(str::to_string),
+        });
+        let excess = self
+            .focus_requests
+            .len()
+            .saturating_sub(MAX_FOCUS_REQUESTS);
+        self.focus_requests.drain(..excess);
+        self.cached_static_projection_json = None;
+        true
+    }
+
     fn queue_scene_ready(&mut self, scene_id: &str, timestamp: f64) {
         self.pending_intents.push(NativeRendererIntent {
             r#type: "scene/ready".to_string(),
@@ -1008,6 +1047,7 @@ impl NativeRendererProjectionRuntime {
                     if let Some(mut snapshot) = record.snapshot.clone() {
                         if let Some(obj) = snapshot.as_object_mut() {
                             obj.insert("presenceOpacity".to_string(), json!(opacity));
+                            obj.insert("exiting".to_string(), json!(true));
                         }
                         if let Some(ui) = view.get_mut("ui").and_then(Value::as_object_mut) {
                             let overlays = ui
@@ -1206,6 +1246,18 @@ fn slice_text(value: &mut Value, visible: usize) {
         }
         _ => {}
     }
+}
+
+fn apply_focus_requests(
+    view: &mut Map<String, Value>,
+    requests: &[UiFocusRequest],
+) -> Result<(), serde_json::Error> {
+    if let Some(ui) = view.get_mut("ui").and_then(Value::as_object_mut) {
+        if !requests.is_empty() {
+            ui.insert("focusRequests".to_string(), serde_json::to_value(requests)?);
+        }
+    }
+    Ok(())
 }
 
 /// Writes the renderer-local scroll offsets stored in `scroll_offsets` into

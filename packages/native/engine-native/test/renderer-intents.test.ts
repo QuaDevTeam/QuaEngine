@@ -1188,15 +1188,17 @@ describe('@quajs/engine-native renderer intents', () => {
   })
 })
 
-it('forwards transient scroll navigation through the existing pipeline and disposes the listener', async () => {
+it.each([
+  ['native-ui/scroll', { elementId: 'backlog', nodeId: 'backlog-scroll', edge: 'end' }],
+  ['native-ui/focus', { elementId: 'backlog', nodeId: 'search' }],
+])('forwards transient %s navigation through the existing pipeline and disposes the listener', async (event, payload) => {
   const pipeline = createTestPipeline()
   const bridge = { emit: vi.fn() }
   const dispose = installNativeJscPipelineBridge(bridge, pipeline as any)
-  const payload = { elementId: 'backlog', nodeId: 'backlog-scroll', edge: 'end' }
-  await pipeline.emit('native-ui/scroll', payload)
-  expect(bridge.emit).toHaveBeenCalledWith('native-ui/scroll', payload)
+  await pipeline.emit(event, payload)
+  expect(bridge.emit).toHaveBeenCalledWith(event, payload)
   dispose()
   bridge.emit.mockClear()
-  await pipeline.emit('native-ui/scroll', { ...payload, edge: 'start' })
+  await pipeline.emit(event, payload)
   expect(bridge.emit).not.toHaveBeenCalled()
 })

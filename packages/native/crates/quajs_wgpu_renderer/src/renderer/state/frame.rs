@@ -100,7 +100,8 @@ impl NativeRendererState {
         self.audio_backend_tracks = audio_backend_commands.next_tracks.clone();
         self.font_backend_faces = font_backend_commands.next_faces.clone();
         self.video_backend_streams = video_backend_commands.next_streams.clone();
-        self.pointer_interaction.reconcile(&frame.graph);
+        self.pointer_interaction
+            .reconcile(view.ui.as_ref(), &frame.graph);
         self.frame = Some(frame);
         self.frame_video_resources = self.video_backend_frame_resources.clone();
         self.adopt_view(view);
@@ -143,7 +144,8 @@ impl NativeRendererState {
         if current == &frame {
             return false;
         }
-        self.pointer_interaction.reconcile(&frame.graph);
+        self.pointer_interaction
+            .reconcile(view.ui.as_ref(), &frame.graph);
         self.frame = Some(frame);
         self.adopt_view(view);
         true

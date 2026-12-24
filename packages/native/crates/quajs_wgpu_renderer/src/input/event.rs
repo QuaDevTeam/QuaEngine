@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
 
+use crate::projection::ui::UiProjection;
+use crate::render_graph::RenderGraph;
 use crate::stage_layout::{StageClientPoint, StageClientRectOrigin};
 
 use super::control::NativeUiControlInteractionState;
+use super::focus::NativeFocusState;
 use super::{PointerIntentResolution, RendererIntentHit};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,13 +78,11 @@ impl NativePointerEventResolution {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct NativePointerInteractionState {
     active_presses: BTreeMap<u64, NativePointerPress>,
     hovered_command_id: Option<String>,
-    focused_command_id: Option<String>,
-    /// The focus came from a key or controller, or takes text input.
-    focus_visible: bool,
+    pub(crate) focus: NativeFocusState,
     pub(crate) controls: NativeUiControlInteractionState,
 }
 
@@ -106,19 +107,14 @@ impl NativePointerInteractionState {
         self.hovered_command_id.as_deref()
     }
 
-    /// Focus a command. `visible` is whether CSS `:focus-visible` matches.
-    pub(crate) fn focus_command(&mut self, id: &str, visible: bool) {
+    /// Focus a command from a key or a controller.
+    pub(crate) fn navigate_to(&mut self, id: &str) {
         self.hovered_command_id = None;
-        self.focused_command_id = Some(id.to_owned());
-        self.focus_visible = visible;
-    }
-
-    pub(crate) fn focus_visible(&self) -> bool {
-        self.focus_visible
+        self.focus.navigate(id);
     }
 
     pub fn focused_command_id(&self) -> Option<&str> {
-        self.focused_command_id.as_deref()
+        self.focus.current()
     }
 
     pub fn is_pressed(&self, command_id: &str) -> bool {
@@ -129,7 +125,7 @@ impl NativePointerInteractionState {
 
     pub fn has_visual_feedback(&self) -> bool {
         self.hovered_command_id.is_some()
-            || self.focused_command_id.is_some()
+            || self.focus.ring().is_some()
             || !self.active_presses.is_empty()
             || self.controls.has_feedback()
     }
@@ -137,29 +133,21 @@ impl NativePointerInteractionState {
     pub fn cancel_pointer(&mut self, pointer_id: u64) -> bool {
         let press_changed = self.active_presses.remove(&pointer_id).is_some();
         let hover_changed = self.hovered_command_id.take().is_some();
-        let focus_changed = self.focused_command_id.take().is_some();
         let control_changed = self.controls.cancel_pointer(pointer_id);
-        press_changed || hover_changed || focus_changed || control_changed
+        press_changed || hover_changed || control_changed
     }
 
-    /// Reconcile interaction state against the current render graph.
-    /// Prunes `focused_command_id` when the command no longer exists in the
-    /// graph (e.g. after a scene transition), and delegates control-state
-    /// reconciliation to [`NativeUiControlInteractionState::reconcile`].
-    pub fn reconcile(&mut self, graph: &crate::render_graph::RenderGraph) {
-        if let Some(focused_id) = &self.focused_command_id {
-            let still_exists = graph.commands().iter().any(|cmd| cmd.id == *focused_id);
-            if !still_exists {
-                self.focused_command_id = None;
-            }
-        }
+    /// Reconcile interaction state against a new frame. Focus follows the UI's
+    /// nodes, and controls follow the commands drawn for them.
+    pub fn reconcile(&mut self, ui: Option<&UiProjection>, graph: &RenderGraph) {
+        self.focus.commit(ui, graph);
         self.controls.reconcile(graph);
     }
 
     pub fn clear(&mut self) {
         self.active_presses.clear();
         self.hovered_command_id = None;
-        self.focused_command_id = None;
+        self.focus.clear();
         self.controls.clear();
     }
 }
@@ -187,20 +175,12 @@ pub fn resolve_pointer_event_with_interaction(
     pointer: PointerIntentResolution,
 ) -> NativePointerEventResolution {
     let previous_hover = interaction.hovered_command_id.clone();
-    let previous_focus = interaction.focused_command_id.clone();
     let previous_pressed = interaction.active_presses.clone();
 
     interaction.hovered_command_id = match event.phase {
         NativePointerEventPhase::Cancel => None,
         _ => pointer.intent.as_ref().map(|hit| hit.command_id.clone()),
     };
-
-    if event.phase == NativePointerEventPhase::Press && is_primary_button(&event) {
-        interaction.focused_command_id = pointer.intent.as_ref().map(|hit| hit.command_id.clone());
-        if interaction.focused_command_id != previous_focus {
-            interaction.focus_visible = false;
-        }
-    }
 
     let intent_to_dispatch = match event.phase {
         NativePointerEventPhase::Press => {
@@ -226,7 +206,6 @@ pub fn resolve_pointer_event_with_interaction(
     };
 
     let visual_state_changed = previous_hover != interaction.hovered_command_id
-        || previous_focus != interaction.focused_command_id
         || previous_pressed != interaction.active_presses;
     NativePointerEventResolution {
         event,

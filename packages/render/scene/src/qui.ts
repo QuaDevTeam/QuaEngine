@@ -1,9 +1,9 @@
 import type { AssetType } from '@quajs/assets'
-import type { NativeUiSurfaceIntentProjection as Intent, NativeQssResolvedStyle, NativeUiInteraction, NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
+import type { NativeUiSurfaceIntentProjection as Intent, NativeQssResolvedStyle, NativeUiInteraction, NativeUiSurfaceNodeProjection as Node, SurfaceNodeIntent } from '@quajs/quaui/runtime'
 import type { NativeUiColorMatrix } from '@quajs/quaui/scene'
 import type { UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
 import type { SceneHostNode } from '@quajs/scene-host'
-import { SurfaceMotion } from '@quajs/quaui/runtime'
+import { SurfaceFocus, SurfaceMotion } from '@quajs/quaui/runtime'
 import { paintSceneNode, renderSceneSurface, sceneColorFilter, sceneNodePlacement } from '@quajs/quaui/scene'
 import { clientPointToStageLogical, createUiFeatureSurfaceOverlays, matchesQuiSurfaceKey, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { defineSceneRendererPlugin } from './plugins/core'
@@ -48,18 +48,18 @@ interface QuiSceneEntry {
   sprites: ((filter: readonly NativeUiColorMatrix[]) => void)[]
 }
 
-/** A surface node that outlives the host nodes a new projection replaces. */
-interface QuiSceneTarget {
-  elementId: string
-  nodeId: string
-}
-
-function isTarget(target: QuiSceneTarget | undefined, elementId: string, node: Node): boolean {
-  return target?.elementId === elementId && target.nodeId === node.id
-}
-
+/** Names a surface node across the host nodes a new projection replaces. */
 function nodeKey(elementId: string, nodeId: string): string {
   return `${elementId}/${nodeId}`
+}
+
+function entryKey(entry: QuiSceneEntry): string {
+  return nodeKey(entry.elementId, entry.node.id)
+}
+
+/** Whether a controller can activate or adjust this node. */
+function isOperable({ control, intent, kind }: Node): boolean {
+  return kind !== 'Backdrop' && (control ? control.kind !== 'progress' : !!intent)
 }
 
 /** Transient nodes for the resolved QUI product UI shared with Web and native. */
@@ -71,11 +71,16 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       const layers = new Set<string>()
       const backdropDisposers = new Set<() => void>()
       const scrollPositions = new Map<string, { x: ScrollAxis, y: ScrollAxis }>()
-      let topSurface: { elementId: string, order: number, modal: boolean } | undefined
-      const targets: { hovered?: QuiSceneTarget, pressed?: QuiSceneTarget, focused?: QuiSceneTarget } = {}
-      const roles = ['hovered', 'pressed', 'focused'] as const
-      const entryAt = (role: typeof roles[number]) => [...entries.values()].find(entry => isTarget(targets[role], entry.elementId, entry.node))
-      const isFocused = (entry: QuiSceneEntry) => isTarget(targets.focused, entry.elementId, entry.node)
+      let topSurface: { elementId: string, modal: boolean } | undefined
+      /** The nodes under the pointer, by {@link nodeKey}. */
+      const targets: { hovered?: string, pressed?: string } = {}
+      /** Keyboard focus across every visible surface. Its ids are {@link nodeKey}s. */
+      const focus = new SurfaceFocus()
+      const surfaces = new Map<string, { elementId: string, surfaceKey: string }>()
+      /** Focus intents on their way to the pipeline, in order. */
+      const outbox: SurfaceNodeIntent[] = []
+      const entryAt = (key: string | undefined) => key === undefined ? undefined : [...entries.values()].find(entry => entryKey(entry) === key)
+      const ringed = () => focus.focusVisible ? focus.current : undefined
       const motions = new Map<string, { surfaceKey: string, root: Node, motion: SurfaceMotion }>()
       /** Nodes painted in mid-transition. They need one more frame once they arrive. */
       let moving = new Set<string>()
@@ -97,14 +102,15 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       const interaction = (elementId: string, node: Node): NativeUiInteraction | undefined => {
         if (node.accessibility?.disabled)
           return undefined
-        const focused = isTarget(targets.focused, elementId, node)
+        const key = nodeKey(elementId, node.id)
+        const focusVisible = ringed() === key
         const states = node.stateStyles
         return {
-          // Focus borrows the hover style of a node that has no focus style of its own.
-          hovered: isTarget(targets.hovered, elementId, node) || (focused && !states?.focus && !states?.['focus-visible']),
-          pressed: isTarget(targets.pressed, elementId, node),
-          focused,
-          focusVisible: focused,
+          // Visible focus borrows the hover style of a node that has no focus style of its own.
+          hovered: targets.hovered === key || (focusVisible && !states?.focus && !states?.['focus-visible']),
+          pressed: targets.pressed === key,
+          focused: focus.current === key,
+          focusVisible,
         }
       }
       const paint = (entry: QuiSceneEntry, now: number) => paintSceneNode(
@@ -112,7 +118,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         entry.node,
         entry.hostNode,
         entry,
-        isFocused(entry) ? 'focus-visible' : undefined,
+        ringed() === entryKey(entry) ? 'focus-visible' : undefined,
         entry.z,
         motions.get(entry.elementId)?.motion.frame(entry.node, now),
         entries.get(entry.parentId)?.filter,
@@ -151,27 +157,58 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           const previous = moving
           moving = running(now)
           repaint(now, (entry) => {
-            const key = nodeKey(entry.elementId, entry.node.id)
+            const key = entryKey(entry)
             return previous.has(key) || moving.has(key)
           })
           animate()
         })
       }
-      const interact = (next: Partial<Record<typeof roles[number], QuiSceneEntry | undefined>>) => {
-        const before = { ...targets }
-        for (const role of roles) {
-          const entry = next[role]
-          if (role in next && !(entry && isTarget(targets[role], entry.elementId, entry.node)))
-            targets[role] = entry && { elementId: entry.elementId, nodeId: entry.node.id }
-        }
-        if (roles.every(role => before[role] === targets[role]))
+      /** Move the pointer or focus, and repaint the nodes this changes. {@link sendFocus} then reports the focus. */
+      const interact = (next: typeof targets, moveFocus?: () => SurfaceNodeIntent[]) => {
+        const states = () => [targets.hovered, targets.pressed, focus.current, ringed()]
+        const before = states()
+        Object.assign(targets, next)
+        if (moveFocus)
+          outbox.push(...moveFocus())
+        const after = states()
+        const changed = new Set(before.flatMap((key, index) => key === after[index] ? [] : [key, after[index]]))
+        if (!changed.size)
           return
         const now = context.scene.host.runtime.now()
         for (const [elementId, { motion, root }] of motions)
           motion.update(root, now, node => interaction(elementId, node))
-        repaint(now, entry => roles.some(role =>
-          isTarget(before[role], entry.elementId, entry.node) !== isTarget(targets[role], entry.elementId, entry.node)), setMetadata)
+        repaint(now, entry => changed.has(entryKey(entry)), setMetadata)
         animate()
+      }
+      const dispatch = async (
+        intent: Intent | undefined,
+        elementId: string,
+        surfaceKey?: string,
+        extraMetadata?: Record<string, boolean | null | number | string>,
+      ) => {
+        if (intent) {
+          const mergedMetadata = extraMetadata
+            ? { ...(intent.metadata || {}), ...extraMetadata }
+            : intent.metadata
+          await context.getPipeline().emit(intent.event, {
+            ...(mergedMetadata || {}),
+            metadata: mergedMetadata,
+            elementId,
+            ...(surfaceKey ? { surfaceKey } : {}),
+            action: intent.action,
+            choiceId: intent.choiceId,
+          })
+        }
+      }
+      const send = async ({ id, intent }: SurfaceNodeIntent, extraMetadata?: Record<string, boolean | string>) => {
+        const [prefix = ''] = [...surfaces.keys()].filter(prefix => id.startsWith(prefix)).sort((a, b) => b.length - a.length)
+        const surface = surfaces.get(prefix)
+        if (surface)
+          await dispatch(intent, surface.elementId, surface.surfaceKey, extraMetadata)
+      }
+      const sendFocus = async () => {
+        for (let next = outbox.shift(); next; next = outbox.shift())
+          await send(next)
       }
       const render = createSceneProjectionTask(context, 'qui', async (scene) => {
         select.close()
@@ -209,22 +246,28 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
               : []),
           ...createUiFeatureSurfaceOverlays(view as unknown as Record<string, unknown>, options.features),
         ]
-        for (const overlay of overlays) {
+        const shown = overlays.flatMap((overlay) => {
           if (overlay.visible === false || !overlay.surface.root)
-            continue
+            return []
+          const placement = resolveUiOverlayStackPlacement({ overlayStack: overlay.overlayStack, stackPriority: overlay.stackPriority, zIndex: overlay.zIndex })
+          return [{ overlay, root: overlay.surface.root as Node, order: 100 + placement.stackPriority * 10000 + placement.zIndex }]
+        }).sort((a, b) => a.order - b.order)
+        const top = shown[shown.length - 1]
+        topSurface = top && { elementId: top.overlay.elementId, modal: top.overlay.interactive === true || !viewAllowsHudChrome(view) }
+        surfaces.clear()
+        for (const { overlay } of shown)
+          surfaces.set(nodeKey(overlay.elementId, ''), { elementId: overlay.elementId, surfaceKey: overlay.surface.key })
+        // Before painting, so the first paint already shows where focus went.
+        outbox.push(...focus.commitAll(shown.map(({ overlay, root }) => ({ prefix: nodeKey(overlay.elementId, ''), root }))))
+        for (const { overlay, root, order } of shown) {
           const id = `qui:${overlay.elementId}`
           layers.add(id)
-          const placement = resolveUiOverlayStackPlacement({ overlayStack: overlay.overlayStack, stackPriority: overlay.stackPriority, zIndex: overlay.zIndex })
-          const order = 100 + placement.stackPriority * 10000 + placement.zIndex
-          if (!topSurface || order >= topSurface.order)
-            topSurface = { elementId: overlay.elementId, order, modal: overlay.interactive === true || !viewAllowsHudChrome(view) }
           const parent = scene.getLayerNode(id, 'qui-layer', order)
           const anchor = overlay.surface.safeAreaAnchor
           const { aspectSafeArea: authored, safeArea: safe } = scene.getStageLayout()
           const shift = (axis: 'x' | 'y', extent: 'width' | 'height', factor: number) =>
             safe[axis] - authored[axis] + (safe[extent] - authored[extent]) * Math.max(0, Math.min(1, factor))
           const anchored = anchor && anchor.length === 2 && anchor.every(Number.isFinite)
-          const root = overlay.surface.root as Node
           const surfaceKey = overlay.surface.key
           const known = motions.get(overlay.elementId)
           const motion = known?.surfaceKey === surfaceKey ? known.motion : new SurfaceMotion()
@@ -236,7 +279,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
             nodes: scene.host.nodes,
             motion,
             now,
-            stateFor: node => isTarget(targets.focused, overlay.elementId, node) ? 'focus-visible' : undefined,
+            stateFor: node => ringed() === nodeKey(overlay.elementId, node.id) ? 'focus-visible' : undefined,
             onNode(node, hostNode, parentNode, origin, style, placement) {
               const entry = { node, hostNode, elementId: overlay.elementId, surfaceKey, ...origin, ...placement, parentId: parentNode.id, sprites: [] }
               entries.set(hostNode.id, entry)
@@ -283,8 +326,8 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }
         media.finish()
         await embed.finish()
-        for (const role of roles) {
-          if (!entryAt(role))
+        for (const role of ['hovered', 'pressed'] as const) {
+          if (!entryAt(targets[role]))
             targets[role] = undefined
         }
         for (const key of scrollPositions.keys()) {
@@ -296,27 +339,13 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
             motions.delete(elementId)
         }
         animate()
+        // Not awaited: a handler can wait for the next render.
+        void sendFocus().catch(error => context.reportError(error, {
+          message: 'A focus intent failed.',
+          phase: 'renderer-scene:qui',
+          pluginName: '@quajs/renderer-scene/qui',
+        }))
       })
-      const dispatch = async (
-        intent: Intent | undefined,
-        elementId: string,
-        surfaceKey?: string,
-        extraMetadata?: Record<string, boolean | null | number | string>,
-      ) => {
-        if (intent) {
-          const mergedMetadata = extraMetadata
-            ? { ...(intent.metadata || {}), ...extraMetadata }
-            : intent.metadata
-          await context.getPipeline().emit(intent.event, {
-            ...(mergedMetadata || {}),
-            metadata: mergedMetadata,
-            elementId,
-            ...(surfaceKey ? { surfaceKey } : {}),
-            action: intent.action,
-            choiceId: intent.choiceId,
-          })
-        }
-      }
       /**
        * A node's size before CSS transforms and where it is on the stage as
        * painted now, or at rest: `[a, b, c, d, e, f]` as in CSS `matrix()`.
@@ -387,32 +416,56 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
             scrollTo(entry, state.x.offset, payload.edge === 'start' ? 0 : state.y.max)
         }
       }
+      const focusRequest = async (event: { event: { payload: unknown } }) => {
+        const { elementId, nodeId } = (event.event.payload ?? {}) as { elementId?: string, nodeId?: string }
+        const prefix = elementId === undefined ? undefined : nodeKey(elementId, '')
+        if (prefix === undefined || !surfaces.has(prefix) || (!nodeId && !focus.current?.startsWith(prefix)))
+          return
+        interact({}, () => focus.focus(nodeId ? prefix + nodeId : undefined))
+        await sendFocus()
+      }
       context.getPipeline().on('native-ui/scroll', scrollRequest)
-      context.addDisposer(() => context.getPipeline().off('native-ui/scroll', scrollRequest))
+      context.getPipeline().on('native-ui/focus', focusRequest)
+      context.addDisposer(() => {
+        context.getPipeline().off('native-ui/scroll', scrollRequest)
+        context.getPipeline().off('native-ui/focus', focusRequest)
+      })
       context.addDisposer(context.scene.registerKeyInterceptor(async (event) => {
         const command = event.metadata?.command
         if (event.kind !== 'gamepad' || !topSurface || !context.getViewState().ui.visible || !['choice:previous', 'choice:next', 'choice:confirm'].includes(String(command)))
           return false
-        if (!topSurface.modal && context.getViewState().choices.some(choice => choice.enabled))
+        // An open modal comes before a surface stacked over it, such as a notice.
+        const { elementId } = topSurface
+        const modal = focus.scope !== undefined || topSurface.modal
+        if (!modal && context.getViewState().choices.some(choice => choice.enabled))
           return false
-        const buttons = [...entries.values()].filter((entry) => {
-          const { node } = entry
-          const interactiveControl = node.control && node.control.kind !== 'progress'
-          if (topSurface?.elementId !== entry.elementId || node.accessibility?.disabled || node.kind === 'Backdrop' || (!node.intent && !interactiveControl))
-            return false
+        const buttons = focus.focusable().flatMap((key) => {
+          const entry = entryAt(key)
+          if (!entry || !isOperable(entry.node) || (focus.scope === undefined && entry.elementId !== elementId))
+            return []
           const placement = placementOf(entry)
-          const point = stagePoint(placement, placement.width / 2, placement.height / 2)
-          const scene = context.scene
-          if (!scene.host.nodes.hitTest)
-            return true
-          return scene.host.nodes.hitTest(scene.getRootNode(), point, { metadataKeys: ['elementId', 'choiceId'] })?.node.id === entry.hostNode.id
+          const { nodes } = context.scene.host
+          if (!nodes.hitTest)
+            return [entry]
+          const hit = nodes.hitTest(context.scene.getRootNode(), stagePoint(placement, placement.width / 2, placement.height / 2), { metadataKeys: ['elementId', 'choiceId'] })
+          let at = hit && entries.get(hit.node.id)
+          while (at && at !== entry)
+            at = entries.get(at.parentId)
+          return at ? [entry] : []
         })
-        const index = buttons.findIndex(isFocused)
+        const moveTo = async (entry: QuiSceneEntry) => {
+          interact({}, () => {
+            focus.setKeyboard(true)
+            return focus.focus(entryKey(entry))
+          })
+          await sendFocus()
+        }
+        const index = buttons.findIndex(entry => entryKey(entry) === focus.current)
         const confirm = command === 'choice:confirm'
-        if (!topSurface.modal && confirm && index < 0)
+        if (!modal && confirm && index < 0)
           return false
         if (!buttons.length || event.phase === 'up' || event.repeat)
-          return topSurface.modal || index >= 0
+          return modal || index >= 0
         const delta = command === 'choice:previous' ? -1 : 1
         const entry = buttons[index]
         const control = entry?.node.control
@@ -423,7 +476,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }
         else if (confirm) {
           const target = entry || buttons[0]!
-          interact({ focused: target })
+          await moveTo(target)
           const field = target.node.control
           if (!field)
             await dispatch(target.node.intent, target.elementId)
@@ -436,7 +489,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }
         else {
           const next = index < 0 ? (delta > 0 ? 0 : buttons.length - 1) : (index + delta + buttons.length) % buttons.length
-          interact({ focused: buttons[next] })
+          await moveTo(buttons[next]!)
         }
         return true
       }))
@@ -444,15 +497,17 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         if (await select.input(event))
           return
         if (event.kind === 'focus' && event.phase === 'blur')
-          interact({ focused: undefined, hovered: undefined, pressed: undefined })
+          interact({ hovered: undefined, pressed: undefined })
         if (event.kind === 'keyboard' && event.phase === 'down' && context.getViewState().ui.visible !== false) {
-          const focusedEntry = entryAt('focused')
-          if (focusedEntry && !focusedEntry.node.accessibility?.disabled) {
-            const key = typeof event.key === 'string' ? event.key : String(event.metadata?.key ?? '')
-            const code = typeof event.code === 'string' ? event.code : String(event.metadata?.code ?? key)
-            if (focusedEntry.node.events?.keyDown) {
-              await dispatch(focusedEntry.node.events.keyDown, focusedEntry.elementId, focusedEntry.surfaceKey, { key, code })
-            }
+          const key = typeof event.key === 'string' ? event.key : String(event.metadata?.key ?? '')
+          const code = typeof event.code === 'string' ? event.code : String(event.metadata?.code ?? key)
+          const focusedEntry = entryAt(focus.current)
+          const binding = focus.keyBinding()
+          if (binding) {
+            const modifiers = Object.fromEntries(['shift', 'ctrl', 'alt', 'meta'].map(name => [name, event.metadata?.[name] === true]))
+            await send(binding, { key, code, ...modifiers, repeat: event.repeat === true })
+          }
+          if (focusedEntry) {
             const control = focusedEntry.node.control
             if (control?.kind === 'textField') {
               const chars = Array.from(control.value)
@@ -491,7 +546,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         if (event.kind !== 'pointer' || event.x === undefined || event.y === undefined || context.getViewState().ui.visible === false)
           return
         const point = clientPointToStageLogical(context.scene.getStageLayout(), { clientX: event.x, clientY: event.y })
-        const left = entryAt('hovered')
+        const left = entryAt(targets.hovered)
         const leftPlacement = left && placementOf(left)
         if (!point.insideStage) {
           interact({ hovered: undefined, ...(event.phase === 'up' ? { pressed: undefined } : {}) })
@@ -526,16 +581,19 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }
         // Paint and measure before an intent can replace the surface.
         const placement = entry && placementOf(entry)
-        const clicked = event.phase === 'up' && !!entry && isTarget(targets.pressed, entry.elementId, entry.node)
+        const clicked = event.phase === 'up' && !!entry && targets.pressed === entryKey(entry)
+        const key = entry && entryKey(entry)
         interact({
-          hovered: entry,
-          ...(event.phase === 'down' ? { focused: entry?.node.control?.kind === 'textField' ? entry : undefined, pressed: entry } : {}),
+          hovered: key,
+          ...(event.phase === 'down' ? { pressed: key } : {}),
           ...(event.phase === 'up' ? { pressed: undefined } : {}),
-        })
+        }, event.phase === 'down' ? () => focus.press(key) : undefined)
         if (left && leftPlacement && left !== entry && left.node.events?.pointerLeave && !left.node.accessibility?.disabled)
           await dispatch(left.node.events.pointerLeave, left.elementId, left.surfaceKey, localPoint(leftPlacement, point))
-        if (!entry || !placement || entry.node.accessibility?.disabled)
+        if (!entry || !placement || entry.node.accessibility?.disabled) {
+          await sendFocus()
           return
+        }
         if (left !== entry && entry.node.events?.pointerEnter)
           await dispatch(entry.node.events.pointerEnter, entry.elementId, entry.surfaceKey, localPoint(placement, point))
         const pointerMeta = { ...localPoint(placement, point), button: Number(event.metadata?.button ?? 0) }
@@ -545,6 +603,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         if (event.phase === 'down' && entry.node.events?.pointerDown) {
           await dispatch(entry.node.events.pointerDown, entry.elementId, entry.surfaceKey, pointerMeta)
         }
+        await sendFocus()
         if (event.phase === 'up' && entry.node.events?.pointerUp) {
           await dispatch(entry.node.events.pointerUp, entry.elementId, entry.surfaceKey, pointerMeta)
         }
@@ -553,9 +612,6 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         const control = entry.node.control
         if (!control) {
           await dispatch(entry.node.intent, entry.elementId, entry.surfaceKey)
-        }
-        else if (control.kind === 'textField') {
-          interact({ focused: entry })
         }
         else if (control.kind === 'select') {
           const chevron = [...entries.values()].find(child => child.node.id === control.parts?.chevron && child.elementId === entry.elementId)

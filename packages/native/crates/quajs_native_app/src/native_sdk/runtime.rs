@@ -10,7 +10,7 @@ use quajs_native_runtime::{
     NativeRendererIntent,
 };
 use quajs_wgpu_renderer::{
-    input::{NativePointerButton, NativePointerEventPhase},
+    input::{KeyModifiers, NativeKeyInput, NativePointerButton, NativePointerEventPhase},
     projection_runtime::{NativeRendererProjectionRuntime, ScrollInput},
     stage_layout::StageClientPoint,
 };
@@ -740,14 +740,26 @@ impl Session {
                 if kind == "text" {
                     let text = input["text"].as_str().ok_or("Missing committed text")?;
                     renderer
-                        .emit_focused_input(host, "", "", Some(text), true)
+                        .emit_focused_input(host, NativeKeyInput::default(), Some(text), true)
                         .map_err(err)?;
                 } else {
                     let key = input["key"].as_str().ok_or("Invalid logical key")?;
                     let code = input["code"].as_str().unwrap_or("");
                     let pressed = input["pressed"].as_bool().ok_or("Invalid pressed flag")?;
+                    let held = |name: &str| input[name].as_bool().unwrap_or(false);
+                    let key = NativeKeyInput {
+                        key,
+                        code,
+                        modifiers: KeyModifiers {
+                            shift: held("shift"),
+                            ctrl: held("ctrl"),
+                            alt: held("alt"),
+                            meta: held("meta"),
+                        },
+                        repeat: held("repeat"),
+                    };
                     renderer
-                        .emit_focused_input(host, key, code, None, pressed)
+                        .emit_focused_input(host, key, None, pressed)
                         .map_err(err)?;
                 }
             }

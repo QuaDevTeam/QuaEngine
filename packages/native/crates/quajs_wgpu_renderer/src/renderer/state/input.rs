@@ -1,13 +1,32 @@
+use crate::input::control::parse_select_option_command_id;
 use crate::input::{
-    resolve_pointer_event_with_interaction, NativePointerButton, NativePointerEvent,
-    NativePointerEventPhase, NativePointerEventResolution, PointerIntentResolution,
-    RendererIntentHit,
+    resolve_pointer_event_with_interaction, NativeKeyInput, NativePointerButton,
+    NativePointerEvent, NativePointerEventPhase, NativePointerEventResolution,
+    PointerIntentResolution, RendererIntentHit,
 };
-use crate::render_graph::{RendererIntent, UiToggleKind};
+use crate::render_graph::{DrawCommand, RendererIntent, UiToggleKind};
 use crate::stage_layout::{StageClientPoint, StageClientRectOrigin};
 use serde_json::Value;
 
 use super::NativeRendererState;
+
+/// What activating a checkbox or radio sends.
+pub(super) fn toggle_intent(command: &DrawCommand) -> Option<RendererIntentHit> {
+    let toggle = command.toggle.as_ref()?;
+    let checked = match toggle.kind {
+        UiToggleKind::Checkbox => !toggle.checked,
+        UiToggleKind::Radio if toggle.checked => return None,
+        UiToggleKind::Radio => true,
+    };
+    let mut intent = toggle.change.clone()?;
+    intent
+        .metadata
+        .insert("checked".to_string(), Value::Bool(checked));
+    Some(RendererIntentHit {
+        command_id: command.id.clone(),
+        intent,
+    })
+}
 
 fn is_primary_pointer_button(event: &NativePointerEvent) -> bool {
     matches!(event.button, None | Some(NativePointerButton::Primary))
@@ -81,20 +100,16 @@ impl NativeRendererState {
         }
 
         if event.phase == NativePointerEventPhase::Press && is_primary_pointer_button(&event) {
+            // The options of an open select cover what is drawn below them.
+            let pressed = resolution.pointer.intent.as_ref().map_or_else(
+                || hit_command.map(|cmd| cmd.id.as_str()),
+                |hit| {
+                    let id = hit.command_id.as_str();
+                    Some(parse_select_option_command_id(id).map_or(id, |(select, _)| select))
+                },
+            );
+            resolution.visual_state_changed |= self.pointer_interaction.focus.press(pressed);
             if let Some(cmd) = hit_command {
-                if cmd.text_field.is_some()
-                    || cmd.toggle.is_some()
-                    || cmd
-                        .node_events
-                        .as_ref()
-                        .is_some_and(|ev| ev.key_down.is_some())
-                {
-                    if self.pointer_interaction.focused_command_id() != Some(cmd.id.as_str()) {
-                        self.pointer_interaction
-                            .focus_command(&cmd.id, cmd.text_field.is_some());
-                        resolution.visual_state_changed = true;
-                    }
-                }
                 self.active_interactive_presses
                     .insert(event.pointer_id, cmd.id.clone());
             } else {
@@ -110,25 +125,8 @@ impl NativeRendererState {
             if is_primary_pointer_button(&event) {
                 if let Some(cmd) = hit_command {
                     let clicked_same_cmd = pressed_id.as_deref() == Some(cmd.id.as_str());
-                    if clicked_same_cmd {
-                        if let Some(toggle) = &cmd.toggle {
-                            let next_checked = match toggle.kind {
-                                UiToggleKind::Checkbox => Some(!toggle.checked),
-                                UiToggleKind::Radio => (!toggle.checked).then_some(true),
-                            };
-                            if let (Some(checked), Some(change)) =
-                                (next_checked, toggle.change.as_ref())
-                            {
-                                let mut intent = change.clone();
-                                intent
-                                    .metadata
-                                    .insert("checked".to_string(), Value::Bool(checked));
-                                resolution.push_intent(RendererIntentHit {
-                                    command_id: cmd.id.clone(),
-                                    intent,
-                                });
-                            }
-                        }
+                    if let Some(hit) = toggle_intent(cmd).filter(|_| clicked_same_cmd) {
+                        resolution.push_intent(hit);
                     }
                 }
             }
@@ -231,32 +229,28 @@ impl NativeRendererState {
         vec![intent]
     }
 
-    pub fn dispatch_key_event(&self, key: &str, code: &str) -> Vec<RendererIntent> {
-        let Some(frame) = self.frame.as_ref() else {
-            return Vec::new();
-        };
-        let Some(focused_id) = self.pointer_interaction.focused_command_id() else {
-            return Vec::new();
-        };
-        let Some(cmd) = frame.graph.commands().iter().find(|c| c.id == focused_id) else {
-            return Vec::new();
-        };
-        let mut intents = Vec::new();
-        if let Some(key_down) = cmd
-            .node_events
-            .as_ref()
-            .and_then(|events| events.key_down.as_ref())
-        {
-            let mut intent = key_down.clone();
-            intent
-                .metadata
-                .insert("key".to_string(), Value::String(key.to_string()));
-            intent
-                .metadata
-                .insert("code".to_string(), Value::String(code.to_string()));
-            intents.push(intent);
-        }
-        if let Some(tf) = &cmd.text_field {
+    /// Focus and blur intents to emit, in order. Input and new frames add them.
+    pub fn take_focus_intents(&mut self) -> Vec<RendererIntentHit> {
+        self.pointer_interaction.focus.take_intents()
+    }
+
+    /// What a key sends: the innermost key binding around the focus first, then
+    /// the focused text field.
+    pub fn dispatch_key_event(&self, input: NativeKeyInput<'_>) -> Vec<RendererIntent> {
+        let key = input.key;
+        let mut intents: Vec<_> = self
+            .pointer_interaction
+            .focus
+            .key_intent(input)
+            .map(|hit| hit.intent)
+            .into_iter()
+            .collect();
+        let focused_id = self.pointer_interaction.focused_command_id();
+        let focused = self.frame.as_ref().and_then(|frame| {
+            let mut commands = frame.graph.commands().iter();
+            commands.find(|command| Some(command.id.as_str()) == focused_id)
+        });
+        if let Some(tf) = focused.and_then(|command| command.text_field.as_ref()) {
             if key == "Enter" && !tf.multiline {
                 if let Some(submit) = &tf.submit {
                     let mut intent = submit.clone();

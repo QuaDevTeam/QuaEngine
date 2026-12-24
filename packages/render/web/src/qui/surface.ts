@@ -61,7 +61,17 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
     if (payload.windowId === windowId && payload.elementId === elementId && payload.nodeId && (payload.edge === 'start' || payload.edge === 'end'))
       surface.scrollToEdge(payload.nodeId, payload.edge)
   }
+  const focus = (context: { event: { payload: unknown } }) => {
+    const payload = context.event.payload as { windowId?: string, elementId?: string, nodeId?: string }
+    if (payload.windowId !== windowId || payload.elementId !== elementId)
+      return
+    if (payload.nodeId)
+      surface.focus(payload.nodeId)
+    else
+      surface.blur()
+  }
   pipeline.on('native-ui/scroll', scroll)
+  pipeline.on('native-ui/focus', focus)
   const unsubscribeAssets = assets && subscribeWebAssetChanges(assets, () => surface.refreshAssets())
   const realm = container.ownerDocument.defaultView
   const VideoElement = realm?.HTMLVideoElement ?? HTMLVideoElement
@@ -119,6 +129,7 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
         detachWebVideoElementSource(video)
       observedVideos.clear()
       pipeline.off('native-ui/scroll', scroll)
+      pipeline.off('native-ui/focus', focus)
       unsubscribeAssets?.()
       surface.dispose()
     },

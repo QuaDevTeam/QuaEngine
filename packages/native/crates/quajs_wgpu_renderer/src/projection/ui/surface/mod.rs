@@ -10,6 +10,7 @@ use crate::render_graph::DrawCommand;
 use super::types::{UiOverlayProjection, UiOverlaySurfaceProjection};
 use quaui::motion::Motion;
 use quaui::renderer::Offset;
+pub(crate) use helpers::surface_renderer_intent;
 pub(crate) use rotation::Canvas;
 pub(crate) use tiles::tile_pictures;
 use traversal::EngineSurfacePainter;

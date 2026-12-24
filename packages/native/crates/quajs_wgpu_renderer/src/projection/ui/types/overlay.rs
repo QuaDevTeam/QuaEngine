@@ -43,6 +43,10 @@ pub struct UiOverlayProjection {
     /// `NativeRendererProjectionRuntime`; absent from engine projections.
     #[serde(default = "default_one_f32", skip_serializing_if = "is_one_f32")]
     pub presence_opacity: f32,
+    /// The engine has removed this overlay and it fades out. Set by the
+    /// projection runtime, like `presence_opacity`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exiting: bool,
 }
 
 impl UiOverlayProjection {
@@ -60,6 +64,7 @@ impl UiOverlayProjection {
             scene: None,
             intent: None,
             presence_opacity: 1.0,
+            exiting: false,
             provenance: PackageProvenance::default(),
         }
     }

@@ -151,7 +151,7 @@ fn apply_generic_interaction_feedback(
     }
 
     let hovered = interaction.hovered_command_id() == Some(command.id.as_str());
-    let focused = interaction.focused_command_id() == Some(command.id.as_str());
+    let focused = interaction.focus.ring() == Some(command.id.as_str());
     let pressed = hovered && interaction.is_pressed(&command.id);
     if !hovered && !focused && !pressed {
         return false;
@@ -230,7 +230,7 @@ mod tests {
     };
 
     #[test]
-    fn composites_hover_and_focus_paint_into_the_command_without_mutating_the_projected_frame() {
+    fn composites_press_and_focus_paint_into_the_command_without_mutating_the_projected_frame() {
         let frame = fixture_frame();
         let mut interaction = NativePointerInteractionState::new();
         resolve_pointer_event_with_interaction(
@@ -243,25 +243,37 @@ mod tests {
             fixture_pointer(),
         );
 
-        let feedback = frame_with_interaction_feedback(&frame, &interaction).unwrap();
-
-        assert_eq!(frame.graph.commands().len(), 1);
-        // The highlight is composited into the button's own paint — no overlay
-        // command is appended, so the label always stays on top.
-        assert_eq!(feedback.graph.commands().len(), 1);
-        let command = &feedback.graph.commands()[0];
-        match &command.params {
-            DrawCommandParams::UiButton(params) => {
-                assert_eq!(params.background_color, "rgba(63,63,63,1.0000)");
-                assert_eq!(params.text_color, "#ffffff");
-                assert_eq!(
-                    params.border.color.as_deref(),
-                    Some("rgba(245,226,190,0.78)")
-                );
-                assert_eq!(params.border.width, 2.0);
+        let paint = |interaction: &NativePointerInteractionState| {
+            let feedback = frame_with_interaction_feedback(&frame, interaction).unwrap();
+            // The highlight is composited into the button's own paint — no overlay
+            // command is appended, so the label always stays on top.
+            assert_eq!(feedback.graph.commands().len(), 1);
+            match &feedback.graph.commands()[0].params {
+                DrawCommandParams::UiButton(params) => params.clone(),
+                params => panic!("unexpected feedback params: {params:?}"),
             }
-            params => panic!("unexpected feedback params: {params:?}"),
-        }
+        };
+        let pressed = paint(&interaction);
+        assert_eq!(pressed.background_color, "rgba(63,63,63,1.0000)");
+        assert_eq!(pressed.text_color, "#ffffff");
+        assert_ne!(
+            pressed.border.color.as_deref(),
+            Some("rgba(245,226,190,0.78)")
+        );
+
+        // A press shows no focus ring. A key or a controller does.
+        interaction.reconcile(None, &frame.graph);
+        let command_id = frame.graph.commands()[0].id.clone();
+        interaction.focus.press(Some(&command_id));
+        assert_eq!(paint(&interaction).border, pressed.border);
+        interaction.navigate_to(&command_id);
+        let focused = paint(&interaction);
+        assert_eq!(
+            focused.border.color.as_deref(),
+            Some("rgba(245,226,190,0.78)")
+        );
+        assert_eq!(focused.border.width, 2.0);
+        assert_eq!(frame.graph.commands().len(), 1);
     }
 
     #[test]

@@ -16,6 +16,8 @@ const EVENT_DATA: Record<EventName, EventData> = {
   pointerEnter: { x: 1, y: 1, button: 0 },
   pointerLeave: { x: 0, y: 0, button: 0 },
   scroll: { scrollX: 0, scrollY: 1 },
+  focus: { focusVisible: true },
+  blur: {},
 }
 
 /**

@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs, path::Path};
 
 use crate::product_window::NativeWindowOutput;
+use quajs_wgpu_renderer::input::{KeyModifiers, NativeKeyInput};
 use quajs_wgpu_renderer::renderer::backend::wgpu::WgpuPresentMode;
 use quaui_display::{DisplayRefresh, WindowRefresh};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -70,6 +71,7 @@ pub(super) struct NativeWindowSmokeApp {
     frame_resources_pending: bool,
     product_shell: Option<NativeProductAppShell<NativeProductWindowInMemoryLoop>>,
     input: NativeWindowSmokeInputState,
+    modifiers: winit::keyboard::ModifiersState,
     gamepads: super::gamepads::WindowGamepads,
     texture_metrics: NativeWindowSmokeTextureMetrics,
     performance_hud: NativeWindowPerformanceHud,
@@ -132,6 +134,7 @@ impl NativeWindowSmokeApp {
             frame_resources_pending: true,
             product_shell: None,
             input: NativeWindowSmokeInputState::default(),
+            modifiers: Default::default(),
             gamepads: Default::default(),
             texture_metrics: NativeWindowSmokeTextureMetrics::default(),
             performance_hud: NativeWindowPerformanceHud::default(),
@@ -942,8 +945,19 @@ impl NativeWindowSmokeApp {
             .text
             .as_deref()
             .filter(|value| !value.chars().any(char::is_control));
+        let input = NativeKeyInput {
+            key: &key,
+            code: &code,
+            modifiers: KeyModifiers {
+                shift: self.modifiers.shift_key(),
+                ctrl: self.modifiers.control_key(),
+                alt: self.modifiers.alt_key(),
+                meta: self.modifiers.super_key(),
+            },
+            repeat: event.repeat,
+        };
         let projected = renderer
-            .emit_focused_input(host, &key, &code, text, event.state.is_pressed())
+            .emit_focused_input(host, input, text, event.state.is_pressed())
             .map_err(|error| NativeWindowSmokeError::new(error.message().to_owned()))?;
         let result = if projected {
             self.input.record_keyboard_event(event);
@@ -974,7 +988,7 @@ impl NativeWindowSmokeApp {
             None
         };
         let projected = renderer
-            .emit_focused_input(host, "", "", text, true)
+            .emit_focused_input(host, NativeKeyInput::default(), text, true)
             .map_err(|error| NativeWindowSmokeError::new(error.message().to_owned()))?;
         let result = if projected {
             self.input.record_ime_event(event);

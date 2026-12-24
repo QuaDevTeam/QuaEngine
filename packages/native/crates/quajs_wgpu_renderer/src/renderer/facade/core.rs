@@ -3,7 +3,7 @@ use quajs_native_runtime::{NativeHostApi, NativeHostApiResult};
 use crate::audio::NullNativeAudioBackend;
 use crate::fonts::NullNativeFontBackend;
 use crate::input::{
-    native_renderer_intent_from_hit, NativePointerEvent, NativePointerEventResolution,
+    NativeKeyInput, native_renderer_intent_from_hit, NativePointerEvent, NativePointerEventResolution,
     PointerIntentResolution, RendererIntentHit,
 };
 use crate::projection::view::ViewProjection;
@@ -496,12 +496,24 @@ where
         self.state.cancel_pointer_interaction(pointer_id)
     }
 
-    /// Route physical keys or committed IME text to the focused declarative control.
+    /// Emit the focus and blur intents of input and new frames. Call it after
+    /// either of them.
+    pub fn emit_focus_intents<H: NativeHostApi>(
+        &mut self,
+        host: &mut H,
+    ) -> NativeHostApiResult<()> {
+        for hit in self.state.take_focus_intents() {
+            host.emit_renderer_intent(native_renderer_intent_from_hit(&hit))?;
+        }
+        Ok(())
+    }
+
+    /// Route a key or committed IME text to the focused text field and the key
+    /// binding around the focus. An empty key carries only text.
     pub fn emit_focused_input<H: NativeHostApi>(
         &self,
         host: &mut H,
-        key: &str,
-        code: &str,
+        input: NativeKeyInput<'_>,
         text: Option<&str>,
         pressed: bool,
     ) -> NativeHostApiResult<bool> {
@@ -509,10 +521,10 @@ where
         if !pressed {
             return Ok(field);
         }
-        let mut intents = if key.is_empty() {
+        let mut intents = if input.key.is_empty() {
             Vec::new()
         } else {
-            self.dispatch_key_event(key, code)
+            self.dispatch_key_event(input)
         };
         if let Some(text) = text.filter(|value| !value.is_empty()) {
             intents.extend(self.dispatch_text_input(text));
@@ -532,10 +544,9 @@ where
 
     pub fn dispatch_key_event(
         &self,
-        key: &str,
-        code: &str,
+        input: NativeKeyInput<'_>,
     ) -> Vec<crate::render_graph::RendererIntent> {
-        self.state.dispatch_key_event(key, code)
+        self.state.dispatch_key_event(input)
     }
 
     pub fn pointer_event_and_emit_intent<H>(
@@ -561,6 +572,7 @@ where
         for hit in &resolution.additional_intents {
             host.emit_renderer_intent(native_renderer_intent_from_hit(hit))?;
         }
+        self.emit_focus_intents(host)?;
 
         Ok(Some(NativeRendererPointerEventDispatch {
             resolution,

@@ -7,7 +7,7 @@ description: Use when building, opening, composing, or debugging logic-layer Qua
 
 ## Responsibility
 - Compiles full QuaUI TSX (`@quajs/quaui`) + QSS on the **logic layer** into pure JSON `NativeUiSurfaceProjection` payloads published via `@quajs/engine` (`showUI` / `updateUI` / `hideUI`) and `@quajs/pipeline`.
-- Lowers direct TSX callbacks (`onClick`, `onChange`, `onSubmit`, `onPointerMove`, `onKeyDown`, etc.) via `createQuiActions()` from `@quajs/quaui/runtime` so callbacks NEVER cross the pipeline boundary.
+- Lowers direct TSX callbacks (`onClick`, `onChange`, `onSubmit`, `onPointerMove`, `onKeyDown`, `onFocus`, `onBlur`, `onMount`, etc.; every callback prop must be listed in `QUI_ACTION_PROP_KEYS`) via `createQuiActions()` from `@quajs/quaui/runtime` so callbacks NEVER cross the pipeline boundary.
 - Reactively re-projects open surfaces when watched `state.engine.scopes` change (microtask-batched), on rollback, load, jump, or locale change.
 - Supports cross-package UI composition via `<UiSlot id="..." />` / `registerSlotContribution`, automatically merging `requiredRuntimePackages` provenance and wrapping each slot contribution and intent callback in a per-package Fault Boundary.
 
@@ -32,6 +32,7 @@ await engine.init()
 ## Renderer & State Boundary
 - Renderers receive only pure JSON `NativeUiSurfaceProjection` overlays with canonical slash keys (`runtime/<packageId>/<surfaceId>`, never colons so Rust wgpu validation passes).
 - Non-modal HUD surfaces (`slot: 'hud'` or `modal: false` or `hostMode: 'none'`) do not hijack the active scene into `UiOverlayHostSceneShell`.
+- For dialogs, put QuaUI's `modal` on the root element that contains the `Backdrop` and `autoFocus` on the starting control. The `modal` option of `defineUiSurface` only selects the host scene and does not hold focus. `native-ui/focus` (`elementId`, `nodeId`) moves focus later.
 - Open surface records live in engine plugin projection (`state.engine.view.plugins['ui-surface']`) so save/load/rewind restore open surfaces automatically.
 - Surface ids have one owner; packages cannot take another owner's id. Slot contributions may share ids. Disable, recovery and upgrade keep open records; only close and unload remove them.
 

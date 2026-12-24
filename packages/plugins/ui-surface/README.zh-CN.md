@@ -19,7 +19,7 @@ await engine.init()
 
 ## 定义与打开界面
 
-使用 `defineUiSurface` 声明常规或运行期界面。交互回调通过 QuaUI 的 `createQuiActions` 自动绑定为语义化 `ui/intent` 事件，由插件在逻辑层派发回组件回调：
+使用 `defineUiSurface` 声明常规或运行期界面。交互回调（`onClick`、`onChange`、`onFocus`、`onKeyDown` 等）通过 QuaUI 的 `createQuiActions` 自动绑定为语义化 `ui/intent` 事件，由插件在逻辑层派发回组件回调：
 
 ```tsx
 import { Button, Column, Text } from '@quajs/quaui'
@@ -54,6 +54,28 @@ await uiSurfaces.openSurface('status-panel')
 
 - 界面可以通过 `watchScopes` 显式声明依赖的作用域，或在 `render(ctx)` 内调用 `ctx.getScope(scopeId)` / `ctx.getScopeValue(scopeId, path)` 自动建立依赖追踪。
 - 当依赖的 `state.engine.scopes` 变化，或语言包切换、槽位贡献增减、读档/回退完成时，插件自动重新编译投影并原子替换回调绑定表（渲染报错不会破坏上一次有效绑定）。
+
+### 键盘与手柄焦点
+
+在对话框的根元素上设置 QuaUI 的 `modal`，并在初始控件上设置 `autoFocus`。这样在所有渲染器上焦点都会留在对话框内，关闭后回到原先的控件，即使该控件位于另一个覆盖层：
+
+```tsx
+render(ctx) {
+  return (
+    <Stack id="quit" modal role="dialog" ariaLabel="退出游戏？" onKeyDown={onKey}>
+      <Backdrop onDismiss={() => ctx.close()} />
+      <Panel>
+        <Button autoFocus onClick={() => ctx.close()}>取消</Button>
+        <Button onClick={quit}>退出</Button>
+      </Panel>
+    </Stack>
+  )
+}
+```
+
+`defineUiSurface` 的 `modal` 选项只决定由哪个场景承载覆盖层，不会限制焦点。
+
+需要在之后移动焦点时，在引擎 pipeline 上发送 `native-ui/focus`，载荷为 `{ elementId, nodeId }`；Web 界面设有 `windowId` 时一并传入。`elementId` 是覆盖层 ID，省略 `nodeId` 会清除焦点。
 
 ## 跨包槽位组合（`<UiSlot>`）
 

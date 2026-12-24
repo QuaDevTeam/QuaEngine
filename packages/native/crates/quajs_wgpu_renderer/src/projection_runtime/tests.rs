@@ -36,6 +36,33 @@ fn loading_scene_boundaries_never_reintroduce_fading_destination_snapshots() {
 }
 
 #[test]
+fn only_an_overlay_the_engine_removed_fades_out_as_exiting() {
+    let mut runtime = NativeRendererProjectionRuntime::from_frame_json(
+        r#"{"view":{"ui":{"overlays":[{"elementId":"menu"},{"elementId":"dialog"}]}}}"#,
+    )
+    .unwrap();
+    runtime
+        .apply_pipeline_event(
+            "view/update",
+            r#"{"view":{"ui":{"overlays":[{"elementId":"menu"},{"elementId":"notice"}]}}}"#,
+        )
+        .unwrap();
+    let frame: serde_json::Value =
+        serde_json::from_str(&runtime.project_now().unwrap().json).unwrap();
+    let ui: crate::projection::ui::UiProjection =
+        serde_json::from_value(frame["view"]["ui"].clone()).unwrap();
+    let exiting: Vec<_> = ui
+        .overlays
+        .iter()
+        .map(|overlay| (overlay.element_id.as_str(), overlay.exiting))
+        .collect();
+    assert_eq!(
+        exiting,
+        [("menu", false), ("notice", false), ("dialog", true)]
+    );
+}
+
+#[test]
 fn image_preload_hints_survive_view_publications_without_becoming_visible_characters() {
     let mut runtime =
         NativeRendererProjectionRuntime::from_frame_json(r#"{"view":{"characters":[]}}"#).unwrap();

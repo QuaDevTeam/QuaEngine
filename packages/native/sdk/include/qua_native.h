@@ -44,7 +44,8 @@ int32_t qua_native_resize(uint64_t handle, uint32_t width, uint32_t height, doub
  * {type:"touch",id:uint64,phase:"press"|"release"|"move"|"cancel",x,y},
  * {type:"gamepad",gamepad:uint32,button:uint8,pressed:boolean},
  * {type:"gamepadDisconnect",gamepad:uint32}, {type:"advance"},
- * {type:"key",key:string,code?:string,pressed:boolean}, {type:"text",text:string},
+ * {type:"key",key:string,code?:string,pressed:boolean,repeat?:boolean,
+ *  shift?:boolean,ctrl?:boolean,alt?:boolean,meta?:boolean}, {type:"text",text:string},
  * {type:"focus",focused:boolean}. Route focused view input and send blur on
  * deactivation. Buttons use standard Gamepad indices. Forward IME commits as text. The host handles shortcuts,
  * IME composition and wheel events. */

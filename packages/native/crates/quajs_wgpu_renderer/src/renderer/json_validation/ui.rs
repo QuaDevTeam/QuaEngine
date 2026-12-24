@@ -190,6 +190,8 @@ impl JsonProjectionValidator {
                 ("pointerEnter", events.pointer_enter.as_ref()),
                 ("pointerLeave", events.pointer_leave.as_ref()),
                 ("scroll", events.scroll.as_ref()),
+                ("focus", events.focus.as_ref()),
+                ("blur", events.blur.as_ref()),
             ] {
                 if let Some(intent) = intent {
                     self.validate_ui_intent(&format!("{path}.events.{field}"), intent);

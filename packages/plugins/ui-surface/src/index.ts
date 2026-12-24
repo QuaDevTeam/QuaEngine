@@ -129,6 +129,11 @@ const QUI_ACTION_PROP_KEYS = [
   'onPointerEnter',
   'onPointerLeave',
   'onScroll',
+  'onFocus',
+  'onBlur',
+  'onMount',
+  'onUpdate',
+  'onUnmount',
 ] as const
 
 function tagQuiTreeActionOwner(node: QuiNode | null, ownerPackageId: string): QuiNode | null {

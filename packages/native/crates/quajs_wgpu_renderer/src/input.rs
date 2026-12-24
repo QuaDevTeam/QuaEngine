@@ -1,5 +1,6 @@
 pub(crate) mod control;
 pub mod event;
+pub mod focus;
 pub mod intent;
 pub mod pointer;
 
@@ -8,6 +9,7 @@ pub use event::{
     NativePointerEvent, NativePointerEventPhase, NativePointerEventResolution,
     NativePointerInteractionState, NativePointerPress,
 };
+pub use focus::{KeyModifiers, NativeKeyInput};
 pub use intent::{
     native_renderer_intent_from_hit, native_renderer_intent_from_renderer_intent,
     renderer_intent_from_command, resolve_renderer_intent_at, RendererIntentHit,

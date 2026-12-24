@@ -344,7 +344,7 @@ fn select_option_command_id(command_id: &str, index: usize) -> String {
     format!("{command_id}::option:{index}")
 }
 
-fn parse_select_option_command_id(command_id: &str) -> Option<(&str, usize)> {
+pub(crate) fn parse_select_option_command_id(command_id: &str) -> Option<(&str, usize)> {
     let (command_id, index) = command_id.rsplit_once("::option:")?;
     Some((command_id, index.parse().ok()?))
 }

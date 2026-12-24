@@ -43,7 +43,11 @@ impl NativeProductInputController {
                 _ => None,
             };
             if let Some(action) = navigation {
-                match renderer.state_mut().navigate_focus(action) {
+                let result = renderer.state_mut().navigate_focus(action);
+                renderer
+                    .emit_focus_intents(host)
+                    .map_err(NativeProductInputError::from_host_error)?;
+                match result {
                     FocusResult::Intent(hit) => {
                         host.emit_renderer_intent(native_renderer_intent_from_hit(&hit))
                             .map_err(NativeProductInputError::from_host_error)?;

@@ -1,6 +1,9 @@
+use super::input::toggle_intent;
 use super::NativeRendererState;
 use crate::input::{renderer_intent_from_command, RendererIntentHit};
-use crate::render_graph::{DrawCommand, DrawCommandParams, RenderGraph, UiControlPartsDrawParam};
+use crate::render_graph::{
+    DrawCommand, DrawCommandParams, RenderGraph, RendererIntent, UiControlPartsDrawParam,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub enum FocusAction {
@@ -64,27 +67,37 @@ impl NativeRendererState {
                 }
                 _ => None,
             });
-        let modal = surface.is_some_and(|(_, s)| s.interactive || graph.hide_hud_chrome);
+        // An open dialog comes before a surface stacked over it, such as a notice.
+        let dialog = self.pointer_interaction.focus.is_modal();
+        let modal = dialog || surface.is_some_and(|(_, s)| s.interactive || graph.hide_hud_chrome);
+        let focusable = self.pointer_interaction.focus.focusable();
         let mut targets = graph
             .commands()
             .iter()
+            .filter(|command| focusable.contains(command.id.as_str()))
             .filter_map(|command| {
+                let intent = renderer_intent_from_command(command);
+                if intent.is_none() && command.text_field.is_none() && command.toggle.is_none() {
+                    return None;
+                }
                 let (x, y) = focus_center(graph, command)?;
-                Some((command, x, y, renderer_intent_from_command(command)?))
+                Some((command, x, y, intent))
             })
             .collect::<Vec<_>>();
-        if let Some((root, _)) = surface {
-            let node_prefix = format!("{}:", root.id);
-            targets.retain(|(cmd, _, _, i)| {
-                cmd.id.starts_with(&node_prefix) || (!modal && i.event == "choice/select")
-            });
-        }
-        // Narrative choices have the same initial navigation priority as on Web.
-        if targets
-            .iter()
-            .any(|(_, _, _, i)| i.event == "choice/select")
-        {
-            targets.retain(|(_, _, _, i)| i.event == "choice/select");
+        let is_choice = |intent: &Option<RendererIntent>| {
+            intent.as_ref().is_some_and(|i| i.event == "choice/select")
+        };
+        if !dialog {
+            if let Some((root, _)) = surface {
+                let node_prefix = format!("{}:", root.id);
+                targets.retain(|(cmd, _, _, intent)| {
+                    cmd.id.starts_with(&node_prefix) || (!modal && is_choice(intent))
+                });
+            }
+            // Narrative choices have the same initial navigation priority as on Web.
+            if targets.iter().any(|(_, _, _, intent)| is_choice(intent)) {
+                targets.retain(|(_, _, _, intent)| is_choice(intent));
+            }
         }
         targets.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.1.total_cmp(&b.1)));
         let len = targets.len();
@@ -115,7 +128,7 @@ impl NativeRendererState {
         let index = match action {
             FocusAction::Activate => match focused {
                 Some(index) => index,
-                None if modal || targets[0].3.event == "choice/select" => 0,
+                None if modal || is_choice(&targets[0].3) => 0,
                 None => return FocusResult::Unhandled,
             },
             FocusAction::Previous | FocusAction::Left => {
@@ -124,7 +137,7 @@ impl NativeRendererState {
             FocusAction::Next | FocusAction::Right => focused.map_or(0, |i| (i + 1) % len),
         };
         let (command, _, _, intent) = &targets[index];
-        self.pointer_interaction.focus_command(&command.id, true);
+        self.pointer_interaction.navigate_to(&command.id);
         if matches!(action, FocusAction::Activate) {
             if let Some(control) = command.control.as_ref() {
                 if matches!(control.parts, UiControlPartsDrawParam::Switch { .. }) {
@@ -136,10 +149,15 @@ impl NativeRendererState {
                 }
                 return FocusResult::Focused;
             }
-            FocusResult::Intent(RendererIntentHit {
-                command_id: command.id.clone(),
-                intent: intent.clone(),
-            })
+            // Activating a text field only focuses it, to type into.
+            intent
+                .clone()
+                .map(|intent| RendererIntentHit {
+                    command_id: command.id.clone(),
+                    intent,
+                })
+                .or_else(|| toggle_intent(command))
+                .map_or(FocusResult::Focused, FocusResult::Intent)
         } else {
             FocusResult::Focused
         }

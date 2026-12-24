@@ -319,6 +319,7 @@ impl ApplicationHandler for NativeWindowSmokeApp {
                 }
                 self.record_focus_changed(event_loop, focused);
             }
+            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
             WindowEvent::KeyboardInput { event, .. } => {
                 self.last_input_at = Some(std::time::Instant::now());
                 if let Err(error) = self.dispatch_window_keyboard_event(&event) {

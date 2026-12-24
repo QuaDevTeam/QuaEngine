@@ -52,6 +52,13 @@ pub(super) fn drawn_overlays(ui: &UiProjection) -> Vec<&UiOverlayProjection> {
         .collect()
 }
 
+/// The overlays that are drawn, from the bottom up.
+pub(crate) fn stacked_overlays(ui: &UiProjection) -> Vec<&UiOverlayProjection> {
+    let mut overlays = drawn_overlays(ui);
+    overlays.sort_by(|left, right| compare_ui_overlay_projection(left, right));
+    overlays
+}
+
 /// Paint the UI at rest, in its authored styles.
 pub fn build_ui_commands(layout: &ResolvedStageLayout, ui: &UiProjection) -> Vec<DrawCommand> {
     build_posed_ui_commands(layout, ui, UiPose::default())
@@ -62,12 +69,9 @@ pub(crate) fn build_posed_ui_commands(
     ui: &UiProjection,
     pose: UiPose<'_>,
 ) -> Vec<DrawCommand> {
-    let mut overlays = drawn_overlays(ui);
-    overlays.sort_by(|left, right| compare_ui_overlay_projection(left, right));
-
     let mut commands = Vec::new();
     let mut next_level = i32::MIN;
-    for overlay in overlays {
+    for overlay in stacked_overlays(ui) {
         let mut placement = resolve_ui_overlay_placement(overlay);
         placement.effective_z_index = placement.effective_z_index.max(next_level);
         let subtree = ui_overlay_commands(layout, ui, overlay, &placement, pose);

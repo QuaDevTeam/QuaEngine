@@ -74,9 +74,18 @@ pub(super) fn renderer_intent(
     node: &UiSurfaceNodeProjection,
     intent: &UiIntentProjection,
 ) -> Option<RendererIntent> {
-    if node.accessibility.as_ref().is_some_and(|a| a.disabled)
-        || !is_projectable_native_ui_intent_event(&intent.event)
-    {
+    if node.accessibility.as_ref().is_some_and(|a| a.disabled) {
+        return None;
+    }
+    surface_renderer_intent(format!("{}:{}", overlay.element_id, node.id), intent)
+}
+
+/// `element_id` names the overlay and the node that send the intent.
+pub(crate) fn surface_renderer_intent(
+    element_id: String,
+    intent: &UiIntentProjection,
+) -> Option<RendererIntent> {
+    if !is_projectable_native_ui_intent_event(&intent.event) {
         return None;
     }
 
@@ -103,7 +112,7 @@ pub(super) fn renderer_intent(
     Some(RendererIntent {
         event: intent.event.clone(),
         choice_id,
-        element_id: Some(format!("{}:{}", overlay.element_id, node.id)),
+        element_id: Some(element_id),
         action,
         metadata,
     })

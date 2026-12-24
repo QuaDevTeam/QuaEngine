@@ -1,4 +1,5 @@
 use super::*;
+use crate::input::NativeKeyInput;
 use crate::projection::view::ViewProjection;
 use crate::resources::NativeResourceKind;
 
@@ -182,14 +183,14 @@ fn dispatches_text_field_toggle_and_node_events_without_activation_intent() {
         Some("Hi!")
     );
 
-    let backspaced = state.dispatch_key_event("Backspace", "Backspace");
+    let backspaced = state.dispatch_key_event(NativeKeyInput::new("Backspace", "Backspace"));
     assert_eq!(backspaced.len(), 1);
     assert_eq!(
         backspaced[0].metadata.get("value").and_then(|v| v.as_str()),
         Some("H")
     );
 
-    let submitted = state.dispatch_key_event("Enter", "Enter");
+    let submitted = state.dispatch_key_event(NativeKeyInput::new("Enter", "Enter"));
     assert_eq!(submitted.len(), 1);
     assert_eq!(submitted[0].action.as_deref(), Some("cb.s.name.submit"));
     assert_eq!(

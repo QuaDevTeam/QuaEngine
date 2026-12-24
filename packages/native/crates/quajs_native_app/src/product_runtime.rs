@@ -84,6 +84,9 @@ where
         self.emit_media_backend_renderer_intents()
             .map_err(native_audio_intent_error_to_json_frame_error)?;
         self.emit_background_ready(input, &result)?;
+        self.renderer
+            .emit_focus_intents(&mut self.host)
+            .map_err(NativeTextureJsonLifecycleFrameError::Host)?;
         Ok(result)
     }
 
@@ -404,6 +407,39 @@ mod tests {
       "container": { "width": 1600, "height": 1000 },
       "view": {}
     }"#;
+
+    #[test]
+    fn a_rendered_frame_reports_the_focus_it_moved_once() {
+        let renderer = NativeRenderer::with_null_audio_backend(RuntimeBackend::default());
+        let mut runtime = NativeProductRuntime::new(renderer, RuntimeHost::default());
+        let frame = serde_json::json!({
+            "layout": { "preset": "landscape" },
+            "container": { "width": 1600, "height": 1000 },
+            "view": { "ui": { "visible": true, "overlays": [{
+                "elementId": "menu",
+                "surface": { "key": "ui/menu", "root": {
+                    "id": "save",
+                    "kind": "Button",
+                    "visible": true,
+                    "bounds": { "x": 0, "y": 0, "width": 200, "height": 60 },
+                    "intent": { "event": "ui/intent", "action": "save" },
+                    "events": { "focus": { "event": "ui/intent", "action": "saw-save" } },
+                    "autoFocus": true,
+                } },
+            }] } },
+        });
+        for _ in 0..2 {
+            runtime
+                .render_projection_json_with_media_teardown(&frame.to_string())
+                .expect("the frame should render");
+        }
+        let intents = &runtime.host().renderer_intents;
+        assert_eq!(intents.len(), 1);
+        let payload: serde_json::Value =
+            serde_json::from_str(intents[0].payload_json.as_ref().unwrap()).unwrap();
+        assert_eq!(payload["action"], "saw-save");
+        assert_eq!(payload["focusVisible"], true);
+    }
 
     #[test]
     fn runtime_owns_renderer_host_and_product_loop_for_projection_frames() {

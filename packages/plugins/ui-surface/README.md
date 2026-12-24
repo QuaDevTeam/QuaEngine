@@ -19,7 +19,7 @@ The plugin ID is `ui-surface` (`UI_SURFACE_PLUGIN_ID`). Retrieve the instance wi
 
 ## Defining and opening surfaces
 
-Use `defineUiSurface` for host or runtime-package UI surfaces. Callback props (`onClick`, `onChange`, `onSubmit`, etc.) are bound through QuaUI's `createQuiActions` into `ui/intent` events and dispatched back in the logic layer:
+Use `defineUiSurface` for host or runtime-package UI surfaces. Callback props (`onClick`, `onChange`, `onFocus`, `onKeyDown`, etc.) are bound through QuaUI's `createQuiActions` into `ui/intent` events and dispatched back in the logic layer:
 
 ```tsx
 import { Button, Column, Text } from '@quajs/quaui'
@@ -54,6 +54,28 @@ await uiSurfaces.openSurface('status-panel')
 
 - Surfaces can declare scope dependencies via `watchScopes`, or automatically track scopes read through `ctx.getScope(scopeId)` and `ctx.getScopeValue(scopeId, path)` during `render(ctx)`.
 - Whenever a watched scope mutates, locale assets change, slot contributions change, or load/rollback completes, the plugin re-compiles the projection and swaps the callback table atomically only after compilation succeeds.
+
+### Keyboard and controller focus
+
+Put QuaUI's `modal` on the root element of a dialog, and `autoFocus` on the control to start from. Focus then stays inside the dialog on every renderer and returns to the previous control when it closes, even when that control is in another overlay:
+
+```tsx
+render(ctx) {
+  return (
+    <Stack id="quit" modal role="dialog" ariaLabel="Quit?" onKeyDown={onKey}>
+      <Backdrop onDismiss={() => ctx.close()} />
+      <Panel>
+        <Button autoFocus onClick={() => ctx.close()}>Cancel</Button>
+        <Button onClick={quit}>Quit</Button>
+      </Panel>
+    </Stack>
+  )
+}
+```
+
+The `modal` option of `defineUiSurface` only sets which scene hosts the overlay. It does not hold focus.
+
+To move focus later, emit `native-ui/focus` on the engine pipeline with `{ elementId, nodeId }`, plus the `windowId` of a Web surface that has one. `elementId` is the overlay ID. Leaving out `nodeId` clears focus.
 
 ## Cross-package slot composition (`<UiSlot>`)
 
