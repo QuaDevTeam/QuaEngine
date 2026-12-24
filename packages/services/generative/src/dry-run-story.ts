@@ -171,9 +171,10 @@ export async function probeStory(options: StoryProbeOptions): Promise<StoryProbe
   Object.assign(methods, overrides)
   try {
     for (const script of manifest.scripts || []) {
-      // Variants from a locale pack belong to that package's own verification.
+      // Variants from a locale pack belong to that package's own verification, and bytecode is
+      // the same script compiled for Native.
       const variants = Object.entries(script.variants || {})
-        .filter(([, variant]) => !variant.runtimePackageId || variant.runtimePackageId === manifest.id)
+        .filter(([, variant]) => !variant.assetName.endsWith('.hbc') && (!variant.runtimePackageId || variant.runtimePackageId === manifest.id))
       const runs: { assetName: string, locale?: string }[] = [
         { assetName: script.assetName },
         ...variants.map(([locale, variant]) => ({ assetName: variant.assetName, locale })),

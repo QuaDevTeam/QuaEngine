@@ -117,6 +117,7 @@ export {
   transcodeAudioBufferToQaa,
   transcodeVideoBufferToQlx,
 } from './plugins'
+export { HermesSdkError } from './production/hermes-bytecode'
 export {
   createQuaProjectAssetTargets,
   createQuaProjectNativeArtifactPlans,
@@ -204,6 +205,7 @@ export type {
   RuntimePackageValidationResult,
   UpstreamPackageBuildContext,
 } from './runtime-package'
+export type { HermesBytecodeOption } from './runtime-package/bytecode'
 export {
   base64UrlDecode,
   base64UrlEncode,

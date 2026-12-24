@@ -5,7 +5,7 @@ import type {
   VerifyDraftOptions,
 } from './types'
 import { basename, dirname } from 'node:path'
-import { buildRuntimePackageBuffer } from '@quajs/quack'
+import { buildRuntimePackageBuffer, HermesSdkError } from '@quajs/quack'
 import { analyzeQssSource } from '@quajs/quaui/runtime'
 import ts from 'typescript'
 import { runIsolatedDryRun } from './dry-run-isolate'
@@ -112,6 +112,7 @@ export async function verifyDraftInMemory(
         ])),
       },
       signing: undefined,
+      hermesAot: options.hermesAot,
       baseAssetPaths: options.baseAssetPaths ?? draft.baseAssetPaths,
       validate: true,
     })
@@ -126,6 +127,9 @@ export async function verifyDraftInMemory(
     }
   }
   catch (error) {
+    // The host has to install the SDK. An agent cannot repair its draft to fix this.
+    if (error instanceof HermesSdkError)
+      throw error
     diagnostics.push({
       stage: 'build',
       severity: 'error',

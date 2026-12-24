@@ -9,6 +9,7 @@ import type {
   RuntimePackageScriptManifest,
   VersionCompatibility,
 } from '../core/types'
+import type { HermesBytecodeOption } from '../runtime-package/bytecode'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
@@ -19,6 +20,7 @@ import { AssetDetector } from '../assets/asset-detector'
 import { findScriptEntry, manifestAssetKey, quaScriptAssetName } from '../assets/asset-keys'
 import { MetadataGenerator } from '../assets/metadata'
 import { QPKBundler } from '../bundlers/qpk-bundler'
+import { addHermesBytecode, targetsNative } from '../runtime-package/bytecode'
 import { computeAssetMerkleRoot } from '../security/merkle'
 
 export interface LocalePackBuildOptions {
@@ -43,6 +45,8 @@ export interface LocalePackBuildOptions {
   }
   ignore?: string[]
   signature?: RuntimePackageManifest['signature']
+  /** Adds Hermes bytecode next to each script. On by default when the base package targets Native. */
+  hermesAot?: HermesBytecodeOption
 }
 
 export interface LocalePackBuildResult {
@@ -88,6 +92,8 @@ export async function buildLocalePack(options: LocalePackBuildOptions): Promise<
       assets.some(asset => asset.type === 'scripts' && manifestAssetKey(asset, locale) === script.assetName),
     ),
   })
+  const { runtimePackage: basePackage } = baseManifest
+  assets.push(...await addHermesBytecode(assets, runtimePackage, options.hermesAot ?? (basePackage && targetsNative(basePackage))))
   const compression = {
     algorithm: options.compression?.algorithm || 'none' as CompressionAlgorithm,
     level: options.compression?.level ?? 0,

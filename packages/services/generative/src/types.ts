@@ -85,7 +85,8 @@ export interface DraftDiagnostic {
   column?: number
 }
 
-export type RuntimePackageDraft = Omit<BuildRuntimePackageInput, 'signing' | 'validate'>
+/** Signing and compiler settings belong to the host, because an agent can write the draft. */
+export type RuntimePackageDraft = Omit<BuildRuntimePackageInput, 'signing' | 'validate' | 'hermesAot'>
 
 export interface ProjectValidationHook {
   id: string
@@ -163,6 +164,8 @@ export interface VerifyDraftOptions {
   storyInputs?: DryRunStoryInputs
   /** Additional ambient module declarations keyed by virtual path. */
   extraAmbientDts?: Record<string, string>
+  /** Adds Hermes bytecode to the package. On by default when the draft targets Native. */
+  hermesAot?: BuildRuntimePackageInput['hermesAot']
   /** Skip TypeScript semantic checking if caller only wants runtime Dry-Run (default: false). */
   skipStaticTypecheck?: boolean
 }

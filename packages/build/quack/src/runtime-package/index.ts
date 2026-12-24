@@ -20,10 +20,10 @@ import type {
   VersionCompatibility,
 } from '../core/types'
 import type { QpkSignatureOptions } from '../security/signature'
+import type { HermesBytecodeOption } from './bytecode'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { basename, dirname, extname, join, posix } from 'node:path'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, extname, posix } from 'node:path'
 import {
   createRuntimeSurfaceKey,
   isValidRuntimeSurfaceKey,
@@ -35,10 +35,9 @@ import { compileQuaScriptModuleToTs } from '@quajs/script-compiler'
 import ts from 'typescript'
 import { defaultScriptModuleId } from '../assets/asset-keys'
 import { QPKBundler } from '../bundlers/qpk-bundler'
-import { compileHermesBytecode } from '../production/hermes-bytecode'
-import { buildRunner } from '../production/process'
 import { computeAssetMerkleRoot } from '../security/merkle'
 import { signRuntimePackageManifest } from '../security/signature'
+import { addHermesBytecode, describeMissingHermesBytecode } from './bytecode'
 
 export interface UpstreamPackageBuildContext {
   packageId: string
@@ -83,11 +82,8 @@ export interface BuildRuntimePackageInput {
   emitContractDts?: boolean
   /** Optional ECDSA P-384 signing options. */
   signing?: QpkSignatureOptions
-  /**
-   * Optional Hermes `.hbc` precompiled bytecode variant emission (`variants["hermes-hbc-100"]`).
-   * Emits self-contained `.hbc` bytecode alongside `.js` assets before Merkle root and P-384 v2 signing.
-   */
-  hermesAot?: boolean | { enabled?: boolean, sdkDir?: string }
+  /** Adds signed Hermes bytecode next to each module. On by default for packages that target Native. */
+  hermesAot?: HermesBytecodeOption
   /** Compress manifest with LZMA (default: `false`). */
   compress?: boolean
   /** Validate package with the Quack gatekeeper before returning (default: `true`). */
@@ -372,19 +368,7 @@ export async function buildRuntimePackageBuffer(
     assetName: normalizeCompiledScriptAssetName(entry.assetName),
   }))
 
-  const hermesEnabled = typeof input.hermesAot === 'boolean' ? input.hermesAot : input.hermesAot?.enabled === true
-  if (hermesEnabled) {
-    const sdkDir = typeof input.hermesAot === 'object' ? input.hermesAot?.sdkDir : undefined
-    await emitHermesBytecodeVariants({
-      assets,
-      scripts,
-      scenes,
-      plugins,
-      uiSurfaces,
-      storeMigrations,
-      sdkDir,
-    })
-  }
+  assets.push(...await addHermesBytecode(assets, { metadata: input.metadata, scripts, scenes, plugins, uiSurfaces, storeMigrations }, input.hermesAot))
 
   const groupedAssets: Record<AssetType, Record<string, AssetInfo>> = {
     images: {},
@@ -658,28 +642,9 @@ export function validateRuntimePackage(
     checkEntryVariants(`Store migration "${migration.id}"`, migration.variants)
   }
 
-  const declaresNative = [runtimePackage, ...runtimePackage.plugins || []].some(({ metadata }) =>
-    metadata?.nativeRenderer || (metadata?.renderers as { native?: unknown } | undefined)?.native,
-  )
-  if (declaresNative) {
-    const uncovered = [
-      ...runtimePackage.scripts || [],
-      ...runtimePackage.scenes || [],
-      ...runtimePackage.plugins || [],
-      ...runtimePackage.uiSurfaces || [],
-      ...runtimePackage.storeMigrations || [],
-    ].flatMap(({ assetName, variants }) =>
-      assetName && !assetName.endsWith('.hbc') && !Object.keys(variants || {}).some(key => key.startsWith('hermes-hbc-')) ? [assetName] : [],
-    )
-    if (uncovered.length > 0) {
-      diagnostics.push({
-        severity: 'warning',
-        code: 'missing-hermes-bytecode',
-        assetName: uncovered[0],
-        message: `Runtime package "${runtimePackage.id}" targets Native but has no Hermes bytecode for ${[...new Set(uncovered)].join(', ')}. Default Native releases cannot load it; build it with hermesAot: true.`,
-      })
-    }
-  }
+  const missingBytecode = describeMissingHermesBytecode(runtimePackage)
+  if (missingBytecode)
+    diagnostics.push({ severity: 'warning', code: 'missing-hermes-bytecode', ...missingBytecode })
 
   // 5. Additive mode collision & non-destructive guard
   const enforceAdditive = options.enforceAdditive ?? runtimePackage.contentMode === 'additive'
@@ -1044,183 +1009,5 @@ function inferMimeType(ext: string): string {
       return 'text/css'
     default:
       return 'application/octet-stream'
-  }
-}
-
-/**
- * Package modules that `entryName` can load. Bytecode files are self-contained, so each
- * one should carry only its own modules. A computed import can reach any module.
- */
-function collectReachableModules(entryName: string, cjsSources: ReadonlyMap<string, string>): Set<string> {
-  const reachable = new Set([entryName])
-  // Sets visit members added during iteration, so this walks the whole graph.
-  for (const name of reachable) {
-    let computedImport = false
-    const visit = (node: ts.Node): void => {
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require') {
-        const specifier = node.arguments[0]
-        if (!specifier || !ts.isStringLiteralLike(specifier)) {
-          computedImport = true
-        }
-        else if (specifier.text.startsWith('.')) {
-          const path = posix.join(posix.dirname(name), specifier.text)
-          const target = [path, `${path}.js`].find(candidate => cjsSources.has(candidate))
-          if (target)
-            reachable.add(target)
-        }
-      }
-      ts.forEachChild(node, visit)
-    }
-    visit(ts.createSourceFile(name, cjsSources.get(name)!, ts.ScriptTarget.ES2022))
-    if (computedImport)
-      return new Set(cjsSources.keys())
-  }
-  return reachable
-}
-
-async function emitHermesBytecodeVariants(options: {
-  assets: AssetInfo[]
-  scripts: RuntimePackageScriptManifest[]
-  scenes: RuntimePackageSceneManifest[]
-  plugins: RuntimePackagePluginManifest[]
-  uiSurfaces: RuntimePackageUiSurfaceManifest[]
-  storeMigrations: RuntimePackageStoreMigrationManifest[]
-  sdkDir?: string
-}): Promise<void> {
-  const scriptAssets = new Map<string, string>()
-  for (const asset of options.assets) {
-    if (asset.type === 'scripts' && asset.content && !asset.name.toLowerCase().endsWith('.hbc')) {
-      scriptAssets.set(asset.name, new TextDecoder().decode(asset.content))
-    }
-  }
-  if (scriptAssets.size === 0)
-    return
-
-  const cjsFactories = new Map<string, string>()
-  for (const [name, esmSource] of scriptAssets.entries()) {
-    const cjs = ts.transpileModule(esmSource, {
-      fileName: name,
-      compilerOptions: {
-        module: ts.ModuleKind.CommonJS,
-        target: ts.ScriptTarget.ES2022,
-        esModuleInterop: true,
-      },
-    }).outputText
-    cjsFactories.set(name, cjs)
-  }
-
-  const entryRecords: Array<{
-    assetName?: string
-    variants?: Record<string, { assetName: string, version?: string, exportName?: string, runtimePackageId?: string, bundleName?: string, metadata?: Record<string, unknown> }>
-  }> = [
-    ...options.scripts,
-    ...options.scenes,
-    ...options.plugins,
-    ...options.uiSurfaces,
-    ...options.storeMigrations,
-  ]
-  const uniqueEntryNames = new Set<string>()
-  for (const rec of entryRecords) {
-    if (rec.assetName && scriptAssets.has(rec.assetName)) {
-      uniqueEntryNames.add(rec.assetName)
-    }
-  }
-  if (uniqueEntryNames.size === 0)
-    return
-
-  const tempDir = await mkdtemp(join(tmpdir(), 'qua-runtime-hbc-'))
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    ...(options.sdkDir ? { QUA_HERMES_AOT_SDK_DIR: options.sdkDir } : {}),
-  }
-  const run = buildRunner(process.cwd(), env)
-  const emittedByEntry = new Map<string, { hbcAssetName: string, hbcVersion: number }>()
-
-  try {
-    for (const entryName of uniqueEntryNames) {
-      const reachable = collectReachableModules(entryName, cjsFactories)
-      const factoryEntries = [...cjsFactories]
-        .filter(([key]) => reachable.has(key))
-        .map(([key, body]) => `${JSON.stringify(key)}: function(exports, require, module) {\n${body}\n}`)
-        .join(',\n')
-      const hbcAssetName = replaceExtension(entryName, '.hbc')
-      const bundledJs = `(() => {
-  const shared = globalThis.__quaDirectSharedModules || globalThis.__quaNativeSharedModules || Object.create(null);
-  const localFactories = {\n${factoryEntries}\n  };
-  const cache = Object.create(null);
-  const dirnameOf = (p) => {
-    const idx = p.lastIndexOf('/');
-    return idx >= 0 ? p.slice(0, idx) : '';
-  };
-  const resolveLocal = (fromDir, spec) => {
-    const parts = fromDir ? fromDir.split('/') : [];
-    for (const seg of spec.split('/')) {
-      if (!seg || seg === '.') continue;
-      if (seg === '..') {
-        if (parts.length === 0) throw new Error('Runtime package import escapes package root: ' + spec);
-        parts.pop();
-      } else {
-        parts.push(seg);
-      }
-    }
-    const candidate = parts.join('/');
-    if (Object.prototype.hasOwnProperty.call(localFactories, candidate)) return candidate;
-    if (Object.prototype.hasOwnProperty.call(localFactories, candidate + '.js')) return candidate + '.js';
-    return candidate;
-  };
-  const load = (fromDir, spec) => {
-    if (typeof spec !== 'string') throw new Error('Invalid module specifier.');
-    if (!spec.startsWith('./') && !spec.startsWith('../')) {
-      if (Object.prototype.hasOwnProperty.call(shared, spec)) return shared[spec];
-      throw new Error('Disallowed external runtime package import: ' + spec);
-    }
-    const key = resolveLocal(fromDir, spec);
-    if (Object.prototype.hasOwnProperty.call(cache, key)) return cache[key].exports;
-    const fn = localFactories[key];
-    if (typeof fn !== 'function') throw new Error('Missing package-local module: ' + key);
-    const mod = { exports: {} };
-    cache[key] = mod;
-    fn(mod.exports, (next) => load(dirnameOf(key), next), mod);
-    return mod.exports;
-  };
-  const mod = { exports: {} };
-  cache[${JSON.stringify(entryName)}] = mod;
-  localFactories[${JSON.stringify(entryName)}](mod.exports, (next) => load(dirnameOf(${JSON.stringify(entryName)}), next), mod);
-  return mod.exports;
-})();\n`
-      // Stack traces show this file name, and it must not vary between builds.
-      const entryDir = join(tempDir, String(emittedByEntry.size))
-      await mkdir(entryDir)
-      const jsPath = join(entryDir, basename(replaceExtension(entryName, '.js')))
-      const hbcPath = join(entryDir, 'module.hbc')
-      await writeFile(jsPath, bundledJs, 'utf8')
-      const { hbcVersion } = await compileHermesBytecode({
-        root: process.cwd(),
-        jsSourcePath: jsPath,
-        hbcOutputPath: hbcPath,
-        env,
-        run,
-      })
-      const hbcBytes = await readFile(hbcPath)
-      options.assets.push(createVirtualAsset('scripts', hbcAssetName, hbcBytes, 'application/octet-stream'))
-      emittedByEntry.set(entryName, { hbcAssetName, hbcVersion })
-    }
-  }
-  finally {
-    await rm(tempDir, { recursive: true, force: true })
-  }
-
-  for (const rec of entryRecords) {
-    if (!rec.assetName)
-      continue
-    const info = emittedByEntry.get(rec.assetName)
-    if (!info)
-      continue
-    rec.variants = {
-      ...(rec.variants || {}),
-      [`hermes-hbc-${info.hbcVersion}`]: {
-        assetName: info.hbcAssetName,
-      },
-    }
   }
 }

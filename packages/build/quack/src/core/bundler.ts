@@ -35,6 +35,7 @@ import { QPKBundler } from '../bundlers/qpk-bundler'
 import { ZipBundler } from '../bundlers/zip-bundler'
 import { EncryptionManager } from '../crypto/encryption'
 import { PluginManager } from '../managers/plugin-manager'
+import { addHermesBytecode, describeMissingHermesBytecode } from '../runtime-package/bytecode'
 import { readKeyFile, signRuntimePackageManifest } from '../security/signature'
 import { assertLoadedQuackPluginTargetIsolation, targetFromAssetPlatform } from '../target-plugin-isolation'
 import { VersionManager } from '../workspace/versioning'
@@ -325,6 +326,15 @@ export class QuackBundler extends EventEmitter {
         assets = await buildNativeTextureVariants(assets, textureOptions)
       }
 
+      const { runtimePackage, assetTarget } = normalizedConfig
+      if (runtimePackage && (!assetTarget?.platform || assetTarget.platform === 'native')) {
+        const hermesAot = normalizedConfig.hermesAot ?? (assetTarget?.platform === 'native' || undefined)
+        assets = [...assets, ...await addHermesBytecode(assets, runtimePackage, hermesAot)]
+        const missingBytecode = describeMissingHermesBytecode(runtimePackage)
+        if (missingBytecode)
+          logger.warn(missingBytecode.message)
+      }
+
       const locales = this.assetDetector.getLocalesFromAssets(assets)
       const { tree, root } = this.versionManager.createMerkleTree(assets)
       const manifest = this.metadataGenerator.generateManifest(assets, options.manifestName, {
@@ -570,6 +580,7 @@ export class QuackBundler extends EventEmitter {
       verbose: config.verbose || false,
       runtimePackage,
       signing: config.signing,
+      hermesAot: config.hermesAot,
       quascript: {
         projectRoot: resolve(config.quascript?.projectRoot || source),
         autoCollectDecorators: config.quascript?.autoCollectDecorators,

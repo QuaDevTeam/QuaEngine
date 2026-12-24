@@ -17,6 +17,7 @@ import type {
 } from '@quajs/assets'
 
 import type { DecoratorMapping } from '@quajs/script-compiler'
+import type { HermesBytecodeOption } from '../runtime-package/bytecode'
 
 export type {
   RuntimePackageDisableTargetKind as RuntimeDisableTargetKind,
@@ -786,6 +787,8 @@ export interface QuackConfig {
   verbose?: boolean
   runtimePackage?: RuntimePackageManifest
   signing?: QuackSigningConfig
+  /** Adds Hermes bytecode to a runtime package. On by default when it targets Native. */
+  hermesAot?: HermesBytecodeOption
   quascript?: QuackQuaScriptConfig
   assetTargets?: AssetBundleTarget[]
   assetTarget?: AssetBundleTarget
@@ -877,6 +880,8 @@ export interface BundleOptions {
   verbose: boolean
   runtimePackage?: RuntimePackageManifest
   signing?: QuackSigningConfig
+  /** Adds Hermes bytecode to a runtime package. On by default when it targets Native. */
+  hermesAot?: HermesBytecodeOption
   quascript: QuackQuaScriptBundleOptions
   assetTargets: AssetBundleTarget[]
   assetTarget?: AssetBundleTarget

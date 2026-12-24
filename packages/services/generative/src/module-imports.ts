@@ -22,7 +22,7 @@ export function scanModuleImports(
   draft: RuntimePackageDraft,
   options: VerifyDraftOptions,
 ): ModuleImportScan {
-  const sources = new Map(assets.filter(asset => asset.type === 'scripts').map(asset => [asset.name, asset.content]))
+  const sources = new Map(assets.filter(asset => asset.type === 'scripts' && !asset.name.endsWith('.hbc')).map(asset => [asset.name, asset.content]))
   const declared = collectDeclaredModules(draft, options)
   const imported = new Map<string, Set<string>>()
   const diagnostics: DraftDiagnostic[] = []

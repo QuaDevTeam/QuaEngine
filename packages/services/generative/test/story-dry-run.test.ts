@@ -1,9 +1,13 @@
 import type { RuntimePackageDraft, VerifyDraftOptions } from '../src'
-import { buildHostSdkArtifact, buildRuntimePackageBuffer } from '@quajs/quack'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import process from 'node:process'
+import { buildHostSdkArtifact, buildRuntimePackageBuffer, HermesSdkError } from '@quajs/quack'
 import { describe, expect, it } from 'vitest'
 import { verifyDraftInMemory } from '../src'
 
 const PACKAGE_ID = 'gen.story'
+const hermesSdkStaged = Boolean(process.env.QUA_HERMES_AOT_SDK_DIR) || existsSync(resolve(import.meta.dirname, '../../../../.local/hermes-aot/sdk-manifest.json'))
 
 function verifyStory(files: RuntimePackageDraft['files'], draft: Partial<RuntimePackageDraft> = {}, options: VerifyDraftOptions = {}) {
   return verifyDraftInMemory({
@@ -192,4 +196,19 @@ Alice: Goodbye.
     expect(result.diagnostics).toEqual([])
     expect(result.ok).toBe(true)
   }, 30_000)
+
+  const nativeStory = (options?: VerifyDraftOptions) => verifyStory({ 'scripts/intro.qs': 'Narrator: Hello.\n' }, {
+    metadata: { nativeRenderer: { packageName: '@quajs/native-renderer', versionRange: '^0.1.0', capabilityIds: [], nativeCode: false } },
+  }, options)
+
+  it.skipIf(!hermesSdkStaged)('ships bytecode with a draft that targets Native, and runs its script once', async () => {
+    const result = await nativeStory()
+    expect(result.diagnostics).toEqual([])
+    expect(result).toMatchObject({ ok: true, scriptsTested: ['intro'] })
+    expect(result.built?.runtimePackage.scripts?.[0]?.variants).toEqual({ 'hermes-hbc-100': { assetName: 'intro.hbc' } })
+  })
+
+  it('reports a missing Hermes SDK to the host, not to the agent', async () => {
+    await expect(nativeStory({ hermesAot: { sdkDir: resolve(import.meta.dirname, 'no-hermes-sdk') } })).rejects.toBeInstanceOf(HermesSdkError)
+  })
 })

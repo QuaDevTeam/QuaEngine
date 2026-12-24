@@ -1,12 +1,15 @@
+import type { BuildRuntimePackageInput } from '../src'
 import { createHash, generateKeyPairSync } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { MemoryAssetStorage, QuaAssets } from '@quajs/assets'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   buildHostSdkArtifact,
   buildRuntimePackageBuffer,
   generateP384KeyPair,
+  HermesSdkError,
   QUA_RUNTIME_SIGNATURE_ALGORITHM,
   readQpkBuffer,
   validateRuntimePackage,
@@ -378,21 +381,42 @@ describe('generative runtime package builder & host SDK', () => {
     expect(markers(first.any)).toEqual(['one', 'shared', 'lazy', 'unrelated'])
   })
 
-  it('warns when a Native package carries no Hermes bytecode', async () => {
-    const build = async (metadata?: Record<string, unknown>) => await buildRuntimePackageBuffer({
-      packageId: 'dlc.text-only',
-      version: '1.0.0',
-      metadata,
-      scripts: [{ id: 'ch2', assetName: 'scripts/ch2.ts' }],
-      files: { 'scripts/ch2.ts': 'export default () => []' },
-    })
-    const native = await build({
-      nativeRenderer: { packageName: '@quajs/native-renderer', versionRange: '^0.1.0', capabilityIds: [], nativeCode: false },
-    })
-    expect(native.validation.valid).toBe(true)
-    expect(native.validation.diagnostics).toEqual([
-      expect.objectContaining({ severity: 'warning', code: 'missing-hermes-bytecode', assetName: 'ch2.js' }),
-    ])
-    expect((await build()).validation.diagnostics).toEqual([])
+  const buildScript = async (options: Pick<BuildRuntimePackageInput, 'metadata' | 'hermesAot'>) => await buildRuntimePackageBuffer({
+    packageId: 'dlc.script',
+    version: '1.0.0',
+    ...options,
+    scripts: [{ id: 'ch2', assetName: 'scripts/ch2.ts' }],
+    files: { 'scripts/ch2.ts': 'export default () => []' },
+  })
+  const nativeMetadata = {
+    nativeRenderer: { packageName: '@quajs/native-renderer', versionRange: '^0.1.0', capabilityIds: [], nativeCode: false },
+  }
+
+  it.skipIf(!hermesSdkStaged)('compiles packages that target Native without being asked', async () => {
+    const native = await buildScript({ metadata: nativeMetadata })
+    expect(native.runtimePackage.scripts?.[0]?.variants).toEqual({ 'hermes-hbc-100': { assetName: 'ch2.hbc' } })
+    expect(native.validation).toEqual({ valid: true, diagnostics: [] })
+
+    const other = await buildScript({})
+    expect(other.runtimePackage.scripts?.[0]?.variants).toBeUndefined()
+    expect(Object.keys(other.manifest.assets.scripts)).toEqual(['ch2.js'])
+  })
+
+  it('refuses to build a Native package without the Hermes SDK, unless told to', async () => {
+    vi.stubEnv('QUA_HERMES_AOT_SDK_DIR', join(tmpdir(), 'no-hermes-sdk'))
+    try {
+      await expect(buildScript({ metadata: nativeMetadata })).rejects.toThrow(/Hermes AOT SDK[\s\S]*set hermesAot to false/)
+      await expect(buildScript({ metadata: nativeMetadata })).rejects.toBeInstanceOf(HermesSdkError)
+
+      const text = await buildScript({ metadata: nativeMetadata, hermesAot: false })
+      expect(text.validation).toEqual({
+        valid: true,
+        diagnostics: [expect.objectContaining({ severity: 'warning', code: 'missing-hermes-bytecode', assetName: 'ch2.js' })],
+      })
+      expect((await buildScript({})).validation.diagnostics).toEqual([])
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
