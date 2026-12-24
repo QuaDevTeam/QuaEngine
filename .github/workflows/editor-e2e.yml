@@ -36,6 +36,8 @@ jobs:
           node-version: 22.x
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/hermes-sdk
+        if: ${{ inputs.native }}
       - name: Run the Electron scenarios with renderer coverage
         env:
           INCLUDE_NATIVE: ${{ inputs.native || false }}

@@ -1,0 +1,27 @@
+name: Hermes SDK
+description: Restores or builds the pinned Hermes SDK for this runner and sets QUA_HERMES_AOT_SDK_DIR.
+
+runs:
+  using: composite
+  steps:
+    - name: Set the SDK location
+      shell: bash
+      run: echo "QUA_HERMES_AOT_SDK_DIR=${{ github.workspace }}/.local/hermes-aot" >> "$GITHUB_ENV"
+    - name: Restore the SDK
+      uses: actions/cache@v6.1.0
+      with:
+        path: .local/hermes-aot
+        key: hermes-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/native/crates/quajs_hermes/aot-hermes.json', 'packages/native/sdk/prepare-hermes-aot.py') }}
+    # The script exits at once when the restored SDK matches the pin.
+    - name: Build the SDK
+      if: runner.os != 'Windows'
+      shell: bash
+      run: python3 packages/native/sdk/prepare-hermes-aot.py "$QUA_HERMES_AOT_SDK_DIR" --work-dir "$RUNNER_TEMP/hermes-build"
+    - name: Build the SDK with MSVC
+      if: runner.os == 'Windows'
+      shell: cmd
+      run: |
+        for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+        set CC=cl
+        set CXX=cl
+        python packages/native/sdk/prepare-hermes-aot.py "%QUA_HERMES_AOT_SDK_DIR%" --work-dir "%RUNNER_TEMP%\hermes-build"

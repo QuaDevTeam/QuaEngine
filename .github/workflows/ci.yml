@@ -56,6 +56,8 @@ jobs:
           echo "$("$brew" --prefix ffmpeg@9)/bin" >> "$GITHUB_PATH"
           cargo build --locked --release --manifest-path packages/qualix/Cargo.toml -p qualix-cli
 
+      - uses: ./.github/actions/hermes-sdk
+
       - name: Test native scene targets, authoring tools, packaging and shared media contracts
         run: >-
           pnpm exec turbo run test
@@ -81,7 +83,7 @@ jobs:
     # Headless ABI/storage acceptance only; visible Cocoa/Metal runs locally with
     # QUA_NATIVE_VISUAL_SMOKE=1 and must not be inferred from this job.
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6.0.2
         with:
@@ -104,6 +106,7 @@ jobs:
           pnpm exec turbo run build --filter=@quajs/quack...
           --filter=@quajs/engine-native... --filter=@quajs/assets-native...
           --filter=@quajs/store-native... --filter=@quajs/plugin-embedded...
+      - uses: ./.github/actions/hermes-sdk
       - name: Test native library and shared host lifecycle
         run: cargo test --locked --manifest-path packages/native/Cargo.toml -p quajs_native_app --lib --features embedded-sdk
       - name: Test independently linked C consumer and exported module

@@ -127,7 +127,9 @@ function createRustSteps(options: VerifyOptions): VerifyStep[] {
     cargoStep('quajs_wgpu_renderer real-wgpu-noop tests', ['test', '--manifest-path', 'packages/native/Cargo.toml', '-p', 'quajs_wgpu_renderer', '--features', 'real-wgpu-noop', 'real_device', '--', '--nocapture'], cargoEnv),
     cargoStep('quajs_native_runtime tests', ['test', '--manifest-path', 'packages/native/Cargo.toml', '-p', 'quajs_native_runtime'], cargoEnv),
     cargoStep('quajs_native_runtime javascriptcore tests', ['test', '--manifest-path', 'packages/native/Cargo.toml', '-p', 'quajs_native_runtime', '--features', 'javascriptcore', 'jsc'], cargoEnv),
+    cargoStep('quajs_native_runtime Hermes tests', ['test', '--manifest-path', 'packages/native/Cargo.toml', '-p', 'quajs_native_runtime', '--features', 'hermes-aot', '--lib'], cargoEnv),
     cargoStep('quajs_native_app tests', ['test', '--manifest-path', 'packages/native/Cargo.toml', '-p', 'quajs_native_app'], cargoEnv),
+    cargoStep('quajs_native_app Hermes tests', ['test', '--manifest-path', 'packages/native/Cargo.toml', '-p', 'quajs_native_app', '--features', 'hermes-aot', '--bins', '--lib'], cargoEnv),
     cargoStep('quajs_native_app jsc bridge tests', ['test', '--manifest-path', 'packages/native/Cargo.toml', '-p', 'quajs_native_app', '--features', 'javascriptcore', 'jsc'], cargoEnv),
   ]
 

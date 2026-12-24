@@ -1,0 +1,29 @@
+name: Native Hermes
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    # Hermes has not been built on Windows yet. Remove this once the job has passed there.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          submodules: true
+      - name: Select Rust stable
+        run: rustup default stable
+      - uses: ./.github/actions/hermes-sdk
+      - name: Test the Native runtime
+        run: cargo test --locked --manifest-path packages/native/Cargo.toml -p quajs_native_runtime --features hermes-aot --lib
+      - name: Test the VM that Godot and Unity share
+        run: cargo test --locked --manifest-path packages/platform/scene-runtime/native/Cargo.toml --no-default-features --features hermes
