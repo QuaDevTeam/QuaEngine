@@ -10,7 +10,7 @@ Deliver extra chapters, replacement story modules, or AI-generated storylines, m
 
 ## Lifecycle and residency
 
-1. Build the package with Quack (`QuackBundler` or in-memory `buildRuntimePackageBuffer`) to emit its `runtimePackage` manifest and contract declarations.
+1. Build the package with Quack (`QuackBundler` or in-memory `buildRuntimePackageBuffer`) to emit its `runtimePackage` manifest and contract declarations. For Native releases, also pass `hermesAot: true`: the default runtime loads only signed Hermes bytecode.
 2. QuaAssets loads the bundle bytes, indexes assets through an O(1) routing index, and verifies package identity, hashes, and `ecdsa-p384-sha384` signatures.
 3. `RuntimeContentManager` routes execution mode by trust level, evaluates dependencies and version compatibility, and activates script modules, scenes, engine plugins, QuaUI surfaces (`@quajs/plugin-ui-surface`), and story graph deltas.
 4. Only idempotent store or plugin migrations declared in the manifest run; player progress is never overwritten arbitrarily.

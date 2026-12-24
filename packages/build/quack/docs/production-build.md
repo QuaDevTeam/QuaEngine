@@ -13,13 +13,15 @@ quack project build --target native
 
 Web uses the project's Vite configuration in production mode and emits a site plus validated target manifest under `dist/web-production/<version>-<timestamp>`. Serve this directory with a static HTTP server. The default native build targets the desktop OS and Cargo architecture of the build machine. Use `--platform macos`, `--platform windows` or `--platform linux` on the corresponding host. The CLI also supports Android and iOS. The generated `.app` contains a Mach-O executable, QPK content, target manifest, icon and `Info.plist`. It needs no Node, Cargo, development server, source checkout or launch environment on the player's machine.
 
-Windows and Linux builds publish a movable `Game/` directory. Launch `game.exe` on Windows or `./game` on Linux and distribute the adjacent `resources/` directory with it. The executable verifies the launch manifest, target manifest and QPK hashes. Native production defaults to Static Hermes AOT (`jsExecution: 'aot'`), linking sharded native machine-code compilation units and the lean Hermes VM directly into the executable (removing the Linux `JavaScriptCoreGTK` runtime requirement unless `jsExecution: 'jit'` is explicitly selected). macOS produces a signed application bundle.
+Windows and Linux builds publish a movable `Game/` directory. Launch `game.exe` on Windows or `./game` on Linux and distribute the adjacent `resources/` directory with it. The executable verifies the launch manifest, target manifest and QPK hashes. Native production defaults to `jsExecution: 'aot'`: Quack compiles the app to Hermes bytecode and embeds it with the Hermes runtime in the executable. Linux then needs `JavaScriptCoreGTK` only for `jsExecution: 'jit'`. macOS produces a signed application bundle.
 
-Stage the pinned Static Hermes AOT toolchain once before building Native releases:
+Stage the pinned Hermes SDK before building Native releases, and again whenever a QuaEngine update changes the pin:
 
 ```sh
 python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 ```
+
+Add `--targets` with the host's Rust target and each mobile target for iOS or Android releases. See [Native AOT compilation and runtime design](../../../../docs/design/native-aot-runtime.md).
 
 ## Native project configuration
 
@@ -48,7 +50,7 @@ targets:
       workspaceConfig: quack.workspace.ts
       cargoFeatures: [native-window, native-audio-rodio, javascriptcore]
     distribution:
-      jsExecution: aot # default ('aot' | 'auto' -> Static Hermes AOT; 'jit' opt-in only on JIT-permitted platforms)
+      jsExecution: aot # default ('aot' | 'auto' -> Hermes bytecode; 'jit' opt-in only on JIT-permitted platforms)
       desktopTextures:
         format: auto
       macos:

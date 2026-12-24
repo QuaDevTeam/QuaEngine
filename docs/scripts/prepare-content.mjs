@@ -144,8 +144,8 @@ const translatedDocsMeta = {
   ],
   'design/native-aot-runtime': [
     '原生 AOT 编译与运行时', 'Native AOT compilation and runtime',
-    'Native 目标基于 Static Hermes 的多单元分片机器码 AOT、禁 JIT 平台强制门禁与动态 QPK 字节码设计。',
-    'Sharded Static Hermes machine-code AOT, fail-closed JIT-less platform gates, and dynamic QPK bytecode design for Native builds.'
+    'Native 目标的 Hermes 字节码提前编译、禁 JIT 平台门禁、运行时限制与动态 QPK 字节码设计。',
+    'Ahead-of-time Hermes bytecode, JIT-free platform rules, runtime limits, and Runtime QPK bytecode for Native builds.'
   ],
   'design/native-text-layout': [
     'Native 文字排版', 'Native text layout and Web parity',

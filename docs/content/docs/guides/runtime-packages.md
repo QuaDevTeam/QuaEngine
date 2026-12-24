@@ -10,7 +10,7 @@ order: 3
 
 ## 生命周期与驻留模型
 
-1. 用 Quack（`QuackBundler` 或纯内存 `buildRuntimePackageBuffer`）构建包，生成对应的 `runtimePackage` 清单与合约声明。
+1. 用 Quack（`QuackBundler` 或纯内存 `buildRuntimePackageBuffer`）构建包，生成对应的 `runtimePackage` 清单与合约声明。面向 Native 发布时还需传入 `hermesAot: true`，因为默认运行时只加载已签名的 Hermes 字节码。
 2. QuaAssets 读取包字节，经 O(1) 资源路由索引注册并校验包身份、哈希与 `ecdsa-p384-sha384` 签名。
 3. 引擎的 `RuntimeContentManager` 按信任级别路由执行模式，解析依赖与版本兼容约束，激活脚本、场景、引擎插件、QuaUI 表面（`@quajs/plugin-ui-surface`）以及故事图增量。
 4. 只执行清单中声明过的幂等数据迁移，不覆写玩家当前进度。

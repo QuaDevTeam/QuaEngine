@@ -136,7 +136,9 @@ Production runtime JS requires trust verification:
 - Test streaming in a real browser with `pnpm --dir demo test:runtime-packages`: a production build, signed packages, refusal, save, newer version, upgrade, removal and hosted modules.
 - route trusted P-384 packages to `executionMode: 'direct'` (zero JSON serialization, side-effect capability limits, no default hard execution-time kill) and untrusted/UGC packages to `executionMode: 'sandboxed'`
 - unload and clean state after verification failure
-- keep actual Web/Native module loading in injected/platform loaders; on Static Hermes AOT native hosts (`hermes-static-*;hermes-aot-c-api-1;hbc-100`), emit precompiled Hermes bytecode variants (`variants["hermes-hbc-100"]`) via `buildRuntimePackageBuffer({ ..., hermesAot: true })` before ECDSA P-384 + SHA-384 v2 signing while keeping `nativeCode: false` (plain-text JS modules without a matching `.hbc` variant are rejected fail-closed on AOT hosts)
+- keep actual Web/Native module loading in injected/platform loaders
+- build Native packages with `buildRuntimePackageBuffer({ ..., hermesAot: true })`: it signs a `variants["hermes-hbc-100"]` bytecode file per module and keeps `nativeCode: false`. Hermes hosts reject modules without it, and Quack warns with `missing-hermes-bytecode` when a package that declares Native compatibility has none
+- treat `.hbc` as trusted code: Hermes does not validate it, and a separate heap does not contain a crafted file. Load it only from verified signatures with `executionMode: 'direct'`, never through a `sandboxModuleEvaluator`
 
 Development and tests may allow unsigned packages only through an explicit policy.
 
