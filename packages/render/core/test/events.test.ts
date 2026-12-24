@@ -598,6 +598,42 @@ describe('render-core event contracts', () => {
     expect(healthyDestroy).toHaveBeenCalledTimes(1)
   })
 
+  it('releases only the interrupted setup when the host restarts before it finished', async () => {
+    const log: string[] = []
+    const pending: Array<() => void> = []
+    let attempt = 0
+    const host = new RendererPluginHost([
+      {
+        name: 'slow',
+        async setup(context) {
+          const id = ++attempt
+          context.addDisposer(() => log.push(`early:${id}`))
+          await new Promise<void>(resolve => pending.push(resolve))
+          context.addDisposer(() => log.push(`late:${id}`))
+        },
+        destroy: () => { log.push('slow:destroy') },
+      },
+      { name: 'next', setup: () => { log.push('next:setup') } },
+    ])
+    const context = {} as Parameters<RendererPluginHost['init']>[0]
+
+    const interrupted = host.init(context)
+    await host.destroy()
+    expect(log).toEqual(['early:1'])
+
+    const restarted = host.init(context)
+    pending[0]()
+    await interrupted
+    expect(log).toEqual(['early:1', 'late:1', 'slow:destroy'])
+
+    pending[1]()
+    await restarted
+    expect(log).toEqual(['early:1', 'late:1', 'slow:destroy', 'next:setup'])
+
+    await host.destroy()
+    expect(log).toEqual(['early:1', 'late:1', 'slow:destroy', 'next:setup', 'late:2', 'early:2', 'slow:destroy'])
+  })
+
   it('reports renderer plugin event handler failures without recursively reporting error-channel failures', async () => {
     const pipeline = new Pipeline()
     const reportError = vi.fn(async () => {})

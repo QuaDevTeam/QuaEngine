@@ -349,6 +349,8 @@ commit('game/levelUp')
 - `store.dispatch(action, payload)` - 分发 action
 - `store.snapshot(id?)` - 创建快照
 - `store.restore(snapshotId, options?)` - 从快照恢复
+- `store.restoreIfExists(snapshotId, options?)` - 从快照恢复；如果从未保存过则返回 `false`，快照存在但无法读取时抛出错误
+- `store.exportSaveData({ includeSnapshot? })` - 导出状态与快照；`includeSnapshot(id)` 用于排除存档不需要的快照
 - `store.reset()` - 重置为初始状态
 
 ### QuaStoreManager 方法

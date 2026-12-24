@@ -441,6 +441,8 @@ export interface QuaEngineInterface {
   showChoices: (choices: ChoiceIntent[]) => Promise<void>
   clearChoices: () => Promise<void>
   setBackgroundProjection: (background?: BackgroundIntent) => Promise<void>
+  /** Remove a package's background or layers and undo its changes to a background it does not own. */
+  clearRuntimePackageBackground: (packageId: string) => Promise<void>
   setAnimationProjection: (animation: ActiveAnimationProjection) => Promise<void>
   removeAnimationProjection: (id: string) => Promise<void>
   clearAnimationProjections: () => Promise<void>
@@ -508,6 +510,7 @@ export interface SuspendedScene {
   point?: StoryPoint
   afterStepId?: string
   view: SuspendedSceneView
+  replacedBackgrounds?: ReplacedBackgrounds
   requiredRuntimePackages: readonly string[]
 }
 
@@ -1139,9 +1142,14 @@ export interface RuntimePackageTrustContext {
   bundle: DynamicBundleRecord
 }
 
+/** Why a runtime package stopped running. Only `unload` also removes its content. */
+export type RuntimePackageStopReason = 'disable' | 'dormant' | 'upgrade' | 'unload' | 'activation-failed'
+
 export interface RuntimePackageContext {
   package: RuntimePackageManifest
   bundleName?: string
+  /** Set for `onRuntimePackageDeactivate`. */
+  reason?: RuntimePackageStopReason
 }
 
 export interface GameSaveData {
@@ -1290,6 +1298,13 @@ export interface CharacterIntent {
   metadata?: Record<string, unknown>
 }
 
+/** Backgrounds that packages put theirs over, oldest first. Removing a package brings the one below back. */
+export interface ReplacedBackgrounds {
+  /** The package that cleared the background, while there is none. */
+  clearedBy?: string
+  backgrounds: Array<{ packageId?: string, background: BackgroundIntent }>
+}
+
 export interface EngineRuntimeState {
   locale: string
   activeLocalePackIds: string[]
@@ -1300,6 +1315,7 @@ export interface EngineRuntimeState {
   gameOver?: EngineGameOverState
   sceneRoute?: SceneChoiceTarget
   sceneStack?: SuspendedScene[]
+  replacedBackgrounds?: ReplacedBackgrounds
   sceneHistory: string[]
   stepHistory: string[]
   checkpointHistory: string[]

@@ -1643,12 +1643,20 @@ export function createTestSavePreviewCaptureResponder(
   }
 }
 
+/** One setup of a plugin, with everything that setup registered. */
+interface RendererPluginRun {
+  plugin: RendererPlugin
+  disposers: Array<() => void>
+  ready: boolean
+}
+
 export class RendererPluginHost {
   private readonly plugins: RendererPlugin[]
-  private readonly disposers: Array<() => void> = []
-  private readonly activePlugins: RendererPlugin[] = []
+  private runs: RendererPluginRun[] = []
   private reportError?: RendererPluginContext['reportError']
   private initialized = false
+  /** Changes when the host is destroyed, so a setup still in progress can tell. */
+  private lifetime = 0
 
   constructor(plugins: readonly RendererPlugin[] = []) {
     this.plugins = [...plugins]
@@ -1659,13 +1667,18 @@ export class RendererPluginHost {
       return
 
     this.reportError = context.reportError
+    const lifetime = this.lifetime
 
     for (const plugin of this.plugins) {
-      const disposerStart = this.disposers.length
-      const pluginContext = this.createPluginContext(plugin.name, context)
+      const run: RendererPluginRun = { plugin, disposers: [], ready: false }
+      this.runs.push(run)
       try {
-        await plugin.setup(pluginContext)
-        this.activePlugins.push(plugin)
+        await plugin.setup(this.createPluginContext(run, context))
+        run.ready = true
+        if (lifetime !== this.lifetime) {
+          await this.releaseRuns([run])
+          return
+        }
       }
       catch (error) {
         await this.reportPluginError(context.reportError, error, {
@@ -1674,7 +1687,10 @@ export class RendererPluginHost {
           pluginName: plugin.name,
           severity: 'error',
         })
-        await this.disposeFailedSetupDisposers(disposerStart, plugin.name)
+        this.runs = this.runs.filter(active => active !== run)
+        await this.disposeRun(run, 'renderer-plugin:setup-disposer', plugin.name)
+        if (lifetime !== this.lifetime)
+          return
       }
     }
 
@@ -1682,12 +1698,13 @@ export class RendererPluginHost {
   }
 
   private createPluginContext(
-    pluginName: string,
+    run: RendererPluginRun,
     context: Omit<RendererPluginContext, 'addDisposer'>,
   ): RendererPluginContext {
+    const pluginName = run.plugin.name
     return {
       ...context,
-      addDisposer: disposer => this.disposers.push(disposer),
+      addDisposer: disposer => run.disposers.push(disposer),
       onLogicToRender: (type, handler) => context.onLogicToRender(type, async (payload, pipelineContext) => {
         try {
           await handler(payload, pipelineContext)
@@ -1726,17 +1743,16 @@ export class RendererPluginHost {
   }
 
   async destroy(): Promise<void> {
-    while (this.disposers.length > 0) {
-      const disposer = this.disposers.pop()
-      try {
-        disposer?.()
-      }
-      catch (error) {
-        await this.reportPluginDestroyError(error, 'renderer-plugin:disposer')
-      }
-    }
+    this.lifetime += 1
+    this.initialized = false
+    await this.releaseRuns(this.runs.splice(0))
+  }
 
-    await Promise.all(this.activePlugins.map(async (plugin) => {
+  private async releaseRuns(runs: readonly RendererPluginRun[]): Promise<void> {
+    for (const run of [...runs].reverse())
+      await this.disposeRun(run, 'renderer-plugin:disposer')
+
+    await Promise.all(runs.filter(run => run.ready).map(async ({ plugin }) => {
       try {
         await plugin.destroy?.()
       }
@@ -1744,19 +1760,16 @@ export class RendererPluginHost {
         await this.reportPluginDestroyError(error, 'renderer-plugin:destroy', plugin.name)
       }
     }))
-    this.activePlugins.length = 0
-    this.initialized = false
   }
 
-  private async disposeFailedSetupDisposers(startIndex: number, pluginName: string): Promise<void> {
-    const disposers = this.disposers.splice(startIndex)
-    while (disposers.length > 0) {
-      const disposer = disposers.pop()
+  private async disposeRun(run: RendererPluginRun, phase: string, pluginName?: string): Promise<void> {
+    while (run.disposers.length > 0) {
+      const disposer = run.disposers.pop()
       try {
         disposer?.()
       }
       catch (error) {
-        await this.reportPluginDestroyError(error, 'renderer-plugin:setup-disposer', pluginName)
+        await this.reportPluginDestroyError(error, phase, pluginName)
       }
     }
   }

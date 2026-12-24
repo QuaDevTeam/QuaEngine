@@ -75,6 +75,10 @@ export class MyFeaturePlugin extends BaseEnginePlugin {
     // 初始化由引擎持有的功能状态。
   }
 
+  override async onRuntimePackageDeactivate(ctx) {
+    // 停止该包驱动的内容，之后它可能再次激活。
+  }
+
   override async onRuntimePackageUnload(ctx) {
     const packageId = ctx.runtimePackage?.package.id
     if (packageId) {
@@ -162,7 +166,8 @@ CLI、Vite、语言服务器与 VS Code 扩展共用同一套装饰器解析优�
 持有资源包级定义或投影的功能插件应实现以下运行时生命周期钩子：
 
 - `onRuntimePackageActivate`
-- `onRuntimePackageUnload`
+- `onRuntimePackageDeactivate`：资源包停止运行，原因见 `ctx.runtimePackage.reason`（`disable`、`dormant`、`upgrade`、`unload`、`activation-failed`）。应释放它驱动的音频、动画、回调等内容，并保留玩家记录。
+- `onRuntimePackageUnload`：资源包离开游戏，在 `onRuntimePackageDeactivate` 之后调用。
 - `onRuntimePackageMigrate`
 - `onRuntimePackageDisable`
 - `onRuntimePackageEnable`
@@ -172,6 +177,11 @@ CLI、Vite、语言服务器与 VS Code 扩展共用同一套装饰器解析优�
 
 - 执行与跳转：`onStep`、`onStepStart`、`onStepComplete`、`onBeforeCheckpoint`、`onAfterCheckpoint`、`onBeforeJump`、`onAfterJump`、`destroy`
 - 回退与存读档自定义：`onResolveRollback`、`onBeforeRollback`、`onAfterRollback`、`onBeforeSave`、`onAfterSave`、`onBeforeLoad`、`onAfterLoad`（其中 `onResolveRollback`、`onBeforeSave`、`onBeforeLoad` 可返回阻断、重定向或自定义处理结果，与 `Scene` 实例钩子及 `engine.registerLifecycleHooks` 协同工作）
+
+资源包的步骤调用插件辅助函数时，`ctx.engine` 是包作用域引擎，且每一步都可能是新的对象。它会应用该资源包的限制，并在资源包停止时结束其定时器和监听器。因此插件需要遵守两条规则：
+
+- 以 `engine.getStore()` 作为引擎级状态的键，绝不能使用引擎对象。
+- 辅助函数应在第一个 `await` 之前读取当前引擎。
 
 卸载时必须只移除归属于该资源包或依赖该资源包的状态。长期保留的档案记录（例如画廊解锁状态或物品栏数量）应当保留；若其对应的当前定义已被移除，只需在派生视图投影中变为不可用即可。
 

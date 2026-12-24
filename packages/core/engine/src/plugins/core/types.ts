@@ -112,6 +112,15 @@ export interface EnginePlugin {
 
   onRuntimePackageActivate?: (ctx: EngineContext) => void | Promise<void>
 
+  /**
+   * The package stops running: it was disabled or quarantined, goes dormant, gives way to an
+   * upgrade, unloads, or failed to activate (`ctx.runtimePackage.reason`). Release what its code
+   * drives and registers, such as audio, animations and callbacks. It can activate again later,
+   * so keep player history and profile data.
+   */
+  onRuntimePackageDeactivate?: (ctx: EngineContext) => void | Promise<void>
+
+  /** The package leaves the game. Runs after `onRuntimePackageDeactivate`; remove the content it added. */
   onRuntimePackageUnload?: (ctx: EngineContext) => void | Promise<void>
 
   onRuntimePackageMigrate?: (ctx: EngineContext) => void | Promise<void>
@@ -217,6 +226,8 @@ export abstract class BaseEnginePlugin implements EnginePlugin {
   onAfterLoad?(ctx: LoadLifecycleContext): void | Promise<void>
 
   async onRuntimePackageActivate?(ctx: EngineContext): Promise<void>
+
+  async onRuntimePackageDeactivate?(ctx: EngineContext): Promise<void>
 
   async onRuntimePackageUnload?(ctx: EngineContext): Promise<void>
 

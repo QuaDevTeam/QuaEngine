@@ -212,6 +212,7 @@ export type {
   RuntimePackageSideEffectLimits,
   RuntimePackageState,
   RuntimePackageStateRecord,
+  RuntimePackageStopReason,
   RuntimePackageStoreMigrationManifest,
   RuntimePackageStoryGraphDeltaManifest,
   RuntimePackageTrustContext,

@@ -242,6 +242,8 @@ abstract class Plugin {
 }
 ```
 
+Events wait until every plugin has finished its setup. An event that a plugin emits during its own setup waits only for the plugins installed before it.
+
 ### PipelineTransport Interface
 
 ```typescript

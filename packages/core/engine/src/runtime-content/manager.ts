@@ -1,6 +1,7 @@
 import type {
   DynamicBundleRecord,
   RuntimePackageContentMode,
+  RuntimePackageDisableDirective,
   RuntimePackageManifest,
   RuntimePackagePluginManifest,
   RuntimePackageSceneManifest,
@@ -8,7 +9,6 @@ import type {
   RuntimePackageStoreMigrationManifest,
   RuntimePackageUiSurfaceManifest,
 } from '@quajs/assets'
-import type { QuaSerializedState } from '@quajs/store'
 import type { QuaEngine } from '../core/engine'
 import type {
   ChoiceTarget,
@@ -30,6 +30,7 @@ import type {
   RuntimePackageRegistryEntry,
   RuntimePackageSideEffectLimits,
   RuntimePackageStateRecord,
+  RuntimePackageStopReason,
   RuntimePackageUnloadOptions,
   RuntimePackageUpgradeOptions,
   RuntimeScriptModuleRecord,
@@ -50,6 +51,7 @@ import {
   normalizeLocale,
 } from '@quajs/assets'
 import { resolveGameStepsAsync } from '../core/script'
+import { RuntimeStateJournal } from './state-journal'
 
 export interface RuntimeTrustGrant {
   keyId?: string
@@ -68,13 +70,29 @@ interface LoadedRuntimePackage {
   activatedEnginePluginNames: string[]
   sceneDisposers: Array<() => void>
   uiSurfacesActivated: boolean
+  /** Enable/disable directives that already ran. They run once, so what the player chose since stays. */
+  appliedDirectives: Set<string>
 }
 
 interface ActivationRollbackState {
-  serializedState: QuaSerializedState
+  journal: RuntimeStateJournal
   runtimeState: RuntimePackageStateRecord
   activatedEnginePluginCount: number
   sceneDisposerCount: number
+  existingScopeIds: ReadonlySet<string>
+  hadViewContent: boolean
+  disabledTargets: RuntimePackageDisableDirective[]
+}
+
+interface ActivateRecordOptions {
+  /** Rebind runtime handlers without keeping the state their setup writes. */
+  discardStateWrites?: boolean
+}
+
+/** Runtime control state that belongs to the running session, not to a story snapshot. */
+export interface RuntimeSessionState {
+  disabledTargets: Record<string, DisabledTargetRecord>
+  faults: Record<string, RuntimePackageFaultRecord>
 }
 
 interface ResolvedScriptVariant {
@@ -88,7 +106,7 @@ type RuntimeStoryGraphDelta = NonNullable<RuntimePackageManifest['storyGraphDelt
 interface StoryGraphRuntimePlugin extends EnginePlugin {
   registerDelta: (
     delta: RuntimeStoryGraphDelta,
-    options?: { packageId?: string, contentPolicy?: RuntimePackageContentMode },
+    options?: { packageId?: string },
   ) => Promise<void>
   clearRuntimePackage: (packageId: string) => Promise<void>
 }
@@ -98,7 +116,7 @@ interface UiSurfaceRuntimePlugin extends EnginePlugin {
     packageId: string,
     surfaces: readonly RuntimePackageUiSurfaceManifest[],
     loader: (surface: RuntimePackageUiSurfaceManifest) => Promise<RuntimeLoadedUiSurfaceModule>,
-    options?: { bundleName?: string, contentPolicy?: RuntimePackageContentMode },
+    options?: { bundleName?: string },
   ) => Promise<void>
   deactivatePackageSurfaces?: (packageId: string) => Promise<void>
   syncWithProjectionState?: () => Promise<void>
@@ -109,6 +127,7 @@ interface UiSurfaceRuntimePlugin extends EnginePlugin {
 
 type RuntimePackageScopedEngine = QuaEngineInterface & Pick<QuaEngine, | 'useRuntimePlugin'
   | 'notifyRuntimePackageActivate'
+  | 'notifyRuntimePackageDeactivate'
   | 'notifyRuntimePackageUnload'
   | 'notifyRuntimePackageMigrate'
   | 'clearRuntimePackageViewState'>
@@ -151,7 +170,8 @@ export class RuntimeContentManager {
       this.finalizeLoadedBundle(bundle, options, grant, resolvedUpgrade, release))
   }
 
-  private readonly pendingMounts = new Set<string>()
+  /** Package ids and bundle names being mounted, each with a promise that settles afterwards. */
+  private readonly pendingMounts = new Map<string, Promise<void>>()
 
   private async withVerifiedBundle(
     source: string | Uint8Array,
@@ -164,9 +184,16 @@ export class RuntimeContentManager {
     const assets = this.engine.getAssets()
     let grant: RuntimeTrustGrant | undefined
     let locks: string[] = []
+    let settle: (() => void) | undefined
+    let mountedError: RuntimePackageMountedError | undefined
+    const rejectMounted = (packageId: string, message: string) => {
+      mountedError = new RuntimePackageMountedError(packageId, message)
+      return mountedError
+    }
     const release = () => {
       for (const key of locks) this.pendingMounts.delete(key)
       locks = []
+      settle?.()
     }
     const beforeMount = async (bundle: DynamicBundleRecord) => {
       const manifest = bundle.manifest.runtimePackage!
@@ -174,12 +201,15 @@ export class RuntimeContentManager {
         throw new Error(`Runtime package loader resolved "${expectedId}" to package "${manifest.id}".`)
       const keys = [`id:${manifest.id}`, `bundle:${bundle.bundleName}`]
       if (keys.some(key => this.pendingMounts.has(key)))
-        throw new Error(`Runtime package "${manifest.id}" is already being mounted.`)
+        throw rejectMounted(manifest.id, `Runtime package "${manifest.id}" is already being mounted.`)
       locks = keys
-      for (const key of keys) this.pendingMounts.add(key)
+      const mounting = new Promise<void>((resolve) => {
+        settle = resolve
+      })
+      for (const key of keys) this.pendingMounts.set(key, mounting)
       const existing = this.packages.get(manifest.id)
       if (!upgrading && existing && existing.state.state !== 'unloaded')
-        throw new Error(`Runtime package "${manifest.id}" is already ${existing.state.state}. Unload it or call upgradeRuntimePackage() instead.`)
+        throw rejectMounted(manifest.id, `Runtime package "${manifest.id}" is already ${existing.state.state}. Unload it or call upgradeRuntimePackage() instead.`)
       grant = await this.verifyPackage(bundle, manifest)
       if (upgrading)
         this.assertCompatibleRuntimePackage(bundle, manifest)
@@ -200,6 +230,10 @@ export class RuntimeContentManager {
       if (!grant)
         throw new Error('Runtime package was not verified before mounting.')
       return await apply(bundle, grant, release)
+    }
+    catch (error) {
+      // The assets layer wraps whatever stopped the mount.
+      throw mountedError ?? error
     }
     finally {
       release()
@@ -260,6 +294,7 @@ export class RuntimeContentManager {
           activatedEnginePluginNames: [],
           sceneDisposers: [],
           uiSurfacesActivated: false,
+          appliedDirectives: new Set(),
         }
         this.packages.set(manifest.id, suspendedRecord)
         this.engine.getStore().commit('upsertRuntimePackage', state)
@@ -314,6 +349,7 @@ export class RuntimeContentManager {
         activatedEnginePluginNames: [],
         sceneDisposers: [],
         uiSurfacesActivated: false,
+        appliedDirectives: new Set(),
       }
       this.registerPackageScripts(bundle, manifest)
       this.packages.set(manifest.id, record)
@@ -325,6 +361,8 @@ export class RuntimeContentManager {
       throw error
     }
 
+    // Mounted: whoever waits for this package can join its activation.
+    release()
     if (!shouldStayDormant) {
       try {
         return await this.activateRuntimePackage(manifest.id)
@@ -346,6 +384,9 @@ export class RuntimeContentManager {
     if (record.state.state === 'incompatible-suspended') {
       return { ...record.state }
     }
+    if (record.state.state === 'unloaded') {
+      throw new Error(`Runtime package "${packageId}" is unloaded. Load it again before activating it.`)
+    }
     if (this.engine.isRuntimeTargetDisabled('package', packageId)) {
       record.state = { ...record.state, state: 'disabled' }
       this.engine.getStore().commit('upsertRuntimePackage', record.state)
@@ -357,12 +398,16 @@ export class RuntimeContentManager {
     if (active)
       return await active
     this.assertNoDependencyCycle(packageId)
-    const task = this.activateRecord(record)
-    this.activations.set(packageId, task)
+    return await this.trackActivation(record)
+  }
+
+  private async trackActivation(record: LoadedRuntimePackage, options?: ActivateRecordOptions): Promise<RuntimePackageStateRecord> {
+    const task = this.activateRecord(record, options)
+    this.activations.set(record.manifest.id, task)
     try {
       return await task
     }
-    finally { this.activations.delete(packageId) }
+    finally { this.activations.delete(record.manifest.id) }
   }
 
   private assertNoDependencyCycle(packageId: string): void {
@@ -382,12 +427,14 @@ export class RuntimeContentManager {
     visit(packageId)
   }
 
-  private async activateRecord(record: LoadedRuntimePackage): Promise<RuntimePackageStateRecord> {
+  private async activateRecord(record: LoadedRuntimePackage, options: ActivateRecordOptions = {}): Promise<RuntimePackageStateRecord> {
     const packageId = record.manifest.id
     let rollback: ActivationRollbackState | undefined
     try {
       await this.ensureRuntimePackages(record.manifest.dependencies || [])
-      rollback = this.createActivationRollbackState(record)
+      this.assertStillActivating(record)
+      const activation = rollback = this.createActivationRollbackState(record)
+      const { journal } = activation
 
       await this.engine.withRuntimePackageContext(packageId, async (engine) => {
         const scopedEngine = engine as RuntimePackageScopedEngine
@@ -395,9 +442,9 @@ export class RuntimeContentManager {
         await this.activateSceneFactories(record, scopedEngine)
         await this.activateUiSurfaces(record)
         await this.applyStoryGraphDeltas(record, engine)
-        await this.applyStoreMigrations(record, engine)
-        await this.applyPackageEnableDisableDirectives(record, engine)
-      })
+        await this.applyStoreMigrations(record, engine, journal)
+      }, journal)
+      this.assertStillActivating(record)
 
       const now = Date.now()
       record.state = {
@@ -409,21 +456,46 @@ export class RuntimeContentManager {
       this.engine.getStore().commit('upsertRuntimePackage', record.state)
       await this.engine.withRuntimePackageContext(packageId, async (engine) => {
         await (engine as RuntimePackageScopedEngine).notifyRuntimePackageActivate(record.manifest, record.bundle.bundleName)
-      })
-      await this.engine.emitRuntimePackageRendererPlugins(
-        packageId,
-        (record.manifest.plugins || []).filter(plugin => plugin.kind === 'renderer'),
-      )
+        // Directives tear other packages down, so apply them once this package can no longer fail on its own.
+        await this.applyPackageEnableDisableDirectives(record, engine, activation)
+      }, journal)
+      if (record.state.state !== 'active')
+        throw new Error(`Runtime package "${packageId}" was ${record.state.state} while it was activating.`)
+      if (options.discardStateWrites)
+        journal.revert()
+      else
+        journal.close()
+      await this.announceRendererPluginsOf(record)
       return { ...record.state }
     }
     catch (error) {
-      if (rollback) {
+      if (rollback)
         await this.rollbackActivation(record, rollback)
-        await this.rollbackStoryGraphDeltas(record)
-        await this.rollbackUiSurfaces(record)
-      }
       throw error
     }
+  }
+
+  /** Tell renderers which plugins the running packages contribute. */
+  async announceRendererPlugins(): Promise<void> {
+    for (const record of this.packages.values()) {
+      if (record.state.state === 'active' && record.manifest.plugins?.some(plugin => plugin.kind === 'renderer'))
+        await this.announceRendererPluginsOf(record)
+    }
+  }
+
+  private async announceRendererPluginsOf(record: LoadedRuntimePackage): Promise<void> {
+    await this.engine.emitRuntimePackageRendererPlugins(
+      record.manifest.id,
+      (record.manifest.plugins || []).filter(plugin => plugin.kind === 'renderer'),
+    )
+  }
+
+  private assertStillActivating(record: LoadedRuntimePackage): void {
+    const packageId = record.manifest.id
+    if (this.packages.get(packageId) !== record)
+      throw new Error(`Runtime package "${packageId}" was replaced while it was activating.`)
+    if (record.state.state === 'unloaded' || record.state.state === 'disabled')
+      throw new Error(`Runtime package "${packageId}" was ${record.state.state} while it was activating.`)
   }
 
   async wakeRuntimePackage(packageId: string): Promise<RuntimePackageStateRecord> {
@@ -489,14 +561,16 @@ export class RuntimeContentManager {
     const packageId = nextManifest.id
     const previousBundleKey = existing.bundle.bundleVersionKey || existing.bundle.bundleName
     const nextBundleKey = nextBundle.bundleVersionKey || nextBundle.bundleName
-    const previousStateSnapshot = this.engine.getStore().serializeState()
+    const teardownJournal = new RuntimeStateJournal(this.engine.getStore())
     const previousPackageState = { ...existing.state }
     const wasActive = existing.state.state === 'active'
 
     // Tear down transient runtime resources of the previous package version while preserving scopes & save history.
-    await this.teardownPackageRuntimeHandlers(existing, { preserveViewOnUpgrade: false, clearStoryGraph: true })
+    if (wasActive)
+      await this.notifyPackageStopped(existing, 'upgrade', teardownJournal)
+    await this.teardownPackageRuntimeHandlers(existing, { preserveViewOnUpgrade: false, clearStoryGraph: true, journal: teardownJournal })
     this.removeRegisteredPackageScripts(packageId, existing.bundle.bundleName)
-    this.engine.clearPackageFaultAndIncompatibility(packageId)
+    teardownJournal.record(() => this.engine.clearPackageFaultAndIncompatibility(packageId))
 
     const upgradedState = createPackageState(nextBundle, nextManifest, 'loaded', nextTrustGrant)
     const nextRecord: LoadedRuntimePackage = {
@@ -507,41 +581,42 @@ export class RuntimeContentManager {
       activatedEnginePluginNames: [],
       sceneDisposers: [],
       uiSurfacesActivated: false,
+      appliedDirectives: new Set(existing.appliedDirectives),
     }
 
     try {
       this.validatePackageScriptsCanRegister(nextManifest)
       this.registerPackageScripts(nextBundle, nextManifest)
+      this.restoreLocalePackScripts(packageId)
       this.packages.set(packageId, nextRecord)
       this.engine.getStore().commit('upsertRuntimePackage', upgradedState)
 
       const activated = await this.activateRuntimePackage(packageId)
+      await this.restoreStoryGraphDeltasOfOtherPackages(packageId)
       if (previousBundleKey !== nextBundleKey) {
         await this.engine.getAssets().unloadDynamicBundle(previousBundleKey).catch(() => {})
       }
       return activated
     }
     catch (error) {
-      // Atomic rollback to previous package version on upgrade failure
+      // Atomic rollback to the previous package version. Undo only what the upgrade changed:
+      // the player keeps playing while the next version loads.
       await this.teardownPackageRuntimeHandlers(nextRecord, { preserveViewOnUpgrade: false }).catch(() => {})
       this.removeRegisteredPackageScripts(packageId, nextBundle.bundleName)
       if (previousBundleKey !== nextBundleKey) {
         await this.engine.getAssets().unloadDynamicBundle(nextBundleKey).catch(() => {})
       }
-      this.engine.getStore().restoreSerializedState(previousStateSnapshot)
+      teardownJournal.revert()
       this.packages.set(packageId, existing)
       this.registerPackageScripts(existing.bundle, existing.manifest)
+      this.restoreLocalePackScripts(packageId)
       if (wasActive) {
         existing.state = { ...previousPackageState, state: 'loaded' }
         try {
-          await this.activateRuntimePackage(packageId)
-          // Rebinding hooks can initialize state. Restore the exact player progress again.
-          this.engine.getStore().restoreSerializedState(previousStateSnapshot)
-          existing.state = previousPackageState
-          await this.engine.getPluginById<UiSurfaceRuntimePlugin>('ui-surface')?.syncWithProjectionState?.()
+          // Rebinding hooks can initialize state again, which must not overwrite player progress.
+          await this.trackActivation(existing, { discardStateWrites: true })
         }
         catch (recoveryError) {
-          this.engine.getStore().restoreSerializedState(previousStateSnapshot)
           await this.engine.quarantineRuntimePackage(packageId, 'upgrade-recovery', recoveryError)
           throw Object.assign(new Error(`Runtime package "${packageId}" upgrade and recovery both failed.`), {
             cause: recoveryError,
@@ -549,6 +624,11 @@ export class RuntimeContentManager {
           })
         }
       }
+      existing.state = previousPackageState
+      this.engine.getStore().commit('upsertRuntimePackage', existing.state)
+      await this.restoreStoryGraphDeltasOfOtherPackages(packageId)
+      if (wasActive)
+        await this.engine.getPluginById<UiSurfaceRuntimePlugin>('ui-surface')?.syncWithProjectionState?.()
       throw error
     }
   }
@@ -575,6 +655,8 @@ export class RuntimeContentManager {
       this.assertPackageNotReferencedByCurrentRuntimeState(packageId)
     }
 
+    if (record.state.state === 'active')
+      await this.notifyPackageStopped(record, 'unload')
     await this.runRuntimePackageCleanup(packageId, 'runtime-package:unload:notify', () =>
       this.engine.notifyRuntimePackageUnload(record.manifest, record.bundle.bundleName))
     await this.teardownPackageRuntimeHandlers(record, { preserveViewOnUpgrade: false })
@@ -594,6 +676,8 @@ export class RuntimeContentManager {
     if (!record || record.state.state === 'unloaded') {
       return
     }
+    if (record.state.state === 'active')
+      await this.notifyPackageStopped(record, 'disable')
     await this.teardownPackageRuntimeHandlers(record, { preserveViewOnUpgrade: false })
     record.state = {
       ...record.state,
@@ -619,6 +703,80 @@ export class RuntimeContentManager {
 
   getRuntimePackages(): RuntimePackageStateRecord[] {
     return Array.from(this.packages.values()).map(record => ({ ...record.state }))
+  }
+
+  /** Whether every package is mounted, or can be requested from the registry again. */
+  canProvideRuntimePackages(packageIds: readonly string[]): boolean {
+    return packageIds.every((packageId) => {
+      const state = this.packages.get(packageId)?.state.state
+      if (state === 'active' || state === 'loaded' || state === 'dormant')
+        return true
+      return state !== 'disabled' && state !== 'incompatible-suspended' && Boolean(this.registry)
+    })
+  }
+
+  captureSessionState(): RuntimeSessionState {
+    const runtime = this.engine.getRuntimeStateSnapshot()
+    return {
+      disabledTargets: { ...runtime.disabledTargets },
+      faults: { ...runtime.faults },
+    }
+  }
+
+  /**
+   * Restoring a save, checkpoint or rewind point replaces the whole store, while
+   * the mounted packages stay as they are. Make the restored state describe the
+   * packages that are really running.
+   */
+  async reconcileRestoredState(session: RuntimeSessionState, source: 'load' | 'story'): Promise<void> {
+    const store = this.engine.getStore()
+    const restored = this.engine.getRuntimeStateSnapshot()
+    // Faults describe this session's code. A saved quarantine must not disable a package that works now.
+    const savedDisabledTargets = source === 'load'
+      ? Object.fromEntries(Object.entries(restored.disabledTargets).filter(([, target]) =>
+          target.source !== 'fault-quarantine' && target.source !== 'incompatible'))
+      : {}
+    store.commit('setRuntimeSessionState', {
+      runtimePackages: [
+        ...Object.values(restored.runtimePackages)
+          .filter(state => !this.packages.has(state.id))
+          .map(state => ({ ...state, state: 'unloaded' as const })),
+        ...Array.from(this.packages.values()).map(record => record.state),
+      ],
+      disabledTargets: { ...savedDisabledTargets, ...session.disabledTargets },
+      faults: session.faults,
+    })
+    for (const record of this.packages.values()) {
+      const { state } = record.state
+      if ((state === 'active' || state === 'loaded' || state === 'dormant') && this.engine.isRuntimeTargetDisabled('package', record.manifest.id))
+        await this.markPackageDisabled(record.manifest.id)
+    }
+  }
+
+  /** Apply migrations of active packages that the restored state has never seen. */
+  async applyMissingStoreMigrations(): Promise<void> {
+    const visited = new Set<string>()
+    const visit = async (packageId: string): Promise<void> => {
+      const record = this.packages.get(packageId)
+      if (!record || visited.has(packageId))
+        return
+      visited.add(packageId)
+      for (const dependency of record.manifest.dependencies || [])
+        await visit(dependency)
+      if (record.state.state !== 'active' || !record.manifest.storeMigrations?.length)
+        return
+      const journal = new RuntimeStateJournal(this.engine.getStore())
+      try {
+        await this.engine.withRuntimePackageContext(packageId, engine => this.applyStoreMigrations(record, engine, journal), journal)
+        journal.close()
+      }
+      catch (error) {
+        journal.revert()
+        await this.engine.quarantineRuntimePackage(packageId, 'store-migration', error)
+      }
+    }
+    for (const packageId of [...this.packages.keys()])
+      await visit(packageId)
   }
 
   getPackageManifest(packageId: string): RuntimePackageManifest | undefined {
@@ -653,57 +811,24 @@ export class RuntimeContentManager {
     this.scripts.set(record.id, { ...record })
   }
 
+  hasScriptModule(moduleId: string): boolean {
+    return this.scripts.has(moduleId)
+  }
+
   async runScriptModule<TScope>(moduleId: string, scope?: TScope, options: RuntimeScriptModuleRunOptions = {}): Promise<void> {
-    const record = this.scripts.get(moduleId)
-    if (!record) {
-      throw new Error(`Runtime script module "${moduleId}" is not registered.`)
-    }
-    if (this.engine.isRuntimeTargetDisabled('package', record.packageId)) {
-      throw new Error(`Runtime package "${record.packageId}" is disabled; cannot execute script module "${moduleId}".`)
-    }
-    if (this.engine.isRuntimeTargetDisabled('script', moduleId)) {
-      throw new Error(`Runtime script module "${moduleId}" is disabled.`)
-    }
-    if (this.packages.get(record.packageId)?.state.state === 'incompatible-suspended') {
-      throw new Error(`Runtime package "${record.packageId}" is incompatible-suspended; cannot execute script module "${moduleId}".`)
-    }
-
-    await this.ensureRuntimePackages([record.packageId])
-
-    const scriptVariant = this.resolveScriptVariant(record, options.locale || this.engine.getAssets().getLocale())
-    await this.ensureRuntimePackages(unique([record.packageId, scriptVariant.packageId]))
-    const factory = await this.resolveScriptFactory(scriptVariant.record, scriptVariant.locale, scriptVariant.packageId)
-    const steps = await resolveGameStepsAsync(factory as any, scope)
-    const requiredPackages = unique([
-      record.packageId,
-      scriptVariant.packageId,
-    ])
-    await this.engine.dialogue(steps.map(step => ({
-      ...step,
-      metadata: {
-        ...step.metadata,
-        point: {
-          ...(step.metadata?.point || {}),
-          contentPackageId: record.packageId,
-          scriptModuleId: record.id,
-          scriptModuleVersion: scriptVariant.record.version,
-          scriptModuleLocale: scriptVariant.locale,
-        },
-        runtimePackage: {
-          packageId: record.packageId,
-          scriptModuleId: record.id,
-          scriptModuleVersion: scriptVariant.record.version,
-          scriptModuleLocale: scriptVariant.locale,
-        },
-        requiredRuntimePackages: unique([
-          ...requiredPackages,
-          ...(step.metadata?.requiredRuntimePackages || []),
-        ]),
-      },
-    })))
+    await this.runScriptModuleFrom(moduleId, { ...options, scope })
   }
 
   async runScriptModuleFrom<TScope>(moduleId: string, options: RuntimeScriptModuleRunFromOptions<TScope> = {}): Promise<void> {
+    const isCurrent = this.engine.createNavigationGuard()
+    const steps = await this.prepareScriptSteps(moduleId, options)
+    // The player loaded a save or left while the script was still loading.
+    if (isCurrent())
+      await this.engine.dialogue(steps)
+  }
+
+  /** Load a script module and return its steps from the requested entry, without running any. */
+  async prepareScriptSteps<TScope>(moduleId: string, options: RuntimeScriptModuleRunFromOptions<TScope> = {}): Promise<GameStep[]> {
     const record = this.scripts.get(moduleId)
     if (!record) {
       throw new Error(`Runtime script module "${moduleId}" is not registered.`)
@@ -717,43 +842,36 @@ export class RuntimeContentManager {
     if (this.packages.get(record.packageId)?.state.state === 'incompatible-suspended') {
       throw new Error(`Runtime package "${record.packageId}" is incompatible-suspended; cannot execute script module "${moduleId}".`)
     }
-    if (options.packageId && record.packageId !== options.packageId) {
-      await this.ensureRuntimePackages([options.packageId])
-    }
 
-    await this.ensureRuntimePackages([record.packageId])
-    const scriptVariant = this.resolveScriptVariant(record, options.locale || this.engine.getAssets().getLocale())
-    await this.ensureRuntimePackages(unique([record.packageId, scriptVariant.packageId, ...(options.packageId ? [options.packageId] : [])]))
-    const factory = await this.resolveScriptFactory(scriptVariant.record, scriptVariant.locale, scriptVariant.packageId)
-    const steps = this.sliceScriptSteps(await resolveGameStepsAsync(factory as any, options.scope), options)
-    const requiredPackages = unique([
-      record.packageId,
-      scriptVariant.packageId,
-      ...(options.packageId ? [options.packageId] : []),
+    await this.ensureRuntimePackages(unique([...(options.packageId ? [options.packageId] : []), record.packageId]))
+    const variant = this.resolveScriptVariant(record, options.locale || this.engine.getAssets().getLocale())
+    const requiredPackages = unique([record.packageId, variant.packageId, ...(options.packageId ? [options.packageId] : [])])
+    await this.ensureRuntimePackages(requiredPackages)
+    const factory = await this.resolveScriptFactory(variant.record, variant.locale, variant.packageId)
+    const steps = this.sliceScriptSteps(moduleId, await resolveGameStepsAsync(factory as any, options.scope), options)
+    const { state } = this.requirePackage(record.packageId).state
+    if (state !== 'active')
+      throw new Error(`Runtime package "${record.packageId}" was ${state} while script module "${moduleId}" was loading.`)
+    return steps.map(step => createPackageStep(step, record, variant, requiredPackages))
+  }
+
+  /** Start the packages a story target needs. Returns whether anything may have changed. */
+  async ensureStoryTargetPackages(target: ChoiceTarget): Promise<boolean> {
+    const packageId = 'packageId' in target ? target.packageId : undefined
+    const required = unique([
+      ...((target as { requiredRuntimePackages?: readonly string[] }).requiredRuntimePackages || []),
+      ...(packageId ? [packageId] : []),
+      ...(target.kind === 'scene' ? this.findDormantSceneProviders(target.sceneId) : []),
     ])
-    await this.engine.dialogue(steps.map(step => ({
-      ...step,
-      metadata: {
-        ...step.metadata,
-        point: {
-          ...(step.metadata?.point || {}),
-          contentPackageId: record.packageId,
-          scriptModuleId: record.id,
-          scriptModuleVersion: scriptVariant.record.version,
-          scriptModuleLocale: scriptVariant.locale,
-        },
-        runtimePackage: {
-          packageId: record.packageId,
-          scriptModuleId: record.id,
-          scriptModuleVersion: scriptVariant.record.version,
-          scriptModuleLocale: scriptVariant.locale,
-        },
-        requiredRuntimePackages: unique([
-          ...requiredPackages,
-          ...(step.metadata?.requiredRuntimePackages || []),
-        ]),
-      },
-    })))
+    await this.ensureRuntimePackages(required)
+    return required.length > 0
+  }
+
+  private findDormantSceneProviders(sceneId: string): string[] {
+    return Array.from(this.packages.values())
+      .filter(record => (record.state.state === 'dormant' || record.state.state === 'loaded')
+        && record.manifest.scenes?.some(scene => scene.id === sceneId))
+      .map(record => record.manifest.id)
   }
 
   async resolveStoryTargetFromRegistry(target: ChoiceTarget, context: StoryTargetResolveContext): Promise<boolean> {
@@ -777,11 +895,8 @@ export class RuntimeContentManager {
 
     const entries = Array.isArray(resolved) ? resolved : [resolved]
     for (const entryValue of entries) {
-      const entry = normalizeRegistryEntry(entryValue)
-      await this.loadRuntimePackage(entry.source, {
-        ...entry.options,
-        activate: true,
-      })
+      const { packageId } = await this.loadRegistryEntry(normalizeRegistryEntry(entryValue))
+      await this.ensureRuntimePackages([packageId])
     }
     return entries.length > 0
   }
@@ -799,48 +914,18 @@ export class RuntimeContentManager {
     await this.ensureRuntimePackages([record.packageId])
     const scriptVariant = this.resolveScriptVariant(record, entry.source?.scriptModuleLocale || this.engine.getAssets().getLocale())
     await this.ensureRuntimePackages(unique([record.packageId, scriptVariant.packageId]))
-    if (
-      entry.source?.scriptModuleVersion
-      && scriptVariant.record.version
-      && entry.source.scriptModuleVersion !== scriptVariant.record.version
-    ) {
-      throw new Error(`Rollback step "${entry.stepId}" requires script module "${moduleId}" version "${entry.source.scriptModuleVersion}", but "${scriptVariant.record.version}" is available.`)
-    }
+    // Another version of the script still has every step it did not change.
     const factory = await this.resolveScriptFactory(scriptVariant.record, scriptVariant.locale, scriptVariant.packageId)
     const step = (await resolveGameStepsAsync(factory as any)).find(candidate => candidate.uuid === entry.stepId)
-    if (!step) {
-      return undefined
-    }
-    return {
-      ...step,
-      metadata: {
-        ...step.metadata,
-        point: {
-          ...(step.metadata?.point || {}),
-          contentPackageId: record.packageId,
-          scriptModuleId: record.id,
-          scriptModuleVersion: scriptVariant.record.version,
-          scriptModuleLocale: scriptVariant.locale,
-        },
-        runtimePackage: {
-          packageId: record.packageId,
-          scriptModuleId: record.id,
-          scriptModuleVersion: scriptVariant.record.version,
-          scriptModuleLocale: scriptVariant.locale,
-        },
-        requiredRuntimePackages: unique([
-          record.packageId,
-          scriptVariant.packageId,
-          ...(step.metadata?.requiredRuntimePackages || []),
-        ]),
-      },
-    }
+    if (!step)
+      throw new Error(`Script module "${moduleId}" version "${scriptVariant.record.version ?? 'unknown'}" no longer has step "${entry.stepId}".`)
+    return createPackageStep(step, record, scriptVariant, unique([record.packageId, scriptVariant.packageId]))
   }
 
   /**
    * Ensure all requested runtime packages are active (waking dormant ones and
-   * loading missing ones from the registry). Independent packages resolve in
-   * parallel while respecting DAG dependency order and in-flight deduplication.
+   * loading missing ones from the registry), one after another in the given order.
+   * Requests for a package that is already loading or activating join that work.
    */
   async ensureRuntimePackages(
     packageIds: readonly string[],
@@ -875,6 +960,8 @@ export class RuntimeContentManager {
     }
 
     const work = (async () => {
+      if (!record || record.state.state === 'unloaded')
+        await this.pendingMounts.get(`id:${packageId}`)
       const current = this.packages.get(packageId)
       if (current && current.state.state !== 'unloaded') {
         await this.activateRuntimePackage(packageId)
@@ -910,40 +997,25 @@ export class RuntimeContentManager {
       activePackageIds,
       targetPackageIds: options.targetPackageIds ? [...options.targetPackageIds] : undefined,
     })
-    const entries = resolved || []
-    const loaded: RuntimePackageStateRecord[] = []
+    const ensured: RuntimePackageStateRecord[] = []
     const loadedThisCall: string[] = []
     try {
-      for (const entryValue of entries) {
-        const entry = normalizeRegistryEntry(entryValue)
-        const state = await this.loadRuntimePackage(entry.source, {
-          ...entry.options,
-          activate: true,
-        })
-        loadedThisCall.push(state.id)
-        const record = this.requirePackage(state.id)
-        if (!record.manifest.localePack) {
-          await this.unloadRuntimePackage(state.id, { force: true }).catch(() => {})
-          loadedThisCall.pop()
-          throw new Error(`Runtime package registry resolved locale "${normalizedLocale}" to non-locale package "${state.id}".`)
-        }
-        if (!fallbackChain.includes(normalizeLocale(record.manifest.localePack.locale))) {
-          await this.unloadRuntimePackage(state.id, { force: true }).catch(() => {})
-          loadedThisCall.pop()
-          throw new Error(`Runtime package registry resolved locale "${normalizedLocale}" to locale "${record.manifest.localePack.locale}".`)
-        }
-        if (
-          targetPackageIds.size > 0
-          && !record.manifest.localePack.targets.some(target =>
-            target.kind === 'runtimePackage'
-            && targetPackageIds.has(target.id),
-          )
-        ) {
-          await this.unloadRuntimePackage(state.id, { force: true }).catch(() => {})
-          loadedThisCall.pop()
-          throw new Error(`Runtime package registry resolved locale "${normalizedLocale}" to package "${state.id}" that does not target the requested runtime package.`)
-        }
-        loaded.push(state)
+      for (const entryValue of resolved || []) {
+        const { packageId, loaded } = await this.loadRegistryEntry(normalizeRegistryEntry(entryValue))
+        if (loaded)
+          loadedThisCall.push(packageId)
+        const { manifest, state } = this.requirePackage(packageId)
+        if (!manifest.localePack)
+          throw new Error(`Runtime package registry resolved locale "${normalizedLocale}" to non-locale package "${packageId}".`)
+        if (!fallbackChain.includes(normalizeLocale(manifest.localePack.locale)))
+          throw new Error(`Runtime package registry resolved locale "${normalizedLocale}" to locale "${manifest.localePack.locale}".`)
+        if (targetPackageIds.size > 0 && !getLocalePackRuntimeTargetIds(manifest).some(id => targetPackageIds.has(id)))
+          throw new Error(`Runtime package registry resolved locale "${normalizedLocale}" to package "${packageId}" that does not target the requested runtime package.`)
+        // A pack that is switched off stays off. The language still changes, with the original text where it is missing.
+        if (state.state === 'disabled' || state.state === 'incompatible-suspended')
+          continue
+        await this.ensureRuntimePackages([packageId])
+        ensured.push({ ...this.requirePackage(packageId).state })
       }
     }
     catch (error) {
@@ -954,7 +1026,7 @@ export class RuntimeContentManager {
     }
     return uniqueRecords([
       ...this.getActiveLocalePackRecords(normalizedLocale, options).map(record => record.state),
-      ...loaded,
+      ...ensured,
     ])
   }
 
@@ -1138,6 +1210,19 @@ export class RuntimeContentManager {
     }
   }
 
+  /** Replacing a package drops its script records, including what mounted locale packs added to them. */
+  private restoreLocalePackScripts(packageId: string): void {
+    for (const { bundle, manifest, state } of this.packages.values()) {
+      if (state.state === 'unloaded' || state.state === 'incompatible-suspended' || !getLocalePackRuntimeTargetIds(manifest).includes(packageId))
+        continue
+      this.registerLocalePackScriptVariants(bundle, {
+        ...manifest,
+        // The new version may no longer have every script.
+        scripts: (manifest.scripts || []).filter(script => this.scripts.get(script.id)?.packageId === packageId),
+      })
+    }
+  }
+
   private registerLocalePackScriptVariants(bundle: DynamicBundleRecord, manifest: RuntimePackageManifest): void {
     const localePack = manifest.localePack
     if (!localePack) {
@@ -1281,14 +1366,19 @@ export class RuntimeContentManager {
       surface => this.loadUiSurfaceModule(surface, record),
       {
         bundleName: record.bundle.bundleName,
-        contentPolicy: record.trustGrant.contentPolicy,
       },
     )
   }
 
-  private async applyPackageEnableDisableDirectives(record: LoadedRuntimePackage, engine: QuaEngineInterface): Promise<void> {
-    const disables = record.manifest.disables || []
-    const enables = record.manifest.enables || []
+  private async applyPackageEnableDisableDirectives(
+    record: LoadedRuntimePackage,
+    engine: QuaEngineInterface,
+    activation: ActivationRollbackState,
+  ): Promise<void> {
+    const isPending = (effect: 'disable' | 'enable') => (directive: { targetKind: string, targetId: string }) =>
+      !record.appliedDirectives.has(createDirectiveKey(effect, directive))
+    const disables = (record.manifest.disables || []).filter(isPending('disable'))
+    const enables = (record.manifest.enables || []).filter(isPending('enable'))
     if (disables.length === 0 && enables.length === 0) {
       return
     }
@@ -1302,19 +1392,26 @@ export class RuntimeContentManager {
       if (directive.targetKind === 'plugin' && !this.pluginOwners.has(directive.targetId)) {
         throw new Error(`Runtime package "${record.manifest.id}" cannot disable non-dynamic host plugin "${directive.targetId}".`)
       }
+    }
+    for (const directive of disables) {
+      if (!engine.isRuntimeTargetDisabled(directive.targetKind, directive.targetId))
+        activation.disabledTargets.push(directive)
       await engine.disableRuntimeTarget(directive, {
         disabledBy: record.manifest.id,
         source: 'package-directive',
       })
+      record.appliedDirectives.add(createDirectiveKey('disable', directive))
     }
     for (const directive of enables) {
       await engine.enableRuntimeTarget(directive, {
         enabledBy: record.manifest.id,
       })
+      record.appliedDirectives.add(createDirectiveKey('enable', directive))
     }
   }
 
   private async demotePackageToDormant(record: LoadedRuntimePackage): Promise<void> {
+    await this.notifyPackageStopped(record, 'dormant')
     await this.teardownPackageRuntimeHandlers(record, { preserveViewOnUpgrade: true })
     record.state = {
       ...record.state,
@@ -1324,11 +1421,20 @@ export class RuntimeContentManager {
     this.engine.getStore().commit('upsertRuntimePackage', record.state)
   }
 
+  /** Let plugins release what a package drives while its handlers still exist. */
+  private async notifyPackageStopped(record: LoadedRuntimePackage, reason: RuntimePackageStopReason, journal?: RuntimeStateJournal): Promise<void> {
+    const notify = () => this.engine.notifyRuntimePackageDeactivate(record.manifest, record.bundle.bundleName, reason)
+    await this.runRuntimePackageCleanup(record.manifest.id, `runtime-package:deactivate:${reason}`, () =>
+      journal ? journal.recordAsync(notify) : notify())
+  }
+
   private async teardownPackageRuntimeHandlers(
     record: LoadedRuntimePackage,
-    options: { preserveViewOnUpgrade: boolean, clearStoryGraph?: boolean },
+    options: { preserveViewOnUpgrade: boolean, clearStoryGraph?: boolean, journal?: RuntimeStateJournal },
   ): Promise<void> {
     const packageId = record.manifest.id
+    const tracked = (action: () => Promise<void> | void) =>
+      options.journal ? options.journal.recordAsync(action) : action()
     await this.runRuntimePackageCleanup(packageId, 'runtime-package:unload:renderer-plugins', () =>
       this.engine.emitRuntimePackageUnload(packageId, record.bundle.bundleName))
     this.engine.timers.clearByOwner(packageId)
@@ -1339,7 +1445,7 @@ export class RuntimeContentManager {
       const storyGraph = this.engine.getPluginById<StoryGraphRuntimePlugin>('storyGraph')
       if (storyGraph) {
         await this.runRuntimePackageCleanup(packageId, 'runtime-package:unload:story-graph', () =>
-          storyGraph.clearRuntimePackage(packageId))
+          tracked(() => storyGraph.clearRuntimePackage(packageId)))
       }
     }
 
@@ -1347,16 +1453,16 @@ export class RuntimeContentManager {
       const uiSurface = this.engine.getPluginById<UiSurfaceRuntimePlugin>('ui-surface')
       if (uiSurface) {
         await this.runRuntimePackageCleanup(packageId, 'runtime-package:unload:ui-surfaces', () =>
-          options.preserveViewOnUpgrade && uiSurface.deactivatePackageSurfaces
+          tracked(() => options.preserveViewOnUpgrade && uiSurface.deactivatePackageSurfaces
             ? uiSurface.deactivatePackageSurfaces(packageId)
-            : uiSurface.clearRuntimePackage(packageId))
+            : uiSurface.clearRuntimePackage(packageId)))
       }
       record.uiSurfacesActivated = false
     }
 
     if (!options.preserveViewOnUpgrade) {
       await this.runRuntimePackageCleanup(packageId, 'runtime-package:unload:clear-view', () =>
-        this.engine.clearRuntimePackageViewState(packageId))
+        tracked(() => this.engine.clearRuntimePackageViewState(packageId)))
     }
 
     for (const pluginName of record.activatedEnginePluginNames.reverse()) {
@@ -1366,7 +1472,7 @@ export class RuntimeContentManager {
         this.pluginOwners.delete(pluginInstance.id)
       }
       await this.runRuntimePackageCleanup(packageId, 'runtime-package:unload:engine-plugin', () =>
-        this.engine.unuse(pluginName), { pluginName })
+        tracked(() => this.engine.unuse(pluginName)), { pluginName })
     }
     record.activatedEnginePluginNames = []
 
@@ -1403,26 +1509,55 @@ export class RuntimeContentManager {
 
   private createActivationRollbackState(record: LoadedRuntimePackage): ActivationRollbackState {
     return {
-      serializedState: this.engine.getStore().serializeState(),
+      journal: new RuntimeStateJournal(this.engine.getStore()),
       runtimeState: { ...record.state },
       activatedEnginePluginCount: record.activatedEnginePluginNames.length,
       sceneDisposerCount: record.sceneDisposers.length,
+      existingScopeIds: new Set(Object.keys(this.engine.getStore().state.engine.scopes || {})),
+      hadViewContent: this.engine.getRuntimeViewRequiredPackageIds().includes(record.manifest.id),
+      disabledTargets: [],
     }
   }
 
   private async rollbackActivation(record: LoadedRuntimePackage, rollback: ActivationRollbackState): Promise<void> {
-    this.engine.timers.clearByOwner(record.manifest.id)
-    this.engine.disposePackagePipelineListeners(record.manifest.id)
-    this.engine.unregisterPackageApis(record.manifest.id)
+    const packageId = record.manifest.id
+    this.engine.timers.clearByOwner(packageId)
+    this.engine.disposePackagePipelineListeners(packageId)
+    this.engine.unregisterPackageApis(packageId)
     this.disposeSceneFactories(record, rollback.sceneDisposerCount)
     await this.rollbackActivatedEnginePlugins(record, rollback.activatedEnginePluginCount)
-    this.engine.getStore().restoreSerializedState(rollback.serializedState)
-    record.state = {
-      ...rollback.runtimeState,
-      state: 'loaded',
-      activatedAt: undefined,
+    await this.rollbackStoryGraphDeltas(record)
+    await this.rollbackUiSurfaces(record)
+
+    rollback.journal.revert()
+    // Plugins also write through the host engine, which the journal does not see. Running this after the
+    // revert leaves state the package never touched as it was, so an upgrade can still restore it.
+    await this.notifyPackageStopped(record, 'activation-failed')
+    const store = this.engine.getStore()
+    for (const [scopeId, scope] of Object.entries(store.state.engine.scopes || {}) as Array<[string, { ownerPackageId?: string }]>) {
+      if (scope.ownerPackageId === packageId && !rollback.existingScopeIds.has(scopeId))
+        store.commit('removeScope', scopeId)
     }
-    this.engine.getStore().commit('upsertRuntimePackage', record.state)
+    // Package code can also reach the store directly. Nothing of a package that was never shown may stay on screen.
+    if (!rollback.hadViewContent)
+      await this.engine.clearRuntimePackageViewState(packageId)
+
+    for (const directive of rollback.disabledTargets.reverse()) {
+      await this.runRuntimePackageCleanup(packageId, 'runtime-package:activate:rollback-directives', () =>
+        this.engine.enableRuntimeTarget(directive))
+      record.appliedDirectives.delete(createDirectiveKey('disable', directive))
+    }
+
+    // Unloading or quarantining the package during activation wins over the rollback.
+    if (record.state.state !== 'unloaded' && record.state.state !== 'disabled') {
+      record.state = {
+        ...rollback.runtimeState,
+        state: 'loaded',
+        activatedAt: undefined,
+      }
+    }
+    if (this.packages.get(packageId) === record)
+      store.commit('upsertRuntimePackage', record.state)
   }
 
   private async rollbackStoryGraphDeltas(record: LoadedRuntimePackage): Promise<void> {
@@ -1530,7 +1665,20 @@ export class RuntimeContentManager {
     }
   }
 
-  private async applyStoreMigrations(record: LoadedRuntimePackage, engine: QuaEngineInterface = this.engine): Promise<void> {
+  /** Replacing a package removes the deltas of other packages that build on its nodes. */
+  private async restoreStoryGraphDeltasOfOtherPackages(packageId: string): Promise<void> {
+    for (const record of this.packages.values()) {
+      if (record.manifest.id === packageId || record.state.state !== 'active' || !record.manifest.storyGraphDeltas?.length)
+        continue
+      await this.runRuntimePackageCleanup(record.manifest.id, 'runtime-package:upgrade:story-graph', () => this.applyStoryGraphDeltas(record))
+    }
+  }
+
+  private async applyStoreMigrations(
+    record: LoadedRuntimePackage,
+    engine: QuaEngineInterface,
+    journal: RuntimeStateJournal,
+  ): Promise<void> {
     const applied = new Set(engine.getRuntimeStateSnapshot().appliedRuntimeMigrations)
     for (const migration of record.manifest.storeMigrations || []) {
       const migrationKey = createMigrationKey(record.manifest.id, migration)
@@ -1541,13 +1689,13 @@ export class RuntimeContentManager {
       await (engine as RuntimePackageScopedEngine).notifyRuntimePackageMigrate(record.manifest, record.bundle.bundleName, migration)
       await handler({
         engine,
-        store: engine.getStore(),
+        store: journal.store,
         assets: engine.getAssets(),
         pipeline: engine.getPipeline(),
         package: record.manifest,
         migration,
       })
-      engine.getStore().commit('markRuntimeMigrationApplied', migrationKey)
+      journal.store.commit('markRuntimeMigrationApplied', migrationKey)
       applied.add(migrationKey)
     }
   }
@@ -1604,9 +1752,13 @@ export class RuntimeContentManager {
     }
   }
 
-  private sliceScriptSteps<TScope>(steps: GameStep[], options: RuntimeScriptModuleRunFromOptions<TScope>): GameStep[] {
+  private sliceScriptSteps<TScope>(moduleId: string, steps: GameStep[], options: RuntimeScriptModuleRunFromOptions<TScope>): GameStep[] {
     const startIndex = this.findScriptStepIndex(steps, options)
-    return startIndex === -1 ? steps : steps.slice(startIndex)
+    if (startIndex === -1) {
+      const { stepId, nodeId, labelId, entryId } = options
+      throw new Error(`Runtime script module "${moduleId}" has no step matching ${JSON.stringify({ stepId, nodeId, labelId, entryId })}.`)
+    }
+    return steps.slice(startIndex)
   }
 
   private findScriptStepIndex<TScope>(steps: GameStep[], options: RuntimeScriptModuleRunFromOptions<TScope>): number {
@@ -1695,13 +1847,34 @@ export class RuntimeContentManager {
     }
 
     const entry = normalizeRegistryEntry(resolved)
-    await this.loadPackageSource(entry.source, entry.options?.bundleName, {
-      ...entry.options,
-      activate: true,
-      suspendIfIncompatible: options.suspendIfIncompatible ?? entry.options?.suspendIfIncompatible,
+    const { loaded } = await this.loadRegistryEntry({
+      ...entry,
+      options: { ...entry.options, suspendIfIncompatible: options.suspendIfIncompatible ?? entry.options?.suspendIfIncompatible },
     }, packageId)
+    if (!loaded)
+      await this.activateRuntimePackage(packageId)
     const state = this.packages.get(packageId)?.state.state
     return state === 'active' || Boolean(options.suspendIfIncompatible && (state === 'disabled' || state === 'incompatible-suspended'))
+  }
+
+  /** Load what a registry resolved to, or settle for the same package when it is mounted already. */
+  private async loadRegistryEntry(entry: RuntimePackageRegistryEntry, expectedId?: string): Promise<{ packageId: string, loaded: boolean }> {
+    for (;;) {
+      try {
+        const state = await this.loadPackageSource(entry.source, entry.options?.bundleName, { ...entry.options, activate: true }, expectedId)
+        return { packageId: state.id, loaded: true }
+      }
+      catch (error) {
+        if (!(error instanceof RuntimePackageMountedError))
+          throw error
+        const { packageId } = error
+        await this.pendingMounts.get(`id:${packageId}`)
+        const state = this.packages.get(packageId)?.state.state
+        if (state && state !== 'unloaded')
+          return { packageId, loaded: false }
+        // The other attempt failed, so this one is needed after all.
+      }
+    }
   }
 
   private hasActiveDependents(packageId: string): boolean {
@@ -1790,6 +1963,49 @@ function normalizeTrustGrant(
     sideEffectLimits: {
       ...(policy.defaultSideEffectLimits || {}),
       ...(result?.sideEffectLimits || {}),
+    },
+  }
+}
+
+function createDirectiveKey(effect: 'disable' | 'enable', directive: { targetKind: string, targetId: string }): string {
+  return `${effect}:${directive.targetKind}:${directive.targetId}`
+}
+
+class RuntimePackageMountedError extends Error {
+  constructor(readonly packageId: string, message: string) {
+    super(message)
+  }
+}
+
+/** A script step that knows which package, module and language it came from. */
+function createPackageStep(
+  step: GameStep,
+  record: RuntimeScriptModuleRecord,
+  variant: ResolvedScriptVariant,
+  requiredPackages: readonly string[],
+): GameStep {
+  const source = {
+    scriptModuleId: record.id,
+    scriptModuleVersion: variant.record.version,
+    scriptModuleLocale: variant.locale,
+  }
+  return {
+    ...step,
+    metadata: {
+      ...step.metadata,
+      point: {
+        ...(step.metadata?.point || {}),
+        contentPackageId: record.packageId,
+        ...source,
+      },
+      runtimePackage: {
+        packageId: record.packageId,
+        ...source,
+      },
+      requiredRuntimePackages: unique([
+        ...requiredPackages,
+        ...(step.metadata?.requiredRuntimePackages || []),
+      ]),
     },
   }
 }

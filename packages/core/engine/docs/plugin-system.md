@@ -75,6 +75,10 @@ export class MyFeaturePlugin extends BaseEnginePlugin {
     // Initialize engine-owned feature state.
   }
 
+  override async onRuntimePackageDeactivate(ctx) {
+    // Stop what the package drives. It may activate again later.
+  }
+
   override async onRuntimePackageUnload(ctx) {
     const packageId = ctx.runtimePackage?.package.id
     if (packageId) {
@@ -107,6 +111,7 @@ Rules:
 - Runtime package definitions/projections must carry provenance and clean up on unload.
 - Decorators and compiler lowering belong in the feature package, commonly under `./script-compiler`.
 - Renderers may project feature state but must not mutate authoritative game state.
+- `ctx.pipeline.emit()` may be awaited in `setup`. It waits only for the plugins installed before this one.
 
 ## Custom Plugin Registry
 
@@ -162,7 +167,8 @@ Runtime packages may activate engine plugins, story graph deltas, renderer plugi
 Feature plugins that own package-scoped definitions or projections should implement runtime lifecycle hooks:
 
 - `onRuntimePackageActivate`
-- `onRuntimePackageUnload`
+- `onRuntimePackageDeactivate`: the package stops running, for the reason in `ctx.runtimePackage.reason` (`disable`, `dormant`, `upgrade`, `unload`, `activation-failed`). Release audio, animations, callbacks and other things it drives, and keep player records.
+- `onRuntimePackageUnload`: the package leaves the game. Runs after `onRuntimePackageDeactivate`.
 - `onRuntimePackageMigrate`
 - `onRuntimePackageDisable`
 - `onRuntimePackageEnable`
@@ -172,6 +178,11 @@ Feature plugins that own package-scoped definitions or projections should implem
 
 - Execution and navigation: `onStep`, `onStepStart`, `onStepComplete`, `onBeforeCheckpoint`, `onAfterCheckpoint`, `onBeforeJump`, `onAfterJump`, `destroy`
 - Custom save, load, and rollback: `onResolveRollback`, `onBeforeRollback`, `onAfterRollback`, `onBeforeSave`, `onAfterSave`, `onBeforeLoad`, `onAfterLoad` (`onResolveRollback`, `onBeforeSave`, and `onBeforeLoad` can return block, redirect, or custom resolutions alongside `Scene` hooks and `engine.registerLifecycleHooks`)
+
+Steps of a runtime package call plugin helpers with a package-scoped engine as `ctx.engine`, possibly a new one per step. It applies the package's limits and ends its timers and listeners when the package stops. Two rules follow for plugins:
+
+- Key per-engine state by `engine.getStore()`, never by the engine object.
+- Read the current engine before the first `await` of a helper.
 
 Unload must remove only state that belongs to or depends on the package. Long-lived profile records, such as gallery unlocks or inventory quantities, should remain and become unavailable in derived projections if their active definitions are removed.
 

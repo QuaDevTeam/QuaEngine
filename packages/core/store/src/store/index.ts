@@ -136,12 +136,20 @@ class QuaStore {
   }
 
   public async restore(snapshotId: string, options: QuaRestoreOptions = {}) {
+    if (!await this.restoreIfExists(snapshotId, options)) {
+      throw new Error(`Snapshot with id "${snapshotId}" not found.`)
+    }
+    return this
+  }
+
+  /** Returns `false` when nothing was saved. Throws when the snapshot exists but cannot be read. */
+  public async restoreIfExists(snapshotId: string, options: QuaRestoreOptions = {}): Promise<boolean> {
     const { force = false } = options
 
     const storageManager = await this.getStorageManager()
     const snapshot = await storageManager.getSnapshot(snapshotId)
     if (!snapshot) {
-      throw new Error(`Snapshot with id "${snapshotId}" not found.`)
+      return false
     }
 
     if (snapshot.storeName !== this.name) {
@@ -153,7 +161,7 @@ class QuaStore {
     }
 
     this.restoreSerializedState(snapshot.data)
-    return this
+    return true
   }
 
   public async deleteSnapshot(snapshotId: string): Promise<void> {
@@ -274,10 +282,11 @@ class QuaStore {
     })
   }
 
-  public async exportSaveData(): Promise<QuaStoreSaveData> {
+  /** `includeSnapshot` leaves out snapshots the save does not need. All are exported by default. */
+  public async exportSaveData(options: { includeSnapshot?: (snapshotId: string) => boolean } = {}): Promise<QuaStoreSaveData> {
     return {
       state: this.serializeState(),
-      snapshots: await this.collectSnapshotData(),
+      snapshots: await this.collectSnapshotData(options.includeSnapshot),
     }
   }
 
@@ -412,12 +421,14 @@ class QuaStore {
     return this.state
   }
 
-  private async collectSnapshotData(): Promise<QuaSnapshot[]> {
+  private async collectSnapshotData(includeSnapshot: (snapshotId: string) => boolean = () => true): Promise<QuaSnapshot[]> {
     const storageManager = await this.getStorageManager()
     const allSnapshots = await storageManager.listSnapshots(this.name)
     const snapshotData: QuaSnapshot[] = []
 
     for (const snapshotMeta of allSnapshots) {
+      if (!includeSnapshot(snapshotMeta.id))
+        continue
       const snapshot = await storageManager.getSnapshot(snapshotMeta.id)
       if (snapshot) {
         snapshotData.push(snapshot)

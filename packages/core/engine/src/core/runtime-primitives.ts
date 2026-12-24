@@ -26,9 +26,12 @@ export interface RegisteredScopeDefinition {
 
 export class ScopeRegistry {
   private readonly definitions = new Map<string, RegisteredScopeDefinition>()
-  private readonly listeners = new Map<string, Set<ScopeChangeListener<any>>>()
+  private readonly listeners = new Map<string, Map<ScopeChangeListener<any>, string | undefined>>()
 
   private readonly ownedListeners = new Map<string, Set<() => void>>()
+
+  /** Whoever writes a scope must not fail because of someone who watches it. */
+  constructor(private readonly onListenerError: (error: unknown, scopeId: string, ownerPackageId?: string) => void) {}
 
   register(scopeId: string, definition: RegisteredScopeDefinition): void {
     this.definitions.set(scopeId, definition)
@@ -66,10 +69,10 @@ export class ScopeRegistry {
   onChange<T extends JsonSerializableRecord>(scopeId: string, listener: ScopeChangeListener<T>, owner?: string): () => void {
     let set = this.listeners.get(scopeId)
     if (!set) {
-      set = new Set()
+      set = new Map()
       this.listeners.set(scopeId, set)
     }
-    set.add(listener as ScopeChangeListener<any>)
+    set.set(listener as ScopeChangeListener<any>, owner)
     const dispose = () => {
       if (owner)
         this.ownedListeners.get(owner)?.delete(dispose)
@@ -107,8 +110,13 @@ export class ScopeRegistry {
     if (!set || set.size === 0) {
       return
     }
-    for (const listener of [...set]) {
-      listener(cloneJsonValue(next) as JsonSerializableRecord, previous ? cloneJsonValue(previous) as JsonSerializableRecord : undefined, scopeId)
+    for (const [listener, owner] of [...set]) {
+      try {
+        listener(cloneJsonValue(next) as JsonSerializableRecord, previous ? cloneJsonValue(previous) as JsonSerializableRecord : undefined, scopeId)
+      }
+      catch (error) {
+        this.onListenerError(error, scopeId, owner)
+      }
     }
   }
 
@@ -156,6 +164,34 @@ export function cloneJsonValue<T>(value: T): T {
     return value
   }
   return JSON.parse(JSON.stringify(value)) as T
+}
+
+export function cloneUnknownRecord<T extends Readonly<Record<string, unknown>>>(value: T): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cloneUnknownValue(item)]))
+}
+
+export function cloneUnknownValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(cloneUnknownValue)
+  }
+  if (value && typeof value === 'object') {
+    return cloneUnknownRecord(value as Readonly<Record<string, unknown>>)
+  }
+  return value
+}
+
+export function isJsonEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right))
+    return true
+  if (Array.isArray(left) && Array.isArray(right))
+    return left.length === right.length && left.every((item, index) => isJsonEqual(item, right[index]))
+  if (isPlainRecord(left) && isPlainRecord(right))
+    return [...new Set([...Object.keys(left), ...Object.keys(right)])].every(key => isJsonEqual(left[key], right[key]))
+  return false
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
 export function normalizeSeed(seed?: number): number {

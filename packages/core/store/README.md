@@ -349,6 +349,8 @@ commit('game/levelUp')
 - `store.dispatch(action, payload)` - Dispatch an action
 - `store.snapshot(id?)` - Create a snapshot
 - `store.restore(snapshotId, options?)` - Restore from snapshot
+- `store.restoreIfExists(snapshotId, options?)` - Restore from snapshot, or return `false` when nothing was saved. Throws when the snapshot exists but cannot be read
+- `store.exportSaveData({ includeSnapshot? })` - Export state and snapshots. `includeSnapshot(id)` leaves out snapshots the save does not need
 - `store.reset()` - Reset to initial state
 
 ### QuaStoreManager Methods

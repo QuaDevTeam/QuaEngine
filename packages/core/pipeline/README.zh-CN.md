@@ -242,6 +242,8 @@ abstract class Plugin {
 }
 ```
 
+事件会等待所有插件完成设置。插件在自身设置期间发出的事件，只等待在它之前安装的插件。
+
 ### PipelineTransport 接口
 
 ```typescript

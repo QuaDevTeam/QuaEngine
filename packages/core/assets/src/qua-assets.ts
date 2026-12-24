@@ -1,5 +1,6 @@
 import type { I18nCatalogOptions, I18nMessages, TranslateInput, TranslateOptions } from './i18n'
 import type {
+  AssetChangeType,
   AssetData,
   AssetInfo,
   AssetLocale,
@@ -26,9 +27,10 @@ import type {
   WorkspaceBundleIndex,
 } from './types'
 import { createLogger } from '@quajs/logger'
+import { collectBundleChangeTargets } from './asset-change'
 import { AssetManager } from './asset-manager'
 import { assertBundleIdentity, assertLoadNotAborted, commitBundle, hasCompleteBundle } from './bundle-cache'
-import { createBundleVersionKey, selectBestStoredBundle } from './bundle-identity'
+import { createBundleVersionKey, getBundleLogicalName, getBundleStorageKey, selectBestStoredBundle } from './bundle-identity'
 import { BundleLoader } from './bundle-loader'
 import { assertCompatibleGameVersion, assertValidAppVersion } from './compatibility'
 import { bytesToUtf8 } from './encoding'
@@ -106,6 +108,7 @@ export class QuaAssets {
       return
 
     await this.adapter.storage.open?.()
+    await this.releaseDynamicBundles()
     await this.provider?.init?.()
     this.setupProviderWatch()
 
@@ -115,6 +118,18 @@ export class QuaAssets {
 
     this.initialized = true
     logger.info('QuaAssets initialized successfully')
+  }
+
+  /**
+   * Dynamic bundles are mounted for one session. When the previous one ended without
+   * unloading them, persistent storage still calls them active, and their files would
+   * replace base assets before any package is loaded. The bytes stay cached.
+   */
+  private async releaseDynamicBundles(): Promise<void> {
+    for (const bundle of await this.adapter.storage.getAllBundles()) {
+      if (bundle.active !== false && bundle.runtimePackageId)
+        await this.adapter.storage.storeBundle({ ...bundle, active: false })
+    }
   }
 
   async checkLatest(indexFile = 'index.json'): Promise<BundleIndex | WorkspaceBundleIndex> {
@@ -171,7 +186,7 @@ export class QuaAssets {
       options.onState?.({ bundleName, phase, progress, loaded, total, cacheHit })
     }
     const appVersion = options.appVersion || this.config.appVersion
-    const finish = (bundle: StoredBundle, cacheHit: boolean) => {
+    const finish = (bundle: StoredBundle, cacheHit: boolean, replaced?: StoredBundle) => {
       const status: BundleStatus = {
         name: bundle.name,
         version: bundle.version,
@@ -187,7 +202,7 @@ export class QuaAssets {
       this.assetManager.clearManifestCache()
       report('ready', 1, cacheHit)
       this.emit('bundle:loaded', { bundleName: bundle.name, status })
-      this.emit('asset:changed', { type: 'changed', assetId: `bundle:${bundle.versionKey}`, timestamp: this.now() })
+      this.emitBundleChange('changed', bundle, [replaced])
     }
     try {
       this.ensureInitialized()
@@ -203,9 +218,10 @@ export class QuaAssets {
           assertCompatibleGameVersion(cached.compatibility, appVersion, `Bundle "${cached.name}"`)
           assertLoadNotAborted(options.signal)
           const activatedBundle: StoredBundle = { ...cached, active: true, loadedAt: this.now() }
+          const replaced = await this.findActiveSibling(activatedBundle)
           await this.adapter.storage.storeBundle(activatedBundle)
           assertLoadNotAborted(options.signal)
-          finish(activatedBundle, true)
+          finish(activatedBundle, true, replaced)
           return
         }
       }
@@ -276,10 +292,11 @@ export class QuaAssets {
       report('caching', 0.9)
       // Storage is also the mounted asset source, even with cache reuse disabled.
       assertLoadNotAborted(options.signal)
+      const replaced = await this.findActiveSibling(bundle)
       await commitBundle(this.adapter.storage, bundle, storedAssets)
       await this.manageCacheSize()
       assertLoadNotAborted(options.signal)
-      finish(bundle, false)
+      finish(bundle, false, replaced)
     }
     catch (error) {
       const bundleError = error instanceof BundleLoadError
@@ -334,9 +351,10 @@ export class QuaAssets {
     return this.assetManager.getAssetAliases()
   }
 
+  /** Bundles assets resolve from now, without cached versions and past sessions' packages. */
   async getMountedBundles(): Promise<StoredBundle[]> {
     this.ensureInitialized()
-    return await this.adapter.storage.getAllBundles()
+    return (await this.adapter.storage.getAllBundles()).filter(bundle => bundle.active !== false)
   }
 
   getLocale(): AssetLocale {
@@ -537,18 +555,29 @@ export class QuaAssets {
     errors: string[]
   }> {
     this.ensureInitialized()
+    const previous = await this.adapter.storage.getBundle(targetBundleName)
     const result = await this.patchManager.applyPatch(this.resolveUrl(patchNameOrUrl), targetBundleName, {
       ...options,
       appVersion: options?.appVersion || this.config.appVersion,
     })
-    if (result.success) {
+    const patched = result.success ? await this.adapter.storage.getBundle(targetBundleName) : undefined
+    if (patched) {
       this.assetManager.invalidateBundleIndex()
       this.assetManager.clearManifestCache()
-      this.emit('asset:changed', { type: 'changed', assetId: `bundle:${targetBundleName}`, timestamp: this.now() })
+      this.bundleStatuses.set(patched.name, {
+        name: patched.name,
+        version: patched.version,
+        state: 'loaded',
+        progress: 1,
+        assetCount: patched.assetCount,
+        loadedAssets: patched.assetCount,
+        lastUpdated: patched.lastUpdated,
+      })
+      this.emitBundleChange('changed', patched, [previous])
       this.emit('patch:applied', {
         bundleName: targetBundleName,
-        fromVersion: 0,
-        toVersion: 0,
+        fromVersion: previous?.version ?? 0,
+        toVersion: patched.version,
       })
     }
     return result
@@ -780,6 +809,7 @@ export class QuaAssets {
       }
       await options.beforeMount?.(cachedRecord)
       assertLoadNotAborted(options.signal)
+      const replaced = await this.findActiveSibling(updatedBundle)
       await this.adapter.storage.storeBundle(updatedBundle)
       this.assetManager.upsertBundleIndex(updatedBundle)
       const status = {
@@ -795,6 +825,8 @@ export class QuaAssets {
       this.bundleStatuses.set(logicalBundleName, status)
       report('ready', 1, true)
       this.emit('bundle:loaded', { bundleName: logicalBundleName, status })
+      if (existingBundle.active === false || replaced)
+        this.emitBundleChange('added', updatedBundle, [replaced])
 
       this.emit('dynamic-bundle:loaded', cachedRecord)
       return cachedRecord
@@ -857,6 +889,7 @@ export class QuaAssets {
     }
     await options.beforeMount?.(record)
     assertLoadNotAborted(options.signal)
+    const replaced = await this.findActiveSibling(committedBundle)
     await commitBundle(this.adapter.storage, committedBundle, assets)
     this.assetManager.upsertBundleIndex(committedBundle)
     if (options.enableCache !== false && this.config.enableCache) {
@@ -876,6 +909,7 @@ export class QuaAssets {
     this.bundleStatuses.set(logicalBundleName, status)
 
     this.emit('bundle:loaded', { bundleName: logicalBundleName, status })
+    this.emitBundleChange('added', committedBundle, [replaced])
     report('ready', 1)
     this.emit('dynamic-bundle:loaded', record)
     return record
@@ -957,19 +991,29 @@ export class QuaAssets {
 
   private async removeBundleAssets(bundle: StoredBundle): Promise<void> {
     const lookupKey = bundle.versionKey || bundle.name
-    const assets = await this.adapter.storage.findAssets({ bundleName: bundle.name, bundleVersionKey: lookupKey })
     await this.adapter.storage.deleteBundle(lookupKey)
     this.assetManager.invalidateBundleIndex()
     this.bundleStatuses.delete(bundle.name)
     this.bundleStatuses.delete(lookupKey)
-    for (const asset of assets) {
-      this.emit('asset:changed', {
-        type: 'removed',
-        assetId: asset.id,
-        path: asset.path || asset.name,
-        timestamp: this.now(),
-      })
-    }
+    this.emitBundleChange('removed', bundle)
+  }
+
+  /** The mounted version that activating `bundle` takes over from. */
+  private async findActiveSibling(bundle: StoredBundle): Promise<StoredBundle | undefined> {
+    return (await this.adapter.storage.getAllBundles()).find(candidate =>
+      candidate.active !== false
+      && getBundleStorageKey(candidate) !== getBundleStorageKey(bundle)
+      && getBundleLogicalName(candidate) === getBundleLogicalName(bundle))
+  }
+
+  /** One event per bundle, so listeners refresh once however many assets it holds. */
+  private emitBundleChange(type: AssetChangeType, bundle: StoredBundle, alsoAffected: readonly (StoredBundle | undefined)[] = []): void {
+    this.emit('asset:changed', {
+      type,
+      assetId: `bundle:${getBundleStorageKey(bundle)}`,
+      assets: collectBundleChangeTargets([bundle, ...alsoAffected], this.assetManager.getAssetAliases()),
+      timestamp: this.now(),
+    })
   }
 
   async clearBundleCache(bundleName: string): Promise<void> {

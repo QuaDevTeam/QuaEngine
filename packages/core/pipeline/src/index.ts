@@ -223,11 +223,13 @@ export class Pipeline {
     this.plugins.add(plugin)
 
     try {
-      const setupTask = Promise.resolve(plugin.install(this))
+      let settingUp = true
+      const setupTask = Promise.resolve(plugin.install(this.createSetupPipeline(() => settingUp)))
         .catch((error) => {
           logger.error(`Error setting up plugin ${plugin.name}:`, error)
         })
         .finally(() => {
+          settingUp = false
           this.pluginSetupTasks.delete(setupTask)
         })
       this.pluginSetupTasks.add(setupTask)
@@ -237,6 +239,24 @@ export class Pipeline {
     }
 
     return this
+  }
+
+  /**
+   * The pipeline as a plugin sees it during its own setup. Events normally wait for
+   * every pending setup; an event sent by a setup must not wait for that same setup,
+   * so it waits only for the plugins installed before it.
+   */
+  private createSetupPipeline(isSettingUp: () => boolean): Pipeline {
+    const earlierSetups = Array.from(this.pluginSetupTasks)
+    const emit = async <T>(type: string, payload: T): Promise<void> => {
+      if (!isSettingUp())
+        return await this.emit(type, payload)
+      await Promise.all(earlierSetups)
+      await this.publish(type, payload)
+    }
+    return new Proxy(this, {
+      get: (target, property, receiver) => property === 'emit' ? emit : Reflect.get(target, property, receiver),
+    })
   }
 
   // Add event listener
@@ -285,7 +305,10 @@ export class Pipeline {
   // Emit event through the configured transport
   async emit<T = unknown>(type: string, payload: T): Promise<void> {
     await this.waitForPluginSetups()
+    await this.publish(type, payload)
+  }
 
+  private async publish<T>(type: string, payload: T): Promise<void> {
     const event = this.createEvent(type, payload)
     const context = this.createContext(event)
 

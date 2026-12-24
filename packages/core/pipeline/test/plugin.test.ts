@@ -274,6 +274,37 @@ describe('plugin and transport', () => {
       expect(listener).toHaveBeenCalledOnce()
     })
 
+    it('delivers events that plugins emit during their own async setup', async () => {
+      const received: string[] = []
+      const createPlugin = (name: string, delay: number) => new (class extends Plugin {
+        readonly name = name
+        pipeline?: Pipeline
+        async setup(target: Pipeline) {
+          this.pipeline = target
+          await new Promise(resolve => setTimeout(resolve, delay))
+          target.on('ready', context => void received.push(`${name} heard ${context.event.payload}`))
+          await target.emit('ready', name)
+        }
+      })()
+      const first = createPlugin('first', 10)
+      pipeline.use(first)
+      pipeline.use(createPlugin('second', 0))
+
+      await pipeline.emit('ready', 'host')
+      await first.pipeline!.emit('ready', 'later')
+
+      expect(received).toEqual([
+        'second heard first',
+        'first heard first',
+        'second heard second',
+        'first heard second',
+        'second heard host',
+        'first heard host',
+        'second heard later',
+        'first heard later',
+      ])
+    })
+
     it('should wait for async transport setup before publishing', async () => {
       class AsyncTransport implements PipelineTransport {
         readonly name = 'async-transport'

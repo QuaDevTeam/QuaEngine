@@ -160,7 +160,20 @@ assets.on('cache:full', ({ size, limit }) => {})
 assets.on('patch:applied', ({ bundleName }) => {})
 ```
 
-`asset:changed` 由当前激活的 Provider 发出，引擎可以通过 `@quajs/pipeline` 将其转发给渲染器。
+`asset:changed` 由当前激活的 Provider 发出，并由引擎通过 `@quajs/pipeline` 转发给渲染器。挂载、卸载、打补丁或切换 bundle 时也会触发一次，`assets` 列出受影响的文件。可以用 `isAssetAffectedByChange()` 判断某个文件是否受影响：
+
+```typescript
+import { isAssetAffectedByChange } from '@quajs/assets'
+
+assets.on('asset:changed', (change) => {
+  if (isAssetAffectedByChange(change, 'images', 'bg.png'))
+    reloadBackground()
+})
+```
+
+## 动态 Bundle
+
+`loadDynamicBundle()` 将 bundle 与其他 bundle 并存挂载，`unloadDynamicBundle()` 将其移除。动态 bundle 在重启后仍保留在缓存中，但会在 `initialize()` 时变为未激活状态：再次请求该 bundle 之前，无法查到其中的文件。`getMountedBundles()` 只列出已激活的 bundle。
 
 ## 注意事项
 

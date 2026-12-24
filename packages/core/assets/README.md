@@ -160,7 +160,20 @@ assets.on('cache:full', ({ size, limit }) => {})
 assets.on('patch:applied', ({ bundleName }) => {})
 ```
 
-`asset:changed` is emitted by active providers and can be forwarded by the engine to the renderer through `@quajs/pipeline`.
+`asset:changed` is emitted by active providers and forwarded by the engine to the renderer through `@quajs/pipeline`. Mounting, unmounting, patching or switching a bundle emits it once, and `assets` lists the affected files. Check a file with `isAssetAffectedByChange()`:
+
+```typescript
+import { isAssetAffectedByChange } from '@quajs/assets'
+
+assets.on('asset:changed', (change) => {
+  if (isAssetAffectedByChange(change, 'images', 'bg.png'))
+    reloadBackground()
+})
+```
+
+## Dynamic Bundles
+
+`loadDynamicBundle()` mounts a bundle next to the others, and `unloadDynamicBundle()` removes it. Dynamic bundles stay in the cache across restarts but become inactive on `initialize()`: their files are not found until the bundle is requested again. `getMountedBundles()` lists active bundles only.
 
 ## Notes
 

@@ -304,12 +304,13 @@ function wrapEngineUiMethods(engine: QuaEngineInterface, runtimeState: UiOverlay
     hideUI: QuaEngineInterface['hideUI']
     updateUI: QuaEngineInterface['updateUI']
   }
-  runtimeState.originalShowUI = mutableEngine.showUI.bind(engine)
-  runtimeState.originalHideUI = mutableEngine.hideUI.bind(engine)
-  runtimeState.originalUpdateUI = mutableEngine.updateUI.bind(engine)
+  runtimeState.originalShowUI = mutableEngine.showUI
+  runtimeState.originalHideUI = mutableEngine.hideUI
+  runtimeState.originalUpdateUI = mutableEngine.updateUI
 
-  mutableEngine.showUI = async (elementId, config = {}) => {
-    await runtimeState.originalShowUI!(elementId, config)
+  // `this` is the caller's view of the engine, which decides who owns the overlay.
+  mutableEngine.showUI = async function (this: QuaEngineInterface, elementId, config = {}) {
+    await runtimeState.originalShowUI!.call(this, elementId, config)
     if (engine.getStore().state.engine.runtime.sceneRoute || !shouldRetainOverlaySceneHost(config))
       return
     runtimeState.retainedElements.add(elementId)
@@ -318,11 +319,11 @@ function wrapEngineUiMethods(engine: QuaEngineInterface, runtimeState: UiOverlay
     })
   }
 
-  mutableEngine.hideUI = async (elementId) => {
+  mutableEngine.hideUI = async function (this: QuaEngineInterface, elementId) {
     const existingConfig = engine.getViewState().ui.overlays?.[elementId]
     const wasRetained = runtimeState.retainedElements.delete(elementId)
       || (existingConfig !== undefined && shouldRetainOverlaySceneHost(existingConfig))
-    await runtimeState.originalHideUI!(elementId)
+    await runtimeState.originalHideUI!.call(this, elementId)
     if (engine.getStore().state.engine.runtime.sceneRoute || !wasRetained)
       return
     await releaseUiOverlayHostWithEngine(engine, uiOverlayElementSource(elementId), {
@@ -330,8 +331,8 @@ function wrapEngineUiMethods(engine: QuaEngineInterface, runtimeState: UiOverlay
     })
   }
 
-  mutableEngine.updateUI = async (elementId, config) => {
-    await runtimeState.originalUpdateUI!(elementId, config)
+  mutableEngine.updateUI = async function (this: QuaEngineInterface, elementId, config) {
+    await runtimeState.originalUpdateUI!.call(this, elementId, config)
     if (engine.getStore().state.engine.runtime.sceneRoute)
       return
     const mergedConfig = engine.getViewState().ui.overlays?.[elementId] ?? config

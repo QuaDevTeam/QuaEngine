@@ -249,79 +249,46 @@ export class PatchManager {
     if (existingAssets.length === 0) {
       existingAssets = await this.storage.findAssets({ bundleName: logicalName })
     }
-    const existingByPath = new Map<string, StoredAsset>()
-    for (const asset of existingAssets) {
-      existingByPath.set(normalizePatchPath(asset.path || asset.name), asset)
-    }
+    // One file can serve several locales, with one record each.
+    const existingByPath = groupByPatchPath(existingAssets)
+    const patchAssetsByPath = groupByPatchPath(patchAssets)
+    const replacedPaths = new Set<string>()
+    const { added = [], modified = [], deleted = [] } = patchManifest.changes || {}
 
-    const patchAssetByPath = new Map<string, StoredAsset>()
-    for (const asset of patchAssets) {
-      patchAssetByPath.set(normalizePatchPath(asset.path || asset.name), asset)
-    }
-
-    const deletedPaths = new Set<string>()
-    const modifiedPaths = new Set<string>()
-    let added = 0
-    let modified = 0
-    let deleted = 0
-
-    for (const deletion of patchManifest.changes?.deleted || []) {
-      const path = normalizePatchPath(deletion.path)
-      const existing = existingByPath.get(path)
-      if (!existing) {
-        errors.push(`Patch deletion target not found: ${deletion.path}`)
-        continue
+    for (const [kind, label, changes] of [
+      ['remove', 'deletion', deleted],
+      ['replace', 'modification', modified],
+      ['add', 'addition', added],
+    ] as const) {
+      for (const change of changes) {
+        const path = normalizePatchPath(change.path)
+        const existing = existingByPath.get(path)
+        if (kind === 'add' && existing) {
+          errors.push(`Patch addition target already exists: ${change.path}`)
+          continue
+        }
+        if (kind !== 'add') {
+          if (!existing) {
+            errors.push(`Patch ${label} target not found: ${change.path}`)
+            continue
+          }
+          if (change.oldHash && existing.some(asset => asset.hash && asset.hash !== change.oldHash)) {
+            errors.push(`Patch ${label} hash mismatch: ${change.path}`)
+            continue
+          }
+          replacedPaths.add(path)
+        }
+        if (kind === 'remove')
+          continue
+        const assets = patchAssetsByPath.get(path)
+        if (!assets) {
+          errors.push(`Patch asset not found: ${change.path}`)
+          continue
+        }
+        const hash = assets[0]!.hash || await this.crypto.sha256(assets[0]!.data)
+        if (change.newHash && hash !== change.newHash)
+          errors.push(`Patch asset hash mismatch: ${change.path}`)
       }
-      if (deletion.oldHash && existing.hash && existing.hash !== deletion.oldHash) {
-        errors.push(`Patch deletion hash mismatch: ${deletion.path}`)
-        continue
-      }
-      deletedPaths.add(path)
-      deleted++
-    }
-
-    for (const modification of patchManifest.changes?.modified || []) {
-      const path = normalizePatchPath(modification.path)
-      const existing = existingByPath.get(path)
-      if (!existing) {
-        errors.push(`Patch modification target not found: ${modification.path}`)
-        continue
-      }
-      if (modification.oldHash && existing.hash && existing.hash !== modification.oldHash) {
-        errors.push(`Patch modification hash mismatch: ${modification.path}`)
-        continue
-      }
-      const asset = patchAssetByPath.get(path)
-      if (!asset) {
-        errors.push(`Patch asset not found: ${modification.path}`)
-        continue
-      }
-      const assetHash = asset.hash || await this.crypto.sha256(asset.data)
-      if (modification.newHash && assetHash !== modification.newHash) {
-        errors.push(`Patch asset hash mismatch: ${modification.path}`)
-        continue
-      }
-      modifiedPaths.add(path)
-      modified++
-    }
-
-    for (const addition of patchManifest.changes?.added || []) {
-      const path = normalizePatchPath(addition.path)
-      if (existingByPath.has(path)) {
-        errors.push(`Patch addition target already exists: ${addition.path}`)
-        continue
-      }
-      const asset = patchAssetByPath.get(path)
-      if (!asset) {
-        errors.push(`Patch asset not found: ${addition.path}`)
-        continue
-      }
-      const assetHash = asset.hash || await this.crypto.sha256(asset.data)
-      if (addition.newHash && assetHash !== addition.newHash) {
-        errors.push(`Patch asset hash mismatch: ${addition.path}`)
-        continue
-      }
-      added++
     }
 
     if (errors.length > 0) {
@@ -329,57 +296,24 @@ export class PatchManager {
     }
 
     const bundleVersionKey = createBundleVersionKey(logicalName, toVersion, patchManifest.buildNumber || targetBundle.buildNumber, targetBundle.manifest.assetTarget?.name)
-    const stagedAssets: StoredAsset[] = []
-
-    for (const asset of existingAssets) {
-      const path = normalizePatchPath(asset.path || asset.name)
-      if (deletedPaths.has(path) || modifiedPaths.has(path)) {
-        continue
-      }
-      stagedAssets.push(cloneAssetForPatch(asset, {
-        bundleName: logicalName,
-        logicalBundleName: logicalName,
-        bundleVersionKey,
-        bundleVersion: toVersion,
-        compatibility,
-        runtimePackageId: targetBundle.runtimePackageId,
-        bundlePriority: targetBundle.priority,
-        loadedAt: Date.now(),
-      }))
-    }
-
-    for (const addition of patchManifest.changes?.added || []) {
-      const path = normalizePatchPath(addition.path)
-      const asset = patchAssetByPath.get(path)!
-      stagedAssets.push(cloneAssetForPatch(asset, {
-        bundleName: logicalName,
-        logicalBundleName: logicalName,
-        bundleVersionKey,
-        bundleVersion: toVersion,
-        path,
-        compatibility,
-        runtimePackageId: targetBundle.runtimePackageId,
-        bundlePriority: targetBundle.priority,
-        loadedAt: Date.now(),
-        version: addition.newVersion || asset.version,
-      }))
-    }
-
-    for (const modification of patchManifest.changes?.modified || []) {
-      const path = normalizePatchPath(modification.path)
-      const asset = patchAssetByPath.get(path)!
-      stagedAssets.push(cloneAssetForPatch(asset, {
-        bundleName: logicalName,
-        logicalBundleName: logicalName,
-        bundleVersionKey,
-        bundleVersion: toVersion,
-        path,
-        compatibility,
-        runtimePackageId: targetBundle.runtimePackageId,
-        bundlePriority: targetBundle.priority,
-        loadedAt: Date.now(),
-        version: modification.newVersion || asset.version,
-      }))
+    const stage = (asset: StoredAsset, overrides: Partial<StoredAsset> = {}): StoredAsset => cloneAssetForPatch(asset, {
+      bundleName: logicalName,
+      logicalBundleName: logicalName,
+      bundleVersionKey,
+      bundleVersion: toVersion,
+      compatibility,
+      runtimePackageId: targetBundle.runtimePackageId,
+      bundlePriority: targetBundle.priority,
+      loadedAt: Date.now(),
+      ...overrides,
+    })
+    const stagedAssets = existingAssets
+      .filter(asset => !replacedPaths.has(normalizePatchPath(asset.path || asset.name)))
+      .map(asset => stage(asset))
+    for (const change of [...added, ...modified]) {
+      const path = normalizePatchPath(change.path)
+      for (const asset of patchAssetsByPath.get(path)!)
+        stagedAssets.push(stage(asset, { path, version: change.newVersion || asset.version }))
     }
 
     const buildNumber = patchManifest.buildNumber || targetBundle.buildNumber || `patch-${patchManifest.patchVersion || toVersion}`
@@ -391,6 +325,7 @@ export class PatchManager {
         .join('|'),
     ))
 
+    const locales = Array.from(new Set(stagedAssets.map(asset => asset.locale)))
     const stagedBundle: StoredBundle = {
       ...targetBundle,
       name: logicalName,
@@ -402,7 +337,7 @@ export class PatchManager {
       hash: bundleHash,
       size: stagedAssets.reduce((sum, asset) => sum + asset.size, 0),
       assetCount: stagedAssets.length,
-      locales: Array.from(new Set(stagedAssets.map(asset => asset.locale))),
+      locales,
       lastUpdated: Date.now(),
       manifest: {
         ...targetBundle.manifest,
@@ -410,6 +345,8 @@ export class PatchManager {
         bundleVersion: toVersion,
         buildNumber,
         compatibility,
+        locales,
+        merkleRoot: patchManifest.merkleRoot,
         isPatch: false,
         changes: undefined,
         patchVersion: undefined,
@@ -426,9 +363,9 @@ export class PatchManager {
     return {
       assets: stagedAssets,
       bundle: stagedBundle,
-      added,
-      modified,
-      deleted,
+      added: added.length,
+      modified: modified.length,
+      deleted: deleted.length,
     }
   }
 }
@@ -438,6 +375,7 @@ function createManifestAssets(stagedAssets: StoredAsset[]): BundleManifest['asse
   for (const asset of stagedAssets) {
     const typeGroup = grouped[asset.type] || {}
     const path = normalizePatchPath(asset.path || asset.name)
+    const locales = [...(typeGroup[path]?.locales || []), asset.locale]
     typeGroup[path] = {
       name: asset.name,
       path,
@@ -445,7 +383,7 @@ function createManifestAssets(stagedAssets: StoredAsset[]): BundleManifest['asse
       size: asset.size,
       hash: asset.hash,
       type: asset.type,
-      locales: [asset.locale],
+      locales,
       mimeType: asset.mimeType,
       mtime: asset.mtime,
       version: asset.version,
@@ -453,6 +391,15 @@ function createManifestAssets(stagedAssets: StoredAsset[]): BundleManifest['asse
       compatibility: asset.compatibility,
     }
     grouped[asset.type] = typeGroup
+  }
+  return grouped
+}
+
+function groupByPatchPath(assets: readonly StoredAsset[]): Map<string, StoredAsset[]> {
+  const grouped = new Map<string, StoredAsset[]>()
+  for (const asset of assets) {
+    const path = normalizePatchPath(asset.path || asset.name)
+    grouped.set(path, [...(grouped.get(path) || []), asset])
   }
   return grouped
 }

@@ -22,6 +22,8 @@ import type {
   PluginConstructor,
   PluginConstructorOptions,
 } from '../plugins/core/types'
+import type { RuntimeSessionState } from '../runtime-content/manager'
+import type { RuntimeStateJournal } from '../runtime-content/state-journal'
 import type { RollbackStoreSaveData, SerializedRollbackJournal } from './rollback'
 import type {
   BackgroundIntent,
@@ -49,6 +51,7 @@ import type {
   EngineProjectInfo,
   EngineReportErrorOptions,
   EngineScopeRecord,
+  EngineState,
   EngineTimerManagerInterface,
   EnsureLocalePacksOptions,
   EvictDormantPackagesOptions,
@@ -70,6 +73,7 @@ import type {
   OptionalGameStepFactory,
   PackageApiHandler,
   QuaEngineInterface,
+  ReplacedBackgrounds,
   ResolvedStoryAsset,
   ResolvedStoryJump,
   RollbackAnchor,
@@ -93,6 +97,7 @@ import type {
   RuntimePackageManifest,
   RuntimePackagePluginManifest,
   RuntimePackageStateRecord,
+  RuntimePackageStopReason,
   RuntimePackageStoreMigrationManifest,
   RuntimePackageUnloadOptions,
   RuntimePackageUpgradeOptions,
@@ -149,6 +154,8 @@ import { createRollbackConfig, isSerializedRollbackJournal, RollbackController }
 import {
   assertJsonSerializableRecord,
   cloneJsonValue,
+  cloneUnknownRecord,
+  cloneUnknownValue,
   createDisabledTargetKey,
   createScopedRandomGenerator,
   EngineTimerManager,
@@ -158,6 +165,25 @@ import {
   PackagePipelineListenerTracker,
   ScopeRegistry,
 } from './runtime-primitives'
+import {
+  collectRuntimePackagesFromUnknown,
+  editBackground,
+  editContent,
+  editEffect,
+  editRecord,
+  getMetadataRequiredRuntimePackages,
+  getRecordRuntimePackages,
+  mergeRequiredRuntimePackages,
+  mergeRuntimePackageMetadata,
+  recordHasNoPackageIndependentCollections,
+  recordOwnedByPackage,
+  recordRequiresPackage,
+  revertEffectEdits,
+  revertRuntimePackageEdits,
+  revertRuntimePackageRecordEdits,
+  trackReplacedBackground,
+  withdrawBackground,
+} from './runtime-provenance'
 import { resolveGameStepsAsync } from './script'
 import { assertSerializableSceneState, isChoiceTarget } from './story-targets'
 import { createInitialEngineState } from './types'
@@ -199,7 +225,17 @@ export class QuaEngine {
   private readonly sceneFactories = new Map<string, SceneFactory>()
   private readonly runtimeContentManager: RuntimeContentManager
   private readonly rollbackController: RollbackController
-  private readonly scopeRegistry = new ScopeRegistry()
+  private readonly scopeRegistry = new ScopeRegistry((error, scopeId, ownerPackageId) => {
+    void (ownerPackageId
+      ? this.quarantineRuntimePackage(ownerPackageId, 'scope-listener', error, { scopeId })
+      : this.reportErrorOnce(error, {
+          message: `Listener of scope "${scopeId}" failed.`,
+          source: 'engine',
+          phase: 'scope:listener',
+          metadata: { scopeId },
+        }))
+  })
+
   private readonly timerManager: EngineTimerManager
   private readonly packageApiRegistry = new PackageApiRegistry()
   private readonly pipelineListenerTracker = new PackagePipelineListenerTracker()
@@ -294,6 +330,8 @@ export class QuaEngine {
         emitFinalProjection: point => this.emitRollbackFinalProjection(point),
         hydrateCheckpoints: (checkpoints, currentCheckpointId) => this.hydrateCheckpoints(checkpoints, currentCheckpointId),
         getProtectedCheckpointIds: () => this.getProtectedRollbackCheckpointIds(),
+        prepareStateRestore: () => this.prepareRuntimeReconciliation(),
+        canProvideRuntimePackages: packageIds => this.runtimeContentManager.canProvideRuntimePackages(packageIds),
       },
     )
     this.rollbackController.registerStore(this.store.getName(), this.store)
@@ -505,7 +543,7 @@ export class QuaEngine {
     this.assertInitialized()
     const state = await this.runtimeContentManager.upgradeRuntimePackage(packageId, nextSource, options)
     if (state.state === 'active') {
-      await this.markRuntimePackageRollbackBoundary('activate', packageId, [packageId])
+      await this.anchorRuntimePackageChange('activate', packageId, [packageId])
     }
     return state
   }
@@ -544,7 +582,7 @@ export class QuaEngine {
       }
     }
     return {
-      appVersion: this.config.appVersion,
+      appVersion: this.getAppVersion(),
       engineContractVersion: this.config.contracts?.engineContractVersion ?? '1.0.0',
       hostContractVersion: this.config.contracts?.hostContractVersion,
       pluginContracts,
@@ -993,7 +1031,7 @@ export class QuaEngine {
     try {
       const state = await this.runtimeContentManager.activateRuntimePackage(packageId)
       if (!wasActive && state.state === 'active') {
-        await this.markRuntimePackageRollbackBoundary('activate', packageId, [packageId])
+        await this.anchorRuntimePackageChange('activate', packageId, [packageId])
       }
       return state
     }
@@ -1015,7 +1053,7 @@ export class QuaEngine {
       await this.runtimeContentManager.unloadRuntimePackage(packageId, options)
       this.removeActiveLocalePackId(packageId)
       if (wasLoaded) {
-        await this.markRuntimePackageRollbackBoundary('unload', packageId)
+        await this.anchorRuntimePackageChange('unload', packageId)
       }
     }
     catch (error) {
@@ -1130,12 +1168,16 @@ export class QuaEngine {
     this.assets.setLocale(normalizedLocale)
   }
 
-  getRuntimePackageEngine(packageId?: string): QuaEngineInterface {
-    return packageId ? createRuntimePackageEngineFacade(this, packageId) : this
+  getRuntimePackageEngine(packageId?: string, journal?: RuntimeStateJournal): QuaEngineInterface {
+    return packageId ? createRuntimePackageEngineFacade(this, packageId, journal) : this
   }
 
-  async withRuntimePackageContext<T>(packageId: string | undefined, operation: (engine: QuaEngineInterface) => T | Promise<T>): Promise<T> {
-    return await operation(this.getRuntimePackageEngine(packageId))
+  async withRuntimePackageContext<T>(
+    packageId: string | undefined,
+    operation: (engine: QuaEngineInterface) => T | Promise<T>,
+    journal?: RuntimeStateJournal,
+  ): Promise<T> {
+    return await operation(this.getRuntimePackageEngine(packageId, journal))
   }
 
   getPackageTrustGrant(packageId: string) {
@@ -1210,7 +1252,13 @@ export class QuaEngine {
     await this.navigateScene(frame.target, 'pop', {}, frame)
   }
 
-  private async navigateScene(target: SceneChoiceTarget, operation: 'replace' | 'reset' | 'push' | 'pop', options: ScenePushOptions = {}, returning?: SuspendedScene, onReady?: () => Promise<void>, choice?: { resolved: ResolvedStoryJump, choiceId?: string, reason: string }): Promise<void> {
+  /** Returns a check that turns false once the player went somewhere else, for work that waited on a load. */
+  createNavigationGuard(): () => boolean {
+    const { navigationVersion } = this
+    return () => navigationVersion === this.navigationVersion && !this.isDestroyed
+  }
+
+  private async navigateScene(target: SceneChoiceTarget, operation: 'replace' | 'reset' | 'push' | 'pop', options: ScenePushOptions = {}, returning?: SuspendedScene, onReady?: () => Promise<void>, choice?: { resolved: ResolvedStoryJump, choiceId?: string, reason: string, beforeEnter: () => Promise<void> }): Promise<void> {
     this.assertInitialized()
     if (target?.kind !== 'scene')
       throw new Error('Scene navigation requires a scene target.')
@@ -1230,6 +1278,7 @@ export class QuaEngine {
       await next.destroy?.()
       return
     }
+    await choice?.beforeEnter()
 
     const runtime = this.getRuntimeState()
     let stack = [...(runtime.sceneStack ?? [])]
@@ -1246,6 +1295,7 @@ export class QuaEngine {
         point: fromPoint,
         afterStepId: this.currentStepAbortController ? this.getCurrentStepId() : undefined,
         view: { background, characters, dialogue, choices, ui, effects, animations },
+        replacedBackgrounds: runtime.replacedBackgrounds,
         requiredRuntimePackages: mergeRequiredRuntimePackages(parent.requiredRuntimePackages, this.getRequiredRuntimePackagesForPoint(fromPoint), this.getRequiredRuntimePackagesForCurrentView()),
       })
     }
@@ -1277,6 +1327,7 @@ export class QuaEngine {
         target: { ...target, requiredRuntimePackages: required },
         stack,
         view: returning?.view,
+        replacedBackgrounds: returning ? returning.replacedBackgrounds : options.presentation === 'overlay' ? runtime.replacedBackgrounds : undefined,
         overlay: options.presentation === 'overlay',
         point: returning?.point ?? { ...resolved.point, sceneId: target.sceneId, stepId: resolved.point?.stepId ?? target.sceneId, requiredRuntimePackages: required },
       })
@@ -1402,10 +1453,20 @@ export class QuaEngine {
         pipeline: this.pipeline,
         t: (key, options) => this.translate(key, options),
       }
+      // Code of a package works through its own view of the engine, which applies its limits
+      // and ties timers and listeners to the package. Plugins keep the context above.
+      const scriptPackageId = step.metadata?.runtimePackage?.packageId
+      const scriptContext: StepContext = scriptPackageId && this.runtimeContentManager.getPackageManifest(scriptPackageId)
+        ? {
+            ...stepContext,
+            engine: this.getRuntimePackageEngine(scriptPackageId),
+            pipeline: this.createScopedPackagePipeline(scriptPackageId),
+          }
+        : stepContext
 
       await this.notifyPlugins('onStepStart', this.createEngineContext(step.uuid, { point }))
       await this.notifyPluginsOnStep(stepContext)
-      await step.run(stepContext)
+      await step.run(scriptContext)
       if (abortController.signal.aborted) {
         logger.debug(`Step execution cancelled: ${step.uuid}`)
         return
@@ -1524,11 +1585,9 @@ export class QuaEngine {
 
   async showCharacter(payload: CharacterIntent): Promise<void> {
     this.assertInitialized()
-    const character = this.withCurrentRuntimeContentMetadata({
-      ...payload,
-      visible: payload.visible !== false,
-    })
-    this.store.commit('upsertCharacter', character)
+    this.store.commit('upsertCharacter', { character: payload, contentPackageId: this.getCurrentRuntimePackageId() })
+    const { metadata } = this.getEngineState().view.characters.find(character => character.id === payload.id)!
+    const character = { ...payload, visible: payload.visible !== false, ...(metadata ? { metadata } : {}) }
     await this.emitLogicToRender(L2R.CHARACTER_SHOW, character)
     await this.emitViewUpdate()
   }
@@ -1563,16 +1622,33 @@ export class QuaEngine {
 
   async setBackgroundProjection(background?: BackgroundIntent): Promise<void> {
     this.assertInitialized()
+    const packageId = this.getCurrentRuntimePackageId()
+    const { runtime, view } = this.getEngineState()
     const projectedBackground = background
-      ? this.withCurrentRuntimeBackgroundMetadata(background)
+      ? editBackground(view.background, background, packageId)
       : undefined
-    this.store.commit('setBackground', projectedBackground)
+    this.store.commit('setBackground', {
+      background: projectedBackground,
+      replaced: trackReplacedBackground(runtime.replacedBackgrounds, view.background, projectedBackground, packageId),
+    })
     if (projectedBackground) {
       await this.emitLogicToRender(L2R.BACKGROUND_SET, projectedBackground)
     }
     else {
       await this.emitLogicToRender(L2R.BACKGROUND_CLEAR, {})
     }
+    await this.emitViewUpdate()
+  }
+
+  async clearRuntimePackageBackground(packageId: string): Promise<void> {
+    this.assertInitialized()
+    const previous = this.getEngineState().view.background
+    this.store.commit('clearBackgroundByRuntimePackage', packageId)
+    const background = this.getEngineState().view.background
+    if (!background)
+      await this.emitLogicToRender(L2R.BACKGROUND_CLEAR, {})
+    else if (background !== previous)
+      await this.emitLogicToRender(L2R.BACKGROUND_SET, background)
     await this.emitViewUpdate()
   }
 
@@ -1596,7 +1672,10 @@ export class QuaEngine {
 
   async setPluginProjection<T = unknown>(pluginId: string, projection?: T): Promise<void> {
     this.assertInitialized()
-    const projected = shouldTagPluginProjectionWithRuntimePackage(projection)
+    const current = this.getEngineState().view.plugins?.[pluginId]
+    // Changing something in a projection the host already has does not hand the projection over.
+    const belongsToHost = shouldTagPluginProjectionWithRuntimePackage(current)
+    const projected = !belongsToHost && shouldTagPluginProjectionWithRuntimePackage(projection)
       ? this.withCurrentRuntimeContentConfig(projection as Readonly<Record<string, unknown>>) as T
       : projection
     this.store.commit('setPluginProjection', { pluginId, projection: projected })
@@ -1615,6 +1694,12 @@ export class QuaEngine {
       await this.ensureRuntimePackages([targetPackageId])
     }
     const asset = await this.assets.getAsset(ref.type, ref.name, targetPackageId ? { targetPackageId } : undefined)
+      .catch((error) => {
+        // Packages may refer to base game art without bundling a copy of it.
+        if (!targetPackageId || (error as { code?: unknown })?.code !== 'ASSET_NOT_FOUND')
+          throw error
+        return this.assets.getAsset(ref.type, ref.name)
+      })
     const contentPackageId = ref.runtimePackageId || targetPackageId || getAssetRuntimePackageId(asset)
     return {
       ref: cloneStoryAssetRef(ref),
@@ -1627,7 +1712,7 @@ export class QuaEngine {
   async showUI(elementId: string, config: Record<string, unknown> = {}): Promise<void> {
     this.assertInitialized()
     const projectedConfig = this.withCurrentRuntimeContentConfig(config)
-    this.store.commit('upsertUiOverlay', { elementId, config: projectedConfig })
+    this.store.commit('upsertUiOverlay', { elementId, config: projectedConfig, contentPackageId: this.getCurrentRuntimePackageId() })
     await this.emitLogicToRender(L2R.UI_SHOW, { elementId, config: projectedConfig })
     await this.emitViewUpdate()
   }
@@ -1642,7 +1727,7 @@ export class QuaEngine {
   async updateUI(elementId: string, config: Record<string, unknown>): Promise<void> {
     this.assertInitialized()
     const projectedConfig = this.withCurrentRuntimeContentConfig(config)
-    this.store.commit('upsertUiOverlay', { elementId, config: projectedConfig })
+    this.store.commit('upsertUiOverlay', { elementId, config: projectedConfig, contentPackageId: this.getCurrentRuntimePackageId() })
     await this.emitLogicToRender(L2R.UI_UPDATE, { elementId, config: projectedConfig })
     await this.emitViewUpdate()
   }
@@ -1657,7 +1742,7 @@ export class QuaEngine {
       id: effect.id || `${effect.type}:${Date.now()}`,
       options: effectOptions,
     }
-    this.store.commit('upsertEffect', next)
+    this.store.commit('upsertEffect', { effect: next, contentPackageId: this.getCurrentRuntimePackageId() })
     const eventMap: Partial<Record<string, LogicToRenderEvents>> = {
       fade_in: L2R.EFFECT_FADE_IN,
       fade_out: L2R.EFFECT_FADE_OUT,
@@ -2231,8 +2316,14 @@ export class QuaEngine {
     this.rollbackController.fixRollback(metadata)
   }
 
-  private async markRuntimePackageRollbackBoundary(operation: 'activate' | 'unload', packageId: string, requiredRuntimePackages: string[] = []): Promise<void> {
-    if (!this.rollbackController.isEnabled()) {
+  /**
+   * Keep a rewind anchor for the state around a package change. Packages stream in
+   * and out while the player reads, so this must never cut the history they already
+   * have. Hosts that want a cut call `markRollbackBoundary()`.
+   */
+  private async anchorRuntimePackageChange(operation: 'activate' | 'unload', packageId: string, requiredRuntimePackages: string[] = []): Promise<void> {
+    // A step that is still running cannot be resumed halfway, so its own anchors stay authoritative.
+    if (!this.rollbackController.isEnabled() || this.rollbackController.hasActiveEntry()) {
       return
     }
     await this.createInternalRollbackAnchor('runtime-package', {
@@ -2240,7 +2331,27 @@ export class QuaEngine {
       packageId,
       ...(requiredRuntimePackages.length > 0 ? { requiredRuntimePackages } : {}),
     })
-    await this.rollbackController.markBoundary('runtime-package', { operation, packageId })
+  }
+
+  /** Returns a callback that aligns freshly restored story state with the running packages. */
+  private prepareRuntimeReconciliation(): () => Promise<void> {
+    const session = this.runtimeContentManager.captureSessionState()
+    return async () => {
+      await this.runtimeContentManager.reconcileRestoredState(session, 'story')
+      for (const def of this.scopeRegistry.getAllDefinitions()) {
+        if (this.getEngineState().scopes?.[def.id])
+          continue
+        this.store.commit('upsertScope', {
+          id: def.id,
+          ...(def.ownerPackageId ? { ownerPackageId: def.ownerPackageId } : {}),
+          version: def.version,
+          externalAccess: def.externalAccess,
+          data: cloneJsonValue(def.initialState),
+          updatedAt: Date.now(),
+        })
+      }
+      await this.runtimeContentManager.applyMissingStoreMigrations()
+    }
   }
 
   registerRollbackStore(name: string, store: QuaStore): void {
@@ -2292,6 +2403,7 @@ export class QuaEngine {
   async jumpToChoice(choiceId: string, options: ChoiceJumpOptions = {}): Promise<void> {
     this.assertInitialized()
     try {
+      const isCurrent = this.createNavigationGuard()
       const choice = this.getViewState().choices.find(item => item.id === choiceId)
       if (!choice) {
         throw new Error(`Unable to resolve choice "${choiceId}" from current engine-owned choices.`)
@@ -2317,9 +2429,21 @@ export class QuaEngine {
         await this.ensureRuntimePackages(requiredRuntimePackages)
       }
 
-      if (options.clearChoices !== false) {
-        await this.clearChoices()
-      }
+      // Load the target before leaving: when that fails the player still has the choices.
+      const { script } = resolved
+      const steps = script && options.runTarget !== false
+        ? await this.runtimeContentManager.prepareScriptSteps(script.moduleId, {
+            locale: this.getLocale(),
+            nodeId: script.nodeId,
+            labelId: script.labelId,
+            entryId: script.entryId,
+            stepId: script.stepId,
+            packageId: script.packageId,
+            scope: script.scope,
+          })
+        : undefined
+      if (!isCurrent())
+        return
 
       if (resolved.scene) {
         await this.enterResolvedScene(resolved, choiceId, options)
@@ -2331,16 +2455,11 @@ export class QuaEngine {
       else if (resolved.point) {
         await this.jumpTo(resolved.point, options)
       }
-      if (resolved.script && options.runTarget !== false) {
-        await this.runScriptModuleFrom(resolved.script.moduleId, {
-          locale: this.getLocale(),
-          nodeId: resolved.script.nodeId,
-          labelId: resolved.script.labelId,
-          entryId: resolved.script.entryId,
-          stepId: resolved.script.stepId,
-          packageId: resolved.script.packageId,
-          scope: resolved.script.scope,
-        })
+      if (options.clearChoices !== false && this.getViewState().choices.length > 0) {
+        await this.clearChoices()
+      }
+      if (steps) {
+        await this.dialogue(steps)
       }
     }
     catch (error) {
@@ -2365,26 +2484,33 @@ export class QuaEngine {
       choiceId: context.choiceId,
       source: context.source,
     }
-    const direct = await this.resolveBuiltInStoryTarget(target, resolvedContext)
-    if (direct) {
-      return direct
-    }
+    const resolve = async () => await this.resolveBuiltInStoryTarget(target, resolvedContext)
+      || await this.resolveStoryTargetFromResolvers(target, resolvedContext)
 
-    const fromResolvers = await this.resolveStoryTargetFromResolvers(target, resolvedContext)
-    if (fromResolvers) {
-      return fromResolvers
+    const mounted = await resolve()
+    if (mounted) {
+      return mounted
     }
-
-    const loaded = await this.runtimeContentManager.resolveStoryTargetFromRegistry(target, resolvedContext)
-    if (loaded) {
-      const afterLoad = await this.resolveBuiltInStoryTarget(target, resolvedContext)
-        || await this.resolveStoryTargetFromResolvers(target, resolvedContext)
-      if (afterLoad) {
-        return afterLoad
+    // The target may be in a package that is not running yet. A registry can know it by target only.
+    let unavailable: unknown
+    const mayHaveChanged = await this.runtimeContentManager.ensureStoryTargetPackages(target).catch((error) => {
+      unavailable = error
+      return false
+    })
+    if (mayHaveChanged) {
+      const woken = await resolve()
+      if (woken) {
+        return woken
+      }
+    }
+    if (await this.runtimeContentManager.resolveStoryTargetFromRegistry(target, resolvedContext)) {
+      const loaded = await resolve()
+      if (loaded) {
+        return loaded
       }
     }
 
-    throw new Error(`Unable to resolve story target: ${JSON.stringify(target)}`)
+    throw unavailable ?? new Error(`Unable to resolve story target: ${JSON.stringify(target)}`)
   }
 
   private async resolveBuiltInStoryTarget(target: ChoiceTarget, context: StoryTargetResolveContext): Promise<ResolvedStoryJump | undefined> {
@@ -2424,6 +2550,9 @@ export class QuaEngine {
       }
       case 'script': {
         assertSerializableSceneState(target.scope)
+        if (!this.runtimeContentManager.hasScriptModule(target.moduleId)) {
+          return undefined
+        }
         return {
           target,
           requiredRuntimePackages: mergeRequiredRuntimePackages(
@@ -2478,7 +2607,8 @@ export class QuaEngine {
     }
 
     const reason = options.reason || 'choice-scene-jump'
-    await this.rollbackController.markBoundary('scene', {
+    // Only once the scene exists: a scene that fails to load must not cut the rewind history.
+    const beforeEnter = () => this.rollbackController.markBoundary('scene', {
       reason,
       choiceId,
       target: resolved.target,
@@ -2492,7 +2622,7 @@ export class QuaEngine {
       transition: sceneTarget.transition,
       requiredRuntimePackages: resolved.requiredRuntimePackages,
     }
-    await this.navigateScene(target, 'replace', {}, undefined, undefined, { resolved, choiceId, reason })
+    await this.navigateScene(target, 'replace', {}, undefined, undefined, { resolved, choiceId, reason, beforeEnter })
   }
 
   async jumpTo(target: JumpTarget, options: JumpOptions = {}): Promise<void> {
@@ -2705,7 +2835,9 @@ export class QuaEngine {
         }
         return this.store.getSerializer().serialize({ ...state, engine: { ...engine, scopes } })
       }
-      const baseStoreData = await this.store.exportSaveData()
+      const baseStoreData = await this.store.exportSaveData({
+        includeSnapshot: this.rollbackController.createSnapshotFilter(this.store.getName(), Object.values(this.getEngineState().checkpoints)),
+      })
       baseStoreData.state = projectScopeSave(baseStoreData.state, true)
       if (scopePolicies.length)
         baseStoreData.snapshots = baseStoreData.snapshots.map(snapshot => ({ ...snapshot, data: projectScopeSave(snapshot.data) }))
@@ -2882,9 +3014,11 @@ export class QuaEngine {
       const request = ++this.sceneRequest
       const hadManagedScene = Boolean(this.getRuntimeState().sceneRoute)
       this.resumeCursor = undefined
+      const session = this.runtimeContentManager.captureSessionState()
       await this.store.loadFromSlot(slotId, options)
       if (request !== this.sceneRequest || this.isDestroyed)
         return
+      await this.runtimeContentManager.reconcileRestoredState(session, 'load')
       if (hadManagedScene)
         await this.sceneManager.destroy()
       this.normalizePlaytimeAfterRestore()
@@ -2892,6 +3026,7 @@ export class QuaEngine {
 
       // Re-apply scopeSaveOverrides, compatibility scopeAdapters, and per-scope onLoad lifecycle
       this.applyScopeLoadLifecycles(beforeScopes, slotMetadata, loadContext)
+      await this.runtimeContentManager.applyMissingStoreMigrations()
 
       const restoredLocale = this.getRuntimeState().locale || slotLocale
       if (restoredLocale) {
@@ -3083,7 +3218,8 @@ export class QuaEngine {
       let data = scopeSaveOverrides[scopeId] ? cloneJsonValue(scopeSaveOverrides[scopeId]) : record.data
       const adapter = this.config.compatibilityShims?.scopeAdapters?.[scopeId]
       const def = this.scopeRegistry.getDefinition(scopeId)
-      if (adapter && (!def || record.version !== def.version)) {
+      // A scope nobody defined yet is adapted by `defineScope()`, which knows the version to record.
+      if (adapter && def && record.version !== def.version) {
         data = cloneJsonValue(adapter(cloneJsonValue(data), record.version))
       }
       if (data !== record.data || (def && record.version !== def.version)) {
@@ -3235,6 +3371,7 @@ export class QuaEngine {
       gameOver: cloneGameOverState(runtime.gameOver),
       sceneStack: runtime.sceneStack && cloneUnknownValue(runtime.sceneStack) as SuspendedScene[] | undefined,
       sceneRoute: runtime.sceneRoute && cloneUnknownValue(runtime.sceneRoute) as SceneChoiceTarget | undefined,
+      replacedBackgrounds: runtime.replacedBackgrounds && cloneUnknownValue(runtime.replacedBackgrounds) as ReplacedBackgrounds | undefined,
       sceneHistory: [...(runtime.sceneHistory || [])],
       stepHistory: [...(runtime.stepHistory || [])],
       checkpointHistory: [...(runtime.checkpointHistory || [])],
@@ -3456,7 +3593,7 @@ export class QuaEngine {
   }
 
   private async notifyPlugins(
-    hook: 'onStepStart' | 'onStepComplete' | 'onBeforeCheckpoint' | 'onAfterCheckpoint' | 'onBeforeJump' | 'onAfterJump' | 'onBeforeRollback' | 'onAfterRollback' | 'onRuntimePackageActivate' | 'onRuntimePackageUnload' | 'onRuntimePackageMigrate',
+    hook: 'onStepStart' | 'onStepComplete' | 'onBeforeCheckpoint' | 'onAfterCheckpoint' | 'onBeforeJump' | 'onAfterJump' | 'onBeforeRollback' | 'onAfterRollback' | 'onRuntimePackageActivate' | 'onRuntimePackageDeactivate' | 'onRuntimePackageUnload' | 'onRuntimePackageMigrate',
     context: EngineContext,
   ): Promise<void> {
     await this.notifyPluginsSequential(
@@ -3550,6 +3687,12 @@ export class QuaEngine {
     }))
   }
 
+  async notifyRuntimePackageDeactivate(runtimePackage: RuntimePackageManifest, bundleName: string | undefined, reason: RuntimePackageStopReason): Promise<void> {
+    await this.notifyPlugins('onRuntimePackageDeactivate', this.createEngineContext(undefined, {
+      runtimePackage: { package: runtimePackage, bundleName, reason },
+    }))
+  }
+
   async notifyRuntimePackageUnload(runtimePackage: RuntimePackageManifest, bundleName?: string): Promise<void> {
     await this.notifyPlugins('onRuntimePackageUnload', this.createEngineContext(undefined, {
       runtimePackage: { package: runtimePackage, bundleName },
@@ -3629,12 +3772,15 @@ export class QuaEngine {
 
   private async restoreCheckpointSnapshot(checkpoint: EngineCheckpoint, options: { force?: boolean } = {}): Promise<void> {
     const snapshotSet = getRollbackSnapshotSet(checkpoint.metadata?.rollbackSnapshotSet)
+    const reconcile = this.prepareRuntimeReconciliation()
     if (snapshotSet) {
       await this.rollbackController.restoreSnapshotSet(snapshotSet)
       this.rollbackController.hydrateKnownCheckpoints()
-      return
     }
-    await this.store.restore(checkpoint.snapshotId, { force: options.force ?? true })
+    else {
+      await this.store.restore(checkpoint.snapshotId, { force: options.force ?? true })
+    }
+    await reconcile()
   }
 
   private async resolveRollbackStep(entry: RollbackEntry): Promise<GameStep | undefined> {
@@ -3654,6 +3800,13 @@ export class QuaEngine {
   }
 
   private setupRendererErrorForwarding(): void {
+    // A renderer can start long after packages activated, so tell it what is running now.
+    this.flowControlDisposers.push(this.onRenderIntent(R2L.RENDER_READY, async () => {
+      if (!this.isInitialized || this.isDestroyed)
+        return
+      await this.runtimeContentManager.announceRendererPlugins()
+      await this.emitViewUpdate()
+    }))
     this.flowControlDisposers.push(this.onRenderIntent(R2L.RENDER_ERROR, async (payload) => {
       await this.reportError(payload.error || payload.message, {
         ...payload,
@@ -4284,10 +4437,18 @@ export class QuaEngine {
   }
 
   private resolveStepPoint(step: GameStep): StoryPoint {
-    const current = this.getStoryPoint()
+    const previous = this.getStoryPoint()
     const point = step.metadata?.point
-    const nextContentPackageId = point?.contentPackageId ?? current?.contentPackageId
-    const carryCurrentRequiredPackages = current?.contentPackageId === nextContentPackageId
+    const nextContentPackageId = point?.contentPackageId
+      ?? step.metadata?.runtimePackage?.packageId
+      ?? this.getCallingPackageId()
+      ?? this.runtimeContentManager.getSceneOwnerPackageId(this.getCurrentSceneName() || '')
+    // The story keeps its place in the scene when it moves on to other content, but not
+    // the identity of the script and package it came from.
+    const current = previous && previous.contentPackageId !== nextContentPackageId
+      ? createSceneTargetBasePoint(previous)
+      : previous
+    const carryCurrentRequiredPackages = previous?.contentPackageId === nextContentPackageId
       && !point?.requiredRuntimePackages
       && !step.metadata?.requiredRuntimePackages
     const requiredRuntimePackages = mergeRequiredRuntimePackages(
@@ -4298,6 +4459,7 @@ export class QuaEngine {
     return {
       ...(current || {}),
       ...(point || {}),
+      contentPackageId: nextContentPackageId,
       sceneId: point?.sceneId || current?.sceneId || this.getCurrentSceneName(),
       stepId: step.uuid,
       requiredRuntimePackages: requiredRuntimePackages.length > 0 ? requiredRuntimePackages : undefined,
@@ -4327,6 +4489,11 @@ export class QuaEngine {
 
   getCurrentRuntimePackageId(): string | undefined {
     return this.getStoryPoint()?.contentPackageId
+  }
+
+  /** The package whose code made this call. Package engines answer with their own id. */
+  private getCallingPackageId(): string | undefined {
+    return undefined
   }
 
   private getRequiredRuntimePackagesForCurrentState(
@@ -4439,28 +4606,6 @@ export class QuaEngine {
     return next as T
   }
 
-  private withCurrentRuntimeBackgroundMetadata<T extends BackgroundIntent>(background: T): T {
-    const packageId = this.getCurrentRuntimePackageId()
-    if (!packageId) {
-      return background
-    }
-    const projected = this.withCurrentRuntimeContentMetadata(background)
-    const next: BackgroundIntent = { ...projected }
-    if (projected.video) {
-      next.video = {
-        ...projected.video,
-        metadata: tagUnscopedRuntimeMetadata(projected.video.metadata, packageId),
-      }
-    }
-    if (projected.layers) {
-      next.layers = projected.layers.map(layer => ({
-        ...layer,
-        metadata: tagUnscopedRuntimeMetadata(layer.metadata, packageId),
-      }))
-    }
-    return next as T
-  }
-
   private withCurrentRuntimeContentConfig<T extends Readonly<Record<string, unknown>>>(value: T): Record<string, unknown> {
     const packageId = this.getCurrentRuntimePackageId()
     if (
@@ -4544,7 +4689,7 @@ export class QuaEngine {
 
 function createEngineMutations() {
   return {
-    enterSceneRoute(state: any, payload: { target: SceneChoiceTarget, stack: SuspendedScene[], point: StoryPoint, view?: SuspendedScene['view'], overlay: boolean }) {
+    enterSceneRoute(state: any, payload: { target: SceneChoiceTarget, stack: SuspendedScene[], point: StoryPoint, view?: SuspendedScene['view'], replacedBackgrounds?: ReplacedBackgrounds, overlay: boolean }) {
       const { runtime, view } = state.engine
       runtime.sceneRoute = payload.target
       runtime.sceneStack = payload.stack
@@ -4552,6 +4697,7 @@ function createEngineMutations() {
       runtime.currentStepId = payload.point.stepId
       runtime.currentCheckpointId = undefined
       runtime.gameOver = undefined
+      runtime.replacedBackgrounds = payload.replacedBackgrounds
       const initial = createInitialEngineState().view
       state.engine.view = {
         ...view,
@@ -4638,6 +4784,11 @@ function createEngineMutations() {
       }
       delete runtimePackages[packageId]
       state.engine.runtime.runtimePackages = runtimePackages
+    },
+    setRuntimeSessionState(state: any, payload: RuntimeSessionState & { runtimePackages: RuntimePackageStateRecord[] }) {
+      state.engine.runtime.runtimePackages = Object.fromEntries(payload.runtimePackages.map(item => [item.id, cloneUnknownValue(item)]))
+      state.engine.runtime.disabledTargets = cloneUnknownValue(payload.disabledTargets)
+      state.engine.runtime.faults = cloneUnknownValue(payload.faults)
     },
     markRuntimeMigrationApplied(state: any, migrationKey: string) {
       state.engine.runtime.appliedRuntimeMigrations = Array.from(new Set([
@@ -4812,10 +4963,12 @@ function createEngineMutations() {
     setUiVisible(state: any, visible: boolean) {
       state.engine.view.ui = { ...state.engine.view.ui, visible }
     },
-    upsertUiOverlay(state: any, payload: { elementId: string, config?: Record<string, unknown> }) {
+    upsertUiOverlay(state: any, payload: { elementId: string, config?: Record<string, unknown>, contentPackageId?: string }) {
+      const existing = state.engine.view.ui.overlays?.[payload.elementId]
+      const config = payload.config || {}
       const overlays = {
         ...(state.engine.view.ui.overlays || {}),
-        [payload.elementId]: payload.config || {},
+        [payload.elementId]: existing ? editRecord(existing, config, payload.contentPackageId) : config,
       }
       state.engine.view.ui = {
         ...state.engine.view.ui,
@@ -4845,19 +4998,23 @@ function createEngineMutations() {
     removeUiOverlaysByRuntimePackage(state: any, packageId: string) {
       const overlays = { ...(state.engine.view.ui.overlays || {}) }
       for (const [elementId, config] of Object.entries(overlays)) {
-        if (recordRequiresPackage(config, packageId)) {
+        const restored = revertRuntimePackageRecordEdits(config as Record<string, unknown>, packageId)
+        if (recordRequiresPackage(restored, packageId))
           delete overlays[elementId]
-        }
+        else
+          overlays[elementId] = restored
       }
       state.engine.view.ui = {
         ...state.engine.view.ui,
         overlays,
       } satisfies UiIntent
     },
-    upsertEffect(state: any, payload: EffectIntent) {
+    upsertEffect(state: any, payload: { effect: EffectIntent, contentPackageId?: string }) {
+      const { effect } = payload
+      const existing = state.engine.view.effects.find((item: EffectIntent) => item.id === effect.id)
       state.engine.view.effects = [
-        ...state.engine.view.effects.filter((effect: EffectIntent) => effect.id !== payload.id),
-        payload,
+        ...state.engine.view.effects.filter((item: EffectIntent) => item !== existing),
+        existing ? editEffect(existing, effect, payload.contentPackageId) : effect,
       ]
     },
     removeEffect(state: any, id: string) {
@@ -4867,36 +5024,24 @@ function createEngineMutations() {
       state.engine.view.effects = []
     },
     removeEffectsByRuntimePackage(state: any, packageId: string) {
-      state.engine.view.effects = (state.engine.view.effects || []).filter((effect: EffectIntent) =>
-        !recordRequiresPackage(effect.options, packageId),
-      )
+      state.engine.view.effects = (state.engine.view.effects || [])
+        .map((effect: EffectIntent) => revertEffectEdits(effect, packageId))
+        .filter((effect: EffectIntent) => !recordRequiresPackage(effect.options, packageId))
     },
-    setBackground(state: any, payload?: BackgroundIntent) {
-      state.engine.view.background = payload
+    setBackground(state: any, payload: { background?: BackgroundIntent, replaced?: ReplacedBackgrounds }) {
+      state.engine.view.background = payload.background
+      state.engine.runtime.replacedBackgrounds = payload.replaced
     },
     clearBackgroundByRuntimePackage(state: any, packageId: string) {
-      const background = state.engine.view.background as BackgroundIntent | undefined
-      if (!background) {
-        return
-      }
-      if (recordOwnedByPackage(background.metadata, packageId) || recordRequiresPackage(background.video?.metadata, packageId)) {
-        state.engine.view.background = undefined
-        return
-      }
-      if (background.mode === 'layered' && background.layers?.length) {
-        const layers = background.layers.filter(layer => !recordRequiresPackage(layer.metadata, packageId))
-        if (layers.length !== background.layers.length) {
-          state.engine.view.background = {
-            ...background,
-            layers,
-            metadata: removeRuntimePackageFromMetadata(background.metadata, packageId),
-          }
-          return
-        }
-      }
-      if (recordRequiresPackage(background.metadata, packageId)) {
-        state.engine.view.background = undefined
-      }
+      const { runtime, view } = state.engine as EngineState
+      const { background, replaced } = withdrawBackground(
+        view.background,
+        runtime.replacedBackgrounds,
+        packageId,
+        id => runtime.runtimePackages[id]?.state === 'active',
+      )
+      view.background = background
+      runtime.replacedBackgrounds = replaced
     },
     upsertAnimation(state: any, payload: ActiveAnimationProjection) {
       const animations = state.engine.view.animations || []
@@ -4959,27 +5104,30 @@ function createEngineMutations() {
         !recordRequiresPackage(choice.metadata, packageId),
       )
     },
-    upsertCharacter(state: any, payload: CharacterIntent) {
-      const characters = [...state.engine.view.characters]
-      const index = characters.findIndex((character: CharacterIntent) => character.id === payload.id)
-      const next = {
-        ...(index === -1 ? {} : characters[index]),
-        ...payload,
-        name: payload.name || payload.id,
-        visible: payload.visible !== false,
+    upsertCharacter(state: any, payload: { character: CharacterIntent, contentPackageId?: string }) {
+      const characters: CharacterIntent[] = [...state.engine.view.characters]
+      const index = characters.findIndex(character => character.id === payload.character.id)
+      const existing = characters[index]
+      const next: CharacterIntent = {
+        ...existing,
+        ...payload.character,
+        name: payload.character.name || payload.character.id,
+        visible: payload.character.visible !== false,
       }
-      if (index === -1) {
-        characters.push(next)
+      if (existing) {
+        characters[index] = editContent(existing, next, payload.contentPackageId)
       }
       else {
-        characters[index] = next
+        characters.push(payload.contentPackageId
+          ? { ...next, metadata: mergeRuntimePackageMetadata(next.metadata, payload.contentPackageId) }
+          : next)
       }
       state.engine.view.characters = characters
     },
     removeCharactersByRuntimePackage(state: any, packageId: string) {
-      state.engine.view.characters = (state.engine.view.characters || []).filter((character: CharacterIntent) =>
-        !recordRequiresPackage(character.metadata, packageId),
-      )
+      state.engine.view.characters = (state.engine.view.characters || [])
+        .map((character: CharacterIntent) => revertRuntimePackageEdits(character, packageId))
+        .filter((character: CharacterIntent) => !recordRequiresPackage(character.metadata, packageId))
     },
     hideCharacter(state: any, id: string) {
       state.engine.view.characters = state.engine.view.characters.map((character: CharacterIntent) =>
@@ -4987,45 +5135,27 @@ function createEngineMutations() {
       )
     },
     moveCharacter(state: any, payload: { id: string, position: CharacterIntent['position'], contentPackageId?: string }) {
-      state.engine.view.characters = state.engine.view.characters.map((character: CharacterIntent) =>
-        character.id === payload.id
-          ? {
-              ...character,
-              position: payload.position,
-              metadata: payload.contentPackageId
-                ? mergeRuntimePackageMetadata(character.metadata, payload.contentPackageId)
-                : character.metadata,
-            }
-          : character,
-      )
+      editCharacter(state, payload, { position: payload.position })
     },
     setCharacterExpression(state: any, payload: { id: string, expression?: string, contentPackageId?: string }) {
-      state.engine.view.characters = state.engine.view.characters.map((character: CharacterIntent) =>
-        character.id === payload.id
-          ? {
-              ...character,
-              expression: payload.expression,
-              metadata: payload.contentPackageId
-                ? mergeRuntimePackageMetadata(character.metadata, payload.contentPackageId)
-                : character.metadata,
-            }
-          : character,
-      )
+      editCharacter(state, payload, { expression: payload.expression })
     },
     setCharacterSprite(state: any, payload: { id: string, sprite?: string, contentPackageId?: string }) {
-      state.engine.view.characters = state.engine.view.characters.map((character: CharacterIntent) =>
-        character.id === payload.id
-          ? {
-              ...character,
-              sprite: payload.sprite,
-              metadata: payload.contentPackageId
-                ? mergeRuntimePackageMetadata(character.metadata, payload.contentPackageId)
-                : character.metadata,
-            }
-          : character,
-      )
+      editCharacter(state, payload, { sprite: payload.sprite })
     },
   }
+}
+
+function editCharacter(
+  state: any,
+  target: { id: string, contentPackageId?: string },
+  patch: Partial<CharacterIntent>,
+): void {
+  state.engine.view.characters = state.engine.view.characters.map((character: CharacterIntent) =>
+    character.id === target.id
+      ? editContent(character, { ...character, ...patch }, target.contentPackageId)
+      : character,
+  )
 }
 
 function resolveFlowControlAdvancePlan(flowControl: ViewFlowControlProjection): FlowControlAdvancePlan | undefined {
@@ -5473,7 +5603,6 @@ function createStoryPointReadKey(point: StoryPoint | undefined): string | undefi
     'sceneId',
     'contentPackageId',
     'scriptModuleId',
-    'scriptModuleVersion',
     'laneId',
     'routeId',
     'timelineId',
@@ -5537,13 +5666,6 @@ function isRollbackStoreSaveDataRecord(value: unknown): value is Record<string, 
     }
     return 'state' in item && Array.isArray((item as { snapshots?: unknown }).snapshots)
   })
-}
-
-function getMetadataRequiredRuntimePackages(metadata?: Record<string, unknown>): string[] {
-  const value = metadata?.requiredRuntimePackages
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string' && item.length > 0)
-    : []
 }
 
 function normalizeChoiceMetadata(choice: ChoiceIntent): Record<string, unknown> | undefined {
@@ -5624,41 +5746,8 @@ function getChoiceMetadataTarget(metadata: Readonly<Record<string, unknown>> | u
   return isChoiceTarget(target) ? target : undefined
 }
 
-function getRecordRuntimePackages(value: unknown): string[] {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return []
-  }
-  const record = value as Record<string, unknown>
-  return mergeRequiredRuntimePackages(
-    typeof record.contentPackageId === 'string' ? [record.contentPackageId] : [],
-    typeof record.runtimePackageId === 'string' ? [record.runtimePackageId] : [],
-    getMetadataRequiredRuntimePackages(record),
-  )
-}
-
 function getAssetRuntimePackageId(asset: { runtimePackageId?: string, bundleName?: string }): string | undefined {
   return asset.runtimePackageId || (asset.bundleName?.startsWith('runtime.') ? asset.bundleName : undefined)
-}
-
-function recordRequiresPackage(value: unknown, packageId: string): boolean {
-  return collectRuntimePackagesFromUnknown(value).includes(packageId)
-}
-
-function recordOwnedByPackage(value: unknown, packageId: string): boolean {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return false
-  }
-  const record = value as Record<string, unknown>
-  if (record.contentPackageId !== packageId) {
-    return false
-  }
-  const nestedPackages = mergeRequiredRuntimePackages(
-    ...Object.entries(record)
-      .filter(([key]) => key !== 'contentPackageId' && key !== 'requiredRuntimePackages' && key !== 'revision')
-      .map(([, item]) => collectRuntimePackagesFromUnknown(item)),
-  )
-  return nestedPackages.every(nestedPackage => nestedPackage === packageId)
-    && recordHasNoPackageIndependentCollections(record)
 }
 
 function recordRemovableByRuntimePackage(value: unknown, packageId: string): boolean {
@@ -5673,41 +5762,6 @@ function recordRemovableByRuntimePackage(value: unknown, packageId: string): boo
     && recordHasNoPackageIndependentCollections(record)
 }
 
-function recordHasNoPackageIndependentCollections(record: Record<string, unknown>): boolean {
-  return Object.entries(record)
-    .filter(([key]) => key !== 'contentPackageId' && key !== 'requiredRuntimePackages')
-    .every(([, value]) => !containsRecordWithoutRuntimePackage(value))
-}
-
-function containsRecordWithoutRuntimePackage(value: unknown, seen = new Set<object>()): boolean {
-  if (!value || typeof value !== 'object') {
-    return false
-  }
-  if (seen.has(value)) {
-    return false
-  }
-  seen.add(value)
-
-  if (Array.isArray(value)) {
-    return value.some(item => containsRecordWithoutRuntimePackage(item, seen))
-  }
-
-  const record = value as Record<string, unknown>
-  if (isProjectionRecord(record) && getRecordRuntimePackages(record).length === 0) {
-    return true
-  }
-  return Object.values(record).some(item => containsRecordWithoutRuntimePackage(item, seen))
-}
-
-function isProjectionRecord(record: Record<string, unknown>): boolean {
-  return 'id' in record
-    || 'assetKey' in record
-    || 'assetName' in record
-    || 'metadata' in record
-    || 'contentPackageId' in record
-    || 'requiredRuntimePackages' in record
-}
-
 function shouldTagPluginProjectionWithRuntimePackage(value: unknown): value is Readonly<Record<string, unknown>> {
   return Boolean(value)
     && typeof value === 'object'
@@ -5715,7 +5769,7 @@ function shouldTagPluginProjectionWithRuntimePackage(value: unknown): value is R
     && collectRuntimePackagesFromUnknown(value).length === 0
 }
 
-function createRuntimePackageEngineFacade(engine: QuaEngine, packageId: string): QuaEngineInterface {
+function createRuntimePackageEngineFacade(engine: QuaEngine, packageId: string, journal?: RuntimeStateJournal): QuaEngineInterface {
   const scopedTimers = engine.createScopedPackageTimers(packageId)
   const scopedPipeline = engine.createScopedPackagePipeline(packageId)
   const assertSaveAllowed = () => {
@@ -5749,11 +5803,19 @@ function createRuntimePackageEngineFacade(engine: QuaEngine, packageId: string):
 
   const facade = new Proxy(engine as unknown as QuaEngineInterface, {
     get(target, property, receiver) {
-      if (property === 'getCurrentRuntimePackageId') {
+      if (property === 'getCurrentRuntimePackageId' || property === 'getCallingPackageId') {
         return () => packageId
       }
       if (property === 'getRuntimePackageEngine') {
         return () => facade
+      }
+      // Engine methods called through this facade write to `this.store`. `getStore()` still
+      // returns the real store because plugins use it as an identity key.
+      if (property === 'store' && journal) {
+        return journal.store
+      }
+      if (property === 'getStore' && journal) {
+        return () => engine.getStore()
       }
       if (property === 'timers') {
         return scopedTimers
@@ -5762,7 +5824,7 @@ function createRuntimePackageEngineFacade(engine: QuaEngine, packageId: string):
         return () => scopedPipeline
       }
       if (property === 'defineScope') {
-        return (scopeId: string, options: DefineScopeOptions<any>) => engine.defineScope(scopeId, options, packageId)
+        return (scopeId: string, options: DefineScopeOptions<any>) => engine.defineScope.call(receiver, scopeId, options, packageId)
       }
       if (property === 'getScopeState') {
         return (scopeId: string) => engine.getScopeState(scopeId, packageId)
@@ -5771,13 +5833,13 @@ function createRuntimePackageEngineFacade(engine: QuaEngine, packageId: string):
         return (scopeId: string, path: string) => engine.getScopeValue(scopeId, path, packageId)
       }
       if (property === 'setScopeState') {
-        return (scopeId: string, next: any) => engine.setScopeState(scopeId, next, packageId)
+        return (scopeId: string, next: any) => engine.setScopeState.call(receiver, scopeId, next, packageId)
       }
       if (property === 'patchScopeState') {
-        return (scopeId: string, patch: any) => engine.patchScopeState(scopeId, patch, packageId)
+        return (scopeId: string, patch: any) => engine.patchScopeState.call(receiver, scopeId, patch, packageId)
       }
       if (property === 'appendScopeEntry') {
-        return (scopeId: string, field: string, item: any) => engine.appendScopeEntry(scopeId, field, item, packageId)
+        return (scopeId: string, field: string, item: any) => engine.appendScopeEntry.call(receiver, scopeId, field, item, packageId)
       }
       if (property === 'onScopeChange') {
         return (scopeId: string, listener: any) => engine.onScopeChange(scopeId, listener, packageId)
@@ -5823,89 +5885,6 @@ function createRuntimePackageEngineFacade(engine: QuaEngine, packageId: string):
     },
   })
   return facade
-}
-
-function mergeRuntimePackageMetadata(
-  metadata: Readonly<Record<string, unknown>> | undefined,
-  packageId: string,
-): Record<string, unknown> {
-  const next = metadata ? cloneUnknownRecord(metadata) : {}
-  const currentPackageId = typeof next.contentPackageId === 'string' ? next.contentPackageId : undefined
-  const requiredRuntimePackages = mergeRequiredRuntimePackages(
-    currentPackageId ? [currentPackageId] : [],
-    getMetadataRequiredRuntimePackages(next),
-    [packageId],
-  )
-
-  if (!currentPackageId) {
-    next.contentPackageId = packageId
-  }
-  else if (currentPackageId !== packageId) {
-    next.requiredRuntimePackages = requiredRuntimePackages
-  }
-  else if (getMetadataRequiredRuntimePackages(next).length > 0) {
-    next.requiredRuntimePackages = requiredRuntimePackages
-  }
-
-  return next
-}
-
-function tagUnscopedRuntimeMetadata(
-  metadata: Readonly<Record<string, unknown>> | undefined,
-  packageId: string,
-): Record<string, unknown> {
-  if (metadata && getRecordRuntimePackages(metadata).length > 0) {
-    return cloneUnknownRecord(metadata)
-  }
-  return mergeRuntimePackageMetadata(metadata, packageId)
-}
-
-function removeRuntimePackageFromMetadata(
-  metadata: Readonly<Record<string, unknown>> | undefined,
-  packageId: string,
-): Record<string, unknown> | undefined {
-  if (!metadata) {
-    return undefined
-  }
-  if (metadata.contentPackageId === packageId) {
-    return undefined
-  }
-  const next = cloneUnknownRecord(metadata)
-  const requiredRuntimePackages = getMetadataRequiredRuntimePackages(next).filter(id => id !== packageId)
-  if (requiredRuntimePackages.length > 0) {
-    next.requiredRuntimePackages = requiredRuntimePackages
-  }
-  else {
-    delete next.requiredRuntimePackages
-  }
-  return Object.keys(next).length > 0 ? next : undefined
-}
-
-function collectRuntimePackagesFromUnknown(value: unknown, seen = new Set<object>()): string[] {
-  if (!value || typeof value !== 'object') {
-    return []
-  }
-  if (seen.has(value)) {
-    return []
-  }
-  seen.add(value)
-
-  const packages = new Set(getRecordRuntimePackages(value))
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      for (const packageId of collectRuntimePackagesFromUnknown(item, seen)) {
-        packages.add(packageId)
-      }
-    }
-    return [...packages]
-  }
-
-  for (const item of Object.values(value as Record<string, unknown>)) {
-    for (const packageId of collectRuntimePackagesFromUnknown(item, seen)) {
-      packages.add(packageId)
-    }
-  }
-  return [...packages]
 }
 
 function collectCheckpointIdsFromUnknown(value: unknown, output: Set<string>, seen = new Set<object>()): void {
@@ -5967,14 +5946,6 @@ function createCheckpointMetadata(
   return Object.keys(next).length > 0 ? next : undefined
 }
 
-function mergeRequiredRuntimePackages(...groups: Array<readonly string[] | undefined>): string[] {
-  return Array.from(new Set(groups.flatMap(group => group || []).filter(Boolean)))
-}
-
-function cloneUnknownRecord<T extends Readonly<Record<string, unknown>>>(value: T): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cloneUnknownValue(item)]))
-}
-
 function cloneRuntimeLocalePack(
   localePack: RuntimePackageStateRecord['localePack'] | undefined,
 ): RuntimePackageStateRecord['localePack'] | undefined {
@@ -5986,16 +5957,6 @@ function cloneRuntimeLocalePack(
         fallbackLocales: localePack.fallbackLocales ? [...localePack.fallbackLocales] : undefined,
       }
     : undefined
-}
-
-function cloneUnknownValue(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(cloneUnknownValue)
-  }
-  if (value && typeof value === 'object') {
-    return cloneUnknownRecord(value as Readonly<Record<string, unknown>>)
-  }
-  return value
 }
 
 function createSerializableErrorSummary(error: unknown): Record<string, unknown> {

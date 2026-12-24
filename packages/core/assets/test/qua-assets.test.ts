@@ -1,6 +1,6 @@
-import type { AssetProvider, AssetRuntimeAdapter, BundleManifest } from '../src/types'
+import type { AssetChange, AssetProvider, AssetRuntimeAdapter, BundleManifest } from '../src/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryAssetStorage, QuaAssets } from '../src'
+import { isAssetAffectedByChange, MemoryAssetStorage, QuaAssets } from '../src'
 
 describe('quaAssets core runtime', () => {
   let adapter: AssetRuntimeAdapter
@@ -254,6 +254,29 @@ describe('quaAssets core runtime', () => {
     expect(await assets.translate('missing', { missing: 'key' })).toBe('missing')
   })
 
+  it('does not keep runtime packages mounted when a session ends without unloading them', async () => {
+    const pack = (manifest: BundleManifest, content: string) => createQpkBundle(manifest, new Map([['data/shared.txt', utf8(content)]]))
+    const base = { ...createDynamicManifest('main', '', 0, { locales: ['default'], version: 1 }), runtimePackage: undefined }
+    const generated = pack(createDynamicManifest('gen', 'runtime.gen', 10, { locales: ['default'], version: 1 }), 'generated')
+    const adapter = createAdapter({ files: { 'main.qpk': pack(base, 'base') } })
+    const startSession = async () => {
+      const assets = new QuaAssets({ endpoint: '', adapter })
+      await assets.initialize()
+      await assets.loadBundle('main.qpk')
+      return assets
+    }
+
+    const first = await startSession()
+    await first.loadDynamicBundleFromBytes(generated, 'gen.qpk')
+    await expect(first.getText('data', 'shared.txt')).resolves.toBe('generated')
+
+    const second = await startSession()
+    await expect(second.getText('data', 'shared.txt')).resolves.toBe('base')
+    expect((await second.getMountedBundles()).map(bundle => bundle.name)).toEqual(['main'])
+    await second.loadDynamicBundleFromBytes(generated, 'gen.qpk')
+    await expect(second.getText('data', 'shared.txt')).resolves.toBe('generated')
+  })
+
   it('mounts dynamic QPK bundles side by side and resolves by priority before locale fallback', async () => {
     const lowManifest = createDynamicManifest('low', 'runtime.low', 1, {
       locales: ['zh-cn'],
@@ -300,10 +323,18 @@ describe('quaAssets core runtime', () => {
     await assets.unloadDynamicBundle('runtime.high')
 
     expect(await assets.getText('data', 'shared.txt')).toBe('low-localized')
-    expect(changed).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'removed',
-      assetId: 'high@1#test:default:data:data/shared.txt',
-    }))
+    const changes = changed.mock.calls.map(([change]) => change as AssetChange)
+    expect(changes.map(({ type, assetId }) => [type, assetId])).toEqual([
+      ['added', 'bundle:low@1#test'],
+      ['added', 'bundle:high@1#test'],
+      ['removed', 'bundle:high@1#test'],
+    ])
+    for (const change of changes) {
+      expect(isAssetAffectedByChange(change, 'data', 'shared.txt')).toBe(true)
+      expect(isAssetAffectedByChange(change, 'data', 'data/shared.txt')).toBe(true)
+      expect(isAssetAffectedByChange(change, 'images', 'shared.txt')).toBe(false)
+      expect(isAssetAffectedByChange(change, 'data', 'other.txt')).toBe(false)
+    }
     expect(unloaded).toHaveBeenCalledWith({ packageId: 'runtime.high', bundleName: 'high' })
   })
 
@@ -431,7 +462,14 @@ describe('quaAssets core runtime', () => {
     await expect(assets.getText('data', 'old.txt', { bundleName: 'runtime' })).rejects.toThrow('Asset not found')
     expect(changed).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removed' }))
 
+    // The version it takes over from loses its own files, so those count as changed too.
+    expect(isAssetAffectedByChange(changed.mock.calls.at(-1)![0], 'data', 'old.txt')).toBe(true)
+
     await assets.loadDynamicBundle('runtime-a.qpk')
+    expect(changed).toHaveBeenCalledTimes(3)
+    await assets.loadDynamicBundle('runtime-a.qpk')
+    // Mounting the active version again changes nothing.
+    expect(changed).toHaveBeenCalledTimes(3)
     expect(await assets.getText('data', 'shared.txt', { bundleName: 'runtime' })).toBe('first')
     expect(await assets.getText('data', 'old.txt', { bundleName: 'runtime' })).toBe('old')
     expect(await assets.getText('data', 'shared.txt', { bundleVersionKey: second.bundleVersionKey })).toBe('replacement')
@@ -561,6 +599,48 @@ describe('quaAssets core runtime', () => {
     const bundles = await adapterWithBundles.storage.getAllBundles()
     expect(bundles.map(bundle => bundle.versionKey).sort()).toEqual(['main@1#base', 'main@2#test'])
     expect((await assets.getBundleManifest('main'))?.assets.data?.['data/folder-a/same.txt']).toBeUndefined()
+  })
+
+  it('patches a file that serves several locales for each of them and reports the new version', async () => {
+    const shared = (hash: string, version: number) => ({ ...createDataAsset('shared.txt', hash, version), locales: ['en', 'ja'] })
+    const adapterWithBundles = createAdapter({
+      files: {
+        'https://cdn.example.com/main.qpk': createQpkBundle(createManifest({
+          name: 'main',
+          bundleVersion: 1,
+          buildNumber: 'base',
+          locales: ['en', 'ja'],
+          assets: { data: { 'shared.txt': shared('hash-a', 1) } },
+        }), new Map([['assets/data/shared.txt', utf8('a')]])),
+        'https://cdn.example.com/main.patch.qpk': createQpkBundle(createManifest({
+          name: 'main-patch',
+          isPatch: true,
+          fromVersion: 1,
+          toVersion: 2,
+          compatibility: { minGameVersion: '1.0.0' },
+          locales: ['en', 'ja'],
+          assets: { data: { 'shared.txt': shared('hash-b', 2) } },
+          changes: {
+            added: [],
+            modified: [{ path: 'data/shared.txt', operation: 'modified', oldHash: 'hash-a', newHash: 'hash-b', newVersion: 2 }],
+            deleted: [],
+          },
+        }), new Map([['assets/data/shared.txt', utf8('b')]])),
+      },
+    })
+    assets = new QuaAssets({ endpoint: 'https://cdn.example.com', adapter: adapterWithBundles, appVersion: '1.0.0' })
+    await assets.initialize()
+    await assets.loadBundle('main.qpk')
+    const applied = vi.fn()
+    assets.on('patch:applied', applied)
+
+    await expect(assets.applyPatch('main.patch.qpk', 'main')).resolves.toMatchObject({ success: true, errors: [] })
+
+    const records = await adapterWithBundles.storage.findAssets({ bundleName: 'main', bundleVersionKey: 'main@2#test' })
+    expect(records.map(asset => asset.locale).sort()).toEqual(['en', 'ja'])
+    expect((await assets.getBundleManifest('main'))?.assets.data?.['data/shared.txt']?.locales).toEqual(['en', 'ja'])
+    expect(applied).toHaveBeenCalledWith({ bundleName: 'main', fromVersion: 1, toVersion: 2 })
+    expect(assets.getBundleStatus('main')?.version).toBe(2)
   })
 
   it('does not mutate active bundle assets when patch precheck fails', async () => {

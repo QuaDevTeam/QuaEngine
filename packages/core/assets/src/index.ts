@@ -1,3 +1,4 @@
+export { isAssetAffectedByChange } from './asset-change'
 export { AssetManager } from './asset-manager'
 
 export {
@@ -82,6 +83,7 @@ export type {
   AssetCacheStats,
   AssetChange,
   AssetChangeListener,
+  AssetChangeTarget,
   AssetChangeType,
   AssetCodec,
   AssetCrypto,

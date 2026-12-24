@@ -1202,6 +1202,32 @@ describe('quaEngine runtime architecture', () => {
     })
   })
 
+  it('resolves story assets from the base game when the package does not bundle them', async () => {
+    const base = createRuntimeBundleManifest({ id: 'base.game', version: '1.0.0' })
+    delete base.runtimePackage
+    base.name = 'base'
+    base.assets.images = { 'shared.png': createImageAssetInfo('shared.png') }
+    const engine = new QuaEngine({
+      assets: {
+        endpoint: 'https://cdn.example.com',
+        adapter: createMemoryAdapter({
+          'https://cdn.example.com/base.qpk': createQpkBundle(base, new Map([['assets/images/shared.png', utf8('BASE')]])),
+        }),
+      },
+      store: { storage: { backend: MemoryBackend } },
+      trustPolicy: { allowUnsignedInDevelopment: true },
+    })
+    await engine.init()
+    await engine.getAssets().loadBundle('base.qpk')
+    await engine.loadRuntimePackage(createQpkBundle(createRuntimeBundleManifest({ id: 'runtime.reuse', version: '1.0.0' }), new Map()))
+
+    const resolved = await engine.resolveStoryAssetRef({ type: 'images', name: 'shared.png', runtimePackageId: 'runtime.reuse' })
+
+    expect(new TextDecoder().decode(resolved.asset.data)).toBe('BASE')
+    expect(resolved.requiredRuntimePackages).toEqual(['runtime.reuse'])
+    await expect(engine.resolveStoryAssetRef({ type: 'images', name: 'missing.png', runtimePackageId: 'runtime.reuse' })).rejects.toMatchObject({ code: 'ASSET_NOT_FOUND' })
+  })
+
   it('rolls back statements through silent replay and emits only the final projection', async () => {
     const engine = createEngine()
     await engine.init()
@@ -2501,7 +2527,7 @@ describe('quaEngine runtime architecture', () => {
     await expect(engine.getAssets().getText('scripts', 'scene.js', { bundleName: 'runtime.future' })).rejects.toThrow('Asset not found')
   })
 
-  it('loads runtime packages when the app version satisfies minGameVersion', async () => {
+  it.each(['engine', 'assets'])('loads runtime packages when the app version of the %s config satisfies minGameVersion', async (config) => {
     const manifest = createRuntimeBundleManifest({
       id: 'runtime.compatible',
       version: '1.0.0',
@@ -2512,8 +2538,9 @@ describe('quaEngine runtime architecture', () => {
       ['assets/scripts/scene.js', utf8('export default function createQuaScript() {}')],
     ]))
     const engine = new QuaEngine({
-      appVersion: '1.1.0',
+      appVersion: config === 'engine' ? '1.1.0' : undefined,
       assets: {
+        appVersion: config === 'assets' ? '1.1.0' : undefined,
         endpoint: 'https://cdn.example.com',
         adapter: createMemoryAdapter({
           'https://cdn.example.com/compatible.qpk': qpk,
@@ -3082,10 +3109,10 @@ describe('quaEngine runtime architecture', () => {
       id: 'Alice',
       sprite: 'alice/base.png',
       expression: 'happy',
-      metadata: {
+      metadata: expect.objectContaining({
         contentPackageId: 'runtime.scene.visual.a',
         requiredRuntimePackages: ['runtime.scene.visual.a', 'runtime.scene.visual.b'],
-      },
+      }),
     }))
     expect(engine.getViewState().background).toEqual(expect.objectContaining({
       mode: 'layered',

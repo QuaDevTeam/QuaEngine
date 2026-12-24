@@ -51,6 +51,15 @@ interface RollbackControllerCallbacks {
   emitFinalProjection: (point: StoryPoint) => Promise<void>
   hydrateCheckpoints: (checkpoints: EngineCheckpoint[], currentCheckpointId?: string) => void
   getProtectedCheckpointIds?: () => ReadonlySet<string>
+  /** Called before stored state is replaced. The returned callback runs right after. */
+  prepareStateRestore?: () => () => Promise<void>
+  canProvideRuntimePackages?: (packageIds: readonly string[]) => boolean
+}
+
+interface RollbackPlan {
+  anchor: RollbackAnchor
+  replayEntries: RollbackEntry[]
+  requiredRuntimePackages: string[]
 }
 
 interface ReplayState {
@@ -75,6 +84,9 @@ export interface SerializedRollbackJournal {
   currentSegmentId?: string
   fixedUntilEntryIndex?: number
 }
+
+/** Ids of `createSnapshotSet()`, with the store name appended when several stores take part. */
+const SNAPSHOT_SET_ID = /:set:\d+(?::[\w.:-]+)?$/
 
 export class RollbackController {
   private readonly stores = new Map<string, QuaStore>()
@@ -300,13 +312,30 @@ export class RollbackController {
     }))
   }
 
+  /**
+   * Picks the snapshots a save needs. Persistent storage also keeps those of sessions that
+   * ended without cleaning up; nothing can return to them. Other snapshots are not ours to drop.
+   */
+  createSnapshotFilter(storeName: string, checkpoints: readonly EngineCheckpoint[] = []): (snapshotId: string) => boolean {
+    const used = new Set<string>()
+    for (const anchor of this.journal.anchors)
+      used.add(anchor.snapshotSet.storeSnapshots[storeName])
+    for (const checkpoint of [...checkpoints, ...this.checkpoints.values()]) {
+      used.add(checkpoint.snapshotId)
+      const set = checkpoint.metadata?.rollbackSnapshotSet as RollbackSnapshotSet | undefined
+      if (set?.storeSnapshots?.[storeName])
+        used.add(set.storeSnapshots[storeName])
+    }
+    return snapshotId => used.has(snapshotId) || !SNAPSHOT_SET_ID.test(snapshotId)
+  }
+
   async exportStoreSaveData(primaryStoreName: string): Promise<Record<string, RollbackStoreSaveData>> {
     const output: Record<string, RollbackStoreSaveData> = {}
     for (const [name, store] of this.stores.entries()) {
       if (name === primaryStoreName) {
         continue
       }
-      output[name] = await getStoreSaveDataExporter(store)()
+      output[name] = await store.exportSaveData({ includeSnapshot: this.createSnapshotFilter(name) })
     }
     return output
   }
@@ -376,13 +405,23 @@ export class RollbackController {
       .filter(entry =>
         entry.entryIndex < this.journal.cursor
         && entry.segmentId === current.segmentId
-        && entry.replayable,
+        && this.isReachable(entry),
       )
       .map(toTargetInfo)
   }
 
   canRollback(): boolean {
-    return this.getTargets().length > 0
+    const current = this.currentEntry()
+    if (!current) {
+      return false
+    }
+    for (let index = this.journal.cursor - 1; index >= 0; index--) {
+      const entry = this.journal.entries[index]
+      if (entry && entry.segmentId === current.segmentId && this.isReachable(entry)) {
+        return true
+      }
+    }
+    return false
   }
 
   canRollForward(): boolean {
@@ -480,14 +519,11 @@ export class RollbackController {
       throw new Error(`Rollback target "${targetEntry.stepId}" is outside the current rollback boundary.`)
     }
 
-    const anchor = this.findNearestAnchor(targetIndex)
-    if (!anchor) {
+    const plan = this.planRollback(targetIndex)
+    if (!plan) {
       throw new Error(`Rollback target "${targetEntry.stepId}" has no retained checkpoint anchor.`)
     }
-    const replayStart = Math.max(0, anchor.replayStartEntryIndex ?? anchor.entryIndex)
-    const replayEntries = replayStart <= targetIndex
-      ? this.journal.entries.slice(replayStart, targetIndex + 1)
-      : []
+    const { anchor, replayEntries } = plan
     const replayInfos = replayEntries.map(toTargetInfo)
     const context: RollbackContext = {
       direction,
@@ -499,13 +535,9 @@ export class RollbackController {
 
     const origin = await this.createSnapshotSet(`rollback-origin:${Date.now()}`)
     try {
-      await this.callbacks.ensureRuntimePackages(mergeStrings(
-        targetEntry.requiredRuntimePackages,
-        ...replayEntries.map(entry => entry.requiredRuntimePackages),
-        anchor.metadata?.requiredRuntimePackages,
-      ))
+      await this.callbacks.ensureRuntimePackages(plan.requiredRuntimePackages)
       await this.callbacks.notifyRollback('onBeforeRollback', context)
-      await this.restoreSnapshotSet(anchor.snapshotSet)
+      await this.restoreStorySnapshot(anchor.snapshotSet)
       this.hydrateKnownCheckpoints()
       this.replayState = { direction, inputOffset: 0 }
       for (const entry of replayEntries) {
@@ -529,13 +561,64 @@ export class RollbackController {
     }
     catch (error) {
       this.replayState = undefined
-      await this.restoreSnapshotSet(origin)
+      await this.restoreStorySnapshot(origin)
       this.hydrateKnownCheckpoints()
       throw error
     }
     finally {
       await this.deleteSnapshotSet(origin)
     }
+  }
+
+  /**
+   * Restore from the nearest anchor. An anchor saved while a since unloaded package
+   * was active needs that package, so prefer one that can still be restored.
+   */
+  private planRollback(targetIndex: number): RollbackPlan | undefined {
+    const target = this.journal.entries[targetIndex]
+    if (!target) {
+      return undefined
+    }
+    let nearest: RollbackPlan | undefined
+    for (const anchor of this.findAnchors(targetIndex)) {
+      const replayStart = Math.max(0, anchor.replayStartEntryIndex ?? anchor.entryIndex)
+      const replayEntries = replayStart <= targetIndex
+        ? this.journal.entries.slice(replayStart, targetIndex + 1)
+        : []
+      const plan: RollbackPlan = {
+        anchor,
+        replayEntries,
+        requiredRuntimePackages: mergeStrings(
+          target.requiredRuntimePackages,
+          ...replayEntries.map(entry => entry.requiredRuntimePackages),
+          anchor.metadata?.requiredRuntimePackages,
+        ),
+      }
+      if (this.canProvide(plan)) {
+        return plan
+      }
+      nearest ||= plan
+    }
+    return nearest
+  }
+
+  private canProvide(plan: RollbackPlan): boolean {
+    return this.callbacks.canProvideRuntimePackages?.(plan.requiredRuntimePackages) ?? true
+  }
+
+  /** Offer only targets that rollback can restore, including the packages they need. */
+  private isReachable(entry: RollbackEntry): boolean {
+    if (!entry.replayable) {
+      return false
+    }
+    const plan = this.planRollback(entry.entryIndex)
+    return plan !== undefined && this.canProvide(plan)
+  }
+
+  private async restoreStorySnapshot(snapshotSet: RollbackSnapshotSet): Promise<void> {
+    const reconcile = this.callbacks.prepareStateRestore?.()
+    await this.restoreSnapshotSet(snapshotSet)
+    await reconcile?.()
   }
 
   private resolveTargetIndex(
@@ -563,7 +646,7 @@ export class RollbackController {
       index = target
     }
     else if (typeof target === 'string') {
-      index = this.journal.entries.find(entry => entry.stepId === target)?.entryIndex
+      index = this.findEntryIndex(entry => entry.stepId === target, direction)
     }
     else if ('entryIndex' in target || 'point' in target) {
       if (typeof target.entryIndex === 'number') {
@@ -572,12 +655,12 @@ export class RollbackController {
       else {
         const point = target.point
         if (point) {
-          index = this.journal.entries.find(entry => storyPointMatches(entry.point, point))?.entryIndex
+          index = this.findEntryIndex(entry => storyPointMatches(entry.point, point), direction)
         }
       }
     }
     else {
-      index = this.journal.entries.find(entry => storyPointMatches(entry.point, target as StoryPoint))?.entryIndex
+      index = this.findEntryIndex(entry => storyPointMatches(entry.point, target as StoryPoint), direction)
     }
 
     const entry = typeof index === 'number' ? this.journal.entries[index] : undefined
@@ -590,6 +673,21 @@ export class RollbackController {
     }
     if (throwOnMissing) {
       throw new Error(`Unable to resolve ${direction === 'forward' ? 'roll-forward' : 'rollback'} target.`)
+    }
+    return undefined
+  }
+
+  /** Loops visit the same step repeatedly. Pick the visit closest to the current position. */
+  private findEntryIndex(matches: (entry: RollbackEntry) => boolean, direction: 'rollback' | 'forward'): number | undefined {
+    const { entries, cursor } = this.journal
+    if (direction === 'forward') {
+      return entries.find(entry => entry.entryIndex > cursor && matches(entry))?.entryIndex
+    }
+    for (let index = Math.min(cursor, entries.length) - 1; index >= 0; index--) {
+      const entry = entries[index]
+      if (entry && matches(entry)) {
+        return index
+      }
     }
     return undefined
   }
@@ -674,8 +772,13 @@ export class RollbackController {
   }
 
   private insertAnchor(anchor: RollbackAnchor, checkpoint?: EngineCheckpoint): RollbackAnchor {
-    const existing = this.journal.anchors.findIndex(item => item.id === anchor.id)
+    const sameId = this.journal.anchors.find(item => item.id === anchor.id)
     const cloned = cloneRollbackAnchor(anchor)
+    // Step anchors use the step id. A repeated step must not replace the anchor of its earlier visit.
+    if (sameId && sameId.entryIndex !== anchor.entryIndex) {
+      cloned.id = `${anchor.id}#${anchor.entryIndex}`
+    }
+    const existing = this.journal.anchors.findIndex(item => item.id === cloned.id)
     if (existing >= 0) {
       this.journal.anchors[existing] = cloned
     }
@@ -730,6 +833,11 @@ export class RollbackController {
   }
 
   private findNearestAnchor(entryIndex: number): RollbackAnchor | undefined {
+    return this.findAnchors(entryIndex).next().value ?? undefined
+  }
+
+  /** Usable anchors for an entry, nearest first. */
+  private* findAnchors(entryIndex: number): Generator<RollbackAnchor, undefined> {
     const entry = this.journal.entries[entryIndex]
     if (!entry) {
       return undefined
@@ -745,14 +853,14 @@ export class RollbackController {
         && anchor.reason === 'choice'
         && replayStart > entryIndex
       ) {
-        return anchor
+        yield anchor
       }
     }
 
     for (let index = this.journal.anchors.length - 1; index >= 0; index--) {
       const anchor = this.journal.anchors[index]
       if (anchor.replayable !== false && anchor.segmentId === entry.segmentId && anchor.entryIndex <= entryIndex) {
-        return anchor
+        yield anchor
       }
     }
     return undefined
@@ -776,14 +884,20 @@ export class RollbackController {
     this.journal.currentSegmentId = this.currentEntry()?.segmentId
     for (const anchor of removedAnchors) {
       await this.deleteSnapshotSet(anchor.snapshotSet)
-      if (anchor.checkpointId) {
-        this.checkpoints.delete(anchor.checkpointId)
-      }
+      this.deleteAnchorCheckpoint(anchor)
     }
     for (const key of Array.from(this.stepRegistry.keys())) {
       if (key > entryIndex) {
         this.stepRegistry.delete(key)
       }
+    }
+  }
+
+  /** Repeated steps share a checkpoint id. Keep the checkpoint when it belongs to another visit. */
+  private deleteAnchorCheckpoint(anchor: RollbackAnchor): void {
+    const checkpoint = anchor.checkpointId ? this.checkpoints.get(anchor.checkpointId) : undefined
+    if (checkpoint && Object.values(anchor.snapshotSet.storeSnapshots).includes(checkpoint.snapshotId)) {
+      this.checkpoints.delete(checkpoint.id)
     }
   }
 
@@ -810,9 +924,7 @@ export class RollbackController {
     this.journal.anchors = this.journal.anchors.filter(anchor => !removedAnchorIds.has(anchor.id))
     for (const anchor of removedAnchors) {
       await this.deleteSnapshotSet(anchor.snapshotSet)
-      if (anchor.checkpointId && !protectedCheckpointIds.has(anchor.checkpointId)) {
-        this.checkpoints.delete(anchor.checkpointId)
-      }
+      this.deleteAnchorCheckpoint(anchor)
     }
     return true
   }
@@ -1040,10 +1152,6 @@ async function deleteStoreSnapshot(store: QuaStore, snapshotId: string): Promise
     return
   }
   await snapshotStore.deleteSnapshot(snapshotId)
-}
-
-function getStoreSaveDataExporter(store: QuaStore): () => Promise<RollbackStoreSaveData> {
-  return store.exportSaveData.bind(store) as () => Promise<RollbackStoreSaveData>
 }
 
 function getStoreSaveDataImporter(store: QuaStore): (data: RollbackStoreSaveData, options?: { force?: boolean }) => Promise<void> {

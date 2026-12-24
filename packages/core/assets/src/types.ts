@@ -252,10 +252,22 @@ export interface AssetManifestRecord {
 
 export type AssetChangeType = 'added' | 'changed' | 'removed'
 
+export interface AssetChangeTarget {
+  type: AssetType
+  name: string
+  path?: string
+}
+
 export interface AssetChange {
   type: AssetChangeType
+  /** One asset record, `bundle:<version key>` for a whole bundle, or `locale:<locale>`. */
   assetId: string
   record?: AssetManifestRecord
+  /**
+   * Every asset a bundle change covers. Use `isAssetAffectedByChange` to test one
+   * asset; changes without `record` or `assets` can affect any asset.
+   */
+  assets?: readonly AssetChangeTarget[]
   path?: string
   hash?: string
   timestamp: number
@@ -487,6 +499,7 @@ export interface RuntimePackageSceneManifest {
   assetName: string
   exportName?: string
   module?: string
+  variants?: Record<string, RuntimePackageScriptVariantManifest>
   metadata?: Record<string, unknown>
 }
 
@@ -499,6 +512,7 @@ export interface RuntimePackagePluginManifest {
   exportName?: string
   renderer?: string
   dependencies?: string[]
+  variants?: Record<string, RuntimePackageScriptVariantManifest>
   metadata?: Record<string, unknown>
 }
 
@@ -509,6 +523,7 @@ export interface RuntimePackageStoreMigrationManifest {
   assetName: string
   exportName?: string
   dependsOn?: string[]
+  variants?: Record<string, RuntimePackageScriptVariantManifest>
   metadata?: Record<string, unknown>
 }
 
@@ -582,6 +597,7 @@ export interface RuntimePackageUiSurfaceManifest {
   assetName: string
   exportName?: string
   qssAssets?: string[]
+  variants?: Record<string, RuntimePackageScriptVariantManifest>
   slot?: 'overlay' | 'hud' | 'dialog' | 'panel' | 'custom'
   /** Optional cross-package `<UiSlot>` target name when registering a slot contribution surface. */
   slotTarget?: string
