@@ -28,6 +28,56 @@ const NATIVE_RUNTIME_FIELDS = [
   'storeAdapterVersion',
 ] as const satisfies readonly (keyof TargetBundleNativeRuntimeInfo)[]
 
+export const UNSUPPORTED_NATIVE_JSC_VERSION = 'unsupported'
+export const NATIVE_JSC_PROVIDER_PREFIX = 'javascriptcore-'
+export const NATIVE_JSC_BRIDGE_ABI_PREFIX = 'javascriptcore-c-api-'
+
+/**
+ * Extracts the QuaEngine JavaScriptCore bridge ABI tag (e.g.
+ * `"javascriptcore-c-api-1"`) from a `<provider>;<abi>` descriptor.
+ * Underlying WebKit / GTK / bun-webkit engine revisions are diagnostic-only.
+ */
+export function extractNativeJscBridgeAbi(version: string): string | undefined {
+  if (!version || version.trim() !== version || /\s/u.test(version))
+    return undefined
+  const parts = version.split(';')
+  if (parts.length !== 2)
+    return undefined
+  const [provider, abi] = parts
+  if (!provider.startsWith(NATIVE_JSC_PROVIDER_PREFIX) || provider.length <= NATIVE_JSC_PROVIDER_PREFIX.length)
+    return undefined
+  if (!abi.startsWith(NATIVE_JSC_BRIDGE_ABI_PREFIX) || abi.length <= NATIVE_JSC_BRIDGE_ABI_PREFIX.length)
+    return undefined
+  return abi
+}
+
+/**
+ * Checks whether a bundle manifest's `nativeRuntime.jscVersion` is compatible
+ * with the running native host. Enforces JavaScriptCore availability
+ * (`"unsupported"` vs enabled) and the QuaEngine bridge ABI
+ * (`javascriptcore-c-api-*`), without pinning the underlying WebKit revision.
+ */
+export function areNativeJscVersionsCompatible(manifestVersion: string, hostVersion: string): boolean {
+  if (
+    !manifestVersion
+    || !hostVersion
+    || manifestVersion.trim() !== manifestVersion
+    || hostVersion.trim() !== hostVersion
+  ) {
+    return false
+  }
+  if (manifestVersion === UNSUPPORTED_NATIVE_JSC_VERSION || hostVersion === UNSUPPORTED_NATIVE_JSC_VERSION) {
+    return manifestVersion === UNSUPPORTED_NATIVE_JSC_VERSION && hostVersion === UNSUPPORTED_NATIVE_JSC_VERSION
+  }
+  const manifestAbi = extractNativeJscBridgeAbi(manifestVersion)
+  const hostAbi = extractNativeJscBridgeAbi(hostVersion)
+  if (manifestAbi && hostAbi) {
+    return manifestAbi === hostAbi
+  }
+  return manifestVersion === hostVersion
+}
+
+
 export function checkTargetBundleNativeRuntimeInfo(
   manifest: TargetBundleManifest,
   target: QuaTargetBootstrap = manifest.target,

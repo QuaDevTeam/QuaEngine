@@ -1,6 +1,5 @@
 pub mod host;
 pub mod jsc;
-
 #[cfg(feature = "javascriptcore")]
 pub use jsc::{compile_direct_module_bundle, transpile_esm_to_system_js, JavaScriptCoreEvaluator};
 
@@ -19,26 +18,26 @@ pub use host::{
     QUA_RUNTIME_SIGNATURE_RAW_BYTES,
 };
 pub use jsc::{
-    call_jsc_game_step_factory, call_jsc_game_step_run, call_jsc_module_export,
-    dispatch_jsc_pipeline_listener, dispatch_jsc_renderer_intent, evaluate_jsc_module,
-    evaluate_jsc_module_with_registry, is_forbidden_runtime_module_asset_name,
-    jsc_module_namespace_id, jsc_runtime_version, resume_jsc_game_step_run,
-    validate_jsc_evaluation_request, validate_jsc_game_step_factory_call_request,
-    validate_jsc_game_step_resume_request, validate_jsc_game_step_run_request,
-    validate_jsc_module_export_call_request, validate_jsc_pipeline_listener_dispatch_request,
-    JscEvaluationError, JscEvaluationErrorCode, JscEvaluationRequest, JscEvaluationResponse,
-    JscEvaluationResult, JscGameStepCommand, JscGameStepDescriptor, JscGameStepFactoryCallRequest,
-    JscGameStepFactoryCallResponse, JscGameStepFactoryCallResult, JscGameStepHelperCallRequest,
-    JscGameStepPipelineEmitRequest, JscGameStepResumeRequest, JscGameStepRunRequest,
-    JscGameStepRunResponse, JscGameStepRunResult, JscGameStepTranslationRequest,
-    JscGameStepWaitRequest, JscModuleEvaluator, JscModuleExportCallRequest,
-    JscModuleExportCallResponse, JscModuleExportCallResult, JscModuleNamespaceRecord,
-    JscModuleNamespaceRegistry, JscModuleNamespaceSummary, JscPipelineListenerDispatchRequest,
-    JscPipelineListenerDispatchResponse, JscPipelineListenerDispatchResult, JscPipelineMessage,
-    JscPipelineSubscriptionChange, JscPipelineSubscriptionOperation,
-    JscRendererIntentDispatchResult, JscRendererIntentHost, JscRuntimeModuleKind,
-    JscRuntimeModuleRecord, JscSandboxLimits, UnsupportedJscModuleEvaluator,
-    UNSUPPORTED_JSC_VERSION,
+    are_jsc_runtime_versions_compatible, call_jsc_game_step_factory, call_jsc_game_step_run,
+    call_jsc_module_export, dispatch_jsc_pipeline_listener, dispatch_jsc_renderer_intent,
+    evaluate_jsc_module, evaluate_jsc_module_with_registry, extract_jsc_bridge_abi,
+    is_forbidden_runtime_module_asset_name, jsc_module_namespace_id, jsc_runtime_version,
+    resume_jsc_game_step_run, validate_jsc_evaluation_request,
+    validate_jsc_game_step_factory_call_request, validate_jsc_game_step_resume_request,
+    validate_jsc_game_step_run_request, validate_jsc_module_export_call_request,
+    validate_jsc_pipeline_listener_dispatch_request, JscEvaluationError, JscEvaluationErrorCode,
+    JscEvaluationRequest, JscEvaluationResponse, JscEvaluationResult, JscGameStepCommand,
+    JscGameStepDescriptor, JscGameStepFactoryCallRequest, JscGameStepFactoryCallResponse,
+    JscGameStepFactoryCallResult, JscGameStepHelperCallRequest, JscGameStepPipelineEmitRequest,
+    JscGameStepResumeRequest, JscGameStepRunRequest, JscGameStepRunResponse, JscGameStepRunResult,
+    JscGameStepTranslationRequest, JscGameStepWaitRequest, JscModuleEvaluator,
+    JscModuleExportCallRequest, JscModuleExportCallResponse, JscModuleExportCallResult,
+    JscModuleNamespaceRecord, JscModuleNamespaceRegistry, JscModuleNamespaceSummary,
+    JscPipelineListenerDispatchRequest, JscPipelineListenerDispatchResponse,
+    JscPipelineListenerDispatchResult, JscPipelineMessage, JscPipelineSubscriptionChange,
+    JscPipelineSubscriptionOperation, JscRendererIntentDispatchResult, JscRendererIntentHost,
+    JscRuntimeModuleKind, JscRuntimeModuleRecord, JscSandboxLimits, UnsupportedJscModuleEvaluator,
+    JSC_BRIDGE_ABI_PREFIX, JSC_PROVIDER_PREFIX, UNSUPPORTED_JSC_VERSION,
 };
 
 pub const MOBILE_JSC_DISTRIBUTIONS: &str = include_str!("../mobile-jsc.json");

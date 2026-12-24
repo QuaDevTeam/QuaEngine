@@ -601,23 +601,35 @@ impl<T: IntoJs> IntoArgs for (T,) {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn parse_plist_cf_bundle_version(plist_xml: &str) -> Option<&str> {
+    let (_, after_key) = plist_xml.split_once("<key>CFBundleVersion</key>")?;
+    let after_open = after_key.trim_start().strip_prefix("<string>")?;
+    let (value, _) = after_open.split_once("</string>")?;
+    let value = value.trim();
+    (!value.is_empty()
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_')))
+    .then_some(value)
+}
+
 pub fn runtime_version() -> &'static str {
+    // Diagnostic runtime version paired with the QuaEngine bridge ABI
+    // (`javascriptcore-c-api-1`). Startup validation checks JSC availability
+    // and bridge ABI only, so host OS / WebKit updates do not break bundles.
     static VERSION: OnceLock<String> = OnceLock::new();
     VERSION.get_or_init(|| {
         #[cfg(target_os = "macos")]
         {
-            // Framework version is host-owned, never supplied by a QPK/env override.
-            let version = std::process::Command::new("/usr/libexec/PlistBuddy")
-                .args([
-                    "-c",
-                    "Print :CFBundleVersion",
-                    "/System/Library/Frameworks/JavaScriptCore.framework/Resources/Info.plist",
-                ])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-                .unwrap_or_else(|| "system".into());
+            let plist = std::fs::read_to_string(
+                "/System/Library/Frameworks/JavaScriptCore.framework/Resources/Info.plist",
+            )
+            .ok();
+            let version = plist
+                .as_deref()
+                .and_then(parse_plist_cf_bundle_version)
+                .unwrap_or("macos-system");
             format!("javascriptcore-{version};javascriptcore-c-api-1")
         }
         #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -653,6 +665,29 @@ pub fn runtime_version() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_version_reports_diagnostic_provider_and_c_api_abi() {
+        let version = runtime_version();
+        assert!(version.starts_with("javascriptcore-"));
+        assert!(version.ends_with(";javascriptcore-c-api-1"));
+        assert_eq!(
+            crate::jsc::extract_jsc_bridge_abi(version),
+            Some("javascriptcore-c-api-1")
+        );
+        assert_eq!(
+            parse_plist_cf_bundle_version(
+                "<dict><key>CFBundleVersion</key>\n\t<string>22626.1.17.11.6</string></dict>"
+            ),
+            Some("22626.1.17.11.6")
+        );
+        assert_eq!(
+            parse_plist_cf_bundle_version(
+                "<dict><key>CFBundleVersion</key><string></string></dict>"
+            ),
+            None
+        );
+    }
 
     #[test]
     fn rooted_functions_outlive_context_handles_and_vms_teardown_on_parallel_threads() {

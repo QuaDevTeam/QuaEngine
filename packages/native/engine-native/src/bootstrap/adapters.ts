@@ -72,6 +72,10 @@ export interface NativeRuntimeAdaptersOptions {
   jscStepContextSerializer?: NativeJscStepContextSerializer
   requireSignature?: boolean
   runtimeModuleLoader?: RuntimeModuleLoader
+  /**
+   * Isolated evaluator for packages whose signing key resolves to `trustLevel: 'sandboxed'`.
+   * Those packages fail to load without it; `moduleEvaluator` and the host JSC bridge are never used for them.
+   */
   sandboxModuleEvaluator?: NativeRuntimeModuleEvaluator
   targetBootstrapPackages?: readonly string[]
   targetBundleManifest?: TargetBundleManifest

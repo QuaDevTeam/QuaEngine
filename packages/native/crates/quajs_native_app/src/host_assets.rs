@@ -21,18 +21,18 @@ pub(crate) fn ordered_package_candidates<'a>(
     ordered
 }
 
+/// Named packages first, then an unscoped read, so packages can reuse base game assets
+/// without bundling them. Empty when none of the named packages is mounted: native resources
+/// are cached by asset name, so a base asset loaded early would hide the package's own.
 pub(crate) fn resolve_native_asset_read_candidates(
     host: &impl NativeHostApi,
     package_ids: &[String],
 ) -> NativeHostApiResult<Vec<NativeAssetBundleCandidate>> {
-    if package_ids.is_empty() {
-        return Ok(vec![NativeAssetBundleCandidate {
-            bundle_name: None,
-            package_id: None,
-        }]);
-    }
-
-    let mounted_bundles = host.list_mounted_bundles()?;
+    let mounted_bundles = if package_ids.is_empty() {
+        Vec::new()
+    } else {
+        host.list_mounted_bundles()?
+    };
     let mut candidates = Vec::new();
     let mut seen = BTreeSet::new();
 
@@ -49,6 +49,12 @@ pub(crate) fn resolve_native_asset_read_candidates(
                 });
             }
         }
+    }
+    if package_ids.is_empty() || !candidates.is_empty() {
+        candidates.push(NativeAssetBundleCandidate {
+            bundle_name: None,
+            package_id: None,
+        });
     }
 
     Ok(candidates)

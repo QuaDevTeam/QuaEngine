@@ -142,6 +142,56 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
     expect(calls).toEqual(['direct', 'sandboxed'])
   })
 
+  it('refuses sandboxed packages when only trusted evaluators are supplied', async () => {
+    const { calls, ctx } = createModuleLoadContext({
+      'scripts/opening.js': 'export default function opening() {}',
+    })
+    const evaluated: string[] = []
+    const record = {
+      id: 'opening',
+      packageId: 'runtime.chapter.native-ui',
+      bundleName: 'runtime.chapter.native-ui',
+      assetName: 'scripts/opening.js',
+    }
+    const loader = createNativeRuntimeModuleLoader({
+      evaluator: () => evaluated.push('host'),
+      directEvaluator: () => evaluated.push('direct'),
+    })
+    const adapters = createNativeRuntimeAdapters(createHost(), {
+      moduleEvaluator: () => evaluated.push('adapter-host'),
+      directModuleEvaluator: () => evaluated.push('adapter-direct'),
+    })
+
+    for (const candidate of [loader, adapters.runtimeModuleLoader!]) {
+      await expect(candidate.loadScriptModule?.(record, { ...ctx, executionMode: 'sandboxed' }))
+        .rejects
+        .toThrow('Sandboxed runtime package runtime.chapter.native-ui requires an explicit sandboxEvaluator.')
+    }
+    expect(evaluated).toEqual([])
+    expect(calls).toEqual([])
+  })
+
+  it('uses the sandbox evaluator passed to createNativeRuntimeAdapters for sandboxed packages only', async () => {
+    const { ctx } = createModuleLoadContext()
+    const adapters = createNativeRuntimeAdapters(createHost(), {
+      moduleEvaluator: () => ({ mode: 'host' }),
+      sandboxModuleEvaluator: () => ({ mode: 'sandbox' }),
+    })
+    const record = {
+      id: 'opening',
+      packageId: 'runtime.chapter.native-ui',
+      bundleName: 'runtime.chapter.native-ui',
+      assetName: 'scripts/opening.js',
+    }
+
+    await expect(adapters.runtimeModuleLoader?.loadScriptModule?.(record, { ...ctx, executionMode: 'sandboxed' }))
+      .resolves
+      .toEqual({ mode: 'sandbox' })
+    await expect(adapters.runtimeModuleLoader?.loadScriptModule?.(record, { ...ctx, executionMode: 'direct' }))
+      .resolves
+      .toEqual({ mode: 'host' })
+  })
+
   it('wires a native module evaluator into createNativeRuntimeAdapters', async () => {
     const { ctx } = createModuleLoadContext()
     const adapters = createNativeRuntimeAdapters(createHost(), {
@@ -155,4 +205,5 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
       assetName: 'scripts/opening.js',
     }, ctx)).resolves.toEqual({ default: 'scripts/opening.js' })
   })
+
 })

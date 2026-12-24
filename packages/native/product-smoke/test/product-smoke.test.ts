@@ -725,11 +725,7 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
 - Stay with compiled QS if scope.allowStay
 - Leave if false
 `
-    const storyCode = await compileQuaScriptToRuntimeJs(qsSource, {
-      moduleId: 'runtime.native.qs.story',
-      stableSeed: 'native-qs-product-smoke',
-      version: '1.0.0',
-    })
+    const storyCode = await compileQuaScriptToRuntimeJs(qsSource, 'runtime.native.qs.story')
     const qsSharedCode = `
       export function formatRuntimeLabel(value) {
         return value + ' via qs-shared';
@@ -960,16 +956,13 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
   }, 180_000)
 })
 
-async function compileQuaScriptToRuntimeJs(
-  source: string,
-  runtimeModule: { moduleId: string, stableSeed: string, version: string },
-): Promise<string> {
+async function compileQuaScriptToRuntimeJs(source: string, moduleId: string): Promise<string> {
   const compiledTs = await compileQuaScriptModuleToTsAsync(source, {
     autoCollectDecorators: false,
     decoratorCompilers: [createBackgroundDecoratorCompiler()],
     decoratorMappings: backgroundDecoratorMappings,
     hotReload: false,
-    runtimeModule,
+    moduleId,
   })
   return ts.transpileModule(compiledTs, {
     compilerOptions: {

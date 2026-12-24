@@ -118,13 +118,13 @@ fn falls_back_across_package_candidates_and_preserves_provenance() {
 
     assert!(report.is_ok());
     assert_eq!(report.loaded_count, 1);
-    assert_eq!(host.reads.borrow().len(), 2);
+    assert_eq!(host.reads.borrow().len(), 3);
     assert_eq!(
         host.reads.borrow()[0].bundle_name.as_deref(),
         Some("base-bundle")
     );
     assert_eq!(
-        host.reads.borrow()[1].bundle_name.as_deref(),
+        host.reads.borrow()[2].bundle_name.as_deref(),
         Some("runtime-bundle")
     );
     let loaded = &report.loaded_assets[0];
@@ -164,7 +164,7 @@ fn rejects_package_scoped_audio_without_matching_bundle() {
 }
 
 #[test]
-fn reports_last_missing_candidate_when_all_package_reads_miss() {
+fn reports_first_package_when_all_reads_miss() {
     let track = track("bgm-main", "music/opening.ogg", ["runtime.menu", "base"]);
     let host = RecordingAudioHost::new()
         .with_bundle(bundle("base-bundle", None, Some("base")))
@@ -175,14 +175,14 @@ fn reports_last_missing_candidate_when_all_package_reads_miss() {
 
     assert!(!report.is_ok());
     assert_eq!(report.missing_asset_count, 1);
-    assert_eq!(host.reads.borrow().len(), 4);
+    assert_eq!(host.reads.borrow().len(), 6);
     let failure = &report.failures[0];
     assert_eq!(
         failure.kind,
         NativeAudioAssetHostSyncFailureKind::MissingAsset
     );
-    assert_eq!(failure.bundle_name.as_deref(), Some("runtime-bundle"));
-    assert_eq!(failure.package_id.as_deref(), Some("runtime.menu"));
+    assert_eq!(failure.bundle_name.as_deref(), Some("base-bundle"));
+    assert_eq!(failure.package_id.as_deref(), Some("base"));
 }
 
 #[test]

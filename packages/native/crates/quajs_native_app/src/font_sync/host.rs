@@ -71,12 +71,12 @@ fn read_font_asset_bytes(
     face: &FontBackendFaceState,
 ) -> Result<NativeFontAssetRead, NativeFontAssetHostSyncFailure> {
     let candidates = read_candidates(host, face)?;
-    let mut last_missing: Option<NativeFontAssetHostSyncFailure> = None;
+    let mut first_missing: Option<NativeFontAssetHostSyncFailure> = None;
 
-    for url in native_asset_read_urls(&face.asset_type, &face.asset_name) {
-        for candidate in &candidates {
+    for candidate in &candidates {
+        for url in native_asset_read_urls(&face.asset_type, &face.asset_name) {
             let read_request = NativeAssetReadRequest {
-                url: url.clone(),
+                url,
                 bundle_name: candidate.bundle_name.clone(),
                 asset_id: Some(face.face_resource_id.as_str().to_string()),
             };
@@ -90,13 +90,15 @@ fn read_font_asset_bytes(
                     });
                 }
                 Err(NativeHostApiError::AssetNotFound(_)) => {
-                    last_missing = Some(failure_from_face(
-                        NativeFontAssetHostSyncFailureKind::MissingAsset,
-                        face,
-                        candidate.bundle_name.clone(),
-                        candidate.package_id.clone(),
-                        format!("Native font asset \"{}\" was not found.", face.asset_name),
-                    ));
+                    first_missing.get_or_insert_with(|| {
+                        failure_from_face(
+                            NativeFontAssetHostSyncFailureKind::MissingAsset,
+                            face,
+                            candidate.bundle_name.clone(),
+                            candidate.package_id.clone(),
+                            format!("Native font asset \"{}\" was not found.", face.asset_name),
+                        )
+                    });
                 }
                 Err(error) => {
                     return Err(failure_from_face(
@@ -111,7 +113,7 @@ fn read_font_asset_bytes(
         }
     }
 
-    Err(last_missing.unwrap_or_else(|| {
+    Err(first_missing.unwrap_or_else(|| {
         failure_from_face(
             NativeFontAssetHostSyncFailureKind::MissingAsset,
             face,

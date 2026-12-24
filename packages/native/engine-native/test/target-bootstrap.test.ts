@@ -348,4 +348,34 @@ describe('@quajs/engine-native target bootstrap', () => {
     )
     expect(host.getHostInfo).not.toHaveBeenCalled()
   })
+
+  it('accepts differing underlying JavaScriptCore engine builds when the bridge ABI matches and rejects ABI drift', async () => {
+    const hostInfo = createHostInfo()
+    hostInfo.runtime.jscVersion = 'javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1'
+    const compatibleManifest = createNativeTargetBundleManifest({
+      nativeRuntime: {
+        ...createNativeTargetBundleManifest().nativeRuntime!,
+        jscVersion: 'javascriptcore-22625.2.8.11.9;javascriptcore-c-api-1',
+      },
+    })
+    expect(checkNativeRuntimeManifestCompatibility(hostInfo, compatibleManifest.nativeRuntime)).toEqual([])
+
+    const compatiblePlugin = new NativeHostPlugin({
+      host: createHost(hostInfo),
+      targetBundleManifest: compatibleManifest,
+    })
+    await expect(compatiblePlugin.init({} as any)).resolves.toBeUndefined()
+
+    const mismatchedAbiManifest = createNativeTargetBundleManifest({
+      nativeRuntime: {
+        ...createNativeTargetBundleManifest().nativeRuntime!,
+        jscVersion: 'javascriptcore-22626.1.17.11.6;javascriptcore-c-api-2',
+      },
+    })
+    const mismatchedPlugin = new NativeHostPlugin({
+      host: createHost(hostInfo),
+      targetBundleManifest: mismatchedAbiManifest,
+    })
+    await expect(mismatchedPlugin.init({} as any)).rejects.toThrow(/JavaScriptCore version/)
+  })
 })

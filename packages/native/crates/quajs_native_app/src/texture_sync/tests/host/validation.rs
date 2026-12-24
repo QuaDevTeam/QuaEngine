@@ -258,7 +258,58 @@ fn package_scoped_requests_do_not_fall_back_to_unscoped_assets_without_matching_
 }
 
 #[test]
-fn reports_last_missing_bundle_candidate_when_all_package_reads_miss() {
+fn mounted_packages_reuse_base_assets_they_do_not_bundle() {
+    let host = RecordingAssetHost::new()
+        .with_bundle(bundle("runtime-menu-bundle", Some("runtime.menu")))
+        .with_asset(None, "ui/panel.png", [4, 3, 2, 1]);
+    let mut sink = RecordingTextureUploadSink::default();
+    let sync = sync_plan([texture_request(
+        "images:ui/panel.png",
+        "images",
+        "ui/panel.png",
+        ["runtime.menu"],
+        [],
+        ["runtime.menu"],
+    )]);
+
+    let report = sync_pending_texture_uploads_from_host(&host, &mut sink, &sync);
+
+    assert!(report.is_ok());
+    assert_eq!(sink.uploads.len(), 1);
+}
+
+#[test]
+fn package_assets_win_over_base_assets_under_any_url_spelling() {
+    let host = RecordingAssetHost::new()
+        .with_bundle(bundle("runtime-menu-bundle", Some("runtime.menu")))
+        .with_asset(None, "ui/panel.png", [4, 3, 2, 1])
+        .with_asset(
+            Some("runtime-menu-bundle"),
+            "assets/images/ui/panel.png",
+            [9, 8, 7, 6],
+        );
+    let mut sink = RecordingTextureUploadSink::default();
+    let sync = sync_plan([texture_request(
+        "images:ui/panel.png",
+        "images",
+        "ui/panel.png",
+        ["runtime.menu"],
+        [],
+        ["runtime.menu"],
+    )]);
+
+    let report = sync_pending_texture_uploads_from_host(&host, &mut sink, &sync);
+
+    assert!(report.is_ok());
+    let reads = host.reads.borrow();
+    assert_eq!(
+        reads.last().unwrap().bundle_name.as_deref(),
+        Some("runtime-menu-bundle")
+    );
+}
+
+#[test]
+fn reports_first_package_when_all_reads_miss() {
     let host = RecordingAssetHost::new()
         .with_bundle(bundle("runtime-menu-bundle", Some("runtime.menu")))
         .with_bundle(bundle("base-bundle", Some("base")));
@@ -276,22 +327,24 @@ fn reports_last_missing_bundle_candidate_when_all_package_reads_miss() {
 
     assert!(!report.is_ok());
     assert_eq!(report.missing_asset_count, 1);
-    assert_eq!(host.reads.borrow().len(), 4);
+    let reads = host.reads.borrow();
+    let bundles: Vec<_> = reads
+        .iter()
+        .step_by(2)
+        .map(|read| read.bundle_name.as_deref())
+        .collect();
     assert_eq!(
-        host.reads.borrow()[0].bundle_name.as_deref(),
-        Some("runtime-menu-bundle")
+        bundles,
+        [Some("runtime-menu-bundle"), Some("base-bundle"), None]
     );
-    assert_eq!(
-        host.reads.borrow()[1].bundle_name.as_deref(),
-        Some("base-bundle")
-    );
-    assert_eq!(host.reads.borrow()[2].url, "assets/images/ui/panel.png");
+    assert_eq!(reads.len(), 6);
+    assert_eq!(reads[1].url, "assets/images/ui/panel.png");
     assert!(sink.uploads.is_empty());
     let failure = &report.failures[0];
     assert_eq!(
         failure.kind,
         NativeTextureUploadHostSyncFailureKind::MissingAsset
     );
-    assert_eq!(failure.bundle_name.as_deref(), Some("base-bundle"));
-    assert_eq!(failure.package_id.as_deref(), Some("base"));
+    assert_eq!(failure.bundle_name.as_deref(), Some("runtime-menu-bundle"));
+    assert_eq!(failure.package_id.as_deref(), Some("runtime.menu"));
 }

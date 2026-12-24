@@ -28,6 +28,8 @@ pub use validation::{
 };
 
 pub const UNSUPPORTED_JSC_VERSION: &str = "unsupported";
+pub const JSC_PROVIDER_PREFIX: &str = "javascriptcore-";
+pub const JSC_BRIDGE_ABI_PREFIX: &str = "javascriptcore-c-api-";
 
 pub fn jsc_runtime_version() -> &'static str {
     #[cfg(feature = "javascriptcore")]
@@ -38,6 +40,51 @@ pub fn jsc_runtime_version() -> &'static str {
     {
         UNSUPPORTED_JSC_VERSION
     }
+}
+
+/// Extracts the QuaEngine JavaScriptCore bridge ABI tag (for example
+/// `"javascriptcore-c-api-1"`) from a canonical `<provider>;<abi>` descriptor.
+/// Underlying WebKit / GTK / bun-webkit build identifiers remain diagnostic-only.
+pub fn extract_jsc_bridge_abi(version: &str) -> Option<&str> {
+    if version.is_empty() || version.trim() != version || version.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let (provider, abi) = version.split_once(';')?;
+    if abi.contains(';') {
+        return None;
+    }
+    if !provider.starts_with(JSC_PROVIDER_PREFIX) || provider.len() <= JSC_PROVIDER_PREFIX.len() {
+        return None;
+    }
+    if !abi.starts_with(JSC_BRIDGE_ABI_PREFIX) || abi.len() <= JSC_BRIDGE_ABI_PREFIX.len() {
+        return None;
+    }
+    Some(abi)
+}
+
+/// Checks whether a bundle manifest's `nativeRuntime.jscVersion` is compatible
+/// with the running native host. Only JavaScriptCore availability (`unsupported`
+/// vs enabled) and the QuaEngine bridge ABI (`javascriptcore-c-api-*`) are
+/// enforced; underlying WebKit / GTK / bun-webkit engine revisions may vary.
+pub fn are_jsc_runtime_versions_compatible(manifest_version: &str, host_version: &str) -> bool {
+    if manifest_version.is_empty()
+        || host_version.is_empty()
+        || manifest_version.trim() != manifest_version
+        || host_version.trim() != host_version
+    {
+        return false;
+    }
+    if manifest_version == UNSUPPORTED_JSC_VERSION || host_version == UNSUPPORTED_JSC_VERSION {
+        return manifest_version == UNSUPPORTED_JSC_VERSION
+            && host_version == UNSUPPORTED_JSC_VERSION;
+    }
+    if let (Some(manifest_abi), Some(host_abi)) = (
+        extract_jsc_bridge_abi(manifest_version),
+        extract_jsc_bridge_abi(host_version),
+    ) {
+        return manifest_abi == host_abi;
+    }
+    manifest_version == host_version
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

@@ -76,12 +76,12 @@ fn read_audio_asset_bytes(
     track: &AudioBackendTrackState,
 ) -> Result<NativeAudioAssetRead, NativeAudioAssetHostSyncFailure> {
     let candidates = read_candidates(host, track)?;
-    let mut last_missing: Option<NativeAudioAssetHostSyncFailure> = None;
+    let mut first_missing: Option<NativeAudioAssetHostSyncFailure> = None;
 
-    for url in native_asset_read_urls(&track.asset_type, &track.asset_name) {
-        for candidate in &candidates {
+    for candidate in &candidates {
+        for url in native_asset_read_urls(&track.asset_type, &track.asset_name) {
             let read_request = NativeAssetReadRequest {
-                url: url.clone(),
+                url,
                 bundle_name: candidate.bundle_name.clone(),
                 asset_id: Some(track.media_resource_id.as_str().to_string()),
             };
@@ -100,13 +100,15 @@ fn read_audio_asset_bytes(
                     });
                 }
                 Err(NativeHostApiError::AssetNotFound(_)) => {
-                    last_missing = Some(failure_from_track(
-                        NativeAudioAssetHostSyncFailureKind::MissingAsset,
-                        track,
-                        candidate.bundle_name.clone(),
-                        candidate.package_id.clone(),
-                        format!("Native audio asset \"{}\" was not found.", track.asset_name),
-                    ));
+                    first_missing.get_or_insert_with(|| {
+                        failure_from_track(
+                            NativeAudioAssetHostSyncFailureKind::MissingAsset,
+                            track,
+                            candidate.bundle_name.clone(),
+                            candidate.package_id.clone(),
+                            format!("Native audio asset \"{}\" was not found.", track.asset_name),
+                        )
+                    });
                 }
                 Err(error) => {
                     return Err(failure_from_track(
@@ -121,7 +123,7 @@ fn read_audio_asset_bytes(
         }
     }
 
-    Err(last_missing.unwrap_or_else(|| {
+    Err(first_missing.unwrap_or_else(|| {
         failure_from_track(
             NativeAudioAssetHostSyncFailureKind::MissingAsset,
             track,

@@ -391,15 +391,15 @@ fn load_product_asset<H>(
 where
     H: NativeHostApi,
 {
-    let mounted_bundle = host
-        .list_mounted_bundles()
-        .map_err(host_error)?
-        .into_iter()
-        .next();
+    let mounted_bundles = host.list_mounted_bundles().map_err(host_error)?;
+    // Use an unscoped read (`bundle_name: None`) so `InMemoryNativeHostApi`
+    // resolves `asset_owners` to the eager `startup.qpk` override (or whichever
+    // bundle actually owns `appAsset`) without forcing synchronous verification
+    // of deferred `content-*.qpk` archives at launch.
     let bytes = host
         .read_asset_bytes(&NativeAssetReadRequest {
             url: asset_url.to_string(),
-            bundle_name: mounted_bundle.as_ref().map(|bundle| bundle.name.clone()),
+            bundle_name: None,
             asset_id: None,
         })
         .map_err(host_error)?;
@@ -420,8 +420,9 @@ where
             .strip_prefix("assets/")
             .unwrap_or(asset_url)
             .to_string(),
-        bundle_name: mounted_bundle
-            .map(|bundle| bundle.name)
+        bundle_name: mounted_bundles
+            .last()
+            .map(|bundle| bundle.name.clone())
             .unwrap_or_else(|| "native-app".to_string()),
         code,
         bytes,
@@ -504,4 +505,69 @@ fn jsc_error(error: quajs_native_runtime::JscEvaluationError) -> NativeWindowSmo
         ),
         None => format!("Native JavaScriptCore app failed: {}", error.message),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    use quajs_native_runtime::{
+        InMemoryNativeHostApi, NativeHostApiError, NativeMountedBundleInfo,
+    };
+
+    use crate::startup::{compile_time_native_app_config, create_native_startup_host_info};
+
+    use super::load_product_asset;
+
+    #[test]
+    fn load_product_asset_prefers_eager_startup_bundle_without_opening_deferred_content() {
+        let host_info = create_native_startup_host_info(compile_time_native_app_config(), None)
+            .expect("host info should build");
+        let deferred_loads = Arc::new(AtomicUsize::new(0));
+        let deferred_counter = deferred_loads.clone();
+        let host = InMemoryNativeHostApi::new(host_info)
+            .with_deferred_bundle(
+                NativeMountedBundleInfo {
+                    name: "main-native-dev".to_string(),
+                    logical_name: Some("main".to_string()),
+                    version: Some(1),
+                    hash: None,
+                    runtime_package_id: None,
+                },
+                &[
+                    "assets/scripts/native-app.mjs".to_string(),
+                    "assets/images/bg.webp".to_string(),
+                ],
+                None,
+                move || {
+                    deferred_counter.fetch_add(1, Ordering::SeqCst);
+                    Err(NativeHostApiError::InvalidRequest(
+                        "deferred bundle must not load during eager startup".to_string(),
+                    ))
+                },
+            )
+            .with_bundle_assets(
+                NativeMountedBundleInfo {
+                    name: "qua-startup-native-dev".to_string(),
+                    logical_name: Some("qua-startup".to_string()),
+                    version: Some(1),
+                    hash: None,
+                    runtime_package_id: None,
+                },
+                vec![(
+                    "assets/scripts/native-app.mjs".to_string(),
+                    b"export function bootstrap() { return true; }".to_vec(),
+                )],
+                None,
+            );
+
+        let asset = load_product_asset(&host, "assets/scripts/native-app.mjs")
+            .expect("eager startup bundle should satisfy appAsset");
+
+        assert_eq!(deferred_loads.load(Ordering::SeqCst), 0);
+        assert_eq!(asset.asset_name, "scripts/native-app.mjs");
+        assert_eq!(asset.bundle_name, "qua-startup-native-dev");
+        assert_eq!(asset.code, "export function bootstrap() { return true; }");
+    }
 }

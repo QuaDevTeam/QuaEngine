@@ -73,12 +73,12 @@ fn read_video_asset_bytes(
     stream: &VideoBackendStreamState,
 ) -> Result<NativeVideoAssetRead, NativeVideoAssetHostSyncFailure> {
     let candidates = read_candidates(host, stream)?;
-    let mut last_missing: Option<NativeVideoAssetHostSyncFailure> = None;
+    let mut first_missing: Option<NativeVideoAssetHostSyncFailure> = None;
 
-    for url in native_asset_read_urls(&stream.asset_type, &stream.asset_name) {
-        for candidate in &candidates {
+    for candidate in &candidates {
+        for url in native_asset_read_urls(&stream.asset_type, &stream.asset_name) {
             let read_request = NativeAssetReadRequest {
-                url: url.clone(),
+                url,
                 bundle_name: candidate.bundle_name.clone(),
                 asset_id: Some(stream.decoder_resource_id.as_str().to_string()),
             };
@@ -92,16 +92,18 @@ fn read_video_asset_bytes(
                     });
                 }
                 Err(NativeHostApiError::AssetNotFound(_)) => {
-                    last_missing = Some(failure_from_stream(
-                        NativeVideoAssetHostSyncFailureKind::MissingAsset,
-                        stream,
-                        candidate.bundle_name.clone(),
-                        candidate.package_id.clone(),
-                        format!(
-                            "Native video asset \"{}\" was not found.",
-                            stream.asset_name
-                        ),
-                    ));
+                    first_missing.get_or_insert_with(|| {
+                        failure_from_stream(
+                            NativeVideoAssetHostSyncFailureKind::MissingAsset,
+                            stream,
+                            candidate.bundle_name.clone(),
+                            candidate.package_id.clone(),
+                            format!(
+                                "Native video asset \"{}\" was not found.",
+                                stream.asset_name
+                            ),
+                        )
+                    });
                 }
                 Err(error) => {
                     return Err(failure_from_stream(
@@ -116,7 +118,7 @@ fn read_video_asset_bytes(
         }
     }
 
-    Err(last_missing.unwrap_or_else(|| {
+    Err(first_missing.unwrap_or_else(|| {
         failure_from_stream(
             NativeVideoAssetHostSyncFailureKind::MissingAsset,
             stream,

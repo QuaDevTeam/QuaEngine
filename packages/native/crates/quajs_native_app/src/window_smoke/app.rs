@@ -23,13 +23,13 @@ use super::error::NativeWindowSmokeError;
 use super::frame::{current_window_dimensions, normalized_physical_size, window_surface_size};
 use super::frame_composer::NativeWindowFrameComposer;
 use super::input::NativeWindowSmokeInputState;
-#[cfg(feature = "javascriptcore")]
+#[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
 use super::jsc_product::NativeWindowJscProduct;
 use super::metrics::{
     NativeWindowSmokeAudioMetrics, NativeWindowSmokeTextureMetrics, NativeWindowSmokeVideoMetrics,
 };
 use super::performance_hud::NativeWindowPerformanceHud;
-#[cfg(feature = "javascriptcore")]
+#[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
 use super::projection_worker::NativeProjectionWorker;
 use super::report::NativeWindowSmokeReport;
 use super::report_builder::{build_window_smoke_report, NativeWindowSmokeReportInput};
@@ -41,7 +41,7 @@ use crate::product_window::{
     NativeProductSurfaceSource, NativeProductWindowInMemoryRuntime, NativeProductWindowPhysicalSize,
 };
 use crate::product_window_loop::NativeProductWindowInMemoryLoop;
-#[cfg(feature = "javascriptcore")]
+#[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
 use quajs_wgpu_renderer::projection_runtime::NativeRendererProjectionRuntime;
 use quajs_wgpu_renderer::projection_runtime::ScrollInput;
 use quajs_wgpu_renderer::renderer::RealWgpuEncodedFrameCapture;
@@ -94,23 +94,23 @@ pub(super) struct NativeWindowSmokeApp {
     /// When the most recent input event (pointer/keyboard/wheel) arrived.
     /// Used to compute input-to-first-frame latency in the HUD.
     last_input_at: Option<Instant>,
-    #[cfg(feature = "javascriptcore")]
+    #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
     jsc_product: Option<NativeWindowJscProduct>,
-    #[cfg(feature = "javascriptcore")]
+    #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
     jsc_pipeline_sequence: u64,
-    #[cfg(feature = "javascriptcore")]
+    #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
     renderer_redraw_pending: bool,
-    #[cfg(feature = "javascriptcore")]
+    #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
     renderer_local_work_active: bool,
     /// Owns the JS-shaped projection work on a dedicated thread so the winit
     /// event thread only encodes and presents wgpu frames.
-    #[cfg(feature = "javascriptcore")]
+    #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
     projection_worker: Option<NativeProjectionWorker>,
     /// Last projection the render thread consumed. Reused whenever the worker
     /// has not published a newer frame yet, so present never waits on JS work.
-    #[cfg(feature = "javascriptcore")]
+    #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
     last_projection_json: Option<Arc<str>>,
-    #[cfg(feature = "javascriptcore")]
+    #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
     last_projection_font_prewarm_texts: Vec<String>,
     demo_e2e: NativeDemoE2eState,
     control: Option<NativeWindowControl>,
@@ -151,19 +151,19 @@ impl NativeWindowSmokeApp {
             pacing_enabled,
             target_fps_env_override,
             last_input_at: None,
-            #[cfg(feature = "javascriptcore")]
+            #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
             jsc_product: None,
-            #[cfg(feature = "javascriptcore")]
+            #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
             jsc_pipeline_sequence: 0,
-            #[cfg(feature = "javascriptcore")]
+            #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
             renderer_redraw_pending: false,
-            #[cfg(feature = "javascriptcore")]
+            #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
             renderer_local_work_active: false,
-            #[cfg(feature = "javascriptcore")]
+            #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
             projection_worker: None,
-            #[cfg(feature = "javascriptcore")]
+            #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
             last_projection_json: None,
-            #[cfg(feature = "javascriptcore")]
+            #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
             last_projection_font_prewarm_texts: Vec::new(),
             demo_e2e: NativeDemoE2eState::new(native_window_demo_e2e_enabled()),
             control: native_window_control_addr().and_then(
@@ -215,7 +215,7 @@ impl NativeWindowSmokeApp {
         let recovering = generation != device.image_preload_budget_generation();
         backend.sync_image_cache_bindings();
         if recovering {
-            #[cfg(feature = "javascriptcore")]
+            #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
             {
                 self.renderer_redraw_pending = true;
             }
@@ -288,7 +288,7 @@ impl NativeWindowSmokeApp {
             window.scale_factor()
         );
         let texture_host = create_window_smoke_texture_host_from_env()?;
-        #[cfg(feature = "javascriptcore")]
+        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
         let jsc_product =
             NativeWindowJscProduct::load(&texture_host, self.event_loop_proxy.clone())?;
         let instance =
@@ -345,7 +345,7 @@ impl NativeWindowSmokeApp {
         // The native app shell owns a browser-like render cadence. Smoke runs
         // still stop at their target frame count from the window event handler.
         self.product_shell = Some(NativeProductAppShell::new(window_loop));
-        #[cfg(feature = "javascriptcore")]
+        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
         {
             self.jsc_product = jsc_product;
             if let Some(product) = self.jsc_product.as_ref() {
@@ -474,7 +474,7 @@ impl NativeWindowSmokeApp {
         }) {
             self.resize_surface(size)?;
         }
-        #[cfg(feature = "javascriptcore")]
+        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
         let frame_source: Arc<str> = match self.projection_worker.as_ref() {
             Some(worker) => {
                 // Consume the newest projection if one landed.
@@ -496,7 +496,7 @@ impl NativeWindowSmokeApp {
             }
             None => self.frame_source.clone().into(),
         };
-        #[cfg(not(feature = "javascriptcore"))]
+        #[cfg(not(any(feature = "javascriptcore", feature = "hermes-aot")))]
         let frame_source: Arc<str> = Arc::from(self.frame_source.as_str());
         let hud = if native_window_perf_hud_enabled() {
             Some(&self.performance_hud)
@@ -515,7 +515,7 @@ impl NativeWindowSmokeApp {
             ));
         };
 
-        #[cfg(feature = "javascriptcore")]
+        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
         if self.projection_worker.is_some() {
             // Prewarm texts are computed by the worker alongside the projection,
             // so the render thread never locks the projection runtime here.
@@ -645,7 +645,7 @@ impl NativeWindowSmokeApp {
         let synced_frame = product_frame.synced_frame;
         let synced_frame = synced_frame.frame;
         let frame_result = synced_frame.frame;
-        #[cfg(feature = "javascriptcore")]
+        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
         if self.jsc_product.is_some() {
             self.renderer_redraw_pending =
                 !frame_result.texture_upload_sync.pending_requests.is_empty()
@@ -757,7 +757,7 @@ impl NativeWindowSmokeApp {
             frame_capture: frame_capture.as_ref(),
         });
         if native_window_interactive() {
-            #[cfg(feature = "javascriptcore")]
+            #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
             let (proj_ms, proj_fresh, active_transitions) = self
                 .projection_worker
                 .as_ref()
@@ -769,7 +769,7 @@ impl NativeWindowSmokeApp {
                     )
                 })
                 .unwrap_or((0.0, true, 0));
-            #[cfg(not(feature = "javascriptcore"))]
+            #[cfg(not(any(feature = "javascriptcore", feature = "hermes-aot")))]
             let (proj_ms, proj_fresh, active_transitions) = (0.0_f64, true, 0usize);
             let input_latency_ms = self
                 .last_input_at
@@ -849,7 +849,7 @@ impl NativeWindowSmokeApp {
         delta_y: f64,
         input: ScrollInput,
     ) -> bool {
-        #[cfg(feature = "javascriptcore")]
+        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
         if let Some(worker) = self.projection_worker.as_ref() {
             let Some(frame) = self
                 .product_shell
@@ -997,7 +997,7 @@ impl NativeWindowSmokeApp {
     }
 
     fn request_redraw(&mut self) {
-        #[cfg(feature = "javascriptcore")]
+        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
         if self.jsc_product.is_some() {
             self.renderer_redraw_pending = true;
         }
@@ -1023,7 +1023,7 @@ impl NativeWindowSmokeApp {
     }
 
     fn flush_dev_renderer_intents(&mut self) -> Result<(), NativeWindowSmokeError> {
-        #[cfg(feature = "javascriptcore")]
+        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
         if self.jsc_product.is_some() {
             let renderer_intents = {
                 let Some(product_shell) = self.product_shell.as_mut() else {
@@ -1079,7 +1079,7 @@ impl NativeWindowSmokeApp {
         Ok(())
     }
 
-    #[cfg(feature = "javascriptcore")]
+    #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
     fn ingest_jsc_pipeline_updates(&mut self, event_loop: &ActiveEventLoop) {
         let Some(product) = self.jsc_product.as_ref() else {
             return;
@@ -1176,9 +1176,9 @@ impl NativeWindowSmokeApp {
             self.texture_metrics
                 .record_lifecycle_sync(&lifecycle_report);
         }
-        #[cfg(feature = "javascriptcore")]
+        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
         let request_redraw = action.request_redraw && self.jsc_product.is_none();
-        #[cfg(not(feature = "javascriptcore"))]
+        #[cfg(not(any(feature = "javascriptcore", feature = "hermes-aot")))]
         let request_redraw = action.request_redraw;
         if request_redraw {
             self.request_redraw();
@@ -1193,7 +1193,7 @@ impl NativeWindowSmokeApp {
     }
 }
 
-#[cfg(feature = "javascriptcore")]
+#[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
 fn is_advance_intent(intent: &quajs_native_runtime::NativeRendererIntent) -> bool {
     if intent.r#type != "user/input_command" {
         return false;

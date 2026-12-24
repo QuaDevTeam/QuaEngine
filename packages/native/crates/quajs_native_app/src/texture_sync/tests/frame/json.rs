@@ -105,11 +105,10 @@ fn render_json_frame_helper_uploads_scene_surface_images_from_required_package()
     );
 
     let reads = host.reads.borrow();
-    assert_eq!(reads.len(), 2);
+    assert_eq!(reads.len(), 3);
     assert_eq!(reads[0].bundle_name.as_deref(), Some("runtime-ui-bundle"));
-    assert_eq!(reads[1].bundle_name.as_deref(), Some("base-assets-bundle"));
+    assert_eq!(reads[2].bundle_name.as_deref(), Some("base-assets-bundle"));
     assert!(reads.iter().all(|read| read.bundle_name.is_some()));
-    assert!(reads.iter().all(|read| read.url == "ui/shared/poster.png"));
     assert!(reads
         .iter()
         .all(|read| read.asset_id.as_deref() == Some("images:ui/shared/poster.png")));
@@ -192,11 +191,10 @@ fn render_json_frame_helper_uploads_scene_surface_background_images_from_require
     );
 
     let reads = host.reads.borrow();
-    assert_eq!(reads.len(), 2);
+    assert_eq!(reads.len(), 3);
     assert_eq!(reads[0].bundle_name.as_deref(), Some("runtime-ui-bundle"));
-    assert_eq!(reads[1].bundle_name.as_deref(), Some("base-assets-bundle"));
+    assert_eq!(reads[2].bundle_name.as_deref(), Some("base-assets-bundle"));
     assert!(reads.iter().all(|read| read.bundle_name.is_some()));
-    assert!(reads.iter().all(|read| read.url == "ui/shared/panel.png"));
     assert!(reads
         .iter()
         .all(|read| read.asset_id.as_deref() == Some("images:ui/shared/panel.png")));

@@ -148,12 +148,12 @@ pub(super) fn read_texture_asset_bytes(
     sink: &impl NativeTextureUploadSink,
 ) -> Result<NativeTextureAssetRead, NativeTextureUploadHostSyncFailure> {
     let candidates = read_candidates(host, request)?;
-    let mut last_missing: Option<NativeTextureUploadHostSyncFailure> = None;
+    let mut first_missing: Option<NativeTextureUploadHostSyncFailure> = None;
 
-    for url in native_asset_read_urls(&request.asset_type, &request.asset_name) {
-        for candidate in &candidates {
+    for candidate in &candidates {
+        for url in native_asset_read_urls(&request.asset_type, &request.asset_name) {
             let read_request = NativeAssetReadRequest {
-                url: url.clone(),
+                url,
                 bundle_name: candidate.0.bundle_name.clone(),
                 asset_id: Some(request.resource_id.as_str().to_string()),
             };
@@ -178,16 +178,18 @@ pub(super) fn read_texture_asset_bytes(
                     });
                 }
                 Err(NativeHostApiError::AssetNotFound(_)) => {
-                    last_missing = Some(failure(
-                        NativeTextureUploadHostSyncFailureKind::MissingAsset,
-                        request,
-                        candidate.0.bundle_name.clone(),
-                        candidate.0.package_id.clone(),
-                        format!(
-                            "Native texture asset \"{}\" was not found.",
-                            request.asset_name
-                        ),
-                    ));
+                    first_missing.get_or_insert_with(|| {
+                        failure(
+                            NativeTextureUploadHostSyncFailureKind::MissingAsset,
+                            request,
+                            candidate.0.bundle_name.clone(),
+                            candidate.0.package_id.clone(),
+                            format!(
+                                "Native texture asset \"{}\" was not found.",
+                                request.asset_name
+                            ),
+                        )
+                    });
                 }
                 Err(error) => {
                     return Err(failure(
@@ -202,7 +204,7 @@ pub(super) fn read_texture_asset_bytes(
         }
     }
 
-    Err(last_missing.unwrap_or_else(|| {
+    Err(first_missing.unwrap_or_else(|| {
         failure(
             NativeTextureUploadHostSyncFailureKind::MissingAsset,
             request,

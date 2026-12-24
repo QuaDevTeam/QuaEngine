@@ -235,6 +235,63 @@ fn rejects_runtime_manifest_drift_after_building_host_info() {
 }
 
 #[test]
+fn accepts_different_underlying_jsc_engine_builds_with_matching_bridge_abi() {
+    let mut manifest = native_manifest();
+    manifest
+        .native_runtime
+        .as_mut()
+        .expect("native runtime metadata exists")
+        .jsc_version = Some("javascriptcore-22625.2.8.11.9;javascriptcore-c-api-1".to_string());
+
+    let host_info =
+        create_native_startup_host_info_with(fixture_app_config(), Some(&manifest), |config| {
+            NativeHostInfoBuilder::new(config.name, config.bundle_id)
+                .app_version(config.version)
+                .build_number(config.build_number)
+                .renderer_version(env!("CARGO_PKG_VERSION"))
+                .jsc_version("javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1")
+                .native_runtime_version(env!("CARGO_PKG_VERSION"))
+                .asset_adapter_version(env!("CARGO_PKG_VERSION"))
+                .store_adapter_version(env!("CARGO_PKG_VERSION"))
+                .capabilities(native_startup_renderer_capabilities())
+                .build()
+        })
+        .expect("different WebKit revisions sharing javascriptcore-c-api-1 are compatible");
+
+    assert_eq!(
+        host_info.runtime.jsc_version,
+        "javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1"
+    );
+}
+
+#[test]
+fn rejects_jsc_bridge_abi_mismatch_even_when_engine_provider_matches() {
+    let mut manifest = native_manifest();
+    manifest
+        .native_runtime
+        .as_mut()
+        .expect("native runtime metadata exists")
+        .jsc_version = Some("javascriptcore-22626.1.17.11.6;javascriptcore-c-api-1".to_string());
+
+    let error =
+        create_native_startup_host_info_with(fixture_app_config(), Some(&manifest), |config| {
+            NativeHostInfoBuilder::new(config.name, config.bundle_id)
+                .app_version(config.version)
+                .build_number(config.build_number)
+                .renderer_version(env!("CARGO_PKG_VERSION"))
+                .jsc_version("javascriptcore-22626.1.17.11.6;javascriptcore-c-api-2")
+                .native_runtime_version(env!("CARGO_PKG_VERSION"))
+                .asset_adapter_version(env!("CARGO_PKG_VERSION"))
+                .store_adapter_version(env!("CARGO_PKG_VERSION"))
+                .capabilities(native_startup_renderer_capabilities())
+                .build()
+        })
+        .expect_err("bridge ABI mismatch must fail");
+
+    assert!(error.to_string().contains("nativeRuntime.jscVersion"));
+}
+
+#[test]
 fn rejects_foreign_target_bundle_manifest_before_building_host_info() {
     let mut manifest = native_manifest();
     manifest.dependencies.extend([

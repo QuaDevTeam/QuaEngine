@@ -6,7 +6,11 @@ import type {
   TargetBundleNativeRendererInfo,
   TargetBundleNativeRuntimeInfo,
 } from '@quajs/native-contracts'
-import { validateExclusiveTargetBootstrap, validateTargetBundleManifest } from '@quajs/native-contracts'
+import {
+  areNativeJscVersionsCompatible,
+  validateExclusiveTargetBootstrap,
+  validateTargetBundleManifest,
+} from '@quajs/native-contracts'
 
 export function checkNativeAppManifestCompatibility(
   hostInfo: QuaNativeHostInfo,
@@ -108,7 +112,7 @@ export function checkNativeRuntimeManifestCompatibility(
   if (!manifestRuntime)
     return diagnostics
 
-  if (manifestRuntime.jscVersion !== hostInfo.runtime.jscVersion) {
+  if (!areNativeJscVersionsCompatible(manifestRuntime.jscVersion, hostInfo.runtime.jscVersion)) {
     diagnostics.push(
       `Native target bundle manifest JavaScriptCore version "${manifestRuntime.jscVersion}" does not match host JavaScriptCore version "${hostInfo.runtime.jscVersion}".`,
     )

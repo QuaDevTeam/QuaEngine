@@ -97,13 +97,13 @@ fn falls_back_to_required_package_bundle_without_losing_projection_package() {
 
     assert!(report.is_ok());
     assert_eq!(report.uploaded_count, 1);
-    assert_eq!(host.reads.borrow().len(), 2);
+    assert_eq!(host.reads.borrow().len(), 3);
     assert_eq!(
         host.reads.borrow()[0].bundle_name.as_deref(),
         Some("runtime-menu-bundle")
     );
     assert_eq!(
-        host.reads.borrow()[1].bundle_name.as_deref(),
+        host.reads.borrow()[2].bundle_name.as_deref(),
         Some("base-bundle")
     );
     let upload = &sink.uploads[0];

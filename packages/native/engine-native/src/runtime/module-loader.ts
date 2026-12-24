@@ -106,10 +106,14 @@ export type NativeRuntimeModuleEvaluator = (
 ) => unknown | Promise<unknown>
 
 export interface NativeRuntimeModuleLoaderOptions {
+  /** Trusted evaluator for `executionMode: 'direct'` packages. Never used for sandboxed packages. */
   evaluator?: NativeRuntimeModuleEvaluator
-  /** Optional resident JS evaluator used when trust verification grants `executionMode: 'direct'` (zero JSON serialization). */
+  /** Resident JS evaluator preferred over `evaluator` for `executionMode: 'direct'` packages (zero JSON serialization). */
   directEvaluator?: NativeRuntimeModuleEvaluator
-  /** Optional isolated JSC sandbox evaluator used when trust verification grants `executionMode: 'sandboxed'`. */
+  /**
+   * Isolated evaluator for `executionMode: 'sandboxed'` packages. Loading a sandboxed
+   * package throws when it is missing; there is no fallback to a trusted evaluator.
+   */
   sandboxEvaluator?: NativeRuntimeModuleEvaluator
   limits?: Partial<NativeJscSandboxLimits>
   moduleKinds?: readonly NativeRuntimeModuleKind[]
@@ -564,6 +568,8 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
     record: NativeRuntimeModuleRecord,
     ctx: RuntimeModuleLoadContext,
   ): Promise<TLoaded> => {
+    const executionMode: RuntimePackageExecutionMode = ctx.executionMode || 'direct'
+    const evaluator = resolveNativeRuntimeModuleEvaluator(options, executionMode, ctx.package.id)
     const assetName = getNativeRuntimeModuleAssetName(record, kind)
     const asset = await ctx.assets.getAsset('scripts', assetName, {
       bundleName: ctx.bundle.bundleName,
@@ -573,7 +579,6 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
     })
     const code = new TextDecoder().decode(asset.data)
     const moduleGraph = await loadNativeJscModuleGraph(record, kind, ctx)
-    const executionMode: RuntimePackageExecutionMode = ctx.executionMode || 'direct'
     const request = createNativeJscEvaluationRequest({
       assetName,
       bundleName: ctx.bundle.bundleName,
@@ -584,13 +589,6 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
       moduleGraph,
       packageId: ctx.package.id,
     })
-    const evaluator = executionMode === 'direct' && options.directEvaluator
-      ? options.directEvaluator
-      : executionMode === 'sandboxed' && options.sandboxEvaluator
-        ? options.sandboxEvaluator
-        : options.evaluator
-    if (!evaluator)
-      throw new Error(`Native runtime requires an evaluator for ${executionMode} execution.`)
     const loaded = await evaluator({
       assetName,
       bundleName: ctx.bundle.bundleName,
@@ -622,6 +620,23 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
       ? { loadUiSurfaceModule: (record, ctx) => loadModule<RuntimeLoadedUiSurfaceModule>('ui-surface', record, ctx) }
       : {}),
   }
+}
+
+function resolveNativeRuntimeModuleEvaluator(
+  options: NativeRuntimeModuleLoaderOptions,
+  executionMode: RuntimePackageExecutionMode,
+  packageId: string,
+): NativeRuntimeModuleEvaluator {
+  if (executionMode === 'sandboxed') {
+    // The host evaluators bridge engine helpers into the module, so they are not a sandbox.
+    if (!options.sandboxEvaluator)
+      throw new Error(`Sandboxed runtime package ${packageId} requires an explicit sandboxEvaluator.`)
+    return options.sandboxEvaluator
+  }
+  const evaluator = options.directEvaluator || options.evaluator
+  if (!evaluator)
+    throw new Error(`Native runtime requires an evaluator for ${executionMode} execution.`)
+  return evaluator
 }
 
 async function loadNativeJscModuleGraph(
