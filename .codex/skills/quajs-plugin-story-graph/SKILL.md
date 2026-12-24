@@ -47,7 +47,7 @@ await storyGraph.unlockNode('opening')
 await storyGraph.jumpToChapterSelectNode('opening')
 ```
 
-Runtime graph deltas are registered through `storyGraph.registerDelta()` and removed on package unload by package provenance.
+Runtime graph deltas are registered through `storyGraph.registerDelta()` and removed on package unload by package provenance. Registering a delta again under the same ID replaces it. A delta for an existing node, edge or lane changes only the fields it sets, and a node delta without a `point` keeps the node's story position. Upgrading a package keeps the deltas of packages that build on its nodes.
 
 ## QuaScript Decorators
 
@@ -108,7 +108,8 @@ Rules:
 
 - Runtime graph deltas and chapter select assets/metadata must carry package provenance.
 - Same-scene continuation across QPKs must preserve scene, lane, route, timeline, protagonist, node, and package context.
-- Unloading a runtime package removes package-owned nodes, edges, lanes, routes, timelines, chapter select metadata, and stale unlock entries without deleting unrelated same-scene graph content.
+- Unloading a runtime package removes package-owned nodes, edges, lanes, routes, timelines and chapter select metadata without deleting unrelated same-scene graph content.
+- Unlocks and chapters recorded by story steps (`projection.recorded`) are player history. Load, rewind, jump and package removal keep them; only explicit calls such as `lockNode()` remove unlocks.
 - Save/load and jumps must restore required packages before using dynamic targets.
 
 ## Validation

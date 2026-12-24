@@ -38,7 +38,9 @@ Unity is the fifth disjoint family: unity-core-resolver selects @quajs/unity-hos
 - Save slots, checkpoints, backlog entries, voice replay references, jump targets, and current view projection must record enough required packages to restore safely.
 - Same-scene continuation is a first-class case. Read keys and story graph/timeline identity must include package/script/lane/route/timeline/protagonist/node context as appropriate, not only scene and step IDs.
 - Default runtime package unload must reject packages referenced by current story point, current checkpoint metadata, active view projection, or active package dependencies. Use `{ force: true }` only for teardown, rollback, or deliberate state eviction.
+- Never remove rewind history, unlocks or other player history as a side effect of package activation, upgrade, unload, load or rewind. Removal needs an explicit call. Undo a package's changes to content it does not own instead of deleting that content.
 - Runtime store changes must be declared as idempotent migrations. Do not blindly overwrite player state, choices, settings, or current progress.
+- Steps of a runtime package receive a package-scoped engine facade as `ctx.engine`, possibly a new one per step. Key plugin state by `engine.getStore()`, never by the engine object.
 - For full details, read `docs/design/dynamic-runtime-qpk.md` when working on Runtime Package behavior.
 
 ### Renderer
@@ -49,6 +51,7 @@ QUI node bounds are already absolute logical stage coordinates. Web DOM projecti
 
 - For Web image/byte lifecycle changes, read `../quaassets-web-memory.md`. Keep shared IndexedDB byte storage and bounded URL/read resources in Web adapters, never in core/store. Resource statistics describe implementation allocations, not narrative state or a browser/GPU hard memory cap. Validate queued cancellation, active-reference pinning and actual production QPK decoding.
 - Treat the renderer as a projection canvas.
+- Scene visuals keep their nodes between renders. Motion frames load nothing, and a picture stays until its replacement is loaded. Read assets through the task's `scene`, or compare `trackAsset`, so unrelated asset changes are skipped. Work that outlives its renderer is cancelled, not reported as an error.
 - Consume pipeline events and engine view state.
 - Draw UI, animations, audio, and other effects from those inputs only.
 - Keep renderer state non-authoritative and transient only.
@@ -60,7 +63,8 @@ QUI node bounds are already absolute logical stage coordinates. Web DOM projecti
 - Extend `@quajs/cocos-host` through optional projection fields and optional host APIs. Existing hosts must keep working through best-effort no-op, fallback, or one-time warnings when a capability such as seek, playbackRate, EQ, fonts, mask, filter, blend, clip, or capture is not available.
 - Keep Web-only behavior out of Cocos. Do not port DOM APIs, framework component APIs, object URLs, Blob URL lifecycle, WebAudio autoplay unlock policy, browser event normalization, React/Vue/Svelte host behavior, or browser-only asset mechanisms into Cocos.
 - Do not implement dynamic QPK renderer plugin loading or dynamic JS import for Cocos unless that work is explicitly requested. Cocos can consume package-aware projections and assets; runtime package activation and plugin manifest lifecycle remain engine-owned.
-- Resolve Cocos assets with runtime package provenance. Preserve `contentPackageId` and reversed `requiredRuntimePackages` candidates from projection metadata, sprite manifests, UI skin metadata, audio tracks, backlog voice refs, gallery refs, and achievement refs. Do not introduce loose renderer-side resource push paths.
+- In shared scene projections, render lists through `renderEach` so one missing asset does not stop other characters, layers, tracks or models. Finish cleanup, then call `throwProjectionFailures`.
+- Resolve Cocos assets with runtime package provenance, then fall back to an unscoped lookup (`assetLookupScopes`). Preserve `contentPackageId` and reversed `requiredRuntimePackages` candidates from projection metadata, sprite manifests, UI skin metadata, audio tracks, backlog voice refs, gallery refs, and achievement refs. Do not introduce loose renderer-side resource push paths.
 - Keep all Cocos transform, hit-test, scene transition clip, camera/stage motion, and animation projection values in logical stage coordinates until the host maps them to native pixels.
 - Project audio intent only. Cocos can run transient playback, seek, fade, crossfade release, gain/EQ automation, and voice interruption from engine-owned projection, but unsupported host features should warn or no-op and Cocos must not mutate engine audio state.
 - Product UI browsing state in Cocos must stay renderer-local. Gallery/backlog/achievement/settings/save-preview panels may keep local page cursors, search input metadata, timers, selected preview handles, and cleanup disposers only; user actions must emit pipeline/plugin intents.

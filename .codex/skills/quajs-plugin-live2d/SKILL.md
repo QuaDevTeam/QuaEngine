@@ -118,7 +118,8 @@ await setLive2DExpressionWithEngine(engine, 'mascot', 'happy')
 ## Runtime Package Provenance
 
 - Runtime QPK activation stamps `contentPackageId` and merges `requiredRuntimePackages` into `view.plugins.live2d`, individual instances/bindings, and `bundleCache` lookups.
-- Guarded `unloadRuntimePackage(packageId)` rejects active Live2D references; `{ force: true }` invokes `Live2DPlugin.onRuntimePackageUnload` -> `removeRuntimePackageLive2DWithEngine` to evict only projections belonging to that package while keeping base-game items intact.
+- Guarded `unloadRuntimePackage(packageId)` rejects active Live2D references; `{ force: true }` invokes `Live2DPlugin.onRuntimePackageUnload` -> `removeRuntimePackageLive2DWithEngine` to evict only projections belonging to that package while keeping base-game items intact. `onRuntimePackageDeactivate` runs the same eviction when a package is disabled, dormant, upgraded or fails to activate.
+- Steps of a runtime package receive a package-scoped engine facade as `ctx.engine`, possibly a new one per step. Key plugin state (defaults, pending waits) by `engine.getStore()`, never by the engine object.
 
 ## Validation
 

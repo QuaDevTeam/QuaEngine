@@ -108,6 +108,7 @@ Decorator placement:
 - Consecutive decorators immediately before a narration line attach to that narration and run before `narrateWithEngine`; decorators that require a current speaker must use `Character: Text` or an explicit character argument.
 - A blank line between decorators and the next dialogue makes the decorators an action-only step.
 - Decorators without a following dialogue are action-only steps.
+- Saves, rewind and read progress find a step by its own source. Adding or moving other lines is safe. Editing a released line makes it a new step, unless it was released with a `@LineId`; adding one later is an edit too.
 - Multi-line decorator calls are allowed as long as parentheses are balanced.
 
 The editor's Code / Split / Visual modes expose current-step forms through `analyzeQuaScript(source, { authoring: true })`. Authoring metadata reuses the compiler AST and active decorator catalog, with UTF-16 ranges into the original buffer. A missing background directive inherits prior state; `@ClearBackground()` clears it explicitly. Literal arguments and static object properties may be edited in forms; expressions and choice blocks remain code-authored. Keep parser diagnostics, blank-line attachment, Unicode/CRLF ranges and unknown parameters intact. Validate authoring changes with language-server `test/authoring.test.ts` and the editor's `visual-authoring-smoke.mjs`.

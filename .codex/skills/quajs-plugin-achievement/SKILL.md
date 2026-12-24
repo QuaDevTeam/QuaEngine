@@ -11,7 +11,7 @@ Use this skill for `packages/plugins/achievement`, achievement definitions/progr
 
 `@quajs/plugin-achievement` owns achievement/group definitions, profile progress, unlock conditions, rewards, notification projection, and the reserved achievement board scene. Renderers project board/notification state and emit intents.
 
-Achievement progress is profile-level and independent from story save/load and rollback.
+Achievement progress is profile-level and independent from story save/load and rollback. A saved profile that cannot be read is reported, retried and never overwritten until `resetProfile()`.
 
 ## Setup
 
@@ -92,7 +92,9 @@ await achievement.openBoard({
 })
 ```
 
-Runtime package unload removes definitions owned by the package but preserves profile records.
+Runtime package unload removes definitions owned by the package but preserves profile records. Definitions stay registered while the package is disabled or dormant, and are replaced when it is upgraded.
+
+An achievement or group id has one owner, because unlocks and progress are saved under the achievement id. A package that registers an id owned by the host or another package gets an error, and nothing in that call is registered. To add achievements to a host group, reference its `groupId` without registering the group again. The host may redefine any id.
 
 ## QuaScript Decorators
 

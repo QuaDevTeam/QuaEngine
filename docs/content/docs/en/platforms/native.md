@@ -26,7 +26,7 @@ These commands enable the JavaScriptCore feature automatically. The legacy Quick
 | iOS / iOS Simulator | System JavaScriptCore framework | Xcode and iOS 15.4+ SDK; built via Quack `ios` / `ios-simulator` platforms |
 | Android | Bundled prebuilt JavaScriptCore (`prepare-android-jsc.py`) | Android NDK, API 28+ (Vulkan 1.1+); built via Quack `android` platform |
 
-When distributing on macOS with Hardened Runtime, allow JSC JIT in your signing entitlements. `nativeRuntime.jscVersion` in `target-bundle-manifest.json` must also match the signed host's JSC version. See [Native JavaScriptCore runtime](/docs/en/design/native-jsc-runtime) for module resolution, execution budgets, and sandbox limits, and [Native runtime and mobile stack](/docs/en/reference/native-stack) for desktop and mobile build instructions.
+When distributing on macOS with Hardened Runtime, allow JSC JIT in your signing entitlements. `nativeRuntime.jscVersion` in `target-bundle-manifest.json` validates the host's JSC availability and bridge ABI (`javascriptcore-c-api-1`), while underlying WebKit / GTK engine versions remain diagnostic metadata. See [Native JavaScriptCore runtime](/docs/en/design/native-jsc-runtime) for module resolution, execution budgets, and sandbox limits, and [Native runtime and mobile stack](/docs/en/reference/native-stack) for desktop and mobile build instructions.
 
 ## UI, media, shaders, and display features
 

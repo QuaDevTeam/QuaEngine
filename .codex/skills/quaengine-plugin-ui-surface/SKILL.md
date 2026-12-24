@@ -33,6 +33,7 @@ await engine.init()
 - Renderers receive only pure JSON `NativeUiSurfaceProjection` overlays with canonical slash keys (`runtime/<packageId>/<surfaceId>`, never colons so Rust wgpu validation passes).
 - Non-modal HUD surfaces (`slot: 'hud'` or `modal: false` or `hostMode: 'none'`) do not hijack the active scene into `UiOverlayHostSceneShell`.
 - Open surface records live in engine plugin projection (`state.engine.view.plugins['ui-surface']`) so save/load/rewind restore open surfaces automatically.
+- Surface ids have one owner; packages cannot take another owner's id. Slot contributions may share ids. Disable, recovery and upgrade keep open records; only close and unload remove them.
 
 ## Validation
 ```bash

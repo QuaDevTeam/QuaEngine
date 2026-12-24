@@ -26,7 +26,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 
 | 函数 / 类 | 签名与核心方法 | 说明 |
 | --- | --- | --- |
-| `compileQuaScript` / `compileQuaScriptAsync` | `(source, options?) => string \| Promise<string>` | 将内联或脚本片段编译为可执行 JS/TS 代码；`options` 支持 `autoCollectDecorators`、`decoratorMappings`、`projectRoot`、`hotReload`、`decoratorCompilers`、`runtimeModule` |
+| `compileQuaScript` / `compileQuaScriptAsync` | `(source, options?) => string \| Promise<string>` | 将内联或脚本片段编译为可执行 JS/TS 代码；`options` 支持 `autoCollectDecorators`、`decoratorMappings`、`projectRoot`、`hotReload`、`decoratorCompilers`、`moduleId`（步骤 ID 以此名称开头） |
 | `compileQuaScriptModuleToTs` / `compileQuaScriptModuleToTsAsync` | `(source, options?) => string \| Promise<string>` | 将独立 `.qs` 模块（含 `<script lang="ts">` 与 `Scope` 声明）编译为带完整类型的 TypeScript 模块 |
 | `QuaScriptParser` | `parse(source): ParsedQuaScript`、`static scanTemplateText(text)` | 词法与语法解析器 |
 | `QuaScriptTransformer` | `registerDecoratorCompilers`、`transformSource`、`transformSourceWithMap`、`transformModuleSource`、`transformModuleSourceWithMap`、`transformParsedModuleSource` | 将 AST 转换为带 Source Map 的运行时步骤代码 |
@@ -79,10 +79,10 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 - 面向生成式 Runtime QPK 的标准化 **ACP + MCP** 编排、内存验证与跨版本迁移服务包，支持服务端与玩家侧零源码披露运行。
 - **核心导出**：
   - **上下文提取与内存验证**：`extractGenerativeContext(options)`（支持 `disclosurePolicy: 'full' | 'player-safe'`）、`verifyDraftInMemory(draft, options?)`（5 阶段离线验证）、`validateUiSurfaceForWgpu(projection)`。
-  - **ACP 客户端与工作区门禁**：`AcpJsonRpcClient`、`createScopedWorkspaceFsGatekeeper(rootDir)`。
+  - **ACP 客户端与工作区门禁**：`AcpJsonRpcClient`、`AcpResponseError`、`AcpTurnTimeoutError`、`createScopedWorkspaceFsGatekeeper(rootDir)`。
   - **MCP Server**：`QuaGenerativeMcpServer`、`QUA_MCP_TOOL_DEFINITIONS`（`qua_inspect_context`、`qua_validate_draft`、`qua_generate_asset`、`qua_finalize_package`）。
   - **签名器**：`createLocalDeviceP384Signer`（本地设备 P-384 签名）、`createRemoteAttestationSigner`（远程签名服务证明）。
-  - **编排与拓扑迁移**：`createAcpGenerativeOrchestrator(options)`（`generatePackage`、`migrateRuntimePackage`、`migratePackageGraph`）。
+  - **编排与拓扑迁移**：`createAcpGenerativeOrchestrator(options)`（`generatePackage`、`migrateRuntimePackage`、`migratePackageGraph`）。支持 `turnTimeoutMs`（默认 30 分钟，`0` 表示不限时）与 `onPermissionRequest`。Agent 失败时返回 `ok: false`；保留了草稿工作区时会提供 `workspaceRoot`。迁移会保留代码与样式表以外的全部资源，以及原有的优先级、激活模式和内容模式。
 
 ---
 

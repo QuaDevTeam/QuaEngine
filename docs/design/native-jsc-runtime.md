@@ -38,11 +38,17 @@ API dependency.
 A hardened-runtime macOS release must enable
 `com.apple.security.cs.allow-jit` in its signing entitlements for JSC JIT code.
 
-macOS reports the installed framework version; Linux reports the loaded GTK
-library version. A target manifest's `nativeRuntime.jscVersion` must exactly
-match the signed native host. Changing the engine requires regenerating the
-target manifest and the native JS/QPK bundle. There is no QuickJS fallback or
-old wire-protocol alias.
+`QuaNativeHostInfo.runtime.jscVersion` reports the diagnostic provider/engine
+build paired with the QuaEngine bridge ABI (`javascriptcore-<provider>;javascriptcore-c-api-1`):
+macOS reports the installed framework version, Linux reports the loaded GTK
+library version, iOS reports its system provider tag, and Windows/Android
+report their bundled `bun-webkit` build. Startup validation checks
+JavaScriptCore availability (`unsupported` vs enabled) and bridge ABI
+compatibility (`javascriptcore-c-api-1`) rather than pinning the underlying
+WebKit or GTK revision, so OS updates or WebKit security patches do not
+invalidate compatible bundles. Changing the bridge ABI or `nativeRuntimeVersion`
+requires regenerating the target manifest and the native JS/QPK bundle. There
+is no QuickJS fallback or old wire-protocol alias.
 
 ## Module execution and ownership
 

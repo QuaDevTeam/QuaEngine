@@ -157,6 +157,10 @@ pnpm --filter @quajs/plugin-animation build
 
 Run affected feature plugin tests when their animation adapters are changed.
 
+## Runtime Packages
+
+A package that is disabled, quarantined, dormant, upgraded or unloaded loses its definitions and active or final projections through `onRuntimePackageDeactivate`. Its next activation registers definitions again. Definitions are kept per owner, so packages and the host may use the same ID: a call plays the caller's own definition, then the host's, then the newest one of another package. An animated `audioBus` or `audioTrack` value does not make the package own the audio projection.
+
 ## Review Checklist
 
 - Are target/property names explicit and collision-resistant?

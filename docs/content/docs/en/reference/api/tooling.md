@@ -26,7 +26,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 
 | Function / Class | Signature and key methods | Description |
 | --- | --- | --- |
-| `compileQuaScript` / `compileQuaScriptAsync` | `(source, options?) => string \| Promise<string>` | Compiles inline scripts or snippets into executable JS/TS; `options` supports `autoCollectDecorators`, `decoratorMappings`, `projectRoot`, `hotReload`, `decoratorCompilers`, and `runtimeModule` |
+| `compileQuaScript` / `compileQuaScriptAsync` | `(source, options?) => string \| Promise<string>` | Compiles inline scripts or snippets into executable JS/TS; `options` supports `autoCollectDecorators`, `decoratorMappings`, `projectRoot`, `hotReload`, `decoratorCompilers`, and `moduleId`, the name step IDs start with |
 | `compileQuaScriptModuleToTs` / `compileQuaScriptModuleToTsAsync` | `(source, options?) => string \| Promise<string>` | Compiles standalone `.qs` modules (including `<script lang="ts">` and `Scope` declarations) into typed TypeScript modules |
 | `QuaScriptParser` | `parse(source): ParsedQuaScript`, `static scanTemplateText(text)` | Lexer and syntax parser |
 | `QuaScriptTransformer` | `registerDecoratorCompilers`, `transformSource`, `transformSourceWithMap`, `transformModuleSource`, `transformModuleSourceWithMap`, `transformParsedModuleSource` | Transforms ASTs into runtime step code with source maps |
@@ -79,10 +79,10 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 - Standardized **ACP + MCP** orchestration, in-memory verification, and cross-version migration service for generative Runtime QPKs, supporting both server-side and zero-source-disclosure player-side runs.
 - **Key exports**:
   - **Context extraction and verification**: `extractGenerativeContext(options)` (`disclosurePolicy: 'full' | 'player-safe'`), `verifyDraftInMemory(draft, options?)` (five-stage offline verifier), `validateUiSurfaceForWgpu(projection)`.
-  - **ACP client and workspace gatekeeper**: `AcpJsonRpcClient`, `createScopedWorkspaceFsGatekeeper(rootDir)`.
+  - **ACP client and workspace gatekeeper**: `AcpJsonRpcClient`, `AcpResponseError`, `AcpTurnTimeoutError`, `createScopedWorkspaceFsGatekeeper(rootDir)`.
   - **MCP server**: `QuaGenerativeMcpServer`, `QUA_MCP_TOOL_DEFINITIONS` (`qua_inspect_context`, `qua_validate_draft`, `qua_generate_asset`, `qua_finalize_package`).
   - **Signers**: `createLocalDeviceP384Signer` (local P-384 device signing), `createRemoteAttestationSigner` (remote attestation signing service).
-  - **Orchestration and DAG migration**: `createAcpGenerativeOrchestrator(options)` (`generatePackage`, `migrateRuntimePackage`, `migratePackageGraph`).
+  - **Orchestration and DAG migration**: `createAcpGenerativeOrchestrator(options)` (`generatePackage`, `migrateRuntimePackage`, `migratePackageGraph`). It accepts `turnTimeoutMs` (30 minutes by default, `0` for no limit) and `onPermissionRequest`. Agent failures resolve with `ok: false`, and `workspaceRoot` is set when the draft workspace was kept. Migration keeps every asset except code and stylesheets, and the previous priority, activation mode and content mode.
 
 ---
 

@@ -11,7 +11,7 @@ Use this skill for `packages/plugins/gallery`, gallery catalog/profile behavior,
 
 `@quajs/plugin-gallery` owns gallery catalog/entry definitions, profile-persistent unlock state, filtering, and the reserved gallery scene shell. Renderer plugins render projection and emit selection/filter/close intents.
 
-Unlock state is profile-level and independent from story save/load and rollback.
+Unlock state is profile-level and independent from story save/load and rollback. A saved profile that cannot be read is reported, retried and never overwritten until `resetProfile()`.
 
 ## Setup
 
@@ -95,7 +95,9 @@ const profile = gallery.getProfile()
 const projection = gallery.getProjection()
 ```
 
-Runtime package unload removes definitions owned by the package and rebuilds projection while preserving profile records.
+Runtime package unload removes definitions owned by the package and rebuilds projection while preserving profile records. Definitions stay registered while the package is disabled or dormant, and are replaced when it is upgraded.
+
+A catalog or entry id has one owner, because unlocks are saved under the entry id. A package that registers an id owned by the host or another package gets an error, and nothing in that call is registered. To add entries to a host catalog, reference its `catalogId` without registering the catalog again. The host may redefine any id.
 
 ## QuaScript Decorators
 

@@ -26,7 +26,7 @@ pnpm native:e2e
 | iOS / iOS Simulator | 系统自带 JavaScriptCore framework                        | Xcode 与 iOS 15.4+ SDK；通过 Quack `ios` / `ios-simulator` 平台构建 |
 | Android             | 随包预构建 JavaScriptCore 库（`prepare-android-jsc.py`） | Android NDK、API 28+（Vulkan 1.1+）；通过 Quack `android` 平台构建  |
 
-在 macOS 上以 Hardened Runtime 分发时，记得在签名 entitlements 里允许 JSC JIT。另外，`target-bundle-manifest.json` 中的 `nativeRuntime.jscVersion` 必须和实际签名宿主的 JSC 版本完全匹配。模块解析、执行预算与沙箱边界见 [JavaScriptCore 运行时](/docs/design/native-jsc-runtime)，完整的桌面与移动端构建细节见 [Native 架构与移动端指南](/docs/reference/native-stack)。
+在 macOS 上以 Hardened Runtime 分发时，记得在签名 entitlements 里允许 JSC JIT。另外，`target-bundle-manifest.json` 中的 `nativeRuntime.jscVersion` 会校验宿主的 JSC 启用状态与桥接层 ABI（`javascriptcore-c-api-1`），底层系统 WebKit / GTK 版本仅用于运行时诊断。模块解析、执行预算与沙箱边界见 [JavaScriptCore 运行时](/docs/design/native-jsc-runtime)，完整的桌面与移动端构建细节见 [Native 架构与移动端指南](/docs/reference/native-stack)。
 
 ## UI、媒体、着色器与显示特性
 

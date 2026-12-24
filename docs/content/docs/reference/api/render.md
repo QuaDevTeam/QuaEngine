@@ -98,7 +98,7 @@ renderer.mount(document.getElementById('app')!)
 
 | 符号 | 核心方法 / 用途 |
 | --- | --- |
-| `QuaWebRendererController` / `createQuaWebRendererController(options)` | 框架无关状态订阅控制器：`start()`、`destroy()`、`getSnapshot()`、`subscribe(listener)`（可直接接入 React `useSyncExternalStore`）、`getPipeline()`、`setPipeline()`、`getAssets()`、`getViewState()`、`registerAdvanceInterceptor()`、`actions`、`refresh()`、`reportError()` |
+| `QuaWebRendererController` / `createQuaWebRendererController(options)` | 框架无关状态订阅控制器：`start()`、`destroy()`、`getSnapshot()`、`subscribe(listener)`（可直接接入 React `useSyncExternalStore`）、`getPipeline()`、`setPipeline()`（异步）、`getRuntimePlugins()`、`getAssets()`、`getViewState()`、`registerAdvanceInterceptor()`、`actions`、`refresh()`、`reportError()` |
 | `QuaWebDomRenderer` / `createQuaWebDomRenderer(options)` | 原生 DOM 舞台渲染器：`mount(container)`、`unmount()`、`render()`、`controller` |
 | `QuaWebDomRendererHost` / `createQuaWebDomRendererHost(options)` | 供 Vue / React / Svelte 适配层复用的 DOM 宿主封装 |
 | `createRendererInputController` & 默认绑定 | `createDefaultRendererInputBindings`、`createDefaultKeyboardInputBindings`、`createDefaultPointerInputBindings`、`createDefaultGamepadInputBindings` |

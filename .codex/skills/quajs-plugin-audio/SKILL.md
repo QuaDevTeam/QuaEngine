@@ -138,6 +138,8 @@ Audio handles, decoded buffers, WebAudio nodes, Cocos handles, and scheduling in
   - **Native Rust (`quajs_native_app`)**: `NativeAudioPlaybackBackend` retains `loaded_assets` while any concurrent track references `media_resource_id` and prunes unreferenced assets on `drain_audio_events`; `NativeQpkPackageAudioHost` prunes unmounted bundle entries from `solid_bank_cache` / 8 MiB `qaap_sfx_cache`; `RodioAudioPlaybackDriver` caches short SFX (`<= 5s`) as shared `Arc<[f32]>` within an 8 MiB budget.
   - **Scene renderer (`@quajs/renderer-scene`)**: `dialogue` typewriter pins `active-sound` while `revealing` is true, caps concurrent tick handles to 4, and arms a fallback timer when `audioHandle.onEnded` is absent.
 
+Play helpers look up a missing duration before they commit. Apply a play to the latest projection through `startTrack`; never write back a projection read before an `await`. Each channel starts tracks in request order, and stop or package cleanup cancels pending starts. `pauseAudioWithEngine` changes only `playing` tracks, `resumeAudioWithEngine` only `paused` ones, and seek skips `stopping` and `stopped` tracks.
+
 BGM crossfade is represented in engine-owned projection, not renderer-owned history. When a new BGM is played with `crossfadeMs`, the previous current BGM remains in `bgmOutgoing` as a `stopping` track with fade metadata while the new `bgm` track fades in. Renderers consume both projected tracks and report the outgoing track's `audio/ended` event so the plugin can clear it.
 
 Cocos native playback calls must be idempotent for unchanged intent. Volume/EQ,
@@ -150,7 +152,9 @@ renderer teardown must be stopped and disposed without starting playback.
 
 ## Runtime Packages
 
-Audio asset refs and projections must preserve `contentPackageId` and `requiredRuntimePackages`, including outgoing BGM crossfade tracks. Runtime package unload should clear audio entries owned by or dependent on the unloaded package.
+Audio asset refs and projections must preserve `contentPackageId` and `requiredRuntimePackages`, including outgoing BGM crossfade tracks. Tag tracks and chapters, never the projection root: gains, listener and unlock state stay when a package stops. Runtime package unload should clear audio entries owned by or dependent on the unloaded package. The same cleanup runs in `onRuntimePackageDeactivate`, so a disabled, quarantined, dormant or replaced package goes silent. Applying unchanged settings must not bump the projection revision.
+
+Steps of a runtime package receive a package-scoped engine facade as `ctx.engine`, possibly a new one per step. Key plugin state (SFX limits, start queues) by `engine.getStore()`, never by the engine object.
 
 ## Validation
 

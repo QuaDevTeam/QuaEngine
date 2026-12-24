@@ -33,6 +33,7 @@ QuaEngine 将 **逻辑与权威状态**、**事件管线**、**共享生态组�
 - [动态 Runtime QPK](/docs/design/dynamic-runtime-qpk)
 - [Web 资源加载流程](/docs/design/web-asset-loading)
 - [JavaScriptCore 运行时](/docs/design/native-jsc-runtime)
+- [原生 AOT 编译与运行时](/docs/design/native-aot-runtime)
 
 ## 画面与坐标
 

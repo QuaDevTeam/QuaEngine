@@ -49,6 +49,22 @@ Runtime-created projections must declare package provenance:
 
 If a restore can fail without a package, that package must be recorded before saving.
 
+When a package changes a character, background or layer it does not own, the engine records the earlier value in `metadata.runtimePackageEdits` (`core/runtime-provenance.ts`). Removing the package restores it and keeps the content. Do not tag ownership by hand in plugins.
+
+A package may replace or clear the whole background. The engine keeps what it replaced (`replacedBackgrounds` in runtime state) and `clearRuntimePackageBackground()` brings it back. Host changes in between win.
+
+Step IDs are `qs:<moduleId>:<hash of the step's source or @LineId>` (`script-compiler/src/core/step-identity.ts`). Never add the package version, an index or a seed: saves must open in the next version. Repeated steps are numbered. An edited line is a new step unless it was released with a `@LineId`.
+
+## Player History
+
+Packages stream in and out while the player reads. None of this may cost them progress:
+
+- Failed activation or upgrade undoes only journaled package writes (`runtime-content/state-journal.ts`), never a whole-state snapshot.
+- Rewind history survives activation, upgrade and unload. Only `markRollbackBoundary()` cuts it.
+- Load and rewind align restored state with the packages that are running, and apply migrations the save has never seen.
+- Unlocks and recorded chapters survive load, rewind, jump and package removal. Only explicit calls remove them.
+- A profile that cannot be read is reported and never overwritten with defaults.
+
 ## Same-Scene Continuation
 
 Assume different QPKs can continue the same scene, lane, route, protagonist, or timeline.
@@ -62,6 +78,21 @@ Review these cases explicitly:
 - unloading package A while package B still depends on it is rejected by default
 - force unload clears dependent projections before assets unload
 
+## Package Scripts And Navigation
+
+- Steps receive a package-scoped `ctx.engine` and `ctx.pipeline`: `sideEffectLimits` apply, and timers and listeners end with the package. Never hand package code the raw engine.
+- A step without package metadata belongs to the base game, or to the package whose engine or scene runs it. Set metadata in tests instead of relying on the previous step.
+- Prepare a jump or choice target before leaving the current scene. A failed target keeps the choices on screen.
+- Unknown script entries throw. Story targets wake or load their packages. `disables[]` / `enables[]` run once per mount.
+- Locale packs may be requested repeatedly and survive a base package upgrade.
+
+## What Is On Screen
+
+- Mounting an unrelated package must not reload or blank what is on screen. `asset:changed` lists the affected assets; check it with `isAssetAffectedByChange()`.
+- A renderer started after activation gets renderer plugins and the view on `render/ready`. A scene renderer needs only the current view and the same `QuaAssets`.
+- Packages must use unique surface, inventory, gallery and achievement ids.
+- Removing a package also undoes its changes to overlays, effects and plugin projections of the base game.
+
 ## Store And Plugin Rules
 
 Runtime store changes must be declared migrations:
@@ -70,10 +101,13 @@ Runtime store changes must be declared migrations:
 - migration is idempotent
 - migration may set defaults or register scopes
 - migration must not blindly overwrite player state
+- migration writes through the `engine` and `store` it is given, so a failure can be undone
 
 Plugin rules:
 
-- Use `onRuntimePackageActivate`, `onRuntimePackageUnload`, and `onRuntimePackageMigrate` when the plugin owns package-scoped state.
+- Use `onRuntimePackageActivate`, `onRuntimePackageDeactivate`, `onRuntimePackageUnload`, and `onRuntimePackageMigrate` when the plugin owns package-scoped state.
+- `onRuntimePackageDeactivate` runs whenever a package stops: `disable` (also quarantine), `dormant`, `upgrade`, `unload` or `activation-failed` in `ctx.runtimePackage.reason`. Release what the package drives and keep player records. `onRuntimePackageUnload` runs only when it leaves the game. Test a stop followed by a return.
+- Do not write projections when nothing changed. A failed upgrade restores the previous version's state only while that state is still what the upgrade left.
 - On unload, remove only state that belongs to or requires the package.
 - Keep package-owned renderer resources transient and destroy them through renderer plugin lifecycle.
 - Feature plugins must not rely on renderer caches for save/load, rewind, replay, branching, or progression.
@@ -82,7 +116,13 @@ Plugin rules:
 
 QuaAssets lookup without explicit `bundleName` must rank by priority, version, loaded time, then locale fallback. Provider records and stored assets must use the same ranking.
 
-Runtime sprite packages may be expression-only deltas. Do not require a generated package to duplicate base art. Use dependency metadata to keep base art packages loaded while diff packages are active.
+Runtime sprite packages may be expression-only deltas. Renderers look in the packages a projection names, then do an unscoped lookup, so do not duplicate base art in a generated package. Only `ASSET_NOT_FOUND` falls through. Use dependency metadata to keep base art packages loaded while diff packages are active.
+
+## Version And Import Rules
+
+- QuaAssets identifies a bundle by name, bundle version and build number, and rejects different bytes under the same identity. `buildRuntimePackageBuffer` derives `buildNumber` from the content; do not hard-code one shared by several versions.
+- Relative imports may omit extensions and are rewritten to emitted file names. Missing files and modules the host does not declare fail generative verification.
+- Hosts that run compiled `.qs` files must share `@quajs/character` and `@quajs/engine`.
 
 ## Trust Rules
 
@@ -91,10 +131,12 @@ Production runtime JS requires trust verification:
 - global signature algorithm is `ecdsa-p384-sha384` (96-byte raw IEEE P1363 base64url); reject legacy `ecdsa-p256-sha256` and `ed25519`
 - reject missing signature when required
 - Verify before publishing a bundle to asset routing. Signature payload v2 covers the complete asset catalog, name-to-hash mapping and runtime metadata. Re-sign v1 packages before use. Resolve executable assets against the verified bundle version.
-- Supply an isolated `sandboxEvaluator` for sandboxed executables. The current Web and Native adapters reject sandboxed renderer entrypoints.
+- Supply an isolated `sandboxEvaluator` for sandboxed executables (`sandboxModuleEvaluator` in the Native bootstrap). Without one, Web and Native reject the package. Never fall back to the trusted evaluator. Both adapters reject sandboxed renderer entrypoints.
+- A manifest `module` URL runs only after `verifyHostedModule` (`@quajs/security-web`) found the served file and all its relative imports equal to the verified package. Keep that check for every new way to import by URL. Each version needs its own URL.
+- Test streaming in a real browser with `pnpm --dir demo test:runtime-packages`: a production build, signed packages, refusal, save, newer version, upgrade, removal and hosted modules.
 - route trusted P-384 packages to `executionMode: 'direct'` (zero JSON serialization, side-effect capability limits, no default hard execution-time kill) and untrusted/UGC packages to `executionMode: 'sandboxed'`
 - unload and clean state after verification failure
-- keep actual Web/Native module loading in injected/platform loaders
+- keep actual Web/Native module loading in injected/platform loaders; on Static Hermes AOT native hosts (`hermes-static-*;hermes-aot-c-api-1;hbc-100`), emit precompiled Hermes bytecode variants (`variants["hermes-hbc-100"]`) via `buildRuntimePackageBuffer({ ..., hermesAot: true })` before ECDSA P-384 + SHA-384 v2 signing while keeping `nativeCode: false` (plain-text JS modules without a matching `.hbc` variant are rejected fail-closed on AOT hosts)
 
 Development and tests may allow unsigned packages only through an explicit policy.
 
@@ -113,11 +155,14 @@ Add focused tests for changed surfaces:
 - Quack runtime manifest output
 - QuaAssets dynamic load/unload, ranking, locale fallback, and asset change events
 - RuntimeContentManager activation, rollback, duplicate module IDs, dependency cycles, and wrong registry resolution
-- stable dynamic QuaScript step IDs
+- step IDs that survive a new package version with added or moved lines
 - save/load, jump, rewind, and missing package recovery
+- progress, rewind history and unlocks surviving failed activation, upgrade and unload
+- base asset fallback and package-first lookup
 - story graph/timeline deltas in same-scene multi-QPK packages
 - store migration idempotency
 - animation/audio/background/sprite/settings/backlog package cleanup
 - renderer plugin late-load failure and unload cleanup
+- step limits, timers and listeners after the package stops; retry after a failed choice; unrelated mounts while content is on screen
 
 Run at least the affected package `typecheck` and `test -- --run`. Run the affected package `build` when public exports or dist-dependent packages change.

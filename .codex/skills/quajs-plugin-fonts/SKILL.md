@@ -69,7 +69,7 @@ Each face may carry `contentPackageId` and `requiredRuntimePackages`.
 
 ## Runtime Packages
 
-Runtime package font entries must preserve package provenance. Unloading a runtime package clears font faces that depend on the unloaded package.
+Runtime package font entries must preserve package provenance. Unloading a runtime package clears font faces that depend on the unloaded package. So does disabling, quarantining, upgrading or suspending it; the next activation registers them again.
 
 ## Renderer Boundary
 

@@ -61,6 +61,8 @@ Character identity can be registered with `registerCharacter(s)` profiles. Strin
 
 Dialogue avatars are optional projection assets for the dialogue box, useful when a character speaks off-screen. `avatar` accepts an asset object such as `{ type: 'images' | 'characters', name, runtimePackageId?, alt?, metadata? }` or a string shorthand for an `images` asset. Avatars do not show/hide characters, do not change sprite state, and are omitted by default.
 
+Set `metadata.contentPackageId` on profiles that runtime packages register, so packages with the same local id stay separate. `*WithEngine` helpers must read the engine before their first `await`.
+
 ## Native JavaScriptCore
 
 Native QPK scripts import the same `@quajs/character` helpers, but the Rust JavaScriptCore evaluator must suspend with `pendingHelperCall`. The TS product host registers `speakWithEngine`, `narrateWithEngine`, `showWithEngine`, `hideWithEngine`, `hideAllCharactersWithEngine`, `moveWithEngine`, `expressionWithEngine`, and `spriteWithEngine` through `jscHelperModules`; `@quajs/engine-native` invokes them with the real `StepContext.engine`. Do not duplicate character profiles, aliases, or sprite-key resolution in Rust. Product smoke must register a profile and verify the resulting native character projection/command graph.

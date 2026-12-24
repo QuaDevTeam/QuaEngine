@@ -20,7 +20,7 @@ iOS 系统 JSC 导出了本运行时所使用的执行超时看门狗（executio
 
 启用 Hardened Runtime 的 macOS 发布包必须在签名 entitlements 中开启 `com.apple.security.cs.allow-jit`，以允许 JSC 执行 JIT 代码。
 
-macOS 上报已安装的 framework 版本；Linux 上报已加载的 GTK 库版本。目标清单中的 `nativeRuntime.jscVersion` 必须与已签名的原生宿主完全一致。更换引擎后必须重新生成目标清单以及原生 JS/QPK 资源包。不存在 QuickJS 回退路径，也不保留旧版通信协议别名。
+`QuaNativeHostInfo.runtime.jscVersion` 以 `javascriptcore-<provider>;javascriptcore-c-api-1` 形式上报诊断用的底层引擎版本与 QuaEngine 桥接层 ABI（macOS 上报系统 framework 版本，Linux 上报已加载的 GTK 库版本，iOS 上报系统提供方标识，Windows 与 Android 上报随包锁定的 `bun-webkit` 构建标识）。启动校验仅检查 JavaScriptCore 启用状态（`unsupported` vs 已启用）与桥接层 ABI（`javascriptcore-c-api-1`）是否一致，不对底层 WebKit / GTK 补丁版本做强绑定，因此系统更新或 WebKit 安全补丁升级不会导致兼容资源包失效。更换桥接层 ABI 或 `nativeRuntimeVersion` 后必须重新生成目标清单以及原生 JS/QPK 资源包。不存在 QuickJS 回退路径，也不保留旧版通信协议别名。
 
 ## 模块执行与所有权
 

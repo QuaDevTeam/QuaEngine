@@ -12,13 +12,24 @@ description: Standardized ACP + MCP generative runtime QPK orchestration, zero-s
 - **Zero-source-disclosure (`disclosurePolicy: 'player-safe'`)**: Uses build-time `host-sdk.json` (`buildHostSdkArtifact` from `@quajs/quack`, `.d.ts`-only), filters out `externalAccess: 'private'` scopes and unvisited/locked story nodes, and confines ACP reverse `fs/*` operations to an ephemeral workspace via `createScopedWorkspaceFsGatekeeper`.
 - **Standard ACP + MCP**:
   - `AcpJsonRpcClient`: standard JSON-RPC 2.0 ACP client (`initialize`, `session/new`, `session/prompt`, `session/update`, `session/cancel`) with sandboxed `fs/read_text_file`, `fs/write_text_file`, `fs/list_directory`.
-  - `QuaGenerativeMcpServer`: exposes `qua_inspect_context`, `qua_validate_draft`, `qua_generate_asset`, and `qua_finalize_package`.
+  - `QuaGenerativeMcpServer`: exposes `qua_inspect_context`, `qua_validate_draft`, `qua_generate_asset`, and `qua_finalize_package`. Generated assets join the package of the next draft. Draft files with the same canonical path win.
+- **Agent sessions**:
+  - Agent failures resolve as `ok: false` with stage `agent` (`agent-timeout`, `agent-failed`, `agent-stopped`). Host errors reject. Check for a finalized package after every turn, however it ended.
+  - `turnTimeoutMs` (default 30 minutes, `0` = none) limits one turn. On expiry the client sends `session/cancel` and waits 10 s.
+  - Delete the workspace only after the agent is idle or its stream has ended. Otherwise keep it and report `workspace-kept` and `workspaceRoot`. Transports must resolve `close` after the process has exited.
+  - `session/request_permission` is declined unless `onPermissionRequest` selects an option.
+  - The host sets bundle name, versions, build number, `priority` and the source snapshot (`constrainDraft`). Add new identity or load-order fields there.
 - **5-Stage In-Memory Verification (`verifyDraftInMemory`)**:
   1. Virtual-FS TypeScript check against Host SDK + upstream package `contract.d.ts`
   2. Static QSS analysis via QuaUI `analyzeQssSource`
   3. Project custom `ProjectValidationHook[]`
   4. In-memory QPK build & Quack gatekeeper (`buildRuntimePackageBuffer`, additive/native/slash-key/P-384 checks)
-  5. Run a fresh QuickJS WebAssembly VM with a bounded heap and interrupt deadline. Only the prebuilt engine and in-memory package modules enter the VM. Project callbacks and signing keys stay in the host. Headless `QuaEngine` Dry-Run (`@quajs/assets-memory` + `UiSurfacePlugin` + `StoryGraphPlugin`): mounts upstream QPKs, activates/upgrades draft, renders every `uiSurface`, validates for wgpu (`validateUiSurfaceForWgpu`), probes TSX callbacks, verifies Save/Load/Rollback, and unloads cleanly.
+  5. Run a fresh QuickJS WebAssembly VM with a bounded heap and interrupt deadline. Only the prebuilt engine and in-memory package modules enter the VM. Project callbacks and signing keys stay in the host. Headless `QuaEngine` Dry-Run (`@quajs/assets-memory` + `UiSurfacePlugin` + `StoryGraphPlugin`): mounts upstream QPKs, activates/upgrades draft, renders every `uiSurface`, validates for wgpu (`validateUiSurfaceForWgpu`), probes TSX callbacks with the payloads renderers send (`src/dry-run-probes.ts`), verifies Save/Load/Rollback, runs every script step (each choice and locale variant) and scene, and unloads cleanly.
+     - Limits: 5 s per unit, 60 s in total, heap of 96 MiB plus 5x the package bytes. Media is hashed by the host.
+     - Errors: `script-load-failed`, `script-failed`, `scene-failed`, `missing-relative-import`, `undeclared-module`. Warnings for what the VM cannot know: `story-wait-unverified`, `story-host-value-unverified`, `story-target-unverified`.
+     - Host modules are stubs. Declare them in the Host SDK. Pass `storyInputs` when scripts or scenes need values from the game.
+     - The guest bundle is built from the workspace packages' `dist`. Rebuild changed engine or plugin packages before testing.
+     - Guest globals such as timers live in `src/dry-run-environment.ts` and must behave like the platform ones.
 - **Dual-Mode ECDSA P-384 Signing**:
   - `createLocalDeviceP384Signer` for offline/player-side per-device P-384 keypairs.
   - `createRemoteAttestationSigner` for server-attested P-384 signing.
@@ -27,7 +38,7 @@ description: Standardized ACP + MCP generative runtime QPK orchestration, zero-s
 
 ## Project Extension Hooks
 
-Migration carries forward the previous package's media bytes. Draft files replace matching canonical asset names. Exercise both retained and explicitly replaced assets when verifying a package graph.
+Migration carries forward every asset except code and stylesheets, including `data/`, and lists them as `migrationSource.retainedAssetPaths`. It also keeps `priority`, `contentMode` and `activationMode`. Draft files replace matching canonical asset names. Exercise both retained and explicitly replaced assets when verifying a package graph.
 - `ProjectContextContributor`: inject domain-specific world/lore/mechanics context (respecting `disclosurePolicy`).
 - `ProjectValidationHook`: add project balance/narrative/safety lint rules before signing.
 - `ProjectAssetGenerator`: wire image/audio/character generators to `qua_generate_asset`.

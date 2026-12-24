@@ -142,6 +142,11 @@ const translatedDocsMeta = {
     'Native 目标基于 JavaScriptCore 的脚本宿主、桥接边界与执行预算说明。',
     'JavaScriptCore script host architecture, bridge boundaries, and execution budgets for Native builds.'
   ],
+  'design/native-aot-runtime': [
+    '原生 AOT 编译与运行时', 'Native AOT compilation and runtime',
+    'Native 目标基于 Static Hermes 的多单元分片机器码 AOT、禁 JIT 平台强制门禁与动态 QPK 字节码设计。',
+    'Sharded Static Hermes machine-code AOT, fail-closed JIT-less platform gates, and dynamic QPK bytecode design for Native builds.'
+  ],
   'design/native-text-layout': [
     'Native 文字排版', 'Native text layout and Web parity',
     'Native 渲染器中对白文字换行、字体回退、行高与 Web 排版对齐方案。',

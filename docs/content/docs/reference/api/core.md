@@ -197,7 +197,7 @@ const snapId = await flags.snapshot();
 | **状态与提交** | `state`、`getters`、`commit(key, payload?)`、`dispatch(key, payload?)`、`reset()`、`getName()`、`getState()` | 同步 `mutation` 与异步 `action` 变更；`getters` 为只读代理 |
 | **快照** | `snapshot(id?)`、`restore(snapshotId, options?)`、`deleteSnapshot(snapshotId)` | 捕获、恢复与删除单个 Store 的快照 |
 | **存档槽与预览** | `saveToSlot(input)`、`patchSlotPreview(slotId, patch)`、`loadFromSlot(slotId, options?)`、`deleteSlot(slotId)`、`listSlots()`、`getSlot(slotId)`、`getSlotPreview(slotId, options?)`、`getSlotPreviews(slotIds, options?)`、`hasSlot(slotId)` | 读写持久化游戏存档槽及缩略图预览（`Bytes` / `DataUrl`） |
-| **序列化** | `exportSaveData()`、`importSaveData(data, options?)`、`serializeState()`、`deserializeState(serialized)`、`restoreSerializedState(serialized)`、`getSerializer()` | 自定义序列化器（默认 `jsonStateSerializer`）与纯数据导入导出 |
+| **序列化** | `exportSaveData(options?)`、`importSaveData(data, options?)`、`serializeState()`、`deserializeState(serialized)`、`restoreSerializedState(serialized)`、`getSerializer()` | 自定义序列化器（默认 `jsonStateSerializer`）与纯数据导入导出 |
 
 ### `QuaStoreManager`、`StorageManager` 与全局函数
 
@@ -257,12 +257,12 @@ const bytes = await assets.getBytes('images', 'backgrounds/sunset.png');
 | --- | --- | --- |
 | **生命周期** | `initialize()`、`cleanup()` | 初始化存储、适配器与已注册处理插件 |
 | **静态与工作区包** | `checkLatest(indexFile?)`、`loadBundle(bundleName, options?)`、`loadWorkspaceBundles(index, names?, options?)`、`getBundleManifest(name)`、`getBundleStatus(name)`、`getAllBundleStatuses()` | 加载并校验标准 QPK/ZIP 资源包及多包工作区索引 |
-| **动态 Runtime QPK** | `loadDynamicBundle(bundleNameOrUrl, options?)`、`unloadDynamicBundle(bundleNameOrPackageId)`、`setAssetAliases(aliases)`、`addAssetAlias(from, to)`、`getAssetAliases()` | 并列挂载与卸载动态资源包，内置 O(1) 资源路由索引、缓存优先查找与兼容别名映射 |
+| **动态 Runtime QPK** | `loadDynamicBundle(bundleNameOrUrl, options?)`、`unloadDynamicBundle(bundleNameOrPackageId)`、`getMountedBundles()`、`setAssetAliases(aliases)`、`addAssetAlias(from, to)`、`getAssetAliases()` | 并列挂载与卸载动态资源包，内置 O(1) 资源路由索引、缓存优先查找与兼容别名映射；重启后动态包保留在缓存中但处于未激活状态 |
 | **签名与兼容性工具** | `QUA_RUNTIME_SIGNATURE_ALGORITHM`（`ecdsa-p384-sha384`）、`QUA_RUNTIME_SIGNATURE_RAW_BYTES`（`96`）、`createRuntimePackageSignaturePayload`、`createRuntimePackageSignatureBytes`、`createRuntimeSurfaceKey`、`isValidRuntimeSurfaceKey`、`detectAdditiveAssetCollisions`、`evaluateCompatibility`、`satisfiesSemverConstraint` | 跨目标统一的 P-384 规范载荷构造、斜杠式 `surfaceKey` 校验、`additive` 资产冲突检测与语义化版本兼容性求值 |
 | **增量补丁** | `applyPatch(patch, targetBundle, options?)`、`previewPatch(patch, targetBundle)`、`getAvailablePatches(bundle, version?)`、`canApplyPatch(patch, targetBundle)` | 对已有静态包应用差分补丁 |
 | **字节与结构化读取** | `getAsset(type, name, options?)`、`getBytes(type, name, options?)`、`getText(type, name, options?)`、`getJSON<T>(type, name, options?)`、`hasAsset(type, name, options?)`、`getMediaMetadata(type, name, options?)`、`getAssetBatch(type, names, options?)`、`getAssetManifestRecord(type, name, options?)`、`preloadAssets(requests)` | 支持按 `contentPackageId` / `requiredRuntimePackages` 精确归属读取 |
 | **本地化** | `setLocale(locale)`、`getLocale()`、`getI18nCatalog(namespace?, options?)`、`translate(key, input?)` | 内置语言回退链（`createLocaleFallbackChain`）与目录合并 |
-| **提供者与缓存** | `getProvider()`、`setProvider(provider?)`、`checkAssetUpdates()`、`applyAssetUpdate(update)`、`registerPlugin(plugin)`、`clearBundleCache(name)`、`clearAllCache()`、`getCacheStats()`、`on(event, listener)`、`off(event, listener)` | 接管开发期 VFS Provider、解密/解压插件（如 `XORDecryptionPlugin`、`CacheWarmingPlugin`）与热更新通知 |
+| **提供者与缓存** | `getProvider()`、`setProvider(provider?)`、`checkAssetUpdates()`、`applyAssetUpdate(update)`、`registerPlugin(plugin)`、`clearBundleCache(name)`、`clearAllCache()`、`getCacheStats()`、`on(event, listener)`、`off(event, listener)` | 接管开发期 VFS Provider、解密/解压插件（如 `XORDecryptionPlugin`、`CacheWarmingPlugin`）与热更新通知；`isAssetAffectedByChange(change, type, name)` 用于判断 `asset:changed` 事件是否涉及某个资源 |
 
 关键契约接口：`AssetRuntimeAdapter`（聚合 `AssetStorage`、`AssetFetcher`、`AssetCrypto`、`AssetCodec`）、`AssetProvider`、`AssetData`、`AssetType`、`BundleManifest`、`WorkspaceBundleIndex`、`DynamicBundleRecord`、`RuntimePackageManifest`、`RuntimeLocalePackManifest`、`QuaAssetsError`（子类 `AssetNotFoundError`、`BundleLoadError`、`IntegrityError`）。
 

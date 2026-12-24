@@ -34,16 +34,17 @@ When retiring an earlier mechanic, UI panel, or branch in a live or generative g
 
 - Declare `disables` / `enables` in a newer package manifest or call `engine.disableRuntimeTarget` / `engine.enableRuntimeTarget` for `package`, `story-node`, `script`, `scene`, `plugin`, `ui-surface`, or `slot-contribution` targets.
 - Disabled records persist in engine state and saves without deleting bundle bytes or scope history, and can be re-enabled later.
-- **Four-layer Fault Boundary**: Step execution, plugin hooks, QuaUI rendering/intent callbacks, timers, and package APIs are isolated per package. An uncaught error calls `quarantineRuntimePackage`, closing the faulting package's surfaces, clearing its timers, and recording the fault while keeping the host game and other packages running. Call `recoverFromFaultedPackage` to lift quarantine when appropriate.
+- **Four-layer Fault Boundary**: Step execution, plugin hooks, QuaUI rendering/intent callbacks, timers, and package APIs are isolated per package. An uncaught error calls `quarantineRuntimePackage`, closing the faulting package's surfaces, stopping its audio and animations, clearing its timers, and recording the fault while keeping the host game and other packages running. Call `recoverFromFaultedPackage` to lift quarantine when appropriate.
 
 ## Trust routing, signing, and target boundaries
 
-- Signature payload v2 authenticates resource names, their content hashes, and the runtime manifest before mounting. Re-sign packages created with payload v1. Supply an isolated `sandboxEvaluator` for sandboxed executable modules.
+- Signature payload v2 authenticates resource names, their content hashes, and the runtime manifest before mounting. Re-sign packages created with payload v1. Supply an isolated `sandboxEvaluator` for sandboxed executable modules (`sandboxModuleEvaluator` in the Native bootstrap). Web and Native both reject sandboxed packages without one.
 - Production verification uses **ECDSA P-384 + SHA-384** (`ecdsa-p384-sha384`, 96-byte raw R‖S signatures) across all targets.
 - `RuntimeTrustPolicy` routes execution mode from the verifying key's `trustLevel`:
   - `trusted` → `executionMode: 'direct'` (runs in the resident JS realm with configured `sharedModules`);
   - `sandboxed` → `executionMode: 'sandboxed'` (isolated through `sandboxEvaluator`) paired with `contentPolicy: 'additive'` and `sideEffectLimits` (without a hard default execution-time kill switch that would interrupt interactive gameplay).
 - Browser `Blob`, object URL, dynamic `import()`, and WebCrypto handling stays in `@quajs/security-web` and Web adapters; engine core receives `runtimeModuleLoader` and `trustPolicy` by injection.
+- With a strict CSP, a manifest entry can name a same-origin `module` URL instead of using Blob modules. The loader runs it only when that file, and every file it imports relatively, equals the one in the verified package. Use a separate URL for each package version.
 - A manifest may declare compatibility for multiple platforms, but activation evaluates only the block for the active build target. Runtime packages cannot install another target's core or override Native host capability declarations.
 - The [Godot target](/docs/en/platforms/godot) currently supports build-time static QPKs only and rejects dynamic Runtime Packages and executable modules; regenerate the project after content updates.
 
@@ -61,6 +62,15 @@ When a base-game or engine contract update breaks older personalized packages:
 
 - Emit a public `host-sdk.json` artifact at build time via `buildHostSdkArtifact` in `@quajs/quack`, containing only public `.d.ts` declarations, Host Actions, public scope schemas, UI slots, and non-spoiler asset catalogs.
 - For player-side generation, set `disclosurePolicy: 'player-safe'` so external agents see only `host-sdk.json` and the player's already-unlocked frontier without exposing game source files or unreached story content. Pair with either a local device P-384 signer or a remote attestation signer.
+
+## What the player sees when a package changes
+
+- Mounting, upgrading or unloading a package reloads only the assets it affects. An unrelated background, track or line of text stays as it is.
+- A choice prepares its target before the current scene ends. If the package behind it cannot be loaded, the choices stay on screen and the player can pick again.
+- Package scripts run under the limits of their package. Their timers and listeners end when the package stops.
+- Rewind history and unlocks survive activation, upgrade and unload.
+- A save made in one version of a package continues in the next. Steps are recognized by their own text, so other lines may be added or moved. Editing a line makes it a new step, and a save made on the old one can no longer be opened. Lines released with a `@LineId` can be edited freely; adding one later counts as an edit.
+- Unloading a package that replaced the background brings the earlier background back.
 
 ## Saving and unloading
 

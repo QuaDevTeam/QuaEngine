@@ -34,16 +34,17 @@ order: 3
 
 - 可在后续包的清单中声明 `disables` / `enables`，或直接调用 `engine.disableRuntimeTarget` / `engine.enableRuntimeTarget`（支持 `package`、`story-node`、`script`、`scene`、`plugin`、`ui-surface`、`slot-contribution` 七类目标）。
 - 禁用记录保存在引擎状态与存档中，不会删除包字节或作用域历史；一旦重新启用即可恢复。
-- **四层 Fault Boundary**：运行期包的步骤执行、插件生命周期、QuaUI 渲染与交互回调、定时器与跨包 API 均被故障边界包裹。任意一个包抛出未捕获异常时，引擎自动调用 `quarantineRuntimePackage` 隔离该包（关闭其界面、清理其定时器、标记故障记录）而不影响主线或其余已挂载包；必要时可用 `recoverFromFaultedPackage` 恢复。
+- **四层 Fault Boundary**：运行期包的步骤执行、插件生命周期、QuaUI 渲染与交互回调、定时器与跨包 API 均被故障边界包裹。任意一个包抛出未捕获异常时，引擎自动调用 `quarantineRuntimePackage` 隔离该包（关闭其界面、停止其音频与动画、清理其定时器、标记故障记录）而不影响主线或其余已挂载包；必要时可用 `recoverFromFaultedPackage` 恢复。
 
 ## 信任分级、签名与平台边界
 
-- 签名载荷 v2 在挂载前验证资源名、对应的内容哈希和运行时清单。使用 v1 载荷签名的包需要重新签名。沙箱模式的可执行模块需要宿主注入隔离的 `sandboxEvaluator`。
+- 签名载荷 v2 在挂载前验证资源名、对应的内容哈希和运行时清单。使用 v1 载荷签名的包需要重新签名。沙箱模式的可执行模块需要宿主注入隔离的 `sandboxEvaluator`（Native 启动配置中为 `sandboxModuleEvaluator`）；未提供时，Web 与 Native 都会拒绝沙箱包。
 - 生产环境统一使用 **ECDSA P-384 + SHA-384**（`ecdsa-p384-sha384`，96 字节原始 R‖S 签名）验签。
 - 信任策略（`RuntimeTrustPolicy`）根据签名密钥的 `trustLevel` 自动决定执行模式：
   - `trusted` → `executionMode: 'direct'`（直接运行在常驻 JS 域，复用宿主共享模块）；
   - `sandboxed` → `executionMode: 'sandboxed'`（交由 `sandboxEvaluator` 隔离执行），配合 `contentPolicy: 'additive'` 与 `sideEffectLimits` 约束副作用（不设置会误杀正常游戏交互的默认执行时长硬上限）。
 - 浏览器里的 `Blob`、对象 URL、动态 `import()` 和 WebCrypto 细节集中在 `@quajs/security-web` 与 Web 适配器中；引擎核心只接收注入的 `runtimeModuleLoader` 和 `trustPolicy`。
+- 使用严格 CSP 时，清单条目可以用同源的 `module` URL 代替 Blob 模块。只有该文件及其相对导入的每个文件都与已校验资源包内的文件一致时，加载器才会运行它。每个包版本应使用各自的 URL。
 - 一个包可以在元数据里声明多个平台的兼容性，但激活时只校验当前构建目标对应的配置块；运行期包不能跨平台安装其他目标的 core，也不能篡改 Native 宿主的运行时能力声明。
 - [Godot 目标](/docs/platforms/godot)目前只支持构建时静态 QPK，会拒绝动态 Runtime Package 和可执行模块；更新剧情或素材后需要重新生成项目。
 
@@ -61,6 +62,15 @@ order: 3
 
 - 使用 `@quajs/quack` 的 `buildHostSdkArtifact` 在构建期生成公开的 `host-sdk.json`（只包含公共 `.d.ts`、Host Actions、公开作用域 Schema、UI Slot 与非剧透素材目录）。
 - 玩家侧本地生成时启用 `disclosurePolicy: 'player-safe'`，仅向外部 Agent 暴露 `host-sdk.json` 与玩家已到达的进度前沿，不披露游戏源码或未解锁剧情；签名可按需选择本地设备 P-384 密钥或远程证明签发服务。
+
+## 资源包变化时玩家看到的效果
+
+- 挂载、升级或卸载资源包时，只重新加载受影响的资源，无关的背景、音轨和文字保持原样。
+- 选项会先准备好目标，再结束当前场景。对应的资源包无法加载时，选项保留在屏幕上，玩家可以重新选择。
+- 资源包脚本受所属包的限制约束；资源包停止时，其定时器和监听器随之结束。
+- 激活、升级和卸载都会保留回退历史与解锁记录。
+- 在某个版本中保存的进度可以在下一个版本中继续。步骤通过自身文本识别，因此可以新增或移动其他台词。修改台词会使其成为新的步骤，停在旧台词上的存档将无法打开。发布时就带有 `@LineId` 的台词可以自由修改；事后再添加也算一次修改。
+- 卸载替换过背景的资源包后，会恢复之前的背景。
 
 ## 保存与卸载
 

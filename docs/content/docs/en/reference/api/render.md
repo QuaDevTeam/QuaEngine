@@ -98,7 +98,7 @@ renderer.mount(document.getElementById('app')!)
 
 | Symbol | Core methods / purpose |
 | --- | --- |
-| `QuaWebRendererController` / `createQuaWebRendererController(options)` | Framework-neutral state controller: `start()`, `destroy()`, `getSnapshot()`, `subscribe(listener)` (compatible with React `useSyncExternalStore`), `getPipeline()`, `setPipeline()`, `getAssets()`, `getViewState()`, `registerAdvanceInterceptor()`, `actions`, `refresh()`, `reportError()` |
+| `QuaWebRendererController` / `createQuaWebRendererController(options)` | Framework-neutral state controller: `start()`, `destroy()`, `getSnapshot()`, `subscribe(listener)` (compatible with React `useSyncExternalStore`), `getPipeline()`, `setPipeline()` (async), `getRuntimePlugins()`, `getAssets()`, `getViewState()`, `registerAdvanceInterceptor()`, `actions`, `refresh()`, `reportError()` |
 | `QuaWebDomRenderer` / `createQuaWebDomRenderer(options)` | Native DOM stage renderer: `mount(container)`, `unmount()`, `render()`, `controller` |
 | `QuaWebDomRendererHost` / `createQuaWebDomRendererHost(options)` | Shared DOM host wrapper reused by the Vue, React, and Svelte adapters |
 | `createRendererInputController` & default bindings | `createDefaultRendererInputBindings`, `createDefaultKeyboardInputBindings`, `createDefaultPointerInputBindings`, `createDefaultGamepadInputBindings` |

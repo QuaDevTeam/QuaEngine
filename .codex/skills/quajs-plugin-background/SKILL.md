@@ -150,7 +150,7 @@ The corresponding QuaScript target is `@Key('backgroundLayer:letter', 'x', 800, 
 
 ## Runtime Packages
 
-Background projections must preserve package provenance for runtime package assets. Unloading a runtime package clears background content that depends on the package unless engine teardown intentionally forces unload.
+Background projections must preserve package provenance for runtime package assets. Unloading a runtime package clears the backgrounds and layers it owns, brings back a background it replaced, and undoes its changes to other backgrounds. `engine.clearRuntimePackageBackground()` owns that logic; the plugin only cancels transitions first and must not tag layers itself.
 
 ## Native projection support
 

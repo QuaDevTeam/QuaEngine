@@ -110,7 +110,8 @@ await setSpineSkinWithEngine(engine, 'knight', ['armor', 'cape'], { targetKind: 
 ## Runtime Package Provenance
 
 - Runtime QPK activation stamps `contentPackageId` and merges `requiredRuntimePackages` on instances, bindings, and `SpineViewProjection`.
-- `onRuntimePackageUnload` calls `removeRuntimePackageSpineWithEngine` only after guarded unload or `{ force: true }` eviction, preserving base-game instances and bindings.
+- `onRuntimePackageUnload` calls `removeRuntimePackageSpineWithEngine` after guarded unload or `{ force: true }` eviction, and `onRuntimePackageDeactivate` does so when a package is disabled, dormant, upgraded or fails to activate. Both preserve base-game instances and bindings.
+- Steps of a runtime package receive a package-scoped engine facade as `ctx.engine`, possibly a new one per step. Key plugin state (defaults, pending waits) by `engine.getStore()`, never by the engine object.
 
 ## Validation
 

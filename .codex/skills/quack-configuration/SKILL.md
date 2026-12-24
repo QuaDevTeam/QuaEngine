@@ -195,6 +195,9 @@ Runtime package fields:
 - `id`, `version`, optional `sequence`, `priority`, `compatibility`, `dependencies`.
 - `localePack`: locale pack target metadata.
 - `scripts`: script modules with `id`, `assetName`, optional `version`, `exportName`, `dependsOnBundles`, `variants`, `metadata`.
+  - `.qs` scripts are keyed by their path below `scripts/`, without the locale: `scripts/ch1/intro.qs` becomes `ch1/intro.js` with the default ID `<package>.ch1.intro`. A bare file name works in `assetName` only while it is unambiguous. Two scripts with one default ID fail the build.
+  - Step IDs start with the script's module ID and do not depend on the package version. Locale packs use the module IDs of the base package, so step IDs match. A localized script the base does not have fails the build.
+  - Shared key helpers live in `src/assets/asset-keys.ts` and the Merkle root in `src/security/merkle.ts`. Do not reimplement them.
 - `scenes`: runtime scene modules.
 - `plugins`: engine/renderer/compiler plugin modules.
 - `storyGraphDeltas`: graph delta records.
@@ -322,9 +325,13 @@ quack extract ./dist/game.qpk ./extracted
 
 Verify examples against the actual CLI: `-c` selects a config, compression algorithm/ignore/encryption enablement are config fields, and signed bundles require `runtimePackage` metadata. `QuackBundler.bundle()` returns `BundleStats` directly, without `manifest` or nested `stats`. Vue template `assets:build` must use `quack workspace:bundle --all`.
 
+`quack patch` and `PatchGenerator` need the `.quack-logs` entries of both versions and the published target bundle, because compiled, optimized and packed bytes come from that bundle. Patches keep locales, media metadata and asset types. Test a patch by applying it with `QuaAssets.applyPatch()` and comparing the result with a direct load of the target version (`packages/build/quack/test/patch-application.test.ts`).
+
 ## Review Checklist
 
 - Keep the native LZMA codec lazy in both QPK writer and reader. Electron starts cancellable workers to inspect project configuration; those workers should reach the codec only when they actually compress or decompress a bundle.
+- QPK manifests use the `.lzma` format (`aloneEncoder`). `lzma.compress()` writes `.xz`, which browsers cannot decode.
+- Take native libraries from the path cargo reports (`buildHostLibrary`), never from an assumed target directory. Cargo configuration can redirect it and leave an outdated library behind.
 - Is this single-bundle, workspace, or runtime QPK mode?
 - Does runtime-generated content ship as a Quack-built QPK Runtime Package?
 - Are runtime scripts, scenes, plugins, graph deltas, migrations, dependencies, compatibility, integrity, and signature declared where needed?
@@ -345,7 +352,7 @@ The same manifest includes `bundleIdentity: { name, version, buildNumber, hash, 
 
 Generated Cocos/Godot READMEs must state the implementation SDK/API baseline separately from a configured SDK version or loader minimum. Creator currently uses the 3.8.8 profile; Godot uses the 4.7 API with godot-rust 0.5.5/rquickjs 0.12.1. Unity has an initial 6.3 LTS target, default Editor 6000.3.28f1. Emit UPM/native/JS/QPK through unity-core-resolver, separating C ABI evidence from pending Editor/Player validation. Do not promise future SDK versions. Point users to exact SDK/platform regression and independent embedding validation; generated outputs must never replace host authoring projects. See `docs/content/docs/platforms/compatibility.md` and `guides/embedding.md`.
 
-`quack project build --target web|native` runs production Vite and validates the retained module graph through the active target resolver. Desktop distribution builds on the selected OS with staged QPKs, pinned startup metadata, a Cargo release executable and project icon. macOS emits a signed `.app` with optional notarization. Windows and Linux emit a relocatable `Game/` directory with sibling executable and resources. Use `buildQuaProjectProduction` from `@quajs/quack/project`; see `packages/build/quack/docs/production-build.md`. `QuackBundler.bundle(manifestName)` optionally preserves a workspace bundle's identity when staging individual outputs. Never overwrite an existing release/version directory, silently downgrade requested signing/notarization, inject inactive target cores or bundle dev transport into a production app.
+`quack project build --target web|native` runs production Vite and validates the retained module graph through the active target resolver. Native production defaults to Static Hermes AOT (`targets.native.distribution.jsExecution: 'aot'`; `'auto'` also resolves to `'aot'`), compiling `.qs`-lowered TS/JS and engine chunks into `libqua_native_app_aot.a`/`.lib` via `shermes -O -emit-c`, stripping plain-text `build.appAsset` from emitted `.qpk` archives, linking `quajs_native_app` with `hermes-aot`, omitting `com.apple.security.cs.allow-jit` on macOS hardened-runtime signing, and skipping `libjsc.so` on Android. Platforms that forbid runtime JIT (`ios`, `ios-simulator`, and `macos` with `signing.mode: 'mac-app-store'` or `signing.allowJit: false`) fail closed if `jsExecution: 'jit'` is configured; JIT-permitted targets may opt into `jsExecution: 'jit'`. Stage the pinned Static Hermes toolchain first with `python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot` (or `QUA_HERMES_AOT_SDK_DIR`). Desktop distribution builds on the selected OS with staged QPKs, pinned startup metadata, a Cargo release executable and project icon. macOS emits a signed `.app` with optional notarization. Windows and Linux emit a relocatable `Game/` directory with sibling executable and resources. Use `buildQuaProjectProduction` from `@quajs/quack/project`; see `packages/build/quack/docs/production-build.md` and `docs/design/native-aot-runtime.md`. `QuackBundler.bundle(manifestName, { allowEmpty })` optionally preserves a workspace bundle's identity when staging individual outputs. Never overwrite an existing release/version directory, silently downgrade requested signing/notarization, inject inactive target cores or bundle dev transport into a production app.
 
 ## Creator opaque QPK import
 

@@ -11,7 +11,7 @@ Use this skill for `packages/plugins/inventory`, inventory item/category definit
 
 `@quajs/plugin-inventory` provides programmatic item/category definitions, profile-persistent item quantities, pipeline events, and QuaScript decorators. It intentionally ships no renderer UI and no renderer plugin entry.
 
-Profile inventory is independent from story save/load and rollback.
+Profile inventory is independent from story save/load and rollback. A saved profile that cannot be read is reported, retried and never overwritten until `resetProfile()`.
 
 ## Setup
 
@@ -107,7 +107,9 @@ Use contract helpers from `@quajs/plugin-inventory/contracts`. There are no rend
 
 ## Runtime Packages
 
-Runtime package unload removes definitions/categories owned by or dependent on the package but keeps profile records.
+Runtime package unload removes definitions/categories owned by or dependent on the package but keeps profile records. Definitions stay registered while the package is disabled or dormant, and are replaced when it is upgraded.
+
+An item or category id has one owner, because quantities are saved under the item id. A package that registers an id owned by the host or another package gets an error, and nothing in that call is registered. The host may redefine any id.
 
 ## Validation
 
