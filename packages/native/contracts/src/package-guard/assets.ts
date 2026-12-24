@@ -75,6 +75,7 @@ export function collectRuntimePackageAssetNames(runtimePackage: NativeGuardRunti
   }
   for (const surface of runtimePackage.uiSurfaces || []) {
     addAssetName(names, surface.assetName)
+    addRuntimeModuleVariantAssetNames(names, surface.variants)
     for (const qssAsset of surface.qssAssets || []) {
       addAssetName(names, qssAsset)
     }

@@ -75,6 +75,7 @@ export interface NativeGuardRuntimePackageUiSurfaceManifest {
   surfaceKey?: string
   assetName: string
   qssAssets?: string[]
+  variants?: Record<string, NativeGuardRuntimePackageModuleVariantManifest>
   [key: string]: unknown
 }
 

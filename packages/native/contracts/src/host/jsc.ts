@@ -637,7 +637,7 @@ export function validateNativeJscEvaluationRequest(
       errors.push({
         code: 'unsupportedModuleAsset',
         assetName,
-        message: `Native JavaScriptCore module assetName "${assetName}" must reference a JavaScript module asset (.js, .mjs, or .cjs).`,
+        message: `Native JavaScriptCore module assetName "${assetName}" must reference a JavaScript or Hermes bytecode module asset (.js, .mjs, .cjs, or .hbc).`,
       })
     }
   }
@@ -701,7 +701,7 @@ export function validateNativeJscEvaluationRequest(
         errors.push({
           code: 'unsupportedModuleAsset',
           assetName: graphAssetName,
-          message: `Native JavaScriptCore module graph assetName "${graphAssetName}" must reference a JavaScript module asset (.js, .mjs, or .cjs).`,
+          message: `Native JavaScriptCore module graph assetName "${graphAssetName}" must reference a JavaScript or Hermes bytecode module asset (.js, .mjs, .cjs, or .hbc).`,
         })
       }
     }
@@ -736,11 +736,17 @@ function isForbiddenNativeJscModuleAssetName(assetName: string): boolean {
   return assetName.includes('\\') || isForbiddenNativeAssetReference(assetName)
 }
 
+export function isHermesBytecodeModuleAsset(assetName: string): boolean {
+  const normalized = stripAssetReferenceSuffix(assetName).toLowerCase().split(/[\\/]/).pop() || ''
+  return normalized.endsWith('.hbc')
+}
+
 function isNativeJscModuleAsset(assetName: string): boolean {
   const normalized = stripAssetReferenceSuffix(assetName).toLowerCase().split(/[\\/]/).pop() || ''
   return normalized.endsWith('.js')
     || normalized.endsWith('.mjs')
     || normalized.endsWith('.cjs')
+    || normalized.endsWith('.hbc')
 }
 
 function stripAssetReferenceSuffix(assetName: string): string {

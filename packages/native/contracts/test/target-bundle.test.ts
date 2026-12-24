@@ -5,6 +5,8 @@ import {
   COCOS_TARGET_BOOTSTRAP,
   collectTargetBundlePackageNames,
   createTargetCoreSelection,
+  extractHermesBytecodeVersion,
+  isHermesAotRuntimeVersion,
   NATIVE_TARGET_BOOTSTRAP,
   validateTargetBundleManifest,
   WEB_TARGET_BOOTSTRAP,
@@ -225,5 +227,47 @@ describe('target bundle manifest validation', () => {
         packageName: '@quajs/renderer-web',
       }),
     ]))
+  })
+
+  it('validates Static Hermes AOT runtime versions and blocks iOS JIT target bundle manifests fail-closed', () => {
+    expect(isHermesAotRuntimeVersion('hermes-static-d660d29e;hermes-aot-c-api-1;hbc-100')).toBe(true)
+    expect(extractHermesBytecodeVersion('hermes-static-d660d29e;hermes-aot-c-api-1;hbc-100')).toBe(100)
+    expect(isHermesAotRuntimeVersion('javascriptcore-macos-system;javascriptcore-c-api-1')).toBe(false)
+
+    const validIosAot = validateTargetBundleManifest(targetBundleManifest({
+      platform: 'ios',
+      nativeRuntime: {
+        ...targetBundleManifest().nativeRuntime!,
+        jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-1;hbc-100',
+        executionMode: 'aot',
+      },
+    }))
+    expect(validIosAot.ok).toBe(true)
+
+    const forbiddenIosJit = validateTargetBundleManifest(targetBundleManifest({
+      platform: 'ios',
+      nativeRuntime: {
+        ...targetBundleManifest().nativeRuntime!,
+        jscVersion: 'javascriptcore-ios-system;javascriptcore-c-api-1',
+        executionMode: 'jit',
+      },
+    }))
+    expect(forbiddenIosJit.ok).toBe(false)
+    expect(forbiddenIosJit.diagnostics).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        code: 'TARGET_BUNDLE_NATIVE_RUNTIME_FIELD_INVALID',
+        field: 'executionMode',
+      }),
+    ]))
+
+    const mismatchedAot = validateTargetBundleManifest(targetBundleManifest({
+      platform: 'macos',
+      nativeRuntime: {
+        ...targetBundleManifest().nativeRuntime!,
+        jscVersion: 'javascriptcore-macos-system;javascriptcore-c-api-1',
+        executionMode: 'aot',
+      },
+    }))
+    expect(mismatchedAot.ok).toBe(false)
   })
 })

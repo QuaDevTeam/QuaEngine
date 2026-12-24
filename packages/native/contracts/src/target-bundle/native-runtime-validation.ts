@@ -6,6 +6,7 @@ export interface TargetBundleNativeRuntimeInfo {
   nativeRuntimeVersion: string
   assetAdapterVersion: string
   storeAdapterVersion: string
+  executionMode?: 'aot' | 'jit'
 }
 
 export interface TargetBundleNativeRuntimeDiagnostic {
@@ -31,6 +32,34 @@ const NATIVE_RUNTIME_FIELDS = [
 export const UNSUPPORTED_NATIVE_JSC_VERSION = 'unsupported'
 export const NATIVE_JSC_PROVIDER_PREFIX = 'javascriptcore-'
 export const NATIVE_JSC_BRIDGE_ABI_PREFIX = 'javascriptcore-c-api-'
+export const NATIVE_HERMES_AOT_PROVIDER_PREFIX = 'hermes-static-'
+export const NATIVE_HERMES_AOT_BRIDGE_ABI_PREFIX = 'hermes-aot-c-api-'
+export const NATIVE_HERMES_HBC_TAG_PREFIX = 'hbc-'
+
+/**
+ * Extracts the pinned Hermes Bytecode version (e.g. `100`) from a Static Hermes
+ * AOT runtime descriptor (`"hermes-static-<commit>;hermes-aot-c-api-1;hbc-100"`).
+ */
+export function extractHermesBytecodeVersion(version: string): number | undefined {
+  if (!version || version.trim() !== version || /\s/u.test(version))
+    return undefined
+  const parts = version.split(';')
+  if (parts.length !== 3)
+    return undefined
+  const [provider, abi, hbcTag] = parts
+  if (!provider.startsWith(NATIVE_HERMES_AOT_PROVIDER_PREFIX) || provider.length <= NATIVE_HERMES_AOT_PROVIDER_PREFIX.length)
+    return undefined
+  if (!abi.startsWith(NATIVE_HERMES_AOT_BRIDGE_ABI_PREFIX) || abi.length <= NATIVE_HERMES_AOT_BRIDGE_ABI_PREFIX.length)
+    return undefined
+  if (!hbcTag.startsWith(NATIVE_HERMES_HBC_TAG_PREFIX))
+    return undefined
+  const parsed = Number.parseInt(hbcTag.slice(NATIVE_HERMES_HBC_TAG_PREFIX.length), 10)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
+}
+
+export function isHermesAotRuntimeVersion(version: string): boolean {
+  return extractHermesBytecodeVersion(version) !== undefined
+}
 
 /**
  * Extracts the QuaEngine JavaScriptCore bridge ABI tag (e.g.
@@ -76,7 +105,6 @@ export function areNativeJscVersionsCompatible(manifestVersion: string, hostVers
   }
   return manifestVersion === hostVersion
 }
-
 
 export function checkTargetBundleNativeRuntimeInfo(
   manifest: TargetBundleManifest,
@@ -128,6 +156,47 @@ export function checkTargetBundleNativeRuntimeInfo(
         value,
         message: `Native target bundle manifest nativeRuntime.${field} must not be empty.`,
       })
+    }
+  }
+  if (nativeRuntime.executionMode !== undefined) {
+    if (nativeRuntime.executionMode !== 'aot' && nativeRuntime.executionMode !== 'jit') {
+      diagnostics.push({
+        code: 'TARGET_BUNDLE_NATIVE_RUNTIME_FIELD_INVALID',
+        target,
+        field: 'executionMode',
+        value: String(nativeRuntime.executionMode),
+        message: 'Native target bundle manifest nativeRuntime.executionMode must be "aot" or "jit".',
+      })
+    }
+    else if (manifest.platform === 'ios' && nativeRuntime.executionMode === 'jit') {
+      diagnostics.push({
+        code: 'TARGET_BUNDLE_NATIVE_RUNTIME_FIELD_INVALID',
+        target,
+        field: 'executionMode',
+        value: nativeRuntime.executionMode,
+        message: 'Native iOS target bundle manifest forbids runtime JIT execution; nativeRuntime.executionMode must be "aot".',
+      })
+    }
+    else if (typeof nativeRuntime.jscVersion === 'string' && nativeRuntime.jscVersion.trim() !== '') {
+      const hermes = isHermesAotRuntimeVersion(nativeRuntime.jscVersion)
+      if (nativeRuntime.executionMode === 'aot' && !hermes) {
+        diagnostics.push({
+          code: 'TARGET_BUNDLE_NATIVE_RUNTIME_FIELD_INVALID',
+          target,
+          field: 'executionMode',
+          value: nativeRuntime.executionMode,
+          message: `Native target bundle manifest nativeRuntime.executionMode "aot" requires a Static Hermes AOT runtime version, not "${nativeRuntime.jscVersion}".`,
+        })
+      }
+      else if (nativeRuntime.executionMode === 'jit' && hermes) {
+        diagnostics.push({
+          code: 'TARGET_BUNDLE_NATIVE_RUNTIME_FIELD_INVALID',
+          target,
+          field: 'executionMode',
+          value: nativeRuntime.executionMode,
+          message: `Native target bundle manifest nativeRuntime.executionMode "jit" cannot pair with Static Hermes AOT runtime "${nativeRuntime.jscVersion}".`,
+        })
+      }
     }
   }
   return diagnostics
