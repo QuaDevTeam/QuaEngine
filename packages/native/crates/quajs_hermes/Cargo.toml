@@ -1,0 +1,14 @@
+[package]
+name = "quajs_hermes"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/QuaDevTeam/QuaEngine"
+description = "Pinned Hermes bytecode VM for QuaEngine hosts"
+# Dependents read the SDK location and C++ flags from DEP_HERMES_*.
+links = "hermes"
+
+[build-dependencies]
+cc = "1"
+serde_json = "1"
+sha2 = "0.10"

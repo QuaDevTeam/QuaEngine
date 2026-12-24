@@ -6,17 +6,19 @@ import { arch as hostArch, platform as hostPlatform } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { buildProductionVite } from './vite'
 
-/** Must match `packages/native/crates/quajs_native_runtime/aot-hermes.json`. */
+/** Must match `packages/native/crates/quajs_hermes/aot-hermes.json`. */
 export const HERMES_AOT_PIN = {
   commit: 'd660d29e6a5cf6b861ccdae196684a9a4dea98af',
   hbcVersion: 100,
-  runtimeVersion: 'hermes-static-d660d29e;hermes-aot-c-api-2;hbc-100',
+  runtimeVersion: 'hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100',
   sourceArchiveSha256: 'ba26ab2c6ed61fcc5513b7fe34786bb39ad03a62373621ae18143c8239b05244',
 }
 
-export interface VerifiedHermesAotSdk {
+export interface HermesAotSdk {
   sdkDir: string
   hermescPath: string
+  /** Contents of `sdk-manifest.json`. */
+  manifest: Record<string, any>
 }
 
 export interface BuildNativeHermesBytecodeOptions {
@@ -44,6 +46,11 @@ async function isFile(path: string): Promise<boolean> {
 
 async function matchesSha256(path: string, expected: unknown): Promise<boolean> {
   return await isFile(path) && sha256(await readFile(path)) === expected
+}
+
+/** The Rust target of the computer that runs this build. */
+export function hostRustTarget(): string {
+  return resolveNativeRustTarget(hostPlatform() === 'darwin' ? 'macos' : hostPlatform() === 'win32' ? 'windows' : 'linux')
 }
 
 export function resolveNativeRustTarget(platform: QuaNativeDistributionPlatform): string {
@@ -88,7 +95,7 @@ export async function verifyHermesAotSdk(
   root: string,
   rustTargets: string[],
   env: NodeJS.ProcessEnv,
-): Promise<VerifiedHermesAotSdk> {
+): Promise<HermesAotSdk> {
   const sdkDir = await resolveHermesAotSdkDir(root, env)
   const manifestPath = join(sdkDir, 'sdk-manifest.json')
   if (!await isFile(manifestPath))
@@ -122,15 +129,15 @@ export async function verifyHermesAotSdk(
         throw new Error(`Hermes target artifact ${file} (${target}) failed SHA-256 verification.`)
     }
   }
-  return { sdkDir, hermescPath }
+  return { sdkDir, hermescPath, manifest }
 }
 
-async function runHermesc(sdk: VerifiedHermesAotSdk, source: string, output: string, env: NodeJS.ProcessEnv, run: BuildRunner): Promise<void> {
-  // Break checks let the host stop code that exceeds its time limit. Bytecode records the
-  // source path as given, so a relative one keeps local paths out and builds reproducible.
+async function runHermesc(sdk: HermesAotSdk, source: string, output: string, env: NodeJS.ProcessEnv, run: BuildRunner, breakChecks = true): Promise<void> {
+  // Bytecode records the source path as given, so a relative one keeps local paths out and
+  // builds reproducible.
   await run(
     sdk.hermescPath,
-    ['-O', '-w', '-Xes6-block-scoping', '-Xasync-generators', '-emit-async-break-check', '-emit-binary', '-out', output, basename(source)],
+    ['-O', '-w', '-Xes6-block-scoping', '-Xasync-generators', ...(breakChecks ? ['-emit-async-break-check'] : []), '-emit-binary', '-out', output, basename(source)],
     env,
     dirname(source),
   )
@@ -164,16 +171,18 @@ return module.exports;
   }
 }
 
-/** Compiles one self-contained script, such as a runtime package module. */
+/** Compiles one self-contained script, such as a runtime package module or a scene runtime. */
 export async function compileHermesBytecode(options: {
   root: string
   jsSourcePath: string
   hbcOutputPath: string
+  /** Lets the host stop code that exceeds its time limit. On unless disabled. */
+  breakChecks?: boolean
   env: NodeJS.ProcessEnv
   run: BuildRunner
 }): Promise<{ hbcVersion: number, sha256: string }> {
   const sdk = await verifyHermesAotSdk(options.root, [], options.env)
-  await runHermesc(sdk, options.jsSourcePath, options.hbcOutputPath, options.env, options.run)
+  await runHermesc(sdk, options.jsSourcePath, options.hbcOutputPath, options.env, options.run, options.breakChecks)
   return {
     hbcVersion: HERMES_AOT_PIN.hbcVersion,
     sha256: sha256(await readFile(options.hbcOutputPath)),

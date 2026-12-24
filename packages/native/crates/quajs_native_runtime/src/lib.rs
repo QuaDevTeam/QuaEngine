@@ -5,7 +5,7 @@ pub mod jsc;
 
 #[cfg(feature = "hermes-aot")]
 pub use hermes::{
-    hermes_bytecode_version, hermes_runtime_version, is_hermes_bytecode, HermesAotEvaluator,
+    hermes_bytecode_version, is_hermes_bytecode, HermesAotEvaluator,
     HostServiceReply, HERMES_AOT_PIN_JSON, HERMES_AOT_RUNTIME_VERSION,
 };
 #[cfg(feature = "javascriptcore")]

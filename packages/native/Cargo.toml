@@ -6,6 +6,8 @@ members = [
   "crates/quajs_wgpu_renderer",
   "crates/quajs_native_app",
 ]
+# Needs the Hermes SDK, so workspace-wide commands must not build it by default.
+exclude = ["crates/quajs_hermes"]
 
 [workspace.package]
 edition = "2021"

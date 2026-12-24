@@ -25,7 +25,7 @@ fn binary_runs_renderer_smoke_frame_from_projection_json() {
     #[cfg(feature = "hermes-aot")]
     {
         assert!(stdout.contains("\"jscVersion\":\"hermes-static-"));
-        assert!(stdout.contains("hermes-aot-c-api-2"));
+        assert!(stdout.contains("hermes-aot-c-api-3"));
     }
     #[cfg(all(not(feature = "hermes-aot"), feature = "javascriptcore"))]
     {

@@ -34,7 +34,7 @@ pub const JSC_BRIDGE_ABI_PREFIX: &str = "javascriptcore-c-api-";
 pub fn jsc_runtime_version() -> &'static str {
     #[cfg(feature = "hermes-aot")]
     {
-        crate::hermes::hermes_runtime_version()
+        crate::hermes::HERMES_AOT_RUNTIME_VERSION
     }
     #[cfg(all(not(feature = "hermes-aot"), feature = "javascriptcore"))]
     {

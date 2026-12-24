@@ -2501,6 +2501,15 @@ name = "quajs_audio_hrtf"
 version = "0.1.0"
 
 [[package]]
+name = "quajs_hermes"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "quajs_native_app"
 version = "0.1.0"
 dependencies = [
@@ -2542,6 +2551,7 @@ dependencies = [
  "log",
  "otter-jsc-sys",
  "p384",
+ "quajs_hermes",
  "serde",
  "serde_json",
  "sha2",

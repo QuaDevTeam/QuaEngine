@@ -14,7 +14,53 @@ import urllib.request
 
 
 NATIVE = Path(__file__).resolve().parents[1]
-RUNTIME = NATIVE / "crates/quajs_native_runtime"
+PIN = NATIVE / "crates/quajs_hermes/aot-hermes.json"
+
+# (file, original, replacement). Raise the C API number in the pin's runtimeVersion with any
+# change here, so that SDKs built without it are refused.
+PATCHES = [
+    # Hermes ignores the limit that JSI documents for drainMicrotasks. Game engine hosts run
+    # JavaScript on the main thread and need it to spread promise jobs over several frames.
+    (
+        "include/hermes/VM/Runtime.h",
+        "  ExecutionStatus drainJobs();\n",
+        """  ///
+  /// \\param maxJobs how many jobs to run at most. A negative number means no limit.
+  ExecutionStatus drainJobs(int maxJobs = -1);
+
+  bool hasPendingJobs() const {
+    return !jobQueue_.empty();
+  }
+""",
+    ),
+    (
+        "lib/VM/Runtime.cpp",
+        "ExecutionStatus Runtime::drainJobs() {\n",
+        "ExecutionStatus Runtime::drainJobs(int maxJobs) {\n",
+    ),
+    (
+        "lib/VM/Runtime.cpp",
+        "  while (!jobQueue_.empty()) {\n",
+        "  for (int ran = 0; !jobQueue_.empty() && (maxJobs < 0 || ran < maxJobs); ran++) {\n",
+    ),
+    (
+        "API/hermes/hermes.cpp",
+        """    checkStatus(runtime_.drainJobs());
+  }
+  // \\c drainJobs is currently an unbounded execution, hence no exceptions
+  // implies drained until TODO(T89426441): \\c maxMicrotasksHint is supported
+  runtime_.clearKeptObjects();
+  checkStatus(runtime_.cleanUpFinalizationCallbacks());
+  return true;
+""",
+        """    checkStatus(runtime_.drainJobs(maxMicrotasksHint));
+  }
+  runtime_.clearKeptObjects();
+  checkStatus(runtime_.cleanUpFinalizationCallbacks());
+  return !runtime_.hasPendingJobs();
+""",
+    ),
+]
 
 COMMON_CMAKE_FLAGS = [
     "-DCMAKE_BUILD_TYPE=Release",
@@ -136,6 +182,17 @@ def target_cmake_flags(target: str, pin: dict, import_compilers: Path | None, nd
     return flags
 
 
+def apply_patches(src_dir: Path) -> None:
+    for name, original, replacement in PATCHES:
+        path = src_dir / name
+        text = path.read_text(encoding="utf-8")
+        if replacement in text:
+            continue
+        if text.count(original) != 1:
+            raise ValueError(f"Hermes patch does not apply to {name}")
+        path.write_text(text.replace(original, replacement), encoding="utf-8")
+
+
 def find_built_file(build_dir: Path, names: tuple[str, ...]) -> Path:
     for name in names:
         matches = [p for p in build_dir.rglob(name) if p.is_file() and "CMakeFiles" not in p.parts]
@@ -210,7 +267,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    pin = json.loads((RUNTIME / "aot-hermes.json").read_text(encoding="utf-8"))
+    pin = json.loads(PIN.read_text(encoding="utf-8"))
     host_target = default_host_target()
     requested_targets = list(dict.fromkeys(args.targets or [host_target]))
     for target in requested_targets:
@@ -254,6 +311,7 @@ def main() -> None:
                     with tar.extractfile(member) as reader, dest.open("wb") as writer:
                         shutil.copyfileobj(reader, writer)
         marker.write_text(pin["commit"], encoding="utf-8")
+    apply_patches(src_dir)
 
     gen_args = cmake_generator_args()
     host_build_dir = work_dir / f"build-host-{host_target}"

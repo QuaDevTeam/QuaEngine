@@ -12,6 +12,7 @@ use std::os::raw::c_char;
 use std::ptr;
 use std::time::Duration;
 
+use quajs_hermes::QuaHermesStringOut;
 use serde::Deserialize;
 
 use crate::host::NativeRendererIntent;
@@ -31,6 +32,11 @@ use crate::jsc::{
     JscRendererIntentDispatchResult, JscSandboxLimits,
 };
 
+pub use quajs_hermes::{
+    bytecode_version as hermes_bytecode_version, is_bytecode as is_hermes_bytecode,
+    PIN_JSON as HERMES_AOT_PIN_JSON, RUNTIME_VERSION as HERMES_AOT_RUNTIME_VERSION,
+};
+
 const PRELUDE_HBC: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/qua_hermes_bridge_prelude.hbc"));
 const INTERRUPT_PROBE_HBC: &[u8] =
@@ -40,59 +46,9 @@ const RESIDENT_APP_SOURCE_URL: &str = "qua-native:app.hbc";
 /// Alignment that lets Hermes read embedded bytecode in place.
 const BYTECODE_ALIGNMENT: usize = 8;
 
-pub const HERMES_AOT_PIN_JSON: &str = include_str!("../../aot-hermes.json");
-pub const HERMES_AOT_RUNTIME_VERSION: &str = env!("QUA_HERMES_AOT_RUNTIME_VERSION");
-
-pub fn hermes_runtime_version() -> &'static str {
-    HERMES_AOT_RUNTIME_VERSION
-}
-
-pub fn hermes_bytecode_version() -> u32 {
-    unsafe { qua_hermes_bytecode_version() }
-}
-
-pub fn is_hermes_bytecode(bytes: &[u8]) -> Result<(), String> {
-    let mut err = QuaHermesStringOut::default();
-    let ok = unsafe { qua_hermes_is_bytecode(bytes.as_ptr(), bytes.len(), &mut err) };
-    if ok {
-        Ok(())
-    } else {
-        Err(err.into_string_or("Invalid Hermes bytecode"))
-    }
-}
-
 #[repr(C)]
 struct QuaHermesRuntimeOpaque {
     _private: [u8; 0],
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct QuaHermesStringOut {
-    data: *mut c_char,
-    len: usize,
-}
-
-impl QuaHermesStringOut {
-    fn into_string(self) -> Option<String> {
-        if self.data.is_null() {
-            return if self.len == 0 {
-                Some(String::new())
-            } else {
-                None
-            };
-        }
-        let bytes = unsafe { std::slice::from_raw_parts(self.data as *const u8, self.len) };
-        let text = String::from_utf8_lossy(bytes).into_owned();
-        unsafe { qua_hermes_string_free(self) };
-        Some(text)
-    }
-
-    fn into_string_or(self, fallback: &str) -> String {
-        self.into_string()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| fallback.to_string())
-    }
 }
 
 type ConsoleCallback =
@@ -123,13 +79,6 @@ type HostServiceCallback = unsafe extern "C" fn(
 ) -> bool;
 
 extern "C" {
-    fn qua_hermes_string_free(out: QuaHermesStringOut);
-    fn qua_hermes_is_bytecode(
-        bytes: *const u8,
-        len: usize,
-        err_out: *mut QuaHermesStringOut,
-    ) -> bool;
-    fn qua_hermes_bytecode_version() -> u32;
     fn qua_hermes_runtime_new(
         prelude_hbc: *const u8,
         prelude_len: usize,

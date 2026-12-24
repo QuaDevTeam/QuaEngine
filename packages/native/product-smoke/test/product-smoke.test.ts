@@ -967,7 +967,7 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
   it.skipIf(!hermesSdkStaged)('runs compiled QuaScript from a P-384 v2-signed .hbc runtime QPK through real Hermes AOT and Rust rendering', async () => {
     const bridge = await createRealNativeJscBridge({ cargoFeature: 'hermes-aot' })
     expect(bridge.startupHostInfo.runtime.executionMode).toBe('aot')
-    expect(bridge.startupHostInfo.runtime.jscVersion).toMatch(/^hermes-static-.*;hermes-aot-c-api-2;hbc-100$/u)
+    expect(bridge.startupHostInfo.runtime.jscVersion).toMatch(/^hermes-static-.*;hermes-aot-c-api-3;hbc-100$/u)
 
     const keys = generateP384KeyPair()
     const { createPublicKey, verify: nodeVerify } = await import('node:crypto')

@@ -259,7 +259,7 @@ fn validates_native_runtime_execution_mode_and_blocks_ios_jit() {
     let mut ios_aot = native_manifest();
     ios_aot.platform = Some("ios".to_string());
     let rt = ios_aot.native_runtime.as_mut().unwrap();
-    rt.jsc_version = Some("hermes-static-d660d29e;hermes-aot-c-api-2;hbc-100".to_string());
+    rt.jsc_version = Some("hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100".to_string());
     rt.execution_mode = Some("aot".to_string());
     assert!(validate_native_target_bundle_manifest(&ios_aot, None).is_ok());
 

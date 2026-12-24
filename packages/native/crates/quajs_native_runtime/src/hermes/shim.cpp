@@ -1,86 +1,10 @@
+#include <qua_hermes.h>
+
 #include <hermes/Public/GCConfig.h>
 #include <hermes/Public/JSOutOfMemoryError.h>
 #include <hermes/Public/RuntimeConfig.h>
-#include <hermes/hermes.h>
-#include <jsi/jsi.h>
 
-#include <cstdint>
-#include <cstring>
-#include <memory>
-#include <string>
-#include <vector>
-
-namespace jsi = facebook::jsi;
-namespace fhermes = facebook::hermes;
-
-namespace {
-
-class ByteVecBuffer final : public jsi::Buffer {
- public:
-  ByteVecBuffer(const uint8_t *bytes, size_t len) : bytes_(bytes, bytes + len) {}
-  size_t size() const override { return bytes_.size(); }
-  const uint8_t *data() const override { return bytes_.data(); }
-
- private:
-  std::vector<uint8_t> bytes_;
-};
-
-/// Bytecode embedded in the executable. It outlives every runtime, so Hermes reads
-/// it in place and the OS pages it in on demand.
-class StaticBuffer final : public jsi::Buffer {
- public:
-  StaticBuffer(const uint8_t *bytes, size_t len) : bytes_(bytes), len_(len) {}
-  size_t size() const override { return len_; }
-  const uint8_t *data() const override { return bytes_; }
-
- private:
-  const uint8_t *bytes_;
-  size_t len_;
-};
-
-/// Hands a buffer allocated by Rust to JavaScript without copying it.
-class RustBuffer final : public jsi::MutableBuffer {
- public:
-  RustBuffer(char *bytes, size_t len, void (*release)(char *, size_t))
-      : bytes_(bytes), len_(len), release_(release) {}
-  ~RustBuffer() override {
-    if (bytes_) release_(bytes_, len_);
-  }
-  RustBuffer(const RustBuffer &) = delete;
-  RustBuffer &operator=(const RustBuffer &) = delete;
-  size_t size() const override { return len_; }
-  uint8_t *data() override { return reinterpret_cast<uint8_t *>(bytes_); }
-
- private:
-  char *bytes_;
-  size_t len_;
-  void (*release_)(char *, size_t);
-};
-
-/// The bytes a typed array refers to. They stay valid until JavaScript runs again.
-struct ByteView {
-  const uint8_t *data;
-  size_t len;
-};
-
-ByteView byte_view(jsi::Runtime &rt, const jsi::Value &value) {
-  if (!value.isObject()) throw jsi::JSError(rt, "Expected a Uint8Array");
-  jsi::Object view = value.getObject(rt);
-  jsi::Value buffer_value = view.getProperty(rt, "buffer");
-  if (!buffer_value.isObject() || !buffer_value.getObject(rt).isArrayBuffer(rt)) {
-    throw jsi::JSError(rt, "Expected a Uint8Array");
-  }
-  jsi::ArrayBuffer buffer = buffer_value.getObject(rt).getArrayBuffer(rt);
-  const double offset = view.getProperty(rt, "byteOffset").asNumber();
-  const double length = view.getProperty(rt, "byteLength").asNumber();
-  if (!(offset >= 0) || !(length >= 0) ||
-      offset + length > static_cast<double>(buffer.size(rt))) {
-    throw jsi::JSError(rt, "Byte view is out of range");
-  }
-  return ByteView{buffer.data(rt) + static_cast<size_t>(offset), static_cast<size_t>(length)};
-}
-
-} // namespace
+using namespace qua_hermes;
 
 extern "C" {
 
@@ -103,8 +27,6 @@ typedef bool (*QuaHermesStorageCallback)(
     char **out_ptr,
     size_t *out_len);
 
-typedef void (*QuaHermesFreeRustBuf)(char *ptr, size_t len);
-
 typedef bool (*QuaHermesHostServiceCallback)(
     void *user_data,
     const char *request_ptr,
@@ -115,11 +37,6 @@ typedef bool (*QuaHermesHostServiceCallback)(
     bool *out_is_bytes,
     char **out_ptr,
     size_t *out_len);
-
-struct QuaHermesStringOut {
-  char *data;
-  size_t len;
-};
 
 struct QuaHermesRuntime {
   std::unique_ptr<fhermes::HermesRuntime> rt;
@@ -136,69 +53,6 @@ struct QuaHermesRuntime {
   void *host_service_ud = nullptr;
   QuaHermesFreeRustBuf free_rust_buf = nullptr;
 };
-
-static QuaHermesStringOut alloc_out(const std::string &str) {
-  if (str.empty()) {
-    return QuaHermesStringOut{nullptr, 0};
-  }
-  char *buf = new char[str.size()];
-  std::memcpy(buf, str.data(), str.size());
-  return QuaHermesStringOut{buf, str.size()};
-}
-
-void qua_hermes_string_free(QuaHermesStringOut out) {
-  if (out.data) {
-    delete[] out.data;
-  }
-}
-
-bool qua_hermes_is_bytecode(
-    const uint8_t *bytes,
-    size_t len,
-    QuaHermesStringOut *err_out) {
-  try {
-    if (!bytes || len == 0) {
-      if (err_out) *err_out = alloc_out("Empty module bytes.");
-      return false;
-    }
-    auto *root = jsi::castInterface<fhermes::IHermesRootAPI>(fhermes::makeHermesRootAPI());
-    if (!root) {
-      if (err_out) *err_out = alloc_out("Hermes Root API unavailable.");
-      return false;
-    }
-    if (!root->isHermesBytecode(bytes, len)) {
-      if (err_out) {
-        *err_out = alloc_out(
-            "Hermes AOT runtime rejects plain-text JS modules; precompiled .hbc bytecode is required.");
-      }
-      return false;
-    }
-    std::string sanity_err;
-    if (!root->hermesBytecodeSanityCheck(bytes, len, &sanity_err)) {
-      if (err_out) {
-        *err_out = alloc_out(
-            sanity_err.empty() ? "Invalid or incompatible Hermes .hbc bytecode." : sanity_err);
-      }
-      return false;
-    }
-    return true;
-  } catch (const std::exception &ex) {
-    if (err_out) *err_out = alloc_out(ex.what());
-    return false;
-  } catch (...) {
-    if (err_out) *err_out = alloc_out("Unknown C++ exception validating Hermes bytecode.");
-    return false;
-  }
-}
-
-uint32_t qua_hermes_bytecode_version() {
-  try {
-    auto *root = jsi::castInterface<fhermes::IHermesRootAPI>(fhermes::makeHermesRootAPI());
-    return root ? root->getBytecodeVersion() : 0;
-  } catch (...) {
-    return 0;
-  }
-}
 
 static void drain_all_microtasks(fhermes::HermesRuntime &rt) {
   while (!rt.drainMicrotasks(-1)) {
@@ -481,7 +335,7 @@ bool qua_hermes_install_host_service(
               &out_ptr,
               &out_len);
           auto out = std::make_shared<RustBuffer>(out_ptr, out_len, handle->free_rust_buf);
-          if (ok && is_bytes) return jsi::ArrayBuffer(runtime, std::move(out));
+          if (ok && is_bytes) return array_buffer(runtime, std::move(out));
           const std::string text(out_ptr ? out_ptr : "", out_len);
           if (!ok) throw jsi::JSError(runtime, text.empty() ? "Host service failed" : text);
           return jsi::String::createFromUtf8(runtime, text);

@@ -316,7 +316,7 @@ describe('local iOS device export', () => {
 
 describe('native Hermes bytecode builder', () => {
   it('stays in step with the runtime crate pin', async () => {
-    const pin = JSON.parse(await readFile(join(repoRoot, 'packages/native/crates/quajs_native_runtime/aot-hermes.json'), 'utf8'))
+    const pin = JSON.parse(await readFile(join(repoRoot, 'packages/native/crates/quajs_hermes/aot-hermes.json'), 'utf8'))
     expect(pin).toMatchObject(HERMES_AOT_PIN)
   })
 

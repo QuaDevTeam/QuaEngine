@@ -8,10 +8,11 @@ version.workspace = true
 [features]
 default = []
 javascriptcore = ["dep:javascriptcore-sys", "dep:otter-jsc-sys", "dep:swc_common", "dep:swc_ecma_ast", "dep:swc_ecma_parser", "dep:swc_ecma_codegen", "dep:swc_ecma_transforms_base", "dep:swc_ecma_transforms_module"]
-hermes-aot = []
+hermes-aot = ["dep:quajs_hermes"]
 
 [dependencies]
 log.workspace = true
+quajs_hermes = { path = "../quajs_hermes", optional = true }
 swc_common = { version = "26", optional = true }
 swc_ecma_ast = { version = "29", optional = true }
 swc_ecma_parser = { version = "45.1.3", optional = true, default-features = false }
