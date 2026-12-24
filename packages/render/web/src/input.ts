@@ -244,13 +244,13 @@ class RendererInputControllerImpl implements RendererInputController {
     if (!this.started) {
       return
     }
+    this.releasePressedKeys()
     this.releaseGamepadButtons()
     this.started = false
     while (this.disposers.length > 0) {
       this.disposers.pop()?.()
     }
     this.stopGamepadTimer()
-    this.pressedKeys.clear()
     this.resumeGamepadPolling = false
   }
 
@@ -392,7 +392,7 @@ class RendererInputControllerImpl implements RendererInputController {
     }
     const blur = () => {
       this.focused = false
-      this.pressedKeys.clear()
+      this.releasePressedKeys()
       this.releaseGamepadButtons()
       emitBlur()
     }
@@ -462,6 +462,24 @@ class RendererInputControllerImpl implements RendererInputController {
         },
       })
     }
+  }
+
+  /** Keys held while the window loses focus never report their release, so end what they keep running. */
+  private releasePressedKeys(): void {
+    for (const code of this.pressedKeys) {
+      for (const binding of this.bindings) {
+        if (binding.source !== 'keyboard' || binding.code !== code || binding.phase !== 'release' || !isContinuousStop(binding.command))
+          continue
+        this.dispatchCommandFromEvent({
+          command: binding.command,
+          device: 'keyboard',
+          source: `keyboard:${code}`,
+          pressed: false,
+          metadata: { code },
+        })
+      }
+    }
+    this.pressedKeys.clear()
   }
 
   private handlePointer(event: PointerEvent | MouseEvent): void {
@@ -609,7 +627,7 @@ class RendererInputControllerImpl implements RendererInputController {
         continue
       // Unplugging or switching tabs should end continuous modes without
       // activating actions the player bound to an ordinary button release.
-      if (cancelled && binding.command !== 'skip:stop' && binding.command !== 'fastForward:stop')
+      if (cancelled && !isContinuousStop(binding.command))
         continue
       this.dispatchCommandFromEvent({
         command: binding.command,
@@ -884,6 +902,10 @@ function isElement(target: unknown): target is Element {
 
 function isMouseLikePointerEvent(event: Event): event is MouseEvent {
   return event instanceof MouseEvent
+}
+
+function isContinuousStop(command: RendererInputCommand): boolean {
+  return command === 'skip:stop' || command === 'fastForward:stop'
 }
 
 function isEditableInputTarget(target: EventTarget | null): boolean {

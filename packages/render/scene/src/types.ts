@@ -27,6 +27,11 @@ export interface SceneRendererHostContext {
   assets?: QuaAssets
   rendererId?: string
   getAssetRevision: () => number
+  /**
+   * Follow an asset from now on and return the revision of the last change that can affect it.
+   * What was drawn from the asset stays valid while this number does not change.
+   */
+  trackAsset: (type: AssetType, name: string) => number
   /** Subscribe to readonly renderer snapshot changes, including setView/setAssets and layout. */
   subscribe: (listener: () => void) => () => void
   getViewState: () => RendererPluginContext['getViewState'] extends () => infer T ? T : never

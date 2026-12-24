@@ -18,7 +18,7 @@ export const QuaFontsController = defineComponent({
     },
   },
   setup(props) {
-    const { assets, view, assetRevision } = useQuaRenderer()
+    const { assets, view } = useQuaRenderer()
     const registry = new WebFontFaceRegistry({
       getAssets: () => assets.value,
       getProjection: () => view.value.plugins[FONTS_PLUGIN_ID] as FontsProjection | undefined,
@@ -28,9 +28,9 @@ export const QuaFontsController = defineComponent({
 
     const projection = () => view.value.plugins[FONTS_PLUGIN_ID] as FontsProjection | undefined
     const stopSyncWatch = watch(
-      [() => projection()?.revision, () => assets.value, () => assetRevision.value],
+      [() => projection()?.revision, () => assets.value],
       () => {
-        void registry.sync({ retryFailed: true })
+        void registry.sync()
       },
       { immediate: true },
     )

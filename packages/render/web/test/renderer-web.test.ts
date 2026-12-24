@@ -2729,7 +2729,7 @@ describe('@quajs/renderer-web', () => {
       expect(loadAttempts).toBe(1)
 
       shouldFail = false
-      await registry.sync({ retryFailed: true })
+      assets.setLocale('en-us')
       await flushDom()
 
       expect(loadAttempts).toBe(2)

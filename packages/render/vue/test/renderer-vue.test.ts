@@ -2678,6 +2678,51 @@ describe('@quajs/renderer-vue', () => {
     host.app.unmount()
     await assets.cleanup()
   })
+
+  it('draws the layers of runtime package plugins until the package unloads', async () => {
+    const pipeline = new Pipeline()
+    const clicked = vi.fn()
+    const disposed = vi.fn()
+    const layers: Record<string, unknown> = {
+      dom: {
+        id: 'dom-weather',
+        order: 20,
+        render: ({ document, view }: { document: Document, view: QuaViewProjection }, previous?: Node) => {
+          const node = previous as HTMLElement | undefined ?? Object.assign(document.createElement('button'), { className: 'dom-weather', onclick: clicked })
+          node.textContent = view.dialogue.text
+          return node
+        },
+        dispose: disposed,
+      },
+      vue: { id: 'vue-weather', order: 21, component: defineComponent({ render: () => h('div', { class: 'vue-weather' }) }) },
+    }
+    const host = mount(QuaRenderer, {
+      pipeline,
+      initialView: view({ dialogue: { visible: true, text: 'rain' } }),
+      runtimePluginLoader: (manifest: { id: string }) => ({ name: manifest.id, setup: () => {}, layers: [layers[manifest.id]] }) as unknown as RendererPlugin,
+    })
+    await flushVue()
+    expect(host.el.querySelector('.dom-weather, .vue-weather')).toBeNull()
+
+    await emitLogicToRender(pipeline, LogicToRenderEvents.RUNTIME_PACKAGE_PLUGIN, { packageId: 'gen', plugins: [{ id: 'dom' }, { id: 'vue' }] })
+    await vi.waitFor(() => expect(host.el.querySelectorAll('.dom-weather, .vue-weather')).toHaveLength(2))
+    const button = host.el.querySelector<HTMLElement>('.dom-weather')!
+    expect(button.textContent).toBe('rain')
+    expect(button.style.pointerEvents).toBe('auto')
+    button.click()
+    expect(clicked).toHaveBeenCalledTimes(1)
+
+    await emitLogicToRender(pipeline, LogicToRenderEvents.VIEW_UPDATE, { view: view({ dialogue: { visible: true, text: 'snow' } }) })
+    await flushVue()
+    expect(host.el.querySelector('.dom-weather')).toBe(button)
+    expect(button.textContent).toBe('snow')
+
+    await emitLogicToRender(pipeline, LogicToRenderEvents.RUNTIME_PACKAGE_UNLOAD, { packageId: 'gen' })
+    await flushVue()
+    expect(host.el.querySelector('.dom-weather, .vue-weather')).toBeNull()
+    expect(disposed).toHaveBeenCalledTimes(1)
+    host.app.unmount()
+  })
 })
 
 function mount(component: any, props: Record<string, unknown>, slots?: Record<string, any>) {

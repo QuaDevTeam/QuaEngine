@@ -1,4 +1,4 @@
-import type { AssetChange, QuaAssets } from '@quajs/assets'
+import type { QuaAssets } from '@quajs/assets'
 import type { Pipeline } from '@quajs/pipeline'
 import type { QuaViewProjection, RendererPlugin, RendererPluginContext, RenderErrorPayload } from '@quajs/render-core'
 import type { RendererActions, RendererAdvanceInterceptor } from './actions'
@@ -12,6 +12,7 @@ import {
   RenderToLogicEvents,
 } from '@quajs/render-core'
 import { createRendererActions } from './actions'
+import { publishWebAssetChange, subscribeWebAssetChanges } from './assets'
 import { emptyView } from './defaults'
 
 export interface QuaWebRendererOptions {
@@ -41,6 +42,12 @@ export interface QuaWebRendererPluginContext extends RendererPluginContext {
   registerAdvanceInterceptor: (interceptor: RendererAdvanceInterceptor) => () => void
 }
 
+interface LoadedRuntimePlugins {
+  signature: string
+  plugins: RendererPlugin[]
+  hosts: RendererPluginHost[]
+}
+
 export class QuaWebRendererController {
   readonly actions: RendererActions
 
@@ -58,12 +65,13 @@ export class QuaWebRendererController {
   private readonly advanceInterceptors = new Set<RendererAdvanceInterceptor>()
   private readonly pipelineUnsubscribers: Array<() => void> = []
   private pluginHost?: RendererPluginHost
-  private readonly runtimePluginHosts = new Map<string, RendererPluginHost[]>()
+  private readonly runtimePlugins = new Map<string, LoadedRuntimePlugins>()
+  private activeRuntimePlugins: readonly RendererPlugin[] = []
   private readonly runtimePluginEpochs = new Map<string, number>()
-  private subscribedAssets?: QuaAssets
+  private unsubscribeAssets?: () => void
   private started = false
 
-  private readonly refreshAssets = (_change?: AssetChange) => {
+  private readonly refreshAssets = () => {
     this.assetRevision += 1
     this.refresh()
   }
@@ -117,9 +125,13 @@ export class QuaWebRendererController {
     this.started = true
     this.subscribePipeline()
     this.subscribeAssets()
-    this.pluginHost = new RendererPluginHost(this.plugins)
+    await this.startPlugins()
+  }
+
+  private async startPlugins(): Promise<void> {
+    const host = this.pluginHost = new RendererPluginHost(this.plugins)
     try {
-      await this.pluginHost.init(this.createPluginContext())
+      await host.init(this.createPluginContext())
     }
     catch (error) {
       await this.reportError(error, {
@@ -129,9 +141,24 @@ export class QuaWebRendererController {
       throw error
     }
 
+    // Destroyed, or moved to another pipeline, while the plugins were starting.
+    if (host !== this.pluginHost)
+      return
     if (this.autoReady) {
       await this.actions.ready()
     }
+  }
+
+  private async stopPlugins(): Promise<void> {
+    const host = this.pluginHost
+    this.pluginHost = undefined
+    await this.destroyRuntimePlugins()
+    await host?.destroy()
+  }
+
+  /** Plugins runtime packages contributed, including any `layers` they declare. */
+  getRuntimePlugins(): readonly RendererPlugin[] {
+    return this.activeRuntimePlugins
   }
 
   async destroy(): Promise<void> {
@@ -139,9 +166,7 @@ export class QuaWebRendererController {
     this.started = false
     this.cleanupPipelineSubscriptions()
     this.cleanupAssetSubscription()
-    await this.destroyRuntimePluginHosts()
-    await this.pluginHost?.destroy()
-    this.pluginHost = undefined
+    await this.stopPlugins()
     this.advanceInterceptors.clear()
 
     if (wasStarted) {
@@ -149,7 +174,11 @@ export class QuaWebRendererController {
     }
   }
 
-  setPipeline(pipeline: Pipeline): void {
+  /**
+   * Move the renderer to another engine. Plugins subscribe to the pipeline they
+   * were set up with, so they start again on the new one.
+   */
+  async setPipeline(pipeline: Pipeline): Promise<void> {
     if (pipeline === this.pipeline) {
       return
     }
@@ -160,6 +189,11 @@ export class QuaWebRendererController {
       this.subscribePipeline()
     }
     this.publish()
+    if (!this.started)
+      return
+    await this.stopPlugins()
+    if (this.started && this.pipeline === pipeline)
+      await this.startPlugins()
   }
 
   setAssets(assets: QuaAssets | undefined): void {
@@ -192,9 +226,11 @@ export class QuaWebRendererController {
       this.projection = payload.view
       this.refresh()
     }))
-    this.pipelineUnsubscribers.push(onLogicToRender(this.pipeline, LogicToRenderEvents.ASSET_CHANGED, () => {
-      this.assetRevision += 1
-      this.refresh()
+    this.pipelineUnsubscribers.push(onLogicToRender(this.pipeline, LogicToRenderEvents.ASSET_CHANGED, (payload) => {
+      if (this.assets)
+        publishWebAssetChange(this.assets, payload)
+      else
+        this.refreshAssets()
     }))
     this.pipelineUnsubscribers.push(onLogicToRender(this.pipeline, LogicToRenderEvents.RUNTIME_PACKAGE_PLUGIN, (payload) => {
       void this.loadRuntimeRendererPlugins(payload.packageId, payload.plugins).catch((error) => {
@@ -222,8 +258,7 @@ export class QuaWebRendererController {
       return
     }
 
-    this.assets.on('asset:changed', this.refreshAssets)
-    this.subscribedAssets = this.assets
+    this.unsubscribeAssets = subscribeWebAssetChanges(this.assets, this.refreshAssets)
   }
 
   private cleanupPipelineSubscriptions(): void {
@@ -233,8 +268,8 @@ export class QuaWebRendererController {
   }
 
   private cleanupAssetSubscription(): void {
-    this.subscribedAssets?.off('asset:changed', this.refreshAssets)
-    this.subscribedAssets = undefined
+    this.unsubscribeAssets?.()
+    this.unsubscribeAssets = undefined
   }
 
   private publish(): void {
@@ -320,68 +355,68 @@ export class QuaWebRendererController {
     if (!this.runtimePluginLoader || pluginManifests.length === 0) {
       return
     }
+    // The engine announces active packages again whenever any renderer starts.
+    const signature = JSON.stringify(pluginManifests)
+    if (this.runtimePlugins.get(packageId)?.signature === signature)
+      return
 
     const epoch = this.bumpRuntimePluginEpoch(packageId)
-    await this.destroyRuntimePluginHostsForPackage(packageId)
-    const hosts: RendererPluginHost[] = []
+    await this.releaseRuntimePlugins(packageId)
+    const loaded: LoadedRuntimePlugins = { signature, plugins: [], hosts: [] }
+    this.runtimePlugins.set(packageId, loaded)
     try {
       for (const pluginManifest of pluginManifests) {
         const plugin = await this.runtimePluginLoader(pluginManifest, { packageId })
-        if (!this.isRuntimePluginEpochCurrent(packageId, epoch)) {
-          break
-        }
-        if (!plugin) {
+        if (!this.isRuntimePluginEpochCurrent(packageId, epoch))
+          return
+        if (!plugin)
           continue
-        }
         const host = new RendererPluginHost([plugin])
-        hosts.push(host)
+        loaded.hosts.push(host)
         await host.init(this.createPluginContext())
-        if (!this.isRuntimePluginEpochCurrent(packageId, epoch)) {
-          hosts.pop()
-          await host.destroy()
-          break
-        }
+        if (!this.isRuntimePluginEpochCurrent(packageId, epoch))
+          return
+        loaded.plugins.push(plugin)
       }
     }
     catch (error) {
-      await Promise.all(hosts.map(host => host.destroy()))
+      if (this.runtimePlugins.get(packageId) === loaded)
+        this.runtimePlugins.delete(packageId)
+      await Promise.all(loaded.hosts.map(host => host.destroy()))
       throw error
     }
 
-    if (hosts.length === 0) {
-      return
-    }
-    if (!this.isRuntimePluginEpochCurrent(packageId, epoch)) {
-      await Promise.all(hosts.map(host => host.destroy()))
-      return
-    }
-    this.runtimePluginHosts.set(packageId, [
-      ...(this.runtimePluginHosts.get(packageId) || []),
-      ...hosts,
-    ])
-    this.refresh()
+    if (loaded.plugins.length > 0)
+      this.publishRuntimePlugins()
   }
 
   private async unloadRuntimeRendererPlugins(packageId: string): Promise<void> {
     this.bumpRuntimePluginEpoch(packageId)
-    const hosts = await this.destroyRuntimePluginHostsForPackage(packageId)
-    if (hosts.length > 0) {
-      this.refresh()
-    }
+    await this.releaseRuntimePlugins(packageId)
   }
 
-  private async destroyRuntimePluginHosts(): Promise<void> {
-    const hosts = Array.from(this.runtimePluginHosts.values()).flat()
-    this.runtimePluginHosts.clear()
+  private async destroyRuntimePlugins(): Promise<void> {
+    const loaded = [...this.runtimePlugins.values()]
+    this.runtimePlugins.clear()
     this.runtimePluginEpochs.clear()
-    await Promise.all(hosts.map(host => host.destroy()))
+    this.activeRuntimePlugins = []
+    await Promise.all(loaded.flatMap(entry => entry.hosts).map(host => host.destroy()))
   }
 
-  private async destroyRuntimePluginHostsForPackage(packageId: string): Promise<RendererPluginHost[]> {
-    const hosts = this.runtimePluginHosts.get(packageId) || []
-    this.runtimePluginHosts.delete(packageId)
-    await Promise.all(hosts.map(host => host.destroy()))
-    return hosts
+  private async releaseRuntimePlugins(packageId: string): Promise<void> {
+    const loaded = this.runtimePlugins.get(packageId)
+    if (!loaded)
+      return
+    this.runtimePlugins.delete(packageId)
+    // Layers retire before the plugin behind them releases its resources.
+    if (loaded.plugins.length > 0)
+      this.publishRuntimePlugins()
+    await Promise.all(loaded.hosts.map(host => host.destroy()))
+  }
+
+  private publishRuntimePlugins(): void {
+    this.activeRuntimePlugins = [...this.runtimePlugins.values()].flatMap(entry => entry.plugins)
+    this.refresh()
   }
 
   private bumpRuntimePluginEpoch(packageId: string): number {

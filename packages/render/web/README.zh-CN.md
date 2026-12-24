@@ -122,6 +122,19 @@ await engine.showUI('rainScene', {
 
 渲染器只接收可序列化的投影数据。Runtime QPK 可以指定 `surface.key` 和 `surface.props`，而实际的 DOM、前端框架或 Cocos 工厂仍由宿主应用预先注册。若未找到对应注册项，会输出告警并渲染空根节点，而不会回退到菜单或设置面板 UI。
 
+## 来自 Runtime QPK 的渲染器插件
+
+传入 `runtimePluginLoader` 即可加载 Runtime QPK 公布的渲染器插件。资源包激活时执行插件的 `setup()`，卸载时执行其清理函数。插件还可以声明 `layers`，在资源包激活期间与内置图层一同绘制。Vue 支持 DOM 图层和 Vue 组件图层，React 与 Svelte 支持 DOM 图层。
+
+图层通过上下文绑定资源，绑定在下一次渲染之前有效：
+
+- `bindAssetUrl(element, type, name, attribute?, targetPackageId?)` 直接设置元素属性。
+- `watchAssetUrl(type, name, onChange, targetPackageId?)` 只回报 URL。
+
+两者都只在对应资源变化时重新加载。挂载或卸载无关的资源包，不会影响当前的画面、音乐和已打出的文字。
+
+`setPipeline()` 是异步方法，应等待其完成后再通过新管线发送事件。
+
 ## 舞台与背景投影
 
 原生 DOM 渲染器内部会构建自适应宽高比区间的舞台结构。`.qua-renderer`、`.qua-stage-frame`、`.qua-stage-viewport` 和 `.qua-stage` 的功能性定位不依赖可选的主题 CSS。

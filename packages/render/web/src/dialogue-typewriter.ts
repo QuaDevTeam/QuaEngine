@@ -7,9 +7,10 @@ import type {
   RichTextSpanProjection,
   ViewDialogueProjection,
 } from '@quajs/render-core'
+import { isAssetAffectedByChange } from '@quajs/assets'
 import { decodeQuaAudioToAudioBuffer, isQuaAudioPayload } from '@quajs/quaaudio/web-audio'
 import { isRichTextDocument } from '@quajs/render-core'
-import { getAssetWithTargetPackages, runtimePackageCandidatesFromMetadata, WebAssetUrlHandle } from './assets'
+import { getAssetWithTargetPackages, runtimePackageCandidatesFromMetadata, subscribeWebAssetChanges, WebAssetUrlHandle } from './assets'
 
 export interface DialogueTypewriterRuntimeOptions {
   getAssets?: () => QuaAssets | undefined
@@ -47,6 +48,7 @@ export class DialogueTypewriterRuntime {
   private soundHandle?: WebAssetUrlHandle
   private soundUrl?: string
   private soundSignature?: string
+  private unsubscribeSoundAsset?: () => void
   private audioContext?: AudioContext
   private decodedSoundBuffer?: AudioBuffer
   private pendingSoundDecode?: Promise<AudioBuffer | undefined>
@@ -238,6 +240,15 @@ export class DialogueTypewriterRuntime {
     void audio.play().catch(() => {})
   }
 
+  /** Forget the loaded sound when its file changes, so the next character loads it again. */
+  private watchSoundAsset(assets: QuaAssets | undefined, assetKey: string): void {
+    this.unsubscribeSoundAsset?.()
+    this.unsubscribeSoundAsset = assets && subscribeWebAssetChanges(assets, (change) => {
+      if (isAssetAffectedByChange(change, 'audio', assetKey))
+        this.disposeSoundHandle()
+    })
+  }
+
   private prepareTypewriterSound(sound: Readonly<DialogueTypewriterSoundProjection> | undefined): void {
     if (!sound?.assetKey) {
       this.disposeSoundHandle()
@@ -282,6 +293,7 @@ export class DialogueTypewriterRuntime {
     this.disposeSoundHandle()
     this.soundSignature = signature
     const assets = this.options.getAssets?.()
+    this.watchSoundAsset(assets, sound.assetKey)
     const context = this.ensureAudioContext()
     if (!assets || !context) {
       return
@@ -364,6 +376,7 @@ export class DialogueTypewriterRuntime {
     if (this.soundSignature !== signature) {
       this.disposeSoundHandle()
       this.soundSignature = signature
+      this.watchSoundAsset(this.options.getAssets?.(), sound.assetKey)
       this.soundHandle = new WebAssetUrlHandle({
         getAssets: () => this.options.getAssets?.(),
         getType: () => 'audio',
@@ -380,6 +393,8 @@ export class DialogueTypewriterRuntime {
   }
 
   private disposeSoundHandle(): void {
+    this.unsubscribeSoundAsset?.()
+    this.unsubscribeSoundAsset = undefined
     this.soundHandle?.dispose()
     this.soundHandle = undefined
     this.soundUrl = undefined

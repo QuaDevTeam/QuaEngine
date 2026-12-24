@@ -1,9 +1,9 @@
 import type { SceneHostBoxStyle, SceneHostNode } from '@quajs/scene-host'
-import type { SceneRendererPluginContext } from '../types'
-import { clientPointToStageLogical, RenderToLogicEvents, viewAllowsDialogueChrome } from '@quajs/render-core'
-import { renderSceneChoices } from '../projection'
+import type { SceneRendererHostContext, SceneRendererPluginContext } from '../types'
+import { clientPointToStageLogical, projectChoices, RenderToLogicEvents, viewAllowsDialogueChrome } from '@quajs/render-core'
+import { renderSceneChoices, syncSceneChoicesMotion } from '../projection'
 import { defineSceneRendererPlugin } from './core'
-import { createSceneProjectionTask } from './projection-task'
+import { projectMovingLayer } from './moving-projection'
 import { INTERACTIVE_CONTROL_METADATA_KEYS } from './projection-utils'
 
 export function createChoicesSceneRendererPlugin(options: { render?: typeof renderSceneChoices } = {}) {
@@ -22,14 +22,17 @@ export function createChoicesSceneRendererPlugin(options: { render?: typeof rend
           paint(hovered, false)
         hovered = undefined
       }
-      const project = createSceneProjectionTask(context, 'choices', async (scene) => {
-        hovered = undefined
-        await (options.render || renderSceneChoices)(scene)
+      let drawn: string | undefined
+      const { render } = options
+      projectMovingLayer(context, 'choices', {
+        async render(scene) {
+          hovered = undefined
+          drawn = render && describeChoices(scene)
+          await (render || renderSceneChoices)(scene)
+        },
+        // What a custom renderer does with the motion is unknown, so it draws every change itself.
+        move: scene => render ? drawn === describeChoices(scene) : syncSceneChoicesMotion(scene),
       })
-      const sync = () => {
-        void project()
-      }
-      context.addDisposer(context.scene.registerAnimationSync(sync))
       context.addDisposer(context.scene.host.input.onInput(async (event) => {
         if (event.kind === 'focus' && event.phase === 'blur')
           clearHover()
@@ -57,12 +60,19 @@ export function createChoicesSceneRendererPlugin(options: { render?: typeof rend
           await context.emitRenderToLogic(RenderToLogicEvents.USER_CHOICE_SELECT, { choiceId })
         }
       }))
-      sync()
     },
   })
 }
 
 export const choicesSceneRendererPlugin = createChoicesSceneRendererPlugin()
+
+function describeChoices(scene: SceneRendererHostContext): string {
+  const { animations, choices, plugins } = scene.getViewState()
+  return JSON.stringify([
+    viewAllowsDialogueChrome(scene.getViewState()),
+    projectChoices(choices, animations, scene.host.runtime.now(), plugins.choices as Record<string, unknown> | undefined),
+  ])
+}
 
 function resolveChoiceIdFromHitTest(
   context: SceneRendererPluginContext,

@@ -52,15 +52,10 @@ export async function getJSONWithTargetPackages<T>(
   if (!context.assets)
     return undefined
 
-  const candidates = normalizeTargetPackageIds(targetPackageId)
-  if (candidates.length === 0) {
-    return await context.assets.getJSON<T>(type, name, options)
-  }
-
   let lastNotFound: unknown
-  for (const candidate of candidates) {
+  for (const candidate of assetLookupScopes(targetPackageId)) {
     try {
-      return await context.assets.getJSON<T>(type, name, { ...options, targetPackageId: candidate })
+      return await context.assets.getJSON<T>(type, name, candidate ? { ...options, targetPackageId: candidate } : options)
     }
     catch (error) {
       if (!isAssetNotFoundError(error))
@@ -83,15 +78,12 @@ export async function resolveAssetWithTargetPackages(
   if (!name)
     return undefined
 
-  const candidates = normalizeTargetPackageIds(targetPackageId)
-  if (candidates.length === 0) {
-    return await context.resolveAsset(type, name)
-  }
-
   let lastNotFound: unknown
-  for (const candidate of candidates) {
+  for (const candidate of assetLookupScopes(targetPackageId)) {
     try {
-      const resource = await context.resolveAsset(type, name, { targetPackageId: candidate })
+      const resource = await (candidate
+        ? context.resolveAsset(type, name, { targetPackageId: candidate })
+        : context.resolveAsset(type, name))
       if (resource)
         return resource
     }
@@ -141,6 +133,11 @@ export function positionTransform(position: CharacterPosition | undefined): Scen
 
 export function nodeKey(node: SceneHostNode): string {
   return node.id
+}
+
+/** Named packages first, then an unscoped lookup, so packages can reuse base game assets without bundling them. */
+export function assetLookupScopes(targetPackageId: SceneAssetTargetPackageId | undefined): Array<string | undefined> {
+  return [...normalizeTargetPackageIds(targetPackageId), undefined]
 }
 
 function normalizeTargetPackageIds(targetPackageId: SceneAssetTargetPackageId | undefined): string[] {

@@ -1,4 +1,4 @@
-import type { AssetType, QuaAssets } from '@quajs/assets'
+import type { AssetChange, AssetType, QuaAssets } from '@quajs/assets'
 import type { Pipeline } from '@quajs/pipeline'
 import type {
   SpineAssetSource,
@@ -11,6 +11,7 @@ import type { DomEmbedHandler } from '@quajs/quaui/web'
 import type { QuaViewProjection, ViewCharacterProjection } from '@quajs/render-core'
 import type { QuaWebRendererController, QuaWebRendererPluginContext } from '../controller'
 import type { QuaWebDomLayerContext, QuaWebDomRendererPlugin } from './core'
+import type { DynamicBundle } from './dynamic-2d-bundles'
 import { projectSpineInstance } from '@quajs/plugin-spine/animation'
 import {
   emitSpineRenderToLogic,
@@ -22,11 +23,12 @@ import {
   SpineRenderToLogicEvents,
 } from '@quajs/plugin-spine/contracts'
 import { defineQuiEmbed } from '@quajs/quaui'
-import { runtimePackageCandidatesFromMetadata } from '../assets'
+import { runtimePackageCandidatesFromMetadata, subscribeWebAssetChanges } from '../assets'
 import { readDevicePixelRatio, resolveStageLayout } from '../layout'
 import { registerWebCharacterVisualRenderer } from './character'
 import { defineWebRendererPlugin } from './core'
 import { decodeImageBytes } from './cubism-webgl'
+import { DynamicBundleCache } from './dynamic-2d-bundles'
 import {
   applyDynamicCharacterContainerStyles,
   applyDynamicStageInstanceStyles,
@@ -316,11 +318,15 @@ interface SpineMountRecord {
   mountEpoch: number
   state: MountedSpineTargetState
   bundle?: SpineLoadedSkeletonBundle
+  /** Where `bundle` came from, to match asset changes against. */
+  loaded?: DynamicBundle<SpineLoadedSkeletonBundle>
   handle?: SpineWebSkeletonHandle
   activeTracks: Map<number, TrackRecord>
   completedPlaybackIds: Set<string>
   lipSyncValue?: number
   loading: boolean
+  /** Loading failed; only a change to its assets is worth another try. */
+  failed?: boolean
 }
 
 const DEFAULT_INSTANCE_SIZE = { width: 512, height: 512 }
@@ -813,7 +819,7 @@ export async function loadSpineSkeletonBundle(
 
 export class SpineWebMountManager {
   private readonly mounts = new Map<string, SpineMountRecord>()
-  private readonly bundleCache = new Map<string, Promise<SpineLoadedSkeletonBundle>>()
+  private readonly bundleCache = new DynamicBundleCache<SpineLoadedSkeletonBundle>()
   private pipeline?: Pipeline
   private assets?: QuaAssets
   private assetUnsubscriber?: () => void
@@ -877,7 +883,7 @@ export class SpineWebMountManager {
       if (existing.handle) {
         this.syncHandle(existing)
       }
-      else if (!existing.loading && this.assets && this.options.driver) {
+      else if (!existing.loading && !existing.failed && this.assets && this.options.driver) {
         void this.activateMount(existing)
       }
       this.ensureLoop()
@@ -931,19 +937,23 @@ export class SpineWebMountManager {
     }
     this.mounts.delete(key)
     existing.mountEpoch += 1
-    try {
-      existing.handle?.dispose()
-    }
-    catch (error) {
-      this.reportRuntimeError(error, 'Failed to dispose Spine skeleton handle.', {
-        targetKind: existing.state.targetKind,
-        targetId: existing.state.targetId,
-      })
-    }
-    existing.handle = undefined
+    this.disposeHandle(existing)
     if (this.mounts.size === 0) {
       this.stopLoop()
     }
+  }
+
+  private disposeHandle(record: SpineMountRecord): void {
+    try {
+      record.handle?.dispose()
+    }
+    catch (error) {
+      this.reportRuntimeError(error, 'Failed to dispose Spine skeleton handle.', {
+        targetKind: record.state.targetKind,
+        targetId: record.state.targetId,
+      })
+    }
+    record.handle = undefined
   }
 
   destroy(): void {
@@ -1001,12 +1011,14 @@ export class SpineWebMountManager {
 
     const epoch = record.mountEpoch
     record.loading = true
+    record.failed = false
     try {
-      const bundle = await this.loadBundleCached(this.assets, record.state.source, record.state.extraPackages)
+      const loaded = this.loadBundleCached(this.assets, record.state.source, record.state.extraPackages)
+      record.loaded = loaded
+      const bundle = record.bundle = await loaded.value
       if (this.destroyed || this.mounts.get(record.key) !== record || record.mountEpoch !== epoch) {
         return
       }
-      record.bundle = bundle
       const handle = await this.options.driver.mount({
         canvas: record.canvas,
         bundle,
@@ -1028,6 +1040,9 @@ export class SpineWebMountManager {
       this.ensureLoop()
     }
     catch (error) {
+      if (this.mounts.get(record.key) !== record || record.mountEpoch !== epoch)
+        return
+      record.failed = true
       record.canvas.setAttribute('data-spine-status', 'error')
       this.reportRuntimeError(error, `Failed to load Spine skeleton "${record.state.source.skeleton}".`, {
         targetKind: record.state.targetKind,
@@ -1035,28 +1050,47 @@ export class SpineWebMountManager {
       })
     }
     finally {
-      record.loading = false
+      if (record.mountEpoch === epoch)
+        record.loading = false
     }
+  }
+
+  private handleAssetChange(change: AssetChange): void {
+    this.bundleCache.invalidate(change)
+    for (const record of this.mounts.values()) {
+      if (record.loaded?.isAffectedBy(change))
+        void this.refreshMount(record)
+    }
+  }
+
+  /** Load a mounted model again after its files may have changed, and replace it only when they did. */
+  private async refreshMount(record: SpineMountRecord): Promise<void> {
+    const epoch = record.mountEpoch
+    if (record.handle && this.assets) {
+      const previous = record.loaded?.contentIdentity()
+      const next = this.loadBundleCached(this.assets, record.state.source, record.state.extraPackages)
+      // A model whose files are gone keeps its last state until the view drops it.
+      if (!await next.value.then(() => true, () => false))
+        return
+      if (this.destroyed || this.mounts.get(record.key) !== record || record.mountEpoch !== epoch)
+        return
+      record.loaded = next
+      if (previous !== undefined && previous === next.contentIdentity())
+        return
+      this.disposeHandle(record)
+      record.activeTracks.clear()
+    }
+    record.mountEpoch += 1
+    await this.activateMount(record)
   }
 
   private loadBundleCached(
     assets: QuaAssets,
     source: SpineAssetSource,
     extraPackages: readonly string[],
-  ): Promise<SpineLoadedSkeletonBundle> {
+  ): DynamicBundle<SpineLoadedSkeletonBundle> {
     const key = createSourceSignature(source, extraPackages)
-    const cached = this.bundleCache.get(key)
-    if (cached) {
-      return cached
-    }
-    const pending = loadSpineSkeletonBundle(assets, source, extraPackages).catch((error) => {
-      if (this.bundleCache.get(key) === pending) {
-        this.bundleCache.delete(key)
-      }
-      throw error
-    })
-    this.bundleCache.set(key, pending)
-    return pending
+    return this.bundleCache.load(key, assets, reader => loadSpineSkeletonBundle(reader, source, extraPackages))
   }
 
   private syncHandle(record: SpineMountRecord, nowMs = Date.now()): void {
@@ -1281,12 +1315,10 @@ export class SpineWebMountManager {
     this.assetUnsubscriber = undefined
     this.assets = nextAssets
     this.bundleCache.clear()
+    for (const record of this.mounts.values())
+      record.failed = false
     if (nextAssets) {
-      const handler = () => {
-        this.bundleCache.clear()
-      }
-      nextAssets.on('asset:changed', handler)
-      this.assetUnsubscriber = () => nextAssets.off('asset:changed', handler)
+      this.assetUnsubscriber = subscribeWebAssetChanges(nextAssets, change => this.handleAssetChange(change))
     }
   }
 

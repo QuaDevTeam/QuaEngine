@@ -1,7 +1,8 @@
-import type { QuaAssets } from '@quajs/assets'
+import type { AssetChange, QuaAssets } from '@quajs/assets'
 import type { FontFaceProjection, FontsProjection } from '@quajs/plugin-fonts/contracts'
+import { isAssetAffectedByChange } from '@quajs/assets'
 import { fontFaceProjectionIdentity, fontFaceProjectionSignature } from '@quajs/plugin-fonts/contracts'
-import { getAssetWithTargetPackages, runtimePackageCandidatesFromMetadata } from './assets'
+import { assetContentIdentity, getAssetWithTargetPackages, runtimePackageCandidatesFromMetadata, subscribeWebAssetChanges } from './assets'
 
 export type WebFontFaceLoadState = 'loading' | 'loaded' | 'error'
 
@@ -20,16 +21,17 @@ export interface WebFontFaceRecord {
   error?: Error
 }
 
-export interface WebFontFaceSyncOptions {
-  retryFailed?: boolean
-}
-
 interface RuntimeFontFaceRecord extends WebFontFaceRecord {
   fontFace?: FontFace
+  identity?: string
+  /** The record this one takes over from, kept on screen until this one is ready. */
+  replaces?: RuntimeFontFaceRecord
 }
 
 export class WebFontFaceRegistry {
   private readonly records = new Map<string, RuntimeFontFaceRecord>()
+  private subscribedAssets?: QuaAssets
+  private unsubscribeAssets?: () => void
 
   constructor(private readonly options: WebFontFaceRegistryOptions) {}
 
@@ -43,7 +45,8 @@ export class WebFontFaceRegistry {
     }))
   }
 
-  async sync(options: WebFontFaceSyncOptions = {}): Promise<void> {
+  async sync(): Promise<void> {
+    const assetsReplaced = this.syncAssetSubscription()
     const projection = this.options.getProjection()
     const desiredFaces = projection?.faces || []
     const desiredKeys = new Set<string>()
@@ -55,7 +58,7 @@ export class WebFontFaceRegistry {
       desiredKeys.add(key)
 
       const current = this.records.get(key)
-      if (current?.signature === signature && (!options.retryFailed || current.state !== 'error')) {
+      if (current?.signature === signature && !(assetsReplaced && current.state === 'error')) {
         continue
       }
 
@@ -63,14 +66,7 @@ export class WebFontFaceRegistry {
         this.removeRecord(current)
       }
 
-      const nextRecord: RuntimeFontFaceRecord = {
-        key,
-        signature,
-        face: normalized,
-        state: 'loading',
-      }
-      this.records.set(key, nextRecord)
-      void this.loadRecord(nextRecord)
+      this.startRecord({ key, signature, face: normalized, state: 'loading' })
     }
 
     for (const [key, record] of this.records) {
@@ -81,7 +77,33 @@ export class WebFontFaceRegistry {
     }
   }
 
+  /** Load faces again whose file may have changed, including ones that failed before. */
+  private handleAssetChange(change: AssetChange): void {
+    for (const record of [...this.records.values()]) {
+      if (isAssetAffectedByChange(change, 'fonts', record.face.assetName))
+        this.startRecord({ key: record.key, signature: record.signature, face: record.face, state: 'loading', replaces: record.replaces ?? record })
+    }
+  }
+
+  private startRecord(record: RuntimeFontFaceRecord): void {
+    this.records.set(record.key, record)
+    void this.loadRecord(record)
+  }
+
+  private syncAssetSubscription(): boolean {
+    const assets = this.options.getAssets()
+    if (assets === this.subscribedAssets)
+      return false
+    this.unsubscribeAssets?.()
+    this.unsubscribeAssets = assets && subscribeWebAssetChanges(assets, change => this.handleAssetChange(change))
+    this.subscribedAssets = assets
+    return true
+  }
+
   async destroy(): Promise<void> {
+    this.unsubscribeAssets?.()
+    this.unsubscribeAssets = undefined
+    this.subscribedAssets = undefined
     for (const record of this.records.values()) {
       this.removeRecord(record)
     }
@@ -109,6 +131,13 @@ export class WebFontFaceRegistry {
         return
       }
 
+      record.identity = assetContentIdentity(asset)
+      const { replaces } = record
+      if (replaces?.state === 'loaded' && record.identity !== undefined && replaces.identity === record.identity) {
+        this.records.set(record.key, replaces)
+        return
+      }
+
       const fontFace = new FontFaceCtor(record.face.family, copyToArrayBuffer(asset.data), fontFaceDescriptors(record.face))
       record.fontFace = fontFace
       const loadedFace = await fontFace.load()
@@ -117,6 +146,7 @@ export class WebFontFaceRegistry {
       }
 
       fontSet.add(loadedFace)
+      this.releaseReplaced(record)
       record.state = 'loaded'
       record.error = undefined
     }
@@ -124,6 +154,7 @@ export class WebFontFaceRegistry {
       if (!this.isCurrentRecord(record)) {
         return
       }
+      this.releaseReplaced(record)
       record.state = 'error'
       record.error = error instanceof Error ? error : new Error(String(error))
       try {
@@ -139,7 +170,14 @@ export class WebFontFaceRegistry {
     return this.records.get(record.key) === record
   }
 
+  private releaseReplaced(record: RuntimeFontFaceRecord): void {
+    if (record.replaces)
+      this.removeRecord(record.replaces)
+    record.replaces = undefined
+  }
+
   private removeRecord(record: RuntimeFontFaceRecord): void {
+    this.releaseReplaced(record)
     if (record.fontFace) {
       this.getFontFaceSet()?.delete(record.fontFace)
     }

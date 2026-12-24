@@ -2,6 +2,7 @@ import type { QuaViewProjection, ViewCharacterProjection } from '@quajs/render-c
 import type { SceneHostEmbedHandle, SceneHostEmbedMountOptions, SceneHostNode } from '@quajs/scene-host'
 import { RenderToLogicEvents } from '@quajs/render-core'
 import { registerSceneCharacterVisualRenderer } from '../projection'
+import { renderEach, throwProjectionFailures } from '../projection-failures'
 import { defineSceneRendererPlugin } from './core'
 import { projectSceneCharacterDynamicNodeTransform, projectSceneDynamicTransform } from './dynamic-2d-helpers'
 import { createSceneProjectionTask, subscribeSceneProjection } from './projection-task'
@@ -61,6 +62,8 @@ export interface EmbedSceneRendererPluginOptions {
 
 interface MountedEmbedRecord {
   node: SceneHostNode
+  /** The character node it was added to. */
+  parent?: SceneHostNode
   plane?: EmbedSceneStagePlane
   type?: string
   src?: string
@@ -106,6 +109,7 @@ export function createEmbedSceneRendererPlugin(options: EmbedSceneRendererPlugin
         mountOptions: SceneHostEmbedMountOptions,
         destroyOnReplace: boolean,
         warnTarget: string,
+        parent?: SceneHostNode,
       ) => {
         const existing = records.get(recordKey)
         if (existing && existing.node === node && existing.type === mountOptions.type && existing.src === mountOptions.src) {
@@ -120,7 +124,13 @@ export function createEmbedSceneRendererPlugin(options: EmbedSceneRendererPlugin
         let handle: SceneHostEmbedHandle | undefined
         let disposeEvent: (() => void) | undefined
         if (scene.host.embed?.mountEmbed) {
-          handle = await scene.host.embed.mountEmbed(node, mountOptions)
+          try {
+            handle = await scene.host.embed.mountEmbed(node, mountOptions)
+          }
+          catch (error) {
+            context.scene.host.nodes.destroyNode(node)
+            throw error
+          }
           disposeEvent = handle?.onEvent?.((event, payload) => {
             if (disposed)
               return
@@ -153,7 +163,7 @@ export function createEmbedSceneRendererPlugin(options: EmbedSceneRendererPlugin
             scene.host.nodes.destroyNode(node)
           return
         }
-        records.set(recordKey, { node, plane, type: mountOptions.type, src: mountOptions.src, handle, disposeEvent })
+        records.set(recordKey, { node, parent, plane, type: mountOptions.type, src: mountOptions.src, handle, disposeEvent })
       }
 
       const project = createSceneProjectionTask(context, 'embed-layers', async (scene) => {
@@ -164,6 +174,7 @@ export function createEmbedSceneRendererPlugin(options: EmbedSceneRendererPlugin
         const activeKeys = new Set<string>()
         const defaultW = options.defaultSize?.width ?? 512
         const defaultH = options.defaultSize?.height ?? 512
+        const failures: unknown[] = []
 
         for (const descriptor of PLANE_LAYERS) {
           const planeItems = items.filter(item => (item.plane ?? 'stage') === descriptor.plane)
@@ -172,7 +183,7 @@ export function createEmbedSceneRendererPlugin(options: EmbedSceneRendererPlugin
             continue
           }
           const layer = scene.getLayerNode(descriptor.id, descriptor.kind, descriptor.order)
-          for (const item of planeItems) {
+          failures.push(...await renderEach(planeItems, async (item) => {
             const key = `${descriptor.plane}:${item.id}`
             activeKeys.add(key)
             const width = item.width ?? defaultW
@@ -214,7 +225,7 @@ export function createEmbedSceneRendererPlugin(options: EmbedSceneRendererPlugin
               true,
               item.type || item.src || item.id,
             )
-          }
+          }))
         }
 
         for (const [key, record] of [...stageRecords.entries()]) {
@@ -223,6 +234,7 @@ export function createEmbedSceneRendererPlugin(options: EmbedSceneRendererPlugin
             await disposeRecord(record, true)
           }
         }
+        throwProjectionFailures(failures)
       })
 
       const unregisterCharacter = registerSceneCharacterVisualRenderer(context.scene.host, {
@@ -232,7 +244,10 @@ export function createEmbedSceneRendererPlugin(options: EmbedSceneRendererPlugin
           const meta = resolveSceneCharacterEmbedMetadata(character)
           if (!meta)
             return
-          const visualNode = scene.host.nodes.createNode('embed-character', { parent: characterNode, name: character.id })
+          const existing = characterRecords.get(`character:${character.id}`)
+          const visualNode = existing?.parent === characterNode
+            ? existing.node
+            : scene.host.nodes.createNode('embed-character', { parent: characterNode, name: character.id })
           const size = projectSceneCharacterDynamicNodeTransform(meta, scene, visualNode, boxSize ?? options.defaultCharacterSize)
           await mountOrUpdate(
             scene,
@@ -253,6 +268,7 @@ export function createEmbedSceneRendererPlugin(options: EmbedSceneRendererPlugin
             },
             false,
             meta.type || meta.src || character.id,
+            characterNode,
           )
         },
         reconcile: async (_scene, activeCharacterIds) => {

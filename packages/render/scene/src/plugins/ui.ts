@@ -1,9 +1,9 @@
 import type { RenderSceneUiOptions } from '../projection'
 import type { SceneRendererPluginContext } from '../types'
 import { clientPointToStageLogical } from '@quajs/render-core'
-import { renderSceneUi } from '../projection'
+import { renderSceneUi, syncSceneUiMotion } from '../projection'
 import { defineSceneRendererPlugin } from './core'
-import { createSceneProjectionTask } from './projection-task'
+import { projectMovingLayer } from './moving-projection'
 import { INTERACTIVE_CONTROL_METADATA_KEYS } from './projection-utils'
 
 export interface UiSceneRendererPluginOptions extends RenderSceneUiOptions {}
@@ -12,11 +12,10 @@ export function createUiSceneRendererPlugin(options: UiSceneRendererPluginOption
   return defineSceneRendererPlugin({
     name: '@quajs/renderer-scene/ui',
     setup(context) {
-      const project = createSceneProjectionTask(context, 'ui', scene => renderSceneUi(scene, options))
-      const sync = () => {
-        void project()
-      }
-      context.addDisposer(context.scene.registerAnimationSync(sync))
+      projectMovingLayer(context, 'ui', {
+        render: scene => renderSceneUi(scene, options),
+        move: scene => syncSceneUiMotion(scene, options),
+      })
       context.addDisposer(context.scene.host.input.onInput(async (event) => {
         if (event.kind !== 'pointer' || event.phase !== 'down')
           return
@@ -25,7 +24,6 @@ export function createUiSceneRendererPlugin(options: UiSceneRendererPluginOption
           return
         await dispatchUiAction(context, metadata)
       }))
-      sync()
     },
   })
 }

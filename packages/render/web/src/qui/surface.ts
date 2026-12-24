@@ -4,7 +4,7 @@ import type { NativeUiSurfaceEmbedProjection } from '@quajs/quaui/runtime'
 import type { DomEmbedBinding, DomEmbedMountContext } from '@quajs/quaui/web'
 import { createDomSurface } from '@quajs/quaui/web'
 import { RenderToLogicEvents } from '@quajs/render-core'
-import { bindWebVideoElementSource, detachWebVideoElementSource, isQuaLixAssetUrl, runtimePackageCandidatesFromMetadata, WebAssetUrlHandle } from '../assets'
+import { bindWebVideoElementSource, detachWebVideoElementSource, isQuaLixAssetUrl, runtimePackageCandidatesFromMetadata, subscribeWebAssetChanges, WebAssetUrlHandle } from '../assets'
 
 export interface QuiWebSurfaceOptions {
   container: HTMLElement
@@ -44,13 +44,12 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
       }
       void pipeline.emit(intent.event === 'choice/select' ? RenderToLogicEvents.USER_CHOICE_SELECT : intent.event, payload).catch(report)
     },
-    acquireAsset(image, provenance, revision, onChange) {
+    acquireAsset(image, provenance, _revision, onChange) {
       const handle = new WebAssetUrlHandle({
         getAssets: () => assets,
         getType: () => image.assetType as AssetType,
         getName: () => image.assetName,
         getTargetPackageId: () => runtimePackageCandidatesFromMetadata(provenance && { ...provenance }),
-        getRevision: () => revision,
         onChange: state => onChange(state.url, state.error),
       })
       void handle.load()
@@ -63,7 +62,7 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
       surface.scrollToEdge(payload.nodeId, payload.edge)
   }
   pipeline.on('native-ui/scroll', scroll)
-  assets?.on('asset:changed', surface.refreshAssets)
+  const unsubscribeAssets = assets && subscribeWebAssetChanges(assets, () => surface.refreshAssets())
   const realm = container.ownerDocument.defaultView
   const VideoElement = realm?.HTMLVideoElement ?? HTMLVideoElement
   const DomElement = realm?.Element ?? Element
@@ -120,7 +119,7 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
         detachWebVideoElementSource(video)
       observedVideos.clear()
       pipeline.off('native-ui/scroll', scroll)
-      assets?.off('asset:changed', surface.refreshAssets)
+      unsubscribeAssets?.()
       surface.dispose()
     },
   }

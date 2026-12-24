@@ -1,4 +1,4 @@
-import type { AssetType, QuaAssets } from '@quajs/assets'
+import type { AssetChange, AssetType, QuaAssets } from '@quajs/assets'
 import type { Pipeline } from '@quajs/pipeline'
 import type {
   Live2DAssetSource,
@@ -15,6 +15,7 @@ import type { QuaViewProjection, ViewCharacterProjection } from '@quajs/render-c
 import type { QuaWebRendererController, QuaWebRendererPluginContext } from '../controller'
 import type { QuaWebDomLayerContext, QuaWebDomRendererPlugin } from './core'
 import type { CubismCoreDriverOptions, CubismCoreRuntimeLike } from './cubism-webgl'
+import type { DynamicBundle } from './dynamic-2d-bundles'
 import { projectLive2DInstance } from '@quajs/plugin-live2d/animation'
 import {
   emitLive2DRenderToLogic,
@@ -25,11 +26,12 @@ import {
   resolveModelRelativeAssetPath,
 } from '@quajs/plugin-live2d/contracts'
 import { defineQuiEmbed } from '@quajs/quaui'
-import { runtimePackageCandidatesFromMetadata } from '../assets'
+import { runtimePackageCandidatesFromMetadata, subscribeWebAssetChanges } from '../assets'
 import { readDevicePixelRatio, resolveStageLayout } from '../layout'
 import { registerWebCharacterVisualRenderer } from './character'
 import { defineWebRendererPlugin } from './core'
 import { createCubismCoreWebModel, isCubismCoreDriverOptions, isCubismCoreRuntime } from './cubism-webgl'
+import { DynamicBundleCache } from './dynamic-2d-bundles'
 import {
   applyDynamicCharacterContainerStyles,
   applyDynamicStageInstanceStyles,
@@ -222,11 +224,15 @@ interface Live2DMountRecord {
   mountEpoch: number
   state: MountedLive2DTargetState
   bundle?: Live2DLoadedModelBundle
+  /** Where `bundle` came from, to match asset changes against. */
+  loaded?: DynamicBundle<Live2DLoadedModelBundle>
   handle?: Live2DWebModelHandle
   lastStartedMotionPlaybackId?: string
   completedMotionPlaybackIds: Set<string>
   lipSyncValues: Map<string, number>
   loading: boolean
+  /** Loading failed; only a change to its assets is worth another try. */
+  failed?: boolean
 }
 
 const DEFAULT_INSTANCE_SIZE = { width: 512, height: 512 }
@@ -455,7 +461,7 @@ export async function loadLive2DModelBundle(
 
 export class Live2DWebMountManager {
   private readonly mounts = new Map<string, Live2DMountRecord>()
-  private readonly bundleCache = new Map<string, Promise<Live2DLoadedModelBundle>>()
+  private readonly bundleCache = new DynamicBundleCache<Live2DLoadedModelBundle>()
   private pipeline?: Pipeline
   private assets?: QuaAssets
   private assetUnsubscriber?: () => void
@@ -519,7 +525,7 @@ export class Live2DWebMountManager {
       if (existing.handle) {
         this.syncHandle(existing)
       }
-      else if (!existing.loading && this.assets && this.options.driver) {
+      else if (!existing.loading && !existing.failed && this.assets && this.options.driver) {
         void this.activateMount(existing)
       }
       this.ensureLoop()
@@ -573,19 +579,23 @@ export class Live2DWebMountManager {
     }
     this.mounts.delete(key)
     existing.mountEpoch += 1
-    try {
-      existing.handle?.dispose()
-    }
-    catch (error) {
-      this.reportRuntimeError(error, 'Failed to dispose Live2D model handle.', {
-        targetKind: existing.state.targetKind,
-        targetId: existing.state.targetId,
-      })
-    }
-    existing.handle = undefined
+    this.disposeHandle(existing)
     if (this.mounts.size === 0) {
       this.stopLoop()
     }
+  }
+
+  private disposeHandle(record: Live2DMountRecord): void {
+    try {
+      record.handle?.dispose()
+    }
+    catch (error) {
+      this.reportRuntimeError(error, 'Failed to dispose Live2D model handle.', {
+        targetKind: record.state.targetKind,
+        targetId: record.state.targetId,
+      })
+    }
+    record.handle = undefined
   }
 
   destroy(): void {
@@ -643,12 +653,14 @@ export class Live2DWebMountManager {
 
     const epoch = record.mountEpoch
     record.loading = true
+    record.failed = false
     try {
-      const bundle = await this.loadBundleCached(this.assets, record.state.source, record.state.extraPackages)
+      const loaded = this.loadBundleCached(this.assets, record.state.source, record.state.extraPackages)
+      record.loaded = loaded
+      const bundle = record.bundle = await loaded.value
       if (this.destroyed || this.mounts.get(record.key) !== record || record.mountEpoch !== epoch) {
         return
       }
-      record.bundle = bundle
       const handle = await this.options.driver.mount({
         canvas: record.canvas,
         bundle,
@@ -670,6 +682,9 @@ export class Live2DWebMountManager {
       this.ensureLoop()
     }
     catch (error) {
+      if (this.mounts.get(record.key) !== record || record.mountEpoch !== epoch)
+        return
+      record.failed = true
       record.canvas.setAttribute('data-live2d-status', 'error')
       this.reportRuntimeError(error, `Failed to load Live2D model "${record.state.source.model}".`, {
         targetKind: record.state.targetKind,
@@ -677,28 +692,47 @@ export class Live2DWebMountManager {
       })
     }
     finally {
-      record.loading = false
+      if (record.mountEpoch === epoch)
+        record.loading = false
     }
+  }
+
+  private handleAssetChange(change: AssetChange): void {
+    this.bundleCache.invalidate(change)
+    for (const record of this.mounts.values()) {
+      if (record.loaded?.isAffectedBy(change))
+        void this.refreshMount(record)
+    }
+  }
+
+  /** Load a mounted model again after its files may have changed, and replace it only when they did. */
+  private async refreshMount(record: Live2DMountRecord): Promise<void> {
+    const epoch = record.mountEpoch
+    if (record.handle && this.assets) {
+      const previous = record.loaded?.contentIdentity()
+      const next = this.loadBundleCached(this.assets, record.state.source, record.state.extraPackages)
+      // A model whose files are gone keeps its last state until the view drops it.
+      if (!await next.value.then(() => true, () => false))
+        return
+      if (this.destroyed || this.mounts.get(record.key) !== record || record.mountEpoch !== epoch)
+        return
+      record.loaded = next
+      if (previous !== undefined && previous === next.contentIdentity())
+        return
+      this.disposeHandle(record)
+      record.lastStartedMotionPlaybackId = undefined
+    }
+    record.mountEpoch += 1
+    await this.activateMount(record)
   }
 
   private loadBundleCached(
     assets: QuaAssets,
     source: Live2DAssetSource,
     extraPackages: readonly string[],
-  ): Promise<Live2DLoadedModelBundle> {
+  ): DynamicBundle<Live2DLoadedModelBundle> {
     const key = createSourceSignature(source, extraPackages)
-    const cached = this.bundleCache.get(key)
-    if (cached) {
-      return cached
-    }
-    const pending = loadLive2DModelBundle(assets, source, extraPackages).catch((error) => {
-      if (this.bundleCache.get(key) === pending) {
-        this.bundleCache.delete(key)
-      }
-      throw error
-    })
-    this.bundleCache.set(key, pending)
-    return pending
+    return this.bundleCache.load(key, assets, reader => loadLive2DModelBundle(reader, source, extraPackages))
   }
 
   private syncHandle(record: Live2DMountRecord, nowMs = Date.now()): void {
@@ -926,12 +960,10 @@ export class Live2DWebMountManager {
     this.assetUnsubscriber = undefined
     this.assets = nextAssets
     this.bundleCache.clear()
+    for (const record of this.mounts.values())
+      record.failed = false
     if (nextAssets) {
-      const handler = () => {
-        this.bundleCache.clear()
-      }
-      nextAssets.on('asset:changed', handler)
-      this.assetUnsubscriber = () => nextAssets.off('asset:changed', handler)
+      this.assetUnsubscriber = subscribeWebAssetChanges(nextAssets, change => this.handleAssetChange(change))
     }
   }
 

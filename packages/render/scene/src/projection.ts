@@ -1,3 +1,4 @@
+import type { AssetType } from '@quajs/assets'
 import type { AudioSpatialListenerProjection, AudioSpatialOutputProfile, AudioSpatialProjection } from '@quajs/plugin-audio/contracts'
 import type { SpriteManifest, SpriteResolvedLayer } from '@quajs/plugin-sprite/contracts'
 import type {
@@ -17,8 +18,9 @@ import type {
   ViewUiSceneProjection,
   ViewVideoBackgroundProjection,
 } from '@quajs/render-core'
-import type { SceneHost, SceneHostAudioSpatial, SceneHostNode, SceneHostSpriteMask, SceneHostSpriteOptions, SceneHostTransform, SceneRuntimeHost } from '@quajs/scene-host'
+import type { SceneHost, SceneHostAudioSpatial, SceneHostNode, SceneHostResource, SceneHostSpriteMask, SceneHostSpriteOptions, SceneHostTransform, SceneRuntimeHost } from '@quajs/scene-host'
 import type { SceneDialogueTypewriterProjectResult } from './dialogue-typewriter'
+import type { LayerPlacement, RetainedNode } from './retained-nodes'
 import type { SceneRendererHostContext } from './types'
 import { resolveAudioListener, resolveAudioSpatial } from '@quajs/plugin-audio/contracts'
 import { resolveSpriteProjection, resolveSpriteReference } from '@quajs/plugin-sprite/contracts'
@@ -53,6 +55,8 @@ import {
   resolveSceneUiOverlayPlacement,
   resolveSceneUiOverlayZIndex,
 } from './overlay-placement'
+import { CancelledProjection, renderEach, throwProjectionFailures } from './projection-failures'
+import { addNode, arrangeNodes, moveLayer, omitMotion, placeLayer, updateNodeTransform } from './retained-nodes'
 import { applySceneUiControlSkin } from './ui-skin'
 import {
   choiceText,
@@ -68,9 +72,7 @@ export interface RenderSceneDialogueOptions {
   typewriter?: SceneDialogueTypewriterProjectResult
 }
 
-const activeDialogueRenderKeys = new WeakMap<SceneRendererHostContext, string>()
 const unsupportedVideoWarnings = new WeakMap<object, Set<string>>()
-let dialogueRenderSerial = 0
 
 export interface RenderSceneAudioOptions {
   busAutomationStarts?: Map<string, { signature?: string, startedAt: number }>
@@ -101,64 +103,177 @@ export type SceneRenderOnlyOverlaySurfaceFactory = (
   context: SceneRenderOnlyOverlaySurfaceContext,
 ) => void | Promise<void>
 
+interface BackgroundItem {
+  /** Identifies the picture within the background, also as its resource key. */
+  key: string
+  kind: string
+  name?: string
+  /** What is shown, without its placement. */
+  source: string
+  type: AssetType
+  assetName?: string
+  packages?: readonly string[]
+  isVideo: boolean
+  video?: Readonly<ViewVideoBackgroundProjection>
+  /** Name of the video the host cannot play. Its poster stands in. */
+  unsupportedVideo?: string
+  projection: ViewBackgroundProjection | ViewBackgroundLayerProjection
+}
+
+interface BackgroundVisual extends RetainedNode {
+  isVideo: boolean
+  playbackId?: string
+  source?: string
+  drawn?: string
+}
+
+const backgroundVisuals = new WeakMap<SceneHostNode, Map<string, BackgroundVisual>>()
+
+/** A picture stays on screen until its replacement is loaded. */
 export async function renderSceneBackground(context: SceneRendererHostContext): Promise<void> {
   const layer = context.getLayerNode('background', 'background-layer', 10)
-  context.host.nodes.clearChildren(layer)
-  context.releaseLayerResources('background')
-  const background = projectBackground(context.getViewState().background, context.getViewState().animations, context.host.runtime.now())
-  if (!background) {
-    context.releaseLayerResources('background')
-    return
+  const visuals = backgroundVisuals.get(layer) || new Map<string, BackgroundVisual>()
+  backgroundVisuals.set(layer, visuals)
+  const items = resolveBackgroundItems(context)
+  const failures = await renderEach(items, item => renderBackgroundItem(context, layer, visuals, item))
+  const nodes = items.map(item => visuals.get(item.key)?.node).filter(node => node !== undefined)
+  for (const [key, visual] of [...visuals]) {
+    if (!nodes.includes(visual.node))
+      removeBackgroundVisual(context, visuals, key, visual)
   }
+  arrangeNodes(context, layer, nodes)
+  throwProjectionFailures(failures)
+}
+
+function resolveBackgroundItems(context: SceneRendererHostContext): BackgroundItem[] {
+  const view = context.getViewState()
+  const background = projectBackground(view.background, view.animations, context.host.runtime.now())
+  if (!background)
+    return []
+  const playsVideo = context.host.capabilities?.video !== false
+  const describe = (item: Omit<BackgroundItem, 'source'>): BackgroundItem => ({
+    ...item,
+    source: JSON.stringify([item.kind, item.type, item.assetName, item.packages]),
+  })
   if (background.mode === 'layered') {
-    await renderLayeredBackground(context, layer, resolveBackgroundLayers(background))
-    return
+    return resolveBackgroundLayers(background).filter(item => item.visible !== false).map((item) => {
+      const isVideo = item.assetType === 'video' && playsVideo
+      const unsupported = item.assetType === 'video' && !playsVideo
+      return describe({
+        key: `layer:${item.id}`,
+        kind: 'background-layer-item',
+        name: item.id,
+        type: unsupported ? 'images' : normalizeBackgroundAssetType(item.assetType),
+        assetName: unsupported ? item.video?.poster : item.assetName,
+        packages: runtimePackageCandidatesFromMetadata(item.video?.metadata || item.metadata),
+        isVideo,
+        video: item.video,
+        unsupportedVideo: unsupported ? item.assetName : undefined,
+        projection: item,
+      })
+    })
   }
   if (background.mode === 'video' && background.video) {
     const video = background.video
-    if (context.host.capabilities?.video === false) {
-      videoTransport(context, video)?.onResult?.('error')
-      warnUnsupportedVideo(context, video.assetName, video.poster)
-      if (video.poster) {
-        const node = context.host.nodes.createNode('video-poster', { parent: layer })
-        const resource = await resolveAssetWithTargetPackages(context, 'images', video.poster, runtimePackageCandidatesFromMetadata(video.metadata || background.metadata))
-        context.host.nodes.setNodeSprite(node, resource, await backgroundSpriteOptions(context, background, 'main'))
-        context.setLayerResource('background', 'video:poster', resource)
-        applyBackgroundTransform(context, node, background)
-      }
-      return
-    }
-    const node = context.host.nodes.createNode('video-background', { parent: layer })
-    const transport = videoTransport(context, video)
-    let resource
-    try {
-      resource = await resolveAssetWithTargetPackages(context, 'video', video.assetName, runtimePackageCandidatesFromMetadata(video.metadata || background.metadata))
-      if (!resource)
-        transport?.onResult?.('error')
-      context.host.nodes.setNodeSprite(node, resource, await backgroundSpriteOptions(context, background, 'main', { mode: 'video', video: transport }))
-    }
-    catch (error) {
+    return [describe({
+      key: playsVideo ? 'video:main' : 'video:poster',
+      kind: playsVideo ? 'video-background' : 'video-poster',
+      type: playsVideo ? 'video' : 'images',
+      assetName: playsVideo ? video.assetName : video.poster,
+      packages: runtimePackageCandidatesFromMetadata(video.metadata || background.metadata),
+      isVideo: playsVideo,
+      video,
+      unsupportedVideo: playsVideo ? undefined : video.assetName,
+      projection: background,
+    })]
+  }
+  if (!background.assetName)
+    return []
+  return [describe({
+    key: 'image:main',
+    kind: 'background',
+    type: 'images',
+    assetName: background.assetName,
+    packages: runtimePackageCandidatesFromMetadata(background.metadata),
+    isVideo: false,
+    projection: background,
+  })]
+}
+
+async function renderBackgroundItem(
+  context: SceneRendererHostContext,
+  layer: SceneHostNode,
+  visuals: Map<string, BackgroundVisual>,
+  item: BackgroundItem,
+): Promise<void> {
+  const transport = item.isVideo || item.unsupportedVideo ? videoTransport(context, item.video) : undefined
+  // The game waits for a full-screen video, not for one that decorates a layer.
+  const reportUnplayable = () => {
+    if (item.name === undefined)
       transport?.onResult?.('error')
+  }
+  if (item.unsupportedVideo) {
+    reportUnplayable()
+    warnUnsupportedVideo(context, item.unsupportedVideo, item.video?.poster)
+  }
+  let visual = visuals.get(item.key)
+  const playbackId = item.isVideo ? item.video?.playbackId : undefined
+  // Another playback starts on a new node, also when it is the same video.
+  if (visual && (!item.assetName || visual.isVideo !== item.isVideo || visual.playbackId !== playbackId)) {
+    removeBackgroundVisual(context, visuals, item.key, visual)
+    visual = undefined
+  }
+  if (!item.assetName)
+    return
+  if (!visual) {
+    visual = { node: addNode(context, layer, item.kind, item.name), isVideo: item.isVideo, playbackId }
+    visuals.set(item.key, visual)
+  }
+
+  let resource: SceneHostResource | undefined
+  let mask: SceneHostSpriteMask | undefined
+  try {
+    resource = await resolveAssetWithTargetPackages(context, item.type, item.assetName, item.packages)
+    mask = await resolveBackgroundSpriteMask(context, item.projection)
+  }
+  catch (error) {
+    if (error instanceof CancelledProjection)
       throw error
-    }
-    context.setLayerResource('background', 'video:main', resource)
-    applyBackgroundTransform(context, node, background)
-    return
+    if (item.isVideo)
+      reportUnplayable()
+    if (resource)
+      context.releaseAsset(resource)
+    context.host.nodes.setNodeSprite(visual.node, undefined)
+    visual.drawn = undefined
+    releaseBackgroundResources(context, item.key)
+    throw error
   }
-  if (!background.assetName) {
-    context.releaseLayerResources('background')
-    return
+  if (!resource && item.isVideo)
+    reportUnplayable()
+  const composition = item.projection.composition
+  const drawn = JSON.stringify([resource?.id, mask?.resourceId, composition, item.isVideo && transport])
+  if (visual.drawn !== drawn) {
+    context.host.nodes.setNodeSprite(visual.node, resource, {
+      ...(item.isVideo ? { mode: 'video', video: transport } : {}),
+      ...(composition ? backgroundCompositionOptions(composition, mask) : {}),
+    })
+    visual.drawn = drawn
   }
-  const node = context.host.nodes.createNode('background', { parent: layer })
-  const resource = await resolveAssetWithTargetPackages(
-    context,
-    'images',
-    background.assetName,
-    runtimePackageCandidatesFromMetadata(background.metadata),
-  )
-  context.host.nodes.setNodeSprite(node, resource, await backgroundSpriteOptions(context, background, 'main'))
-  context.setLayerResource('background', 'image:main', resource)
-  applyBackgroundTransform(context, node, background)
+  visual.source = item.source
+  context.setLayerResource('background', item.key, resource)
+  context.setLayerResource('background', `mask:${item.key}`, mask?.resource)
+  placeBackgroundItem(context, visual, item)
+}
+
+function removeBackgroundVisual(context: SceneRendererHostContext, visuals: Map<string, BackgroundVisual>, key: string, visual: BackgroundVisual): void {
+  context.host.nodes.destroyNode(visual.node)
+  visuals.delete(key)
+  releaseBackgroundResources(context, key)
+}
+
+function releaseBackgroundResources(context: SceneRendererHostContext, key: string): void {
+  context.setLayerResource('background', key, undefined)
+  context.setLayerResource('background', `mask:${key}`, undefined)
 }
 
 function videoTransport(context: SceneRendererHostContext, video?: Readonly<ViewVideoBackgroundProjection>): SceneHostSpriteOptions['video'] {
@@ -168,23 +283,15 @@ function videoTransport(context: SceneRendererHostContext, video?: Readonly<View
   } }), loop: video.loop, muted: video.muted, volume: video.volume, playbackRate: video.playbackRate, seekMs: video.seekMs, offsetMs: video.offsetMs }
 }
 
-/** Frame-only motion updates retain native nodes and their loaded resources. */
+/** Move what is on screen without loading anything. A picture about to be replaced keeps its place. */
 export function syncSceneBackgroundMotion(context: SceneRendererHostContext): void {
-  const view = context.getViewState()
-  const background = projectBackground(view.background, view.animations, context.host.runtime.now())
-  if (!background)
+  const visuals = backgroundVisuals.get(context.getLayerNode('background', 'background-layer', 10))
+  if (!visuals?.size)
     return
-  const layer = context.getLayerNode('background', 'background-layer', 10)
-  const items = background.mode === 'layered' ? resolveBackgroundLayers(background) : undefined
-  for (const node of context.host.nodes.getNodeChildren?.(layer) || []) {
-    if (items) {
-      const item = items.find(item => item.id === node.name)
-      if (item)
-        applyBackgroundLayerTransform(context, node, item)
-    }
-    else {
-      applyBackgroundTransform(context, node, background)
-    }
+  for (const item of resolveBackgroundItems(context)) {
+    const visual = visuals.get(item.key)
+    if (visual?.source === item.source)
+      placeBackgroundItem(context, visual, item)
   }
 }
 
@@ -201,12 +308,17 @@ function warnUnsupportedVideo(context: SceneRendererHostContext, assetName: stri
 export interface SceneCharacterVisualRenderer {
   id: string
   canRender: (context: SceneRendererHostContext, character: Readonly<ViewCharacterProjection>) => boolean
+  /**
+   * Draw the character below `node`. The same node is passed again while the character stays, so
+   * update what is there instead of adding it again. Not called when the character only moves or fades.
+   */
   render: (
     context: SceneRendererHostContext,
     node: SceneHostNode,
     character: Readonly<ViewCharacterProjection>,
     boxSize?: { width: number, height: number },
   ) => Promise<void> | void
+  /** Release what belongs to characters this renderer no longer draws. */
   reconcile?: (context: SceneRendererHostContext, activeCharacterIds: ReadonlySet<string>) => Promise<void> | void
 }
 
@@ -285,41 +397,124 @@ export function resolveSceneCharacterVisualRenderer(
   return renderers.find(renderer => renderer.canRender(context, character))
 }
 
+interface CharacterVisual extends RetainedNode {
+  /** The custom renderer that draws it, or none for sprites. */
+  renderer?: string
+  /** Everything but placement. A difference needs a full render. */
+  content?: string
+  metadata: Record<string, unknown>
+  /** A single picture on the character node itself. */
+  picture?: string
+  /** Sprite layers by their index in the manifest. */
+  parts: Map<number, CharacterPart>
+  /** Sprite layers that are switched off, which an animation can switch on. */
+  hidden: Map<number, SpriteResolvedLayer>
+  /** What this character looked like under another renderer, kept until this one has drawn it. */
+  previous?: CharacterVisual
+}
+
+interface CharacterPart extends RetainedNode {
+  index: number
+  layer: SpriteResolvedLayer
+  asset: string
+  maskAsset?: string
+  resource?: SceneHostResource
+  mask?: SceneHostResource
+  drawn?: string
+}
+
+const characterVisuals = new WeakMap<SceneHostNode, Map<string, CharacterVisual>>()
+
+/** Characters keep their nodes between renders, and their looks until the new ones are loaded. */
 export async function renderSceneCharacters(context: SceneRendererHostContext, options: RenderSceneCharactersOptions = {}): Promise<void> {
   const layer = context.getLayerNode('characters', 'character-layer', 30)
-  context.host.nodes.clearChildren(layer)
-  context.releaseLayerResources('characters')
+  const visuals = characterVisuals.get(layer) || new Map<string, CharacterVisual>()
+  characterVisuals.set(layer, visuals)
   const characters = options.characters || projectCharacters(context.getViewState().characters, context.getViewState().animations, context.host.runtime.now())
-  const activeCustomIds = new Set<string>()
-  for (const character of characters) {
-    await renderCharacter(context, layer, character, options.presencePhases?.get(character.id), options.boxSize, activeCustomIds)
+  const failures = await renderEach(characters, character => renderCharacter(context, layer, visuals, character, options))
+  const ids = new Set(characters.map(character => character.id))
+  failures.push(...await renderEach([...(sceneCharacterVisualRenderers.get(context.host.runtime) || [])], renderer =>
+    renderer.reconcile?.(context, new Set([...ids].filter(id => visuals.get(id)?.renderer === renderer.id)))))
+  for (const [id, visual] of [...visuals]) {
+    if (ids.has(id))
+      continue
+    removeCharacterVisual(context, visual)
+    visuals.delete(id)
   }
-  for (const renderer of [...(sceneCharacterVisualRenderers.get(context.host.runtime) || [])]) {
-    await renderer.reconcile?.(context, activeCustomIds)
-  }
+  arrangeNodes(context, layer, [...ids].map(id => visuals.get(id)!.node))
+  throwProjectionFailures(failures)
 }
+
+/**
+ * Move and fade the characters on screen without loading anything or calling custom renderers.
+ * Returns false when they also need `renderSceneCharacters`, because somebody entered, left or looks different.
+ */
+export function syncSceneCharacterMotion(context: SceneRendererHostContext, options: RenderSceneCharactersOptions = {}): boolean {
+  const visuals = characterVisuals.get(context.getLayerNode('characters', 'character-layer', 30))
+  const characters = options.characters || projectCharacters(context.getViewState().characters, context.getViewState().animations, context.host.runtime.now())
+  let complete = (visuals?.size ?? 0) === new Set(characters.map(character => character.id)).size
+  for (const character of characters) {
+    const visual = visuals?.get(character.id)
+    if (!visual) {
+      complete = false
+      continue
+    }
+    if (visual.content !== characterContent(character) || visual.renderer !== resolveSceneCharacterVisualRenderer(context, character)?.id)
+      complete = false
+    placeCharacter(context, visual, character, options.boxSize)
+    const presencePhase = options.presencePhases?.get(character.id)
+    if (visual.metadata.presencePhase !== presencePhase)
+      setCharacterMetadata(context, visual, { ...visual.metadata, presencePhase })
+    for (const [index, part] of visual.parts) {
+      const layer = projectCharacterPart(context, character, part.layer, index)
+      if (layer.visible === false || layer.asset !== part.asset || layer.mask !== part.maskAsset)
+        complete = false
+      else
+        drawCharacterPart(context, part, layer, options.boxSize)
+    }
+    for (const [index, layer] of visual.hidden) {
+      if (projectCharacterPart(context, character, layer, index).visible !== false)
+        complete = false
+    }
+  }
+  return complete
+}
+
+interface DialogueVisual extends RetainedNode {
+  rich: boolean
+  avatar?: DialogueAvatarVisual
+}
+
+interface DialogueAvatarVisual {
+  node: SceneHostNode
+  source: string
+  /** Asset revision of the last finished attempt, also when it failed. */
+  revision?: number
+}
+
+const dialogueVisuals = new WeakMap<SceneHostNode, DialogueVisual>()
 
 export async function renderSceneDialogue(context: SceneRendererHostContext, options: RenderSceneDialogueOptions = {}): Promise<void> {
   const layer = context.getLayerNode('dialogue', 'dialogue-layer', 50)
-  context.host.nodes.clearChildren(layer)
-  context.setLayerResource('dialogue', 'avatar', undefined)
-  const renderKey = nextDialogueRenderKey(context)
-  if (!viewAllowsDialogueChrome(context.getViewState()))
+  const view = context.getViewState()
+  const dialogue = viewAllowsDialogueChrome(view)
+    ? options.typewriter?.dialogue || projectDialogue(view.dialogue, view.animations, context.host.runtime.now(), view.plugins.dialogue as Record<string, unknown> | undefined)
+    : undefined
+  const visual = dialogueVisuals.get(layer)
+  if (!dialogue?.visible) {
+    if (visual) {
+      removeDialogueAvatar(context, visual)
+      context.host.nodes.destroyNode(visual.node)
+      dialogueVisuals.delete(layer)
+    }
     return
-  const dialogue = options.typewriter?.dialogue || projectDialogue(
-    context.getViewState().dialogue,
-    context.getViewState().animations,
-    context.host.runtime.now(),
-    context.getViewState().plugins.dialogue as Record<string, unknown> | undefined,
-  )
-  if (!dialogue.visible)
-    return
-  const box = context.host.nodes.createNode('dialogue-box', { parent: layer })
-  setDialogueNodeText(context, box, dialogue)
-  context.host.nodes.setNodeMetadata?.(box, {
+  }
+  const rich = isRichTextDocument(dialogue.text) || isRichTextDocument(dialogue.speaker)
+  const box = visual?.rich === rich ? visual : createDialogueBox(context, layer, rich, visual)
+  setDialogueNodeText(context, box.node, dialogue)
+  context.host.nodes.setNodeMetadata?.(box.node, {
     characterId: dialogue.characterId,
     avatar: dialogue.avatar,
-    renderKey,
     mode: dialogue.mode,
     typewriter: options.typewriter
       ? {
@@ -329,38 +524,72 @@ export async function renderSceneDialogue(context: SceneRendererHostContext, opt
       : undefined,
   })
   const safe = context.getStageLayout().safeArea
-  context.host.nodes.setNodeTransform(box, {
+  updateNodeTransform(context, box, {
     x: safe.x + 32,
     y: safe.y + Math.max(0, safe.height - 200),
     width: Math.max(0, safe.width - 64),
     height: Math.min(168, safe.height),
     ...motionTransform(dialogue as unknown as Record<string, unknown>),
   })
-  await setDialogueAvatarNode(context, box, dialogue, renderKey)
+  await syncDialogueAvatar(context, box, dialogue)
 }
 
-function nextDialogueRenderKey(context: SceneRendererHostContext): string {
-  const key = `dialogue:${++dialogueRenderSerial}`
-  activeDialogueRenderKeys.set(context, key)
-  return key
+/** Hosts show plain and rich text with different components, so the other kind needs another node. */
+function createDialogueBox(context: SceneRendererHostContext, layer: SceneHostNode, rich: boolean, replaced: DialogueVisual | undefined): DialogueVisual {
+  const box: DialogueVisual = { node: context.host.nodes.createNode('dialogue-box', { parent: layer }), rich, avatar: replaced?.avatar }
+  if (box.avatar)
+    context.host.nodes.appendChild(box.node, box.avatar.node)
+  if (replaced)
+    context.host.nodes.destroyNode(replaced.node)
+  dialogueVisuals.set(layer, box)
+  return box
+}
+
+function placeChoices(context: SceneRendererHostContext) {
+  const view = context.getViewState()
+  const projection = projectChoices(
+    viewAllowsDialogueChrome(view) ? view.choices : [],
+    view.animations,
+    context.host.runtime.now(),
+    view.plugins.choices as Record<string, unknown> | undefined,
+  )
+  const safeArea = context.getStageLayout().safeArea
+  return {
+    ...projection,
+    content: JSON.stringify([viewAllowsDialogueChrome(view), omitMotion(projection.panel), projection.choices.map(omitMotion)]),
+    transforms: [
+      { zIndex: 60, ...motionTransform(projection.panel) },
+      ...projection.choices.map((choice, index) => {
+        const motion = motionTransform(choice as unknown as Record<string, unknown>)
+        return {
+          x: safeArea.x + (motion.x ?? 0),
+          y: safeArea.y + index * 72 + (motion.y ?? 0),
+          width: motion.width ?? safeArea.width,
+          height: motion.height ?? 64,
+          opacity: motion.opacity ?? (choice.enabled ? 1 : 0.45),
+          zIndex: motion.zIndex ?? index,
+          scaleX: motion.scaleX,
+          scaleY: motion.scaleY,
+          rotation: motion.rotation,
+        }
+      }),
+    ],
+  } satisfies LayerPlacement & typeof projection
+}
+
+/** Move and fade the choices on screen. Returns false when they need `renderSceneChoices`. */
+export function syncSceneChoicesMotion(context: SceneRendererHostContext): boolean {
+  return moveLayer(context, context.getLayerNode('choices', 'choice-layer', 60), placeChoices(context))
 }
 
 export async function renderSceneChoices(context: SceneRendererHostContext): Promise<void> {
   const layer = context.getLayerNode('choices', 'choice-layer', 60)
   context.host.nodes.clearChildren(layer)
   context.releaseLayerResources('choices')
+  const projection = placeChoices(context)
+  const place = placeLayer(context, layer, projection)
   if (!viewAllowsDialogueChrome(context.getViewState()))
     return
-  const projection = projectChoices(
-    context.getViewState().choices,
-    context.getViewState().animations,
-    context.host.runtime.now(),
-    context.getViewState().plugins.choices as Record<string, unknown> | undefined,
-  )
-  context.host.nodes.setNodeTransform(layer, {
-    zIndex: 60,
-    ...motionTransform(projection.panel),
-  })
   context.host.nodes.setNodeMetadata?.(layer, {
     panel: projection.panel,
   })
@@ -369,11 +598,8 @@ export async function renderSceneChoices(context: SceneRendererHostContext): Pro
     resourceKey: 'panel',
     kind: 'panel',
   })
-  const safeArea = context.getStageLayout().safeArea
-  let index = 0
-  for (const choice of projection.choices) {
+  for (const [index, choice] of projection.choices.entries()) {
     const node = context.host.nodes.createNode('choice', { parent: layer, name: `choice:${choice.id}` })
-    const choiceMotion = motionTransform(choice as unknown as Record<string, unknown>)
     context.host.nodes.setNodeText(node, choiceText(choice), { fontSize: 28 })
     context.host.nodes.setNodeControl?.(node, {
       kind: 'button',
@@ -381,17 +607,7 @@ export async function renderSceneChoices(context: SceneRendererHostContext): Pro
       disabled: choice.enabled === false,
       label: choiceText(choice),
     })
-    context.host.nodes.setNodeTransform(node, {
-      x: safeArea.x + (choiceMotion.x ?? 0),
-      y: safeArea.y + index * 72 + (choiceMotion.y ?? 0),
-      width: choiceMotion.width ?? safeArea.width,
-      height: choiceMotion.height ?? 64,
-      opacity: choiceMotion.opacity ?? (choice.enabled ? 1 : 0.45),
-      zIndex: choiceMotion.zIndex ?? index,
-      scaleX: choiceMotion.scaleX,
-      scaleY: choiceMotion.scaleY,
-      rotation: choiceMotion.rotation,
-    })
+    place(index + 1, node)
     context.host.nodes.setNodeMetadata?.(node, {
       choiceId: choice.id,
       enabled: choice.enabled,
@@ -404,7 +620,6 @@ export async function renderSceneChoices(context: SceneRendererHostContext): Pro
       skinId: resolveUiChoiceSkinReference(context.getViewState(), choice),
       disabled: choice.enabled === false,
     })
-    index += 1
   }
 }
 
@@ -429,17 +644,20 @@ export async function renderSceneAudio(context: SceneRendererHostContext, option
     ? projection.spatialOutputProfile as AudioSpatialOutputProfile
     : 'headphones'
   const activeKeys: string[] = []
-  for (const track of tracks) {
+  const failures = await renderEach(tracks, async (track) => {
     const assetName = stringValue(track.assetName || track.assetKey)
     if (!assetName)
-      continue
+      return
     const kind = stringValue(track.kind, 'audio')
     const id = stringValue(track.id, assetName)
     const key = `${kind}:${id}`
-    const resource = await resolveAssetWithTargetPackages(context, 'audio', assetName, audioTrackPackageIds(track))
-    if (!resource)
-      continue
+    // A track that fails to load is still wanted, so what already plays under its key is kept.
     activeKeys.push(key)
+    const resource = await resolveAssetWithTargetPackages(context, 'audio', assetName, audioTrackPackageIds(track))
+    if (!resource) {
+      activeKeys.pop()
+      return
+    }
     const state = stringValue(track.state, 'playing')
     const rawSpatial = isRecord(track.spatial) ? track.spatial as AudioSpatialProjection : undefined
     const resolvedSpatial: SceneHostAudioSpatial | undefined = rawSpatial
@@ -468,24 +686,55 @@ export async function renderSceneAudio(context: SceneRendererHostContext, option
       endedPayload: audioTrackEndedPayload(track, kind, id, assetName),
     })
     context.setLayerResource('audio', key, resource)
-  }
+  })
   context.releaseAudioHandles('audio', activeKeys)
+  throwProjectionFailures(failures)
 }
 
-export async function renderSceneUi(context: SceneRendererHostContext, options: RenderSceneUiOptions = {}): Promise<void> {
-  const allOverlays = context.getViewState().ui.overlays || {}
+function placeUi(context: SceneRendererHostContext, options: RenderSceneUiOptions) {
+  const view = context.getViewState()
+  const now = context.host.runtime.now()
   const handled = new Set(options.handledElementIds || [])
-  const overlayEntries = Object.entries(allOverlays)
+  const overlayEntries = Object.entries(view.ui.overlays || {})
     .filter(([elementId, overlay]) => !handled.has(elementId) && uiOverlayIsVisible(overlay))
     .sort(compareSceneUiOverlayEntries)
   const topEntry = overlayEntries[overlayEntries.length - 1]
-  const layer = context.getLayerNode(
-    'ui',
-    'ui-layer',
-    resolveSceneUiOverlayZIndex(topEntry?.[1], defaultSceneUiOverlayPlacement(topEntry?.[0])),
-  )
+  const layerZIndex = resolveSceneUiOverlayZIndex(topEntry?.[1], defaultSceneUiOverlayPlacement(topEntry?.[0]))
+  const overlays = overlayEntries.map(([elementId, overlay]) => {
+    const projected = projectUiOverlay(overlay as unknown as Record<string, unknown>, elementId, view.animations, now)
+    const transform: SceneHostTransform = {
+      ...(uiOverlayIsRenderOnly(overlay) ? renderOnlyOverlayTransform : overlayTransform)(context, projected),
+      zIndex: resolveSceneUiOverlayZIndex(overlay, defaultSceneUiOverlayPlacement(elementId)),
+    }
+    // A surface can animate parts of its own, which only drawing it again shows.
+    const parts = new Set((view.animations || [])
+      .flatMap(animation => animation.resolvedTracks.map(track => track.target))
+      .filter(target => target.startsWith(`ui:${elementId}`) && target !== `ui:${elementId}`))
+    const content = [elementId, omitMotion(projected), [...parts].map(target => collectTrackValues(view.animations, target, now))]
+    return { elementId, overlay, projected, transform, content }
+  })
+  return {
+    overlayEntries,
+    overlays,
+    layer: context.getLayerNode('ui', 'ui-layer', layerZIndex),
+    content: JSON.stringify(overlays.map(item => item.content)),
+    transforms: [{ zIndex: layerZIndex }, ...overlays.map(item => item.transform)],
+  }
+}
+
+/** Move and fade the panels on screen. Returns false when they need `renderSceneUi`. */
+export function syncSceneUiMotion(context: SceneRendererHostContext, options: RenderSceneUiOptions = {}): boolean {
+  const placement = placeUi(context, options)
+  return moveLayer(context, placement.layer, placement)
+}
+
+export async function renderSceneUi(context: SceneRendererHostContext, options: RenderSceneUiOptions = {}): Promise<void> {
+  const placement = placeUi(context, options)
+  const { layer, overlayEntries } = placement
+  const topEntry = overlayEntries[overlayEntries.length - 1]
   context.host.nodes.clearChildren(layer)
   context.releaseLayerResources('ui')
+  const place = placeLayer(context, layer, placement)
   const activeScene = resolveActiveUiSceneProjection(Object.fromEntries(overlayEntries), defaultSceneUiOverlayPlacement)
   const layerPlacement = resolveSceneUiOverlayPlacement(topEntry?.[1], defaultSceneUiOverlayPlacement(topEntry?.[0]))
   context.host.nodes.setNodeMetadata?.(layer, {
@@ -495,23 +744,14 @@ export async function renderSceneUi(context: SceneRendererHostContext, options: 
     hideHud: activeScene && !uiSceneAllowsHudChrome(activeScene) ? true : activeScene?.overlay?.hideHud,
     hideDialogue: activeScene && !uiSceneAllowsDialogueChrome(activeScene) ? true : activeScene?.overlay?.hideDialogue,
   })
-  for (const [elementId, overlay] of overlayEntries) {
-    const projected = projectUiOverlay(
-      overlay as unknown as Record<string, unknown>,
-      elementId,
-      context.getViewState().animations,
-      context.host.runtime.now(),
-    )
+  throwProjectionFailures(await renderEach(placement.overlays.entries(), async ([index, { elementId, overlay, projected }]) => {
     if (uiOverlayIsRenderOnly(overlay)) {
-      await renderSceneRenderOnlyOverlay(context, options, layer, elementId, overlay, projected)
-      continue
+      await renderSceneRenderOnlyOverlay(context, options, layer, elementId, overlay, projected, node => place(index + 1, node))
+      return
     }
     const node = context.host.nodes.createNode('ui-overlay', { parent: layer, name: elementId })
     context.host.nodes.setNodeVisible(node, projected.visible !== false)
-    context.host.nodes.setNodeTransform(node, {
-      ...overlayTransform(context, projected),
-      zIndex: resolveSceneUiOverlayZIndex(overlay, defaultSceneUiOverlayPlacement(elementId)),
-    })
+    place(index + 1, node)
     context.host.nodes.setNodeControl?.(node, {
       kind: 'panel',
       label: stringValue(projected.title, titleFromField(elementId)),
@@ -529,7 +769,7 @@ export async function renderSceneUi(context: SceneRendererHostContext, options: 
       skinId: resolveUiOverlaySkinReference(context.getViewState(), overlay),
     })
     await renderUiOverlayContent(context, node, elementId, projected, overlay)
-  }
+  }))
 }
 
 async function renderSceneRenderOnlyOverlay(
@@ -539,15 +779,13 @@ async function renderSceneRenderOnlyOverlay(
   elementId: string,
   overlay: ViewUiOverlayProjection,
   projected: Record<string, unknown>,
+  place: (node: SceneHostNode) => void,
 ): Promise<void> {
   const scene = overlay.scene
   const nodeKind = scene?.presentation === 'scene' ? 'ui-render-only-scene' : 'ui-render-only-overlay'
   const node = context.host.nodes.createNode(nodeKind, { parent, name: elementId })
   context.host.nodes.setNodeVisible(node, projected.visible !== false)
-  context.host.nodes.setNodeTransform(node, {
-    ...renderOnlyOverlayTransform(context, projected),
-    zIndex: resolveSceneUiOverlayZIndex(overlay, defaultSceneUiOverlayPlacement(elementId)),
-  })
+  place(node)
   const surface = getUiOverlaySurfaceProjection(overlay)
   const surfaceKey = surface?.key.trim()
   context.host.nodes.setNodeMetadata?.(node, {
@@ -673,37 +911,58 @@ function dialogueMarkup(dialogue: ViewDialogueProjection): string {
   return parts.filter(Boolean).join('\n')
 }
 
-async function setDialogueAvatarNode(
-  context: SceneRendererHostContext,
-  box: SceneHostNode,
-  dialogue: ViewDialogueProjection,
-  renderKey: string,
-): Promise<void> {
-  if (!dialogue.avatar) {
+/** The typewriter renders every frame, so the avatar loads only when it or its art changed. */
+async function syncDialogueAvatar(context: SceneRendererHostContext, box: DialogueVisual, dialogue: ViewDialogueProjection): Promise<void> {
+  const projection = dialogue.avatar
+  if (!projection) {
+    removeDialogueAvatar(context, box)
     return
   }
-  const avatar = context.host.nodes.createNode('dialogue-avatar', { parent: box })
-  context.host.nodes.setNodeMetadata?.(avatar, {
-    avatar: dialogue.avatar,
-    characterId: dialogue.characterId,
-    renderKey,
+  const type = projection.type || 'images'
+  const packages = runtimePackageCandidatesFromMetadata({
+    ...(projection.metadata || {}),
+    ...(projection.runtimePackageId ? { contentPackageId: projection.runtimePackageId } : {}),
   })
-  const resource = await resolveAssetWithTargetPackages(
-    context,
-    dialogue.avatar.type || 'images',
-    dialogue.avatar.name,
-    runtimePackageCandidatesFromMetadata({
-      ...(dialogue.avatar.metadata || {}),
-      ...(dialogue.avatar.runtimePackageId ? { contentPackageId: dialogue.avatar.runtimePackageId } : {}),
-    }),
-  )
-  if (activeDialogueRenderKeys.get(context) !== renderKey) {
+  const source = JSON.stringify([type, projection.name, packages])
+  // Never show the previous speaker's face beside the new speaker's words.
+  if (box.avatar && box.avatar.source !== source)
+    removeDialogueAvatar(context, box)
+  const avatar = box.avatar ||= { node: context.host.nodes.createNode('dialogue-avatar', { parent: box.node }), source }
+  context.host.nodes.setNodeMetadata?.(avatar.node, {
+    avatar: projection,
+    characterId: dialogue.characterId,
+  })
+  const revision = context.trackAsset(type, projection.name)
+  if (avatar.revision === revision)
+    return
+  let resource: SceneHostResource | undefined
+  try {
+    resource = await resolveAssetWithTargetPackages(context, type, projection.name, packages)
+  }
+  catch (error) {
+    if (!(error instanceof CancelledProjection) && box.avatar === avatar) {
+      avatar.revision = revision
+      context.host.nodes.setNodeSprite(avatar.node, undefined)
+      context.setLayerResource('dialogue', 'avatar', undefined)
+    }
+    throw error
+  }
+  if (box.avatar !== avatar) {
     if (resource)
       context.releaseAsset(resource)
     return
   }
-  context.host.nodes.setNodeSprite(avatar, resource)
+  avatar.revision = revision
+  context.host.nodes.setNodeSprite(avatar.node, resource)
   context.setLayerResource('dialogue', 'avatar', resource)
+}
+
+function removeDialogueAvatar(context: SceneRendererHostContext, box: DialogueVisual): void {
+  if (!box.avatar)
+    return
+  context.host.nodes.destroyNode(box.avatar.node)
+  context.setLayerResource('dialogue', 'avatar', undefined)
+  box.avatar = undefined
 }
 
 function richTextContentToSceneMarkup(content: RichTextContent): string {
@@ -748,215 +1007,284 @@ function escapeRichTextMarkup(value: string): string {
     .replace(/>/g, '&gt;')
 }
 
-async function renderLayeredBackground(
-  context: SceneRendererHostContext,
-  layer: SceneHostNode,
-  layers: readonly Readonly<ViewBackgroundLayerProjection>[],
-): Promise<void> {
-  context.releaseLayerResources('background')
-  for (const item of layers) {
-    if (item.visible === false)
-      continue
-    const node = context.host.nodes.createNode('background-layer-item', { parent: layer, name: item.id })
-    const video = item.video
-    const isVideo = item.assetType === 'video'
-    const unsupported = isVideo && context.host.capabilities?.video === false
-    if (unsupported) {
-      warnUnsupportedVideo(context, item.assetName, video?.poster)
-      if (!video?.poster) {
-        context.host.nodes.destroyNode(node)
-        continue
-      }
-    }
-    const assetType = unsupported ? 'images' : normalizeBackgroundAssetType(item.assetType)
-    const resource = await resolveAssetWithTargetPackages(context, assetType, unsupported ? video!.poster! : item.assetName, runtimePackageCandidatesFromMetadata(video?.metadata || item.metadata))
-    context.host.nodes.setNodeSprite(node, resource, await backgroundSpriteOptions(context, item, `layer:${item.id}`, isVideo && !unsupported ? { mode: 'video', video: videoTransport(context, video) } : {}))
-    context.setLayerResource('background', `layer:${item.id}`, resource)
-    applyBackgroundLayerTransform(context, node, item)
-  }
-}
-
-function applyBackgroundLayerTransform(context: SceneRendererHostContext, node: SceneHostNode, item: Readonly<ViewBackgroundLayerProjection>): void {
-  context.host.nodes.setNodeTransform(node, {
-    x: item.x,
-    y: item.y,
-    width: numericDimension(item.width) ?? context.getStageLayout().logicalWidth,
-    height: numericDimension(item.height) ?? context.getStageLayout().logicalHeight,
-    scaleX: item.scale,
-    scaleY: item.scale,
-    rotation: item.rotation,
-    opacity: item.opacity,
-    zIndex: item.zIndex,
-    anchorX: 0.5,
-    anchorY: 0.5,
-  })
-}
-
 async function renderCharacter(
   context: SceneRendererHostContext,
   layer: SceneHostNode,
+  visuals: Map<string, CharacterVisual>,
   character: ViewCharacterProjection,
-  presencePhase?: string,
-  boxSize?: { width: number, height: number },
-  activeCustomIds?: Set<string>,
+  options: RenderSceneCharactersOptions,
 ): Promise<void> {
-  const node = context.host.nodes.createNode('character', { parent: layer, name: character.id })
-  context.host.nodes.setNodeVisible(node, character.visible !== false)
-  context.host.nodes.setNodeTransform(node, {
-    ...positionTransform(character.position),
-    ...(boxSize ? { x: (character.position?.x ?? context.getStageLayout().logicalWidth / 2) - boxSize.width * (character.position?.anchor === 'left' ? 0 : character.position?.anchor === 'right' ? 1 : 0.5), y: (character.position?.y ?? context.getStageLayout().logicalHeight / 2) - boxSize.height / 2, width: boxSize.width, height: boxSize.height, anchorX: 0.5, anchorY: 1 } : {}),
+  const customRenderer = resolveSceneCharacterVisualRenderer(context, character)
+  const current = visuals.get(character.id)
+  const visual: CharacterVisual = current && current.renderer === customRenderer?.id
+    ? current
+    : {
+        node: addNode(context, layer, 'character', character.id),
+        renderer: customRenderer?.id,
+        metadata: {},
+        parts: new Map(),
+        hidden: new Map(),
+        previous: current,
+      }
+  visuals.set(character.id, visual)
+  visual.content = characterContent(character)
+  context.host.nodes.setNodeVisible(visual.node, character.visible !== false)
+  placeCharacter(context, visual, character, options.boxSize)
+  setCharacterMetadata(context, visual, {
+    characterId: character.id,
+    expression: character.expression,
+    presencePhase: options.presencePhases?.get(character.id),
+    ...(customRenderer ? { characterVisual: customRenderer.id } : {}),
+  })
+  let failure: unknown
+  try {
+    if (customRenderer) {
+      await customRenderer.render(context, visual.node, character, options.boxSize)
+    }
+    else {
+      await renderCharacterSprite(context, visual, character, options.boxSize)
+    }
+  }
+  catch (error) {
+    if (error instanceof CancelledProjection)
+      throw error
+    failure = error
+  }
+  if (visual.previous) {
+    removeCharacterVisual(context, visual.previous)
+    visual.previous = undefined
+  }
+  if (failure)
+    throw failure
+}
+
+/** What a character looks like, without where it stands. */
+function characterContent(character: ViewCharacterProjection): string {
+  return JSON.stringify({ ...character, position: undefined, opacity: undefined, layer: undefined })
+}
+
+function placeCharacter(context: SceneRendererHostContext, visual: CharacterVisual, character: ViewCharacterProjection, boxSize?: { width: number, height: number }): void {
+  const { position } = character
+  const layout = context.getStageLayout()
+  updateNodeTransform(context, visual, {
+    ...positionTransform(position),
+    ...(boxSize
+      ? {
+          x: (position?.x ?? layout.logicalWidth / 2) - boxSize.width * (position?.anchor === 'left' ? 0 : position?.anchor === 'right' ? 1 : 0.5),
+          y: (position?.y ?? layout.logicalHeight / 2) - boxSize.height / 2,
+          width: boxSize.width,
+          height: boxSize.height,
+          anchorX: 0.5,
+          anchorY: 1,
+        }
+      : {}),
     opacity: character.opacity,
     zIndex: character.layer,
   })
-  const customRenderer = resolveSceneCharacterVisualRenderer(context, character)
-  if (customRenderer) {
-    activeCustomIds?.add(character.id)
-    context.host.nodes.setNodeMetadata?.(node, {
-      characterId: character.id,
-      expression: character.expression,
-      presencePhase,
-      characterVisual: customRenderer.id,
-    })
-    await customRenderer.render(context, node, character, boxSize)
-    return
-  }
-  context.host.nodes.setNodeMetadata?.(node, {
-    characterId: character.id,
-    expression: character.expression,
-    presencePhase,
-  })
-  if (!character.sprite)
-    return
-  await renderCharacterSprite(context, node, character, boxSize)
+}
+
+function setCharacterMetadata(context: SceneRendererHostContext, visual: CharacterVisual, metadata: Record<string, unknown>): void {
+  visual.metadata = metadata
+  context.host.nodes.setNodeMetadata?.(visual.node, metadata)
+}
+
+function removeCharacterVisual(context: SceneRendererHostContext, visual: CharacterVisual): void {
+  if (visual.previous)
+    removeCharacterVisual(context, visual.previous)
+  removeCharacterParts(context, visual)
+  context.host.nodes.destroyNode(visual.node)
+  context.setLayerResource('characters', characterResourceKey(visual), undefined)
+}
+
+function removeCharacterParts(context: SceneRendererHostContext, visual: CharacterVisual): void {
+  for (const index of [...visual.parts.keys()])
+    removeCharacterPart(context, visual, index)
+  visual.hidden = new Map()
+}
+
+function removeCharacterPart(context: SceneRendererHostContext, visual: CharacterVisual, index: number): void {
+  context.host.nodes.destroyNode(visual.parts.get(index)!.node)
+  visual.parts.delete(index)
+  context.setLayerResource('characters', characterResourceKey(visual, index), undefined)
+  context.setLayerResource('characters', `${characterResourceKey(visual, index)}:mask`, undefined)
+}
+
+/** Named after the node: while one look replaces another, both hold their resources. */
+function characterResourceKey(visual: CharacterVisual, index?: number): string {
+  return index === undefined ? `character:${visual.node.id}` : `character:${visual.node.id}:sprite:${index}`
 }
 
 async function renderCharacterSprite(
   context: SceneRendererHostContext,
-  root: SceneHostNode,
+  visual: CharacterVisual,
   character: ViewCharacterProjection,
   boxSize?: { width: number, height: number },
 ): Promise<void> {
   const targetPackageIds = runtimePackageCandidatesFromMetadata(character.metadata)
   const manifest = await loadSpriteManifest(context, character.sprite, targetPackageIds)
-  if (!manifest) {
-    await renderFallbackCharacterSprite(context, root, character, targetPackageIds)
-    return
-  }
-  const projection = resolveSpriteProjection(manifest, character.sprite, character.expression)
+  const projection = manifest && resolveSpriteProjection(manifest, character.sprite, character.expression)
   if (!projection) {
-    await renderFallbackCharacterSprite(context, root, character, targetPackageIds)
+    await renderCharacterPicture(context, visual, character.sprite, targetPackageIds)
     return
   }
 
-  context.host.nodes.setNodeMetadata?.(root, {
-    characterId: character.id,
-    expression: character.expression,
+  setCharacterMetadata(context, visual, {
+    ...visual.metadata,
     spriteFamily: projection.family,
     sprite: projection.sprite,
     spriteExpression: projection.expression,
     spriteFallbackUsed: projection.fallbackUsed,
   })
 
-  for (const [index, layer] of projection.layers.entries()) {
-    await renderSpriteLayer(context, root, {
-      character,
-      layer,
+  // Load every layer first, so an expression change never shows the old face on the new body.
+  const loaded = new Map<number, { projected: SpriteResolvedLayer, resource?: SceneHostResource, mask?: SceneHostResource }>()
+  const hidden = new Map<number, SpriteResolvedLayer>()
+  const failures = await renderEach(projection.layers.entries(), async ([index, layer]) => {
+    const projected = projectCharacterPart(context, character, layer, index)
+    if (projected.visible === false) {
+      hidden.set(index, layer)
+      return
+    }
+    const resource = await resolveSpriteLayerResource(context, projected, targetPackageIds)
+    try {
+      const mask = await resolveAssetWithTargetPackages(context, 'characters', projected.mask, targetPackageIds)
+      loaded.set(index, { projected, resource, mask })
+    }
+    catch (error) {
+      if (resource && !(error instanceof CancelledProjection))
+        context.releaseAsset(resource)
+      throw error
+    }
+  })
+
+  for (const index of [...visual.parts.keys()]) {
+    const part = visual.parts.get(index)!
+    const next = loaded.get(index)?.projected
+    // A host cannot be told to forget a size, and a node keeps its name.
+    if (!next || next.kind !== part.layer.kind || (part.transform?.width !== undefined && characterPartSize(next, boxSize).width === undefined))
+      removeCharacterPart(context, visual, index)
+  }
+  for (const [index, { projected, resource, mask }] of loaded) {
+    const retained = visual.parts.get(index)
+    const part: CharacterPart = {
+      node: retained?.node || addNode(context, visual.node, 'character-sprite-layer', `${character.id}:sprite:${projected.kind}:${index}`),
+      transform: retained?.transform,
+      drawn: retained?.drawn,
       index,
-      targetPackageIds,
-      boxSize,
+      layer: projection.layers[index]!,
+      asset: projected.asset,
+      maskAsset: projected.mask,
+      resource,
+      mask,
+    }
+    visual.parts.set(index, part)
+    drawCharacterPart(context, part, projected, boxSize)
+    context.setLayerResource('characters', characterResourceKey(visual, index), resource)
+    context.setLayerResource('characters', `${characterResourceKey(visual, index)}:mask`, mask)
+    context.host.nodes.setNodeMetadata?.(part.node, {
+      characterId: character.id,
+      spriteLayerKind: projected.kind,
+      spriteLayerIndex: index,
+      asset: projected.asset,
+      frame: projected.frame ? { ...projected.frame } : undefined,
+      mask: projected.mask,
+      blendMode: projected.blendMode,
     })
   }
+  visual.hidden = hidden
+  clearCharacterPicture(context, visual)
+  arrangeNodes(context, visual.node, [...visual.parts].sort(([left], [right]) => left - right).map(([, part]) => part.node))
+  throwProjectionFailures(failures)
 }
 
-async function renderFallbackCharacterSprite(
+async function renderCharacterPicture(
   context: SceneRendererHostContext,
-  root: SceneHostNode,
-  character: ViewCharacterProjection,
+  visual: CharacterVisual,
+  sprite: string | undefined,
   targetPackageIds?: readonly string[],
 ): Promise<void> {
-  const resource = await resolveAssetWithTargetPackages(context, 'characters', character.sprite, targetPackageIds)
-  context.host.nodes.setNodeSprite(root, resource)
-  context.setLayerResource('characters', `character:${character.id}`, resource)
+  let resource: SceneHostResource | undefined
+  try {
+    resource = await resolveAssetWithTargetPackages(context, 'characters', sprite, targetPackageIds)
+  }
+  catch (error) {
+    if (!(error instanceof CancelledProjection)) {
+      clearCharacterPicture(context, visual)
+      removeCharacterParts(context, visual)
+    }
+    throw error
+  }
+  if (!resource) {
+    clearCharacterPicture(context, visual)
+  }
+  else if (visual.picture !== resource.id) {
+    context.host.nodes.setNodeSprite(visual.node, resource)
+    visual.picture = resource.id
+  }
+  context.setLayerResource('characters', characterResourceKey(visual), resource)
+  removeCharacterParts(context, visual)
 }
 
-async function renderSpriteLayer(
-  context: SceneRendererHostContext,
-  root: SceneHostNode,
-  options: {
-    character: ViewCharacterProjection
-    layer: SpriteResolvedLayer
-    index: number
-    targetPackageIds?: readonly string[]
-    boxSize?: { width: number, height: number }
-  },
-): Promise<void> {
-  const { character, layer, index, targetPackageIds } = options
-  const projectedLayer = projectSpriteLayerForAnimation(
-    layer,
-    character.id,
-    layer.kind,
-    index,
-    context.getViewState().animations,
-    context.host.runtime.now(),
-  )
-  if (projectedLayer.visible === false)
+function clearCharacterPicture(context: SceneRendererHostContext, visual: CharacterVisual): void {
+  if (visual.picture === undefined)
     return
+  context.host.nodes.setNodeSprite(visual.node, undefined)
+  context.setLayerResource('characters', characterResourceKey(visual), undefined)
+  visual.picture = undefined
+}
 
-  const node = context.host.nodes.createNode('character-sprite-layer', {
-    parent: root,
-    name: `${character.id}:sprite:${projectedLayer.kind}:${index}`,
-  })
-  const resource = await resolveSpriteLayerResource(context, projectedLayer, targetPackageIds)
-  const maskResource = projectedLayer.mask
-    ? await resolveAssetWithTargetPackages(context, 'characters', projectedLayer.mask, targetPackageIds)
-    : undefined
-  context.host.nodes.setNodeSprite(node, resource, {
-    mode: 'sprite',
-    lighting: context.getViewState().background?.characterLighting,
-    opacity: projectedLayer.opacity,
-    frame: projectedLayer.frame ? { ...projectedLayer.frame } : undefined,
-    mask: projectedLayer.mask
-      ? {
-          assetName: projectedLayer.mask,
-          assetType: 'characters',
-          resource: maskResource,
-          resourceId: maskResource?.id,
-        }
-      : undefined,
-    blendMode: projectedLayer.blendMode,
-    metadata: {
-      spriteLayerKind: projectedLayer.kind,
-      frame: projectedLayer.frame ? { ...projectedLayer.frame } : undefined,
-      mask: projectedLayer.mask,
-      maskResourceId: maskResource?.id,
-      blendMode: projectedLayer.blendMode,
-    },
-  })
-  context.setLayerResource('characters', `character:${character.id}:sprite:${index}`, resource)
-  if (maskResource) {
-    context.setLayerResource('characters', `character:${character.id}:sprite:${index}:mask`, maskResource)
+function projectCharacterPart(context: SceneRendererHostContext, character: ViewCharacterProjection, layer: SpriteResolvedLayer, index: number): SpriteResolvedLayer {
+  return projectSpriteLayerForAnimation(layer, character.id, layer.kind, index, context.getViewState().animations, context.host.runtime.now())
+}
+
+function characterPartSize(layer: SpriteResolvedLayer, boxSize?: { width: number, height: number }): { width?: number, height?: number } {
+  return { width: boxSize?.width ?? layer.frame?.width, height: boxSize?.height ?? layer.frame?.height }
+}
+
+function drawCharacterPart(
+  context: SceneRendererHostContext,
+  part: CharacterPart,
+  layer: SpriteResolvedLayer,
+  boxSize?: { width: number, height: number },
+): void {
+  const lighting = context.getViewState().background?.characterLighting
+  const drawn = JSON.stringify([part.resource?.id, part.mask?.id, lighting, layer.frame, layer.mask, layer.blendMode])
+  if (part.drawn !== drawn) {
+    context.host.nodes.setNodeSprite(part.node, part.resource, {
+      mode: 'sprite',
+      lighting,
+      frame: layer.frame ? { ...layer.frame } : undefined,
+      mask: layer.mask
+        ? {
+            assetName: layer.mask,
+            assetType: 'characters',
+            resource: part.mask,
+            resourceId: part.mask?.id,
+          }
+        : undefined,
+      blendMode: layer.blendMode,
+      metadata: {
+        spriteLayerKind: layer.kind,
+        frame: layer.frame ? { ...layer.frame } : undefined,
+        mask: layer.mask,
+        maskResourceId: part.mask?.id,
+        blendMode: layer.blendMode,
+      },
+    })
+    part.drawn = drawn
   }
-  context.host.nodes.setNodeTransform(node, {
-    x: projectedLayer.offsetX,
-    y: projectedLayer.offsetY,
-    width: options.boxSize?.width ?? projectedLayer.frame?.width,
-    height: options.boxSize?.height ?? projectedLayer.frame?.height,
-    scaleX: projectedLayer.scale,
-    scaleY: projectedLayer.scale,
-    rotation: projectedLayer.rotation,
-    opacity: projectedLayer.opacity,
-    zIndex: projectedLayer.zIndex ?? index,
-    anchorX: options.boxSize ? 0 : projectedLayer.anchor === 'left' ? 0 : projectedLayer.anchor === 'right' ? 1 : 0.5,
+  // Opacity belongs to the node alone. Godot and Unity multiply it with the sprite's own.
+  updateNodeTransform(context, part, {
+    x: layer.offsetX,
+    y: layer.offsetY,
+    ...characterPartSize(layer, boxSize),
+    scaleX: layer.scale,
+    scaleY: layer.scale,
+    rotation: layer.rotation,
+    opacity: layer.opacity,
+    zIndex: layer.zIndex ?? part.index,
+    anchorX: boxSize ? 0 : layer.anchor === 'left' ? 0 : layer.anchor === 'right' ? 1 : 0.5,
     anchorY: 0,
-  })
-  context.host.nodes.setNodeMetadata?.(node, {
-    characterId: character.id,
-    spriteLayerKind: projectedLayer.kind,
-    spriteLayerIndex: index,
-    asset: projectedLayer.asset,
-    frame: projectedLayer.frame ? { ...projectedLayer.frame } : undefined,
-    mask: projectedLayer.mask,
-    blendMode: projectedLayer.blendMode,
   })
 }
 
@@ -1011,79 +1339,42 @@ function renderEffect(context: SceneRendererHostContext, layer: SceneHostNode, e
   })
 }
 
-function applyBackgroundTransform(
-  context: SceneRendererHostContext,
-  node: SceneHostNode,
-  background: ViewBackgroundProjection,
-): void {
-  context.host.nodes.setNodeTransform(node, {
-    x: background.x,
-    y: background.y,
-    width: numericDimension(background.width) ?? context.getStageLayout().logicalWidth,
-    height: numericDimension(background.height) ?? context.getStageLayout().logicalHeight,
-    scaleX: background.scale,
-    scaleY: background.scale,
-    rotation: background.rotation,
-    opacity: background.opacity,
+function placeBackgroundItem(context: SceneRendererHostContext, visual: BackgroundVisual, { projection }: BackgroundItem): void {
+  const { logicalWidth, logicalHeight } = context.getStageLayout()
+  updateNodeTransform(context, visual, {
+    x: projection.x,
+    y: projection.y,
+    width: numericDimension(projection.width) ?? logicalWidth,
+    height: numericDimension(projection.height) ?? logicalHeight,
+    scaleX: projection.scale,
+    scaleY: projection.scale,
+    rotation: projection.rotation,
+    opacity: projection.opacity,
+    zIndex: 'zIndex' in projection ? projection.zIndex : undefined,
     anchorX: 0.5,
     anchorY: 0.5,
   })
 }
 
-async function backgroundSpriteOptions(
-  context: SceneRendererHostContext,
-  projection: Pick<ViewBackgroundProjection | ViewBackgroundLayerProjection, 'composition' | 'metadata'>,
-  resourceKey: string,
-  base: SceneHostSpriteOptions = {},
-): Promise<SceneHostSpriteOptions> {
-  const composition = projection.composition
-  if (!composition) {
-    context.setLayerResource('background', `${resourceKey}:mask`, undefined)
-    return base
-  }
-  const mask = await resolveBackgroundSpriteMask(
-    context,
-    composition.mask,
-    `${resourceKey}:mask`,
-    runtimePackageCandidatesFromMetadata(projection.metadata),
-  )
-  return {
-    ...base,
-    blendMode: composition.blendMode,
-    filter: composition.filter ? { ...composition.filter } : undefined,
-    mask,
-    composition: {
-      blendMode: composition.blendMode,
-      isolation: composition.isolation,
-      filter: composition.filter ? { ...composition.filter } : undefined,
-      mask,
-    },
-  }
+function backgroundCompositionOptions(
+  composition: NonNullable<ViewBackgroundProjection['composition']>,
+  mask: SceneHostSpriteMask | undefined,
+): SceneHostSpriteOptions {
+  const { blendMode, isolation } = composition
+  const filter = composition.filter ? { ...composition.filter } : undefined
+  return { blendMode, filter, mask, composition: { blendMode, isolation, filter, mask } }
 }
 
 async function resolveBackgroundSpriteMask(
   context: SceneRendererHostContext,
-  mask: Readonly<BackgroundMaskProjection> | undefined,
-  resourceKey: string,
-  targetPackageIds?: readonly string[],
+  projection: Pick<ViewBackgroundProjection | ViewBackgroundLayerProjection, 'composition' | 'metadata'>,
 ): Promise<SceneHostSpriteMask | undefined> {
-  if (!mask) {
-    context.setLayerResource('background', resourceKey, undefined)
-    return undefined
-  }
-  if (!mask.assetName) {
-    context.setLayerResource('background', resourceKey, undefined)
-    return { ...mask }
-  }
+  const mask: Readonly<BackgroundMaskProjection> | undefined = projection.composition?.mask
+  if (!mask?.assetName)
+    return mask && { ...mask }
   const assetType = normalizeBackgroundAssetType(mask.assetType)
-  const resource = await resolveAssetWithTargetPackages(context, assetType, mask.assetName, targetPackageIds)
-  context.setLayerResource('background', resourceKey, resource)
-  return {
-    ...mask,
-    assetType,
-    resource,
-    resourceId: resource?.id,
-  }
+  const resource = await resolveAssetWithTargetPackages(context, assetType, mask.assetName, runtimePackageCandidatesFromMetadata(projection.metadata))
+  return { ...mask, assetType, resource, resourceId: resource?.id }
 }
 
 function projectSpriteLayerForAnimation(

@@ -122,6 +122,19 @@ await engine.showUI('rainScene', {
 
 The renderer receives only serializable projection data. Runtime packages may select `surface.key` and `surface.props`; host apps still pre-register the actual DOM/framework/Cocos factories. Missing surface registrations warn and render an empty root instead of falling back to menu/settings panel UI.
 
+## Renderer Plugins From Runtime Packages
+
+Pass `runtimePluginLoader` to load renderer plugins that runtime packages announce. Their `setup()` runs when the package activates and their disposers when it unloads. A plugin can also declare `layers`, which are drawn with the built-in ones while the package is active. Vue draws DOM layers and Vue component layers. React and Svelte draw DOM layers.
+
+A layer binds assets through its context, and stays bound until the next render:
+
+- `bindAssetUrl(element, type, name, attribute?, targetPackageId?)` sets the attribute.
+- `watchAssetUrl(type, name, onChange, targetPackageId?)` reports the URL instead.
+
+Both reload only when that asset changes. Mounting or unloading an unrelated package leaves the picture, the music and typed text as they are.
+
+`setPipeline()` is asynchronous. Await it before sending events through the new pipeline.
+
 ## Stage And Background Projection
 
 The native DOM renderer builds the adaptive aspect-interval stage structure internally. Functional positioning for `.qua-renderer`, `.qua-stage-frame`, `.qua-stage-viewport`, and `.qua-stage` does not depend on optional theme CSS.

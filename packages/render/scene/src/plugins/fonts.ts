@@ -55,7 +55,7 @@ export function createFontsSceneRendererPlugin() {
             continue
 
           const key = fontFaceIdentity(face)
-          const signature = JSON.stringify([fontFaceSignature(face), projection.requiredRuntimePackages, scene.getAssetRevision()])
+          const signature = JSON.stringify([fontFaceSignature(face), projection.requiredRuntimePackages, scene.trackAsset('fonts', assetName)])
           desiredKeys.add(key)
           const current = records.get(key)
           if (current?.signature === signature && (!options.retryFailed || current.state !== 'error'))

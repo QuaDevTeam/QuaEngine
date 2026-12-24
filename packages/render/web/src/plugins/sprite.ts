@@ -1,7 +1,6 @@
 import type { AssetType } from '@quajs/assets'
 import type {
   SpriteManifest,
-  SpriteReference,
   SpriteResolvedLayer,
 } from '@quajs/plugin-sprite/contracts'
 import type { ActiveAnimationProjection, RendererPlugin, ViewCharacterProjection } from '@quajs/render-core'
@@ -12,7 +11,7 @@ import {
   resolveSpriteReference,
 } from '@quajs/plugin-sprite/contracts'
 import { applyTrackValues, collectTrackValues } from '../animation'
-import { getJSONWithTargetPackages, runtimePackageCandidatesFromMetadata } from '../assets'
+import { loadWebAssetJson, peekWebAssetJson, runtimePackageCandidatesFromMetadata } from '../assets'
 
 export type {
   ResolvedSpriteSkinProjection,
@@ -78,13 +77,17 @@ export function renderSprite(context: QuaWebDomLayerContext, options: SpriteWebR
     updateSpriteLayerAnimations(root, context.view.animations, Date.now())
   }
 
-  renderResolved()
-  void loadSpriteManifest(context, reference, options.targetPackageIds).then((manifest) => {
-    if (!root.isConnected) {
-      return
-    }
-    renderResolved(manifest)
-  })
+  // Renders repeat while text is typed. Waiting for the manifest again each time
+  // would show the sprite without its expression layers in between.
+  const assets = context.snapshot.assets
+  const known = assets && peekWebAssetJson<SpriteManifest>(assets, 'characters', reference.manifestPath, options.targetPackageIds)
+  renderResolved(known?.value)
+  if (assets && !known?.current) {
+    void loadWebAssetJson<SpriteManifest>(assets, 'characters', reference.manifestPath, options.targetPackageIds).then((manifest) => {
+      if (root.isConnected && manifest !== known?.value)
+        renderResolved(manifest)
+    })
+  }
 
   return root
 }
@@ -102,22 +105,6 @@ export function createSpriteCharacterRenderer() {
       animationTargetPrefix: character.id,
       targetPackageIds: runtimePackageCandidatesFromMetadata(character.metadata),
     })
-  }
-}
-
-async function loadSpriteManifest(
-  context: QuaWebDomLayerContext,
-  reference: SpriteReference,
-  targetPackageIds?: WebAssetTargetPackageId,
-): Promise<SpriteManifest | undefined> {
-  try {
-    const assets = context.snapshot.assets
-    return assets
-      ? await getJSONWithTargetPackages<SpriteManifest>(assets, 'characters', reference.manifestPath, targetPackageIds)
-      : undefined
-  }
-  catch {
-    return undefined
   }
 }
 

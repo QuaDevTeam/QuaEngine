@@ -7,6 +7,8 @@ export type {
   QuaWebDomRendererPlugin,
 } from '../dom'
 
+export { WebLayerAssets } from '../layer-assets'
+
 export function defineWebRendererPlugin(plugin: QuaWebDomRendererPlugin): QuaWebDomRendererPlugin {
   return plugin
 }

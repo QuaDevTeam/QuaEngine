@@ -1,7 +1,7 @@
 import type { SceneHostResource } from '@quajs/scene-host'
 import type { SceneRendererHostContext, SceneRendererPluginContext } from '../types'
-
-class CancelledProjection extends Error {}
+import { observeAssetReads, SceneAssetLookups } from '../asset-lookups'
+import { CancelledProjection } from '../projection-failures'
 
 export function subscribeSceneProjection(context: SceneRendererPluginContext, listener: () => void): () => void {
   const identity = () => [
@@ -20,7 +20,12 @@ export function subscribeSceneProjection(context: SceneRendererPluginContext, li
   })
 }
 
-/** Coalesce refreshes and stop stale async work before it touches native resources. */
+/**
+ * Coalesce refreshes and stop stale async work before it touches native resources.
+ *
+ * Read assets through the `scene` given to `project`. A projection is not repeated for an
+ * asset change that concerns none of the assets it read.
+ */
 export function createSceneProjectionTask<T = void>(
   context: SceneRendererPluginContext,
   phase: string,
@@ -36,7 +41,9 @@ export function createSceneProjectionTask<T = void>(
   let running: Promise<void> | undefined
   let pending: { value: T, revision: number } | undefined
   let lastValue: T
+  let lookups = new SceneAssetLookups()
   let initialized = false
+  let reported: string | undefined
   context.addDisposer(() => {
     disposed = true
     revision += 1
@@ -52,6 +59,7 @@ export function createSceneProjectionTask<T = void>(
   return run
 
   function run(value: T): Promise<void> {
+    const repeated = initialized && value === lastValue
     lastValue = value
     initialized = true
     if (disposed)
@@ -60,6 +68,11 @@ export function createSceneProjectionTask<T = void>(
     const assets = context.scene.assets
     const assetRevision = context.scene.getAssetRevision()
     const layout = JSON.stringify(context.scene.getStageLayout())
+    const onlyAssetsChanged = repeated && assetRevision !== lastAssetRevision && view === lastView && assets === lastAssets && layout === lastLayout
+    if (onlyAssetsChanged && lookups.size > 0 && lookups.isCurrent(context.scene.trackAsset)) {
+      lastAssetRevision = assetRevision
+      return running || Promise.resolve()
+    }
     if (view !== lastView || assets !== lastAssets || assetRevision !== lastAssetRevision || layout !== lastLayout) {
       revision += 1
       lastView = view
@@ -94,8 +107,17 @@ export function createSceneProjectionTask<T = void>(
       }
       const base = context.scene
       const view = base.getViewState()
+      const reads = new SceneAssetLookups()
+      lookups = reads
+      const trackAsset: SceneRendererHostContext['trackAsset'] = (type, name) => {
+        const revision = base.trackAsset(type, name)
+        reads.add(type, name, revision)
+        return revision
+      }
       const scoped: SceneRendererHostContext = {
         ...base,
+        assets: base.assets && observeAssetReads(base.assets, trackAsset),
+        trackAsset,
         getViewState: () => view,
         getLayerNode: (...args) => {
           check()
@@ -119,6 +141,8 @@ export function createSceneProjectionTask<T = void>(
         },
         async resolveAsset(...args) {
           check()
+          if (args[1])
+            trackAsset(args[0], args[1])
           const resource = await base.resolveAsset(...args)
           if (resource)
             acquired.push(resource)
@@ -196,14 +220,20 @@ export function createSceneProjectionTask<T = void>(
       }
       try {
         await project(scoped, next.value)
+        reported = undefined
       }
       catch (error) {
         if (!disposed && revision === next.revision && !(error instanceof CancelledProjection)) {
-          await context.reportError(error, {
-            message: `Scene ${phase} projection failed.`,
-            phase: `renderer-scene:${phase}`,
-            pluginName: `@quajs/renderer-scene/${phase}`,
-          })
+          // Animation frames render the same view again; its failure is reported once.
+          const failure = `${next.revision}:${error instanceof Error ? error.message : String(error)}`
+          if (failure !== reported) {
+            reported = failure
+            await context.reportError(error, {
+              message: `Scene ${phase} projection failed.`,
+              phase: `renderer-scene:${phase}`,
+              pluginName: `@quajs/renderer-scene/${phase}`,
+            })
+          }
         }
       }
       finally {

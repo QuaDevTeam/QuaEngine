@@ -1,6 +1,6 @@
 import type { AnimationTimingFunction, ViewCharacterProjection } from '@quajs/render-core'
 import { easeProgress, projectCharacters } from '@quajs/render-core'
-import { renderSceneCharacters, subscribeSceneCharacterVisualRenderers } from '../projection'
+import { renderSceneCharacters, subscribeSceneCharacterVisualRenderers, syncSceneCharacterMotion } from '../projection'
 import { defineSceneRendererPlugin } from './core'
 import { createSceneProjectionTask, subscribeSceneProjection } from './projection-task'
 
@@ -23,6 +23,7 @@ export function createCharacterSceneRendererPlugin(options: CharacterSceneRender
       const transition = resolveCharacterTransitionOptions(options.transitions)
       let frame: number | undefined
       let disposed = false
+      let rendering = false
 
       function cancelFrame() {
         if (frame !== undefined) {
@@ -31,57 +32,45 @@ export function createCharacterSceneRendererPlugin(options: CharacterSceneRender
         }
       }
 
-      function scheduleFrame() {
+      function scheduleFrame(required = false) {
         cancelFrame()
-        if (disposed || !hasActivePresenceTransition(presence))
+        if (disposed || !(required || hasActivePresenceTransition(presence)))
           return
         frame = context.scene.host.scheduler.requestFrame(() => {
           frame = undefined
-          const scene = context.scene
-          const children = scene.host.nodes.getNodeChildren?.(scene.getLayerNode('characters', 'character-layer', 30))
-          if (!children) {
-            sync()
-            return
-          }
-          const now = scene.host.runtime.now()
-          const projected = resolvePresenceCharacters(projectCharacters(scene.getViewState().characters, scene.getViewState().animations, now), now, presence, transition)
-          for (const node of children) {
-            const id = scene.host.nodes.getNodeMetadata?.(node)?.characterId
-            const character = projected.characters.find(character => character.id === id)
-            if (character) {
-              scene.host.nodes.setNodeTransform(node, { opacity: character.opacity ?? 1 })
-            }
-            else {
-              sync()
-              return
-            }
-          }
+          animate()
           scheduleFrame()
         })
       }
 
+      function currentCharacters() {
+        const { getViewState, host } = context.scene
+        const now = host.runtime.now()
+        const { characters, phases } = resolvePresenceCharacters(projectCharacters(getViewState().characters, getViewState().animations, now), now, presence, transition)
+        return { characters, presencePhases: phases, boxSize: options.boxSize }
+      }
+
+      /** Returns false when moving what is on screen is not enough. */
+      function move(): boolean {
+        return disposed || syncSceneCharacterMotion(context.scene, currentCharacters())
+      }
+
       const project = createSceneProjectionTask(context, 'character', async (scene) => {
-        const now = context.scene.host.runtime.now()
-        const projectedCharacters = projectCharacters(scene.getViewState().characters, scene.getViewState().animations, now)
-        const projected = resolvePresenceCharacters(
-          projectedCharacters,
-          now,
-          presence,
-          transition,
-        )
-        await renderSceneCharacters(scene, {
-          characters: projected.characters,
-          presencePhases: projected.phases,
-          boxSize: options.boxSize,
-        })
-        scheduleFrame()
+        rendering = true
+        try {
+          await renderSceneCharacters(scene, currentCharacters())
+        }
+        finally {
+          rendering = false
+          // Loading took time. Catch up, and look again next frame if somebody left meanwhile.
+          scheduleFrame(!move())
+        }
       }, { subscribe: false })
       // Dialogue, choices and settings updates must retain character nodes and
       // their decoded textures. Releasing them here causes native frame stalls.
       const identity = () => JSON.stringify([
         context.getViewState().characters,
         context.getViewState().background?.characterLighting,
-        context.getViewState().animations,
         (context.getViewState().plugins?.live2d as { characters?: unknown } | undefined)?.characters,
         (context.getViewState().plugins?.spine as { characters?: unknown } | undefined)?.characters,
         context.scene.getAssetRevision(),
@@ -96,11 +85,19 @@ export function createCharacterSceneRendererPlugin(options: CharacterSceneRender
           previousAssets = context.scene.assets
           sync()
         }
+        else {
+          animate()
+        }
       }))
       function sync() {
         void project()
       }
-      context.addDisposer(context.scene.registerAnimationSync(sync))
+      function animate() {
+        // A render in progress looks again when it is done. Starting over would only delay it.
+        if (!move() && !rendering)
+          sync()
+      }
+      context.addDisposer(context.scene.registerAnimationSync(animate))
       context.addDisposer(subscribeSceneCharacterVisualRenderers(context.scene.host, (changed, action) => {
         if (disposed)
           return

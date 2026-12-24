@@ -33,9 +33,6 @@ export function createFontsWebRendererPlugin(options: FontsWebRendererPluginOpti
       context.addDisposer(context.onLogicToRender(LogicToRenderEvents.VIEW_UPDATE, () => {
         void registry?.sync()
       }))
-      context.addDisposer(context.onLogicToRender(LogicToRenderEvents.ASSET_CHANGED, () => {
-        void registry?.sync({ retryFailed: true })
-      }))
       void registry.sync()
     },
     async destroy() {

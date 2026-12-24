@@ -25,6 +25,7 @@ import type {
   SceneRendererSnapshot,
   SceneRendererSnapshotListener,
 } from './types'
+import { isAssetAffectedByChange } from '@quajs/assets'
 import { AudioRenderToLogicEvents, emitAudioRenderToLogic } from '@quajs/plugin-audio/contracts'
 import { isQuaAudioPointer, parseQuaAudioPointer } from '@quajs/quaaudio/header'
 import {
@@ -40,7 +41,9 @@ import {
   RenderToLogicEvents,
   resolveStageLayout,
 } from '@quajs/render-core'
+import { assetLookupKey } from './asset-lookups'
 import { emptySceneView } from './defaults'
+import { CancelledProjection } from './projection-failures'
 
 const SCENE_NATIVE_ASSET_DOMAINS = new Set<AssetPipelineDomain>(['images', 'characters', 'audio', 'video', 'fonts'])
 
@@ -80,10 +83,13 @@ export class QuaSceneRendererController {
   private sceneRoot?: SceneHostNode
   private cameraRoot?: SceneHostNode
   private readonly layers = new Map<string, SceneHostNode>()
+  private readonly layerOrders = new Map<string, number>()
   private readonly layerResources = new Map<string, Map<string, SceneHostResource>>()
   private readonly materializedResources = new Map<string, { resource: SceneHostResource, refs: number }>()
   private readonly pendingResources = new Map<string, Promise<SceneHostResource | undefined>>()
-  private resourceEpoch = 0
+  private readonly trackedAssets = new Map<string, { type: AssetType, name: string, revision: number }>()
+  private readonly resolvedAssets = new Map<string, { resourceId: string, revision: number }>()
+  private readonly handledAssetChanges = new WeakSet<object>()
   private layoutDisposer?: () => void
   private readonly audioHandles = new Map<string, Map<string, SceneAudioRuntimeHandle>>()
   private readonly audioDisposals = new Set<Promise<void>>()
@@ -93,10 +99,12 @@ export class QuaSceneRendererController {
   private readonly keyInterceptors = new Set<(event: SceneHostInputEvent) => boolean | Promise<boolean>>()
   private appliedFrameRate?: number
 
-  private readonly refreshAssets = (_change?: AssetChange) => {
-    this.assetRevision += 1
-    this.resourceEpoch += 1
-    this.pendingResources.clear()
+  /** The assets and the pipeline both announce a change, with the same object. */
+  private readonly refreshAssets = (change: AssetChange) => {
+    if (this.handledAssetChanges.has(change))
+      return
+    this.handledAssetChanges.add(change)
+    this.invalidateAssets(change)
     this.refresh()
   }
 
@@ -196,8 +204,8 @@ export class QuaSceneRendererController {
     const wasStarted = this.started
     this.started = false
     this.lifecycle += 1
-    this.resourceEpoch += 1
     this.pendingResources.clear()
+    this.resolvedAssets.clear()
     this.layoutDisposer?.()
     this.layoutDisposer = undefined
     this.cleanupPipelineSubscriptions()
@@ -242,12 +250,10 @@ export class QuaSceneRendererController {
       return
     this.cleanupAssetSubscription()
     this.assets = assets
-    this.resourceEpoch += 1
-    this.pendingResources.clear()
     if (this.started) {
       this.subscribeAssets()
     }
-    this.assetRevision += 1
+    this.invalidateAssets()
     this.refresh()
   }
 
@@ -296,8 +302,8 @@ export class QuaSceneRendererController {
       this.projection = payload.view
       this.refresh()
     }))
-    this.pipelineUnsubscribers.push(onLogicToRender(this.pipeline, LogicToRenderEvents.ASSET_CHANGED, () => {
-      this.refreshAssets()
+    this.pipelineUnsubscribers.push(onLogicToRender(this.pipeline, LogicToRenderEvents.ASSET_CHANGED, (change) => {
+      this.refreshAssets((typeof change === 'object' && change !== null ? change : {}) as AssetChange)
     }))
     this.pipelineUnsubscribers.push(onLogicToRender(this.pipeline, LogicToRenderEvents.RUNTIME_PACKAGE_PLUGIN, (payload) => {
       this.host.runtime.warn?.('Scene renderer ignores dynamic runtime renderer plugin manifests.', {
@@ -323,6 +329,25 @@ export class QuaSceneRendererController {
   private cleanupAssetSubscription(): void {
     this.subscribedAssets?.off('asset:changed', this.refreshAssets)
     this.subscribedAssets = undefined
+  }
+
+  /** Without a change, every asset may be different. */
+  private invalidateAssets(change?: AssetChange): void {
+    this.assetRevision += 1
+    for (const asset of this.trackedAssets.values()) {
+      if (!change || isAssetAffectedByChange(change, asset.type, asset.name))
+        asset.revision = this.assetRevision
+    }
+  }
+
+  private trackAsset(type: AssetType, name: string): number {
+    const key = assetLookupKey(type, name)
+    let asset = this.trackedAssets.get(key)
+    if (!asset) {
+      asset = { type, name, revision: this.assetRevision }
+      this.trackedAssets.set(key, asset)
+    }
+    return asset.revision
   }
 
   private publish(): void {
@@ -373,7 +398,7 @@ export class QuaSceneRendererController {
     const lifecycle = this.lifecycle
     const check = () => {
       if (!this.started || this.lifecycle !== lifecycle)
-        throw new Error('Scene renderer context is no longer active.')
+        throw new CancelledProjection('Scene renderer context is no longer active.')
     }
     return {
       host: this.host,
@@ -382,6 +407,7 @@ export class QuaSceneRendererController {
       },
       rendererId: this.rendererId,
       getAssetRevision: () => this.assetRevision,
+      trackAsset: (type, name) => this.trackAsset(type, name),
       subscribe: listener => this.subscribe(listener),
       getViewState: () => this.projection,
       getActions: () => this.actions,
@@ -589,8 +615,12 @@ export class QuaSceneRendererController {
   private getLayerNode(id: string, kind = 'layer', order = 0): SceneHostNode {
     const existing = this.layers.get(id)
     if (existing) {
-      this.host.nodes.setNodeTransform(existing, { zIndex: order })
-      this.host.nodes.setNodeMetadata?.(existing, { layerId: id, order, captureRole: captureRoleForLayer(id) })
+      // Animation frames ask again and again. What a plugin set on the layer since stays.
+      if (this.layerOrders.get(id) !== order) {
+        this.layerOrders.set(id, order)
+        this.host.nodes.setNodeTransform(existing, { zIndex: order })
+        this.host.nodes.setNodeMetadata?.(existing, { layerId: id, order, captureRole: captureRoleForLayer(id) })
+      }
       if (captureRoleForLayer(id) !== 'scene')
         this.host.nodes.setNodeVisible(existing, this.projection.ui.visible !== false)
       return existing
@@ -602,6 +632,7 @@ export class QuaSceneRendererController {
     this.host.nodes.setNodeTransform(node, { zIndex: order })
     this.host.nodes.setNodeMetadata?.(node, { layerId: id, order, captureRole: captureRoleForLayer(id) })
     this.layers.set(id, node)
+    this.layerOrders.set(id, order)
     if (captureRoleForLayer(id) !== 'scene')
       this.host.nodes.setNodeVisible(node, this.projection.ui.visible !== false)
     return node
@@ -612,6 +643,7 @@ export class QuaSceneRendererController {
     if (layer) {
       this.host.nodes.destroyNode(layer)
       this.layers.delete(id)
+      this.layerOrders.delete(id)
     }
     this.releaseLayerResources(id)
   }
@@ -623,13 +655,35 @@ export class QuaSceneRendererController {
   ): Promise<SceneHostResource | undefined> {
     if (!name || !this.assets)
       return undefined
-    const nativeResource = await this.resolveNativeAsset(type, name, options)
-    if (nativeResource)
-      return nativeResource
+    const lifecycle = this.lifecycle
+    const revision = this.trackAsset(type, name)
+    const isCurrent = () => this.started && this.lifecycle === lifecycle && this.trackAsset(type, name) === revision
+    const lookup = JSON.stringify([type, name, options.targetPackageId])
+    const resolved = this.resolvedAssets.get(lookup)
+    const loaded = resolved?.revision === revision ? this.materializedResources.get(resolved.resourceId) : undefined
+    if (loaded) {
+      loaded.refs += 1
+      return loaded.resource
+    }
+    const resource = await this.resolveNativeAsset(type, name, options, revision, isCurrent)
+      || await this.resolvePackagedAsset(this.assets, type, name, options, revision, isCurrent)
+    if (resource && isCurrent())
+      this.resolvedAssets.set(lookup, { resourceId: resource.id, revision })
+    return resource
+  }
 
-    const epoch = this.resourceEpoch
-    const asset = await this.assets.getAsset(type, name, options)
-    if (!this.started || epoch !== this.resourceEpoch)
+  private async resolvePackagedAsset(
+    assets: QuaAssets,
+    type: AssetType,
+    name: string,
+    options: { targetPackageId?: string },
+    revision: number,
+    isCurrent: () => boolean,
+  ): Promise<SceneHostResource | undefined> {
+    if (!isCurrent())
+      return undefined
+    const asset = await assets.getAsset(type, name, options)
+    if (!isCurrent())
       return undefined
     let metadata: Record<string, unknown> | undefined = asset.mediaMetadata
       ? { ...(asset.mediaMetadata as unknown as Record<string, unknown>) }
@@ -642,10 +696,11 @@ export class QuaSceneRendererController {
       if (typeof globalBridge.__quaMountQuaAudioBank === 'function') {
         const ptr = parseQuaAudioPointer(asset.data)
         const bankDataName = ptr.bankPath.startsWith('data/') ? ptr.bankPath.slice(5) : ptr.bankPath
-        const bankKey = `${options.targetPackageId || 'default'}::${ptr.bankPath}`
+        // Every version of a package names its bank alike, so the version keeps an upgrade from playing the old one.
+        const bankKey = `${asset.bundleVersionKey || options.targetPackageId || 'default'}::${ptr.bankPath}`
         if (!globalBridge.__quaHasQuaAudioBank?.(bankKey)) {
-          const bankAsset = await this.assets.getAsset('data', bankDataName, options)
-          if (!this.started || epoch !== this.resourceEpoch)
+          const bankAsset = await assets.getAsset('data', bankDataName, options)
+          if (!isCurrent())
             return undefined
           await globalBridge.__quaMountQuaAudioBank(bankKey, bankAsset.data)
         }
@@ -655,7 +710,7 @@ export class QuaSceneRendererController {
         }
       }
     }
-    const cacheKey = `${asset.id}:${resourceKindForAsset(asset)}${this.resourceEpoch ? `:epoch:${this.resourceEpoch}` : ''}`
+    const cacheKey = `${asset.id}:${resourceKindForAsset(asset)}${contentVersion(asset.hash, revision)}`
     return this.acquireResource(cacheKey, () => this.host.assets.createResource(resourceKindForAsset(asset), asset.data, {
       id: cacheKey,
       source: asset.path || asset.name,
@@ -667,11 +722,11 @@ export class QuaSceneRendererController {
   private async acquireResource(key: string, create: () => Promise<SceneHostResource | undefined>): Promise<SceneHostResource | undefined> {
     let pending = this.pendingResources.get(key)
     if (!pending && !this.materializedResources.has(key)) {
-      const epoch = this.resourceEpoch
+      const lifecycle = this.lifecycle
       pending = create().then((resource) => {
         if (!resource)
           return undefined
-        if (epoch !== this.resourceEpoch || !this.started) {
+        if (lifecycle !== this.lifecycle || !this.started) {
           this.host.assets.releaseResource(resource)
           return undefined
         }
@@ -695,17 +750,18 @@ export class QuaSceneRendererController {
   private async resolveNativeAsset(
     type: AssetType,
     name: string,
-    options: LoadAssetOptions = {},
+    options: LoadAssetOptions,
+    revision: number,
+    isCurrent: () => boolean,
   ): Promise<SceneHostResource | undefined> {
     const assets = this.assets
     if (!assets?.getAssetManifestRecord || !assets.getBundleManifest)
       return undefined
-    const epoch = this.resourceEpoch
     const record = await assets.getAssetManifestRecord(type, name, options)
     if (!record)
       return undefined
     const manifest = await assets.getBundleManifest(record.bundleVersionKey || record.bundleName || record.logicalBundleName || '')
-    if (!this.started || epoch !== this.resourceEpoch || !manifest || !usesSceneNativeAsset(manifest, type))
+    if (!isCurrent() || !manifest || !usesSceneNativeAsset(manifest, type))
       return undefined
 
     if (!this.host.assets.loadResource) {
@@ -718,7 +774,7 @@ export class QuaSceneRendererController {
     }
 
     const kind = resourceKindForAssetType(type)
-    const cacheKey = `${record.id}:${kind}:native${this.resourceEpoch ? `:epoch:${this.resourceEpoch}` : ''}`
+    const cacheKey = `${record.id}:${kind}:native${contentVersion(record.hash, revision)}`
     let resource: SceneHostResource | undefined
     try {
       resource = await this.acquireResource(cacheKey, () => this.host.assets.loadResource!(kind, record.path, {
@@ -821,11 +877,18 @@ export class QuaSceneRendererController {
     const volume = options.volume ?? 1
     const loop = options.loop ?? false
     if (existing && existing.resource.id === resource.id) {
+      let newStart = false
       if (existing.releasing) {
         existing.releasing = false
         this.clearAudioReleaseTimer(existing)
+        // The track had left the view, so asking for it again plays it again. A loop that is still fading out just carries on.
+        newStart = !loop || Boolean(existing.interrupted) || existing.nativeState === 'ended'
+        if (newStart) {
+          existing.interrupted = false
+          existing.endedNotified = false
+        }
       }
-      const newStart = options.playAt !== existing.options.playAt
+      newStart ||= options.playAt !== existing.options.playAt
         || options.endedPayload?.lineId !== existing.endedPayload?.lineId
         || options.endedPayload?.chapterId !== existing.endedPayload?.chapterId
       if (newStart) {
@@ -865,8 +928,8 @@ export class QuaSceneRendererController {
       this.setLayerResource(layerId, key, undefined)
     }
     if (!this.started || !isCurrent())
-      throw new Error('Scene audio intent is no longer active.')
-    const epoch = this.resourceEpoch
+      throw new CancelledProjection('Scene audio intent is no longer active.')
+    const lifecycle = this.lifecycle
     const resourceRef = this.materializedResources.get(resource.id)
     if (resourceRef)
       resourceRef.refs += 1
@@ -885,7 +948,7 @@ export class QuaSceneRendererController {
       this.releaseMaterializedResource(resource.id)
       throw error
     }
-    if (!this.started || epoch !== this.resourceEpoch || !isCurrent()) {
+    if (!this.started || lifecycle !== this.lifecycle || !isCurrent()) {
       try {
         await handle.stop()
       }
@@ -897,7 +960,7 @@ export class QuaSceneRendererController {
           this.releaseMaterializedResource(resource.id)
         }
       }
-      throw new Error('Scene audio creation was cancelled by renderer teardown or asset replacement.')
+      throw new CancelledProjection('Scene audio creation was cancelled by renderer teardown or a newer view.')
     }
     const record: SceneAudioRuntimeHandle = {
       handle,
@@ -1383,6 +1446,13 @@ function usesSceneNativeAsset(manifest: BundleManifest, type: AssetType): boolea
     return false
   const hybrid = manifest.assetTarget?.cocos?.hybrid
   return Boolean(hybrid?.enabled && hybrid.domains[type as AssetPipelineDomain] === 'cocos-bundle')
+}
+
+/** A resource is reused for the same bytes. Without a hash, any change that can affect the asset counts as new bytes. */
+function contentVersion(hash: string | undefined, revision: number): string {
+  if (hash)
+    return `:${hash}`
+  return revision ? `:revision:${revision}` : ''
 }
 
 function resourceKindForAsset(asset: AssetData): SceneHostResourceKind {

@@ -1,10 +1,11 @@
 import type { QuaWebDomLayerContext, QuaWebDomRendererLayer } from '@quajs/renderer-web/plugins/core'
 import type { QuaRendererContext } from '../../context'
+import { WebLayerAssets } from '@quajs/renderer-web/plugins/core'
 import { defineComponent, h, inject, onBeforeUnmount, ref, watch } from 'vue'
 import { useAnimationClock } from '../../composables'
 import { QuaRendererContextKey } from '../../context'
 
-function createWebDomLayerContext(renderer: QuaRendererContext, doc: Document): QuaWebDomLayerContext {
+function createWebDomLayerContext(renderer: QuaRendererContext, doc: Document, layerAssets: WebLayerAssets): QuaWebDomLayerContext {
   return {
     renderer: undefined as never,
     controller: renderer.web,
@@ -12,15 +13,15 @@ function createWebDomLayerContext(renderer: QuaRendererContext, doc: Document): 
     document: doc,
     view: renderer.view.value,
     actions: renderer.actions,
-    bindAssetUrl: () => {},
-    watchAssetUrl: () => () => {},
+    bindAssetUrl: layerAssets.bindAssetUrl,
+    watchAssetUrl: layerAssets.watchAssetUrl,
   }
 }
 
 export function createVueWebLayerHostComponent(
   name: string,
   className: string,
-  resolveWebLayer: (options?: any) => QuaWebDomRendererLayer | undefined,
+  resolveWebLayer: ((options?: any) => QuaWebDomRendererLayer | undefined) | undefined,
   defaultLayer?: QuaWebDomRendererLayer,
 ) {
   return defineComponent({
@@ -45,6 +46,7 @@ export function createVueWebLayerHostComponent(
       const host = ref<HTMLElement>()
       let currentNode: Node | undefined
       let ownedLayer: QuaWebDomRendererLayer | undefined
+      const layerAssets = new WebLayerAssets(() => renderer?.assets.value)
 
       const getWebLayer = (): QuaWebDomRendererLayer | undefined => {
         if (props.webLayer) {
@@ -54,7 +56,7 @@ export function createVueWebLayerHostComponent(
           return defaultLayer
         }
         if (!ownedLayer) {
-          ownedLayer = resolveWebLayer({ plane: props.plane, driver: props.driver })
+          ownedLayer = resolveWebLayer?.({ plane: props.plane, driver: props.driver })
         }
         return ownedLayer
       }
@@ -72,7 +74,8 @@ export function createVueWebLayerHostComponent(
         if (!el || !renderer || !webLayer) {
           return
         }
-        const layerContext = createWebDomLayerContext(renderer, el.ownerDocument)
+        layerAssets.release()
+        const layerContext = createWebDomLayerContext(renderer, el.ownerDocument, layerAssets)
         const previousNode = currentNode
         const nextNode = webLayer.render(layerContext, previousNode) ?? undefined
         if (previousNode && previousNode !== nextNode) {
@@ -103,12 +106,13 @@ export function createVueWebLayerHostComponent(
           if (!el || !renderer || !webLayer || !currentNode || !webLayer.update) {
             return
           }
-          webLayer.update(createWebDomLayerContext(renderer, el.ownerDocument), currentNode)
+          webLayer.update(createWebDomLayerContext(renderer, el.ownerDocument, layerAssets), currentNode)
         },
         { flush: 'post' },
       )
 
       onBeforeUnmount(() => {
+        layerAssets.release()
         disposeCurrent()
       })
 

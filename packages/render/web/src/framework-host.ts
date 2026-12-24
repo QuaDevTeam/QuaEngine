@@ -67,16 +67,21 @@ export class QuaWebDomRendererHost {
       }
 
       if (!this.renderer || shouldRecreate) {
-        await this.renderer?.unmount()
-        this.renderer = new QuaWebDomRenderer(this.options)
+        const previous = this.renderer
+        // The engine sends no new view because a renderer was replaced, so carry the current one over.
+        const view = previous?.controller.getPipeline() === options.pipeline
+          ? previous.controller.getViewState()
+          : options.initialView
+        await previous?.unmount()
+        this.renderer = new QuaWebDomRenderer({ ...options, initialView: view })
         await this.renderer.mount()
         this.syncControllerSubscription()
         this.notify()
         return
       }
 
-      this.renderer.controller.setPipeline(options.pipeline)
       this.renderer.controller.setAssets(options.assets)
+      await this.renderer.controller.setPipeline(options.pipeline)
     })
   }
 
@@ -93,7 +98,7 @@ export class QuaWebDomRendererHost {
 
   private shouldRecreate(options: QuaWebDomRendererHostOptions): boolean {
     return options.container !== this.options.container
-      || options.plugins !== this.options.plugins
+      || !samePlugins(options.plugins, this.options.plugins)
       || options.unstyled !== this.options.unstyled
       || options.runtimePluginLoader !== this.options.runtimePluginLoader
       || options.autoReady !== this.options.autoReady
@@ -120,6 +125,11 @@ export class QuaWebDomRendererHost {
       listener(snapshot)
     }
   }
+}
+
+/** Frameworks often pass a new array with the same plugins on every render. */
+function samePlugins(left: QuaWebDomRendererHostOptions['plugins'] = [], right: QuaWebDomRendererHostOptions['plugins'] = []): boolean {
+  return left.length === right.length && left.every((plugin, index) => plugin === right[index])
 }
 
 export function createQuaWebDomRendererHost(options: QuaWebDomRendererHostOptions): QuaWebDomRendererHost {

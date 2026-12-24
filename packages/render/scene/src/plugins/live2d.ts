@@ -17,13 +17,14 @@ import {
   resolveModelRelativeAssetPath,
 } from '@quajs/plugin-live2d/contracts'
 import { registerSceneCharacterVisualRenderer } from '../projection'
+import { renderEach, throwProjectionFailures } from '../projection-failures'
 import { runtimePackageCandidatesFromMetadata } from '../utils'
 import { defineSceneRendererPlugin } from './core'
 import {
   collectSceneDynamicAssetTypes,
   collectSceneDynamicPackageCandidates,
-  getSceneAssetMatch,
-  getSceneJsonMatch,
+  createSceneBundleCache,
+  createSceneBundleReader,
   prioritizeSceneDynamicAssetTypes,
   projectSceneCharacterDynamicNodeTransform,
   projectSceneDynamicTransform,
@@ -44,12 +45,18 @@ export interface Live2DSceneBundleData {
   poseJson?: unknown
   expressions: Readonly<Record<string, unknown>>
   motions: Readonly<Record<string, readonly unknown[]>>
+  /** Identifies the bytes the bundle was made from, when every file has a hash. */
+  contentHash?: string
 }
 
 interface Live2DMountedRecord {
   node: SceneHostNode
   plane?: Live2DStagePlane
-  sourceSig: string
+  /** The character node it was added to. */
+  parent?: SceneHostNode
+  sourceSig?: string
+  bundle?: Live2DSceneBundleData
+  drawn?: string
   handle?: SceneHostLive2DHandle
   disposeEnded?: () => void
   lastMotionPlaybackId?: string
@@ -68,44 +75,9 @@ export function createLive2DSceneRendererPlugin(options: Live2DSceneRendererPlug
       const standaloneRecords = new Map<string, Live2DMountedRecord>()
       const characterRecords = new Map<string, Live2DMountedRecord>()
       const completedPlaybackIds = new Set<string>()
-      const bundleCache = new Map<string, Promise<Live2DSceneBundleData>>()
-      let cachedAssets: QuaAssets | undefined
-      let cachedAssetRevision = -1
+      const bundleCache = createSceneBundleCache<Live2DSceneBundleData>()
       let warnedUnsupported = false
       let disposed = false
-
-      const clearBundleCacheIfStale = (scene: SceneRendererHostContext) => {
-        const rev = scene.getAssetRevision()
-        if (cachedAssets !== scene.assets || cachedAssetRevision !== rev) {
-          cachedAssets = scene.assets
-          cachedAssetRevision = rev
-          bundleCache.clear()
-        }
-      }
-
-      const loadBundleCached = (
-        scene: SceneRendererHostContext,
-        source: Live2DAssetSource,
-        extraPackages: readonly string[],
-      ): Promise<Live2DSceneBundleData> => {
-        if (!scene.assets) {
-          throw new Error('Scene renderer requires QuaAssets to load Live2D models.')
-        }
-        clearBundleCacheIfStale(scene)
-        const key = sourceSignature(source, extraPackages)
-        const existing = bundleCache.get(key)
-        if (existing) {
-          return existing
-        }
-        const pending = loadLive2DBundle(scene.assets, source, extraPackages).catch((error) => {
-          if (bundleCache.get(key) === pending) {
-            bundleCache.delete(key)
-          }
-          throw error
-        })
-        bundleCache.set(key, pending)
-        return pending
-      }
 
       const warnUnsupportedOnce = (scene: SceneRendererHostContext, targetId: string) => {
         if (warnedUnsupported) {
@@ -186,7 +158,6 @@ export function createLive2DSceneRendererPlugin(options: Live2DSceneRendererPlug
         records: Map<string, Live2DMountedRecord>,
         recordKey: string,
         node: SceneHostNode,
-        plane: Live2DStagePlane | undefined,
         targetKind: 'instance' | 'character',
         targetId: string,
         source: Live2DAssetSource,
@@ -208,8 +179,8 @@ export function createLive2DSceneRendererPlugin(options: Live2DSceneRendererPlug
         }
 
         const sig = sourceSignature(source, extraPackages)
-        const existing = records.get(recordKey)
-        const bundle = await loadBundleCached(scene, source, extraPackages)
+        const record = records.get(recordKey)!
+        const bundle = await bundleCache.load(scene, scene.assets, sig, assets => loadLive2DBundle(assets, source, extraPackages))
         if (disposed) {
           return
         }
@@ -227,9 +198,12 @@ export function createLive2DSceneRendererPlugin(options: Live2DSceneRendererPlug
           ...modelOptions,
         }
 
-        if (existing && existing.node === node && existing.sourceSig === sig && existing.handle) {
-          await existing.handle.update?.(fullOptions)
-          wireMotionEnded(existing, targetKind, targetId, fullOptions.motion)
+        const drawn = JSON.stringify(modelOptions)
+        if (record.handle && record.bundle === bundle) {
+          if (record.drawn !== drawn)
+            await record.handle.update?.(fullOptions)
+          record.drawn = drawn
+          wireMotionEnded(record, targetKind, targetId, fullOptions.motion)
           scene.host.nodes.setNodeMetadata?.(node, {
             live2dId: targetId,
             live2dModel: source.model,
@@ -239,23 +213,17 @@ export function createLive2DSceneRendererPlugin(options: Live2DSceneRendererPlug
           return
         }
 
-        if (existing) {
-          await disposeRecord(existing, existing.node !== node && targetKind === 'instance')
-          records.delete(recordKey)
-        }
-
+        // Hosts know a model by its id, so the old one goes before the new one arrives.
+        await disposeRecord(record, false)
         const handle = await live2dHost.mountModel(node, fullOptions)
         if (disposed) {
           await handle.dispose()
           return
         }
-        const record: Live2DMountedRecord = {
-          node,
-          plane,
-          sourceSig: sig,
-          handle,
-        }
-        records.set(recordKey, record)
+        record.handle = handle
+        record.bundle = bundle
+        record.drawn = drawn
+        record.lastMotionPlaybackId = undefined
         wireMotionEnded(record, targetKind, targetId, fullOptions.motion)
         scene.host.nodes.setNodeMetadata?.(node, {
           live2dId: targetId,
@@ -275,9 +243,9 @@ export function createLive2DSceneRendererPlugin(options: Live2DSceneRendererPlug
           scene.getLayerNode(descriptor.id, descriptor.kind, descriptor.order)
         }
 
-        for (const instance of Object.values(projection?.instances || {})) {
+        const failures = await renderEach(Object.values(projection?.instances || {}), async (instance) => {
           if (instance.visible === false) {
-            continue
+            return
           }
           const projected = projectLive2DInstance(instance, animations, now)
           const descriptor = PLANE_LAYERS.find(item => item.plane === projected.plane) || PLANE_LAYERS[2]
@@ -323,7 +291,6 @@ export function createLive2DSceneRendererPlugin(options: Live2DSceneRendererPlug
             standaloneRecords,
             key,
             node,
-            projected.plane,
             'instance',
             projected.id,
             projected,
@@ -343,7 +310,7 @@ export function createLive2DSceneRendererPlugin(options: Live2DSceneRendererPlug
               metadata: projected.metadata ? { ...projected.metadata } : undefined,
             },
           )
-        }
+        })
 
         for (const [key, record] of [...standaloneRecords.entries()]) {
           if (!activeKeys.has(key)) {
@@ -351,6 +318,7 @@ export function createLive2DSceneRendererPlugin(options: Live2DSceneRendererPlug
             standaloneRecords.delete(key)
           }
         }
+        throwProjectionFailures(failures)
       }, { subscribe: false })
 
       const unregisterCharacter = registerSceneCharacterVisualRenderer(context.scene.host, {
@@ -365,19 +333,27 @@ export function createLive2DSceneRendererPlugin(options: Live2DSceneRendererPlug
           if (!resolved) {
             return
           }
-          const visualNode = scene.host.nodes.createNode('live2d-character', { parent: characterNode, name: character.id })
+          const key = `character:${character.id}`
+          let record = characterRecords.get(key)
+          if (record?.parent !== characterNode) {
+            await disposeRecord(record, false)
+            record = {
+              node: scene.host.nodes.createNode('live2d-character', { parent: characterNode, name: character.id }),
+              parent: characterNode,
+            }
+            characterRecords.set(key, record)
+          }
           const size = projectSceneCharacterDynamicNodeTransform(
             resolved,
             scene,
-            visualNode,
+            record.node,
             boxSize ?? options.defaultCharacterSize,
           )
           await mountOrUpdateTarget(
             scene,
             characterRecords,
-            `character:${character.id}`,
-            visualNode,
-            undefined,
+            key,
+            record.node,
             'character',
             character.id,
             {
@@ -464,17 +440,18 @@ export async function loadLive2DBundle(
 ): Promise<Live2DSceneBundleData> {
   const packages = collectSceneDynamicPackageCandidates(source, extraPackages)
   const candidateTypes = collectSceneDynamicAssetTypes(source.assetType)
-  const manifestJson = await getSceneJsonMatch(assets, candidateTypes, source.model, packages, 'Live2D')
+  const reader = createSceneBundleReader(assets, packages, 'Live2D')
+  const manifestJson = await reader.json(candidateTypes, source.model)
   const manifest = parseLive2DModel3Manifest(manifestJson)
 
   const mocPath = resolveModelRelativeAssetPath(source.model, manifest.moc)
-  const mocMatch = await getSceneAssetMatch(assets, candidateTypes, mocPath, packages, 'Live2D')
+  const mocMatch = await reader.asset(candidateTypes, mocPath)
   const prioritizedTypes = prioritizeSceneDynamicAssetTypes(mocMatch.type, candidateTypes)
 
   const textures = await Promise.all(
     manifest.textures.map(async (rel) => {
       const path = resolveModelRelativeAssetPath(source.model, rel)
-      const loaded = await getSceneAssetMatch(assets, prioritizedTypes, path, packages, 'Live2D')
+      const loaded = await reader.asset(prioritizedTypes, path)
       return {
         path,
         bytes: loaded.asset.data,
@@ -484,21 +461,21 @@ export async function loadLive2DBundle(
   )
 
   const physicsJson = manifest.physics
-    ? await getSceneJsonMatch(assets, prioritizedTypes, resolveModelRelativeAssetPath(source.model, manifest.physics), packages, 'Live2D')
+    ? await reader.json(prioritizedTypes, resolveModelRelativeAssetPath(source.model, manifest.physics))
     : undefined
   const poseJson = manifest.pose
-    ? await getSceneJsonMatch(assets, prioritizedTypes, resolveModelRelativeAssetPath(source.model, manifest.pose), packages, 'Live2D')
+    ? await reader.json(prioritizedTypes, resolveModelRelativeAssetPath(source.model, manifest.pose))
     : undefined
 
   const expressions: Record<string, unknown> = {}
   for (const [name, rel] of Object.entries(manifest.expressions)) {
-    expressions[name] = await getSceneJsonMatch(assets, prioritizedTypes, resolveModelRelativeAssetPath(source.model, rel), packages, 'Live2D')
+    expressions[name] = await reader.json(prioritizedTypes, resolveModelRelativeAssetPath(source.model, rel))
   }
 
   const motions: Record<string, unknown[]> = {}
   for (const [group, refs] of Object.entries(manifest.motions)) {
     motions[group] = await Promise.all(
-      refs.map(async ref => getSceneJsonMatch(assets, prioritizedTypes, resolveModelRelativeAssetPath(source.model, ref.file), packages, 'Live2D')),
+      refs.map(async ref => reader.json(prioritizedTypes, resolveModelRelativeAssetPath(source.model, ref.file))),
     )
   }
 
@@ -511,6 +488,7 @@ export async function loadLive2DBundle(
     ...(poseJson !== undefined ? { poseJson } : {}),
     expressions,
     motions,
+    contentHash: reader.contentHash(),
   }
 }
 

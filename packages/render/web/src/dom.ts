@@ -1,11 +1,9 @@
-import type { AssetType } from '@quajs/assets'
 import type { QuaViewProjection, RendererPlugin } from '@quajs/render-core'
 import type { RendererActions } from './actions'
-import type { WebAssetTargetPackageId, WebAssetUrlState } from './assets'
 import type { QuaWebRendererOptions, QuaWebRendererSnapshot } from './controller'
 import type { StageContainerSize, StageRenderPlane } from './layout'
-import { bindWebVideoElementSource, WebAssetUrlHandle } from './assets'
 import { QuaWebRendererController } from './controller'
+import { WebLayerAssets } from './layer-assets'
 import { sortRendererLayers } from './layers'
 import { observeStageViewportEnvironment, readCssSafeAreaInsets, readDevicePixelRatio, rendererRootStyle, resolveStageLayout, stageContentStyle, stageFrameStyle, stagePlaneStyle, stageSafeAreaStyle, stageSceneStyle, stageViewportStyle } from './layout'
 import { projectStageMotion, stageMotionVars } from './projection'
@@ -18,13 +16,8 @@ export interface QuaWebDomLayerContext {
   document: Document
   view: Readonly<QuaViewProjection>
   actions: RendererActions
-  bindAssetUrl: (element: HTMLImageElement | HTMLVideoElement | HTMLAudioElement, type: AssetType, name: string | undefined, attribute?: 'src' | 'poster', targetPackageId?: WebAssetTargetPackageId) => void
-  watchAssetUrl: (
-    type: AssetType,
-    name: string | undefined,
-    onChange: (state: Readonly<WebAssetUrlState>) => void,
-    targetPackageId?: WebAssetTargetPackageId,
-  ) => () => void
+  bindAssetUrl: WebLayerAssets['bindAssetUrl']
+  watchAssetUrl: WebLayerAssets['watchAssetUrl']
 }
 
 export interface QuaWebDomRendererLayer {
@@ -51,9 +44,11 @@ export class QuaWebDomRenderer {
   readonly controller: QuaWebRendererController
 
   private readonly root: HTMLElement
-  private readonly layers: readonly QuaWebDomRendererLayer[]
-  private readonly assetHandles: WebAssetUrlHandle[] = []
-  private layerNodes = new Map<string, Node>()
+  private readonly pluginLayers: readonly QuaWebDomRendererLayer[]
+  private runtimePlugins: readonly RendererPlugin[] = []
+  private layers: readonly QuaWebDomRendererLayer[]
+  private readonly layerAssets: WebLayerAssets
+  private layerNodes = new Map<QuaWebDomRendererLayer, Node>()
   private scenePlaneNode?: HTMLElement
   private animationFrame?: number
   private animationTimeout?: ReturnType<typeof setTimeout>
@@ -67,15 +62,16 @@ export class QuaWebDomRenderer {
       getStageElement: () => this.root.querySelector<HTMLElement>('.qua-stage'),
     })
     const rendererPlugins = [capturePlugin, ...(options.plugins || [])]
-    const domPlugins = rendererPlugins.filter((plugin): plugin is QuaWebDomRendererPlugin => 'layers' in plugin)
     this.controller = new QuaWebRendererController({
       ...options,
       plugins: rendererPlugins,
     })
+    this.layerAssets = new WebLayerAssets(() => this.controller.getAssets())
     this.root = this.getDocument().createElement('div')
     this.root.className = options.unstyled ? 'qua-renderer qua-renderer--unstyled' : 'qua-renderer'
     applyStyles(this.root, rendererRootStyle())
-    this.layers = sortRendererLayers(domPlugins.flatMap(plugin => plugin.layers || []))
+    this.pluginLayers = collectLayers(rendererPlugins)
+    this.layers = sortRendererLayers(this.pluginLayers)
   }
 
   async mount(): Promise<void> {
@@ -105,7 +101,7 @@ export class QuaWebDomRenderer {
     this.viewportEnvironmentDisposer?.()
     this.viewportEnvironmentDisposer = undefined
     this.scenePlaneNode = undefined
-    this.disposeAssetHandles()
+    this.layerAssets.release()
     this.disposeRetiredLayers(this.layerNodes)
     this.layerNodes.clear()
     this.root.replaceChildren()
@@ -118,9 +114,10 @@ export class QuaWebDomRenderer {
       return
     }
 
+    this.syncRuntimeLayers()
     const previous = this.layerNodes
     this.layerNodes = new Map()
-    this.disposeAssetHandles()
+    this.layerAssets.release()
     this.scenePlaneNode = undefined
     this.root.textContent = ''
     const document = this.getDocument()
@@ -189,17 +186,17 @@ export class QuaWebDomRenderer {
       document,
       view: snapshot.view,
       actions: snapshot.actions,
-      bindAssetUrl: (element, type, name, attribute = 'src', targetPackageId) => this.bindAssetUrl(element, type, name, attribute, targetPackageId),
-      watchAssetUrl: (type, name, onChange, targetPackageId) => this.watchAssetUrl(type, name, onChange, targetPackageId),
+      bindAssetUrl: this.layerAssets.bindAssetUrl,
+      watchAssetUrl: this.layerAssets.watchAssetUrl,
     }
 
     for (const layer of this.layers) {
       if (!snapshot.view.ui.visible && ['safe', 'overlay', 'screen'].includes(layer.plane || 'scene'))
         continue
       try {
-        const node = layer.render(context, previous.get(layer.id))
+        const node = layer.render(context, previous.get(layer))
         if (node) {
-          this.layerNodes.set(layer.id, node)
+          this.layerNodes.set(layer, node)
           const targetPlane = this.resolveLayerPlane(layer, {
             scene: sceneContentPlane,
             subject: subjectPlane,
@@ -232,10 +229,21 @@ export class QuaWebDomRenderer {
     this.scheduleAnimationTick(snapshot)
   }
 
-  private disposeRetiredLayers(previous: ReadonlyMap<string, Node>, current?: ReadonlyMap<string, Node>): void {
-    for (const layer of this.layers) {
-      const old = previous.get(layer.id)
-      if (!layer.dispose || !old || old === current?.get(layer.id))
+  /** Runtime packages add and remove layers while the renderer is mounted. */
+  private syncRuntimeLayers(): void {
+    const plugins = this.controller.getRuntimePlugins()
+    if (plugins === this.runtimePlugins)
+      return
+    this.runtimePlugins = plugins
+    this.layers = sortRendererLayers([...this.pluginLayers, ...collectLayers(plugins)])
+  }
+
+  private disposeRetiredLayers(
+    previous: ReadonlyMap<QuaWebDomRendererLayer, Node>,
+    current?: ReadonlyMap<QuaWebDomRendererLayer, Node>,
+  ): void {
+    for (const [layer, old] of previous) {
+      if (!layer.dispose || old === current?.get(layer))
         continue
       try {
         layer.dispose(old)
@@ -279,62 +287,6 @@ export class QuaWebDomRenderer {
     }
   }
 
-  private bindAssetUrl(
-    element: HTMLImageElement | HTMLVideoElement | HTMLAudioElement,
-    type: AssetType,
-    name: string | undefined,
-    attribute: 'src' | 'poster',
-    targetPackageId?: WebAssetTargetPackageId,
-  ): void {
-    this.watchAssetUrl(type, name, (state) => {
-      if (element instanceof HTMLVideoElement && attribute === 'src') {
-        void bindWebVideoElementSource(element, state.url)
-        if (!state.url && state.error)
-          element.dispatchEvent(new Event('error'))
-        return
-      }
-      if (state.url) {
-        element.setAttribute(attribute, state.url)
-      }
-      else {
-        element.removeAttribute(attribute)
-        if (state.error && type === 'video' && attribute === 'src')
-          element.dispatchEvent(new Event('error'))
-      }
-    }, targetPackageId)
-  }
-
-  private watchAssetUrl(
-    type: AssetType,
-    name: string | undefined,
-    onChange: (state: Readonly<WebAssetUrlState>) => void,
-    targetPackageId?: WebAssetTargetPackageId,
-  ): () => void {
-    const handle = new WebAssetUrlHandle({
-      getAssets: () => this.controller.getAssets(),
-      getType: () => type,
-      getName: () => name,
-      getTargetPackageId: () => targetPackageId,
-      getRevision: () => this.controller.getSnapshot().assetRevision,
-      onChange,
-    })
-    this.assetHandles.push(handle)
-    void handle.load()
-    return () => {
-      handle.dispose({ defer: true })
-      const index = this.assetHandles.indexOf(handle)
-      if (index >= 0) {
-        this.assetHandles.splice(index, 1)
-      }
-    }
-  }
-
-  private disposeAssetHandles(): void {
-    while (this.assetHandles.length > 0) {
-      this.assetHandles.pop()?.dispose({ defer: true })
-    }
-  }
-
   private getDocument(): Document {
     return this.options.container.ownerDocument || document
   }
@@ -349,7 +301,7 @@ export class QuaWebDomRenderer {
     }
     const context = this.createLayerContext(snapshot)
     for (const layer of this.layers) {
-      const node = this.layerNodes.get(layer.id)
+      const node = this.layerNodes.get(layer)
       if (node && layer.update) {
         try {
           layer.update(context, node)
@@ -436,8 +388,8 @@ export class QuaWebDomRenderer {
       document: this.getDocument(),
       view: snapshot.view,
       actions: snapshot.actions,
-      bindAssetUrl: (element, type, name, attribute = 'src', targetPackageId) => this.bindAssetUrl(element, type, name, attribute, targetPackageId),
-      watchAssetUrl: (type, name, onChange, targetPackageId) => this.watchAssetUrl(type, name, onChange, targetPackageId),
+      bindAssetUrl: this.layerAssets.bindAssetUrl,
+      watchAssetUrl: this.layerAssets.watchAssetUrl,
     }
   }
 
@@ -468,6 +420,10 @@ export class QuaWebDomRenderer {
 
 export function createQuaWebDomRenderer(options: QuaWebDomRendererOptions): QuaWebDomRenderer {
   return new QuaWebDomRenderer(options)
+}
+
+function collectLayers(plugins: readonly RendererPlugin[]): QuaWebDomRendererLayer[] {
+  return plugins.flatMap(plugin => (plugin as QuaWebDomRendererPlugin).layers || [])
 }
 
 function applyStyles(element: HTMLElement, styles: Record<string, string | number>): void {

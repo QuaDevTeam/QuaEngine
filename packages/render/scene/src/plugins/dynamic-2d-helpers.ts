@@ -1,7 +1,8 @@
 import type { AssetData, AssetType, QuaAssets } from '@quajs/assets'
 import type { SceneHostNode, SceneHostTransform } from '@quajs/scene-host'
 import type { SceneRendererHostContext } from '../types'
-import { runtimePackageCandidatesFromMetadata } from '../utils'
+import { observeAssetReads, SceneAssetLookups } from '../asset-lookups'
+import { assetLookupScopes, runtimePackageCandidatesFromMetadata } from '../utils'
 
 export interface SceneDynamic2DSourceMetadata {
   assetType?: AssetType
@@ -80,7 +81,74 @@ export function isSceneAssetNotFound(error: unknown): boolean {
   return /not found/i.test(message)
 }
 
-export async function getSceneAssetMatch(
+/** Reads the files of one model and tells whether another read got the same ones. */
+export interface SceneBundleReader {
+  asset: (types: readonly AssetType[], name: string) => Promise<{ type: AssetType, asset: AssetData }>
+  json: (types: readonly AssetType[], name: string) => Promise<unknown>
+  /** Undefined when a file has no hash. */
+  contentHash: () => string | undefined
+}
+
+export function createSceneBundleReader(assets: QuaAssets, targetPackages: readonly string[] | undefined, label: string): SceneBundleReader {
+  const hashes = new Map<string, string | undefined>()
+  const read: SceneBundleReader['asset'] = async (types, name) => {
+    const match = await getSceneAssetMatch(assets, types, name, targetPackages, label)
+    hashes.set(name, match.asset.hash || undefined)
+    return match
+  }
+  return {
+    asset: read,
+    json: async (types, name) => JSON.parse(new TextDecoder().decode((await read(types, name)).asset.data)),
+    contentHash: () => [...hashes.values()].includes(undefined) ? undefined : JSON.stringify([...hashes].sort()),
+  }
+}
+
+/**
+ * Keeps loaded models. A model is read again when one of its files may have changed, and replaced
+ * only when one did, so callers can remount on a new object and otherwise leave the model running.
+ */
+export function createSceneBundleCache<T extends { contentHash?: string }>() {
+  interface Entry { bundle: Promise<T>, lookups: SceneAssetLookups }
+  const entries = new Map<string, Entry>()
+
+  function start(scene: SceneRendererHostContext, assets: QuaAssets, key: string, read: (assets: QuaAssets) => Promise<T>): Entry {
+    const previous = entries.get(key)
+    const lookups = new SceneAssetLookups()
+    const observed = observeAssetReads(assets, (type, name) => {
+      const revision = scene.trackAsset(type, name)
+      lookups.add(type, name, revision)
+      return revision
+    })
+    const bundle = read(observed).then(async (next) => {
+      const last = next.contentHash ? await previous?.bundle.catch(() => undefined) : undefined
+      return last && last.contentHash === next.contentHash ? last : next
+    })
+    const entry = { bundle, lookups }
+    entries.set(key, entry)
+    bundle.catch(() => {
+      if (entries.get(key) === entry)
+        entries.delete(key)
+    })
+    return entry
+  }
+
+  return {
+    clear: () => entries.clear(),
+    async load(scene: SceneRendererHostContext, assets: QuaAssets, key: string, read: (assets: QuaAssets) => Promise<T>): Promise<T> {
+      let entry = entries.get(key)
+      while (true) {
+        if (!entry?.lookups.isCurrent(scene.trackAsset))
+          entry = start(scene, assets, key, read)
+        const bundle = await entry.bundle
+        // An earlier render may have started this read, so its files are followed here as well.
+        if (entry.lookups.isCurrent(scene.trackAsset))
+          return bundle
+      }
+    },
+  }
+}
+
+async function getSceneAssetMatch(
   assets: QuaAssets,
   types: readonly AssetType[],
   name: string,
@@ -88,24 +156,10 @@ export async function getSceneAssetMatch(
   label: string,
 ): Promise<{ type: AssetType, asset: AssetData }> {
   let lastError: unknown
-  for (const type of types) {
-    if (targetPackages && targetPackages.length > 0) {
-      for (const candidate of targetPackages) {
-        try {
-          const asset = await assets.getAsset(type, name, { targetPackageId: candidate })
-          return { type, asset }
-        }
-        catch (error) {
-          if (!isSceneAssetNotFound(error)) {
-            throw error
-          }
-          lastError = error
-        }
-      }
-    }
-    else {
+  for (const candidate of assetLookupScopes(targetPackages)) {
+    for (const type of types) {
       try {
-        const asset = await assets.getAsset(type, name)
+        const asset = await assets.getAsset(type, name, candidate ? { targetPackageId: candidate } : undefined)
         return { type, asset }
       }
       catch (error) {
@@ -117,17 +171,6 @@ export async function getSceneAssetMatch(
     }
   }
   throw lastError instanceof Error ? lastError : new Error(`${label} asset not found: ${name}`)
-}
-
-export async function getSceneJsonMatch(
-  assets: QuaAssets,
-  types: readonly AssetType[],
-  name: string,
-  targetPackages: readonly string[] | undefined,
-  label: string,
-): Promise<unknown> {
-  const { asset } = await getSceneAssetMatch(assets, types, name, targetPackages, label)
-  return JSON.parse(new TextDecoder().decode(asset.data))
 }
 
 export function projectSceneDynamicTransform(

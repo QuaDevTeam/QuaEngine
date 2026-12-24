@@ -18,12 +18,14 @@ import {
   SpineRenderToLogicEvents,
 } from '@quajs/plugin-spine/contracts'
 import { registerSceneCharacterVisualRenderer } from '../projection'
+import { renderEach, throwProjectionFailures } from '../projection-failures'
 import { runtimePackageCandidatesFromMetadata } from '../utils'
 import { defineSceneRendererPlugin } from './core'
 import {
   collectSceneDynamicAssetTypes,
   collectSceneDynamicPackageCandidates,
-  getSceneAssetMatch,
+  createSceneBundleCache,
+  createSceneBundleReader,
   prioritizeSceneDynamicAssetTypes,
   projectSceneCharacterDynamicNodeTransform,
   projectSceneDynamicTransform,
@@ -44,12 +46,18 @@ export interface SpineSceneBundleData {
   atlasText: string
   pages: ReadonlyArray<{ name: string, path: string, bytes: Uint8Array, mimeType?: string }>
   premultipliedAlpha: boolean
+  /** Identifies the bytes the bundle was made from, when every file has a hash. */
+  contentHash?: string
 }
 
 interface SpineMountedRecord {
   node: SceneHostNode
   plane?: SpineStagePlane
-  sourceSig: string
+  /** The character node it was added to. */
+  parent?: SceneHostNode
+  sourceSig?: string
+  bundle?: SpineSceneBundleData
+  drawn?: string
   handle?: SceneHostSpineHandle
   disposeEnded?: () => void
 }
@@ -67,44 +75,9 @@ export function createSpineSceneRendererPlugin(options: SpineSceneRendererPlugin
       const standaloneRecords = new Map<string, SpineMountedRecord>()
       const characterRecords = new Map<string, SpineMountedRecord>()
       const completedPlaybackIds = new Set<string>()
-      const bundleCache = new Map<string, Promise<SpineSceneBundleData>>()
-      let cachedAssets: QuaAssets | undefined
-      let cachedAssetRevision = -1
+      const bundleCache = createSceneBundleCache<SpineSceneBundleData>()
       let warnedUnsupported = false
       let disposed = false
-
-      const clearBundleCacheIfStale = (scene: SceneRendererHostContext) => {
-        const rev = scene.getAssetRevision()
-        if (cachedAssets !== scene.assets || cachedAssetRevision !== rev) {
-          cachedAssets = scene.assets
-          cachedAssetRevision = rev
-          bundleCache.clear()
-        }
-      }
-
-      const loadBundleCached = (
-        scene: SceneRendererHostContext,
-        source: SpineAssetSource,
-        extraPackages: readonly string[],
-      ): Promise<SpineSceneBundleData> => {
-        if (!scene.assets) {
-          throw new Error('Scene renderer requires QuaAssets to load Spine skeletons.')
-        }
-        clearBundleCacheIfStale(scene)
-        const key = sourceSignature(source, extraPackages)
-        const existing = bundleCache.get(key)
-        if (existing) {
-          return existing
-        }
-        const pending = loadSpineBundle(scene.assets, source, extraPackages).catch((error) => {
-          if (bundleCache.get(key) === pending) {
-            bundleCache.delete(key)
-          }
-          throw error
-        })
-        bundleCache.set(key, pending)
-        return pending
-      }
 
       const warnUnsupportedOnce = (scene: SceneRendererHostContext, targetId: string) => {
         if (warnedUnsupported) {
@@ -160,7 +133,6 @@ export function createSpineSceneRendererPlugin(options: SpineSceneRendererPlugin
         records: Map<string, SpineMountedRecord>,
         recordKey: string,
         node: SceneHostNode,
-        plane: SpineStagePlane | undefined,
         targetKind: 'instance' | 'character',
         targetId: string,
         source: SpineAssetSource,
@@ -182,8 +154,8 @@ export function createSpineSceneRendererPlugin(options: SpineSceneRendererPlugin
         }
 
         const sig = sourceSignature(source, extraPackages)
-        const existing = records.get(recordKey)
-        const bundle = await loadBundleCached(scene, source, extraPackages)
+        const record = records.get(recordKey)!
+        const bundle = await bundleCache.load(scene, scene.assets, sig, assets => loadSpineBundle(assets, source, extraPackages))
         if (disposed) {
           return
         }
@@ -201,9 +173,12 @@ export function createSpineSceneRendererPlugin(options: SpineSceneRendererPlugin
           ...skeletonOptions,
         }
 
-        if (existing && existing.node === node && existing.sourceSig === sig && existing.handle) {
-          await existing.handle.update?.(fullOptions)
-          wireAnimationEnded(existing, targetKind, targetId)
+        const drawn = JSON.stringify(skeletonOptions)
+        if (record.handle && record.bundle === bundle) {
+          if (record.drawn !== drawn)
+            await record.handle.update?.(fullOptions)
+          record.drawn = drawn
+          wireAnimationEnded(record, targetKind, targetId)
           scene.host.nodes.setNodeMetadata?.(node, {
             spineId: targetId,
             spineSkeleton: source.skeleton,
@@ -213,23 +188,16 @@ export function createSpineSceneRendererPlugin(options: SpineSceneRendererPlugin
           return
         }
 
-        if (existing) {
-          await disposeRecord(existing, existing.node !== node && targetKind === 'instance')
-          records.delete(recordKey)
-        }
-
+        // Hosts know a skeleton by its id, so the old one goes before the new one arrives.
+        await disposeRecord(record, false)
         const handle = await spineHost.mountSkeleton(node, fullOptions)
         if (disposed) {
           await handle.dispose()
           return
         }
-        const record: SpineMountedRecord = {
-          node,
-          plane,
-          sourceSig: sig,
-          handle,
-        }
-        records.set(recordKey, record)
+        record.handle = handle
+        record.bundle = bundle
+        record.drawn = drawn
         wireAnimationEnded(record, targetKind, targetId)
         scene.host.nodes.setNodeMetadata?.(node, {
           spineId: targetId,
@@ -249,9 +217,9 @@ export function createSpineSceneRendererPlugin(options: SpineSceneRendererPlugin
           scene.getLayerNode(descriptor.id, descriptor.kind, descriptor.order)
         }
 
-        for (const instance of Object.values(projection?.instances || {})) {
+        const failures = await renderEach(Object.values(projection?.instances || {}), async (instance) => {
           if (instance.visible === false) {
-            continue
+            return
           }
           const projected = projectSpineInstance(instance, animations, now)
           const descriptor = PLANE_LAYERS.find(item => item.plane === projected.plane) || PLANE_LAYERS[2]
@@ -297,7 +265,6 @@ export function createSpineSceneRendererPlugin(options: SpineSceneRendererPlugin
             standaloneRecords,
             key,
             node,
-            projected.plane,
             'instance',
             projected.id,
             projected,
@@ -315,7 +282,7 @@ export function createSpineSceneRendererPlugin(options: SpineSceneRendererPlugin
               metadata: projected.metadata ? { ...projected.metadata } : undefined,
             },
           )
-        }
+        })
 
         for (const [key, record] of [...standaloneRecords.entries()]) {
           if (!activeKeys.has(key)) {
@@ -323,6 +290,7 @@ export function createSpineSceneRendererPlugin(options: SpineSceneRendererPlugin
             standaloneRecords.delete(key)
           }
         }
+        throwProjectionFailures(failures)
       }, { subscribe: false })
 
       const unregisterCharacter = registerSceneCharacterVisualRenderer(context.scene.host, {
@@ -337,19 +305,27 @@ export function createSpineSceneRendererPlugin(options: SpineSceneRendererPlugin
           if (!resolved) {
             return
           }
-          const visualNode = scene.host.nodes.createNode('spine-character', { parent: characterNode, name: character.id })
+          const key = `character:${character.id}`
+          let record = characterRecords.get(key)
+          if (record?.parent !== characterNode) {
+            await disposeRecord(record, false)
+            record = {
+              node: scene.host.nodes.createNode('spine-character', { parent: characterNode, name: character.id }),
+              parent: characterNode,
+            }
+            characterRecords.set(key, record)
+          }
           const size = projectSceneCharacterDynamicNodeTransform(
             resolved,
             scene,
-            visualNode,
+            record.node,
             boxSize ?? options.defaultCharacterSize,
           )
           await mountOrUpdateTarget(
             scene,
             characterRecords,
-            `character:${character.id}`,
-            visualNode,
-            undefined,
+            key,
+            record.node,
             'character',
             character.id,
             {
@@ -436,7 +412,8 @@ export async function loadSpineBundle(
 ): Promise<SpineSceneBundleData> {
   const packages = collectSceneDynamicPackageCandidates(source, extraPackages)
   const candidateTypes = collectSceneDynamicAssetTypes(source.assetType)
-  const skeletonMatch = await getSceneAssetMatch(assets, candidateTypes, source.skeleton, packages, 'Spine')
+  const reader = createSceneBundleReader(assets, packages, 'Spine')
+  const skeletonMatch = await reader.asset(candidateTypes, source.skeleton)
   const prioritizedTypes = prioritizeSceneDynamicAssetTypes(skeletonMatch.type, candidateTypes)
 
   const format: 'binary' | 'json' = /\.skel$/i.test(source.skeleton.trim()) ? 'binary' : 'json'
@@ -444,14 +421,14 @@ export async function loadSpineBundle(
   const skeletonText = format === 'json' ? decoder.decode(skeletonMatch.asset.data) : undefined
 
   const atlasPath = source.atlas || inferSpineAtlasPath(source.skeleton)
-  const atlasMatch = await getSceneAssetMatch(assets, prioritizedTypes, atlasPath, packages, 'Spine')
+  const atlasMatch = await reader.asset(prioritizedTypes, atlasPath)
   const atlasText = decoder.decode(atlasMatch.asset.data)
   const pageNames = parseSpineAtlasPages(atlasText)
 
   const pages = await Promise.all(
     pageNames.map(async (name) => {
       const path = resolveSpineRelativeAssetPath(atlasPath, name)
-      const loaded = await getSceneAssetMatch(assets, prioritizedTypes, path, packages, 'Spine')
+      const loaded = await reader.asset(prioritizedTypes, path)
       return {
         name,
         path,
@@ -470,6 +447,7 @@ export async function loadSpineBundle(
     atlasText,
     pages,
     premultipliedAlpha: source.premultipliedAlpha ?? false,
+    contentHash: reader.contentHash(),
   }
 }
 

@@ -9,6 +9,7 @@ import { createWebSavePreviewCapturePlugin, emptyView, QuaWebRendererController,
 import { computed, defineComponent, h, onBeforeUnmount, onErrorCaptured, onMounted, provide, readonly, ref, shallowRef, watch } from 'vue'
 import { QuaRendererContextKey } from '../context'
 import { sortRendererLayers } from '../plugins/core'
+import { collectRuntimeVueLayers } from '../plugins/shared/runtime-layers'
 import { QuaStage } from './QuaStage'
 
 export interface QuaRendererSlotProps {
@@ -63,7 +64,11 @@ export const QuaRenderer = defineComponent({
       runtimePluginLoader: props.runtimePluginLoader,
     })
     const snapshot = shallowRef(web.getSnapshot())
-    const rendererLayers = computed(() => sortRendererLayers(rendererLayerPlugins.value.flatMap(plugin => plugin.layers || [])))
+    const runtimePlugins = shallowRef(web.getRuntimePlugins())
+    const rendererLayers = computed(() => sortRendererLayers([
+      ...rendererLayerPlugins.value.flatMap(plugin => plugin.layers || []),
+      ...collectRuntimeVueLayers(runtimePlugins.value),
+    ]))
     const rendererLayerIds = computed(() => rendererLayers.value.map(layer => layer.id))
     let stopPipelineWatch: (() => void) | undefined
     let stopAssetWatch: (() => void) | undefined
@@ -95,8 +100,13 @@ export const QuaRenderer = defineComponent({
     })
 
     onMounted(async () => {
-      unsubscribeSnapshot = web.subscribe(nextSnapshot => snapshot.value = nextSnapshot)
-      stopPipelineWatch = watch(pipeline, currentPipeline => web.setPipeline(requirePipeline(currentPipeline)), { immediate: true })
+      unsubscribeSnapshot = web.subscribe((nextSnapshot) => {
+        snapshot.value = nextSnapshot
+        runtimePlugins.value = web.getRuntimePlugins()
+      })
+      stopPipelineWatch = watch(pipeline, (currentPipeline) => {
+        void web.setPipeline(requirePipeline(currentPipeline)).catch(error => reportVueError(error, 'vue-renderer:pipeline'))
+      }, { immediate: true })
       stopAssetWatch = watch(assets, currentAssets => web.setAssets(currentAssets), { immediate: true })
       await web.start().catch((error) => {
         reportVueError(error, 'vue-renderer:start')

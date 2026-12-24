@@ -1,6 +1,6 @@
 import type { AssetData, AssetType, QuaAssets } from '@quajs/assets'
 import type { QuaViewProjection, ViewCharacterProjection } from '@quajs/render-core'
-import { getAssetWithTargetPackages, getJSONWithTargetPackages, runtimePackageCandidatesFromMetadata } from '../assets'
+import { assetLookupScopes, runtimePackageCandidatesFromMetadata } from '../assets'
 
 export interface Dynamic2DSourceMetadata {
   assetType?: AssetType
@@ -100,16 +100,18 @@ export async function loadFirstDynamicAssetMatch(
   label: string,
 ): Promise<{ type: AssetType, asset: AssetData }> {
   let lastError: unknown
-  for (const type of types) {
-    try {
-      const asset = await getAssetWithTargetPackages(assets, type, name, targetPackages)
-      return { type, asset }
-    }
-    catch (error) {
-      if (!isDynamicAssetNotFound(error)) {
-        throw error
+  for (const candidate of assetLookupScopes(targetPackages)) {
+    for (const type of types) {
+      try {
+        const asset = await assets.getAsset(type, name, candidate ? { targetPackageId: candidate } : undefined)
+        return { type, asset }
       }
-      lastError = error
+      catch (error) {
+        if (!isDynamicAssetNotFound(error)) {
+          throw error
+        }
+        lastError = error
+      }
     }
   }
   throw lastError instanceof Error ? lastError : new Error(`${label} asset not found: ${name}`)
@@ -123,15 +125,17 @@ export async function loadFirstDynamicJsonMatch(
   label: string,
 ): Promise<unknown> {
   let lastError: unknown
-  for (const type of types) {
-    try {
-      return await getJSONWithTargetPackages(assets, type, name, targetPackages)
-    }
-    catch (error) {
-      if (!isDynamicAssetNotFound(error)) {
-        throw error
+  for (const candidate of assetLookupScopes(targetPackages)) {
+    for (const type of types) {
+      try {
+        return await assets.getJSON(type, name, candidate ? { targetPackageId: candidate } : undefined)
       }
-      lastError = error
+      catch (error) {
+        if (!isDynamicAssetNotFound(error)) {
+          throw error
+        }
+        lastError = error
+      }
     }
   }
   throw lastError instanceof Error ? lastError : new Error(`${label} JSON asset not found: ${name}`)

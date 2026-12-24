@@ -30,9 +30,6 @@ export function createAudioWebRendererPlugin(options: AudioWebRendererPluginOpti
       context.addDisposer(context.onLogicToRender(LogicToRenderEvents.VIEW_UPDATE, () => {
         void controller?.sync()
       }))
-      context.addDisposer(context.onLogicToRender(LogicToRenderEvents.ASSET_CHANGED, () => {
-        void controller?.sync()
-      }))
       void controller.sync()
     },
     async destroy() {

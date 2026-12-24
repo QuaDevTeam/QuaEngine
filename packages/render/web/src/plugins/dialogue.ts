@@ -86,10 +86,23 @@ function renderDialogueLayer(
 }
 
 function renderDialogueContent(context: QuaWebDomLayerContext, box: HTMLElement, dialogue: ViewDialogueProjection): void {
-  box.textContent = ''
-  if (dialogue.avatar) {
+  const avatarKey = dialogue.avatar && JSON.stringify([dialogue.avatar.type, dialogue.avatar.name, runtimePackageCandidatesFromDialogueAvatar(dialogue.avatar)])
+  const shownAvatar = Array.from(box.children).find((child): child is HTMLImageElement => child.classList.contains('qua-dialogue-avatar'))
+  if (shownAvatar && avatarKey && shownAvatar.dataset.dialogueAvatarKey === avatarKey) {
+    // Animation frames update the same box; its avatar is already bound.
+    for (const child of Array.from(box.childNodes)) {
+      if (child !== shownAvatar)
+        child.remove()
+    }
+    shownAvatar.alt = dialogue.avatar?.alt || dialogue.characterName || ''
+  }
+  else {
+    box.textContent = ''
+  }
+  if (dialogue.avatar && !box.firstChild) {
     const avatar = context.document.createElement('img')
     avatar.className = 'qua-dialogue-avatar'
+    avatar.dataset.dialogueAvatarKey = avatarKey
     avatar.alt = dialogue.avatar.alt || dialogue.characterName || ''
     avatar.setAttribute('data-dialogue-avatar-type', dialogue.avatar.type || 'images')
     avatar.setAttribute('data-dialogue-avatar-name', dialogue.avatar.name)

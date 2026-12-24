@@ -52,7 +52,9 @@ Resource resolution preserves logical IDs and QPK package provenance from
 projections, sprite/UI metadata, backlog voice and feature assets. The generated
 project imports media through Quack hybrid output and keeps structured content
 in QPK. Its static-only runtime does not dynamically import arbitrary JS or
-renderer plugins.
+renderer plugins. Backgrounds, characters and avatars keep their nodes between
+renders and reload only for asset changes that can affect them. See the
+[scene renderer](../scene/README.md) for the rules custom visuals follow.
 
 Concrete Creator 3.8.8 runtime support is documented in
 [`@quajs/cocos-host`](../../platform/cocos-host/README.md). Audio gain, EQ,

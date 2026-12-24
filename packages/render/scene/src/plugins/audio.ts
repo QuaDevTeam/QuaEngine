@@ -12,8 +12,12 @@ export function createAudioSceneRendererPlugin() {
       const busAutomationStarts = new Map<string, { signature?: string, startedAt: number }>()
 
       const project = createSceneProjectionTask(context, 'audio', async (scene) => {
-        await renderSceneAudio(scene, { busAutomationStarts })
-        schedule()
+        try {
+          await renderSceneAudio(scene, { busAutomationStarts })
+        }
+        finally {
+          schedule()
+        }
       })
       function sync() {
         void project()

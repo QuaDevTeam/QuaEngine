@@ -35,7 +35,6 @@ export function useUiControlSkin(options: UseUiControlSkinOptions) {
     getType: () => 'images',
     getName: () => skinProjection.value?.active.asset,
     getTargetPackageId: () => skinTargetPackageId.value,
-    getRevision: () => assetRevision.value,
     onChange: (state) => {
       skinAssetUrl.value = state.url
       skinAssetLoading.value = state.loading

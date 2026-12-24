@@ -7,6 +7,7 @@ import {
   emitAudioRenderToLogic,
 } from '@quajs/plugin-audio/contracts'
 import { onRenderToLogic, RenderToLogicEvents } from '@quajs/render-core'
+import { subscribeWebAssetChanges } from './assets'
 import { registerAudioPlayback } from './audio-playback'
 import { WebAudioAudioRuntime } from './audio-runtime'
 import { projectAudioProjection } from './projection'
@@ -27,6 +28,7 @@ export class WebAudioRendererController {
   private readonly autoUnlock: boolean
   private readonly unlockEvents: readonly (keyof DocumentEventMap)[]
   private subscribedAssets?: QuaAssets
+  private unsubscribeAssets?: () => void
   private stopAdvanceSubscription?: () => void
   private animationFrame?: number
   private animationTimeout?: ReturnType<typeof setTimeout>
@@ -178,12 +180,13 @@ export class WebAudioRendererController {
     }
 
     this.cleanupAssetSubscription()
-    currentAssets?.on('asset:changed', this.handleAssetChange)
+    this.unsubscribeAssets = currentAssets && subscribeWebAssetChanges(currentAssets, this.handleAssetChange)
     this.subscribedAssets = currentAssets
   }
 
   private cleanupAssetSubscription(): void {
-    this.subscribedAssets?.off('asset:changed', this.handleAssetChange)
+    this.unsubscribeAssets?.()
+    this.unsubscribeAssets = undefined
     this.subscribedAssets = undefined
   }
 

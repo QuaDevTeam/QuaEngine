@@ -1,7 +1,8 @@
-import type { AssetData, AssetType, LoadAssetOptions, QuaAssets } from '@quajs/assets'
+import type { AssetChange, AssetData, AssetType, LoadAssetOptions, QuaAssets } from '@quajs/assets'
 import type { QuaLixVideoElementAttachment } from '@quajs/qualix/web'
+import { isAssetAffectedByChange } from '@quajs/assets'
 import { createObjectURL, revokeObjectURL } from '@quajs/assets-web'
-import { isQuaAudioPayload } from '@quajs/quaaudio'
+import { isQuaAudioPayload, isQuaAudioPointer } from '@quajs/quaaudio'
 import { resolveQuaAudioToWavBytes } from '@quajs/quaaudio/assets'
 import { isQuaLix } from '@quajs/qualix/header'
 import { attachQuaLixToVideoElement } from '@quajs/qualix/web'
@@ -19,18 +20,23 @@ export interface WebAssetUrlHandleOptions {
   getType: () => AssetType
   getName: () => string | undefined
   getTargetPackageId?: () => WebAssetTargetPackageId | undefined
-  getRevision?: () => number | string | undefined
   onChange?: (state: Readonly<WebAssetUrlState>) => void
 }
 
 export interface WebAssetUrlDisposeOptions {
   defer?: boolean
+  /** Do not report the cleared URL, for a consumer that rebinds the same element. */
+  silent?: boolean
 }
 
 interface CachedAssetUrl {
   url: string
   refs: number
   estimatedBytes: number
+  /** Content identity, when the asset source provides one. */
+  identity?: string
+  /** The asset may have changed since it was read; keep showing it until that is checked. */
+  stale: boolean
   revokeTimer?: ReturnType<typeof setTimeout>
 }
 
@@ -45,10 +51,25 @@ const ASSET_URL_REVOKE_GRACE_MS = 250
 const MAX_IDLE_URLS = 16
 const MAX_IDLE_BYTES = 32 * 1024 * 1024
 const MAX_ASSET_READS = 4
+const MAX_JSON_ENTRIES = 64
 interface PendingRead {
   consumers: Array<() => boolean>
   promise: Promise<AssetData | undefined>
   run: () => void
+}
+interface AssetChangeHub {
+  /** Changes so far. Reads that began before the latest one may hold outdated bytes. */
+  revision: number
+  listeners: Set<(change: AssetChange) => void>
+  seen: WeakSet<object>
+  /** Lookups that found nothing. A render should not repeat them until an asset change can help. */
+  missing: Map<string, Error>
+  json: Map<string, CachedJson>
+  unsubscribe: () => void
+}
+interface CachedJson {
+  value: unknown
+  current: boolean
 }
 interface AssetReadQueue {
   active: number
@@ -57,7 +78,118 @@ interface AssetReadQueue {
 }
 const assetReads = new WeakMap<QuaAssets, AssetReadQueue>()
 const assetUrlCache = new WeakMap<QuaAssets, Map<string, CachedAssetUrl>>()
+const assetChangeHubs = new WeakMap<QuaAssets, AssetChangeHub>()
 const qualixBytesByUrl = new Map<string, Uint8Array>()
+
+/**
+ * Listen for asset changes after cached URLs that they affect were marked for a
+ * new read. Listeners can therefore reload everything they show: unaffected
+ * assets keep their URL and are not read again.
+ */
+export function subscribeWebAssetChanges(assets: QuaAssets, listener: (change: AssetChange) => void): () => void {
+  let hub = assetChangeHubs.get(assets)
+  if (!hub) {
+    const receive = (change: AssetChange) => publishWebAssetChange(assets, change)
+    assets.on?.('asset:changed', receive)
+    hub = { revision: 0, listeners: new Set(), seen: new WeakSet(), missing: new Map(), json: new Map(), unsubscribe: () => assets.off?.('asset:changed', receive) }
+    assetChangeHubs.set(assets, hub)
+  }
+  const current = hub
+  current.listeners.add(listener)
+  return () => {
+    current.listeners.delete(listener)
+    if (current.listeners.size === 0 && assetChangeHubs.get(assets) === current) {
+      current.unsubscribe()
+      assetChangeHubs.delete(assets)
+    }
+  }
+}
+
+/**
+ * Handle a change the pipeline forwarded. The engine forwards the same object
+ * the local assets emit, so a change already handled here is not handled twice.
+ */
+export function publishWebAssetChange(assets: QuaAssets, payload: unknown): void {
+  const hub = assetChangeHubs.get(assets)
+  if (!hub)
+    return
+  if (payload && typeof payload === 'object') {
+    if (hub.seen.has(payload))
+      return
+    hub.seen.add(payload)
+  }
+  const change = isAssetChange(payload)
+    ? payload
+    : { type: 'changed', assetId: 'unknown', timestamp: Date.now() } satisfies AssetChange
+  hub.revision += 1
+  const isAffected = (key: string) => {
+    const { type, name } = JSON.parse(key) as { type: AssetType, name: string }
+    return isAssetAffectedByChange(change, type, name)
+  }
+  for (const [key, entry] of assetUrlCache.get(assets) || []) {
+    if (isAffected(key))
+      entry.stale = true
+  }
+  for (const [key, entry] of hub.json) {
+    if (isAffected(key))
+      entry.current = false
+  }
+  for (const key of [...hub.missing.keys()]) {
+    if (isAffected(key))
+      hub.missing.delete(key)
+  }
+  for (const listener of [...hub.listeners])
+    listener(change)
+}
+
+/** A JSON asset loaded earlier. `current` is false once it may have changed. */
+export function peekWebAssetJson<T>(
+  assets: QuaAssets,
+  type: AssetType,
+  name: string,
+  targetPackageId?: WebAssetTargetPackageId,
+): { value: T | undefined, current: boolean } | undefined {
+  return assetChangeHubs.get(assets)?.json.get(createAssetUrlCacheKey(type, name, targetPackageId)) as { value: T | undefined, current: boolean } | undefined
+}
+
+/** Load a JSON asset for repeated renders. Resolves to `undefined` when it cannot be read. */
+export async function loadWebAssetJson<T>(
+  assets: QuaAssets,
+  type: AssetType,
+  name: string,
+  targetPackageId?: WebAssetTargetPackageId,
+): Promise<T | undefined> {
+  const hub = assetChangeHubs.get(assets)
+  const revision = hub?.revision
+  const key = createAssetUrlCacheKey(type, name, targetPackageId)
+  let value: T | undefined
+  let known = true
+  try {
+    value = await getJSONWithTargetPackages<T>(assets, type, name, targetPackageId)
+  }
+  catch (error) {
+    known = isAssetNotFoundError(error)
+  }
+  if (hub && known && hub === assetChangeHubs.get(assets)) {
+    hub.json.delete(key)
+    hub.json.set(key, { value, current: hub.revision === revision })
+    if (hub.json.size > MAX_JSON_ENTRIES)
+      hub.json.delete(hub.json.keys().next().value!)
+  }
+  return value
+}
+
+function isAssetChange(value: unknown): value is AssetChange {
+  return Boolean(value && typeof value === 'object' && typeof (value as { assetId?: unknown }).assetId === 'string')
+}
+
+/**
+ * Identifies an asset's bytes, or `undefined` when they cannot be compared. A
+ * pointer into a solid audio bank says nothing about the audio stored there.
+ */
+export function assetContentIdentity(asset: Readonly<AssetData>): string | undefined {
+  return asset.hash && !isQuaAudioPointer(asset.data) ? asset.hash : undefined
+}
 
 interface ActiveVideoBinding {
   url?: string
@@ -159,15 +291,10 @@ export async function getAssetWithTargetPackages(
   targetPackageId?: WebAssetTargetPackageId,
   options: Omit<LoadAssetOptions, 'targetPackageId'> = {},
 ): Promise<AssetData> {
-  const candidates = normalizeTargetPackageIds(targetPackageId)
-  if (candidates.length === 0) {
-    return await assets.getAsset(type, name, options)
-  }
-
   let lastNotFound: unknown
-  for (const candidate of candidates) {
+  for (const candidate of assetLookupScopes(targetPackageId)) {
     try {
-      return await assets.getAsset(type, name, { ...options, targetPackageId: candidate })
+      return await assets.getAsset(type, name, candidate ? { ...options, targetPackageId: candidate } : options)
     }
     catch (caught) {
       if (!isAssetNotFoundError(caught)) {
@@ -187,15 +314,10 @@ export async function getJSONWithTargetPackages<T = unknown>(
   targetPackageId?: WebAssetTargetPackageId,
   options: Omit<LoadAssetOptions, 'targetPackageId'> = {},
 ): Promise<T> {
-  const candidates = normalizeTargetPackageIds(targetPackageId)
-  if (candidates.length === 0) {
-    return await assets.getJSON<T>(type, name, options)
-  }
-
   let lastNotFound: unknown
-  for (const candidate of candidates) {
+  for (const candidate of assetLookupScopes(targetPackageId)) {
     try {
-      return await assets.getJSON<T>(type, name, { ...options, targetPackageId: candidate })
+      return await assets.getJSON<T>(type, name, candidate ? { ...options, targetPackageId: candidate } : options)
     }
     catch (caught) {
       if (!isAssetNotFoundError(caught)) {
@@ -234,27 +356,36 @@ export class WebAssetUrlHandle {
       this.options.getType(),
       assetName,
       this.options.getTargetPackageId?.(),
-      this.options.getRevision?.(),
     )
     const cached = getCachedAssetUrl(assets, cacheKey)
     if (cached) {
       this.useCachedAssetUrl(assets, cacheKey, cached)
+      if (!cached.stale)
+        return
+    }
+    const missing = assetChangeHubs.get(assets)?.missing.get(cacheKey)
+    if (missing) {
+      this.fail(missing)
       return
     }
 
-    this.state = {
-      url: this.state.url,
-      loading: true,
+    if (!this.state.loading) {
+      this.state = {
+        url: this.state.url,
+        loading: true,
+      }
+      this.notify()
     }
-    this.notify()
 
+    const revision = assetChangeHubs.get(assets)?.revision
     try {
       const type = this.options.getType()
       const packages = this.options.getTargetPackageId?.()
-      let asset = await readSharedAsset(assets, cacheKey, () => getAssetWithTargetPackages(assets, type, assetName, packages), () => currentRequestId === this.requestId)
+      let asset = await readSharedAsset(assets, `${revision ?? 0}:${cacheKey}`, () => getAssetWithTargetPackages(assets, type, assetName, packages), () => currentRequestId === this.requestId)
       if (!asset || currentRequestId !== this.requestId) {
         return
       }
+      const identity = assetContentIdentity(asset)
       if (type === 'audio' && isQuaAudioPayload(asset.data)) {
         const wavBytes = await resolveQuaAudioToWavBytes(asset.data, {
           loadDataAsset: async (dataAssetName) => {
@@ -272,26 +403,33 @@ export class WebAssetUrlHandle {
           mimeType: 'audio/wav',
         }
       }
+      const upToDate = assetChangeHubs.get(assets)?.revision === revision
       const nextCached = getCachedAssetUrl(assets, cacheKey)
-      if (nextCached) {
-        this.useCachedAssetUrl(assets, cacheKey, nextCached)
-      }
-      else {
-        this.useCachedAssetUrl(assets, cacheKey, createCachedAssetUrl(assets, cacheKey, asset))
-      }
+      if (nextCached?.stale && upToDate && identity !== undefined && nextCached.identity === identity)
+        nextCached.stale = false
+      this.useCachedAssetUrl(assets, cacheKey, nextCached && !nextCached.stale
+        ? nextCached
+        : createCachedAssetUrl(assets, cacheKey, asset, identity, !upToDate))
     }
     catch (caught) {
       if (currentRequestId === this.requestId) {
-        // A failed replacement (including an unloaded package) must not pin the
-        // old image indefinitely under the identity of the requested resource.
-        this.releaseActive({ defer: false })
-        this.state = {
-          loading: false,
-          error: caught instanceof Error ? caught : new Error(String(caught)),
-        }
-        this.notify()
+        if (cached?.stale)
+          forgetCachedAssetUrl(assets, cacheKey, cached)
+        const error = caught instanceof Error ? caught : new Error(String(caught))
+        const hub = assetChangeHubs.get(assets)
+        if (hub?.revision === revision && isAssetNotFoundError(caught))
+          hub?.missing.set(cacheKey, error)
+        this.fail(error)
       }
     }
+  }
+
+  private fail(error: Error): void {
+    // A failed replacement (including an unloaded package) must not pin the
+    // old image indefinitely under the identity of the requested resource.
+    this.releaseActive({ defer: false })
+    this.state = { loading: false, error }
+    this.notify()
   }
 
   revoke(): void {
@@ -309,12 +447,14 @@ export class WebAssetUrlHandle {
     this.requestId += 1
     this.releaseActive({ defer: options.defer === true })
     this.state = { loading: false }
-    this.notify()
+    if (!options.silent)
+      this.notify()
   }
 
   private useCachedAssetUrl(assets: QuaAssets, key: string, entry: CachedAssetUrl): void {
+    const state = { url: entry.url, loading: entry.stale }
     if (this.active?.assets === assets && this.active.key === key && this.active.entry === entry) {
-      this.state = { url: entry.url, loading: false }
+      this.state = state
       this.notify()
       return
     }
@@ -322,7 +462,7 @@ export class WebAssetUrlHandle {
     const previous = this.active
     retainCachedAssetUrl(entry)
     this.active = { assets, key, entry }
-    this.state = { url: entry.url, loading: false }
+    this.state = state
     this.notify()
     releaseCachedAssetUrl(previous, { defer: true })
   }
@@ -347,10 +487,8 @@ function createAssetUrlCacheKey(
   type: AssetType,
   name: string,
   targetPackageId: WebAssetTargetPackageId | undefined,
-  revision: number | string | undefined,
 ): string {
   return JSON.stringify({
-    revision: revision ?? 0,
     type,
     name,
     targetPackageIds: normalizeTargetPackageIds(targetPackageId),
@@ -370,7 +508,7 @@ function getCachedAssetUrl(assets: QuaAssets, key: string): CachedAssetUrl | und
   return assetUrlCache.get(assets)?.get(key)
 }
 
-function createCachedAssetUrl(assets: QuaAssets, key: string, asset: AssetData): CachedAssetUrl {
+function createCachedAssetUrl(assets: QuaAssets, key: string, asset: AssetData, identity: string | undefined, stale: boolean): CachedAssetUrl {
   const width = Number(asset.mediaMetadata?.width)
   const height = Number(asset.mediaMetadata?.height)
   const pixels = width * height
@@ -383,9 +521,22 @@ function createCachedAssetUrl(assets: QuaAssets, key: string, asset: AssetData):
       : new Uint8Array(asset.data)
     qualixBytesByUrl.set(url, bytes)
   }
-  const entry = { url, refs: 0, estimatedBytes: asset.data.byteLength + decoded }
+  const entry: CachedAssetUrl = { url, refs: 0, estimatedBytes: asset.data.byteLength + decoded, identity, stale }
+  const replaced = getCachedAssetUrl(assets, key)
+  if (replaced)
+    forgetCachedAssetUrl(assets, key, replaced)
   getAssetUrlCache(assets).set(key, entry)
   return entry
+}
+
+/** Stop offering an entry to new users. Whoever still shows it releases its URL. */
+function forgetCachedAssetUrl(assets: QuaAssets, key: string, entry: CachedAssetUrl): void {
+  const cache = assetUrlCache.get(assets)
+  if (cache?.get(key) !== entry)
+    return
+  cache.delete(key)
+  if (entry.refs === 0)
+    releaseCachedAssetUrl({ assets, key, entry }, { defer: true })
 }
 
 function retainCachedAssetUrl(entry: CachedAssetUrl): void {
@@ -448,6 +599,11 @@ function releaseCachedAssetUrl(
     }
     revoke()
   }
+}
+
+/** Named packages first, then an unscoped lookup, so packages can reuse base game assets without bundling them. */
+export function assetLookupScopes(targetPackageId: WebAssetTargetPackageId | undefined): Array<string | undefined> {
+  return [...normalizeTargetPackageIds(targetPackageId), undefined]
 }
 
 function normalizeTargetPackageIds(targetPackageId: WebAssetTargetPackageId | undefined): string[] {
