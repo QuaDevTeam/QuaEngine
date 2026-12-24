@@ -110,6 +110,17 @@ type StorageCallback = unsafe extern "C" fn(
     *mut usize,
 ) -> bool;
 type FreeRustBufFn = unsafe extern "C" fn(*mut c_char, usize);
+type HostServiceCallback = unsafe extern "C" fn(
+    *mut c_void,
+    *const c_char,
+    usize,
+    *const u8,
+    usize,
+    bool,
+    *mut bool,
+    *mut *mut c_char,
+    *mut usize,
+) -> bool;
 
 extern "C" {
     fn qua_hermes_string_free(out: QuaHermesStringOut);
@@ -131,6 +142,12 @@ extern "C" {
         err_out: *mut QuaHermesStringOut,
     ) -> *mut QuaHermesRuntimeOpaque;
     fn qua_hermes_runtime_free(handle: *mut QuaHermesRuntimeOpaque);
+    fn qua_hermes_install_host_service(
+        handle: *mut QuaHermesRuntimeOpaque,
+        cb: HostServiceCallback,
+        user_data: *mut c_void,
+        err_out: *mut QuaHermesStringOut,
+    ) -> bool;
     fn qua_hermes_install_storage(
         handle: *mut QuaHermesRuntimeOpaque,
         cb: StorageCallback,
@@ -318,6 +335,48 @@ unsafe extern "C" fn storage_trampoline(
     }
 }
 
+/// What a host service returns to JavaScript.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HostServiceReply {
+    Json(String),
+    Bytes(Vec<u8>),
+}
+
+type HostServiceBox = Box<dyn FnMut(&str, Option<&[u8]>) -> Result<HostServiceReply, String>>;
+
+unsafe extern "C" fn host_service_trampoline(
+    user_data: *mut c_void,
+    request_ptr: *const c_char,
+    request_len: usize,
+    bytes_ptr: *const u8,
+    bytes_len: usize,
+    has_bytes: bool,
+    out_is_bytes: *mut bool,
+    out_ptr: *mut *mut c_char,
+    out_len: *mut usize,
+) -> bool {
+    let outcome = std::panic::catch_unwind(|| {
+        let callback = &mut *(user_data as *mut HostServiceBox);
+        let request = std::slice::from_raw_parts(request_ptr as *const u8, request_len);
+        let request = std::str::from_utf8(request).map_err(|_| "Invalid UTF-8 host request")?;
+        // An empty typed array may have no backing address.
+        let bytes = has_bytes.then(|| match bytes_len {
+            0 => &[][..],
+            len => std::slice::from_raw_parts(bytes_ptr, len),
+        });
+        callback(request, bytes)
+    })
+    .unwrap_or_else(|_| Err("Host service panicked".into()));
+    let (ok, is_bytes, payload) = match outcome {
+        Ok(HostServiceReply::Json(text)) => (true, false, text.into_bytes()),
+        Ok(HostServiceReply::Bytes(bytes)) => (true, true, bytes),
+        Err(error) => (false, false, error.into_bytes()),
+    };
+    *out_is_bytes = is_bytes;
+    write_boxed_slice(payload, out_ptr, out_len);
+    ok
+}
+
 unsafe fn write_boxed_slice(bytes: Vec<u8>, out_ptr: *mut *mut c_char, out_len: *mut usize) {
     if bytes.is_empty() {
         *out_ptr = ptr::null_mut();
@@ -334,6 +393,7 @@ unsafe fn write_boxed_slice(bytes: Vec<u8>, out_ptr: *mut *mut c_char, out_len: 
 pub struct HermesAotEvaluator {
     raw: *mut QuaHermesRuntimeOpaque,
     storage: Option<Box<StorageBox>>,
+    host_service: Option<Box<HostServiceBox>>,
     execution_limits: BTreeMap<String, u64>,
     next_namespace_index: u64,
 }
@@ -345,6 +405,7 @@ impl Drop for HermesAotEvaluator {
             self.raw = ptr::null_mut();
         }
         self.storage.take();
+        self.host_service.take();
     }
 }
 
@@ -379,6 +440,7 @@ impl HermesAotEvaluator {
         Ok(Self {
             raw,
             storage: None,
+            host_service: None,
             execution_limits: BTreeMap::new(),
             next_namespace_index: 0,
         })
@@ -403,6 +465,30 @@ impl HermesAotEvaluator {
             });
         }
         self.storage = Some(boxed);
+        Ok(())
+    }
+
+    /// Exposes `__quaNativeHostService(request, bytes?)` to the app bundle. Like the bytecode
+    /// loader, it belongs only on the runtime of the resident app.
+    pub fn install_host_service(
+        &mut self,
+        service: impl FnMut(&str, Option<&[u8]>) -> Result<HostServiceReply, String> + 'static,
+    ) -> Result<(), JscEvaluationError> {
+        let mut boxed: Box<HostServiceBox> = Box::new(Box::new(service));
+        let user_data = (&mut *boxed) as *mut HostServiceBox as *mut c_void;
+        let mut err = QuaHermesStringOut::default();
+        let ok = unsafe {
+            qua_hermes_install_host_service(self.raw, host_service_trampoline, user_data, &mut err)
+        };
+        if !ok {
+            return Err(JscEvaluationError {
+                code: JscEvaluationErrorCode::EvaluationFailed,
+                message: "Failed to install Hermes host services.".to_string(),
+                asset_name: None,
+                detail: Some(err.into_string_or("Host service binding failed")),
+            });
+        }
+        self.host_service = Some(boxed);
         Ok(())
     }
 
@@ -2146,5 +2232,60 @@ mod tests {
         )
         .unwrap_err();
         assert!(format!("{error:?}").contains("plain-text JS"));
+    }
+
+    #[test]
+    fn resident_app_calls_host_services_with_text_and_bytes() {
+        let mut evaluator = HermesAotEvaluator::new().unwrap();
+        evaluator
+            .install_host_service(|request, bytes| match request {
+                "sum" => Ok(HostServiceReply::Json(
+                    bytes
+                        .map_or(-1, |b| b.iter().map(|x| *x as i64).sum())
+                        .to_string(),
+                )),
+                "reverse" => Ok(HostServiceReply::Bytes(
+                    bytes.unwrap_or_default().iter().rev().copied().collect(),
+                )),
+                "panic" => panic!("host service test panic"),
+                other => Err(format!("unknown request \u{201c}{other}\u{201d}")),
+            })
+            .unwrap();
+        let namespace = load_script(
+            &mut evaluator,
+            r#"(() => ({
+                run() {
+                    const host = globalThis.__quaNativeHostService;
+                    const fails = (...args) => {
+                        try { host(...args); return ''; }
+                        catch (error) { return error.message; }
+                    };
+                    const view = new Uint8Array([9, 1, 2, 3, 9]).subarray(1, 4);
+                    const reversed = host('reverse', view);
+                    return {
+                        text: [host('sum'), host('sum', view), host('sum', new Uint8Array())],
+                        bytes: Array.from(new Uint8Array(reversed)),
+                        empty: host('reverse', new Uint8Array()).byteLength,
+                        errors: [fails('nope'), fails('panic'), fails('sum', 'text'), fails(1)],
+                    };
+                }
+            }))()"#,
+            "host-service",
+            0,
+        );
+        assert_eq!(
+            call(&mut evaluator, &namespace, "run", serde_json::json!([])).unwrap(),
+            serde_json::json!({
+                "text": ["-1", "6", "0"],
+                "bytes": [3, 2, 1],
+                "empty": 0,
+                "errors": [
+                    "unknown request \u{201c}nope\u{201d}",
+                    "Host service panicked",
+                    "Expected a Uint8Array",
+                    "Host services expect a request and optional bytes",
+                ],
+            })
+        );
     }
 }

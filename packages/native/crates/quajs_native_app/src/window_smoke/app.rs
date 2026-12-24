@@ -353,6 +353,12 @@ impl NativeWindowSmokeApp {
             self.jsc_product = jsc_product;
             if let Some(product) = self.jsc_product.as_ref() {
                 let update = product.drain_pipeline_update()?;
+                if let Some(shell) = self.product_shell.as_mut() {
+                    super::jsc_product::apply_runtime_bundle_changes(
+                        shell.window_loop_mut().runtime_mut().host_mut(),
+                        update.bundle_changes,
+                    )?;
+                }
                 let mut projection_runtime =
                     NativeRendererProjectionRuntime::from_frame_json(&update.projection_source)
                         .map_err(|error| {
@@ -1152,6 +1158,19 @@ impl NativeWindowSmokeApp {
             }
             event_loop.exit();
             return;
+        }
+        if let Some(shell) = self.product_shell.as_mut() {
+            if let Err(error) = super::jsc_product::apply_runtime_bundle_changes(
+                shell.window_loop_mut().runtime_mut().host_mut(),
+                update.bundle_changes,
+            ) {
+                log::error!(
+                    target: "quajs_native_app::pipeline",
+                    "Mounting a runtime package for the renderer failed: {error}"
+                );
+                self.error = Some(error);
+                return;
+            }
         }
         if let Some(control) = self.control.as_mut() {
             for message in &update.messages {

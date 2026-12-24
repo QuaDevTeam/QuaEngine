@@ -104,6 +104,8 @@ export interface AssetBundleTargetManifest {
   browserCondition?: string
   formats?: Partial<Record<AssetPipelineDomain, string>>
   staticOnly?: boolean
+  /** GPU format of the texture copies under `data/qua-native-textures/`. */
+  nativeTextureFormat?: 'astc' | 'bc7'
   cocos?: CocosAssetTargetManifestMetadata
 }
 

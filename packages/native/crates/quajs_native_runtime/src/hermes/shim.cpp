@@ -38,6 +38,48 @@ class StaticBuffer final : public jsi::Buffer {
   size_t len_;
 };
 
+/// Hands a buffer allocated by Rust to JavaScript without copying it.
+class RustBuffer final : public jsi::MutableBuffer {
+ public:
+  RustBuffer(char *bytes, size_t len, void (*release)(char *, size_t))
+      : bytes_(bytes), len_(len), release_(release) {}
+  ~RustBuffer() override {
+    if (bytes_) release_(bytes_, len_);
+  }
+  RustBuffer(const RustBuffer &) = delete;
+  RustBuffer &operator=(const RustBuffer &) = delete;
+  size_t size() const override { return len_; }
+  uint8_t *data() override { return reinterpret_cast<uint8_t *>(bytes_); }
+
+ private:
+  char *bytes_;
+  size_t len_;
+  void (*release_)(char *, size_t);
+};
+
+/// The bytes a typed array refers to. They stay valid until JavaScript runs again.
+struct ByteView {
+  const uint8_t *data;
+  size_t len;
+};
+
+ByteView byte_view(jsi::Runtime &rt, const jsi::Value &value) {
+  if (!value.isObject()) throw jsi::JSError(rt, "Expected a Uint8Array");
+  jsi::Object view = value.getObject(rt);
+  jsi::Value buffer_value = view.getProperty(rt, "buffer");
+  if (!buffer_value.isObject() || !buffer_value.getObject(rt).isArrayBuffer(rt)) {
+    throw jsi::JSError(rt, "Expected a Uint8Array");
+  }
+  jsi::ArrayBuffer buffer = buffer_value.getObject(rt).getArrayBuffer(rt);
+  const double offset = view.getProperty(rt, "byteOffset").asNumber();
+  const double length = view.getProperty(rt, "byteLength").asNumber();
+  if (!(offset >= 0) || !(length >= 0) ||
+      offset + length > static_cast<double>(buffer.size(rt))) {
+    throw jsi::JSError(rt, "Byte view is out of range");
+  }
+  return ByteView{buffer.data(rt) + static_cast<size_t>(offset), static_cast<size_t>(length)};
+}
+
 } // namespace
 
 extern "C" {
@@ -63,6 +105,17 @@ typedef bool (*QuaHermesStorageCallback)(
 
 typedef void (*QuaHermesFreeRustBuf)(char *ptr, size_t len);
 
+typedef bool (*QuaHermesHostServiceCallback)(
+    void *user_data,
+    const char *request_ptr,
+    size_t request_len,
+    const uint8_t *bytes_ptr,
+    size_t bytes_len,
+    bool has_bytes,
+    bool *out_is_bytes,
+    char **out_ptr,
+    size_t *out_len);
+
 struct QuaHermesStringOut {
   char *data;
   size_t len;
@@ -79,6 +132,8 @@ struct QuaHermesRuntime {
   void *console_ud = nullptr;
   QuaHermesStorageCallback storage_cb = nullptr;
   void *storage_ud = nullptr;
+  QuaHermesHostServiceCallback host_service_cb = nullptr;
+  void *host_service_ud = nullptr;
   QuaHermesFreeRustBuf free_rust_buf = nullptr;
 };
 
@@ -387,6 +442,54 @@ bool qua_hermes_install_storage(
   });
 }
 
+/// Installs `__quaNativeHostService(request, bytes?)`. The request is JSON. The result is
+/// JSON text or an ArrayBuffer.
+bool qua_hermes_install_host_service(
+    QuaHermesRuntime *handle,
+    QuaHermesHostServiceCallback cb,
+    void *user_data,
+    QuaHermesStringOut *err_out) {
+  return guarded(handle, 0, err_out, [&](fhermes::HermesRuntime &rt) {
+    handle->host_service_cb = cb;
+    handle->host_service_ud = user_data;
+    auto fn = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "__quaNativeHostService"),
+        2,
+        [handle](
+            jsi::Runtime &runtime,
+            const jsi::Value &,
+            const jsi::Value *args,
+            size_t count) -> jsi::Value {
+          if (count < 1 || count > 2 || !args[0].isString()) {
+            throw jsi::JSError(runtime, "Host services expect a request and optional bytes");
+          }
+          const std::string request = args[0].getString(runtime).utf8(runtime);
+          const bool has_bytes = count == 2 && !args[1].isUndefined();
+          const ByteView bytes = has_bytes ? byte_view(runtime, args[1]) : ByteView{nullptr, 0};
+          bool is_bytes = false;
+          char *out_ptr = nullptr;
+          size_t out_len = 0;
+          const bool ok = handle->host_service_cb(
+              handle->host_service_ud,
+              request.data(),
+              request.size(),
+              bytes.data,
+              bytes.len,
+              has_bytes,
+              &is_bytes,
+              &out_ptr,
+              &out_len);
+          auto out = std::make_shared<RustBuffer>(out_ptr, out_len, handle->free_rust_buf);
+          if (ok && is_bytes) return jsi::ArrayBuffer(runtime, std::move(out));
+          const std::string text(out_ptr ? out_ptr : "", out_len);
+          if (!ok) throw jsi::JSError(runtime, text.empty() ? "Host service failed" : text);
+          return jsi::String::createFromUtf8(runtime, text);
+        });
+    rt.global().setProperty(rt, "__quaNativeHostService", std::move(fn));
+  });
+}
+
 /// Installs `__quaNativeEvaluateBytecode(bytes, sourceUrl)`, which evaluates a
 /// verified `.hbc` module in this runtime and returns its completion value.
 /// Hermes trusts bytecode, so only the resident app runtime may receive this.
@@ -403,23 +506,11 @@ bool qua_hermes_install_bytecode_loader(
             const jsi::Value &,
             const jsi::Value *args,
             size_t count) -> jsi::Value {
-          if (count != 2 || !args[0].isObject() || !args[1].isString()) {
+          if (count != 2 || !args[1].isString()) {
             throw jsi::JSError(runtime, "Bytecode evaluation expects a Uint8Array and a source URL");
           }
-          jsi::Object view = args[0].getObject(runtime);
-          jsi::Value buffer_value = view.getProperty(runtime, "buffer");
-          if (!buffer_value.isObject() || !buffer_value.getObject(runtime).isArrayBuffer(runtime)) {
-            throw jsi::JSError(runtime, "Bytecode evaluation expects a Uint8Array");
-          }
-          jsi::ArrayBuffer buffer = buffer_value.getObject(runtime).getArrayBuffer(runtime);
-          const double offset = view.getProperty(runtime, "byteOffset").asNumber();
-          const double length = view.getProperty(runtime, "byteLength").asNumber();
-          const double available = static_cast<double>(buffer.size(runtime));
-          if (!(offset >= 0) || !(length >= 0) || offset + length > available) {
-            throw jsi::JSError(runtime, "Bytecode view is out of range");
-          }
-          auto bytes = std::make_shared<ByteVecBuffer>(
-              buffer.data(runtime) + static_cast<size_t>(offset), static_cast<size_t>(length));
+          const ByteView view = byte_view(runtime, args[0]);
+          auto bytes = std::make_shared<ByteVecBuffer>(view.data, view.len);
           QuaHermesStringOut err{nullptr, 0};
           if (!qua_hermes_is_bytecode(bytes->data(), bytes->size(), &err)) {
             std::string message(err.data ? err.data : "", err.len);

@@ -1,5 +1,6 @@
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, RwLock};
+use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use winit::event_loop::EventLoopProxy;
@@ -9,14 +10,16 @@ use quajs_native_runtime::HermesAotEvaluator as ActiveProductEvaluator;
 #[cfg(all(not(feature = "hermes-aot"), feature = "javascriptcore"))]
 use quajs_native_runtime::JavaScriptCoreEvaluator as ActiveProductEvaluator;
 use quajs_native_runtime::{
-    JscEvaluationRequest, JscModuleEvaluator, JscModuleExportCallRequest, JscPipelineMessage,
-    JscRuntimeModuleKind, JscRuntimeModuleRecord, JscSandboxLimits, NativeAssetReadRequest,
-    NativeHostApi, NativeRendererIntent,
+    InMemoryNativeHostApi, JscEvaluationRequest, JscModuleEvaluator, JscModuleExportCallRequest,
+    JscPipelineMessage, JscRuntimeModuleKind, JscRuntimeModuleRecord, JscSandboxLimits,
+    NativeAssetReadRequest, NativeHostApi, NativeMountedBundleInfo, NativeRendererIntent,
 };
 
 use super::error::NativeWindowSmokeError;
 
 mod product_storage;
+#[cfg(feature = "hermes-aot")]
+mod resident_host;
 
 pub(super) const WINDOW_DEV_JSC_APP_ASSET_ENV: &str =
     "QUA_NATIVE_RENDERER_WINDOW_DEV_JSC_APP_ASSET";
@@ -39,17 +42,60 @@ enum JscProductCommand {
 struct JscProductSnapshot {
     projection_source: Option<Arc<str>>,
     pending_messages: Vec<JscPipelineMessage>,
+    pending_bundle_changes: Vec<RuntimeBundleChange>,
     error: Option<String>,
 }
 
 pub(super) struct JscPipelineUpdate {
     pub(super) projection_source: Arc<str>,
     pub(super) messages: Vec<JscPipelineMessage>,
+    /// Apply these before the messages, which may show the new assets.
+    pub(super) bundle_changes: Vec<RuntimeBundleChange>,
+}
+
+/// A runtime package the app mounted or unmounted. The window thread owns the assets the
+/// renderer reads, so it applies the change.
+#[derive(Clone, Debug)]
+#[cfg_attr(not(feature = "hermes-aot"), allow(dead_code))]
+pub(super) enum RuntimeBundleChange {
+    Mount {
+        bundle: NativeMountedBundleInfo,
+        assets: BTreeMap<String, Arc<[u8]>>,
+        texture_suffix: Option<&'static str>,
+    },
+    Unmount(String),
+}
+
+pub(super) fn apply_runtime_bundle_changes(
+    host: &mut InMemoryNativeHostApi,
+    changes: Vec<RuntimeBundleChange>,
+) -> Result<(), NativeWindowSmokeError> {
+    for change in changes {
+        match change {
+            RuntimeBundleChange::Mount {
+                bundle,
+                assets,
+                texture_suffix,
+            } => host
+                .mount_runtime_bundle(bundle, assets, texture_suffix)
+                .map_err(host_error)?,
+            RuntimeBundleChange::Unmount(name) => {
+                host.unmount_runtime_bundle(&name);
+            }
+        }
+    }
+    Ok(())
+}
+
+struct JscPipelineBatch {
+    messages: Vec<JscPipelineMessage>,
+    bundle_changes: Vec<RuntimeBundleChange>,
 }
 
 struct JscProductModule {
     evaluator: ActiveProductEvaluator,
     namespace_id: String,
+    bundle_changes: Arc<Mutex<Vec<RuntimeBundleChange>>>,
 }
 
 enum JscProductSource {
@@ -58,6 +104,8 @@ enum JscProductSource {
     EmbeddedBytecode {
         bytes: &'static [u8],
         storage_path: std::path::PathBuf,
+        host: Box<resident_host::ResidentHost>,
+        bundle_changes: Arc<Mutex<Vec<RuntimeBundleChange>>>,
     },
 }
 
@@ -86,7 +134,17 @@ impl NativeWindowJscProduct {
                 let storage_path = product_storage::directory().ok_or_else(|| {
                     NativeWindowSmokeError::new("Missing application data directory.")
                 })?;
+                let bundle_changes = Arc::new(Mutex::new(Vec::new()));
                 JscProductSource::EmbeddedBytecode {
+                    host: Box::new(
+                        resident_host::ResidentHost::new(
+                            host,
+                            storage_path.with_file_name("qua-packages"),
+                            bundle_changes.clone(),
+                        )
+                        .map_err(NativeWindowSmokeError::new)?,
+                    ),
+                    bundle_changes,
                     bytes: crate::packaged_app::embedded_bytecode(
                         delivery.sha256.as_deref().unwrap_or_default(),
                     )
@@ -176,6 +234,7 @@ impl NativeWindowJscProduct {
         Ok(JscPipelineUpdate {
             projection_source,
             messages: std::mem::take(&mut snapshot.pending_messages),
+            bundle_changes: std::mem::take(&mut snapshot.pending_bundle_changes),
         })
     }
 
@@ -225,9 +284,9 @@ fn run_jsc_product_worker(
         }
     };
     match module.call_export("bootstrap") {
-        Ok(_) => match module.drain_pipeline_messages() {
-            Ok(messages) => {
-                publish_pipeline_messages(&latest, &pipeline_sequence, &event_loop_proxy, messages);
+        Ok(_) => match module.drain_pipeline() {
+            Ok(batch) => {
+                publish_pipeline_batch(&latest, &pipeline_sequence, &event_loop_proxy, batch);
                 if latest
                     .read()
                     .ok()
@@ -293,7 +352,7 @@ fn run_jsc_product_worker(
             Ok(JscProductCommand::RendererIntent(intent)) => {
                 let result = module.dispatch_renderer_intent(&intent).and_then(|()| {
                     module.pump_jobs()?;
-                    module.drain_pipeline_messages()
+                    module.drain_pipeline()
                 });
                 if super::config::native_window_demo_e2e_enabled() {
                     if let Ok(Some(diagnostics)) = module.call_export("getInteractionDiagnostics") {
@@ -301,11 +360,11 @@ fn run_jsc_product_worker(
                     }
                 }
                 match result {
-                    Ok(messages) => publish_pipeline_messages(
+                    Ok(batch) => publish_pipeline_batch(
                         &latest,
                         &pipeline_sequence,
                         &event_loop_proxy,
-                        messages,
+                        batch,
                     ),
                     Err(error) => publish_error(
                         &latest,
@@ -317,15 +376,13 @@ fn run_jsc_product_worker(
             }
             Ok(JscProductCommand::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                let result = module
-                    .pump_jobs()
-                    .and_then(|()| module.drain_pipeline_messages());
+                let result = module.pump_jobs().and_then(|()| module.drain_pipeline());
                 match result {
-                    Ok(messages) => publish_pipeline_messages(
+                    Ok(batch) => publish_pipeline_batch(
                         &latest,
                         &pipeline_sequence,
                         &event_loop_proxy,
-                        messages,
+                        batch,
                     ),
                     Err(error) => publish_error(
                         &latest,
@@ -356,33 +413,45 @@ impl JscProductModule {
                 .install_product_storage(move |op, key, value| store.call(op, key, value))
                 .map_err(jsc_error)?;
         }
-        let response = match source {
-            JscProductSource::Asset(asset) => evaluator
-                .evaluate_module(&JscEvaluationRequest {
-                    module: JscRuntimeModuleRecord {
-                        asset_name: asset.asset_name,
-                        bundle_name: asset.bundle_name,
-                        package_id: "demo.native.app".to_string(),
-                        kind: JscRuntimeModuleKind::Script,
-                        code: asset.code,
-                        bytes: asset.bytes,
-                    },
-                    module_graph: Vec::new(),
-                    limits: JscSandboxLimits::default(),
-                })
-                .map_err(jsc_error)?,
+        let (response, bundle_changes) = match source {
+            JscProductSource::Asset(asset) => (
+                evaluator
+                    .evaluate_module(&JscEvaluationRequest {
+                        module: JscRuntimeModuleRecord {
+                            asset_name: asset.asset_name,
+                            bundle_name: asset.bundle_name,
+                            package_id: "demo.native.app".to_string(),
+                            kind: JscRuntimeModuleKind::Script,
+                            code: asset.code,
+                            bytes: asset.bytes,
+                        },
+                        module_graph: Vec::new(),
+                        limits: JscSandboxLimits::default(),
+                    })
+                    .map_err(jsc_error)?,
+                Arc::default(),
+            ),
             #[cfg(feature = "hermes-aot")]
-            JscProductSource::EmbeddedBytecode { bytes, .. } => {
+            JscProductSource::EmbeddedBytecode {
+                bytes,
+                mut host,
+                bundle_changes,
+                ..
+            } => {
+                evaluator
+                    .install_host_service(move |request, bytes| host.call(request, bytes))
+                    .map_err(jsc_error)?;
                 evaluator
                     .install_resident_bytecode_loader()
                     .map_err(jsc_error)?;
-                evaluator
+                let response = evaluator
                     .evaluate_resident_bytecode(
                         bytes,
                         "qua.native.aot",
                         &JscSandboxLimits::default(),
                     )
-                    .map_err(jsc_error)?
+                    .map_err(jsc_error)?;
+                (response, bundle_changes)
             }
         };
         let namespace_id = response.module_namespace_id.ok_or_else(|| {
@@ -393,6 +462,7 @@ impl JscProductModule {
         Ok(Self {
             evaluator,
             namespace_id,
+            bundle_changes,
         })
     }
 
@@ -416,12 +486,18 @@ impl JscProductModule {
         self.evaluator.pump_native_jobs().map_err(jsc_error)
     }
 
-    fn drain_pipeline_messages(
-        &mut self,
-    ) -> Result<Vec<JscPipelineMessage>, NativeWindowSmokeError> {
-        self.evaluator
+    fn drain_pipeline(&mut self) -> Result<JscPipelineBatch, NativeWindowSmokeError> {
+        let messages = self
+            .evaluator
             .drain_native_pipeline_messages()
-            .map_err(jsc_error)
+            .map_err(jsc_error)?;
+        let mut changes = self.bundle_changes.lock().map_err(|_| {
+            NativeWindowSmokeError::new("Runtime package mounts are unavailable after a crash.")
+        })?;
+        Ok(JscPipelineBatch {
+            messages,
+            bundle_changes: std::mem::take(&mut changes),
+        })
     }
 
     fn call_export(&mut self, export_name: &str) -> Result<Option<String>, NativeWindowSmokeError> {
@@ -496,13 +572,17 @@ where
     })
 }
 
-fn publish_pipeline_messages(
+fn publish_pipeline_batch(
     latest: &RwLock<JscProductSnapshot>,
     pipeline_sequence: &AtomicU64,
     event_loop_proxy: &EventLoopProxy<()>,
-    messages: Vec<JscPipelineMessage>,
+    batch: JscPipelineBatch,
 ) {
-    if messages.is_empty() {
+    let JscPipelineBatch {
+        messages,
+        bundle_changes,
+    } = batch;
+    if messages.is_empty() && bundle_changes.is_empty() {
         return;
     }
     let projection = messages
@@ -518,8 +598,12 @@ fn publish_pipeline_messages(
             snapshot.projection_source = Some(Arc::<str>::from(projection));
         }
         snapshot.pending_messages.extend(messages);
+        snapshot.pending_bundle_changes.extend(bundle_changes);
         snapshot.error = None;
-        if projection_changed || !snapshot.pending_messages.is_empty() {
+        if projection_changed
+            || !snapshot.pending_messages.is_empty()
+            || !snapshot.pending_bundle_changes.is_empty()
+        {
             pipeline_sequence.fetch_add(1, Ordering::Release);
             let _ = event_loop_proxy.send_event(());
         }

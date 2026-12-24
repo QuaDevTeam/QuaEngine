@@ -41,7 +41,7 @@
 3. Cargo 以 `--features hermes-aot` 构建 `quajs_native_app`。`QUA_NATIVE_APP_BYTECODE` 指定 `.hbc` 文件，`build.rs` 将其与 SHA-256 一起嵌入。
 4. 打包 QPK 时会排除 `build.appAsset`。如果仍有 QPK 包含它，构建会失败。
 
-`hermesc` 使用相对源码路径，因此字节码不含本地路径，相同输入得到相同输出。Demo 从源码到字节码约需六秒。
+`hermesc` 使用相对源码路径，因此字节码不含本地路径，相同输入得到相同输出。Rust 代码的发布构建也会把 panic 信息中的用户目录、Cargo 目录和源码目录替换为 `/home`、`/cargo` 和 `/source`。Demo 从源码到字节码约需六秒。
 
 实现位于 [`hermes-bytecode.ts`](../../packages/build/quack/src/production/hermes-bytecode.ts)、[`vite.ts`](../../packages/build/quack/src/production/vite.ts) 和 [`build.ts`](../../packages/build/quack/src/production/build.ts)。
 
@@ -102,21 +102,33 @@ Hermes **不校验字节码**。恶意构造的 `.hbc` 可以破坏内存，独�
 - 只加载签名已验证的包中的字节码，并使用 `executionMode: 'direct'`。
 - 不要把来自不可信作者的字节码交给 `sandboxModuleEvaluator`。请在自己控制的服务器上编译其源码，或在独立进程中运行。
 
-打包后的应用可以在自身的堆中执行字节码，与包共享应用的 `@quajs/*` 实例：
+### 在打包后的应用中加载
+
+包的字节码在应用自身的堆中执行，并共享应用的 `@quajs/*` 实例。在打包后的 Hermes 应用之外，`resolveNativeResidentHost` 返回 `undefined`，`jsExecution: jit` 构建也是如此。
 
 ```ts
 import * as engine from '@quajs/engine'
-import { createNativeResidentBytecodeEvaluator, createNativeRuntimeAdapters } from '@quajs/engine-native'
+import { createNativeResidentAssetsAdapter } from '@quajs/assets-native'
+import { createNativeResidentRuntimeAdapters, resolveNativeResidentHost } from '@quajs/engine-native'
 
-const adapters = createNativeRuntimeAdapters(host, {
-  requireSignature: true,
-  directModuleEvaluator: createNativeResidentBytecodeEvaluator({ '@quajs/engine': engine }),
+const host = resolveNativeResidentHost({ trustedKeys: { studio: STUDIO_PUBLIC_KEY_PEM } })
+if (!host)
+  throw new Error('Runtime packages need a packaged Hermes app.')
+
+const game = new engine.QuaEngine({
+  assets: { adapter: createNativeResidentAssetsAdapter({ host }) },
+  ...createNativeResidentRuntimeAdapters({ host, sharedModules: { '@quajs/engine': engine } }),
 })
+await game.init()
+for (const file of host.listInstalledPackages())
+  await game.loadRuntimePackage(file)
 ```
 
-### 尚未实现
-
-打包后的宿主还没有向应用提供 `QuaNativeHostApi`：应用内没有内置方式来下载或挂载新的 QPK，也无法验证其签名。在此之前，Native 上的 Runtime QPK 只能用于自行提供这些服务的宿主，例如测试桥。
+- **投递。** 应用按文件名读取数据目录下 `qua-packages` 中的 `.qpk` 文件，该目录与 `qua-store` 同级。文件由安装程序、商店附加内容或平台下载器放入。QuaEngine 没有为打包后的应用提供下载功能。链接、子目录和超过 1 GiB 的文件会被拒绝。
+- **信任。** 公钥是应用字节码的一部分，由已签名的可执行文件锁定。首次调用后，公钥在进程内不可更改。未签名的包、未知密钥和被修改的文件都会在挂载前被拒绝。
+- **渲染。** 资源适配器把每个包当前生效的版本复制给渲染器，脚本除外。图片和声音归属于包 id，包不能替其他内容覆盖基础游戏的资源。
+- **升级。** 升级会移除该包正在显示的全部内容。请自行重新显示新版本的内容，例如再次运行它的脚本。
+- **共享模块。** 列出包会从应用导入的所有模块。共享整个模块会把它的全部导出保留在应用包中。Vite 无法解析的动态 `import()` 会在运行时以拒绝状态返回。
 
 ## 其他目标
 

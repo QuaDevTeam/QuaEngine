@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -213,6 +213,7 @@ pub struct InMemoryNativeHostApi {
     bundle_assets: BTreeMap<String, MountedAssets>,
     asset_owners: BTreeMap<String, String>,
     mounted_bundles: Vec<NativeMountedBundleInfo>,
+    runtime_bundles: BTreeSet<String>,
     storage: BTreeMap<String, Vec<u8>>,
     renderer_intents: Vec<NativeRendererIntent>,
     trusted_public_keys: BTreeMap<String, String>,
@@ -226,6 +227,7 @@ impl InMemoryNativeHostApi {
             bundle_assets: BTreeMap::new(),
             asset_owners: BTreeMap::new(),
             mounted_bundles: Vec::new(),
+            runtime_bundles: BTreeSet::new(),
             storage: BTreeMap::new(),
             renderer_intents: Vec::new(),
             trusted_public_keys: BTreeMap::new(),
@@ -311,6 +313,70 @@ impl InMemoryNativeHostApi {
             },
         );
         self.with_mounted_bundle(bundle)
+    }
+
+    /// Mounts a runtime package while the app runs, replacing an earlier mount of the same name.
+    /// Scoped reads see the package. Unscoped reads see it only for names the base game lacks.
+    pub fn mount_runtime_bundle(
+        &mut self,
+        bundle: NativeMountedBundleInfo,
+        assets: BTreeMap<String, Arc<[u8]>>,
+        texture_suffix: Option<&'static str>,
+    ) -> NativeHostApiResult<()> {
+        if !self.unmount_runtime_bundle(&bundle.name)
+            && self.bundle_assets.contains_key(&bundle.name)
+        {
+            return Err(NativeHostApiError::InvalidRequest(format!(
+                "Runtime package bundle \"{}\" would replace a bundle of the base game.",
+                bundle.name
+            )));
+        }
+        for url in assets.keys() {
+            if !self.assets.contains_key(url) {
+                self.asset_owners
+                    .entry(url.clone())
+                    .or_insert_with(|| bundle.name.clone());
+            }
+        }
+        self.bundle_assets.insert(
+            bundle.name.clone(),
+            MountedAssets {
+                deferred: None,
+                entries: assets,
+                texture_suffix,
+            },
+        );
+        self.runtime_bundles.insert(bundle.name.clone());
+        self.mounted_bundles.push(bundle);
+        Ok(())
+    }
+
+    /// Returns whether a runtime package was mounted under `name`. Base game bundles stay mounted.
+    pub fn unmount_runtime_bundle(&mut self, name: &str) -> bool {
+        if !self.runtime_bundles.remove(name) {
+            return false;
+        }
+        self.mounted_bundles.retain(|bundle| bundle.name != name);
+        let Some(removed) = self.bundle_assets.remove(name) else {
+            return true;
+        };
+        for url in removed.entries.keys() {
+            if self.asset_owners.get(url).is_none_or(|owner| owner != name) {
+                continue;
+            }
+            let next = self.mounted_bundles.iter().find(|bundle| {
+                self.runtime_bundles.contains(&bundle.name)
+                    && self
+                        .bundle_assets
+                        .get(&bundle.name)
+                        .is_some_and(|assets| assets.entries.contains_key(url))
+            });
+            match next {
+                Some(bundle) => self.asset_owners.insert(url.clone(), bundle.name.clone()),
+                None => self.asset_owners.remove(url),
+            };
+        }
+        true
     }
 
     pub fn with_mounted_bundle(mut self, bundle: NativeMountedBundleInfo) -> Self {

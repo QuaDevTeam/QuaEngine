@@ -174,6 +174,7 @@ impl NativeProductLoop {
         if sprite_mounts_changed
             || !report.added_package_ids.is_empty()
             || !report.removed_package_ids.is_empty()
+            || !report.replaced_package_ids.is_empty()
         {
             self.sprite_resources.clear();
             self.texture_preloader = Default::default();

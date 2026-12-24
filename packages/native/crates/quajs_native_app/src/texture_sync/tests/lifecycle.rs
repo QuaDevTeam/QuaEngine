@@ -457,3 +457,50 @@ fn view_with_runtime_background() -> ViewProjection {
         ..Default::default()
     }
 }
+
+#[test]
+fn upgraded_package_releases_its_old_textures_once_they_leave_the_screen() {
+    let mounted = |name| {
+        RecordingAssetHost::new()
+            .with_bundle(bundle("main", None))
+            .with_bundle(bundle(name, Some("runtime.menu")))
+    };
+    let mut registry = NativeTextureBundleMountRegistry::new();
+    let mut renderer = NativeRenderer::new(TextureResidentBackend {
+        resident_resource_ids: vec!["images:runtime-extra.png".into()],
+        ..Default::default()
+    });
+    let insert_texture = |renderer: &mut NativeRenderer<TextureResidentBackend>| {
+        renderer.state_mut().resources_mut().insert(
+            NativeResourceRecord::new("images:runtime-extra.png", NativeResourceKind::Texture)
+                .owned_by("runtime.menu"),
+        );
+    };
+    let mut sync = |renderer: &mut NativeRenderer<TextureResidentBackend>, name| {
+        sync_mounted_texture_bundle_lifecycle_from_host(&mut registry, renderer, &mounted(name))
+            .expect("mounted bundles should sync")
+    };
+    renderer.prepare_frame(test_layout(), &view_with_runtime_background());
+    insert_texture(&mut renderer);
+    assert!(sync(&mut renderer, "menu@1")
+        .replaced_package_ids
+        .is_empty());
+
+    let upgraded = sync(&mut renderer, "menu@2");
+    assert_eq!(upgraded.replaced_package_ids, ["runtime.menu"]);
+    assert_eq!(upgraded.blocked_package_ids, ["runtime.menu"]);
+    assert_eq!(upgraded.released_resource_count, 0);
+    // Still on screen: retried, but the caches were already told about the switch.
+    let waiting = sync(&mut renderer, "menu@2");
+    assert_eq!(waiting.release_attempt_count, 1);
+    assert!(waiting.replaced_package_ids.is_empty());
+
+    renderer.prepare_frame(test_layout(), &ViewProjection::default());
+    insert_texture(&mut renderer);
+    let released = sync(&mut renderer, "menu@2");
+    assert_eq!(released.replaced_package_ids, ["runtime.menu"]);
+    assert_eq!(released.released_package_ids, ["runtime.menu"]);
+    assert_eq!(released.released_resource_count, 1);
+    assert_eq!(released.tracked_package_ids, ["main", "runtime.menu"]);
+    assert_eq!(sync(&mut renderer, "menu@2").release_attempt_count, 0);
+}

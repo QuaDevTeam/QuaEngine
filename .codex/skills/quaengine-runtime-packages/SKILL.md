@@ -138,6 +138,8 @@ Production runtime JS requires trust verification:
 - unload and clean state after verification failure
 - keep actual Web/Native module loading in injected/platform loaders
 - build Native packages with `buildRuntimePackageBuffer({ ..., hermesAot: true })`: it signs a `variants["hermes-hbc-100"]` bytecode file per module and keeps `nativeCode: false`. Hermes hosts reject modules without it, and Quack warns with `missing-hermes-bytecode` when a package that declares Native compatibility has none
+- load packages in a packaged Native app with `resolveNativeResidentHost({ trustedKeys })`, `createNativeResidentAssetsAdapter` and `createNativeResidentRuntimeAdapters`. They work only with `jsExecution: aot`. `.qpk` files come from the `qua-packages` data folder, and downloading them is the game's job
+- keep `NativeResidentAssetStorage` mounting the new version before it unmounts the old one, and never mount a bundle that failed `verifyPackage`. Test accepted, unsigned, unknown-key and changed packages, an upgrade and an unload
 - treat `.hbc` as trusted code: Hermes does not validate it, and a separate heap does not contain a crafted file. Load it only from verified signatures with `executionMode: 'direct'`, never through a `sandboxModuleEvaluator`
 
 Development and tests may allow unsigned packages only through an explicit policy.

@@ -226,6 +226,35 @@ export interface QuaNativeHostApi {
   drainRendererIntents?: () => Promise<NativeRendererIntent[]>
 }
 
+export interface NativeRuntimeBundleAsset {
+  /** Package-relative path, such as `assets/images/event.png`. */
+  path: string
+  data: Uint8Array
+}
+
+export interface NativeRuntimeBundleMount {
+  bundle: NativeMountedBundleInfo & { runtimePackageId: string }
+  textureFormat?: 'astc' | 'bc7'
+  assets: Iterable<NativeRuntimeBundleAsset>
+}
+
+/**
+ * Host services of a packaged Hermes app, whose JavaScript runs in the app process.
+ * Every call completes synchronously.
+ */
+export interface QuaNativeResidentHost {
+  getHostInfo: () => QuaNativeHostInfo
+  /** Returns the SHA-256 digest as lowercase hex. */
+  hashBytes: (bytes: Uint8Array) => string
+  verifySignature: (request: NativeSignatureVerifyRequest) => boolean
+  /** Lets the renderer read a runtime package. The assets replace an earlier mount of the same name. */
+  mountRuntimeBundle: (mount: NativeRuntimeBundleMount) => void
+  unmountRuntimeBundle: (name: string) => void
+  /** Names of the `.qpk` files in the app's `qua-packages` data folder. */
+  listInstalledPackages: () => string[]
+  readInstalledPackage: (name: string) => Uint8Array
+}
+
 export function createNativeRendererIntent(input: NativeRendererIntentInput): NativeRendererIntent {
   if (input.payloadJson !== undefined) {
     return {

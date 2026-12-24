@@ -12,6 +12,8 @@ declare const TextDecoder: {
   new(): { decode: (input: Uint8Array) => string }
 }
 
+export { createNativeResidentAssetsAdapter, NativeResidentAssetStorage } from './resident'
+export type { NativeResidentAssetsAdapterOptions } from './resident'
 export { NativeHostAssetStorage } from './storage'
 
 export interface NativeAssetsAdapterOptions {

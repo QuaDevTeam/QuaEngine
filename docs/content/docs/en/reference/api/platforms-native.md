@@ -18,7 +18,7 @@ Each asset adapter produces a runtime matching the `@quajs/assets` `AssetRuntime
 | `@quajs/assets-node` | `.` | `createNodeAssetsAdapter`, `createNodeAssets`, `FileSystemAssetStorage` | Node.js tooling, SSR/CLI validation, and automated tests |
 | `@quajs/assets-memory` | `.` | `createMemoryAssetsAdapter`, `createMemoryAssets` | Unit tests and in-memory embedded sandboxes |
 | `@quajs/assets-cocos` | `.` | `createCocosAssetsAdapter`, `createCocosAssets`, `createCocosStaticAssets`, `getCocosHybridAssetManifest`, `shouldUseCocosNativeAsset`, `CocosAssetStorage`, `CocosAssetMaterializer` | Cocos Creator static and hybrid asset loading |
-| `@quajs/assets-native` | `.` | `createNativeAssetsAdapter`, `createNativeAssets`, `NativeHostAssetStorage` | Rust + JavaScriptCore Native host |
+| `@quajs/assets-native` | `.` | `createNativeAssetsAdapter`, `createNativeAssets`, `NativeHostAssetStorage`, `createNativeResidentAssetsAdapter`, `NativeResidentAssetStorage` | Rust + JavaScriptCore Native host |
 
 ---
 
@@ -113,7 +113,7 @@ The Native target runs on Rust + JavaScriptCore + wgpu + QuaUI (the `packages/qu
 
 - **Subpath exports**: `.`
 - **Key exports**:
-  - Bootstrap and adapters: `createNativeEngineBootstrap`, `createNativeRuntimeAdapters`, `createNativeRuntimeTrustPolicy`, `NativeHostPlugin`, `readNativeHostInfo`.
+  - Bootstrap and adapters: `createNativeEngineBootstrap`, `createNativeRuntimeAdapters`, `createNativeRuntimeTrustPolicy`, `resolveNativeResidentHost`, `createNativeResidentRuntimeAdapters`, `NativeHostPlugin`, `readNativeHostInfo`.
   - Manifest and compatibility assertions: `assertNativeTargetBootstrap`, `assertNativeTargetBundleManifest`, `checkNativeAppManifestCompatibility`, `checkNativeRendererManifestCompatibility`, `checkNativeRuntimeManifestCompatibility`, `assertNativeRuntimePackageCompatibility`.
   - Frame projection and input bridge: `createNativeRendererViewProjection`, `createNativeRendererJsonFrameInput`, `createNativeAssetPreloadProjection`, `installNativeProductInput`, `installNativeRendererIntentBridge`, `drainNativeRendererIntentsToPipeline`, `emitNativeRendererIntentToPipeline`, `installNativeSavePreviewCaptureResponder`.
   - JSC bridge and dynamic modules: `createNativeRuntimeModuleLoader`, `createNativeHostJscModuleEvaluator`, `installNativeJscPipelineBridge`, `installNativeJscRendererIntentBridge`, `callNativeJsc*`, `executeNativeJsc*`, `releaseNativeJsc*`.

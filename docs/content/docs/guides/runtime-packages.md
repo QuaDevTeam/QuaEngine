@@ -46,6 +46,7 @@ order: 3
 - 浏览器里的 `Blob`、对象 URL、动态 `import()` 和 WebCrypto 细节集中在 `@quajs/security-web` 与 Web 适配器中；引擎核心只接收注入的 `runtimeModuleLoader` 和 `trustPolicy`。
 - 使用严格 CSP 时，清单条目可以用同源的 `module` URL 代替 Blob 模块。只有该文件及其相对导入的每个文件都与已校验资源包内的文件一致时，加载器才会运行它。每个包版本应使用各自的 URL。
 - 一个包可以在元数据里声明多个平台的兼容性，但激活时只校验当前构建目标对应的配置块；运行期包不能跨平台安装其他目标的 core，也不能篡改 Native 宿主的运行时能力声明。
+- 打包后的 Native 应用通过 `resolveNativeResidentHost`、`createNativeResidentAssetsAdapter` 和 `createNativeResidentRuntimeAdapters`，从数据目录下的 `qua-packages` 加载已签名的包。这需要默认的 `jsExecution: aot`。参见[原生字节码运行时](/docs/design/native-aot-runtime)。
 - [Godot 目标](/docs/platforms/godot)目前只支持构建时静态 QPK，会拒绝动态 Runtime Package 和可执行模块；更新剧情或素材后需要重新生成项目。
 
 ## 游戏本体升级与原地热迁移

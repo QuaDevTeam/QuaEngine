@@ -41,7 +41,7 @@ These numbers cover one machine and one game. Measure on target devices before r
 3. Cargo builds `quajs_native_app` with `--features hermes-aot`. `QUA_NATIVE_APP_BYTECODE` names the `.hbc` file, and `build.rs` embeds it with its SHA-256.
 4. QPKs are packed without `build.appAsset`. The build fails if one still contains it.
 
-`hermesc` runs with a relative source path, so bytecode contains no local paths and identical input gives identical output. The Demo takes about six seconds from source to bytecode.
+`hermesc` runs with a relative source path, so bytecode contains no local paths and identical input gives identical output. Release builds of the Rust code also replace the home, Cargo and source folders in panic messages with `/home`, `/cargo` and `/source`. The Demo takes about six seconds from source to bytecode.
 
 The code is in [`hermes-bytecode.ts`](../../packages/build/quack/src/production/hermes-bytecode.ts), [`vite.ts`](../../packages/build/quack/src/production/vite.ts) and [`build.ts`](../../packages/build/quack/src/production/build.ts).
 
@@ -102,21 +102,33 @@ Hermes **does not validate bytecode**. A crafted `.hbc` file can corrupt memory,
 - Load bytecode only from packages whose signature you verified, with `executionMode: 'direct'`.
 - Never pass bytecode from an untrusted author to a `sandboxModuleEvaluator`. Compile their source on a server you control, or run it in a separate process.
 
-A packaged app can evaluate bytecode in its own heap, where packages share the app's `@quajs/*` instances:
+### Loading packages in a packaged app
+
+Package bytecode runs in the app's own heap and shares its `@quajs/*` instances. `resolveNativeResidentHost` returns `undefined` outside a packaged Hermes app, including `jsExecution: jit` builds.
 
 ```ts
 import * as engine from '@quajs/engine'
-import { createNativeResidentBytecodeEvaluator, createNativeRuntimeAdapters } from '@quajs/engine-native'
+import { createNativeResidentAssetsAdapter } from '@quajs/assets-native'
+import { createNativeResidentRuntimeAdapters, resolveNativeResidentHost } from '@quajs/engine-native'
 
-const adapters = createNativeRuntimeAdapters(host, {
-  requireSignature: true,
-  directModuleEvaluator: createNativeResidentBytecodeEvaluator({ '@quajs/engine': engine }),
+const host = resolveNativeResidentHost({ trustedKeys: { studio: STUDIO_PUBLIC_KEY_PEM } })
+if (!host)
+  throw new Error('Runtime packages need a packaged Hermes app.')
+
+const game = new engine.QuaEngine({
+  assets: { adapter: createNativeResidentAssetsAdapter({ host }) },
+  ...createNativeResidentRuntimeAdapters({ host, sharedModules: { '@quajs/engine': engine } }),
 })
+await game.init()
+for (const file of host.listInstalledPackages())
+  await game.loadRuntimePackage(file)
 ```
 
-### Not implemented
-
-The packaged host does not yet give the app a `QuaNativeHostApi`: there is no built-in way to download or mount a new QPK or verify its signature from inside a packaged app. Until that exists, runtime packages on Native are limited to hosts that supply those services, such as the test bridge.
+- **Delivery.** The app reads `.qpk` files by name from `qua-packages`, next to `qua-store` in its data folder. An installer, a store add-on or a platform downloader puts them there. QuaEngine has no downloader for packaged apps. Links, subfolders and files over 1 GiB are refused.
+- **Trust.** The keys are part of the app's bytecode, which the signed executable pins. The first call fixes them for the process. Unsigned packages, unknown keys and changed files are refused before anything is mounted.
+- **Rendering.** The asset adapter copies the active version of each package, without its scripts, to the renderer. Package images and sounds are visible under the package's id. A package cannot replace a base game asset for other content.
+- **Upgrades.** An upgrade takes everything the package was showing off screen. Show the new version's content yourself, for example by running its script again.
+- **Shared modules.** List every module that packages import from the app. Sharing a whole module keeps all its exports in the app bundle. A computed `import()` that Vite cannot resolve rejects at run time.
 
 ## Other targets
 

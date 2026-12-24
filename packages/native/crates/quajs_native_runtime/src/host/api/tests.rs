@@ -348,3 +348,92 @@ fn deferred_mount_verifies_on_first_read_and_retries_failed_reads() {
     ));
     assert_eq!(calls.load(Ordering::Relaxed), 2);
 }
+
+fn runtime_bundle(name: &str) -> NativeMountedBundleInfo {
+    NativeMountedBundleInfo {
+        name: name.into(),
+        logical_name: Some("event".into()),
+        version: Some(1),
+        hash: None,
+        runtime_package_id: Some("event".into()),
+    }
+}
+
+fn entries(items: &[(&str, u8)]) -> std::collections::BTreeMap<String, Arc<[u8]>> {
+    items
+        .iter()
+        .map(|(path, byte)| (path.to_string(), Arc::from(vec![*byte])))
+        .collect()
+}
+
+fn read(host: &InMemoryNativeHostApi, url: &str, bundle: Option<&str>) -> Option<Vec<u8>> {
+    host.read_asset_bytes(&NativeAssetReadRequest {
+        url: url.into(),
+        bundle_name: bundle.map(str::to_owned),
+        asset_id: None,
+    })
+    .ok()
+}
+
+#[test]
+fn runtime_mounts_add_assets_without_hiding_the_base_game() {
+    let (shared, own) = ("assets/images/bg.png", "assets/images/event.png");
+    let mut host = InMemoryNativeHostApi::new(host_info()).with_bundle_assets(
+        NativeMountedBundleInfo {
+            runtime_package_id: None,
+            ..runtime_bundle("main")
+        },
+        vec![(shared.into(), vec![1])],
+        None,
+    );
+    host.mount_runtime_bundle(
+        runtime_bundle("event@1"),
+        entries(&[(shared, 2), (own, 3)]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(read(&host, shared, None), Some(vec![1]));
+    assert_eq!(read(&host, shared, Some("event@1")), Some(vec![2]));
+    assert_eq!(read(&host, own, None), Some(vec![3]));
+
+    // Mounting the same name again replaces its contents instead of listing it twice.
+    host.mount_runtime_bundle(runtime_bundle("event@1"), entries(&[(own, 4)]), None)
+        .unwrap();
+    assert_eq!(read(&host, own, None), Some(vec![4]));
+    assert_eq!(read(&host, shared, Some("event@1")), None);
+    assert_eq!(host.list_mounted_bundles().unwrap().len(), 2);
+
+    assert!(host.unmount_runtime_bundle("event@1"));
+    assert!(!host.unmount_runtime_bundle("event@1"));
+    assert_eq!(read(&host, own, None), None);
+    assert_eq!(read(&host, own, Some("event@1")), None);
+    assert_eq!(host.list_mounted_bundles().unwrap().len(), 1);
+}
+
+#[test]
+fn unscoped_reads_move_to_another_runtime_package_when_their_owner_unmounts() {
+    let path = "assets/images/event.png";
+    let mut host = InMemoryNativeHostApi::new(host_info());
+    host.mount_runtime_bundle(runtime_bundle("event@1"), entries(&[(path, 1)]), None)
+        .unwrap();
+    host.mount_runtime_bundle(runtime_bundle("event@2"), entries(&[(path, 2)]), None)
+        .unwrap();
+    assert_eq!(read(&host, path, None), Some(vec![1]));
+    assert!(host.unmount_runtime_bundle("event@1"));
+    assert_eq!(read(&host, path, None), Some(vec![2]));
+}
+
+#[test]
+fn runtime_mounts_cannot_replace_or_unmount_the_base_game() {
+    let path = "assets/images/bg.png";
+    let mut host = InMemoryNativeHostApi::new(host_info()).with_bundle_assets(
+        runtime_bundle("main"),
+        vec![(path.into(), vec![1])],
+        None,
+    );
+    assert!(host
+        .mount_runtime_bundle(runtime_bundle("main"), entries(&[(path, 2)]), None)
+        .is_err());
+    assert!(!host.unmount_runtime_bundle("main"));
+    assert_eq!(read(&host, path, Some("main")), Some(vec![1]));
+}

@@ -1,10 +1,12 @@
 export {
   createNativeEngineBootstrap,
+  createNativeResidentRuntimeAdapters,
   createNativeRuntimeAdapters,
   createNativeRuntimeTrustPolicy,
 } from './bootstrap/adapters'
 export type {
   NativeEngineBootstrap,
+  NativeResidentRuntimeAdaptersOptions,
   NativeRuntimeAdapters,
   NativeRuntimeAdaptersOptions,
 } from './bootstrap/adapters'
@@ -38,6 +40,8 @@ export type {
   NativeJscRendererIntentBridge,
   NativeJscRendererIntentSubscriptionOptions,
 } from './bridge/renderer'
+export { resolveNativeResidentHost } from './bridge/resident-host'
+export type { NativeResidentHostOptions } from './bridge/resident-host'
 export { createNativeAssetPreloadProjection } from './renderer/asset-preload'
 export type { NativeAssetPreloadOptions } from './renderer/asset-preload'
 export {

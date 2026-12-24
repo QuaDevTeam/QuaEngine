@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Display, Formatter};
 
 use quajs_native_runtime::{NativeHostApi, NativeHostApiError, NativeMountedBundleInfo};
@@ -18,7 +18,13 @@ use super::types::NativeTextureUploadSink;
 pub struct NativeTextureBundleMountRegistry {
     initialized: bool,
     tracked_package_ids: BTreeSet<String>,
+    mounted_versions: PackageVersions,
+    /// Packages mounted in a new version whose old resources are still on screen.
+    outdated_package_ids: BTreeSet<String>,
 }
+
+/// The bundles that provide each package, as `(name, hash)`.
+type PackageVersions = BTreeMap<String, BTreeSet<(String, Option<String>)>>;
 
 impl NativeTextureBundleMountRegistry {
     #[allow(dead_code)]
@@ -44,6 +50,8 @@ pub struct NativeTextureBundleLifecycleSyncReport {
     pub current_package_ids: Vec<String>,
     pub added_package_ids: Vec<String>,
     pub removed_package_ids: Vec<String>,
+    /// Packages that switched to another version, or whose old resources were just released.
+    pub replaced_package_ids: Vec<String>,
     pub blocked_package_ids: Vec<String>,
     pub retained_blocked_package_ids: Vec<String>,
     pub released_package_ids: Vec<String>,
@@ -185,7 +193,7 @@ where
         &str,
     ) -> Result<NativeTextureCleanedPackageReleaseResult, E>,
 {
-    let current_package_ids = mounted_package_ids(&bundles);
+    let current_package_ids = mounted_package_ids(bundles);
     let initial_sync = !registry.initialized;
     let previous_package_ids = registry.tracked_package_ids.clone();
 
@@ -206,6 +214,24 @@ where
             .collect()
     };
 
+    let current_versions = mounted_package_versions(bundles);
+    let mut replaced_package_ids: BTreeSet<String> = current_versions
+        .iter()
+        .filter(|(id, versions)| {
+            registry
+                .mounted_versions
+                .get(*id)
+                .is_some_and(|previous| previous != *versions)
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    let mut outdated_package_ids: BTreeSet<String> = registry
+        .outdated_package_ids
+        .union(&replaced_package_ids)
+        .filter(|id| current_package_ids.contains(*id))
+        .cloned()
+        .collect();
+
     let mut blocked_package_ids = BTreeSet::new();
     let mut released_package_ids = Vec::new();
     let mut release_attempt_count = 0;
@@ -213,7 +239,7 @@ where
     let mut texture_cleanup_error_count = 0;
     let mut package_releases = Vec::new();
 
-    for package_id in &removed_package_ids {
+    for package_id in removed_package_ids.union(&outdated_package_ids.clone()) {
         let release = release_package(renderer, package_id)?;
         release_attempt_count += 1;
         released_resource_count += release.package_release.released_resources.len();
@@ -222,6 +248,9 @@ where
         let texture_cleanup_failed = release.texture_cleanup_report.release_error_count > 0;
         if release.package_release.plan.can_unload() && !texture_cleanup_failed {
             released_package_ids.push(package_id.clone());
+            if outdated_package_ids.remove(package_id) {
+                replaced_package_ids.insert(package_id.clone());
+            }
         } else {
             blocked_package_ids.insert(package_id.clone());
         }
@@ -233,6 +262,8 @@ where
     next_tracked_package_ids.extend(blocked_package_ids.iter().cloned());
     registry.initialized = true;
     registry.tracked_package_ids = next_tracked_package_ids.clone();
+    registry.mounted_versions = current_versions;
+    registry.outdated_package_ids = outdated_package_ids;
 
     Ok(NativeTextureBundleLifecycleSyncReport {
         initial_sync,
@@ -240,6 +271,7 @@ where
         current_package_ids: vec_from_set(&current_package_ids),
         added_package_ids: vec_from_set(&added_package_ids),
         removed_package_ids: vec_from_set(&removed_package_ids),
+        replaced_package_ids: vec_from_set(&replaced_package_ids),
         blocked_package_ids: vec_from_set(&blocked_package_ids),
         retained_blocked_package_ids: vec_from_set(&blocked_package_ids),
         released_package_ids,
@@ -256,6 +288,19 @@ fn mounted_package_ids(bundles: &[NativeMountedBundleInfo]) -> BTreeSet<String> 
         .iter()
         .filter_map(mounted_package_id)
         .collect::<BTreeSet<_>>()
+}
+
+fn mounted_package_versions(bundles: &[NativeMountedBundleInfo]) -> PackageVersions {
+    let mut versions = PackageVersions::new();
+    for bundle in bundles {
+        if let Some(id) = mounted_package_id(bundle) {
+            versions
+                .entry(id)
+                .or_default()
+                .insert((bundle.name.clone(), bundle.hash.clone()));
+        }
+    }
+    versions
 }
 
 fn mounted_package_id(bundle: &NativeMountedBundleInfo) -> Option<String> {

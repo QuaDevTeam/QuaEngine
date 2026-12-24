@@ -18,7 +18,7 @@ QuaEngine 将宿主平台能力（文件系统、网络请求、IndexedDB、加�
 | `@quajs/assets-node` | `.` | `createNodeAssetsAdapter`、`createNodeAssets`、`FileSystemAssetStorage` | Node.js 工具链、SSR/CLI 校验与自动化测试 |
 | `@quajs/assets-memory` | `.` | `createMemoryAssetsAdapter`、`createMemoryAssets` | 单元测试、无持久化嵌入式沙箱 |
 | `@quajs/assets-cocos` | `.` | `createCocosAssetsAdapter`、`createCocosAssets`、`createCocosStaticAssets`、`getCocosHybridAssetManifest`、`shouldUseCocosNativeAsset`、`CocosAssetStorage`、`CocosAssetMaterializer` | Cocos Creator 静态/混合资源加载 |
-| `@quajs/assets-native` | `.` | `createNativeAssetsAdapter`、`createNativeAssets`、`NativeHostAssetStorage` | Rust + JavaScriptCore Native 宿主 |
+| `@quajs/assets-native` | `.` | `createNativeAssetsAdapter`、`createNativeAssets`、`NativeHostAssetStorage`、`createNativeResidentAssetsAdapter`、`NativeResidentAssetStorage` | Rust + JavaScriptCore Native 宿主 |
 
 ---
 
@@ -113,7 +113,7 @@ Native 目标基于 Rust + JavaScriptCore + wgpu + QuaUI（`packages/quaui` 子�
 
 - **子路径导出**：`.`
 - **主要导出**：
-  - 启动引导与适配器：`createNativeEngineBootstrap`、`createNativeRuntimeAdapters`、`createNativeRuntimeTrustPolicy`、`NativeHostPlugin`、`readNativeHostInfo`。
+  - 启动引导与适配器：`createNativeEngineBootstrap`、`createNativeRuntimeAdapters`、`createNativeRuntimeTrustPolicy`、`resolveNativeResidentHost`、`createNativeResidentRuntimeAdapters`、`NativeHostPlugin`、`readNativeHostInfo`。
   - 清单与兼容性断言：`assertNativeTargetBootstrap`、`assertNativeTargetBundleManifest`、`checkNativeAppManifestCompatibility`、`checkNativeRendererManifestCompatibility`、`checkNativeRuntimeManifestCompatibility`、`assertNativeRuntimePackageCompatibility`。
   - 帧投影与输入桥接：`createNativeRendererViewProjection`、`createNativeRendererJsonFrameInput`、`createNativeAssetPreloadProjection`、`installNativeProductInput`、`installNativeRendererIntentBridge`、`drainNativeRendererIntentsToPipeline`、`emitNativeRendererIntentToPipeline`、`installNativeSavePreviewCaptureResponder`。
   - JSC 桥接与动态模块：`createNativeRuntimeModuleLoader`、`createNativeHostJscModuleEvaluator`、`installNativeJscPipelineBridge`、`installNativeJscRendererIntentBridge`、`callNativeJsc*`、`executeNativeJsc*`、`releaseNativeJsc*`。

@@ -12,6 +12,7 @@ import type {
   NativeGuardRuntimePackageManifest,
   QuaNativeHostApi,
   QuaNativeHostInfo,
+  QuaNativeResidentHost,
   RuntimePackageNativeRendererCompatibility,
   TargetBundleManifest,
 } from '@quajs/native-contracts'
@@ -27,6 +28,7 @@ import {
 import { assertNativeRuntimePackageGuard } from '@quajs/native-contracts'
 import { assertNativeRuntimePackageCompatibility } from '../runtime/compatibility'
 import { createNativeHostJscGameStepModuleNamespaceResolver, createNativeHostJscModuleEvaluator, createNativeJscPipelineSubscriptionBridge, createNativeRuntimeModuleLoader } from '../runtime/module-loader'
+import { createNativeResidentBytecodeEvaluator } from '../runtime/resident-bytecode'
 import { NativeHostPlugin } from './host-plugin'
 
 declare const TextEncoder: {
@@ -137,8 +139,37 @@ export function createNativeEngineBootstrap(host: QuaNativeHostApi, options: Nat
   }
 }
 
+export interface NativeResidentRuntimeAdaptersOptions extends Pick<
+  NativeRuntimeAdaptersOptions,
+  'defaultContentPolicy' | 'defaultSideEffectLimits' | 'keyPolicies'
+> {
+  host: QuaNativeResidentHost
+  /** Modules that packages import from the app instead of bundling, by import specifier. */
+  sharedModules: Readonly<Record<string, unknown>>
+}
+
+/**
+ * Creates the engine adapters that let a packaged Hermes app load runtime packages. Hermes does
+ * not validate bytecode, so packages must be signed with a key the host trusts.
+ */
+export function createNativeResidentRuntimeAdapters(
+  options: NativeResidentRuntimeAdaptersOptions,
+): Required<Pick<NativeRuntimeAdapters, 'runtimeModuleLoader' | 'trustPolicy'>> {
+  const { host, sharedModules, ...policy } = options
+  return {
+    runtimeModuleLoader: createNativeRuntimeModuleLoader({
+      directEvaluator: createNativeResidentBytecodeEvaluator(sharedModules),
+      getHostInfo: host.getHostInfo,
+    }),
+    trustPolicy: createNativeRuntimeTrustPolicy(
+      { getHostInfo: host.getHostInfo, verifySignature: async request => host.verifySignature(request) },
+      { ...policy, defaultExecutionMode: 'direct', requireSignature: true },
+    ),
+  }
+}
+
 export function createNativeRuntimeTrustPolicy(
-  host: QuaNativeHostApi,
+  host: Pick<QuaNativeHostApi, 'getHostInfo' | 'verifySignature'>,
   options: Pick<
     NativeRuntimeAdaptersOptions,
     | 'allowUnsignedInDevelopment'
