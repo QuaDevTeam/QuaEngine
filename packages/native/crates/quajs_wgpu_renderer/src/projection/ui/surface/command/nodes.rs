@@ -89,7 +89,15 @@ pub(super) fn text_node_command(
         return None;
     }
 
-    let params = text_draw_params(&node.style, own_text(node), role);
+    let mut params = text_draw_params(&node.style, own_text(node), role);
+    let (outer, inner) = (node.bounds, node.padding_box());
+    if inner != outer {
+        let padding = &mut params.padding;
+        padding.top += inner.y - outer.y;
+        padding.left += inner.x - outer.x;
+        padding.right += outer.x + outer.width - inner.x - inner.width;
+        padding.bottom += outer.y + outer.height - inner.y - inner.height;
+    }
     Some(
         DrawCommand::new(command_id, RenderPlane::Screen, kind, bounds)
             .resources(font_family_resource_ids(&params.font_family))

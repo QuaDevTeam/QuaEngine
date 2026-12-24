@@ -199,7 +199,7 @@ pub fn native_wgpu_capabilities() -> Vec<RendererCapability> {
             &["choice/select", "ui/intent"],
             &[],
             &[],
-            &["Backdrop", "Box", "Button", "Embed", "Panel"],
+            &["Backdrop", "Box", "Button", "Embed", "Panel", "Row", "Text"],
             "reject-package",
         ),
         capability(

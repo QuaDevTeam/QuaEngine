@@ -61,7 +61,6 @@ fn expands_layout_group_surface_nodes_without_draw_commands() {
                         UiSurfaceNodeKind::Row,
                         rect(0.0, 0.0, 520.0, 120.0),
                     )
-                    .with_intent(UiIntentProjection::new("ignored-row"))
                     .with_children(vec![UiSurfaceNodeProjection::new(
                         "title",
                         UiSurfaceNodeKind::Text,

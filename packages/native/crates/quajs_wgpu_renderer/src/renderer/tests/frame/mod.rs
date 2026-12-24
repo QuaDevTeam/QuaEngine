@@ -7,4 +7,5 @@ mod declarative;
 mod focus;
 mod resource_sync;
 mod rotation;
+mod table;
 mod textures;

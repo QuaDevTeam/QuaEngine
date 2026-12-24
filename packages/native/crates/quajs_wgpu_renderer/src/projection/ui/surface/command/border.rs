@@ -57,9 +57,17 @@ pub(in crate::projection::ui::surface) fn surface_border_edge_commands(
             | UiSurfaceNodeKind::Box
             | UiSurfaceNodeKind::Canvas
             | UiSurfaceNodeKind::Button
+            | UiSurfaceNodeKind::Column
             | UiSurfaceNodeKind::Embed
+            | UiSurfaceNodeKind::Grid
+            | UiSurfaceNodeKind::Layer
             | UiSurfaceNodeKind::Panel
+            | UiSurfaceNodeKind::RichText
+            | UiSurfaceNodeKind::Row
+            | UiSurfaceNodeKind::SafeArea
             | UiSurfaceNodeKind::Scroll
+            | UiSurfaceNodeKind::Stack
+            | UiSurfaceNodeKind::Text
     ) {
         return Vec::new();
     }

@@ -193,7 +193,7 @@ fn resolves_inline_ui_surface_backdrop_and_panel_intents_from_graph() {
 }
 
 #[test]
-fn ignores_inline_ui_surface_intents_on_non_projectable_nodes() {
+fn ignores_inline_ui_surface_intents_on_nodes_other_than_boxes_rows_and_texts() {
     let mut graph = RenderGraph::new(test_layout());
     append_ui_commands(
         &mut graph,
@@ -247,13 +247,10 @@ fn ignores_inline_ui_surface_intents_on_non_projectable_nodes() {
         }]),
     );
 
-    for (x, y) in [
-        (48.0, 40.0),
-        (240.0, 40.0),
-        (440.0, 48.0),
-        (48.0, 121.0),
-        (340.0, 148.0),
-    ] {
+    let hit = resolve_renderer_intent_at(&graph, 48.0, 40.0).unwrap();
+    assert_eq!(hit.command_id, "ui:menu:label");
+    assert_eq!(hit.intent.action.as_deref(), Some("text-action"));
+    for (x, y) in [(240.0, 40.0), (440.0, 48.0), (48.0, 121.0), (340.0, 148.0)] {
         assert!(
             resolve_renderer_intent_at(&graph, x, y).is_none(),
             "unexpected intent at {x},{y}",

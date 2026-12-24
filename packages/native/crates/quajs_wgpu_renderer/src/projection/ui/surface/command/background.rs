@@ -256,6 +256,8 @@ fn supports_background_image(kind: UiSurfaceNodeKind) -> bool {
             | UiSurfaceNodeKind::Backdrop
             | UiSurfaceNodeKind::Button
             | UiSurfaceNodeKind::Panel
+            | UiSurfaceNodeKind::RichText
             | UiSurfaceNodeKind::Scroll
+            | UiSurfaceNodeKind::Text
     )
 }

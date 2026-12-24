@@ -207,6 +207,9 @@ declare module '@quajs/quaui' {
   export function Stack(props?: any): any;
   export function Grid(props?: any): any;
   export function Scroll(props?: any): any;
+  export function Table(props?: any): any;
+  export function TableRow(props?: any): any;
+  export function TableCell(props?: any): any;
   export function SafeArea(props?: any): any;
   export function Layer(props?: any): any;
   export function Backdrop(props?: any): any;

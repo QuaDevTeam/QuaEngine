@@ -89,7 +89,7 @@ fn structural_surface_clip_children_adds_child_clip_bounds_without_draw_command(
                     clip_children: true,
                     ..UiSurfaceNodeProjection::new(
                         "row",
-                        UiSurfaceNodeKind::Row,
+                        UiSurfaceNodeKind::Column,
                         rect(40.0, 40.0, 220.0, 90.0),
                     )
                 }

@@ -355,7 +355,7 @@ pub(in super::super::super) fn json_frame_with_non_projectable_surface_intent_in
                 "key": "ui/menu.qui",
                 "root": {
                   "id": "title",
-                  "kind": "Text",
+                  "kind": "RichText",
                   "visible": true,
                   "bounds": { "x": 0, "y": 0, "width": 320, "height": 64 },
                   "text": "Title",

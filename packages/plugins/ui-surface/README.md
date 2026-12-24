@@ -67,6 +67,31 @@ A `Span` styles part of a `Text`. With `onClick` it becomes a link that pointer,
 
 Every renderer breaks these lines with the same rules. The native renderer and the Cocos, Godot and Unity hosts measure words with their own fonts. A `Text` without a size still gets its box from the shared estimate, so give long mixed text a width.
 
+### Sticky headers and tables
+
+`Table`, `TableRow` and `TableCell` share column widths across rows. Inside a `Scroll`, a `position: sticky` header stays in view and paints above the rows:
+
+```tsx
+<Scroll width={640} height={320}>
+  <Table columns="auto 1fr 96px">
+    <TableRow style={{ position: 'sticky', top: 0, backgroundColor: '#1b2030' }}>
+      <TableCell header>Slot</TableCell>
+      <TableCell header>Scene</TableCell>
+      <TableCell header>Played</TableCell>
+    </TableRow>
+    {saves.map(save => (
+      <TableRow id={`save-${save.id}`} onClick={() => load(save.id)}>
+        <TableCell>{save.slot}</TableCell>
+        <TableCell>{save.scene}</TableCell>
+        <TableCell>{save.played}</TableCell>
+      </TableRow>
+    ))}
+  </Table>
+</Scroll>
+```
+
+Rows take backgrounds, borders and clicks on every renderer. Give a sticky header an opaque background, because the rows scroll underneath it. A sticky box also takes the pointer, so a click on the header never reaches the row below.
+
 ### Keyboard and controller focus
 
 Put QuaUI's `modal` on the root element of a dialog, and `autoFocus` on the control to start from. Focus then stays inside the dialog on every renderer and returns to the previous control when it closes, even when that control is in another overlay:

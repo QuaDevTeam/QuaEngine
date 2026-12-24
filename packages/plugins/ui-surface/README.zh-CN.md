@@ -67,6 +67,31 @@ await uiSurfaces.openSurface('status-panel')
 
 所有渲染器都按同一套规则断行。原生渲染器以及 Cocos、Godot、Unity 宿主用各自的字体测量文字。未指定尺寸的 `Text` 仍按共享估算得到边框，因此较长的混排文本请设置宽度。
 
+### 粘性表头与表格
+
+`Table`、`TableRow` 与 `TableCell` 让各行共享列宽。在 `Scroll` 中，设置了 `position: sticky` 的表头会保持可见，并绘制在各行之上：
+
+```tsx
+<Scroll width={640} height={320}>
+  <Table columns="auto 1fr 96px">
+    <TableRow style={{ position: 'sticky', top: 0, backgroundColor: '#1b2030' }}>
+      <TableCell header>栏位</TableCell>
+      <TableCell header>场景</TableCell>
+      <TableCell header>时长</TableCell>
+    </TableRow>
+    {saves.map(save => (
+      <TableRow id={`save-${save.id}`} onClick={() => load(save.id)}>
+        <TableCell>{save.slot}</TableCell>
+        <TableCell>{save.scene}</TableCell>
+        <TableCell>{save.played}</TableCell>
+      </TableRow>
+    ))}
+  </Table>
+</Scroll>
+```
+
+在所有渲染器上，表格行都支持背景、边框和点击。各行会从粘性表头下方滚过，因此请为表头设置不透明背景。粘性元素也会接收指针，点击表头不会触发下方的行。
+
 ### 键盘与手柄焦点
 
 在对话框的根元素上设置 QuaUI 的 `modal`，并在初始控件上设置 `autoFocus`。这样在所有渲染器上焦点都会留在对话框内，关闭后回到原先的控件，即使该控件位于另一个覆盖层：

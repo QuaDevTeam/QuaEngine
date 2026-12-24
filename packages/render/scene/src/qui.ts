@@ -1,9 +1,9 @@
 import type { AssetType } from '@quajs/assets'
-import type { NativeUiSurfaceIntentProjection as Intent, NativeQssResolvedStyle, NativeUiInteraction, NativeUiSurfaceNodeProjection as Node, NativeUiSurfaceRangeControlProjection as RangeControl, SurfaceNodeIntent, NativeUiSurfaceTextFieldControlProjection as TextControl, NativeUiSurfaceTextRunProjection as TextRun } from '@quajs/quaui/runtime'
+import type { NativeUiSurfaceIntentProjection as Intent, NativeQssResolvedStyle, NativeUiInteraction, NativeUiSurfaceNodeProjection as Node, NativeUiSurfaceRangeControlProjection as RangeControl, NativeUiSurfaceRect as Rect, SurfaceNodeIntent, NativeUiSurfaceTextFieldControlProjection as TextControl, NativeUiSurfaceTextRunProjection as TextRun } from '@quajs/quaui/runtime'
 import type { NativeUiColorMatrix, SceneText } from '@quajs/quaui/scene'
 import type { UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
 import type { SceneHostNode } from '@quajs/scene-host'
-import { nativeUiDeleteText, nativeUiInsertText, nativeUiInteractionState, nativeUiRangeKeyIntents, nativeUiStepNumber, nativeUiTextIntent, nativeUiToggleIntent, RangeDrag, SurfaceFocus, SurfaceMotion } from '@quajs/quaui/runtime'
+import { nativeUiDeleteText, nativeUiInsertText, nativeUiInteractionState, nativeUiRangeKeyIntents, nativeUiScrolledView, nativeUiStepNumber, nativeUiStickyShift, nativeUiTextIntent, nativeUiToggleIntent, RangeDrag, SurfaceFocus, SurfaceMotion } from '@quajs/quaui/runtime'
 import { paintSceneNode, renderSceneSurface, sceneColorFilter, sceneNodePlacement } from '@quajs/quaui/scene'
 import { clientPointToStageLogical, createUiFeatureSurfaceOverlays, matchesQuiSurfaceKey, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { defineSceneRendererPlugin } from './plugins/core'
@@ -117,7 +117,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       const setMetadata = (entry: QuiSceneEntry, style: NativeQssResolvedStyle) => {
         context.scene.host.nodes.setNodeMetadata?.(entry.hostNode, {
           quiId: entry.node.id,
-          ...(entry.node.intent || entry.node.control || ['Panel', 'Backdrop', 'Scroll'].includes(entry.node.kind) ? { elementId: entry.elementId } : {}),
+          ...(entry.node.intent || entry.node.control || entry.node.sticky || ['Panel', 'Backdrop', 'Scroll'].includes(entry.node.kind) ? { elementId: entry.elementId } : {}),
           quiIntent: entry.node.intent,
           quiControl: entry.node.control,
           quiStyle: style,
@@ -491,6 +491,19 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }))
       })
       context.addDisposer(onSceneFontsChanged(context.scene.host, () => void render()))
+      /** Move the sticky boxes of a viewport from where they stuck `before` to where they stick now. */
+      const restick = (parent: QuiSceneEntry, view: Rect, before: Rect, move: (entry: QuiSceneEntry, dx: number, dy: number) => void) => {
+        for (const entry of entries.values()) {
+          if (entry.parentId !== parent.hostNode.id || entry.link)
+            continue
+          const [x, y] = nativeUiStickyShift(entry.node, view)
+          const [oldX, oldY] = nativeUiStickyShift(entry.node, before)
+          if (x !== oldX || y !== oldY)
+            move(entry, oldX - x, oldY - y)
+          if (entry.node.kind !== 'Scroll')
+            restick(entry, { ...view, x: view.x - x, y: view.y - y }, { ...before, x: before.x - oldX, y: before.y - oldY }, move)
+        }
+      }
       const scrollTo = (entry: QuiSceneEntry, x: number, y: number) => {
         const state = scrollPositions.get(nodeKey(entry.elementId, entry.node.id))
         if (!state)
@@ -506,15 +519,18 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           return
         }
         const now = context.scene.host.runtime.now()
-        for (const child of entries.values()) {
-          if (child.parentId === entry.hostNode.id) {
-            child.x += dx
-            child.y += dy
-            child.logicalOrigin.x += dx
-            child.logicalOrigin.y += dy
-            paint(child, now)
-          }
+        const move = (child: QuiSceneEntry, dx: number, dy: number) => {
+          child.x += dx
+          child.y += dy
+          child.logicalOrigin.x += dx
+          child.logicalOrigin.y += dy
+          paint(child, now)
         }
+        for (const child of entries.values()) {
+          if (child.parentId === entry.hostNode.id)
+            move(child, dx, dy)
+        }
+        restick(entry, nativeUiScrolledView(entry.node, nextX, nextY), nativeUiScrolledView(entry.node, nextX - dx, nextY - dy), move)
       }
       const scrollRequest = (event: { event: { payload: unknown } }) => {
         const payload = (event.event.payload ?? {}) as { elementId?: string, nodeId?: string, edge?: string }

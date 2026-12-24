@@ -9,7 +9,7 @@ import {
   RenderToLogicEvents,
   UiOverlayPlugin,
 } from '@quajs/engine'
-import { Button, Column, Span, Text } from '@quajs/quaui'
+import { Button, Column, Scroll, Span, Table, TableCell, TableRow, Text } from '@quajs/quaui'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineUiSurface, UiSlot, UiSurfacePlugin } from '../src/index'
 
@@ -284,6 +284,46 @@ describe('@quajs/plugin-ui-surface', () => {
       payload: { surfaceKey: surface.key, action: runs.find((run: any) => run.id === 'folder').intent.action },
     })
     expect(opened).toBe(1)
+  })
+
+  it('runs the callback of a table row under a sticky header', async () => {
+    const engine = new QuaEngine({ appVersion: '1.0.0', assets: { adapter: createMemoryAdapter() }, saves: { preview: { defaults: { mode: 'disabled' } } } })
+    engines.push(engine)
+    const uiSurface = new UiSurfacePlugin()
+    engine.use(new UiOverlayPlugin())
+    engine.use(uiSurface)
+    await engine.init()
+    const loaded: number[] = []
+    uiSurface.registerSurface({
+      id: 'saves',
+      render: () => (
+        <Scroll width={300} height={100}>
+          <Table id="saves" columns="auto 1fr">
+            <TableRow id="head" style={{ position: 'sticky', top: 0, backgroundColor: '#1b2030' }}>
+              <TableCell header>Slot</TableCell>
+              <TableCell header>Scene</TableCell>
+            </TableRow>
+            {[1, 2].map(slot => (
+              <TableRow id={`save-${slot}`} onClick={() => loaded.push(slot)}>
+                <TableCell>{slot}</TableCell>
+                <TableCell>Harbour</TableCell>
+              </TableRow>
+            ))}
+          </Table>
+        </Scroll>
+      ),
+    })
+    await uiSurface.openSurface('saves')
+    const { surface } = engine.getViewState().ui.overlays?.['ui-surface-saves'] as any
+    expect(() => structuredClone(surface.projection)).not.toThrow()
+    const rows = surface.projection.root.children[0].children
+    expect(rows.map((row: any) => row.id)).toEqual(['head', 'save-1', 'save-2'])
+    expect(rows[0].sticky).toMatchObject({ top: 0 })
+    await engine.getPipeline().receive({
+      type: RenderToLogicEvents.UI_INTENT,
+      payload: { surfaceKey: surface.key, action: rows[2].intent.action },
+    })
+    expect(loaded).toEqual([2])
   })
 
   it('re-projects on locale change, unpacks flat metadata on ui/intent, and quarantines ONLY the slot contributor when its callback throws', async () => {

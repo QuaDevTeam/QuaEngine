@@ -6,12 +6,12 @@ use std::collections::BTreeMap;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use quajs_native_runtime::NativeRendererIntent;
+use quaui::{ScrollMetrics, Surface};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::projection::ui::UiFocusRequest;
-use crate::render_graph::command::rotate_about;
-use crate::render_graph::LogicalRect;
+use crate::projection::ui::{UiFocusRequest, UiSurfaceNodeKind, UiSurfaceNodeProjection};
 
 const DEFAULT_TYPEWRITER_CPS: f64 = 36.0;
 const DEFAULT_TRANSITION_DURATION_MS: f64 = 320.0;
@@ -583,30 +583,37 @@ impl NativeRendererProjectionRuntime {
         if (!delta_x.is_finite() || !delta_y.is_finite()) || (delta_x == 0.0 && delta_y == 0.0) {
             return false;
         }
-        let ui = &self.base_frame["view"]["ui"];
-        if ui["visible"].as_bool() == Some(false) {
+        if self.base_frame["view"]["ui"]["visible"].as_bool() == Some(false) {
             return false;
         }
-        let Some(overlays) = ui["overlays"].as_array() else {
-            return false;
-        };
         let mut best = None;
-        for overlay in overlays {
-            if overlay["visible"].as_bool() != Some(false) {
-                let surface = &overlay["surface"];
-                let anchor = surface["safeAreaAnchor"]
-                    .as_array()
-                    .and_then(|xy| Some([xy.first()?.as_f64()?, xy.get(1)?.as_f64()?]));
-                let (dx, dy) = layout.map_or((0.0, 0.0), |l| l.safe_area_anchor_offset(anchor));
-                let point = [logical_x - dx, logical_y - dy];
-                find_scroll_node(
-                    &surface["root"],
-                    [point, [point[0] + delta_x, point[1] + delta_y]],
-                    overlay["elementId"].as_str().unwrap_or(""),
-                    &self.scroll_offsets,
-                    &mut best,
-                );
+        for (overlay, element, mut surface) in shown_surfaces(&self.base_frame) {
+            let anchor = overlay["surface"]["safeAreaAnchor"]
+                .as_array()
+                .and_then(|xy| Some([xy.first()?.as_f64()?, xy.get(1)?.as_f64()?]));
+            let (dx, dy) = layout.map_or((0.0, 0.0), |l| l.safe_area_anchor_offset(anchor));
+            let (x, y) = (logical_x - dx, logical_y - dy);
+            for (key, position) in &self.scroll_offsets {
+                if let Some(id) = key.strip_prefix(element).and_then(|k| k.strip_prefix('/')) {
+                    surface.set_scroll_offset(id, position.offset.0, position.offset.1);
+                }
             }
+            let Some(node) = surface.scroll_at(x, y) else {
+                continue;
+            };
+            // A touch keeps the content under the finger, so it is measured
+            // inside the CSS transforms of the viewport.
+            let dragged = surface
+                .local_point(&node.id, x, y)
+                .zip(surface.local_point(&node.id, x + delta_x, y + delta_y))
+                .map_or([0.0; 2], |(start, end)| [end.0 - start.0, end.1 - start.1]);
+            let key = format!("{element}/{}", node.id);
+            let position = self.scroll_offsets.get(&key).copied();
+            let position = position.unwrap_or(ScrollPosition {
+                requested: requested_scroll(node),
+                offset: requested_scroll(node),
+            });
+            best = Some((key, position, scroll_limits(node), dragged));
         }
         let Some((key, mut position, (max_x, max_y), dragged)) = best else {
             return false;
@@ -634,8 +641,9 @@ impl NativeRendererProjectionRuntime {
             return;
         }
         let mut previous = std::mem::take(&mut self.scroll_offsets);
-        visit_scroll_nodes(&self.base_frame, &mut |element, node| {
-            let key = format!("{element}/{}", node["id"].as_str().unwrap_or(""));
+        let surfaces: Vec<_> = shown_surfaces(&self.base_frame).collect();
+        let mut keep = |element: &str, node: &UiSurfaceNodeProjection| {
+            let key = format!("{element}/{}", node.id);
             if let Some(mut position) = previous.remove(&key) {
                 let requested = requested_scroll(node);
                 let (max_x, max_y) = scroll_limits(node);
@@ -656,7 +664,12 @@ impl NativeRendererProjectionRuntime {
                 position.requested = requested;
                 self.scroll_offsets.insert(key, position);
             }
-        });
+        };
+        for (_, element, surface) in &surfaces {
+            if let Some(root) = &surface.root {
+                visit_shown_scrolls(root, &mut |node| keep(element, node));
+            }
+        }
     }
 
     fn scroll_to_edge(&mut self, payload: &Value) -> bool {
@@ -670,12 +683,17 @@ impl NativeRendererProjectionRuntime {
         if !matches!(edge, "start" | "end") {
             return false;
         }
-        let mut target = None;
-        visit_scroll_nodes(&self.base_frame, &mut |owner, node| {
-            if owner == element && node["id"].as_str() == Some(node_id) {
-                target = Some((requested_scroll(node), scroll_limits(node)));
-            }
-        });
+        let target = shown_surfaces(&self.base_frame)
+            .filter(|(_, owner, _)| *owner == element)
+            .find_map(|(_, _, surface)| {
+                let mut target = None;
+                visit_shown_scrolls(surface.root.as_ref()?, &mut |node| {
+                    if node.id == node_id {
+                        target = Some((requested_scroll(node), scroll_limits(node)));
+                    }
+                });
+                target
+            });
         let Some((requested, (max_x, max_y))) = target else {
             return false;
         };
@@ -1086,102 +1104,42 @@ impl NativeRendererProjectionRuntime {
     }
 }
 
-/// Compare the hit in the current node's authored coordinates. Crossing a
-/// scroll viewport adds its displayed offset before visiting its descendants.
-/// The scroll node to move, its position and limits, and the drag in its own
-/// pixels.
-type ScrollTarget = (String, ScrollPosition, (f64, f64), [f64; 2]);
+/// The shown overlays with their element ids. QuaUI answers what scrolls in
+/// them and how far.
+fn shown_surfaces(frame: &Value) -> impl Iterator<Item = (&Value, &str, Surface)> {
+    let overlays = frame.pointer("/view/ui/overlays").and_then(Value::as_array);
+    overlays
+        .into_iter()
+        .flatten()
+        .filter(|overlay| overlay["visible"].as_bool() != Some(false))
+        .filter_map(|overlay| {
+            let root = UiSurfaceNodeProjection::deserialize(&overlay["surface"]["root"]).ok()?;
+            let element = overlay["elementId"].as_str().unwrap_or("");
+            Some((overlay, element, Surface { root: Some(root) }))
+        })
+}
 
-/// `drag` is the start and the end of a movement in the space around `node`.
-fn find_scroll_node(
-    node: &Value,
-    drag: [[f64; 2]; 2],
-    element: &str,
-    offsets: &BTreeMap<String, ScrollPosition>,
-    best: &mut Option<ScrollTarget>,
+fn visit_shown_scrolls<'a>(
+    node: &'a UiSurfaceNodeProjection,
+    visit: &mut impl FnMut(&'a UiSurfaceNodeProjection),
 ) {
-    if node["visible"].as_bool() == Some(false) {
+    if !node.visible {
         return;
     }
-    let scroll = node["kind"] == "Scroll";
-    let (bounds, degrees, scale) = node_box(node);
-    let upright = drag.map(|point| rotate_about(point, bounds.center(), -degrees));
-    if (scroll || node["clipChildren"].as_bool() == Some(true)) && !bounds.contains(upright[0]) {
-        return;
+    if node.kind == UiSurfaceNodeKind::Scroll {
+        visit(node);
     }
-    // The content is laid out before `scale`, from the top left of the box.
-    let mut content = upright.map(|[x, y]| {
-        [
-            bounds.x + (x - bounds.x) / scale.x,
-            bounds.y + (y - bounds.y) / scale.y,
-        ]
-    });
-    if scroll {
-        let Some(id) = node["id"].as_str() else {
-            return;
-        };
-        let key = format!("{element}/{id}");
-        let requested = requested_scroll(node);
-        let position = offsets.get(&key).copied().unwrap_or(ScrollPosition {
-            requested,
-            offset: requested,
-        });
-        let [start, end] = content;
-        let dragged = [end[0] - start[0], end[1] - start[1]];
-        *best = Some((key, position, scroll_limits(node), dragged));
-        content = content.map(|[x, y]| [x + position.offset.0, y + position.offset.1]);
-    }
-    if let Some(children) = node["children"].as_array() {
-        for child in children {
-            find_scroll_node(child, content, element, offsets, best);
-        }
+    for child in &node.children {
+        visit_shown_scrolls(child, visit);
     }
 }
 
-/// The painted box of a node before `rotate`, its angle and its `scale`.
-fn node_box(node: &Value) -> (LogicalRect, f64, quaui::UiSurfaceScaleProjection) {
-    let number = |value: &Value, fallback| value.as_f64().unwrap_or(fallback);
-    let (bounds, style) = (&node["bounds"], &node["style"]);
-    (
-        LogicalRect {
-            x: number(&bounds["x"], 0.0),
-            y: number(&bounds["y"], 0.0),
-            width: number(&bounds["width"], 0.0),
-            height: number(&bounds["height"], 0.0),
-        },
-        number(&style["rotateDeg"], 0.0),
-        quaui::UiSurfaceScaleProjection::new(
-            number(&style["scale"]["x"], 1.0),
-            number(&style["scale"]["y"], 1.0),
-        ),
-    )
+fn requested_scroll(node: &UiSurfaceNodeProjection) -> (f64, f64) {
+    (node.scroll_offset_x, node.scroll_offset_y)
 }
 
-fn requested_scroll(node: &Value) -> (f64, f64) {
-    (
-        node["scrollOffsetX"].as_f64().unwrap_or(0.0),
-        node["scrollOffsetY"].as_f64().unwrap_or(0.0),
-    )
-}
-
-fn scroll_limits(node: &Value) -> (f64, f64) {
-    let (bounds, _, scale) = node_box(node);
-    let right = bounds.x + bounds.width / scale.x;
-    let bottom = bounds.y + bounds.height / scale.y;
-    let mut max = (0.0_f64, 0.0_f64);
-    if let Some(children) = node["children"].as_array() {
-        for child in children
-            .iter()
-            .filter(|child| child["visible"].as_bool() != Some(false))
-        {
-            let (b, degrees, _) = node_box(child);
-            let corners = b.corners().map(|p| rotate_about(p, b.center(), degrees));
-            let b = LogicalRect::from_corners(corners);
-            max.0 = max.0.max(b.x + b.width - right);
-            max.1 = max.1.max(b.y + b.height - bottom);
-        }
-    }
-    max
+fn scroll_limits(node: &UiSurfaceNodeProjection) -> (f64, f64) {
+    ScrollMetrics::of(node).map_or((0.0, 0.0), |m| (m.max_scroll_x, m.max_scroll_y))
 }
 
 fn current_epoch_ms() -> f64 {
@@ -1359,30 +1317,3 @@ pub(crate) fn numeric_record(value: &Value) -> bool {
 
 #[cfg(test)]
 mod tests;
-
-fn visit_scroll_nodes(frame: &Value, visit: &mut impl FnMut(&str, &Value)) {
-    fn walk(node: &Value, element: &str, visit: &mut impl FnMut(&str, &Value)) {
-        if node["visible"].as_bool() == Some(false) {
-            return;
-        }
-        if node["kind"].as_str() == Some("Scroll") {
-            visit(element, node);
-        }
-        if let Some(children) = node["children"].as_array() {
-            for child in children {
-                walk(child, element, visit);
-            }
-        }
-    }
-    if let Some(overlays) = frame.pointer("/view/ui/overlays").and_then(Value::as_array) {
-        for overlay in overlays {
-            if overlay["visible"].as_bool() != Some(false) {
-                walk(
-                    &overlay["surface"]["root"],
-                    overlay["elementId"].as_str().unwrap_or(""),
-                    visit,
-                );
-            }
-        }
-    }
-}

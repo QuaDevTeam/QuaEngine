@@ -524,6 +524,39 @@ mod scroll {
     }
 
     #[test]
+    fn scrolls_a_list_where_its_sticky_box_is_painted() {
+        // The sidebar sticks at the top while the page scrolls under it. Its
+        // list overflows through a box that does not clip.
+        let rect = |x, y, width, height| serde_json::json!({"x": x, "y": y, "width": width, "height": height});
+        let frame = serde_json::json!({"view": {"ui": {"overlays": [{
+            "elementId": "menu",
+            "surface": {"root": {
+                "id": "page", "kind": "Scroll", "bounds": rect(0, 0, 600, 400),
+                "children": [
+                    {"id": "text", "kind": "Panel", "bounds": rect(200, 0, 400, 2000)},
+                    {
+                        "id": "sidebar", "kind": "Panel", "bounds": rect(0, 0, 200, 100),
+                        "sticky": {"top": 0, "within": rect(0, 0, 600, 2000)},
+                        "children": [{
+                            "id": "list", "kind": "Scroll", "bounds": rect(0, 0, 200, 100),
+                            "children": [{
+                                "id": "group", "kind": "Panel", "bounds": rect(0, 0, 200, 50),
+                                "children": [{"id": "last", "kind": "Panel", "bounds": rect(0, 0, 200, 250)}]
+                            }]
+                        }]
+                    }
+                ]
+            }}
+        }]}}});
+        let mut rt = NativeRendererProjectionRuntime::from_frame_json(&frame.to_string()).unwrap();
+        assert!(rt.scroll_at_logical(400.0, 200.0, 0.0, 500.0));
+        assert_eq!(rt.scroll_offsets["menu/page"].offset, (0.0, 500.0));
+        assert!(rt.scroll_at_logical(100.0, 50.0, 0.0, 900.0));
+        assert_eq!(rt.scroll_offsets["menu/list"].offset, (0.0, 150.0));
+        assert_eq!(rt.scroll_offsets["menu/page"].offset, (0.0, 500.0));
+    }
+
+    #[test]
     fn scrolling_follows_turned_and_scaled_nodes() {
         // The list is painted 100 wide and 200 high around (300, 300). It is
         // laid out 100 wide and 50 high, with content 150 high.

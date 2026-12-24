@@ -8,7 +8,8 @@ use crate::render_graph::{
     ShadowDrawParams, ShadowDrawStyle,
 };
 
-use super::super::types::{UiOverlayProjection, UiSurfaceNodeKind};
+use super::super::style::{resolve_border_color, resolve_border_edges, resolve_border_width};
+use super::super::types::{UiOverlayProjection, UiSurfaceNodeKind, UiSurfaceResolvedStyle};
 use super::helpers::{
     apply_provenance, renderer_control, renderer_intent, renderer_node_events, StageNode,
 };
@@ -53,7 +54,9 @@ pub(super) fn surface_box_shadow_commands(
             | UiSurfaceNodeKind::Canvas
             | UiSurfaceNodeKind::Button
             | UiSurfaceNodeKind::Panel
+            | UiSurfaceNodeKind::RichText
             | UiSurfaceNodeKind::Scroll
+            | UiSurfaceNodeKind::Text
     ) {
         return Vec::new();
     }
@@ -203,6 +206,14 @@ pub(super) fn surface_node_command(
     };
     let content = node.content_box();
     let mut command = match kind {
+        _ if text_has_box(node) => surface_panel_node_command(
+            node,
+            command_id,
+            bounds,
+            "ui-text-box",
+            "transparent",
+            surface_node_intent(overlay, node).filter(|_| node.kind == UiSurfaceNodeKind::Text),
+        ),
         UiSurfaceNodeKind::Box => surface_panel_node_command(
             node,
             command_id,
@@ -258,12 +269,19 @@ pub(super) fn surface_node_command(
         UiSurfaceNodeKind::Column
         | UiSurfaceNodeKind::Fragment
         | UiSurfaceNodeKind::Grid
-        | UiSurfaceNodeKind::Row
         | UiSurfaceNodeKind::Stack
         | UiSurfaceNodeKind::Layer
         | UiSurfaceNodeKind::SafeArea => {
             surface_panel_node_command(node, command_id, bounds, "ui-group", "transparent", None)
         }
+        UiSurfaceNodeKind::Row => surface_panel_node_command(
+            node,
+            command_id,
+            bounds,
+            "ui-group",
+            "transparent",
+            surface_node_intent(overlay, node),
+        ),
         UiSurfaceNodeKind::Audio => return None,
         UiSurfaceNodeKind::Video => nodes::video_node_command(node, command_id, content)?,
         UiSurfaceNodeKind::Spacer => {
@@ -304,12 +322,71 @@ pub(super) fn surface_node_command(
     if let Some(node_events) = renderer_node_events(overlay, node) {
         command = command.interactive(true).node_events(node_events);
     }
+    // A sticky header covers the rows that scroll under it, for the pointer too.
+    if node.sticky.is_some() {
+        command = command.interactive(true);
+    }
 
     command = command
         .z_index(z_base)
         .opacity(effective_opacity)
         .clip_bounds(clip_bounds.iter().copied());
     command = apply_provenance(command, &overlay.provenance);
+    Some(apply_provenance(command, &node.provenance))
+}
+
+pub(super) fn style_has_visible_box_paint(style: &UiSurfaceResolvedStyle) -> bool {
+    if style
+        .background_color
+        .as_deref()
+        .is_some_and(|color| !is_transparent_native_color_literal(color))
+    {
+        return true;
+    }
+    resolve_border_edges(style).is_none()
+        && resolve_border_width(style, 0.0) > 0.0
+        && resolve_border_color(style)
+            .as_deref()
+            .is_some_and(|color| !is_transparent_native_color_literal(color))
+}
+
+/// Whether a text has a box to paint, press or focus. The box takes the
+/// node's command and [`surface_boxed_text_command`] draws the text on it.
+pub(super) fn text_has_box(node: &StageNode<'_>) -> bool {
+    matches!(
+        node.kind,
+        UiSurfaceNodeKind::Text | UiSurfaceNodeKind::RichText
+    ) && ((node.intent.is_some() && node.kind == UiSurfaceNodeKind::Text)
+        || node.sticky.is_some()
+        || !node.events.is_empty()
+        || node.style.box_shadow.is_some()
+        || node.style.background_gradient.is_some()
+        || node.style.background_image.is_some()
+        || resolve_border_edges(&node.style).is_some()
+        || style_has_visible_box_paint(&node.style))
+}
+
+pub(super) fn surface_boxed_text_command(
+    overlay: &UiOverlayProjection,
+    node: &StageNode<'_>,
+    z_base: i32,
+    clip_bounds: &[LogicalRect],
+    command_id: &str,
+    effective_opacity: f32,
+) -> Option<DrawCommand> {
+    if !text_has_box(node) || !node.runs.is_empty() {
+        return None;
+    }
+    let (kind, role) = match node.kind {
+        UiSurfaceNodeKind::RichText => (DrawCommandKind::RichText, "ui-rich-text"),
+        _ => (DrawCommandKind::Text, "ui-text"),
+    };
+    let id = format!("{command_id}:text");
+    let command = text_node_command(node, id, node.bounds, kind, role)?
+        .z_index(z_base)
+        .opacity(effective_opacity)
+        .clip_bounds(clip_bounds.iter().copied());
+    let command = apply_provenance(command, &overlay.provenance);
     Some(apply_provenance(command, &node.provenance))
 }
 

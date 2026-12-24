@@ -170,7 +170,7 @@ fn json_frame_intent_validation_rejects_non_projectable_surface_intent_targets()
     match error {
         NativeRendererJsonFrameError::Validation(validation) => {
             assert_eq!(validation.path, "view.ui.overlays[0].surface.root.intent");
-            assert_eq!(validation.asset_name, "Text");
+            assert_eq!(validation.asset_name, "RichText");
             assert!(validation.reason.contains("cannot project pointer intents"));
         }
         other => {
@@ -185,8 +185,8 @@ fn json_frame_intent_validation_rejects_non_projectable_surface_intent_targets()
 #[test]
 fn json_frame_intent_validation_rejects_every_non_projectable_surface_kind() {
     const NON_PROJECTABLE_KINDS: &[&str] = &[
-        "Column", "Divider", "Fragment", "Grid", "Image", "Layer", "RichText", "Row", "SafeArea",
-        "Scroll", "Spacer", "Stack", "Text",
+        "Column", "Divider", "Fragment", "Grid", "Image", "Layer", "RichText", "SafeArea",
+        "Scroll", "Spacer", "Stack",
     ];
 
     for kind in NON_PROJECTABLE_KINDS {

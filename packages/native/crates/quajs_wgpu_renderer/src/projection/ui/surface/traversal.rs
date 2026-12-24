@@ -3,10 +3,7 @@ use quaui::paint::{resolve_filter, FilterStep};
 use quaui::renderer::{NativePaintHost, Offset, PaintNode, PaintedBox};
 
 use crate::projection::common::is_safe_native_dispatch_identifier;
-use crate::projection::safety::{
-    is_safe_native_ui_rect, is_safe_native_ui_surface_node_numbers,
-    is_transparent_native_color_literal,
-};
+use crate::projection::safety::{is_safe_native_ui_rect, is_safe_native_ui_surface_node_numbers};
 use crate::projection::text_measure::TextMeasurer;
 use crate::projection::typography::font_family_resource_ids;
 use crate::render_graph::graph::sort_in_paint_order;
@@ -17,17 +14,17 @@ use crate::render_graph::{
 
 use super::super::pose::UiPose;
 use super::super::style::{
-    resolve_border_color, resolve_border_edges, resolve_border_radius, resolve_border_width,
-    resolve_corner_radii, resolve_font_family, resolve_opacity, resolve_rotate_deg,
+    resolve_border_radius, resolve_corner_radii, resolve_font_family, resolve_opacity,
+    resolve_rotate_deg,
 };
 use super::super::types::{
     UiOverlayProjection, UiSurfaceNodeKind, UiSurfaceNodeProjection, UiSurfaceResolvedStyle,
 };
 use super::command::{
-    scroll_clip_command, surface_background_gradient_command, surface_background_image_command,
-    surface_border_edge_commands, surface_box_shadow_commands, surface_field_text_command,
-    surface_node_command, surface_scroll_panel_command, surface_state_image_commands,
-    surface_text_shadow_commands,
+    scroll_clip_command, style_has_visible_box_paint, surface_background_gradient_command,
+    surface_background_image_command, surface_border_edge_commands, surface_box_shadow_commands,
+    surface_boxed_text_command, surface_field_text_command, surface_node_command,
+    surface_scroll_panel_command, surface_state_image_commands, surface_text_shadow_commands,
 };
 use super::helpers::{logical_rect, StageNode};
 use super::rotation::{is_open_backdrop, turn_backdrop, turn_picture, turn_quad, Canvas, Turn};
@@ -90,7 +87,7 @@ impl NativePaintHost for EngineSurfacePainter<'_> {
         let node = self.stage_node(entry);
         if node.kind == UiSurfaceNodeKind::Scroll {
             append_scroll_paint(self.commands, self.overlay, &node, z, entry.clips, 1.0);
-        } else if entry.paints_box() {
+        } else if entry.paints_box() && !is_plain_group(&node) {
             self.commands.extend(painted_surface_node_commands(
                 self.overlay,
                 &node,
@@ -197,6 +194,23 @@ impl NativePaintHost for EngineSurfacePainter<'_> {
         );
         apply_effects(commands, self.overlay, &node, z, turn);
     }
+}
+
+/// Whether a container only places its children here. Of the containers, only
+/// boxes and rows take clicks, so an intent gives the others no box.
+fn is_plain_group(node: &UiSurfaceNodeProjection) -> bool {
+    matches!(
+        node.kind,
+        UiSurfaceNodeKind::Column
+            | UiSurfaceNodeKind::Fragment
+            | UiSurfaceNodeKind::Grid
+            | UiSurfaceNodeKind::Layer
+            | UiSurfaceNodeKind::SafeArea
+            | UiSurfaceNodeKind::Stack
+    ) && node.style == Default::default()
+        && node.state_styles.is_empty()
+        && node.events.is_empty()
+        && node.sticky.is_none()
 }
 
 /// Shaders, rotation, filters and opacity apply to a node together with its
@@ -653,7 +667,7 @@ fn painted_surface_node_commands(
         node.kind,
         UiSurfaceNodeKind::Image | UiSurfaceNodeKind::Video | UiSurfaceNodeKind::Embed
     ) || node.video.is_some())
-        && style_has_visible_media_box_paint(&node.style)
+        && style_has_visible_box_paint(&node.style)
     {
         let fill = super::command::surface_panel_node_command(
             node,
@@ -680,6 +694,14 @@ fn painted_surface_node_commands(
     ) {
         commands.push(command);
     }
+    commands.extend(surface_boxed_text_command(
+        overlay,
+        node,
+        z_base,
+        clip_bounds,
+        &command_id,
+        effective_opacity,
+    ));
     commands.extend(surface_field_text_command(
         overlay,
         node,
@@ -707,21 +729,6 @@ fn painted_surface_node_commands(
     ));
     normalize_surface_paint(&mut commands, node, &command_id);
     commands
-}
-
-fn style_has_visible_media_box_paint(style: &UiSurfaceResolvedStyle) -> bool {
-    if style
-        .background_color
-        .as_deref()
-        .is_some_and(|color| !is_transparent_native_color_literal(color))
-    {
-        return true;
-    }
-    resolve_border_edges(style).is_none()
-        && resolve_border_width(style, 0.0) > 0.0
-        && resolve_border_color(style)
-            .as_deref()
-            .is_some_and(|color| !is_transparent_native_color_literal(color))
 }
 
 // Background color is below background images/gradients; inset and text shadows
