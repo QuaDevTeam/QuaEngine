@@ -1,0 +1,23 @@
+{
+  "commit": "d660d29e6a5cf6b861ccdae196684a9a4dea98af",
+  "releaseVersion": "1.0.0",
+  "hbcVersion": 100,
+  "runtimeVersion": "hermes-static-d660d29e;hermes-aot-c-api-1;hbc-100",
+  "sourceArchiveUrl": "https://codeload.github.com/facebook/hermes/tar.gz/d660d29e6a5cf6b861ccdae196684a9a4dea98af",
+  "sourceArchiveSha256": "ba26ab2c6ed61fcc5513b7fe34786bb39ad03a62373621ae18143c8239b05244",
+  "minIosDeploymentTarget": "15.4",
+  "minMacosDeploymentTarget": "11.0",
+  "androidNdkVersion": "28.2.13676358",
+  "androidMinSdk": 28,
+  "supportedTargets": [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "x86_64-apple-ios",
+    "aarch64-linux-android",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc"
+  ]
+}

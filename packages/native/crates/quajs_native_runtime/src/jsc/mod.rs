@@ -32,11 +32,15 @@ pub const JSC_PROVIDER_PREFIX: &str = "javascriptcore-";
 pub const JSC_BRIDGE_ABI_PREFIX: &str = "javascriptcore-c-api-";
 
 pub fn jsc_runtime_version() -> &'static str {
-    #[cfg(feature = "javascriptcore")]
+    #[cfg(feature = "hermes-aot")]
+    {
+        crate::hermes::hermes_runtime_version()
+    }
+    #[cfg(all(not(feature = "hermes-aot"), feature = "javascriptcore"))]
     {
         jsc_runtime_backend_version()
     }
-    #[cfg(not(feature = "javascriptcore"))]
+    #[cfg(not(any(feature = "javascriptcore", feature = "hermes-aot")))]
     {
         UNSUPPORTED_JSC_VERSION
     }

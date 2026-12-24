@@ -53,6 +53,32 @@ fn check_manifest_runtime_metadata(
         host_info.runtime.store_adapter_version.as_str(),
         diagnostics,
     );
+    if let (Some(actual_mode), Some(expected_mode)) = (
+        runtime.execution_mode.as_deref(),
+        host_info.runtime.execution_mode.as_deref(),
+    ) {
+        if actual_mode != expected_mode {
+            diagnostics.push(format!(
+                "Native target bundle manifest nativeRuntime.executionMode \"{actual_mode}\" does not match host runtime value \"{expected_mode}\"."
+            ));
+        }
+    }
+    let host_is_hermes = host_info.runtime.jsc_version.starts_with("hermes-static-");
+    match runtime.execution_mode.as_deref() {
+        Some("aot") if !host_is_hermes => {
+            diagnostics.push(format!(
+                "Native target bundle manifest nativeRuntime.executionMode \"aot\" requires a Static Hermes AOT host runtime, not \"{}\".",
+                host_info.runtime.jsc_version
+            ));
+        }
+        Some("jit") if host_is_hermes => {
+            diagnostics.push(format!(
+                "Native target bundle manifest nativeRuntime.executionMode \"jit\" cannot pair with Static Hermes AOT host runtime \"{}\".",
+                host_info.runtime.jsc_version
+            ));
+        }
+        _ => {}
+    }
 }
 
 fn check_runtime_field(

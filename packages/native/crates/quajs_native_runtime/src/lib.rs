@@ -1,5 +1,13 @@
+#[cfg(feature = "hermes-aot")]
+pub mod hermes;
 pub mod host;
 pub mod jsc;
+
+#[cfg(feature = "hermes-aot")]
+pub use hermes::{
+    hermes_bytecode_version, hermes_runtime_version, is_hermes_bytecode, HermesAotEvaluator,
+    HermesShUnitCreator, HERMES_AOT_PIN_JSON, HERMES_AOT_RUNTIME_VERSION,
+};
 #[cfg(feature = "javascriptcore")]
 pub use jsc::{compile_direct_module_bundle, transpile_esm_to_system_js, JavaScriptCoreEvaluator};
 

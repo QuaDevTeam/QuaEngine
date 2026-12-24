@@ -8,7 +8,7 @@ mod font_backend;
 mod font_sync;
 #[cfg(any(test, feature = "image-decode"))]
 mod host_assets;
-#[cfg(feature = "javascriptcore")]
+#[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
 mod jsc_bridge;
 mod logging;
 mod packaged_app;
@@ -86,16 +86,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .into());
         }
 
-        #[cfg(feature = "javascriptcore")]
+        #[cfg(any(feature = "javascriptcore", feature = "hermes-aot"))]
         if jsc_bridge::is_jsc_bridge_requested() {
             jsc_bridge::run_jsc_bridge_from_stdio()?;
             return Ok(());
         }
-        #[cfg(not(feature = "javascriptcore"))]
+        #[cfg(not(any(feature = "javascriptcore", feature = "hermes-aot")))]
         if std::env::var_os("QUA_NATIVE_JSC_BRIDGE").is_some() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
-                "Native JavaScriptCore bridge requires the javascriptcore Cargo feature.",
+                "Native JavaScriptCore bridge requires the javascriptcore or hermes-aot Cargo feature.",
             )
             .into());
         }

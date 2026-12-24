@@ -25,6 +25,7 @@ native-video-gif = ["dep:image"]
 native-video-mp4 = ["native-video-gif", "dep:mp4", "dep:openh264"]
 native-audio-rodio = ["dep:rodio"]
 javascriptcore = ["quajs_native_runtime/javascriptcore"]
+hermes-aot = ["quajs_native_runtime/hermes-aot"]
 native-gpu = [
   "image-decode",
   "native-font-ab-glyph",

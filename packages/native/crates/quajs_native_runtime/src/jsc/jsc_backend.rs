@@ -1299,6 +1299,22 @@ impl JavaScriptCoreEvaluator {
 impl JscModuleEvaluator for JavaScriptCoreEvaluator {
     fn evaluate_module(&mut self, request: &JscEvaluationRequest) -> JscEvaluationResult {
         validate_jsc_evaluation_request(request)?;
+        let stripped_asset = request
+            .module
+            .asset_name
+            .split_once(['?', '#'])
+            .map_or(request.module.asset_name.as_str(), |(base, _)| base);
+        if stripped_asset.to_ascii_lowercase().ends_with(".hbc") {
+            return Err(JscEvaluationError {
+                code: JscEvaluationErrorCode::UnsupportedModuleAsset,
+                message: format!(
+                    "JavaScriptCore runtime cannot evaluate Hermes bytecode module \"{}\"; use .js, .mjs, or .cjs.",
+                    request.module.asset_name
+                ),
+                asset_name: Some(request.module.asset_name.clone()),
+                detail: Some("Precompiled .hbc bytecode requires the hermes-aot runtime.".to_string()),
+            });
+        }
         self.apply_limits(&request.limits);
         let result = evaluate_module(&self.context, request, native_jsc_builtin_helper_source);
         self.clear_interrupt_handler();

@@ -231,6 +231,7 @@ fn rejects_incomplete_native_runtime_metadata() {
         native_runtime_version: None,
         asset_adapter_version: Some("".to_string()),
         store_adapter_version: None,
+        execution_mode: None,
     });
 
     let error = validate_native_target_bundle_manifest(&manifest, None)
@@ -251,4 +252,25 @@ fn rejects_incomplete_native_runtime_metadata() {
         .diagnostics()
         .iter()
         .any(|diagnostic| diagnostic.contains("must include nativeRuntime.storeAdapterVersion")));
+}
+
+#[test]
+fn validates_native_runtime_execution_mode_and_blocks_ios_jit() {
+    let mut ios_aot = native_manifest();
+    ios_aot.platform = Some("ios".to_string());
+    let rt = ios_aot.native_runtime.as_mut().unwrap();
+    rt.jsc_version = Some("hermes-static-d660d29e;hermes-aot-c-api-1;hbc-100".to_string());
+    rt.execution_mode = Some("aot".to_string());
+    assert!(validate_native_target_bundle_manifest(&ios_aot, None).is_ok());
+
+    let mut ios_jit = ios_aot.clone();
+    let rt = ios_jit.native_runtime.as_mut().unwrap();
+    rt.jsc_version = Some("javascriptcore-ios-system;javascriptcore-c-api-1".to_string());
+    rt.execution_mode = Some("jit".to_string());
+    let err = validate_native_target_bundle_manifest(&ios_jit, None)
+        .expect_err("iOS target bundle manifest must reject executionMode jit");
+    assert!(err
+        .diagnostics()
+        .iter()
+        .any(|d| d.contains("forbids runtime JIT execution")));
 }

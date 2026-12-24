@@ -8,6 +8,7 @@ version.workspace = true
 [features]
 default = []
 javascriptcore = ["dep:javascriptcore-sys", "dep:otter-jsc-sys", "dep:swc_common", "dep:swc_ecma_ast", "dep:swc_ecma_parser", "dep:swc_ecma_codegen", "dep:swc_ecma_transforms_base", "dep:swc_ecma_transforms_module"]
+hermes-aot = []
 
 [dependencies]
 log.workspace = true
@@ -23,6 +24,7 @@ sha2.workspace = true
 p384.workspace = true
 
 [build-dependencies]
+cc = "1"
 serde_json.workspace = true
 sha2.workspace = true
 

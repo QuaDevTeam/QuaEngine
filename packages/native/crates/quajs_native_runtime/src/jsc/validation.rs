@@ -56,7 +56,7 @@ pub fn validate_jsc_evaluation_request(
                 request.module.asset_name
             ),
             asset_name: Some(request.module.asset_name.clone()),
-            detail: Some("Supported extensions are .js, .mjs, and .cjs.".to_string()),
+            detail: Some("Supported extensions are .js, .mjs, .cjs, and .hbc.".to_string()),
         });
     }
     if let Some(error) = jsc_module_size_error(
@@ -154,7 +154,7 @@ pub fn validate_jsc_evaluation_request(
                     graph_module.asset_name
                 ),
                 asset_name: Some(graph_module.asset_name.clone()),
-                detail: Some("Supported extensions are .js, .mjs, and .cjs.".to_string()),
+                detail: Some("Supported extensions are .js, .mjs, .cjs, and .hbc.".to_string()),
             });
         }
         if let Some(error) = jsc_module_size_error(
@@ -498,7 +498,7 @@ fn strip_asset_reference_suffix(asset_name: &str) -> &str {
         .unwrap_or(asset_name)
 }
 
-const SUPPORTED_JSC_MODULE_EXTENSIONS: [&str; 3] = [".js", ".mjs", ".cjs"];
+const SUPPORTED_JSC_MODULE_EXTENSIONS: [&str; 4] = [".js", ".mjs", ".cjs", ".hbc"];
 
 const FORBIDDEN_NATIVE_MODULE_PAYLOAD_EXTENSIONS: [&str; 17] = [
     ".dylib",

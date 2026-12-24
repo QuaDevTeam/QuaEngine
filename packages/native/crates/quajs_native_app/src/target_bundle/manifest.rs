@@ -72,6 +72,8 @@ pub struct TargetBundleNativeRuntimeInfo {
     pub asset_adapter_version: Option<String>,
     #[serde(default)]
     pub store_adapter_version: Option<String>,
+    #[serde(default)]
+    pub execution_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

@@ -1,7 +1,10 @@
 use std::fmt::{Display, Formatter};
 use std::io::{BufRead, Write};
 
-use quajs_native_runtime::jsc::JavaScriptCoreEvaluator;
+#[cfg(feature = "hermes-aot")]
+use quajs_native_runtime::HermesAotEvaluator as ActiveBridgeEvaluator;
+#[cfg(all(not(feature = "hermes-aot"), feature = "javascriptcore"))]
+use quajs_native_runtime::jsc::JavaScriptCoreEvaluator as ActiveBridgeEvaluator;
 use quajs_native_runtime::{
     dispatch_native_host_api_request_with_jsc_registry, InMemoryNativeHostApi,
     JscModuleNamespaceRegistry, NativeHostApiError, NativeHostApiRequest, NativeHostApiResponse,
@@ -104,7 +107,7 @@ where
         create_native_startup_host_info(compile_time_native_app_config(), target_bundle_manifest)
             .map_err(|error| NativeJscBridgeError::Startup(error.to_string()))?;
     let mut host = InMemoryNativeHostApi::new(host_info);
-    let mut jsc = JavaScriptCoreEvaluator::new()
+    let mut jsc = ActiveBridgeEvaluator::new()
         .map_err(|error| NativeJscBridgeError::JscInit(error.message))?;
     let mut registry = JscModuleNamespaceRegistry::new();
 
@@ -123,7 +126,7 @@ fn run_jsc_bridge_with_host<R, W>(
     reader: R,
     mut writer: W,
     host: &mut InMemoryNativeHostApi,
-    jsc: &mut JavaScriptCoreEvaluator,
+    jsc: &mut ActiveBridgeEvaluator,
     registry: &mut JscModuleNamespaceRegistry,
 ) -> Result<(), NativeJscBridgeError>
 where
@@ -182,10 +185,15 @@ mod tests {
         let response: serde_json::Value = serde_json::from_slice(&output).expect("response parses");
         assert_eq!(response["ok"], true);
         assert_eq!(response["payload"]["type"], "hostInfo");
+        let expected_prefix = if cfg!(feature = "hermes-aot") {
+            "hermes-static-"
+        } else {
+            "javascriptcore"
+        };
         assert!(response["payload"]["value"]["runtime"]["jscVersion"]
             .as_str()
             .unwrap()
-            .contains("javascriptcore"));
+            .contains(expected_prefix));
     }
 
     #[test]

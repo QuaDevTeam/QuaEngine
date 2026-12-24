@@ -2536,6 +2536,7 @@ dependencies = [
 name = "quajs_native_runtime"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "javascriptcore-sys",
  "log",
  "otter-jsc-sys",

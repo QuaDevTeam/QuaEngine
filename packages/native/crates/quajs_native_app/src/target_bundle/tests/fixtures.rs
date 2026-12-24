@@ -106,6 +106,7 @@ pub(crate) fn native_manifest() -> NativeTargetBundleManifest {
             native_runtime_version: Some(env!("CARGO_PKG_VERSION").to_string()),
             asset_adapter_version: Some(env!("CARGO_PKG_VERSION").to_string()),
             store_adapter_version: Some(env!("CARGO_PKG_VERSION").to_string()),
+            execution_mode: None,
         }),
         target_core_resolver: Some("native-core-resolver".to_string()),
         selected_core_plugin_family: "native-core".to_string(),

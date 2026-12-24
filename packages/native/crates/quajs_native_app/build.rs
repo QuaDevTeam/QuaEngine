@@ -36,6 +36,30 @@ fn embed_windows_icon() {
 }
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(qua_linked_aot_app)");
+    if std::env::var_os("CARGO_FEATURE_HERMES_AOT").is_some() {
+        println!("cargo:rerun-if-env-changed=QUA_NATIVE_AOT_LIB_DIR");
+        if let Some(dir) = std::env::var_os("QUA_NATIVE_AOT_LIB_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            if !dir.as_os_str().is_empty() {
+                let archive = if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+                    "qua_native_app_aot.lib"
+                } else {
+                    "libqua_native_app_aot.a"
+                };
+                let archive_path = dir.join(archive);
+                println!("cargo:rerun-if-changed={}", archive_path.display());
+                println!("cargo:rustc-link-search=native={}", dir.display());
+                println!("cargo:rustc-link-lib=static=qua_native_app_aot");
+                println!(
+                    "cargo:rustc-link-arg-bin=quajs_native_app={}",
+                    archive_path.display()
+                );
+                println!("cargo:rustc-cfg=qua_linked_aot_app");
+            }
+        }
+    }
+
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var_os("CARGO_FEATURE_NATIVE_WINDOW").is_some()
     {

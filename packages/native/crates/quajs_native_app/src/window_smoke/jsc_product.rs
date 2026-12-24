@@ -4,10 +4,14 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use winit::event_loop::EventLoopProxy;
 
+#[cfg(feature = "hermes-aot")]
+use quajs_native_runtime::HermesAotEvaluator as ActiveProductEvaluator;
+#[cfg(all(not(feature = "hermes-aot"), feature = "javascriptcore"))]
+use quajs_native_runtime::JavaScriptCoreEvaluator as ActiveProductEvaluator;
 use quajs_native_runtime::{
-    JavaScriptCoreEvaluator, JscEvaluationRequest, JscModuleEvaluator, JscModuleExportCallRequest,
-    JscPipelineMessage, JscRuntimeModuleKind, JscRuntimeModuleRecord, JscSandboxLimits,
-    NativeAssetReadRequest, NativeHostApi, NativeRendererIntent,
+    JscEvaluationRequest, JscModuleEvaluator, JscModuleExportCallRequest, JscPipelineMessage,
+    JscRuntimeModuleKind, JscRuntimeModuleRecord, JscSandboxLimits, NativeAssetReadRequest,
+    NativeHostApi, NativeRendererIntent,
 };
 
 use super::error::NativeWindowSmokeError;
@@ -44,8 +48,18 @@ pub(super) struct JscPipelineUpdate {
 }
 
 struct JscProductModule {
-    evaluator: JavaScriptCoreEvaluator,
+    evaluator: ActiveProductEvaluator,
     namespace_id: String,
+}
+
+enum JscProductSource {
+    Asset(JscProductAsset),
+    #[cfg(feature = "hermes-aot")]
+    LinkedAot {
+        expected_manifest_sha256: String,
+        expected_unit_count: u32,
+        storage_path: Option<std::path::PathBuf>,
+    },
 }
 
 struct JscProductAsset {
@@ -56,6 +70,13 @@ struct JscProductAsset {
     storage_path: Option<std::path::PathBuf>,
 }
 
+#[cfg(all(feature = "hermes-aot", qua_linked_aot_app))]
+extern "C" {
+    fn qua_aot_units_ptr() -> *const quajs_native_runtime::HermesShUnitCreator;
+    fn qua_aot_unit_count() -> u32;
+    fn qua_aot_manifest_sha256() -> *const std::os::raw::c_char;
+}
+
 impl NativeWindowJscProduct {
     pub(super) fn load<H>(
         host: &H,
@@ -64,13 +85,44 @@ impl NativeWindowJscProduct {
     where
         H: NativeHostApi,
     {
-        let Some(asset_url) = crate::packaged_app::config()
-            .map(|app| std::ffi::OsString::from(&app.app_asset))
-            .or_else(|| std::env::var_os(WINDOW_DEV_JSC_APP_ASSET_ENV))
-        else {
-            return Ok(None);
+        let source = if let Some(delivery) = crate::packaged_app::config()
+            .and_then(|app| app.app_delivery.as_ref())
+            .filter(|delivery| delivery.mode == "aot-linked")
+        {
+            #[cfg(feature = "hermes-aot")]
+            {
+                let storage_path = Some(product_storage::directory().ok_or_else(|| {
+                    NativeWindowSmokeError::new("Missing application data directory.")
+                })?);
+                JscProductSource::LinkedAot {
+                    expected_manifest_sha256: delivery
+                        .manifest_sha256
+                        .clone()
+                        .unwrap_or_default(),
+                    expected_unit_count: delivery.unit_count.unwrap_or(0),
+                    storage_path,
+                }
+            }
+            #[cfg(not(feature = "hermes-aot"))]
+            {
+                let _ = delivery;
+                return Err(NativeWindowSmokeError::new(
+                    "AOT-linked packaged application requires the hermes-aot runtime feature.",
+                ));
+            }
+        } else {
+            let Some(asset_url) = crate::packaged_app::config()
+                .and_then(|app| app.app_asset.as_ref())
+                .map(std::ffi::OsString::from)
+                .or_else(|| std::env::var_os(WINDOW_DEV_JSC_APP_ASSET_ENV))
+            else {
+                return Ok(None);
+            };
+            JscProductSource::Asset(load_product_asset(
+                host,
+                asset_url.to_string_lossy().as_ref(),
+            )?)
         };
-        let asset = load_product_asset(host, asset_url.to_string_lossy().as_ref())?;
         let latest = Arc::new(RwLock::new(JscProductSnapshot::default()));
         let pipeline_sequence = Arc::new(AtomicU64::new(0));
         let (sender, receiver) = mpsc::channel();
@@ -81,7 +133,7 @@ impl NativeWindowJscProduct {
             .name("quaengine-jsc".to_string())
             .spawn(move || {
                 run_jsc_product_worker(
-                    asset,
+                    source,
                     receiver,
                     worker_latest,
                     worker_pipeline_sequence,
@@ -160,14 +212,14 @@ impl Drop for NativeWindowJscProduct {
 }
 
 fn run_jsc_product_worker(
-    asset: JscProductAsset,
+    source: JscProductSource,
     receiver: mpsc::Receiver<JscProductCommand>,
     latest: Arc<RwLock<JscProductSnapshot>>,
     pipeline_sequence: Arc<AtomicU64>,
     event_loop_proxy: EventLoopProxy<()>,
     startup: mpsc::SyncSender<Result<(), String>>,
 ) {
-    let mut module = match JscProductModule::load(asset) {
+    let mut module = match JscProductModule::load(source) {
         Ok(module) => module,
         Err(error) => {
             let message = error.to_string();
@@ -298,9 +350,14 @@ fn run_jsc_product_worker(
 }
 
 impl JscProductModule {
-    fn load(asset: JscProductAsset) -> Result<Self, NativeWindowSmokeError> {
-        let mut evaluator = JavaScriptCoreEvaluator::new().map_err(jsc_error)?;
-        if let Some(path) = asset.storage_path {
+    fn load(source: JscProductSource) -> Result<Self, NativeWindowSmokeError> {
+        let mut evaluator = ActiveProductEvaluator::new().map_err(jsc_error)?;
+        let storage_path = match &source {
+            JscProductSource::Asset(asset) => asset.storage_path.clone(),
+            #[cfg(feature = "hermes-aot")]
+            JscProductSource::LinkedAot { storage_path, .. } => storage_path.clone(),
+        };
+        if let Some(path) = storage_path {
             let mut store = product_storage::ProductStorage::open(&path).map_err(|error| {
                 NativeWindowSmokeError::new(format!("Product storage: {error}"))
             })?;
@@ -308,20 +365,68 @@ impl JscProductModule {
                 .install_product_storage(move |op, key, value| store.call(op, key, value))
                 .map_err(jsc_error)?;
         }
-        let response = evaluator
-            .evaluate_module(&JscEvaluationRequest {
-                module: JscRuntimeModuleRecord {
-                    asset_name: asset.asset_name,
-                    bundle_name: asset.bundle_name,
-                    package_id: "demo.native.app".to_string(),
-                    kind: JscRuntimeModuleKind::Script,
-                    code: asset.code,
-                    bytes: asset.bytes,
-                },
-                module_graph: Vec::new(),
-                limits: JscSandboxLimits::default(),
-            })
-            .map_err(jsc_error)?;
+        let response = match source {
+            JscProductSource::Asset(asset) => evaluator
+                .evaluate_module(&JscEvaluationRequest {
+                    module: JscRuntimeModuleRecord {
+                        asset_name: asset.asset_name,
+                        bundle_name: asset.bundle_name,
+                        package_id: "demo.native.app".to_string(),
+                        kind: JscRuntimeModuleKind::Script,
+                        code: asset.code,
+                        bytes: asset.bytes,
+                    },
+                    module_graph: Vec::new(),
+                    limits: JscSandboxLimits::default(),
+                })
+                .map_err(jsc_error)?,
+            #[cfg(feature = "hermes-aot")]
+            JscProductSource::LinkedAot {
+                expected_manifest_sha256,
+                expected_unit_count,
+                ..
+            } => {
+                #[cfg(qua_linked_aot_app)]
+                {
+                    let actual_hash = unsafe {
+                        let ptr = qua_aot_manifest_sha256();
+                        if ptr.is_null() {
+                            String::new()
+                        } else {
+                            std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned()
+                        }
+                    };
+                    if actual_hash != expected_manifest_sha256 {
+                        return Err(NativeWindowSmokeError::new(format!(
+                            "Static Hermes AOT binary manifest hash mismatch (expected {expected_manifest_sha256}, linked {actual_hash})."
+                        )));
+                    }
+                    let count = unsafe { qua_aot_unit_count() };
+                    if count != expected_unit_count || count == 0 {
+                        return Err(NativeWindowSmokeError::new(format!(
+                            "Static Hermes AOT binary unit count mismatch (expected {expected_unit_count}, linked {count})."
+                        )));
+                    }
+                    let units_ptr = unsafe { qua_aot_units_ptr() };
+                    if units_ptr.is_null() {
+                        return Err(NativeWindowSmokeError::new(
+                            "Static Hermes AOT binary exported a null SHUnit table.",
+                        ));
+                    }
+                    let units = unsafe { std::slice::from_raw_parts(units_ptr, count as usize) };
+                    evaluator
+                        .evaluate_aot_units(units, "qua.native.aot", &JscSandboxLimits::default())
+                        .map_err(jsc_error)?
+                }
+                #[cfg(not(qua_linked_aot_app))]
+                {
+                    let _ = (expected_manifest_sha256, expected_unit_count);
+                    return Err(NativeWindowSmokeError::new(
+                        "Static Hermes AOT executable was built without a linked libqua_native_app_aot archive.",
+                    ));
+                }
+            }
+        };
         let namespace_id = response.module_namespace_id.ok_or_else(|| {
             NativeWindowSmokeError::new(
                 "Native JavaScriptCore demo app did not return a namespace id.",
@@ -403,11 +508,15 @@ where
             asset_id: None,
         })
         .map_err(host_error)?;
-    let code = String::from_utf8(bytes.clone()).map_err(|error| {
-        NativeWindowSmokeError::new(format!(
-            "Native JavaScriptCore demo app asset {asset_url} is not UTF-8: {error}."
-        ))
-    })?;
+    let code = if asset_url.to_ascii_lowercase().ends_with(".hbc") {
+        String::new()
+    } else {
+        String::from_utf8(bytes.clone()).map_err(|error| {
+            NativeWindowSmokeError::new(format!(
+                "Native JavaScriptCore demo app asset {asset_url} is not UTF-8: {error}."
+            ))
+        })?
+    };
     Ok(JscProductAsset {
         storage_path: if crate::packaged_app::enabled() {
             Some(product_storage::directory().ok_or_else(|| {
