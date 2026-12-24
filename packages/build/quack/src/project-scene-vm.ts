@@ -87,7 +87,7 @@ export async function vendorSceneVm(vm: SceneVm, hostPackage: string, hostCrate:
   if (!vm.sdk)
     return
   // Lets `cargo build` in the generated project run the shipped bytecode without this checkout.
-  await replaceInFile(join(hostCrate, 'Cargo.toml'), 'default = ["quickjs"]', 'default = ["hermes"]')
+  await replaceInFile(join(hostCrate, 'Cargo.toml'), 'default = [ "quickjs" ]', 'default = [ "hermes" ]')
   const { sdkDir, manifest } = vm.sdk
   const target = hostRustTarget()
   const sdk = join(vendored.hermes, 'sdk')
