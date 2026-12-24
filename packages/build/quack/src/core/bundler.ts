@@ -352,14 +352,6 @@ export class QuackBundler extends EventEmitter {
       manifest.runtimePackage = withRuntimePackageIntegrity(normalizedConfig.runtimePackage, root)
       manifest.assetTarget = normalizedConfig.assetTarget ? createAssetTargetManifest(normalizedConfig.assetTarget) : undefined
       const { bundleAssets, nativeAssets } = await applyCocosHybridAssetSplit(assets, manifest, normalizedConfig.output)
-      if (normalizedConfig.assetTarget?.platform === 'cocos') {
-        for (const records of Object.values(manifest.assets)) {
-          for (const asset of Object.values(records || {})) {
-            asset.path = asset.relativePath
-            for (const variant of Object.values(asset.variants || {})) variant.path = variant.relativePath
-          }
-        }
-      }
       await this.applyManifestSignature(manifest, normalizedConfig)
 
       if (options.workspaceBundle) {

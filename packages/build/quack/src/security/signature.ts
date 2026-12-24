@@ -324,27 +324,15 @@ function verifyRuntimePackageIntegrity(manifest: BundleManifest): string[] {
   return errors
 }
 
-function findManifestAssetForPath(manifest: BundleManifest, path: string): AssetInfo | { hash?: string, path?: string, relativePath?: string, type?: string } | undefined {
-  for (const records of Object.values(manifest.assets || {})) {
+function findManifestAssetForPath(manifest: BundleManifest, path: string): { hash?: string } | undefined {
+  for (const [type, records] of Object.entries(manifest.assets || {})) {
+    const names = (file: { path?: string, relativePath?: string }) =>
+      file.path === path || file.relativePath === path || path === `assets/${type}/${file.relativePath?.replace(new RegExp(`^${type}/`), '')}`
     for (const asset of Object.values(records || {})) {
-      const candidates = new Set([
-        asset.path,
-        asset.relativePath,
-        `assets/${asset.type}/${asset.relativePath?.replace(new RegExp(`^${asset.type}/`), '')}`,
-      ].filter(Boolean))
-      if (candidates.has(path)) {
-        return asset
-      }
-      for (const variant of Object.values(asset.variants || {})) {
-        const variantCandidates = new Set([
-          variant.path,
-          variant.relativePath,
-          `assets/${asset.type}/${variant.relativePath?.replace(new RegExp(`^${asset.type}/`), '')}`,
-        ].filter(Boolean))
-        if (variantCandidates.has(path)) {
-          return variant
-        }
-      }
+      // The record has the name of the default file but may hold the hash of a translated one.
+      const match = Object.values(asset.variants || {}).find(names) ?? (names(asset) ? asset : undefined)
+      if (match)
+        return match
     }
   }
   return undefined

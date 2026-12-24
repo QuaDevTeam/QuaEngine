@@ -1,10 +1,13 @@
 import type { LocalePackBuildOptions } from '../src'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildLocalePack, generateP384KeyPair, QuackBundler, readQpkBuffer, signRuntimePackageManifest, verifyQpkBuffer } from '../src'
 import { QPKBundler } from '../src/bundlers/qpk-bundler'
+
+const hermesSdkStaged = Boolean(process.env.QUA_HERMES_AOT_SDK_DIR) || existsSync(resolve(import.meta.dirname, '../../../../.local/hermes-aot/sdk-manifest.json'))
 
 describe('script identity across bundles and locale packs', () => {
   let root: string
@@ -26,7 +29,7 @@ describe('script identity across bundles and locale packs', () => {
     return join(root, name)
   }
 
-  const buildBase = async (source: string, version: string, scripts?: Array<{ id: string, assetName: string }>) => {
+  const buildBase = async (source: string, version: string, scripts?: Array<{ id: string, assetName: string }>, metadata?: Record<string, unknown>) => {
     const output = join(root, `base-${version}`)
     await mkdir(output, { recursive: true })
     await new QuackBundler({
@@ -34,7 +37,7 @@ describe('script identity across bundles and locale packs', () => {
       output: join(output, 'base.qpk'),
       format: 'qpk',
       compression: { algorithm: 'none' },
-      runtimePackage: { id: 'story', version, compatibility: { minGameVersion: '1.0.0' }, scripts },
+      runtimePackage: { id: 'story', version, compatibility: { minGameVersion: '1.0.0' }, scripts, metadata },
     }).bundle()
     const path = join(output, (await readdir(output)).find(file => file.endsWith('.qpk'))!)
     return { path, ...await readQpkBuffer(await readFile(path)) }
@@ -118,6 +121,53 @@ describe('script identity across bundles and locale packs', () => {
     const source = await writeSource('ja', { 'scripts/ch1/intro.ja.qs': 'Narrator: こんにちは。\n\nNarrator: またね。\n' })
     const pack = await buildPack({ source, base: first.path, baseSource: first.baseSource, compatibility: { minGameVersion: '1.0.0' } })
     expect(stepIds(pack.assets.get('assets/scripts/ch1/intro.ja.js'))).toEqual(first.ids)
+  })
+
+  it.skipIf(!hermesSdkStaged)('compiles every language of a Native package and its locale packs to bytecode', async () => {
+    const nativeRenderer = { packageName: '@quajs/native-renderer', versionRange: '^0.1.0', capabilityIds: [], nativeCode: false }
+    const baseSource = await writeSource('base', {
+      'scripts/ch1/intro.qs': 'Narrator: Hello.\n',
+      'scripts/ch1/intro.ja.qs': 'Narrator: こんにちは。\n',
+    })
+    const base = await buildBase(baseSource, '1.0.0', undefined, { nativeRenderer })
+    expect(base.manifest.runtimePackage?.scripts).toEqual([expect.objectContaining({
+      assetName: 'ch1/intro.js',
+      variants: { 'ja': expect.objectContaining({ assetName: 'ch1/intro.js' }), 'hermes-hbc-100': { assetName: 'ch1/intro.hbc' } },
+    })])
+    expect(Object.keys(base.manifest.assets.scripts['ch1/intro.hbc'].variants || {}).sort()).toEqual(['default', 'ja'])
+    // Hermes stores ASCII text as bytes and other text as UTF-16.
+    expect(base.assets.get('assets/scripts/ch1/intro.hbc')!.includes('Hello.')).toBe(true)
+    expect(base.assets.get('assets/scripts/ch1/intro.ja.hbc')!.includes(Buffer.from('こんにちは。', 'utf16le'))).toBe(true)
+
+    const source = await writeSource('ja', { 'scripts/ch1/intro.ja.qs': 'Narrator: やあ。\n' })
+    const pack = await buildPack({ source, base: base.path, baseSource })
+    expect(pack.manifest.runtimePackage?.scripts).toEqual([expect.objectContaining({
+      assetName: 'ch1/intro.js',
+      variants: { 'hermes-hbc-100': { assetName: 'ch1/intro.hbc' } },
+    })])
+    expect(pack.assets.get('assets/scripts/ch1/intro.ja.hbc')!.includes(Buffer.from('やあ。', 'utf16le'))).toBe(true)
+  })
+
+  it.skipIf(!hermesSdkStaged)('uses translated imports in the bytecode of a script without a translation', async () => {
+    const nativeRenderer = { packageName: '@quajs/native-renderer', versionRange: '^0.1.0', capabilityIds: [], nativeCode: false }
+    const source = await writeSource('base', {
+      'scripts/menu.js': 'import { title } from "./strings.js"\nexport default () => title',
+      'scripts/strings.js': 'export const title = "default-title"',
+      'scripts/strings.ja.js': 'export const title = "ja-title"',
+      'scripts/plain.js': 'export default () => "plain"',
+    })
+    const { assets, manifest, path } = await buildBase(source, '1.0.0', [
+      { id: 'menu', assetName: 'menu.js' },
+      { id: 'plain', assetName: 'plain.js' },
+    ], { nativeRenderer })
+    expect(Object.keys(manifest.assets.scripts['menu.hbc'].variants || {}).sort()).toEqual(['default', 'ja'])
+    expect(assets.get('assets/scripts/menu.hbc')!.includes('default-title')).toBe(true)
+    expect(assets.get('assets/scripts/menu.ja.hbc')!.includes('ja-title')).toBe(true)
+    expect(assets.get('assets/scripts/menu.ja.hbc')!.includes('default-title')).toBe(false)
+    expect(assets.has('assets/scripts/plain.ja.hbc')).toBe(false)
+    expect((await verifyQpkBuffer(await readFile(path))).errors).toEqual([])
+    // Native refuses packages that name absolute paths, and players must not see the author's folders.
+    expect(JSON.stringify(manifest)).not.toContain(root)
   })
 
   it('reports a localized script the base package does not contain', async () => {

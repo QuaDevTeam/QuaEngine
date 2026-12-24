@@ -124,7 +124,8 @@ export class MetadataGenerator {
       const locale = asset.locales[0] || 'default'
       const variant = {
         locale,
-        path: asset.path,
+        // `asset.path` is a file on the build computer. Players must not see it, and Native refuses it.
+        path: asset.relativePath,
         relativePath: asset.relativePath,
         size: asset.size,
         hash: asset.hash,
@@ -153,7 +154,7 @@ export class MetadataGenerator {
 
       grouped[type][key] = {
         name: createStableAssetName(asset),
-        path: asset.path,
+        path: asset.relativePath,
         relativePath: stripLocaleFromRelativePath(asset.relativePath, locale),
         size: asset.size,
         hash: asset.hash,
