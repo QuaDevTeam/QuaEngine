@@ -11,10 +11,10 @@ crate-type = [
 ]
 
 [features]
-default = ["quickjs"]
-quickjs = ["quajs_scene_vm/quickjs"]
+default = [ "quickjs" ]
+quickjs = [ "quajs_scene_vm/quickjs" ]
 # Runs Hermes bytecode instead of JavaScript source.
-hermes = ["quajs_scene_vm/hermes"]
+hermes = [ "quajs_scene_vm/hermes" ]
 
 [dependencies]
 quajs_audio_hrtf = { path = "../../../native/crates/quajs_audio_hrtf" }
