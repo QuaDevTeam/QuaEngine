@@ -36,6 +36,7 @@ import type {
   NativeJscRuntimeModuleKind,
   NativeJscSandboxLimits,
   QuaNativeHostApi,
+  QuaNativeHostInfo,
 } from '@quajs/native-contracts'
 import {
   assertNativeJscEvaluationRequest,
@@ -51,8 +52,10 @@ import {
   createNativeJscGameStepRunRequest,
   createNativeJscModuleExportCallRequest,
   createNativeJscPipelineListenerDispatchRequest,
+  extractHermesBytecodeVersion,
   isForbiddenNativeAssetReference,
   isForbiddenNativePayload,
+  isHermesBytecodeModuleAsset,
   parseNativeJscModuleExportCallResponse,
 } from '@quajs/native-contracts'
 
@@ -115,6 +118,8 @@ export interface NativeRuntimeModuleLoaderOptions {
    * package throws when it is missing; there is no fallback to a trusted evaluator.
    */
   sandboxEvaluator?: NativeRuntimeModuleEvaluator
+  /** Optional host metadata resolver used to select precompiled `.hbc` variants on Static Hermes AOT hosts. */
+  getHostInfo?: () => QuaNativeHostInfo | undefined | Promise<QuaNativeHostInfo | undefined>
   limits?: Partial<NativeJscSandboxLimits>
   moduleKinds?: readonly NativeRuntimeModuleKind[]
 }
@@ -563,6 +568,17 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
   const enabledKinds = new Set<NativeRuntimeModuleKind>(
     options.moduleKinds || ['script', 'scene', 'engine-plugin', 'store-migration', 'ui-surface'],
   )
+  let cachedHostInfo: QuaNativeHostInfo | undefined
+  let hostInfoResolved = false
+  const resolveHostHbcVersion = async (): Promise<number | undefined> => {
+    if (!options.getHostInfo)
+      return undefined
+    if (!hostInfoResolved) {
+      cachedHostInfo = await options.getHostInfo()
+      hostInfoResolved = true
+    }
+    return cachedHostInfo ? extractHermesBytecodeVersion(cachedHostInfo.runtime.jscVersion) : undefined
+  }
   const loadModule = async <TLoaded>(
     kind: NativeRuntimeModuleKind,
     record: NativeRuntimeModuleRecord,
@@ -570,15 +586,17 @@ export function createNativeRuntimeModuleLoader(options: NativeRuntimeModuleLoad
   ): Promise<TLoaded> => {
     const executionMode: RuntimePackageExecutionMode = ctx.executionMode || 'direct'
     const evaluator = resolveNativeRuntimeModuleEvaluator(options, executionMode, ctx.package.id)
-    const assetName = getNativeRuntimeModuleAssetName(record, kind)
+    const hbcVersion = await resolveHostHbcVersion()
+    const assetName = getNativeRuntimeModuleAssetName(record, kind, hbcVersion, ctx.package.id)
     const asset = await ctx.assets.getAsset('scripts', assetName, {
       bundleName: ctx.bundle.bundleName,
       ...(ctx.bundle.bundleVersionKey && { bundleVersionKey: ctx.bundle.bundleVersionKey }),
       targetPackageId: ctx.package.id,
       locale: ctx.locale,
     })
-    const code = new TextDecoder().decode(asset.data)
-    const moduleGraph = await loadNativeJscModuleGraph(record, kind, ctx)
+    const isHbc = isHermesBytecodeModuleAsset(assetName)
+    const code = isHbc ? '' : new TextDecoder().decode(asset.data)
+    const moduleGraph = isHbc ? undefined : await loadNativeJscModuleGraph(record, kind, ctx)
     const request = createNativeJscEvaluationRequest({
       assetName,
       bundleName: ctx.bundle.bundleName,
@@ -700,12 +718,31 @@ function toJscRuntimeModuleKind(kind: NativeRuntimeModuleKind): NativeJscRuntime
   }
 }
 
-function getNativeRuntimeModuleAssetName(record: NativeRuntimeModuleRecord, kind: NativeRuntimeModuleKind): string {
+function getNativeRuntimeModuleAssetName(
+  record: NativeRuntimeModuleRecord,
+  kind: NativeRuntimeModuleKind,
+  hbcVersion?: number,
+  packageId?: string,
+): string {
   if (!record.assetName) {
     throw new Error(`Native runtime ${kind} module loading requires an assetName declared in the runtime package manifest.`)
   }
   assertNativeRuntimeModuleAssetName(record.assetName, kind, 'assetName')
   assertNativeRuntimeModuleVariants(record, kind)
+  if (hbcVersion !== undefined) {
+    if (isHermesBytecodeModuleAsset(record.assetName)) {
+      return record.assetName
+    }
+    const variantKey = `hermes-hbc-${hbcVersion}`
+    const variant = (record as NativeRuntimeModuleRecordWithVariants).variants?.[variantKey]
+    const variantAsset = variant?.assetName || variant?.path || variant?.relativePath || variant?.name
+    if (variantAsset && isHermesBytecodeModuleAsset(variantAsset)) {
+      return variantAsset
+    }
+    throw new Error(
+      `Runtime package "${packageId || '<unknown>'}" ${kind} module "${record.assetName}" has no precompiled "${variantKey}" bytecode variant required by Static Hermes AOT runtime.`,
+    )
+  }
   return record.assetName
 }
 
@@ -746,6 +783,7 @@ function isNativeScriptModuleAsset(assetName: string): boolean {
   return normalized.endsWith('.js')
     || normalized.endsWith('.mjs')
     || normalized.endsWith('.cjs')
+    || normalized.endsWith('.hbc')
 }
 
 function stripAssetReferenceSuffix(assetName: string): string {

@@ -97,8 +97,9 @@ export class QuackBundler extends EventEmitter {
   /**
    * Create bundle from source directory
    */
-  async bundle(manifestName = 'bundle'): Promise<BundleStats> {
+  async bundle(manifestName = 'bundle', options?: { allowEmpty?: boolean }): Promise<BundleStats> {
     const startTime = Date.now()
+    const allowEmpty = options?.allowEmpty ?? false
 
     try {
       const normalizedConfig = await this.normalizeConfig(this.config)
@@ -107,14 +108,14 @@ export class QuackBundler extends EventEmitter {
         return await this.bundleAssetTargets(normalizedConfig, {
           manifestName,
           startTime,
-          allowEmpty: false,
+          allowEmpty,
         })
       }
 
       return await this.bundleNormalizedConfig(normalizedConfig, {
         manifestName,
         startTime,
-        allowEmpty: false,
+        allowEmpty,
       })
     }
     catch (error) {

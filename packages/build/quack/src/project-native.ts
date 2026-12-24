@@ -20,12 +20,12 @@ import type { EmittedQuaTargetBundleManifest } from './project-target-bundle'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { createTargetCoreSelection } from '@quajs/native-contracts'
+import { createTargetCoreSelection, isHermesAotRuntimeVersion } from '@quajs/native-contracts'
 import {
   hasQuaProjectNativeCargoFeature,
   nativeAssetTargetForPlatform,
+  QUA_NATIVE_HERMES_AOT_CARGO_FEATURE,
   QUA_NATIVE_JSC_CARGO_FEATURE,
-
 } from './project-native-build'
 import {
   emitQuaTargetBundleManifest,
@@ -161,6 +161,14 @@ function assertNativeJscCargoFeature(
 ): void {
   if (nativeRuntime.jscVersion === 'unsupported') {
     return
+  }
+  if (isHermesAotRuntimeVersion(nativeRuntime.jscVersion)) {
+    if (hasQuaProjectNativeCargoFeature(plan.build, QUA_NATIVE_HERMES_AOT_CARGO_FEATURE)) {
+      return
+    }
+    throw new Error(
+      `Native ${plan.profile}/${plan.platform} artifact declares Static Hermes AOT runtime "${nativeRuntime.jscVersion}" but targets.native.build.cargoFeatures does not include "${QUA_NATIVE_HERMES_AOT_CARGO_FEATURE}".`,
+    )
   }
   if (hasQuaProjectNativeCargoFeature(plan.build, QUA_NATIVE_JSC_CARGO_FEATURE)) {
     return

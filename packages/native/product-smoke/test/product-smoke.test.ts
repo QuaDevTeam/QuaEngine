@@ -1,9 +1,11 @@
 import type { ViewChoiceProjection } from '@quajs/engine'
 import type { QuaNativeHostInfo } from '@quajs/native-contracts'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { MemoryAssetStorage } from '@quajs/assets'
 import {
   clearCharacterRegistry,
@@ -32,6 +34,10 @@ import {
   backgroundDecoratorMappings,
   createBackgroundDecoratorCompiler,
 } from '@quajs/plugin-background/script-compiler'
+import {
+  buildRuntimePackageBuffer,
+  generateP384KeyPair,
+} from '@quajs/quack'
 import {
   createQuaProjectNativeArtifactPlans,
   emitQuaProjectNativeTargetBundleManifest,
@@ -954,6 +960,215 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
       await bridge.close()
     }
   }, 180_000)
+
+  const hermesSdkStaged = existsSync(
+    resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../../.local/hermes-aot/sdk-manifest.json'),
+  )
+  it.skipIf(!hermesSdkStaged)('runs compiled QuaScript from a P-384 v2-signed .hbc runtime QPK through real Static Hermes AOT and Rust rendering', async () => {
+    const bridge = await createRealNativeJscBridge({ cargoFeature: 'hermes-aot' })
+    expect(bridge.startupHostInfo.runtime.executionMode).toBe('aot')
+    expect(bridge.startupHostInfo.runtime.jscVersion).toMatch(/^hermes-static-.*;hermes-aot-c-api-1;hbc-100$/u)
+
+    const keys = generateP384KeyPair()
+    const { createPublicKey, verify: nodeVerify } = await import('node:crypto')
+    const publicKeyObj = createPublicKey(keys.publicKeyPem)
+    const verifySignature = vi.fn(async (req: { bytes: Uint8Array, signature: Uint8Array, keyId?: string, algorithm: string }) => {
+      if (req.algorithm !== 'ecdsa-p384-sha384' || req.keyId !== 'studio-aot')
+        return false
+      return nodeVerify('sha384', Buffer.from(req.bytes), { key: publicKeyObj, dsaEncoding: 'ieee-p1363' }, Buffer.from(req.signature))
+    })
+    const host = {
+      ...bridge.host,
+      verifySignature,
+    }
+
+    const qsSource = `
+<script lang="ts">
+import { formatRuntimeLabel } from './qs-shared'
+</script>
+
+<script setup lang="ts">
+const displayName = scope.playerName || 'Player'
+const runtimeLabel = formatRuntimeLabel(scope.runtimeLabel || 'Static Hermes AOT')
+</script>
+
+@SetBackground('bg/native-aot-route.png', {
+  fit: 'cover',
+  metadata: {
+    contentPackageId: 'runtime.native.aot.story',
+    requiredRuntimePackages: ['runtime.native.aot.story']
+  }
+})
+The AOT route greets \${displayName}.
+Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.native.aot.translation', { fallback: 'translated text' })}.
+- Stay with Static Hermes AOT if scope.allowStay
+- Leave if false
+`
+    const qsSharedTs = `export function formatRuntimeLabel(value: string): string {
+  return value + ' via hbc-shared'
+}\n`
+
+    // 1. Fail-closed QPK without .hbc variants must be rejected by Static Hermes AOT loader
+    const plainJsPkg = await buildRuntimePackageBuffer({
+      packageId: 'runtime.native.plain.js',
+      version: '1.0.0',
+      hermesAot: false,
+      signing: { keyId: 'studio-aot', privateKey: keys.privateKeyPem },
+      baseDecorators: backgroundDecoratorMappings,
+      scripts: [{ id: 'runtime.native.plain.js', assetName: 'scripts/compiled-story.qs' }],
+      files: {
+        'scripts/compiled-story.qs': qsSource,
+        'scripts/qs-shared.ts': qsSharedTs,
+      },
+    })
+
+    // 2. Signed .hbc QPK built with hermesAot: true
+    const aotPkg = await buildRuntimePackageBuffer({
+      packageId: 'runtime.native.aot.story',
+      version: '1.0.0',
+      priority: 9,
+      hermesAot: true,
+      signing: { keyId: 'studio-aot', privateKey: keys.privateKeyPem },
+      baseDecorators: backgroundDecoratorMappings,
+      scripts: [{ id: 'runtime.native.aot.story', version: '1.0.0', assetName: 'scripts/compiled-story.qs' }],
+      metadata: {
+        nativeRenderer: {
+          packageName: '@quajs/native-renderer',
+          versionRange: '>=0.1.0',
+          capabilityIds: ['native-wgpu.input.pointer@1'],
+          intentEvents: ['choice/select'],
+          nativeCode: false,
+        },
+      },
+      files: {
+        'scripts/compiled-story.qs': qsSource,
+        'scripts/qs-shared.ts': qsSharedTs,
+      },
+    })
+    expect(aotPkg.runtimePackage.scripts?.[0]?.variants?.['hermes-hbc-100']?.assetName).toBe('compiled-story.hbc')
+
+    try {
+      const adapters = createNativeRuntimeAdapters(host, {
+        requireSignature: true,
+        keyPolicies: {
+          'studio-aot': { trustLevel: 'trusted' },
+        },
+        jscHelperModules: {
+          '@quajs/character': { narrateWithEngine, speakWithEngine },
+          '@quajs/plugin-background': { setBackgroundWithEngine },
+        },
+      })
+      const nativeHostPlugin = new NativeHostPlugin({
+        host,
+        jscPipelineSubscriptionBridge: adapters.jscPipelineSubscriptionBridge,
+      })
+      const engine = new QuaEngine({
+        assets: {
+          endpoint: 'https://cdn.example.com',
+          adapter: createMemoryAdapter({
+            'https://cdn.example.com/plain-js-only.qpk': new Uint8Array(plainJsPkg.buffer),
+            'https://cdn.example.com/native-hermes-aot-story.qpk': new Uint8Array(aotPkg.buffer),
+          }),
+        },
+        runtimeModuleLoader: adapters.runtimeModuleLoader,
+        trustPolicy: adapters.trustPolicy,
+      })
+      engine.use(nativeHostPlugin)
+      await engine.init()
+
+      // Running a JS-only QPK script on Static Hermes AOT fails closed before executing plain-text JS
+      await engine.loadRuntimePackage('plain-js-only.qpk')
+      await expect(engine.runScriptModule('runtime.native.plain.js', {})).rejects.toThrow(/hermes-hbc-100/u)
+      await engine.unloadRuntimePackage('runtime.native.plain.js', { force: true })
+
+      engine.registerStoryTargetResolver((target) => {
+        if (target.kind !== 'node' || target.id !== 'stay-with-static-hermes-aot') {
+          return undefined
+        }
+        return {
+          target,
+          requiredRuntimePackages: ['runtime.native.aot.story'],
+          point: {
+            nodeId: target.id,
+            stepId: 'runtime.native.aot.story.after-choice',
+            contentPackageId: 'runtime.native.aot.story',
+            requiredRuntimePackages: ['runtime.native.aot.story'],
+            scriptModuleId: 'runtime.native.aot.story',
+            scriptModuleVersion: '1.0.0',
+          },
+        }
+      })
+
+      const state = await engine.loadRuntimePackage('native-hermes-aot-story.qpk')
+      expect(state).toEqual(expect.objectContaining({
+        id: 'runtime.native.aot.story',
+        state: 'active',
+        priority: 9,
+      }))
+      expect(verifySignature).toHaveBeenCalledWith(expect.objectContaining({
+        algorithm: 'ecdsa-p384-sha384',
+        keyId: 'studio-aot',
+      }))
+
+      const running = engine.runScriptModule('runtime.native.aot.story', {
+        allowStay: true,
+        playerName: 'Mira',
+        runtimeLabel: 'Static Hermes AOT',
+      })
+      const runningState = trackRunningScript(running)
+      await advancePastDialogue(engine, 'The AOT route greets Mira.', runningState)
+      await advancePastDialogue(
+        engine,
+        'Compiled QuaScript is running inside Static Hermes AOT via hbc-shared with translated text.',
+        runningState,
+      )
+      const choices = await waitForChoiceProjection(engine, 'stay-with-static-hermes-aot', runningState)
+      expect(choices).toEqual([
+        expect.objectContaining({ id: 'stay-with-static-hermes-aot', text: 'Stay with Static Hermes AOT', enabled: true }),
+        expect.objectContaining({ id: 'leave', text: 'Leave', enabled: false }),
+      ])
+
+      const evalReqs = bridge.requests.filter(r => r.method === 'evaluateJscModule')
+      expect(evalReqs).toEqual([expect.objectContaining({
+        method: 'evaluateJscModule',
+        params: expect.objectContaining({
+          module: expect.objectContaining({
+            assetName: 'compiled-story.hbc',
+            code: '',
+            packageId: 'runtime.native.aot.story',
+          }),
+        }),
+      })])
+
+      const frame = createNativeRendererJsonFrameInput(engine.getViewState(), {
+        container: { width: 1600, height: 1000, devicePixelRatio: 1 },
+      })
+      const rendererSummary = await runNativeRendererSmokeFrame(frame)
+      expect(rendererSummary.commandCount).toBeGreaterThan(0)
+      expect(rendererSummary.missingResourceCount).toBe(0)
+
+      await emitRenderToLogic(engine.getPipeline(), RenderToLogicEvents.USER_CHOICE_SELECT, {
+        choiceId: 'stay-with-static-hermes-aot',
+      })
+      await running
+      expect(engine.getStoryPoint()).toEqual(expect.objectContaining({
+        nodeId: 'stay-with-static-hermes-aot',
+        contentPackageId: 'runtime.native.aot.story',
+      }))
+
+      await engine.unloadRuntimePackage('runtime.native.aot.story', { force: true })
+      expect(nativeHostPlugin.getReleasedJscPackageNamespaces()).toEqual([expect.objectContaining({
+        packageId: 'runtime.native.aot.story',
+        assetName: 'compiled-story.hbc',
+      })])
+      await expect(host.getJscPackageNamespaceSummary!('runtime.native.aot.story')).resolves.toEqual(expect.objectContaining({
+        namespaceCount: 0,
+      }))
+    }
+    finally {
+      await bridge.close()
+    }
+  }, 180_000)
 })
 
 async function compileQuaScriptToRuntimeJs(source: string, moduleId: string): Promise<string> {
@@ -1080,7 +1295,7 @@ function createMemoryAdapter(files: Record<string, Uint8Array> = {}, hash = '') 
     },
     crypto: {
       async sha256(bytes: Uint8Array) {
-        return bytes[0] === 0x51 && bytes[1] === 0x50 && bytes[2] === 0x4B ? hash : createHash('sha256').update(bytes).digest('hex')
+        return hash && bytes[0] === 0x51 && bytes[1] === 0x50 && bytes[2] === 0x4B ? hash : createHash('sha256').update(bytes).digest('hex')
       },
     },
   }

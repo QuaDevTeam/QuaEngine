@@ -13,7 +13,13 @@ quack project build --target native
 
 Web uses the project's Vite configuration in production mode and emits a site plus validated target manifest under `dist/web-production/<version>-<timestamp>`. Serve this directory with a static HTTP server. The default native build targets the desktop OS and Cargo architecture of the build machine. Use `--platform macos`, `--platform windows` or `--platform linux` on the corresponding host. The CLI also supports Android and iOS. The generated `.app` contains a Mach-O executable, QPK content, target manifest, icon and `Info.plist`. It needs no Node, Cargo, development server, source checkout or launch environment on the player's machine.
 
-Windows and Linux builds publish a movable `Game/` directory. Launch `game.exe` on Windows or `./game` on Linux and distribute the adjacent `resources/` directory with it. The executable verifies the launch manifest, target manifest and QPK hashes. The Linux host needs JavaScriptCoreGTK 4.1, libudev, the audio libraries selected by the project and a compatible graphics driver. macOS produces a signed application bundle.
+Windows and Linux builds publish a movable `Game/` directory. Launch `game.exe` on Windows or `./game` on Linux and distribute the adjacent `resources/` directory with it. The executable verifies the launch manifest, target manifest and QPK hashes. Native production defaults to Static Hermes AOT (`jsExecution: 'aot'`), linking sharded native machine-code compilation units and the lean Hermes VM directly into the executable (removing the Linux `JavaScriptCoreGTK` runtime requirement unless `jsExecution: 'jit'` is explicitly selected). macOS produces a signed application bundle.
+
+Stage the pinned Static Hermes AOT toolchain once before building Native releases:
+
+```sh
+python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
+```
 
 ## Native project configuration
 
@@ -42,12 +48,13 @@ targets:
       workspaceConfig: quack.workspace.ts
       cargoFeatures: [native-window, native-audio-rodio, javascriptcore]
     distribution:
+      jsExecution: aot # default ('aot' | 'auto' -> Static Hermes AOT; 'jit' opt-in only on JIT-permitted platforms)
       desktopTextures:
         format: auto
       macos:
         minimumSystemVersion: '11.0'
         signing:
-          mode: adhoc
+          mode: adhoc # 'adhoc' | 'developer-id' | 'mac-app-store'
         notarization:
           enabled: false
 ```
@@ -102,7 +109,7 @@ distribution:
       keychainProfile: my-game-notary
 ```
 
-Configure the identity in macOS Keychain and create the profile with `xcrun notarytool store-credentials` outside the project. Never put passwords, private keys, or API keys in YAML. Developer ID builds use hardened runtime and a secure timestamp; the default entitlements enable JavaScriptCore JIT. Custom entitlements must preserve required JIT capability.
+Configure the identity in macOS Keychain and create the profile with `xcrun notarytool store-credentials` outside the project. Never put passwords, private keys, or API keys in YAML. Developer ID builds use hardened runtime and a secure timestamp; default `jsExecution: aot` builds omit `com.apple.security.cs.allow-jit` (and `mac-app-store` / `allowJit: false` modes forbid `jsExecution: jit` fail-closed). Explicit `jsExecution: jit` Developer ID builds automatically include `com.apple.security.cs.allow-jit`.
 
 When enabled, packaging submits an archive to Apple, waits for **Accepted**, staples and validates the ticket, and runs Gatekeeper assessment. Rejection fails the build without publishing a completed artifact. Ordinary ad-hoc builds only verify their local signature and do not submit anything to Apple.
 

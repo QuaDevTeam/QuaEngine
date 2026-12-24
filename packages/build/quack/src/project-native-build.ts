@@ -10,6 +10,7 @@ export function nativeAssetTargetForPlatform(target: AssetBundleTarget | undefin
 }
 
 export const QUA_NATIVE_JSC_CARGO_FEATURE = 'javascriptcore'
+export const QUA_NATIVE_HERMES_AOT_CARGO_FEATURE = 'hermes-aot'
 
 export interface QuaProjectNativeBuildConfig extends Record<string, unknown> {
   cargoFeatures?: string[]

@@ -20,9 +20,10 @@ import type {
   VersionCompatibility,
 } from '../core/types'
 import type { QpkSignatureOptions } from '../security/signature'
-import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, extname, posix } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, extname, join, posix } from 'node:path'
 import {
   createRuntimeSurfaceKey,
   isValidRuntimeSurfaceKey,
@@ -34,6 +35,8 @@ import { compileQuaScriptModuleToTs } from '@quajs/script-compiler'
 import ts from 'typescript'
 import { defaultScriptModuleId } from '../assets/asset-keys'
 import { QPKBundler } from '../bundlers/qpk-bundler'
+import { compileHermesBytecode } from '../production/aot'
+import { buildRunner } from '../production/process'
 import { computeAssetMerkleRoot } from '../security/merkle'
 import { signRuntimePackageManifest } from '../security/signature'
 
@@ -80,6 +83,11 @@ export interface BuildRuntimePackageInput {
   emitContractDts?: boolean
   /** Optional ECDSA P-384 signing options. */
   signing?: QpkSignatureOptions
+  /**
+   * Optional Static Hermes `.hbc` precompiled bytecode variant emission (`variants["hermes-hbc-100"]`).
+   * Emits self-contained `.hbc` bytecode alongside `.js` assets before Merkle root and P-384 v2 signing.
+   */
+  hermesAot?: boolean | { enabled?: boolean, sdkDir?: string }
   /** Compress manifest with LZMA (default: `false`). */
   compress?: boolean
   /** Validate package with the Quack gatekeeper before returning (default: `true`). */
@@ -363,6 +371,20 @@ export async function buildRuntimePackageBuffer(
     ...entry,
     assetName: normalizeCompiledScriptAssetName(entry.assetName),
   }))
+
+  const hermesEnabled = typeof input.hermesAot === 'boolean' ? input.hermesAot : input.hermesAot?.enabled === true
+  if (hermesEnabled) {
+    const sdkDir = typeof input.hermesAot === 'object' ? input.hermesAot?.sdkDir : undefined
+    await emitHermesBytecodeVariants({
+      assets,
+      scripts,
+      scenes,
+      plugins,
+      uiSurfaces,
+      storeMigrations,
+      sdkDir,
+    })
+  }
 
   const groupedAssets: Record<AssetType, Record<string, AssetInfo>> = {
     images: {},
@@ -1002,3 +1024,146 @@ function inferMimeType(ext: string): string {
   }
 }
 
+async function emitHermesBytecodeVariants(options: {
+  assets: AssetInfo[]
+  scripts: RuntimePackageScriptManifest[]
+  scenes: RuntimePackageSceneManifest[]
+  plugins: RuntimePackagePluginManifest[]
+  uiSurfaces: RuntimePackageUiSurfaceManifest[]
+  storeMigrations: RuntimePackageStoreMigrationManifest[]
+  sdkDir?: string
+}): Promise<void> {
+  const scriptAssets = new Map<string, string>()
+  for (const asset of options.assets) {
+    if (asset.type === 'scripts' && asset.content && !asset.name.toLowerCase().endsWith('.hbc')) {
+      scriptAssets.set(asset.name, new TextDecoder().decode(asset.content))
+    }
+  }
+  if (scriptAssets.size === 0)
+    return
+
+  const cjsFactories = new Map<string, string>()
+  for (const [name, esmSource] of scriptAssets.entries()) {
+    const cjs = ts.transpileModule(esmSource, {
+      fileName: name,
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        esModuleInterop: true,
+      },
+    }).outputText
+    cjsFactories.set(name, cjs)
+  }
+
+  const entryRecords: Array<{
+    assetName?: string
+    variants?: Record<string, { assetName: string, version?: string, exportName?: string, runtimePackageId?: string, bundleName?: string, metadata?: Record<string, unknown> }>
+  }> = [
+    ...options.scripts,
+    ...options.scenes,
+    ...options.plugins,
+    ...options.uiSurfaces,
+    ...options.storeMigrations,
+  ]
+  const uniqueEntryNames = new Set<string>()
+  for (const rec of entryRecords) {
+    if (rec.assetName && scriptAssets.has(rec.assetName)) {
+      uniqueEntryNames.add(rec.assetName)
+    }
+  }
+  if (uniqueEntryNames.size === 0)
+    return
+
+  const tempDir = await mkdtemp(join(tmpdir(), 'qua-runtime-hbc-'))
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...(options.sdkDir ? { QUA_HERMES_AOT_SDK_DIR: options.sdkDir } : {}),
+  }
+  const run = buildRunner(process.cwd(), env)
+  const emittedByEntry = new Map<string, { hbcAssetName: string, hbcVersion: number }>()
+
+  try {
+    const factoryEntries = [...cjsFactories.entries()]
+      .map(([key, body]) => `${JSON.stringify(key)}: function(exports, require, module) {\n${body}\n}`)
+      .join(',\n')
+
+    for (const entryName of uniqueEntryNames) {
+      const hbcAssetName = replaceExtension(entryName, '.hbc')
+      const bundledJs = `(() => {
+  const shared = globalThis.__quaDirectSharedModules || globalThis.__quaNativeSharedModules || Object.create(null);
+  const localFactories = {\n${factoryEntries}\n  };
+  const cache = Object.create(null);
+  const dirnameOf = (p) => {
+    const idx = p.lastIndexOf('/');
+    return idx >= 0 ? p.slice(0, idx) : '';
+  };
+  const resolveLocal = (fromDir, spec) => {
+    const parts = fromDir ? fromDir.split('/') : [];
+    for (const seg of spec.split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') {
+        if (parts.length === 0) throw new Error('Runtime package import escapes package root: ' + spec);
+        parts.pop();
+      } else {
+        parts.push(seg);
+      }
+    }
+    const candidate = parts.join('/');
+    if (Object.prototype.hasOwnProperty.call(localFactories, candidate)) return candidate;
+    if (Object.prototype.hasOwnProperty.call(localFactories, candidate + '.js')) return candidate + '.js';
+    return candidate;
+  };
+  const load = (fromDir, spec) => {
+    if (typeof spec !== 'string') throw new Error('Invalid module specifier.');
+    if (!spec.startsWith('./') && !spec.startsWith('../')) {
+      if (Object.prototype.hasOwnProperty.call(shared, spec)) return shared[spec];
+      throw new Error('Disallowed external runtime package import: ' + spec);
+    }
+    const key = resolveLocal(fromDir, spec);
+    if (Object.prototype.hasOwnProperty.call(cache, key)) return cache[key].exports;
+    const fn = localFactories[key];
+    if (typeof fn !== 'function') throw new Error('Missing package-local module: ' + key);
+    const mod = { exports: {} };
+    cache[key] = mod;
+    fn(mod.exports, (next) => load(dirnameOf(key), next), mod);
+    return mod.exports;
+  };
+  const mod = { exports: {} };
+  cache[${JSON.stringify(entryName)}] = mod;
+  localFactories[${JSON.stringify(entryName)}](mod.exports, (next) => load(dirnameOf(${JSON.stringify(entryName)}), next), mod);
+  return mod.exports;
+})();\n`
+      const tag = randomUUID()
+      const jsPath = join(tempDir, `${tag}.js`)
+      const hbcPath = join(tempDir, `${tag}.hbc`)
+      await writeFile(jsPath, bundledJs, 'utf8')
+      const { hbcVersion } = await compileHermesBytecode({
+        root: process.cwd(),
+        jsSourcePath: jsPath,
+        hbcOutputPath: hbcPath,
+        env,
+        run,
+      })
+      const hbcBytes = await readFile(hbcPath)
+      options.assets.push(createVirtualAsset('scripts', hbcAssetName, hbcBytes, 'application/octet-stream'))
+      emittedByEntry.set(entryName, { hbcAssetName, hbcVersion })
+    }
+  }
+  finally {
+    await rm(tempDir, { recursive: true, force: true })
+  }
+
+  for (const rec of entryRecords) {
+    if (!rec.assetName)
+      continue
+    const info = emittedByEntry.get(rec.assetName)
+    if (!info)
+      continue
+    rec.variants = {
+      ...(rec.variants || {}),
+      [`hermes-hbc-${info.hbcVersion}`]: {
+        assetName: info.hbcAssetName,
+      },
+    }
+  }
+}

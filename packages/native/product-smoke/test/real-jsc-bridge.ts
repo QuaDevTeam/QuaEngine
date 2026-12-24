@@ -31,6 +31,7 @@ export interface RealNativeJscBridge {
 }
 
 export interface CreateRealNativeJscBridgeOptions {
+  cargoFeature?: 'javascriptcore' | 'hermes-aot'
   targetBundleManifest?: TargetBundleManifest
   targetBundleManifestPath?: string
 }
@@ -78,10 +79,23 @@ export async function createRealNativeJscBridge(
     ? await writeNativeTargetBundleManifest(options.targetBundleManifest)
     : undefined
   const manifestPath = options.targetBundleManifestPath || ownedManifestPath
+  const feature = options.cargoFeature ?? 'javascriptcore'
+  const cargoArgs = feature === 'javascriptcore'
+    ? NATIVE_JSC_CARGO_ARGS
+    : [
+        'run',
+        '--quiet',
+        '--manifest-path',
+        'packages/native/Cargo.toml',
+        '-p',
+        'quajs_native_app',
+        '--features',
+        feature,
+      ]
   const child = spawnNativeApp({
     QUA_NATIVE_JSC_BRIDGE: '1',
     ...(manifestPath ? { QUA_NATIVE_TARGET_BUNDLE_MANIFEST: manifestPath } : {}),
-  })
+  }, cargoArgs, feature === 'javascriptcore')
   const stderr: string[] = []
   const pending: PendingBridgeRequest<NativeHostApiResponse>[] = []
   const requests: NativeHostApiRequest[] = []
@@ -273,11 +287,12 @@ export async function runNativeRendererSmokeFrame(frame: unknown): Promise<Recor
 function spawnNativeApp(
   extraEnv: Record<string, string>,
   cargoArgs: string[] = NATIVE_JSC_CARGO_ARGS,
+  allowPrebuiltTestApp = true,
 ): ChildProcessWithoutNullStreams {
   const env = nativeAppEnv(extraEnv)
   // Allow a fixed, already-built test app so parallel feature builds cannot
   // replace the executable between Cargo finishing and the bridge starting.
-  const testApp = process.env.QUA_NATIVE_TEST_APP
+  const testApp = allowPrebuiltTestApp ? process.env.QUA_NATIVE_TEST_APP : undefined
   return spawn(testApp || 'cargo', testApp ? [] : cargoArgs, {
     cwd: REPO_ROOT,
     env,

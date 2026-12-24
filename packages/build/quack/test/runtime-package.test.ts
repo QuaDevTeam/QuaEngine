@@ -7,6 +7,7 @@ import {
   generateP384KeyPair,
   QUA_RUNTIME_SIGNATURE_ALGORITHM,
   readQpkBuffer,
+  validateRuntimePackage,
   verifyQpkBuffer,
   verifyRuntimePackageSignature,
 } from '../src'
@@ -299,4 +300,52 @@ describe('generative runtime package builder & host SDK', () => {
     })).rejects.toThrow(/only permits public TypeScript declaration files/)
   })
 
+  it('validates entry bytecode variant asset existence and emits signed .hbc variants for scripts and uiSurfaces', async () => {
+    const keys = generateP384KeyPair()
+    const baseBuilt = await buildRuntimePackageBuffer({
+      packageId: 'dlc.variant-check',
+      version: '1.0.0',
+      scripts: [{ id: 'ch2', assetName: 'scripts/ch2.ts' }],
+      files: {
+        'scripts/ch2.ts': 'export default function ch2() { return [] }',
+      },
+    })
+
+    const brokenManifest = structuredClone(baseBuilt.manifest)
+    brokenManifest.runtimePackage!.scripts![0]!.variants = {
+      'hermes-hbc-100': { assetName: 'missing-ch2.hbc' },
+    }
+    const check = validateRuntimePackage(brokenManifest, baseBuilt.assets)
+    expect(check.valid).toBe(false)
+    expect(check.diagnostics.some(d => d.code === 'missing-module-asset' && d.assetName === 'missing-ch2.hbc')).toBe(true)
+
+    const { existsSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const stagedSdk = resolve(process.cwd(), '../../..', '.local/hermes-aot/sdk-manifest.json')
+    const rootSdk = resolve(process.cwd(), '.local/hermes-aot/sdk-manifest.json')
+    if (existsSync(stagedSdk) || existsSync(rootSdk)) {
+      const hbcBuilt = await buildRuntimePackageBuffer({
+        packageId: 'dlc.hermes-signed',
+        version: '1.0.0',
+        hermesAot: true,
+        signing: {
+          keyId: 'studio-p384',
+          privateKey: keys.privateKeyPem,
+        },
+        scripts: [{ id: 'opening', assetName: 'scripts/opening.ts' }],
+        uiSurfaces: [{ id: 'badge', assetName: 'ui/badge.tsx' }],
+        files: {
+          'scripts/helper.ts': 'export const label = "AOT-DLC"',
+          'scripts/opening.ts': 'import { label } from "./helper"\nexport default function opening() { return [{ uuid: "s1", async run() { return label } }] }',
+          'ui/badge.tsx': 'export default { id: "badge", render: () => ({ type: "box", props: {}, children: ["ok"] }) }',
+        },
+      })
+      expect(hbcBuilt.runtimePackage.scripts?.[0]?.variants?.['hermes-hbc-100']?.assetName).toBe('opening.hbc')
+      expect(hbcBuilt.runtimePackage.uiSurfaces?.[0]?.variants?.['hermes-hbc-100']?.assetName).toBe('ui/badge.hbc')
+      expect(hbcBuilt.manifest.assets.scripts['opening.hbc']).toBeDefined()
+      expect(hbcBuilt.manifest.assets.scripts['ui/badge.hbc']).toBeDefined()
+      const verified = await verifyQpkBuffer(hbcBuilt.buffer, { publicKey: keys.publicKeyPem })
+      expect(verified.valid).toBe(true)
+    }
+  })
 })

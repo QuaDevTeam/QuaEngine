@@ -39,20 +39,37 @@ export async function macosIcon(source: string, resources: string, run: BuildRun
   finally { await rm(iconset, { recursive: true, force: true }) }
 }
 
-export async function signMacos(project: NormalizedQuaProjectConfig, root: string, app: string, run: BuildRunner, onProgress?: QuaProductionProgressListener): Promise<{ signing: 'adhoc' | 'developer-id', notarized: boolean }> {
+export async function signMacos(
+  project: NormalizedQuaProjectConfig,
+  root: string,
+  app: string,
+  run: BuildRunner,
+  onProgress?: QuaProductionProgressListener,
+  jsExecution: 'aot' | 'jit' = 'aot',
+): Promise<{ signing: 'adhoc' | 'developer-id' | 'mac-app-store', notarized: boolean }> {
   const progress = productionProgress(onProgress)
   progress('sign', 'running')
   const config = project.targets.native!.distribution.macos
   const signing = config?.signing?.mode ?? 'adhoc'
   const identity = signing === 'adhoc' ? '-' : config!.signing!.identity!
   const args = ['--force', '--sign', identity]
-  if (signing === 'developer-id') {
+  if (signing === 'developer-id' || signing === 'mac-app-store') {
     args.push('--options', 'runtime', '--timestamp')
-    // System JavaScriptCore's JIT requires this under hardened runtime.
-    const entitlements = config?.signing?.entitlements ? resolve(root, config.signing.entitlements) : join(app, '..', 'entitlements.plist')
-    if (!config?.signing?.entitlements)
+    const requiresJitEntitlement = jsExecution === 'jit' || config?.signing?.allowJit === true
+    if (config?.signing?.entitlements) {
+      args.push('--entitlements', resolve(root, config.signing.entitlements))
+    }
+    else if (signing === 'mac-app-store') {
+      const entitlements = join(app, '..', 'entitlements.plist')
+      await writeFile(entitlements, '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/></dict></plist>')
+      args.push('--entitlements', entitlements)
+    }
+    else if (requiresJitEntitlement) {
+      // System JavaScriptCore's JIT requires this under hardened runtime; Static Hermes AOT omits it.
+      const entitlements = join(app, '..', 'entitlements.plist')
       await writeFile(entitlements, '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>')
-    args.push('--entitlements', entitlements)
+      args.push('--entitlements', entitlements)
+    }
   }
   await run('codesign', [...args, app])
   await run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])

@@ -108,6 +108,7 @@ export function createNativeRuntimeAdapters(host: QuaNativeHostApi, options: Nat
           evaluator: moduleEvaluator,
           directEvaluator: options.directModuleEvaluator,
           sandboxEvaluator: options.sandboxModuleEvaluator,
+          getHostInfo: () => options.hostInfo || host.getHostInfo(),
           moduleKinds: moduleNamespaceResolver === options.moduleNamespaceResolver
             ? undefined
             : ['script'],

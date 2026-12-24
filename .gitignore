@@ -19,6 +19,7 @@ blob-report/
 demo/assets/scripts/native-app.mjs
 .local/
 .local-pack-test/
+.quack-cache/
 .codegraph/
 .codex-tmp/
 *.tgz

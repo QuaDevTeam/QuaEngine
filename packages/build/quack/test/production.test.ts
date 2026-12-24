@@ -10,6 +10,8 @@ import { macosInfoPlist, signMacos } from '../src/production/macos'
 import { buildIosApp, writeAndroidIcon } from '../src/production/mobile'
 import { buildRunner, productionEnvironment } from '../src/production/process'
 import { normalizeQuaProjectConfig } from '../src/project'
+import { buildRuntimePackageBuffer } from '../src/runtime-package'
+import { generateP384KeyPair, verifyQpkBuffer } from '../src/security/signature'
 
 const temporary: string[] = []
 afterEach(async () => {
@@ -22,6 +24,99 @@ describe('native distribution configuration and signing', () => {
     expect(() => project({ macos: { notarization: { enabled: true } } })).toThrow('requires')
     expect(() => project({ macos: { signing: { mode: 'developer-id' } } })).toThrow('Invalid')
     expect(() => project({ macos: { signing: { mode: 'adhoc' }, notarization: { enabled: 'false' } } })).toThrow('Invalid')
+  })
+  it('enforces AOT fail-closed on iOS and JIT-forbidden macOS distributions and omits cs.allow-jit in AOT signing', async () => {
+    expect(() => normalizeQuaProjectConfig({
+      schemaVersion: 1,
+      name: 'Game',
+      bundleId: 'dev.qua.game',
+      version: '1.0.0',
+      targets: { web: false, native: { platforms: ['ios'], distribution: { jsExecution: 'jit' } } },
+    })).toThrow('forbids runtime JIT')
+
+    expect(() => project({
+      jsExecution: 'jit',
+      macos: { signing: { mode: 'mac-app-store', identity: '3rd Party Mac Developer Application: Test' } },
+    })).toThrow('forbids runtime JIT')
+
+    expect(() => project({
+      jsExecution: 'jit',
+      macos: { signing: { mode: 'developer-id', identity: 'Developer ID Application: Test', allowJit: false } },
+    })).toThrow('forbids runtime JIT')
+
+    const root = await mkdtemp(join(tmpdir(), 'qua-aot-sign-'))
+    temporary.push(root)
+    const aotCalls: string[][] = []
+    await signMacos(
+      project({ macos: { signing: { mode: 'developer-id', identity: 'Developer ID Application: Test' } } }),
+      root,
+      join(root, 'Game.app'),
+      async (cmd, args) => {
+        aotCalls.push([cmd, ...args])
+        return ''
+      },
+      undefined,
+      'aot',
+    )
+    expect(aotCalls[0]).not.toContain('--entitlements')
+
+    let capturedPlist = ''
+    await signMacos(
+      project({ jsExecution: 'jit', macos: { signing: { mode: 'developer-id', identity: 'Developer ID Application: Test' } } }),
+      root,
+      join(root, 'Game.app'),
+      async (cmd, args) => {
+        const entIdx = args.indexOf('--entitlements')
+        if (cmd === 'codesign' && entIdx >= 0) {
+          capturedPlist = await readFile(args[entIdx + 1]!, 'utf8')
+        }
+        return ''
+      },
+      undefined,
+      'jit',
+    )
+    expect(capturedPlist).toContain('com.apple.security.cs.allow-jit')
+  })
+  it('emits and P-384 v2-signs precompiled Hermes .hbc variants for dynamic Runtime QPKs', async () => {
+    const keys = generateP384KeyPair()
+    const pkg = await buildRuntimePackageBuffer({
+      packageId: 'runtime.chapter-aot',
+      version: '1.0.0',
+      hermesAot: true,
+      signing: {
+        privateKey: keys.privateKeyPem,
+        keyId: 'aot-key-1',
+      },
+      metadata: {
+        nativeRenderer: {
+          packageName: '@quajs/native-renderer',
+          versionRange: '^0.1.0',
+          capabilityIds: [],
+          nativeCode: false,
+        },
+      },
+      files: {
+        'scripts/helper.ts': 'export const suffix = "!";',
+        'scripts/opening.ts': 'import { suffix } from "./helper"; export default function opening() { return [{ uuid: "step.1", async run(ctx: any) { ctx.engine.showDialogue({ text: "Hi" + suffix }); } }]; }',
+      },
+      scripts: [
+        { id: 'runtime.chapter-aot.opening', assetName: 'scripts/opening.ts' },
+      ],
+    })
+    expect(pkg.validation.valid).toBe(true)
+    expect(pkg.runtimePackage.scripts?.[0]?.variants?.['hermes-hbc-100']).toEqual({
+      assetName: 'opening.hbc',
+    })
+    const hbcMeta = pkg.manifest.assets.scripts['opening.hbc']
+    expect(hbcMeta).toBeDefined()
+    const hbcAsset = pkg.assets.find(asset => asset.type === 'scripts' && asset.name === 'opening.hbc')
+    expect(hbcAsset?.content?.subarray(0, 4)).toEqual(new Uint8Array([0xC6, 0x1F, 0xBC, 0x03]))
+    const verified = await verifyQpkBuffer(pkg.buffer, {
+      publicKey: keys.publicKeyPem,
+      requireSignature: true,
+      expectedKeyId: 'aot-key-1',
+    })
+    expect(verified.valid).toBe(true)
   })
   it('escapes application names and preserves native version metadata', () => {
     const plist = macosInfoPlist(project())
@@ -184,4 +279,68 @@ describe('local iOS device export', () => {
     await expect(test.exportIpa()).rejects.toThrow(expected)
     expect(test.calls.map(call => call[0])).not.toContain('codesign')
   })
+})
+
+describe('static Hermes AOT sharded CJS archive builder', () => {
+  it('inlines dynamic import() chunks via CJS require so lazy modules execute without filesystem dynamic import', async () => {
+    const { existsSync } = await import('node:fs')
+    const { readdir } = await import('node:fs/promises')
+    const { resolve } = await import('node:path')
+    const { buildNativeHermesAotArchive, resolveNativeRustTarget } = await import('../src/production/aot')
+    const { buildRunner, productionEnvironment } = await import('../src/production/process')
+    const repoRoot = resolve(import.meta.dirname, '../../../..')
+    if (!existsSync(join(repoRoot, '.local/hermes-aot/sdk-manifest.json')))
+      return
+
+    const projectDir = await mkdtemp(join(tmpdir(), 'qua-aot-dyn-import-'))
+    temporary.push(projectDir)
+    await writeFile(join(projectDir, 'package.json'), JSON.stringify({
+      name: 'aot-dyn-import-fixture',
+      private: true,
+      type: 'module',
+    }))
+    await mkdir(join(projectDir, 'src'), { recursive: true })
+    await writeFile(join(projectDir, 'src/lazy.ts'), 'export const chapterTitle = "Chapter Two AOT";\n')
+    await writeFile(join(projectDir, 'src/entry.ts'), 'export async function bootstrap() { const mod = await import("./lazy"); return mod.chapterTitle === "Chapter Two AOT"; }\n')
+    await writeFile(join(projectDir, 'vite.native.config.mjs'), `export default {
+  publicDir: false,
+  ssr: { noExternal: true },
+  build: {
+    ssr: ${JSON.stringify(join(projectDir, 'src/entry.ts'))},
+    rollupOptions: {
+      output: [{ entryFileNames: 'native-app.mjs', codeSplitting: false }],
+    },
+  },
+};\n`)
+
+    const env = {
+      ...productionEnvironment(process.env),
+      QUA_HERMES_AOT_SDK_DIR: join(repoRoot, '.local/hermes-aot'),
+    }
+    const stageDir = join(projectDir, 'stage')
+    await mkdir(stageDir, { recursive: true })
+    const hostPlatformName = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux'
+    const rustTarget = resolveNativeRustTarget(hostPlatformName)
+    const run = buildRunner(repoRoot, env)
+    const artifact = await buildNativeHermesAotArchive({
+      root: repoRoot,
+      viteConfig: join(projectDir, 'vite.native.config.mjs'),
+      stageDir,
+      cacheDir: join(projectDir, 'cache'),
+      platform: hostPlatformName,
+      rustTarget,
+      env,
+      run,
+    })
+
+    expect(artifact.unitCount).toBeGreaterThanOrEqual(1)
+    expect(artifact.unitCount).toBeLessThanOrEqual(7)
+    expect(existsSync(artifact.archivePath)).toBe(true)
+    const unitFiles = (await readdir(join(stageDir, 'aot-units'))).filter(f => f.endsWith('.js'))
+    expect(unitFiles.length).toBe(artifact.unitCount)
+    for (const file of unitFiles) {
+      const text = await readFile(join(stageDir, 'aot-units', file), 'utf8')
+      expect(text).not.toMatch(/\bimport\s*\(/u)
+    }
+  }, 60_000)
 })

@@ -206,4 +206,52 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
     }, ctx)).resolves.toEqual({ default: 'scripts/opening.js' })
   })
 
+  it('selects matching hermes-hbc-100 bytecode variants on Static Hermes AOT hosts and rejects plain-text-only modules fail-closed', async () => {
+    const hbcBytes = new Uint8Array([0xC6, 0x1F, 0xBC, 0x03, 0x64, 0x00, 0x00, 0x00])
+    const { calls, ctx } = createModuleLoadContext({
+      'scripts/opening.js': 'export default function opening() {}',
+      'scripts/opening.hbc': hbcBytes as any,
+    })
+    const baseHostInfo = await createHost().getHostInfo()
+    const hermesHostInfo = {
+      ...baseHostInfo,
+      runtime: {
+        ...baseHostInfo.runtime,
+        jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-1;hbc-100',
+        executionMode: 'aot' as const,
+      },
+    }
+    const loader = createNativeRuntimeModuleLoader({
+      getHostInfo: () => hermesHostInfo,
+      evaluator: input => ({
+        assetName: input.assetName,
+        code: input.code,
+        byteLen: input.bytes.byteLength,
+      }),
+    })
+
+    await expect(loader.loadScriptModule?.({
+      id: 'opening',
+      packageId: 'runtime.chapter.native-ui',
+      bundleName: 'runtime.chapter.native-ui',
+      assetName: 'scripts/opening.js',
+      variants: {
+        'hermes-hbc-100': {
+          assetName: 'scripts/opening.hbc',
+        },
+      },
+    } as any, ctx)).resolves.toEqual({
+      assetName: 'scripts/opening.hbc',
+      code: '',
+      byteLen: hbcBytes.byteLength,
+    })
+    expect(calls.at(-1)?.name).toBe('scripts/opening.hbc')
+
+    await expect(loader.loadScriptModule?.({
+      id: 'plain-only',
+      packageId: 'runtime.chapter.native-ui',
+      bundleName: 'runtime.chapter.native-ui',
+      assetName: 'scripts/opening.js',
+    }, ctx)).rejects.toThrow('has no precompiled "hermes-hbc-100" bytecode variant required by Static Hermes AOT runtime')
+  })
 })

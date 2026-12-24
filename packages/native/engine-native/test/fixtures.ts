@@ -353,14 +353,17 @@ export function createTrustContext(overrides: Record<string, unknown> = {}) {
   } as any
 }
 
-export function createModuleLoadContext(assetCodeByName: Record<string, string> = {}) {
-  const calls: unknown[] = []
+export function createModuleLoadContext(assetCodeByName: Record<string, string | Uint8Array> = {}) {
+  const calls: Array<{ type: string, name: string, options: unknown }> = []
   const ctx = {
     assets: {
       async getAsset(type: string, name: string, options: unknown) {
         calls.push({ type, name, options })
+        const entry = assetCodeByName[name]
         return {
-          data: new TextEncoder().encode(assetCodeByName[name] || `export default "${name}"`),
+          data: entry instanceof Uint8Array
+            ? entry
+            : new TextEncoder().encode(entry || `export default "${name}"`),
         }
       },
     },

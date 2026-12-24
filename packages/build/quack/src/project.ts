@@ -18,7 +18,11 @@ import {
   normalizeQuaProjectNativeBuildConfig,
 
 } from './project-native-build'
-import { normalizeNativeDistribution } from './project-native-distribution'
+import {
+  isNativePlatformJitForbidden,
+  normalizeNativeDistribution,
+  resolveNativeDistributionJsExecution,
+} from './project-native-distribution'
 import { normalizeUnityTarget } from './project-unity-config'
 
 export { buildQuaProjectProduction } from './production/build'
@@ -50,10 +54,16 @@ export {
   hasQuaProjectNativeCargoFeature,
   normalizeQuaProjectNativeBuildConfig,
   normalizeQuaProjectNativeCargoFeatures,
+  QUA_NATIVE_HERMES_AOT_CARGO_FEATURE,
   QUA_NATIVE_JSC_CARGO_FEATURE,
   type QuaProjectNativeBuildConfig,
 } from './project-native-build'
-export type { QuaProjectNativeDistribution } from './project-native-distribution'
+export {
+  isNativePlatformJitForbidden,
+  type QuaNativeDistributionJsExecution,
+  type QuaProjectNativeDistribution,
+  resolveNativeDistributionJsExecution,
+} from './project-native-distribution'
 
 export {
   emitQuaTargetBundleManifest,
@@ -947,6 +957,15 @@ async function doctorNativeTarget(
     target: 'native',
     message: `Native target profiles: ${native.profiles.join(', ')}.`,
   })
+  const executionSummary = native.platforms
+    .map(platform => `${platform}:${resolveNativeDistributionJsExecution(platform, native.distribution)}${isNativePlatformJitForbidden(platform, native.distribution) ? ' (locked)' : ''}`)
+    .join(', ')
+  issues.push({
+    id: 'native.js-execution',
+    severity: 'info',
+    target: 'native',
+    message: `Native release JS execution mode: ${executionSummary}.`,
+  })
   issues.push({
     id: 'native.output',
     severity: 'info',
@@ -1134,6 +1153,10 @@ function normalizeNativeTarget(
   const profiles = normalizeNativeProfiles(record.profiles, context.issues)
   const app = asRecord(record.app) || {}
   const layout = normalizeLayout(record.layout)
+  const distribution = normalizeNativeDistribution(record.distribution)
+  for (const platform of platforms) {
+    resolveNativeDistributionJsExecution(platform, distribution)
+  }
 
   return {
     enabled: true,
@@ -1149,7 +1172,7 @@ function normalizeNativeTarget(
     },
     assetTarget: asRecord(record.assetTarget) as AssetBundleTarget | undefined,
     build: normalizeQuaProjectNativeBuildConfig(record.build),
-    distribution: normalizeNativeDistribution(record.distribution),
+    distribution,
   }
 }
 
