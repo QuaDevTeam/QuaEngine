@@ -1,3 +1,26 @@
+/// Copies the app's Hermes bytecode next to the generated sources, where
+/// `packaged_app.rs` embeds it, and records its hash for the startup check.
+fn embed_app_bytecode() {
+    use sha2::{Digest, Sha256};
+    use std::{env, fs, path::PathBuf};
+    println!("cargo:rerun-if-env-changed=QUA_NATIVE_APP_BYTECODE");
+    let Some(source) = env::var_os("QUA_NATIVE_APP_BYTECODE").filter(|value| !value.is_empty())
+    else {
+        return;
+    };
+    let source = PathBuf::from(source);
+    println!("cargo:rerun-if-changed={}", source.display());
+    let bytes = fs::read(&source)
+        .unwrap_or_else(|error| panic!("Failed to read {}: {error}", source.display()));
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    fs::write(out.join("qua_native_app.hbc"), &bytes).unwrap();
+    println!(
+        "cargo:rustc-env=QUA_NATIVE_APP_BYTECODE_SHA256={:x}",
+        Sha256::digest(&bytes)
+    );
+    println!("cargo:rustc-cfg=qua_embedded_app_bytecode");
+}
+
 fn embed_windows_icon() {
     use std::{env, fs, path::PathBuf, process::Command};
     println!("cargo:rerun-if-env-changed=QUA_NATIVE_WINDOWS_ICON");
@@ -36,28 +59,9 @@ fn embed_windows_icon() {
 }
 
 fn main() {
-    println!("cargo:rustc-check-cfg=cfg(qua_linked_aot_app)");
+    println!("cargo:rustc-check-cfg=cfg(qua_embedded_app_bytecode)");
     if std::env::var_os("CARGO_FEATURE_HERMES_AOT").is_some() {
-        println!("cargo:rerun-if-env-changed=QUA_NATIVE_AOT_LIB_DIR");
-        if let Some(dir) = std::env::var_os("QUA_NATIVE_AOT_LIB_DIR") {
-            let dir = std::path::PathBuf::from(dir);
-            if !dir.as_os_str().is_empty() {
-                let archive = if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-                    "qua_native_app_aot.lib"
-                } else {
-                    "libqua_native_app_aot.a"
-                };
-                let archive_path = dir.join(archive);
-                println!("cargo:rerun-if-changed={}", archive_path.display());
-                println!("cargo:rustc-link-search=native={}", dir.display());
-                println!("cargo:rustc-link-lib=static=qua_native_app_aot");
-                println!(
-                    "cargo:rustc-link-arg-bin=quajs_native_app={}",
-                    archive_path.display()
-                );
-                println!("cargo:rustc-cfg=qua_linked_aot_app");
-            }
-        }
+        embed_app_bytecode();
     }
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")

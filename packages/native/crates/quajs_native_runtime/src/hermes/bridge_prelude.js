@@ -121,6 +121,168 @@
     });
   }
 
+  // Encoding Standard UTF-8 codecs. This Hermes build has neither class.
+  if (typeof globalThis.TextEncoder !== 'function') {
+    const encodeInto = (source, target) => {
+      let read = 0;
+      let written = 0;
+      while (read < source.length) {
+        let code = source.charCodeAt(read);
+        let units = 1;
+        if (code >= 0xd800 && code <= 0xdfff) {
+          const next = code <= 0xdbff && read + 1 < source.length ? source.charCodeAt(read + 1) : 0;
+          if (next >= 0xdc00 && next <= 0xdfff) {
+            code = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00);
+            units = 2;
+          } else {
+            code = 0xfffd;
+          }
+        }
+        const size = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+        if (written + size > target.length) break;
+        if (size === 1) {
+          target[written] = code;
+        } else {
+          for (let i = size - 1; i > 0; i -= 1) {
+            target[written + i] = 0x80 | (code & 0x3f);
+            code >>= 6;
+          }
+          target[written] = (0xf00 >> size) & 0xff | code;
+        }
+        written += size;
+        read += units;
+      }
+      return { read, written };
+    };
+    class TextEncoder {
+      get encoding() {
+        return 'utf-8';
+      }
+      encode(input = '') {
+        const source = String(input);
+        const target = new Uint8Array(source.length * 3);
+        return target.slice(0, encodeInto(source, target).written);
+      }
+      encodeInto(source, destination) {
+        return encodeInto(String(source), destination);
+      }
+    }
+    Object.defineProperty(globalThis, 'TextEncoder', {
+      value: TextEncoder,
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+  }
+  if (typeof globalThis.TextDecoder !== 'function') {
+    const labels = new Set(['utf-8', 'utf8', 'unicode-1-1-utf-8', 'unicode11utf8', 'unicode20utf8', 'x-unicode20utf8']);
+    const states = new WeakMap();
+    const viewBytes = (input) => {
+      if (input === undefined) return new Uint8Array(0);
+      if (input instanceof ArrayBuffer) return new Uint8Array(input);
+      if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+      throw new TypeError('TextDecoder.decode requires an ArrayBuffer or a view.');
+    };
+    const resetSequence = (state) => {
+      state.needed = 0;
+      state.code = 0;
+      state.lower = 0x80;
+      state.upper = 0xbf;
+    };
+    class TextDecoder {
+      constructor(label = 'utf-8', options = {}) {
+        if (!labels.has(String(label).trim().toLowerCase())) {
+          throw new RangeError(`TextDecoder supports only UTF-8 in this runtime, not "${label}".`);
+        }
+        const state = { fatal: Boolean(options?.fatal), ignoreBOM: Boolean(options?.ignoreBOM), streaming: false, started: false };
+        resetSequence(state);
+        states.set(this, state);
+      }
+      get encoding() {
+        return 'utf-8';
+      }
+      get fatal() {
+        return states.get(this).fatal;
+      }
+      get ignoreBOM() {
+        return states.get(this).ignoreBOM;
+      }
+      decode(input, options = {}) {
+        const state = states.get(this);
+        const bytes = viewBytes(input);
+        if (!state.streaming) {
+          state.started = false;
+          resetSequence(state);
+        }
+        state.streaming = Boolean(options?.stream);
+        let text = '';
+        let units = [];
+        const push = (code) => {
+          if (!state.started) {
+            state.started = true;
+            if (code === 0xfeff && !state.ignoreBOM) return;
+          }
+          if (code < 0x10000) units.push(code);
+          else units.push(0xd7c0 + (code >> 10), 0xdc00 + (code & 0x3ff));
+          if (units.length >= 4096) {
+            text += String.fromCharCode.apply(null, units);
+            units = [];
+          }
+        };
+        const invalid = () => {
+          resetSequence(state);
+          if (state.fatal) {
+            state.streaming = false;
+            throw new TypeError('The encoded data was not valid UTF-8.');
+          }
+          push(0xfffd);
+        };
+        for (let i = 0; i < bytes.length; i += 1) {
+          const byte = bytes[i];
+          if (state.needed === 0) {
+            if (byte < 0x80) {
+              push(byte);
+            } else if (byte >= 0xc2 && byte <= 0xdf) {
+              state.needed = 1;
+              state.code = byte & 0x1f;
+            } else if (byte >= 0xe0 && byte <= 0xef) {
+              // Reject overlong forms and surrogates at the second byte.
+              if (byte === 0xe0) state.lower = 0xa0;
+              if (byte === 0xed) state.upper = 0x9f;
+              state.needed = 2;
+              state.code = byte & 0x0f;
+            } else if (byte >= 0xf0 && byte <= 0xf4) {
+              if (byte === 0xf0) state.lower = 0x90;
+              if (byte === 0xf4) state.upper = 0x8f;
+              state.needed = 3;
+              state.code = byte & 0x07;
+            } else {
+              invalid();
+            }
+          } else if (byte < state.lower || byte > state.upper) {
+            // The byte does not continue this sequence, so decode it again on its own.
+            invalid();
+            i -= 1;
+          } else {
+            state.lower = 0x80;
+            state.upper = 0xbf;
+            state.code = (state.code << 6) | (byte & 0x3f);
+            state.needed -= 1;
+            if (state.needed === 0) push(state.code);
+          }
+        }
+        if (!state.streaming && state.needed > 0) invalid();
+        return text + String.fromCharCode.apply(null, units);
+      }
+    }
+    Object.defineProperty(globalThis, 'TextDecoder', {
+      value: TextDecoder,
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+  }
+
   if (typeof globalThis.setTimeout !== 'function') {
     let nextTimerId = 1;
     const timers = new Map();
@@ -238,6 +400,12 @@
   // Map each active StepContext.engine instance to its private continuation state so
   // concurrent suspended GameSteps never overwrite one another's helper bridge.
   const engineStates = new WeakMap();
+  // Long-lived listeners run outside a GameStep, so no host continuation can resume them.
+  const rejectListenerSuspension = (state, operation) => {
+    if (!state.inListener) return;
+    state.listenerSuspended = true;
+    throw new Error(`Pipeline listener callback cannot suspend on ${operation}.`);
+  };
   const invokeStepHelper = (moduleName, exportName, engineArg, args) => {
     assertSafeBridgeText(moduleName, 'helper module');
     assertSafeBridgeText(exportName, 'helper export');
@@ -248,9 +416,7 @@
     if (!state) {
       throw new TypeError(`Helper ${moduleName}.${exportName} requires an active native StepContext.engine.`);
     }
-    if (state.inListener) {
-      throw new Error('Pipeline listener callback cannot suspend on helper calls.');
-    }
+    rejectListenerSuspension(state, 'helper calls');
     if (state.pending) {
       throw new Error('Native StepContext can only suspend one helper call continuation at a time.');
     }
@@ -482,7 +648,6 @@
   let nextRunIndex = 0;
   let nextResumeIndex = 0;
   let nextSubscriptionIndex = 0;
-  let pendingInstalledNamespace = undefined;
 
   const formatError = (err) => {
     if (err instanceof Error) {
@@ -537,9 +702,7 @@
           throw new TypeError('Native StepContext engine.waitFor matcher must be a function.');
         }
         assertNoPending('engine.waitFor');
-        if (state.inListener) {
-          throw new Error('Pipeline listener callback cannot suspend on engine.waitFor.');
-        }
+        rejectListenerSuspension(state, 'engine.waitFor');
         return new Promise((resolve) => {
           state.pending = { kind: 'wait', event, matcher, resolve };
         });
@@ -563,9 +726,7 @@
           }
         }
         assertNoPending('translation');
-        if (state.inListener) {
-          throw new Error('Pipeline listener callback cannot suspend on ctx.t.');
-        }
+        rejectListenerSuspension(state, 'ctx.t');
         return new Promise((resolve) => {
           state.pending = { kind: 'translation', key, optionsJson, resolve };
         });
@@ -585,9 +746,7 @@
           });
         }
         assertNoPending('pipeline.emit');
-        if (state.inListener) {
-          throw new Error('Pipeline listener callback cannot suspend on pipeline.emit.');
-        }
+        rejectListenerSuspension(state, 'pipeline.emit');
         return new Promise((resolve) => {
           state.pending = { kind: 'pipeline', event, payloadJson, resolve };
         });
@@ -640,13 +799,12 @@
     return ctx;
   };
 
-  let residentInstallOpen = false;
-  const finalizeNamespaceCandidate = (namespaceId, rawCandidate, label) => {
+  const registerNamespace = (namespaceId, rawCandidate) => {
     let candidate = rawCandidate;
     if (candidate instanceof Promise) {
       const obs = globalThis.__quaJscObservePromise(candidate);
       if (!obs || obs.state === 0) {
-        return JSON.stringify({ ok: false, code: 'evaluationFailed', message: `${label} module returned an unresolved top-level Promise.` });
+        return JSON.stringify({ ok: false, code: 'evaluationFailed', message: 'Hermes bytecode module returned an unresolved top-level Promise.' });
       }
       if (obs.state === 2) {
         return JSON.stringify({ ok: false, code: 'evaluationFailed', message: formatError(obs.value) });
@@ -654,37 +812,15 @@
       candidate = obs.value;
     }
     if (!candidate || typeof candidate !== 'object') {
-      return JSON.stringify({ ok: false, code: 'missingModuleNamespace', message: `${label} module did not register a namespace object.` });
+      return JSON.stringify({ ok: false, code: 'missingModuleNamespace', message: 'Hermes bytecode module did not register a namespace object.' });
     }
     namespaces.set(namespaceId, candidate);
     return JSON.stringify({ ok: true, moduleNamespaceId: namespaceId });
   };
 
   return Object.freeze({
-    beginResidentInstall() {
-      pendingInstalledNamespace = undefined;
-      residentInstallOpen = true;
-      Object.defineProperty(globalThis, '__quaInstallResidentAppNamespace', {
-        value(ns) {
-          if (!residentInstallOpen || pendingInstalledNamespace !== undefined) {
-            throw new Error('Resident AOT namespace installer is closed.');
-          }
-          pendingInstalledNamespace = ns;
-        },
-        configurable: true,
-        enumerable: false,
-        writable: false,
-      });
-    },
-    finishResidentInstall(namespaceId, fallbackValue) {
-      residentInstallOpen = false;
-      delete globalThis.__quaInstallResidentAppNamespace;
-      const candidate = pendingInstalledNamespace !== undefined ? pendingInstalledNamespace : fallbackValue;
-      pendingInstalledNamespace = undefined;
-      return finalizeNamespaceCandidate(namespaceId, candidate, 'Resident AOT');
-    },
     registerEvaluatedNamespace(namespaceId, evaluatedValue) {
-      return finalizeNamespaceCandidate(namespaceId, evaluatedValue, 'Hermes bytecode');
+      return registerNamespace(namespaceId, evaluatedValue);
     },
     checkStepBoundary(resumeHandleId, state) {
       const commands = state.commands.splice(0, state.commands.length);
@@ -889,6 +1025,7 @@
         pending: null,
         observed: null,
         inListener: false,
+        listenerSuspended: false,
       };
       const stepCtx = buildStepContext(baseCtx, state, handle.moduleNamespaceId);
       try {
@@ -927,6 +1064,8 @@
         }
       }
       state.pending = null;
+      // A listener interrupted by its time limit never reached finishPipelineListener.
+      state.inListener = false;
       current.resolve(payload);
       return { stepState: state, resumeHandleId };
     },
@@ -941,31 +1080,38 @@
       } catch (err) {
         return JSON.stringify({ ok: false, code: 'invalidArguments', message: 'Invalid pipeline listener context JSON.', detail: formatError(err) });
       }
-      const prevInListener = rec.state.inListener;
-      rec.state.inListener = true;
+      // Stays set until finishPipelineListener so that code after an `await` is still
+      // recognized as listener code.
+      const state = rec.state;
+      state.inListener = true;
+      state.listenerSuspended = false;
+      let observed = null;
       try {
         const ret = rec.listener(contextObj);
-        if (ret instanceof Promise) {
-          const obs = globalThis.__quaJscObservePromise(ret);
-          return { listenerState: rec.state, observed: obs };
-        }
-        return { listenerState: rec.state, observed: null };
+        if (ret instanceof Promise) observed = globalThis.__quaJscObservePromise(ret);
       } catch (err) {
-        return JSON.stringify({ ok: false, code: 'evaluationFailed', message: 'Pipeline listener threw.', detail: formatError(err) });
-      } finally {
-        rec.state.inListener = prevInListener;
+        observed = { state: 2, value: err };
       }
+      return { listenerState: state, observed, subscriptionId };
     },
     finishPipelineListener(holder) {
-      const state = holder.listenerState;
-      const obs = holder.observed;
-      if (obs && obs.state === 2) {
-        state.commands.length = 0;
-        state.subscriptions.length = 0;
-        return JSON.stringify({ ok: false, code: 'evaluationFailed', message: 'Pipeline listener rejected.', detail: formatError(obs.value) });
-      }
+      const { listenerState: state, observed: obs, subscriptionId } = holder;
+      const suspended = state.listenerSuspended || obs?.state === 0;
+      state.inListener = false;
+      state.listenerSuspended = false;
       const commands = state.commands.splice(0, state.commands.length);
       const pipelineSubscriptions = state.subscriptions.splice(0, state.subscriptions.length);
+      if (suspended) {
+        return JSON.stringify({
+          ok: false,
+          code: 'unsupportedStepContextCommand',
+          message: `Hermes AOT pipeline listener subscription "${subscriptionId}" returned a pending continuation.`,
+          detail: 'Pipeline listener callbacks may run async code that settles immediately, but ctx.engine.waitFor, ctx.t, ctx.pipeline.emit, and helper-call continuations are not supported inside long-lived listeners.',
+        });
+      }
+      if (obs?.state === 2) {
+        return JSON.stringify({ ok: false, code: 'evaluationFailed', message: 'Pipeline listener failed.', detail: formatError(obs.value) });
+      }
       return JSON.stringify({
         ok: true,
         commands,

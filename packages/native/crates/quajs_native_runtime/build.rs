@@ -57,14 +57,28 @@ fn resolve_hermes_aot_sdk_dir() -> PathBuf {
         }
     }
     panic!(
-        "Missing Static Hermes AOT SDK. Run `python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot` and set QUA_HERMES_AOT_SDK_DIR."
+        "Missing Hermes AOT SDK. Run `python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot` and set QUA_HERMES_AOT_SDK_DIR."
     );
+}
+
+fn compile_bytecode(hermesc: &Path, source: &Path, output: &Path, extra_args: &[&str]) {
+    let status = Command::new(hermesc)
+        .args(["-O", "-w", "-Xes6-block-scoping", "-Xasync-generators"])
+        .args(extra_args)
+        .args(["-emit-binary", "-out"])
+        .arg(output)
+        // Bytecode records this path as given, so a relative one keeps local paths out.
+        .arg(source.file_name().unwrap())
+        .current_dir(source.parent().unwrap())
+        .status()
+        .unwrap_or_else(|err| panic!("failed running {}: {err}", hermesc.display()));
+    assert!(status.success(), "hermesc failed compiling {}", source.display());
 }
 
 fn build_hermes_aot() {
     println!("cargo:rerun-if-changed=aot-hermes.json");
     println!("cargo:rerun-if-changed=src/hermes/bridge_prelude.js");
-    println!("cargo:rerun-if-changed=src/hermes/selftest_unit.js");
+    println!("cargo:rerun-if-changed=src/hermes/interrupt_probe.js");
     println!("cargo:rerun-if-changed=src/hermes/shim.cpp");
 
     let pin: serde_json::Value = serde_json::from_str(include_str!("aot-hermes.json")).unwrap();
@@ -77,41 +91,34 @@ fn build_hermes_aot() {
     let sdk_manifest_path = sdk_dir.join("sdk-manifest.json");
     println!("cargo:rerun-if-changed={}", sdk_manifest_path.display());
     let sdk_manifest: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(&sdk_manifest_path).expect("read Static Hermes sdk-manifest.json"),
+        &fs::read_to_string(&sdk_manifest_path).expect("read Hermes sdk-manifest.json"),
     )
-    .expect("parse Static Hermes sdk-manifest.json");
+    .expect("parse Hermes sdk-manifest.json");
 
     assert_eq!(
         sdk_manifest["commit"], pin["commit"],
-        "Static Hermes SDK commit does not match aot-hermes.json"
+        "Hermes SDK commit does not match aot-hermes.json"
     );
     assert_eq!(
         sdk_manifest["sourceArchiveSha256"], pin["sourceArchiveSha256"],
-        "Static Hermes SDK sourceArchiveSha256 does not match aot-hermes.json"
+        "Hermes SDK sourceArchiveSha256 does not match aot-hermes.json"
     );
     assert_eq!(
         sdk_manifest["runtimeVersion"], pin["runtimeVersion"],
-        "Static Hermes SDK runtimeVersion does not match aot-hermes.json"
+        "Hermes SDK runtimeVersion does not match aot-hermes.json"
     );
     assert_eq!(
         sdk_manifest["hbcVersion"], pin["hbcVersion"],
-        "Static Hermes SDK hbcVersion does not match aot-hermes.json"
+        "Hermes SDK hbcVersion does not match aot-hermes.json"
     );
 
     let exe_suffix = if cfg!(windows) { ".exe" } else { "" };
     let hermesc = sdk_dir.join("bin").join(format!("hermesc{exe_suffix}"));
-    let shermes = sdk_dir.join("bin").join(format!("shermes{exe_suffix}"));
     println!("cargo:rerun-if-changed={}", hermesc.display());
-    println!("cargo:rerun-if-changed={}", shermes.display());
     assert_eq!(
         sha256_file(&hermesc),
         sdk_manifest["hermescSha256"].as_str().unwrap(),
-        "Static Hermes hermesc binary SHA-256 mismatch"
-    );
-    assert_eq!(
-        sha256_file(&shermes),
-        sdk_manifest["shermesSha256"].as_str().unwrap(),
-        "Static Hermes shermes binary SHA-256 mismatch"
+        "Hermes hermesc binary SHA-256 mismatch"
     );
 
     let target = env::var("TARGET").unwrap();
@@ -119,7 +126,7 @@ fn build_hermes_aot() {
         .get(&target)
         .unwrap_or_else(|| {
             panic!(
-                "Static Hermes SDK at {} has no staged slice for target {target}. Run `python3 packages/native/sdk/prepare-hermes-aot.py {} --targets {target}`.",
+                "Hermes SDK at {} has no staged slice for target {target}. Run `python3 packages/native/sdk/prepare-hermes-aot.py {} --targets {target}`.",
                 sdk_dir.display(),
                 sdk_dir.display()
             )
@@ -136,46 +143,25 @@ fn build_hermes_aot() {
         assert_eq!(
             sha256_file(&artifact),
             target_entry[hash_key].as_str().unwrap(),
-            "Static Hermes target artifact {rel} SHA-256 mismatch"
+            "Hermes target artifact {rel} SHA-256 mismatch"
         );
     }
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let prelude_hbc = out_dir.join("qua_hermes_bridge_prelude.hbc");
-    let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    let prelude_js = manifest_dir.join("src/hermes/bridge_prelude.js");
-    let status = Command::new(&hermesc)
-        .args([
-            "-O",
-            "-w",
-            "-Xes6-block-scoping",
-            "-Xasync-generators",
-            "-emit-binary",
-            "-out",
-        ])
-        .arg(&prelude_hbc)
-        .arg(&prelude_js)
-        .status()
-        .expect("invoke hermesc on bridge_prelude.js");
-    assert!(status.success(), "hermesc failed compiling bridge_prelude.js");
-
-    let selftest_c = out_dir.join("qua_hermes_selftest_unit.c");
-    let selftest_js = manifest_dir.join("src/hermes/selftest_unit.js");
-    let selftest_status = Command::new(&shermes)
-        .args([
-            "-O",
-            "-w",
-            "-Xes6-block-scoping",
-            "-Xasync-generators",
-            "-emit-c",
-            "-exported-unit=qua_hermes_selftest_unit",
-            "-o",
-        ])
-        .arg(&selftest_c)
-        .arg(&selftest_js)
-        .status()
-        .expect("invoke shermes on selftest_unit.js");
-    assert!(selftest_status.success(), "shermes failed compiling selftest_unit.js");
+    let source_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("src/hermes");
+    compile_bytecode(
+        &hermesc,
+        &source_dir.join("bridge_prelude.js"),
+        &out_dir.join("qua_hermes_bridge_prelude.hbc"),
+        &[],
+    );
+    // The probe exists to reach a break check, so it needs them compiled in.
+    compile_bytecode(
+        &hermesc,
+        &source_dir.join("interrupt_probe.js"),
+        &out_dir.join("qua_hermes_interrupt_probe.hbc"),
+        &["-emit-async-break-check"],
+    );
 
     let cfg_header = sdk_dir.join(target_entry["configHeader"].as_str().unwrap());
     let cfg_include = cfg_header.parent().unwrap();
@@ -184,30 +170,6 @@ fn build_hermes_aot() {
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
 
-    let mut c_build = cc::Build::new();
-    c_build
-        .warnings(false)
-        .file(&selftest_c)
-        .include(cfg_include)
-        .include(include_root.join("hermes-internal"))
-        .include(include_root.join("public"))
-        .define("NDEBUG", None)
-        .define("STATIC_HERMES", None);
-    if target_env == "msvc" {
-        c_build.flag("/O1").flag("/wd4068").flag("/wd4200").flag("/wd4201");
-    } else {
-        c_build
-            .flag("-O1")
-            .flag("-fno-strict-aliasing")
-            .flag("-fno-strict-overflow")
-            .flag("-fvisibility=hidden");
-        if target_os == "ios" {
-            c_build.flag("-miphoneos-version-min=15.4");
-        } else if target_os == "macos" {
-            c_build.flag("-mmacosx-version-min=11.0");
-        }
-    }
-    c_build.compile("qua_hermes_selftest_unit");
     let mut build = cc::Build::new();
     build
         .cpp(true)

@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { createTargetBundleNativeRendererInfo, createTargetBundleNativeRuntimeInfo, NATIVE_TARGET_BOOTSTRAP } from '@quajs/native-contracts'
 import sharp from 'sharp'
 import { afterEach, expect, it, vi } from 'vitest'
-import * as aot from '../src/production/aot'
 import { buildQuaProjectProduction } from '../src/production/build'
+import * as hermes from '../src/production/hermes-bytecode'
 import * as processTools from '../src/production/process'
 import * as vite from '../src/production/vite'
 import { readQpkBundle } from '../src/qpk-reader'
@@ -16,13 +16,12 @@ afterEach(() => vi.restoreAllMocks())
 
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 
-it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)('defaults desktop release packaging to Static Hermes AOT and strips plain-text appAsset from QPKs on %s', async (host, target, executable) => {
+it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)('defaults desktop release packaging to Hermes AOT and strips plain-text appAsset from QPKs on %s', async (host, target, executable) => {
   vi.mocked(platform).mockReturnValue(host)
   const root = await mkdtemp(join(tmpdir(), 'qua-desktop-aot-release-'))
   try {
     const compilerOutput = join(root, 'runtime-aot')
-    const aotLibDir = join(root, 'fake-aot-lib')
-    await mkdir(aotLibDir, { recursive: true })
+    const bytecodePath = join(root, 'app.hbc')
     await mkdir(join(root, 'assets/scripts'), { recursive: true })
     await mkdir(join(root, 'assets/data'), { recursive: true })
     await writeFile(join(root, 'assets/scripts/main.mjs'), 'export default 1')
@@ -37,17 +36,12 @@ it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)
       icons: { source: 'icon.png' },
       targets: { native: { platforms: [target], profiles: ['release'], build: { cargoManifest: 'Cargo.toml', viteConfig: 'vite.ts', appAsset: 'assets/scripts/main.mjs', ...(target === 'linux' && { startupAssets: [] }), cargoFeatures: ['native-window', 'javascriptcore'] } } },
     }))
-    const expectedManifestSha = 'a'.repeat(64)
-    vi.spyOn(aot, 'buildNativeHermesAotArchive').mockResolvedValue({
-      archiveDir: aotLibDir,
-      archivePath: join(aotLibDir, target === 'windows' ? 'qua_native_app_aot.lib' : 'libqua_native_app_aot.a'),
-      manifestSha256: expectedManifestSha,
-      unitCount: 7,
-      cachedUnitCount: 0,
+    const bytecodeSha = 'a'.repeat(64)
+    vi.spyOn(hermes, 'buildNativeHermesBytecode').mockResolvedValue({
+      bytecodePath,
+      sha256: bytecodeSha,
       dependencies: [...NATIVE_TARGET_BOOTSTRAP.coreAdapters],
       sdkDir: join(root, 'fake-hermes-sdk'),
-      runtimeVersion: aot.HERMES_AOT_PIN.runtimeVersion,
-      hbcVersion: aot.HERMES_AOT_PIN.hbcVersion,
     })
     const version = '1.0.0'
     const cargoFeatureCalls: string[] = []
@@ -65,7 +59,7 @@ it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)
         }] as const
         const renderer = createTargetBundleNativeRendererInfo({ version, backendVersion: 'test', capabilities }, input => digest(Buffer.from(input)))
         const runtime = createTargetBundleNativeRuntimeInfo({
-          jscVersion: aot.HERMES_AOT_PIN.runtimeVersion,
+          jscVersion: hermes.HERMES_AOT_PIN.runtimeVersion,
           nativeRuntimeVersion: version,
           assetAdapterVersion: version,
           storeAdapterVersion: version,
@@ -79,10 +73,10 @@ it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)
         cargoFeatureCalls.push(args[featIdx + 1]!)
       }
       if (env?.QUA_NATIVE_DISTRIBUTION_SHA256) {
-        expect(env.QUA_NATIVE_AOT_LIB_DIR).toBe(aotLibDir)
+        expect(env.QUA_NATIVE_APP_BYTECODE).toBe(bytecodePath)
       }
       else {
-        expect(env?.QUA_NATIVE_AOT_LIB_DIR).toBeUndefined()
+        expect(env?.QUA_NATIVE_APP_BYTECODE).toBeUndefined()
       }
       await writeFile(compilerOutput, env?.QUA_NATIVE_DISTRIBUTION_SHA256 ?? 'descriptor probe')
       return JSON.stringify({ reason: 'compiler-artifact', target: { name: 'quajs_native_app' }, executable: compilerOutput })
@@ -99,9 +93,8 @@ it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)
     const launch = JSON.parse(startup.toString())
     expect(launch.appAsset).toBeUndefined()
     expect(launch.appDelivery).toEqual({
-      mode: 'aot-linked',
-      manifestSha256: expectedManifestSha,
-      unitCount: 7,
+      mode: 'hermes-bytecode',
+      sha256: bytecodeSha,
     })
     expect(await readFile(join(result.artifact, executable), 'utf8')).toBe(digest(startup))
     const contentQpk = await readQpkBundle(join(resources, 'content-0.qpk'))
@@ -114,7 +107,7 @@ it.each([['win32', 'windows', 'game.exe'], ['linux', 'linux', 'game']] as const)
     }
     const manifest = JSON.parse(await readFile(join(resources, 'target-bundle-manifest.json'), 'utf8'))
     expect(manifest.nativeRuntime).toMatchObject({
-      jscVersion: aot.HERMES_AOT_PIN.runtimeVersion,
+      jscVersion: hermes.HERMES_AOT_PIN.runtimeVersion,
       executionMode: 'aot',
     })
   }

@@ -7,7 +7,7 @@ export type QuaNativeDistributionPlatform = 'macos' | 'windows' | 'linux' | 'ios
 export interface QuaProjectNativeDistribution {
   /**
    * Production JavaScript execution mode across Native targets.
-   * Defaults to `'aot'` (`shermes -O -emit-c` native machine code).
+   * Defaults to `'aot'` (Hermes bytecode compiled during the build, no JIT).
    * `'auto'` also selects `'aot'`. `'jit'` is strictly rejected on JIT-forbidden platforms
    * (`ios`, `ios-simulator`, and `macos` with `mac-app-store` or `allowJit: false`).
    */
@@ -96,7 +96,7 @@ export function normalizeNativeDistribution(value: unknown): QuaProjectNativeDis
     if (signing.allowJit !== undefined && typeof signing.allowJit !== 'boolean')
       return fail()
     if (signing.mode === 'mac-app-store' && signing.allowJit === true)
-      throw new Error('Mac App Store signing forbids com.apple.security.cs.allow-jit; use Static Hermes AOT.')
+      throw new Error('Mac App Store signing forbids com.apple.security.cs.allow-jit; use Hermes AOT.')
   }
   if (notarization && typeof notarization.enabled !== 'boolean')
     return fail()

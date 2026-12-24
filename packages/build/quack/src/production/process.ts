@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 
-export type BuildRunner = (command: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<string>
+export type BuildRunner = (command: string, args: string[], env?: NodeJS.ProcessEnv, cwd?: string) => Promise<string>
 
 export function productionEnvironment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...source, NODE_ENV: 'production' }
@@ -11,8 +11,8 @@ export function productionEnvironment(source: NodeJS.ProcessEnv): NodeJS.Process
   return env
 }
 
-export function buildRunner(cwd: string, environment: NodeJS.ProcessEnv, signal?: AbortSignal, log: (text: string) => void = () => {}): BuildRunner {
-  return async (command, args, env = environment) => {
+export function buildRunner(defaultCwd: string, environment: NodeJS.ProcessEnv, signal?: AbortSignal, log: (text: string) => void = () => {}): BuildRunner {
+  return async (command, args, env = environment, cwd = defaultCwd) => {
     signal?.throwIfAborted()
     const child = spawn(command, args, { cwd, env, shell: false, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
     let output = ''

@@ -1,7 +1,7 @@
 import type { TargetBundleNativeRendererInfo, TargetBundleNativeRuntimeInfo } from '@quajs/native-contracts'
 import type { NormalizedQuaProjectConfig } from '../project'
 import type { QuaNativeDistributionPlatform } from '../project-native-distribution'
-import type { NativeHermesAotBuildArtifact } from './aot'
+import type { NativeHermesBytecode } from './hermes-bytecode'
 import type { QuaProductionProgressListener } from './progress'
 import { createHash, randomUUID } from 'node:crypto'
 import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -18,7 +18,7 @@ import { resolveNativeDistributionJsExecution } from '../project-native-distribu
 import { emitQuaTargetBundleManifest } from '../project-target-bundle'
 import { readQpkEntries, readQpkSummary } from '../qpk-reader'
 import { WorkspaceManager } from '../workspace/workspace'
-import { buildNativeHermesAotArchive, resolveNativeRustTarget } from './aot'
+import { buildNativeHermesBytecode, resolveNativeRustTarget } from './hermes-bytecode'
 import { exportIosDeviceIpa } from './ios-export'
 import { macosIcon, macosInfoPlist, signMacos } from './macos'
 import { androidTools, buildAndroidApk, buildIosApp, IOS_DEPLOYMENT_TARGET } from './mobile'
@@ -146,29 +146,20 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
     const graphPath = join(stage, 'graph.json')
     progress('prepare', 'completed')
     progress('compile', 'running')
-    let aotArtifact: NativeHermesAotBuildArtifact | undefined
+    let bytecode: NativeHermesBytecode | undefined
     let dependencies: string[]
     if (jsExecution === 'aot') {
-      const rustTarget = resolveNativeRustTarget(platform)
-      log(`Building native Static Hermes AOT application (${platform} / ${rustTarget})…\n`)
-      aotArtifact = await buildNativeHermesAotArchive({
+      log('Building native Hermes bytecode application (production)…\n')
+      bytecode = await buildNativeHermesBytecode({
         root,
         viteConfig: resolve(root, build.viteConfig),
         stageDir: stage,
-        platform,
-        rustTarget,
-        macosMinimumSystemVersion: native.distribution.macos?.minimumSystemVersion,
-        iosDeploymentTarget: IOS_DEPLOYMENT_TARGET,
-        androidCompileEnv: sdk?.compileEnv,
+        // The metadata probe below links the host slice, even for mobile releases.
+        rustTargets: [resolveNativeRustTarget(hostDesktop as QuaNativeDistributionPlatform), resolveNativeRustTarget(platform)],
         env,
         run,
-        signal: options.signal,
-        log,
-        onProgress: (completed, total) => {
-          progress('compile', 'running', `AOT unit ${completed}/${total}`, { completed, total })
-        },
       })
-      dependencies = aotArtifact.dependencies
+      dependencies = bytecode.dependencies
     }
     else {
       log('Building native JavaScriptCore application (production)…\n')
@@ -221,7 +212,7 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
         throw new Error(`Native QPK is invalid: ${summary.errors.join('; ')}`)
       const containsAppAsset = summary.assets.some(asset => asset.path === build.appAsset)
       if (jsExecution === 'aot' && containsAppAsset)
-        throw new Error(`Static Hermes AOT bundle ${bundle.name} must not retain plain-text ${build.appAsset}.`)
+        throw new Error(`Hermes AOT bundle ${bundle.name} must not retain plain-text ${build.appAsset}.`)
       hasApp ||= containsAppAsset
       const file = `content-${index}.qpk`
       await copyFile(source, join(resources, file))
@@ -303,7 +294,7 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
       QUA_NATIVE_BUNDLE_ID: native.app.bundleId,
       QUA_NATIVE_APP_VERSION: native.app.version,
       QUA_NATIVE_BUILD_NUMBER: native.app.buildNumber,
-      ...(aotArtifact && { QUA_HERMES_AOT_SDK_DIR: aotArtifact.sdkDir }),
+      ...(bytecode && { QUA_HERMES_AOT_SDK_DIR: bytecode.sdkDir }),
       ...(hostDesktop === 'macos' && { MACOSX_DEPLOYMENT_TARGET: native.distribution.macos?.minimumSystemVersion ?? '11.0' }),
     }
     const cargoArgs = ['build', '--release', '--manifest-path', resolve(root, build.cargoManifest), '-p', build.cargoPackage ?? 'quajs_native_app', '--features', [...new Set([...activeCargoFeatures, 'native-log-strip-release'])].join(','), '--message-format=json-render-diagnostics']
@@ -366,9 +357,8 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
     const launchPayload = jsExecution === 'aot'
       ? {
           appDelivery: {
-            mode: 'aot-linked',
-            manifestSha256: aotArtifact!.manifestSha256,
-            unitCount: aotArtifact!.unitCount,
+            mode: 'hermes-bytecode',
+            sha256: bytecode!.sha256,
           },
           bundles,
           targetManifestSha256: sha256(await readFile(emitted.manifestPath)),
@@ -384,7 +374,7 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
     const pinned = {
       ...compileEnv,
       QUA_NATIVE_DISTRIBUTION_SHA256: sha256(launch),
-      ...(aotArtifact && { QUA_NATIVE_AOT_LIB_DIR: aotArtifact.archiveDir }),
+      ...(bytecode && { QUA_NATIVE_APP_BYTECODE: bytecode.bytecodePath }),
     }
     let result: QuaProductionBuildResult
     if (sdk) {

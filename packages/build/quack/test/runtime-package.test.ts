@@ -1,4 +1,6 @@
 import { createHash, generateKeyPairSync } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { MemoryAssetStorage, QuaAssets } from '@quajs/assets'
 import { describe, expect, it } from 'vitest'
 import {
@@ -11,6 +13,8 @@ import {
   verifyQpkBuffer,
   verifyRuntimePackageSignature,
 } from '../src'
+
+const hermesSdkStaged = Boolean(process.env.QUA_HERMES_AOT_SDK_DIR) || existsSync(resolve(import.meta.dirname, '../../../../.local/hermes-aot/sdk-manifest.json'))
 
 describe('generative runtime package builder & host SDK', () => {
   it('gives unchanged script lines the same step ids on every build and in every version, so saves keep resolving', async () => {
@@ -300,8 +304,7 @@ describe('generative runtime package builder & host SDK', () => {
     })).rejects.toThrow(/only permits public TypeScript declaration files/)
   })
 
-  it('validates entry bytecode variant asset existence and emits signed .hbc variants for scripts and uiSurfaces', async () => {
-    const keys = generateP384KeyPair()
+  it('validates entry bytecode variant asset existence', async () => {
     const baseBuilt = await buildRuntimePackageBuffer({
       packageId: 'dlc.variant-check',
       version: '1.0.0',
@@ -318,34 +321,78 @@ describe('generative runtime package builder & host SDK', () => {
     const check = validateRuntimePackage(brokenManifest, baseBuilt.assets)
     expect(check.valid).toBe(false)
     expect(check.diagnostics.some(d => d.code === 'missing-module-asset' && d.assetName === 'missing-ch2.hbc')).toBe(true)
+  })
 
-    const { existsSync } = await import('node:fs')
-    const { resolve } = await import('node:path')
-    const stagedSdk = resolve(process.cwd(), '../../..', '.local/hermes-aot/sdk-manifest.json')
-    const rootSdk = resolve(process.cwd(), '.local/hermes-aot/sdk-manifest.json')
-    if (existsSync(stagedSdk) || existsSync(rootSdk)) {
-      const hbcBuilt = await buildRuntimePackageBuffer({
-        packageId: 'dlc.hermes-signed',
+  it.skipIf(!hermesSdkStaged)('emits signed .hbc variants for scripts and uiSurfaces', async () => {
+    const keys = generateP384KeyPair()
+    const hbcBuilt = await buildRuntimePackageBuffer({
+      packageId: 'dlc.hermes-signed',
+      version: '1.0.0',
+      hermesAot: true,
+      signing: {
+        keyId: 'studio-p384',
+        privateKey: keys.privateKeyPem,
+      },
+      scripts: [{ id: 'opening', assetName: 'scripts/opening.ts' }],
+      uiSurfaces: [{ id: 'badge', assetName: 'ui/badge.tsx' }],
+      files: {
+        'scripts/helper.ts': 'export const label = "AOT-DLC"',
+        'scripts/opening.ts': 'import { label } from "./helper"\nexport default function opening() { return [{ uuid: "s1", async run() { return label } }] }',
+        'ui/badge.tsx': 'export default { id: "badge", render: () => ({ type: "box", props: {}, children: ["ok"] }) }',
+      },
+    })
+    expect(hbcBuilt.runtimePackage.scripts?.[0]?.variants?.['hermes-hbc-100']?.assetName).toBe('opening.hbc')
+    expect(hbcBuilt.runtimePackage.uiSurfaces?.[0]?.variants?.['hermes-hbc-100']?.assetName).toBe('ui/badge.hbc')
+    expect(hbcBuilt.manifest.assets.scripts['opening.hbc']).toBeDefined()
+    expect(hbcBuilt.manifest.assets.scripts['ui/badge.hbc']).toBeDefined()
+    const verified = await verifyQpkBuffer(hbcBuilt.buffer, { publicKey: keys.publicKeyPem })
+    expect(verified.valid).toBe(true)
+  })
+
+  it.skipIf(!hermesSdkStaged)('embeds only reachable modules in reproducible bytecode', async () => {
+    const build = async () => {
+      const built = await buildRuntimePackageBuffer({
+        packageId: 'dlc.reachable',
         version: '1.0.0',
         hermesAot: true,
-        signing: {
-          keyId: 'studio-p384',
-          privateKey: keys.privateKeyPem,
-        },
-        scripts: [{ id: 'opening', assetName: 'scripts/opening.ts' }],
-        uiSurfaces: [{ id: 'badge', assetName: 'ui/badge.tsx' }],
+        scripts: [
+          { id: 'one', assetName: 'scripts/chapters/one.ts' },
+          { id: 'any', assetName: 'scripts/any.ts' },
+        ],
         files: {
-          'scripts/helper.ts': 'export const label = "AOT-DLC"',
-          'scripts/opening.ts': 'import { label } from "./helper"\nexport default function opening() { return [{ uuid: "s1", async run() { return label } }] }',
-          'ui/badge.tsx': 'export default { id: "badge", render: () => ({ type: "box", props: {}, children: ["ok"] }) }',
+          'scripts/chapters/one.ts': 'import { shared } from "../shared"\nexport default () => shared + "one-marker"',
+          'scripts/shared.ts': 'export const shared = "shared-marker"\nexport const lazy = () => import("./chapters/lazy")',
+          'scripts/chapters/lazy.ts': 'export default "lazy-marker"',
+          'scripts/unrelated.ts': 'export default "unrelated-marker"',
+          'scripts/any.ts': 'export default (name: string) => import("./" + name)',
         },
       })
-      expect(hbcBuilt.runtimePackage.scripts?.[0]?.variants?.['hermes-hbc-100']?.assetName).toBe('opening.hbc')
-      expect(hbcBuilt.runtimePackage.uiSurfaces?.[0]?.variants?.['hermes-hbc-100']?.assetName).toBe('ui/badge.hbc')
-      expect(hbcBuilt.manifest.assets.scripts['opening.hbc']).toBeDefined()
-      expect(hbcBuilt.manifest.assets.scripts['ui/badge.hbc']).toBeDefined()
-      const verified = await verifyQpkBuffer(hbcBuilt.buffer, { publicKey: keys.publicKeyPem })
-      expect(verified.valid).toBe(true)
+      const bytecode = (name: string) => Buffer.from(built.assets.find(asset => asset.name === name)!.content!)
+      return { one: bytecode('chapters/one.hbc'), any: bytecode('any.hbc') }
     }
+    const [first, second] = await Promise.all([build(), build()])
+    expect(first).toEqual(second)
+    const markers = (bytes: Buffer) => ['one', 'shared', 'lazy', 'unrelated'].filter(name => bytes.includes(`${name}-marker`))
+    expect(markers(first.one)).toEqual(['one', 'shared', 'lazy'])
+    // A computed import can name any module in the package.
+    expect(markers(first.any)).toEqual(['one', 'shared', 'lazy', 'unrelated'])
+  })
+
+  it('warns when a Native package carries no Hermes bytecode', async () => {
+    const build = async (metadata?: Record<string, unknown>) => await buildRuntimePackageBuffer({
+      packageId: 'dlc.text-only',
+      version: '1.0.0',
+      metadata,
+      scripts: [{ id: 'ch2', assetName: 'scripts/ch2.ts' }],
+      files: { 'scripts/ch2.ts': 'export default () => []' },
+    })
+    const native = await build({
+      nativeRenderer: { packageName: '@quajs/native-renderer', versionRange: '^0.1.0', capabilityIds: [], nativeCode: false },
+    })
+    expect(native.validation.valid).toBe(true)
+    expect(native.validation.diagnostics).toEqual([
+      expect.objectContaining({ severity: 'warning', code: 'missing-hermes-bytecode', assetName: 'ch2.js' }),
+    ])
+    expect((await build()).validation.diagnostics).toEqual([])
   })
 })

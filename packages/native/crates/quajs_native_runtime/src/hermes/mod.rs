@@ -1,9 +1,10 @@
-//! Static Hermes AOT runtime backend (`--features hermes-aot`).
+//! Hermes bytecode runtime backend (`--features hermes-aot`).
 //!
-//! Executes statically linked `SHUnit` native machine-code bundles produced by
-//! `shermes -O -emit-c` and precompiled `.hbc` dynamic Runtime QPK bytecode
-//! inside a JIT-disabled `HermesRuntime` (`libhermesvmlean_a`). Plain-text JS
-//! source evaluation is rejected fail-closed.
+//! JavaScript is compiled ahead of time to Hermes bytecode (`.hbc`) and interpreted
+//! without a JIT (`libhermesvmlean_a`). Plain-text JS is rejected.
+//!
+//! Hermes trusts bytecode: a crafted `.hbc` can corrupt memory, so callers must verify
+//! hashes and signatures first. A separate heap does not sandbox untrusted bytecode.
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -30,15 +31,17 @@ use crate::jsc::{
     JscRendererIntentDispatchResult, JscSandboxLimits,
 };
 
-const PRELUDE_HBC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/qua_hermes_bridge_prelude.hbc"));
+const PRELUDE_HBC: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/qua_hermes_bridge_prelude.hbc"));
+const INTERRUPT_PROBE_HBC: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/qua_hermes_interrupt_probe.hbc"));
+/// Source URL reported in stack traces of the embedded app bundle.
+const RESIDENT_APP_SOURCE_URL: &str = "qua-native:app.hbc";
+/// Alignment that lets Hermes read embedded bytecode in place.
+const BYTECODE_ALIGNMENT: usize = 8;
 
 pub const HERMES_AOT_PIN_JSON: &str = include_str!("../../aot-hermes.json");
 pub const HERMES_AOT_RUNTIME_VERSION: &str = env!("QUA_HERMES_AOT_RUNTIME_VERSION");
-/// Maximum `SHUnit` slots (`1..=7`; slot `0` is the unassigned sentinel in `SHRuntime::units[8]`).
-pub const MAX_HERMES_SH_UNITS: usize = 7;
-
-/// Function signature exported by `shermes -emit-c -exported-unit=<name>` (`SHUnit *sh_export_<name>(void)`).
-pub type HermesShUnitCreator = unsafe extern "C" fn() -> *mut c_void;
 
 pub fn hermes_runtime_version() -> &'static str {
     HERMES_AOT_RUNTIME_VERSION
@@ -92,7 +95,8 @@ impl QuaHermesStringOut {
     }
 }
 
-type ConsoleCallback = unsafe extern "C" fn(*mut c_void, *const c_char, usize, *const c_char, usize);
+type ConsoleCallback =
+    unsafe extern "C" fn(*mut c_void, *const c_char, usize, *const c_char, usize);
 type StorageCallback = unsafe extern "C" fn(
     *mut c_void,
     *const c_char,
@@ -118,6 +122,8 @@ extern "C" {
     fn qua_hermes_runtime_new(
         prelude_hbc: *const u8,
         prelude_len: usize,
+        probe_hbc: *const u8,
+        probe_len: usize,
         max_heap_bytes: u64,
         console_cb: ConsoleCallback,
         console_ud: *mut c_void,
@@ -131,20 +137,15 @@ extern "C" {
         user_data: *mut c_void,
         err_out: *mut QuaHermesStringOut,
     ) -> bool;
-    fn qua_hermes_eval_aot_units(
+    fn qua_hermes_install_bytecode_loader(
         handle: *mut QuaHermesRuntimeOpaque,
-        units: *const HermesShUnitCreator,
-        unit_count: usize,
-        ns_ptr: *const c_char,
-        ns_len: usize,
-        timeout_ms: u64,
-        json_out: *mut QuaHermesStringOut,
         err_out: *mut QuaHermesStringOut,
     ) -> bool;
-    fn qua_hermes_eval_hbc_module(
+    fn qua_hermes_eval_bytecode(
         handle: *mut QuaHermesRuntimeOpaque,
         hbc_bytes: *const u8,
         hbc_len: usize,
+        is_static: bool,
         asset_ptr: *const c_char,
         asset_len: usize,
         ns_ptr: *const c_char,
@@ -246,8 +247,11 @@ unsafe extern "C" fn console_trampoline(
     msg_len: usize,
 ) {
     let _ = std::panic::catch_unwind(|| {
-        let level = std::str::from_utf8(std::slice::from_raw_parts(level_ptr as *const u8, level_len))
-            .unwrap_or("info");
+        let level = std::str::from_utf8(std::slice::from_raw_parts(
+            level_ptr as *const u8,
+            level_len,
+        ))
+        .unwrap_or("info");
         let message =
             String::from_utf8_lossy(std::slice::from_raw_parts(msg_ptr as *const u8, msg_len));
         let log_level = match level {
@@ -355,6 +359,8 @@ impl HermesAotEvaluator {
             qua_hermes_runtime_new(
                 PRELUDE_HBC.as_ptr(),
                 PRELUDE_HBC.len(),
+                INTERRUPT_PROBE_HBC.as_ptr(),
+                INTERRUPT_PROBE_HBC.len(),
                 max_heap_bytes,
                 console_trampoline,
                 ptr::null_mut(),
@@ -365,7 +371,7 @@ impl HermesAotEvaluator {
         if raw.is_null() {
             return Err(JscEvaluationError {
                 code: JscEvaluationErrorCode::EvaluationFailed,
-                message: "Failed to initialize Static Hermes AOT runtime.".to_string(),
+                message: "Failed to initialize Hermes AOT runtime.".to_string(),
                 asset_name: None,
                 detail: Some(err.into_string_or("Hermes runtime allocation failed")),
             });
@@ -391,7 +397,7 @@ impl HermesAotEvaluator {
         if !ok {
             return Err(JscEvaluationError {
                 code: JscEvaluationErrorCode::EvaluationFailed,
-                message: "Failed to install Static Hermes product storage.".to_string(),
+                message: "Failed to install Hermes product storage.".to_string(),
                 asset_name: None,
                 detail: Some(err.into_string_or("Storage binding failed")),
             });
@@ -400,10 +406,27 @@ impl HermesAotEvaluator {
         Ok(())
     }
 
-    /// Evaluates statically linked `SHUnit` native machine-code compilation units in order.
-    pub fn evaluate_aot_units(
+    /// Exposes `__quaNativeEvaluateBytecode(bytes, sourceUrl)` to the app bundle so it can
+    /// activate runtime packages it has already verified. Never call this on a runtime that
+    /// evaluates untrusted code, because Hermes does not validate bytecode.
+    pub fn install_resident_bytecode_loader(&mut self) -> Result<(), JscEvaluationError> {
+        let mut err = QuaHermesStringOut::default();
+        if unsafe { qua_hermes_install_bytecode_loader(self.raw, &mut err) } {
+            return Ok(());
+        }
+        Err(JscEvaluationError {
+            code: JscEvaluationErrorCode::EvaluationFailed,
+            message: "Failed to install the Hermes bytecode loader.".to_string(),
+            asset_name: None,
+            detail: Some(err.into_string_or("Bytecode loader binding failed")),
+        })
+    }
+
+    /// Evaluates the app bundle embedded in the executable. The bundle ships with the
+    /// binary, so `max_module_bytes` does not apply to it.
+    pub fn evaluate_resident_bytecode(
         &mut self,
-        units: &[HermesShUnitCreator],
+        bytes: &'static [u8],
         package_id: &str,
         limits: &JscSandboxLimits,
     ) -> JscEvaluationResult {
@@ -415,30 +438,39 @@ impl HermesAotEvaluator {
                 detail: None,
             });
         }
-        if units.is_empty() || units.len() > MAX_HERMES_SH_UNITS {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
-                message: format!(
-                    "Static Hermes AOT bundle unit count ({}) must be between 1 and {}.",
-                    units.len(),
-                    MAX_HERMES_SH_UNITS
-                ),
-                asset_name: None,
-                detail: None,
-            });
-        }
+        self.evaluate_bytecode(
+            bytes,
+            (bytes.as_ptr() as usize).is_multiple_of(BYTECODE_ALIGNMENT),
+            RESIDENT_APP_SOURCE_URL,
+            format!("hermes-aot:{}", sanitize_id(package_id)),
+            limits.max_execution_time_ms,
+        )
+    }
+
+    /// `is_static` lets Hermes keep a pointer to `bytes`; pass it only for `'static` data.
+    fn evaluate_bytecode(
+        &mut self,
+        bytes: &[u8],
+        is_static: bool,
+        asset_name: &str,
+        namespace_prefix: String,
+        max_execution_time_ms: u64,
+    ) -> JscEvaluationResult {
         self.next_namespace_index += 1;
-        let ns_id = format!("hermes-aot:{}:ns:{}", sanitize_id(package_id), self.next_namespace_index);
+        let ns_id = format!("{namespace_prefix}:ns:{}", self.next_namespace_index);
         let mut json_out = QuaHermesStringOut::default();
         let mut err_out = QuaHermesStringOut::default();
         let ok = unsafe {
-            qua_hermes_eval_aot_units(
+            qua_hermes_eval_bytecode(
                 self.raw,
-                units.as_ptr(),
-                units.len(),
+                bytes.as_ptr(),
+                bytes.len(),
+                is_static,
+                asset_name.as_ptr() as *const c_char,
+                asset_name.len(),
                 ns_id.as_ptr() as *const c_char,
                 ns_id.len(),
-                limits.max_execution_time_ms,
+                max_execution_time_ms,
                 &mut json_out,
                 &mut err_out,
             )
@@ -446,17 +478,17 @@ impl HermesAotEvaluator {
         if !ok {
             return Err(JscEvaluationError {
                 code: JscEvaluationErrorCode::EvaluationFailed,
-                message: "Static Hermes AOT unit evaluation failed.".to_string(),
-                asset_name: None,
-                detail: Some(err_out.into_string_or("SHUnit execution failed")),
+                message: format!("Hermes AOT failed evaluating bytecode module \"{asset_name}\"."),
+                asset_name: Some(asset_name.to_string()),
+                detail: Some(err_out.into_string_or("HBC evaluation failed")),
             });
         }
-        let parsed: PreludeEvalReply = parse_prelude_json(&json_out.into_string_or("{}"))?;
-        if !parsed.ok {
-            return Err(parsed.into_error(None));
+        let reply: PreludeEvalReply = parse_prelude_json(&json_out.into_string_or("{}"))?;
+        if !reply.ok {
+            return Err(reply.into_error(Some(asset_name.to_string())));
         }
         self.execution_limits
-            .insert(ns_id.clone(), limits.max_execution_time_ms);
+            .insert(ns_id.clone(), max_execution_time_ms);
         Ok(JscEvaluationResponse::success(ns_id))
     }
 
@@ -574,53 +606,20 @@ impl JscModuleEvaluator for HermesAotEvaluator {
             return Err(JscEvaluationError {
                 code: JscEvaluationErrorCode::UnsupportedModuleAsset,
                 message: format!(
-                    "Static Hermes AOT runtime rejected module \"{}\": precompiled .hbc bytecode is required.",
+                    "Hermes AOT runtime rejected module \"{}\": precompiled .hbc bytecode is required.",
                     request.module.asset_name
                 ),
                 asset_name: Some(request.module.asset_name.clone()),
                 detail: Some(detail),
             });
         }
-        self.next_namespace_index += 1;
-        let ns_id = format!(
-            "hermes-hbc:{}:ns:{}",
-            sanitize_id(&request.module.package_id),
-            self.next_namespace_index
-        );
-        let mut json_out = QuaHermesStringOut::default();
-        let mut err_out = QuaHermesStringOut::default();
-        let ok = unsafe {
-            qua_hermes_eval_hbc_module(
-                self.raw,
-                request.module.bytes.as_ptr(),
-                request.module.bytes.len(),
-                request.module.asset_name.as_ptr() as *const c_char,
-                request.module.asset_name.len(),
-                ns_id.as_ptr() as *const c_char,
-                ns_id.len(),
-                request.limits.max_execution_time_ms,
-                &mut json_out,
-                &mut err_out,
-            )
-        };
-        if !ok {
-            return Err(JscEvaluationError {
-                code: JscEvaluationErrorCode::EvaluationFailed,
-                message: format!(
-                    "Static Hermes AOT failed evaluating bytecode module \"{}\".",
-                    request.module.asset_name
-                ),
-                asset_name: Some(request.module.asset_name.clone()),
-                detail: Some(err_out.into_string_or("HBC evaluation failed")),
-            });
-        }
-        let reply: PreludeEvalReply = parse_prelude_json(&json_out.into_string_or("{}"))?;
-        if !reply.ok {
-            return Err(reply.into_error(Some(request.module.asset_name.clone())));
-        }
-        self.execution_limits
-            .insert(ns_id.clone(), request.limits.max_execution_time_ms);
-        Ok(JscEvaluationResponse::success(ns_id))
+        self.evaluate_bytecode(
+            &request.module.bytes,
+            false,
+            &request.module.asset_name,
+            format!("hermes-hbc:{}", sanitize_id(&request.module.package_id)),
+            request.limits.max_execution_time_ms,
+        )
     }
 
     fn call_module_export(
@@ -886,7 +885,11 @@ fn is_supported_hermes_module_asset(asset_name: &str) -> bool {
     let stripped = asset_name
         .find(['?', '#'])
         .map_or(asset_name, |idx| &asset_name[..idx]);
-    let base = stripped.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    let base = stripped
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     base.ends_with(".hbc")
         || base.ends_with(".js")
         || base.ends_with(".mjs")
@@ -914,7 +917,9 @@ fn validate_hermes_hbc_request(request: &JscEvaluationRequest) -> Result<(), Jsc
     if is_forbidden_runtime_module_asset_name(asset_name) {
         return Err(JscEvaluationError {
             code: JscEvaluationErrorCode::ForbiddenAssetName,
-            message: format!("Hermes AOT module assetName \"{asset_name}\" must be package-relative."),
+            message: format!(
+                "Hermes AOT module assetName \"{asset_name}\" must be package-relative."
+            ),
             asset_name: Some(asset_name.to_string()),
             detail: None,
         });
@@ -922,7 +927,9 @@ fn validate_hermes_hbc_request(request: &JscEvaluationRequest) -> Result<(), Jsc
     if is_forbidden_native_module_payload(asset_name) {
         return Err(JscEvaluationError {
             code: JscEvaluationErrorCode::ForbiddenNativePayload,
-            message: format!("Hermes AOT module assetName \"{asset_name}\" must not reference a native payload."),
+            message: format!(
+                "Hermes AOT module assetName \"{asset_name}\" must not reference a native payload."
+            ),
             asset_name: Some(asset_name.to_string()),
             detail: None,
         });
@@ -983,7 +990,9 @@ struct PreludeEvalReply {
 impl PreludeEvalReply {
     fn into_error(self, asset_name: Option<String>) -> JscEvaluationError {
         JscEvaluationError {
-            code: self.code.unwrap_or(JscEvaluationErrorCode::EvaluationFailed),
+            code: self
+                .code
+                .unwrap_or(JscEvaluationErrorCode::EvaluationFailed),
             message: self
                 .message
                 .unwrap_or_else(|| "Hermes AOT evaluation failed.".to_string()),
@@ -1010,7 +1019,9 @@ struct PreludeExportReply {
 impl PreludeExportReply {
     fn into_error(self) -> JscEvaluationError {
         JscEvaluationError {
-            code: self.code.unwrap_or(JscEvaluationErrorCode::EvaluationFailed),
+            code: self
+                .code
+                .unwrap_or(JscEvaluationErrorCode::EvaluationFailed),
             message: self
                 .message
                 .unwrap_or_else(|| "Hermes AOT export call failed.".to_string()),
@@ -1037,7 +1048,9 @@ struct PreludeFactoryReply {
 impl PreludeFactoryReply {
     fn into_error(self) -> JscEvaluationError {
         JscEvaluationError {
-            code: self.code.unwrap_or(JscEvaluationErrorCode::EvaluationFailed),
+            code: self
+                .code
+                .unwrap_or(JscEvaluationErrorCode::EvaluationFailed),
             message: self
                 .message
                 .unwrap_or_else(|| "Hermes AOT GameStep factory failed.".to_string()),
@@ -1119,7 +1132,9 @@ struct PreludeListenerReply {
 impl PreludeListenerReply {
     fn into_error(self) -> JscEvaluationError {
         JscEvaluationError {
-            code: self.code.unwrap_or(JscEvaluationErrorCode::EvaluationFailed),
+            code: self
+                .code
+                .unwrap_or(JscEvaluationErrorCode::EvaluationFailed),
             message: self
                 .message
                 .unwrap_or_else(|| "Hermes AOT pipeline listener dispatch failed.".to_string()),
@@ -1136,16 +1151,15 @@ mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::process::Command;
-    use std::sync::Mutex;
+    use std::sync::OnceLock;
 
-    extern "C" {
-        fn sh_export_qua_hermes_selftest_unit() -> *mut c_void;
+    /// Bytecode for a small app bundle, shared by every runtime as the embedded app is.
+    fn resident_app_bytecode() -> &'static [u8] {
+        static BYTECODE: OnceLock<Vec<u8>> = OnceLock::new();
+        BYTECODE.get_or_init(|| {
+            compile_test_hbc(include_str!("resident_app_fixture.js"), "resident-app")
+        })
     }
-
-    // `sh_export_qua_hermes_selftest_unit` is a single static C SHUnit; serialize
-    // only tests that bind that exact static unit while keeping `.hbc` / multi-VM
-    // tests fully parallel.
-    static SELFTEST_UNIT_LOCK: Mutex<()> = Mutex::new(());
 
     fn compile_test_hbc(js_source: &str, tag: &str) -> Vec<u8> {
         let sdk_dir = std::env::var_os("QUA_HERMES_AOT_SDK_DIR")
@@ -1157,7 +1171,11 @@ mod tests {
                     .unwrap()
                     .join(".local/hermes-aot")
             });
-        let exe = if cfg!(windows) { "hermesc.exe" } else { "hermesc" };
+        let exe = if cfg!(windows) {
+            "hermesc.exe"
+        } else {
+            "hermesc"
+        };
         let hermesc = sdk_dir.join("bin").join(exe);
         let pid = std::process::id();
         let tid = format!("{:?}", std::thread::current().id())
@@ -1189,9 +1207,9 @@ mod tests {
     }
 
     #[test]
-    fn native_shermes_compiled_shunit_executes_proxy_bigint_storage_and_intents() {
-        let _guard = SELFTEST_UNIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut evaluator = HermesAotEvaluator::new().expect("Hermes AOT runtime should initialize");
+    fn resident_bytecode_executes_proxy_bigint_storage_and_intents() {
+        let mut evaluator =
+            HermesAotEvaluator::new().expect("Hermes AOT runtime should initialize");
         let mut records: HashMap<String, String> = HashMap::new();
         evaluator
             .install_product_storage(move |op, key, val| match op {
@@ -1204,10 +1222,13 @@ mod tests {
             })
             .expect("storage should install");
 
-        let units: [HermesShUnitCreator; 1] = [sh_export_qua_hermes_selftest_unit];
         let eval = evaluator
-            .evaluate_aot_units(&units, "demo.native.aot", &JscSandboxLimits::default())
-            .expect("statically compiled SHUnit should evaluate");
+            .evaluate_resident_bytecode(
+                resident_app_bytecode(),
+                "demo.native.aot",
+                &JscSandboxLimits::default(),
+            )
+            .expect("embedded bytecode should evaluate");
         let ns_id = eval.module_namespace_id.unwrap();
 
         let boot = evaluator
@@ -1222,7 +1243,9 @@ mod tests {
         let initial_msgs = evaluator.drain_native_pipeline_messages().unwrap();
         assert_eq!(initial_msgs.len(), 1);
         assert_eq!(initial_msgs[0].event, "view/update");
-        assert!(initial_msgs[0].payload_json.contains("\"proxyCount\":\"42\""));
+        assert!(initial_msgs[0]
+            .payload_json
+            .contains("\"proxyCount\":\"42\""));
 
         let stored = evaluator
             .call_module_export(&JscModuleExportCallRequest {
@@ -1243,8 +1266,12 @@ mod tests {
 
         let after_intent = evaluator.drain_native_pipeline_messages().unwrap();
         assert_eq!(after_intent.len(), 1);
-        assert!(after_intent[0].payload_json.contains("\"weakTracked\":\"tracked\""));
-        assert!(after_intent[0].payload_json.contains("\"intentType\":\"ui/intent\""));
+        assert!(after_intent[0]
+            .payload_json
+            .contains("\"weakTracked\":\"tracked\""));
+        assert!(after_intent[0]
+            .payload_json
+            .contains("\"intentType\":\"ui/intent\""));
 
         evaluator
             .call_module_export(&JscModuleExportCallRequest {
@@ -1362,7 +1389,9 @@ mod tests {
             .unwrap();
         assert_eq!(run2.commands.as_ref().unwrap().len(), 1);
         assert_eq!(run2.commands.as_ref().unwrap()[0].method, "showDialogue");
-        let hc = run2.pending_helper_call.expect("should suspend on character helper");
+        let hc = run2
+            .pending_helper_call
+            .expect("should suspend on character helper");
         assert_eq!(hc.module, "@quajs/character");
         assert_eq!(hc.export_name, "showWithEngine");
 
@@ -1383,7 +1412,9 @@ mod tests {
                 payload_json: Some("{\"id\":\"wrong\"}".into()),
             })
             .unwrap();
-        let wait2 = run3_retry.pending_wait.expect("matcher rejected wrong choice");
+        let wait2 = run3_retry
+            .pending_wait
+            .expect("matcher rejected wrong choice");
 
         // Matching waitFor payload -> suspends on pipeline.emit
         let run4 = evaluator
@@ -1392,7 +1423,9 @@ mod tests {
                 payload_json: Some("{\"id\":\"c1\"}".into()),
             })
             .unwrap();
-        let pe = run4.pending_pipeline_emit.expect("should suspend on pipeline.emit");
+        let pe = run4
+            .pending_pipeline_emit
+            .expect("should suspend on pipeline.emit");
         assert_eq!(pe.event, "story/branched");
 
         // 4. Resume pipeline.emit -> emits gotoScene and finishes!
@@ -1414,10 +1447,8 @@ mod tests {
 
     #[test]
     fn public_time_limit_watchdog_terminates_runaway_loop_and_parallel_vms_do_not_leak() {
-        let loop_hbc = compile_test_hbc(
-            r#"(() => ({ spin() { while (true) {} } }))()"#,
-            "watchdog",
-        );
+        let loop_hbc =
+            compile_test_hbc(r#"(() => ({ spin() { while (true) {} } }))()"#, "watchdog");
         let mut evaluator = HermesAotEvaluator::new_with_max_heap_bytes(64 << 20).unwrap();
         let ns_id = evaluator
             .evaluate_module(&JscEvaluationRequest {
@@ -1448,7 +1479,7 @@ mod tests {
             .expect_err("watchdog must terminate runaway loop");
         assert_eq!(err.code, JscEvaluationErrorCode::EvaluationFailed);
 
-        // Exercise parallel independent SHRuntime creation/destruction across threads.
+        // Exercise parallel independent runtime creation/destruction across threads.
         let echo_hbc = std::sync::Arc::new(compile_test_hbc(
             r#"(() => ({ ping(n) { return n + 1; } }))()"#,
             "parallel",
@@ -1487,13 +1518,13 @@ mod tests {
             }));
         }
         for th in threads {
-            th.join().expect("parallel HermesAotEvaluator thread should succeed");
+            th.join()
+                .expect("parallel HermesAotEvaluator thread should succeed");
         }
     }
 
     #[test]
-    fn recreating_hermes_runtime_across_consecutive_lifetimes_rebinds_static_shunit_cleanly() {
-        let _guard = SELFTEST_UNIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    fn embedded_bytecode_is_reusable_across_consecutive_runtimes() {
         for cycle in 0..5 {
             let mut evaluator =
                 HermesAotEvaluator::new().expect("Hermes AOT runtime should initialize");
@@ -1504,10 +1535,13 @@ mod tests {
                     _ => Err("unsupported".into()),
                 })
                 .unwrap();
-            let units: [HermesShUnitCreator; 1] = [sh_export_qua_hermes_selftest_unit];
             let ns_id = evaluator
-                .evaluate_aot_units(&units, "demo.recreate", &JscSandboxLimits::default())
-                .expect("static SHUnit must re-register cleanly in fresh SHRuntime")
+                .evaluate_resident_bytecode(
+                    resident_app_bytecode(),
+                    "demo.recreate",
+                    &JscSandboxLimits::default(),
+                )
+                .expect("embedded bytecode should evaluate in a fresh runtime")
                 .module_namespace_id
                 .unwrap();
             let boot = evaluator
@@ -1626,7 +1660,9 @@ mod tests {
                 run_handle_id: steps[0].run_handle_id.clone(),
                 ctx_json: None,
             })
-            .expect_err("ns:10 step handle must enforce ns:10's 40ms watchdog, not ns:1's unlimited budget");
+            .expect_err(
+                "ns:10 step handle must enforce ns:10's 40ms watchdog, not ns:1's unlimited budget",
+            );
         assert_eq!(err.code, JscEvaluationErrorCode::StepRunFailed);
     }
 
@@ -1634,7 +1670,7 @@ mod tests {
     fn concurrent_interleaved_gamesteps_isolate_helper_continuations_and_quascript_helpers() {
         let hbc = compile_test_hbc(
             r#"(() => {
-                const installerLeaked = typeof globalThis.__quaInstallResidentAppNamespace !== 'undefined';
+                const loaderLeaked = typeof globalThis.__quaNativeEvaluateBytecode !== 'undefined';
                 const eng = globalThis.__quaNativeSharedModules['@quajs/engine'];
                 const ch = globalThis.__quaNativeSharedModules['@quajs/character'];
                 const jsxRt = globalThis.__quaNativeSharedModules['@quajs/quaui/jsx-runtime'];
@@ -1644,7 +1680,7 @@ mod tests {
                         const vnode = jsxRt.jsx('box', { id: 'hud', children: [uiSurf.UiSlot({ name: 'top' })] });
                         const target = eng.packageNode('dlc.ch2', 'ending', { lane: 'true' });
                         const img = eng.image('bg/sky.webp');
-                        return { installerLeaked, vnodeType: vnode.type, slotType: vnode.children[0].type, target, img };
+                        return { loaderLeaked, vnodeType: vnode.type, slotType: vnode.children[0].type, target, img };
                     },
                     default() {
                         return [
@@ -1703,7 +1739,7 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(check["installerLeaked"], false);
+        assert_eq!(check["loaderLeaked"], false);
         assert_eq!(check["vnodeType"], "box");
         assert_eq!(check["slotType"], "UiSlot");
         assert_eq!(check["target"]["kind"], "package-node");
@@ -1740,7 +1776,9 @@ mod tests {
                 ctx_json: None,
             })
             .unwrap();
-        let b_wait = b1.pending_wait.expect("Step B waits for user/choice_select");
+        let b_wait = b1
+            .pending_wait
+            .expect("Step B waits for user/choice_select");
         assert_eq!(b_wait.event, "user/choice_select");
 
         // Resume Step A -> resolveQuaText awaits ctx.t('hero.name')
@@ -1750,7 +1788,9 @@ mod tests {
                 payload_json: Some("{}".into()),
             })
             .unwrap();
-        let a_tr = a2.pending_translation.expect("Step A suspends on translation");
+        let a_tr = a2
+            .pending_translation
+            .expect("Step A suspends on translation");
         assert_eq!(a_tr.key, "hero.name");
 
         // Resume Step A translation -> must suspend on Step A's showWithEngine helper (NOT Step B's state!)
@@ -1760,7 +1800,9 @@ mod tests {
                 payload_json: Some("\"Rin\"".into()),
             })
             .unwrap();
-        let a_hc = a3.pending_helper_call.expect("Step A suspends on its own helper call");
+        let a_hc = a3
+            .pending_helper_call
+            .expect("Step A suspends on its own helper call");
         assert_eq!(a_hc.export_name, "showWithEngine");
 
         // Interleave Step B resume -> Step B must suspend on hideWithEngine independently
@@ -1770,7 +1812,9 @@ mod tests {
                 payload_json: Some("{\"choiceId\":\"c1\"}".into()),
             })
             .unwrap();
-        let b_hc = b2.pending_helper_call.expect("Step B suspends on its own helper call");
+        let b_hc = b2
+            .pending_helper_call
+            .expect("Step B suspends on its own helper call");
         assert_eq!(b_hc.export_name, "hideWithEngine");
 
         // Finish Step A
@@ -1783,7 +1827,11 @@ mod tests {
         let a_cmds = a4.commands.unwrap();
         assert_eq!(a_cmds.len(), 1);
         assert_eq!(a_cmds[0].method, "showDialogue");
-        assert!(a_cmds[0].args_json.as_deref().unwrap().contains("Hello, Rin!"));
+        assert!(a_cmds[0]
+            .args_json
+            .as_deref()
+            .unwrap()
+            .contains("Hello, Rin!"));
 
         // Finish Step B
         let b3 = evaluator
@@ -1795,5 +1843,308 @@ mod tests {
         let b_cmds = b3.commands.unwrap();
         assert_eq!(b_cmds.len(), 1);
         assert_eq!(b_cmds[0].method, "gotoScene");
+    }
+
+    fn load_script(
+        evaluator: &mut HermesAotEvaluator,
+        js_source: &str,
+        tag: &str,
+        max_execution_time_ms: u64,
+    ) -> String {
+        evaluator
+            .evaluate_module(&JscEvaluationRequest {
+                module: JscRuntimeModuleRecord {
+                    asset_name: format!("scripts/{tag}.hbc"),
+                    bundle_name: "runtime.test".into(),
+                    package_id: "runtime.test".into(),
+                    kind: JscRuntimeModuleKind::Script,
+                    code: String::new(),
+                    bytes: compile_test_hbc(js_source, tag),
+                },
+                module_graph: vec![],
+                limits: JscSandboxLimits {
+                    max_module_bytes: 1024 * 1024,
+                    max_execution_time_ms,
+                },
+            })
+            .expect("test module should evaluate")
+            .module_namespace_id
+            .unwrap()
+    }
+
+    fn call(
+        evaluator: &mut HermesAotEvaluator,
+        namespace: &str,
+        export: &str,
+        args: serde_json::Value,
+    ) -> Result<serde_json::Value, JscEvaluationError> {
+        let response = evaluator.call_module_export(&JscModuleExportCallRequest {
+            module_namespace_id: namespace.into(),
+            export_name: export.into(),
+            args_json: Some(args.to_string()),
+        })?;
+        Ok(response.value_json.map_or(serde_json::Value::Null, |json| {
+            serde_json::from_str(&json).unwrap()
+        }))
+    }
+
+    #[test]
+    fn time_limit_expiring_in_native_code_does_not_interrupt_the_next_call() {
+        let mut evaluator = HermesAotEvaluator::new().unwrap();
+        evaluator
+            .install_product_storage(|_, _, _| {
+                std::thread::sleep(Duration::from_millis(80));
+                Ok("slow".into())
+            })
+            .unwrap();
+        let namespace = load_script(
+            &mut evaluator,
+            r#"(() => ({
+                // The bridge serializes this result after the last break check in this module.
+                slowResult() { return { toJSON: globalThis.__quaNativeProductStorage.bind(null, 'read', 'key') }; },
+                ping(value) { return value + 1; }
+            }))()"#,
+            "native-overrun",
+            20,
+        );
+        for round in 0..5 {
+            assert_eq!(
+                call(
+                    &mut evaluator,
+                    &namespace,
+                    "slowResult",
+                    serde_json::json!([])
+                )
+                .unwrap(),
+                "slow"
+            );
+            assert_eq!(
+                call(
+                    &mut evaluator,
+                    &namespace,
+                    "ping",
+                    serde_json::json!([round])
+                )
+                .unwrap(),
+                round + 1
+            );
+        }
+    }
+
+    #[test]
+    fn exhausting_the_heap_fails_the_runtime_without_aborting_the_process() {
+        let mut evaluator = HermesAotEvaluator::new_with_max_heap_bytes(32 << 20).unwrap();
+        let namespace = load_script(
+            &mut evaluator,
+            r#"(() => ({
+                hoard() {
+                    const kept = [];
+                    while (true) kept.push(new Array(1000).fill(0.5));
+                },
+                ping() { return 1; }
+            }))()"#,
+            "heap-limit",
+            0,
+        );
+        for export in ["hoard", "ping"] {
+            let error = call(&mut evaluator, &namespace, export, serde_json::json!([]))
+                .expect_err("a runtime that ran out of heap must stay failed");
+            assert!(error.detail.unwrap().contains("heap limit"));
+        }
+        drop(evaluator);
+
+        let mut fresh = HermesAotEvaluator::new().unwrap();
+        let namespace = load_script(
+            &mut fresh,
+            "(() => ({ ping() { return 1; } }))()",
+            "after-oom",
+            0,
+        );
+        assert_eq!(
+            call(&mut fresh, &namespace, "ping", serde_json::json!([])).unwrap(),
+            1
+        );
+    }
+
+    #[test]
+    fn pipeline_listeners_reject_pending_continuations_and_stay_usable() {
+        let mut evaluator = HermesAotEvaluator::new().unwrap();
+        let namespace = load_script(
+            &mut evaluator,
+            r#"(() => ({
+                default() {
+                    return [{
+                        uuid: 'listeners',
+                        async run(ctx) {
+                            ctx.pipeline.on('test/wait', () => ctx.engine.waitFor('user/advance'));
+                            ctx.pipeline.on('test/late', async () => {
+                                await Promise.resolve();
+                                await ctx.t('late.key');
+                            });
+                            ctx.pipeline.on('test/swallowed', async () => {
+                                try { await ctx.pipeline.emit('nested', {}); } catch {}
+                            });
+                            ctx.pipeline.on('test/never', () => new Promise(() => {}));
+                            ctx.pipeline.on('test/throws', () => { throw new Error('listener bug'); });
+                            ctx.pipeline.on('test/settles', async () => {
+                                await Promise.resolve();
+                                ctx.engine.gotoScene('after-listener');
+                            });
+                        }
+                    }];
+                }
+            }))()"#,
+            "listeners",
+            0,
+        );
+        let steps = evaluator
+            .call_game_step_factory(&JscGameStepFactoryCallRequest {
+                module_namespace_id: namespace,
+                export_name: "default".into(),
+                scope_json: None,
+            })
+            .unwrap()
+            .steps
+            .unwrap();
+        let subscriptions: BTreeMap<String, String> = evaluator
+            .call_game_step_run(&JscGameStepRunRequest {
+                run_handle_id: steps[0].run_handle_id.clone(),
+                ctx_json: None,
+            })
+            .unwrap()
+            .pipeline_subscriptions
+            .unwrap()
+            .into_iter()
+            .map(|change| (change.event, change.subscription_id))
+            .collect();
+        let mut dispatch = |event: &str| {
+            evaluator.dispatch_pipeline_listener(&JscPipelineListenerDispatchRequest {
+                subscription_id: subscriptions[event].clone(),
+                context_json: serde_json::json!({ "event": { "type": event } }).to_string(),
+            })
+        };
+        for event in ["test/wait", "test/late", "test/swallowed", "test/never"] {
+            let error = dispatch(event).expect_err("a listener cannot suspend");
+            assert_eq!(
+                error.code,
+                JscEvaluationErrorCode::UnsupportedStepContextCommand,
+                "{event}"
+            );
+            assert!(
+                error.message.contains("pending continuation"),
+                "{event}: {}",
+                error.message
+            );
+
+            let commands = dispatch("test/settles").unwrap().commands.unwrap();
+            assert_eq!(commands.len(), 1, "after {event}");
+            assert_eq!(commands[0].method, "gotoScene");
+        }
+        let error = dispatch("test/throws").unwrap_err();
+        assert_eq!(error.code, JscEvaluationErrorCode::EvaluationFailed);
+        assert!(error.detail.unwrap().contains("listener bug"));
+    }
+
+    #[test]
+    fn text_codecs_follow_the_encoding_standard() {
+        let mut evaluator = HermesAotEvaluator::new().unwrap();
+        let namespace = load_script(
+            &mut evaluator,
+            r#"(() => ({
+                decode(bytes, options) { return new TextDecoder('utf-8', options).decode(Uint8Array.from(bytes)); },
+                encode(text) { return Array.from(new TextEncoder().encode(text)); },
+                stream(chunks) {
+                    const decoder = new TextDecoder();
+                    return chunks.map(chunk => decoder.decode(Uint8Array.from(chunk), { stream: true })).concat(decoder.decode());
+                },
+                latin1() { return new TextDecoder('latin1'); },
+                loneSurrogate() { return Array.from(new TextEncoder().encode('a\ud800b')); }
+            }))()"#,
+            "codecs",
+            0,
+        );
+        let mut run =
+            |export: &str, args: serde_json::Value| call(&mut evaluator, &namespace, export, args);
+        use serde_json::json;
+        let text = "Qua \u{e9} \u{65e5}\u{672c} \u{1f3ae}";
+        assert_eq!(
+            run("encode", json!([text])).unwrap(),
+            json!(text.as_bytes())
+        );
+        assert_eq!(run("decode", json!([text.as_bytes()])).unwrap(), text);
+        assert_eq!(
+            run("loneSurrogate", json!([])).unwrap(),
+            json!([97, 0xef, 0xbf, 0xbd, 98])
+        );
+        // Truncated and invalid sequences become one U+FFFD per maximal subpart.
+        assert_eq!(
+            run("decode", json!([[0xc3, 0x28, 0xe2, 0x82, 0xff]])).unwrap(),
+            "\u{fffd}(\u{fffd}\u{fffd}"
+        );
+        assert_eq!(
+            run("decode", json!([[0xed, 0xa0, 0x80]])).unwrap(),
+            "\u{fffd}\u{fffd}\u{fffd}"
+        );
+        assert_eq!(
+            run("decode", json!([[0xef, 0xbb, 0xbf, 0x41]])).unwrap(),
+            "A"
+        );
+        assert_eq!(
+            run(
+                "decode",
+                json!([[0xef, 0xbb, 0xbf, 0x41], { "ignoreBOM": true }])
+            )
+            .unwrap(),
+            "\u{feff}A"
+        );
+        assert!(run("decode", json!([[0xff], { "fatal": true }])).is_err());
+        assert_eq!(
+            run(
+                "stream",
+                json!([[[0xf0, 0x9f], [0x8e], [0xae, 0x21], [0xe2]]])
+            )
+            .unwrap(),
+            json!(["", "", "\u{1f3ae}!", "", "\u{fffd}"])
+        );
+        assert!(run("latin1", json!([])).is_err());
+    }
+
+    #[test]
+    fn resident_app_can_evaluate_verified_bytecode_modules() {
+        let mut evaluator = HermesAotEvaluator::new().unwrap();
+        evaluator.install_resident_bytecode_loader().unwrap();
+        let namespace = load_script(
+            &mut evaluator,
+            r#"(() => ({
+                load(bytes) {
+                    // An offset view proves that only the viewed bytes are read.
+                    const padded = new Uint8Array(bytes.length + 5).fill(255);
+                    padded.set(bytes, 3);
+                    const view = padded.subarray(3, 3 + bytes.length);
+                    return globalThis.__quaNativeEvaluateBytecode(view, 'dlc/scripts/chapter.hbc').answer();
+                }
+            }))()"#,
+            "resident-loader",
+            0,
+        );
+        let module = compile_test_hbc("(() => ({ answer: () => 42 }))()", "resident-module");
+        assert_eq!(
+            call(
+                &mut evaluator,
+                &namespace,
+                "load",
+                serde_json::json!([module])
+            )
+            .unwrap(),
+            42
+        );
+        let error = call(
+            &mut evaluator,
+            &namespace,
+            "load",
+            serde_json::json!([b"export {}"]),
+        )
+        .unwrap_err();
+        assert!(format!("{error:?}").contains("plain-text JS"));
     }
 }

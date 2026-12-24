@@ -37,8 +37,8 @@ export const NATIVE_HERMES_AOT_BRIDGE_ABI_PREFIX = 'hermes-aot-c-api-'
 export const NATIVE_HERMES_HBC_TAG_PREFIX = 'hbc-'
 
 /**
- * Extracts the pinned Hermes Bytecode version (e.g. `100`) from a Static Hermes
- * AOT runtime descriptor (`"hermes-static-<commit>;hermes-aot-c-api-1;hbc-100"`).
+ * Extracts the pinned Hermes Bytecode version (e.g. `100`) from a Hermes
+ * AOT runtime descriptor (`"hermes-static-<commit>;hermes-aot-c-api-2;hbc-100"`).
  */
 export function extractHermesBytecodeVersion(version: string): number | undefined {
   if (!version || version.trim() !== version || /\s/u.test(version))
@@ -185,7 +185,7 @@ export function checkTargetBundleNativeRuntimeInfo(
           target,
           field: 'executionMode',
           value: nativeRuntime.executionMode,
-          message: `Native target bundle manifest nativeRuntime.executionMode "aot" requires a Static Hermes AOT runtime version, not "${nativeRuntime.jscVersion}".`,
+          message: `Native target bundle manifest nativeRuntime.executionMode "aot" requires a Hermes AOT runtime version, not "${nativeRuntime.jscVersion}".`,
         })
       }
       else if (nativeRuntime.executionMode === 'jit' && hermes) {
@@ -194,7 +194,7 @@ export function checkTargetBundleNativeRuntimeInfo(
           target,
           field: 'executionMode',
           value: nativeRuntime.executionMode,
-          message: `Native target bundle manifest nativeRuntime.executionMode "jit" cannot pair with Static Hermes AOT runtime "${nativeRuntime.jscVersion}".`,
+          message: `Native target bundle manifest nativeRuntime.executionMode "jit" cannot pair with Hermes AOT runtime "${nativeRuntime.jscVersion}".`,
         })
       }
     }

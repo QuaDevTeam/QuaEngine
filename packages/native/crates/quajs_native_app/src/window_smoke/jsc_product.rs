@@ -55,10 +55,9 @@ struct JscProductModule {
 enum JscProductSource {
     Asset(JscProductAsset),
     #[cfg(feature = "hermes-aot")]
-    LinkedAot {
-        expected_manifest_sha256: String,
-        expected_unit_count: u32,
-        storage_path: Option<std::path::PathBuf>,
+    EmbeddedBytecode {
+        bytes: &'static [u8],
+        storage_path: std::path::PathBuf,
     },
 }
 
@@ -68,13 +67,6 @@ struct JscProductAsset {
     code: String,
     bytes: Vec<u8>,
     storage_path: Option<std::path::PathBuf>,
-}
-
-#[cfg(all(feature = "hermes-aot", qua_linked_aot_app))]
-extern "C" {
-    fn qua_aot_units_ptr() -> *const quajs_native_runtime::HermesShUnitCreator;
-    fn qua_aot_unit_count() -> u32;
-    fn qua_aot_manifest_sha256() -> *const std::os::raw::c_char;
 }
 
 impl NativeWindowJscProduct {
@@ -87,19 +79,18 @@ impl NativeWindowJscProduct {
     {
         let source = if let Some(delivery) = crate::packaged_app::config()
             .and_then(|app| app.app_delivery.as_ref())
-            .filter(|delivery| delivery.mode == "aot-linked")
+            .filter(|delivery| delivery.mode == crate::packaged_app::HERMES_BYTECODE_DELIVERY)
         {
             #[cfg(feature = "hermes-aot")]
             {
-                let storage_path = Some(product_storage::directory().ok_or_else(|| {
+                let storage_path = product_storage::directory().ok_or_else(|| {
                     NativeWindowSmokeError::new("Missing application data directory.")
-                })?);
-                JscProductSource::LinkedAot {
-                    expected_manifest_sha256: delivery
-                        .manifest_sha256
-                        .clone()
-                        .unwrap_or_default(),
-                    expected_unit_count: delivery.unit_count.unwrap_or(0),
+                })?;
+                JscProductSource::EmbeddedBytecode {
+                    bytes: crate::packaged_app::embedded_bytecode(
+                        delivery.sha256.as_deref().unwrap_or_default(),
+                    )
+                    .map_err(NativeWindowSmokeError::new)?,
                     storage_path,
                 }
             }
@@ -107,7 +98,7 @@ impl NativeWindowJscProduct {
             {
                 let _ = delivery;
                 return Err(NativeWindowSmokeError::new(
-                    "AOT-linked packaged application requires the hermes-aot runtime feature.",
+                    "Packaged Hermes bytecode requires the hermes-aot runtime feature.",
                 ));
             }
         } else {
@@ -355,7 +346,7 @@ impl JscProductModule {
         let storage_path = match &source {
             JscProductSource::Asset(asset) => asset.storage_path.clone(),
             #[cfg(feature = "hermes-aot")]
-            JscProductSource::LinkedAot { storage_path, .. } => storage_path.clone(),
+            JscProductSource::EmbeddedBytecode { storage_path, .. } => Some(storage_path.clone()),
         };
         if let Some(path) = storage_path {
             let mut store = product_storage::ProductStorage::open(&path).map_err(|error| {
@@ -381,50 +372,17 @@ impl JscProductModule {
                 })
                 .map_err(jsc_error)?,
             #[cfg(feature = "hermes-aot")]
-            JscProductSource::LinkedAot {
-                expected_manifest_sha256,
-                expected_unit_count,
-                ..
-            } => {
-                #[cfg(qua_linked_aot_app)]
-                {
-                    let actual_hash = unsafe {
-                        let ptr = qua_aot_manifest_sha256();
-                        if ptr.is_null() {
-                            String::new()
-                        } else {
-                            std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned()
-                        }
-                    };
-                    if actual_hash != expected_manifest_sha256 {
-                        return Err(NativeWindowSmokeError::new(format!(
-                            "Static Hermes AOT binary manifest hash mismatch (expected {expected_manifest_sha256}, linked {actual_hash})."
-                        )));
-                    }
-                    let count = unsafe { qua_aot_unit_count() };
-                    if count != expected_unit_count || count == 0 {
-                        return Err(NativeWindowSmokeError::new(format!(
-                            "Static Hermes AOT binary unit count mismatch (expected {expected_unit_count}, linked {count})."
-                        )));
-                    }
-                    let units_ptr = unsafe { qua_aot_units_ptr() };
-                    if units_ptr.is_null() {
-                        return Err(NativeWindowSmokeError::new(
-                            "Static Hermes AOT binary exported a null SHUnit table.",
-                        ));
-                    }
-                    let units = unsafe { std::slice::from_raw_parts(units_ptr, count as usize) };
-                    evaluator
-                        .evaluate_aot_units(units, "qua.native.aot", &JscSandboxLimits::default())
-                        .map_err(jsc_error)?
-                }
-                #[cfg(not(qua_linked_aot_app))]
-                {
-                    let _ = (expected_manifest_sha256, expected_unit_count);
-                    return Err(NativeWindowSmokeError::new(
-                        "Static Hermes AOT executable was built without a linked libqua_native_app_aot archive.",
-                    ));
-                }
+            JscProductSource::EmbeddedBytecode { bytes, .. } => {
+                evaluator
+                    .install_resident_bytecode_loader()
+                    .map_err(jsc_error)?;
+                evaluator
+                    .evaluate_resident_bytecode(
+                        bytes,
+                        "qua.native.aot",
+                        &JscSandboxLimits::default(),
+                    )
+                    .map_err(jsc_error)?
             }
         };
         let namespace_id = response.module_namespace_id.ok_or_else(|| {

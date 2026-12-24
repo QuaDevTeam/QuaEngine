@@ -67,13 +67,13 @@ fn check_manifest_runtime_metadata(
     match runtime.execution_mode.as_deref() {
         Some("aot") if !host_is_hermes => {
             diagnostics.push(format!(
-                "Native target bundle manifest nativeRuntime.executionMode \"aot\" requires a Static Hermes AOT host runtime, not \"{}\".",
+                "Native target bundle manifest nativeRuntime.executionMode \"aot\" requires a Hermes AOT host runtime, not \"{}\".",
                 host_info.runtime.jsc_version
             ));
         }
         Some("jit") if host_is_hermes => {
             diagnostics.push(format!(
-                "Native target bundle manifest nativeRuntime.executionMode \"jit\" cannot pair with Static Hermes AOT host runtime \"{}\".",
+                "Native target bundle manifest nativeRuntime.executionMode \"jit\" cannot pair with Hermes AOT host runtime \"{}\".",
                 host_info.runtime.jsc_version
             ));
         }

@@ -1,6 +1,6 @@
 #include <hermes/Public/GCConfig.h>
+#include <hermes/Public/JSOutOfMemoryError.h>
 #include <hermes/Public/RuntimeConfig.h>
-#include <hermes/VM/static_h.h>
 #include <hermes/hermes.h>
 #include <jsi/jsi.h>
 
@@ -25,22 +25,17 @@ class ByteVecBuffer final : public jsi::Buffer {
   std::vector<uint8_t> bytes_;
 };
 
-struct TimeLimitGuard {
-  fhermes::HermesRuntime *rt;
-  bool active;
+/// Bytecode embedded in the executable. It outlives every runtime, so Hermes reads
+/// it in place and the OS pages it in on demand.
+class StaticBuffer final : public jsi::Buffer {
+ public:
+  StaticBuffer(const uint8_t *bytes, size_t len) : bytes_(bytes), len_(len) {}
+  size_t size() const override { return len_; }
+  const uint8_t *data() const override { return bytes_; }
 
-  TimeLimitGuard(fhermes::HermesRuntime *runtime, uint64_t timeout_ms)
-      : rt(runtime), active(timeout_ms > 0) {
-    if (active) {
-      uint32_t clamped = timeout_ms > 60000 ? 60000 : static_cast<uint32_t>(timeout_ms);
-      rt->watchTimeLimit(clamped);
-    }
-  }
-  ~TimeLimitGuard() {
-    if (active) {
-      rt->unwatchTimeLimit();
-    }
-  }
+ private:
+  const uint8_t *bytes_;
+  size_t len_;
 };
 
 } // namespace
@@ -76,6 +71,10 @@ struct QuaHermesStringOut {
 struct QuaHermesRuntime {
   std::unique_ptr<fhermes::HermesRuntime> rt;
   std::unique_ptr<jsi::Object> controller;
+  std::unique_ptr<jsi::Function> interrupt_probe;
+  /// Set once the JS heap limit was hit. Hermes state is undefined afterwards, so
+  /// the runtime only accepts destruction.
+  bool out_of_memory = false;
   QuaHermesConsoleCallback console_cb = nullptr;
   void *console_ud = nullptr;
   QuaHermesStorageCallback storage_cb = nullptr;
@@ -115,7 +114,7 @@ bool qua_hermes_is_bytecode(
     if (!root->isHermesBytecode(bytes, len)) {
       if (err_out) {
         *err_out = alloc_out(
-            "Hermes AOT runtime rejects plain-text JS modules; precompiled .hbc bytecode or statically linked SHUnits are required.");
+            "Hermes AOT runtime rejects plain-text JS modules; precompiled .hbc bytecode is required.");
       }
       return false;
     }
@@ -151,9 +150,89 @@ static void drain_all_microtasks(fhermes::HermesRuntime &rt) {
   }
 }
 
+/// Stops the time limit of the call that just ended. Hermes only polls its timeout
+/// flag from interpreted code, so a limit that expired inside a native function
+/// (JSON.stringify, storage) is still pending here and would interrupt whichever
+/// call runs next. The probe is compiled with break checks and absorbs it.
+static void disarm_time_limit(QuaHermesRuntime *handle) {
+  handle->rt->unwatchTimeLimit();
+  if (!handle->interrupt_probe) return;
+  try {
+    handle->interrupt_probe->call(*handle->rt);
+  } catch (const ::hermes::vm::JSOutOfMemoryError &) {
+    handle->out_of_memory = true;
+  } catch (const jsi::JSIException &) {
+  }
+}
+
+} // extern "C"
+
+/// Runs one host call: applies the time limit, converts C++ and JS exceptions to an
+/// error string, and retires the runtime when the JS heap is exhausted.
+template <typename Body>
+static bool guarded(
+    QuaHermesRuntime *handle,
+    uint64_t timeout_ms,
+    QuaHermesStringOut *err_out,
+    Body body) {
+  static const char *const kOutOfMemory =
+      "The JavaScript heap limit was reached; this runtime can no longer run code.";
+  if (!handle) return false;
+  if (handle->out_of_memory) {
+    if (err_out) *err_out = alloc_out(kOutOfMemory);
+    return false;
+  }
+  std::string error;
+  bool ok = false;
+  try {
+    if (timeout_ms > 0) {
+      handle->rt->watchTimeLimit(
+          timeout_ms > 60000 ? 60000 : static_cast<uint32_t>(timeout_ms));
+    }
+    body(*handle->rt);
+    ok = true;
+  } catch (const ::hermes::vm::JSOutOfMemoryError &ex) {
+    handle->out_of_memory = true;
+    error = std::string(kOutOfMemory) + " " + ex.what();
+  } catch (const std::exception &ex) {
+    error = ex.what();
+  } catch (...) {
+    error = "Unknown C++ exception in Hermes bridge call.";
+  }
+  if (timeout_ms > 0) {
+    if (handle->out_of_memory) {
+      handle->rt->unwatchTimeLimit();
+    } else {
+      disarm_time_limit(handle);
+    }
+  }
+  if (!ok && err_out) *err_out = alloc_out(error);
+  return ok;
+}
+
+extern "C" {
+
+static jsi::Value utf8_value(jsi::Runtime &rt, const char *ptr, size_t len) {
+  return jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(ptr), len);
+}
+
+static jsi::Value optional_utf8_value(
+    jsi::Runtime &rt,
+    const char *ptr,
+    size_t len,
+    bool present) {
+  return present ? utf8_value(rt, ptr, len) : jsi::Value::undefined();
+}
+
+static jsi::Function controller_fn(QuaHermesRuntime *h, const char *name) {
+  return h->controller->getPropertyAsFunction(*h->rt, name);
+}
+
 QuaHermesRuntime *qua_hermes_runtime_new(
     const uint8_t *prelude_hbc,
     size_t prelude_len,
+    const uint8_t *probe_hbc,
+    size_t probe_len,
     uint64_t max_heap_bytes,
     QuaHermesConsoleCallback console_cb,
     void *console_ud,
@@ -224,6 +303,13 @@ QuaHermesRuntime *qua_hermes_runtime_new(
       return nullptr;
     }
     wrapper->controller = std::make_unique<jsi::Object>(ctrl_val.getObject(*wrapper->rt));
+    wrapper->interrupt_probe = std::make_unique<jsi::Function>(
+        wrapper->rt
+            ->evaluateJavaScript(
+                std::make_shared<ByteVecBuffer>(probe_hbc, probe_len),
+                "qua-native:hermes-interrupt-probe.hbc")
+            .getObject(*wrapper->rt)
+            .getFunction(*wrapper->rt));
     return wrapper.release();
   } catch (const std::exception &ex) {
     if (err_out) *err_out = alloc_out(ex.what());
@@ -238,6 +324,7 @@ void qua_hermes_runtime_free(QuaHermesRuntime *handle) {
   if (!handle) return;
   try {
     handle->rt->unwatchTimeLimit();
+    handle->interrupt_probe.reset();
     handle->controller.reset();
     handle->rt.reset();
   } catch (...) {}
@@ -249,13 +336,12 @@ bool qua_hermes_install_storage(
     QuaHermesStorageCallback cb,
     void *user_data,
     QuaHermesStringOut *err_out) {
-  if (!handle) return false;
-  try {
+  return guarded(handle, 0, err_out, [&](fhermes::HermesRuntime &rt) {
     handle->storage_cb = cb;
     handle->storage_ud = user_data;
     auto fn = jsi::Function::createFromHostFunction(
-        *handle->rt,
-        jsi::PropNameID::forAscii(*handle->rt, "__quaNativeProductStorage"),
+        rt,
+        jsi::PropNameID::forAscii(rt, "__quaNativeProductStorage"),
         3,
         [handle](
             jsi::Runtime &runtime,
@@ -297,68 +383,63 @@ bool qua_hermes_install_storage(
               reinterpret_cast<const uint8_t *>(text.data()),
               text.size());
         });
-    handle->rt->global().setProperty(*handle->rt, "__quaNativeProductStorage", std::move(fn));
-    return true;
-  } catch (const std::exception &ex) {
-    if (err_out) *err_out = alloc_out(ex.what());
-    return false;
-  } catch (...) {
-    if (err_out) *err_out = alloc_out("Unknown C++ exception installing storage callback.");
-    return false;
-  }
+    rt.global().setProperty(rt, "__quaNativeProductStorage", std::move(fn));
+  });
 }
 
-static jsi::Function controller_fn(QuaHermesRuntime *h, const char *name) {
-  return h->controller->getPropertyAsFunction(*h->rt, name);
-}
-
-bool qua_hermes_eval_aot_units(
+/// Installs `__quaNativeEvaluateBytecode(bytes, sourceUrl)`, which evaluates a
+/// verified `.hbc` module in this runtime and returns its completion value.
+/// Hermes trusts bytecode, so only the resident app runtime may receive this.
+bool qua_hermes_install_bytecode_loader(
     QuaHermesRuntime *handle,
-    const SHUnitCreator *units,
-    size_t unit_count,
-    const char *ns_ptr,
-    size_t ns_len,
-    uint64_t timeout_ms,
-    QuaHermesStringOut *json_out,
     QuaHermesStringOut *err_out) {
-  if (!handle || !units || unit_count == 0) {
-    if (err_out) *err_out = alloc_out("No AOT SHUnits supplied.");
-    return false;
-  }
-  try {
-    TimeLimitGuard guard(handle->rt.get(), timeout_ms);
-    auto &rt = *handle->rt;
-    controller_fn(handle, "beginResidentInstall").call(rt);
-    jsi::Value last = jsi::Value::undefined();
-    for (size_t i = 0; i < unit_count; ++i) {
-      last = rt.evaluateSHUnit(units[i]);
-      drain_all_microtasks(rt);
-    }
-    jsi::String ns_id = jsi::String::createFromUtf8(
-        rt, reinterpret_cast<const uint8_t *>(ns_ptr), ns_len);
-    jsi::Value fin = controller_fn(handle, "finishResidentInstall").call(rt, ns_id, last);
-    drain_all_microtasks(rt);
-    *json_out = alloc_out(fin.getString(rt).utf8(rt));
-    return true;
-  } catch (const std::exception &ex) {
-    try {
-      handle->rt->global().setProperty(*handle->rt, "__quaInstallResidentAppNamespace", jsi::Value::undefined());
-    } catch (...) {}
-    if (err_out) *err_out = alloc_out(ex.what());
-    return false;
-  } catch (...) {
-    try {
-      handle->rt->global().setProperty(*handle->rt, "__quaInstallResidentAppNamespace", jsi::Value::undefined());
-    } catch (...) {}
-    if (err_out) *err_out = alloc_out("Unknown C++ exception evaluating AOT SHUnits.");
-    return false;
-  }
+  return guarded(handle, 0, err_out, [&](fhermes::HermesRuntime &rt) {
+    auto fn = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "__quaNativeEvaluateBytecode"),
+        2,
+        [handle](
+            jsi::Runtime &runtime,
+            const jsi::Value &,
+            const jsi::Value *args,
+            size_t count) -> jsi::Value {
+          if (count != 2 || !args[0].isObject() || !args[1].isString()) {
+            throw jsi::JSError(runtime, "Bytecode evaluation expects a Uint8Array and a source URL");
+          }
+          jsi::Object view = args[0].getObject(runtime);
+          jsi::Value buffer_value = view.getProperty(runtime, "buffer");
+          if (!buffer_value.isObject() || !buffer_value.getObject(runtime).isArrayBuffer(runtime)) {
+            throw jsi::JSError(runtime, "Bytecode evaluation expects a Uint8Array");
+          }
+          jsi::ArrayBuffer buffer = buffer_value.getObject(runtime).getArrayBuffer(runtime);
+          const double offset = view.getProperty(runtime, "byteOffset").asNumber();
+          const double length = view.getProperty(runtime, "byteLength").asNumber();
+          const double available = static_cast<double>(buffer.size(runtime));
+          if (!(offset >= 0) || !(length >= 0) || offset + length > available) {
+            throw jsi::JSError(runtime, "Bytecode view is out of range");
+          }
+          auto bytes = std::make_shared<ByteVecBuffer>(
+              buffer.data(runtime) + static_cast<size_t>(offset), static_cast<size_t>(length));
+          QuaHermesStringOut err{nullptr, 0};
+          if (!qua_hermes_is_bytecode(bytes->data(), bytes->size(), &err)) {
+            std::string message(err.data ? err.data : "", err.len);
+            qua_hermes_string_free(err);
+            throw jsi::JSError(runtime, message);
+          }
+          return handle->rt->evaluateJavaScript(
+              bytes, args[1].getString(runtime).utf8(runtime));
+        });
+    rt.global().setProperty(rt, "__quaNativeEvaluateBytecode", std::move(fn));
+  });
 }
 
-bool qua_hermes_eval_hbc_module(
+/// `is_static` promises that the bytes outlive the process's runtimes and are
+/// aligned for in-place reads.
+bool qua_hermes_eval_bytecode(
     QuaHermesRuntime *handle,
     const uint8_t *hbc_bytes,
     size_t hbc_len,
+    bool is_static,
     const char *asset_ptr,
     size_t asset_len,
     const char *ns_ptr,
@@ -366,30 +447,23 @@ bool qua_hermes_eval_hbc_module(
     uint64_t timeout_ms,
     QuaHermesStringOut *json_out,
     QuaHermesStringOut *err_out) {
-  if (!handle) return false;
-  if (!qua_hermes_is_bytecode(hbc_bytes, hbc_len, err_out)) {
+  if (!handle || !qua_hermes_is_bytecode(hbc_bytes, hbc_len, err_out)) {
     return false;
   }
-  try {
-    TimeLimitGuard guard(handle->rt.get(), timeout_ms);
-    auto &rt = *handle->rt;
-    std::string source_url(asset_ptr, asset_len);
-    auto buf = std::make_shared<ByteVecBuffer>(hbc_bytes, hbc_len);
-    jsi::Value ret = rt.evaluateJavaScript(buf, source_url);
+  return guarded(handle, timeout_ms, err_out, [&](fhermes::HermesRuntime &rt) {
+    std::shared_ptr<const jsi::Buffer> buffer;
+    if (is_static) {
+      buffer = std::make_shared<StaticBuffer>(hbc_bytes, hbc_len);
+    } else {
+      buffer = std::make_shared<ByteVecBuffer>(hbc_bytes, hbc_len);
+    }
+    jsi::Value ret = rt.evaluateJavaScript(buffer, std::string(asset_ptr, asset_len));
     drain_all_microtasks(rt);
-    jsi::String ns_id = jsi::String::createFromUtf8(
-        rt, reinterpret_cast<const uint8_t *>(ns_ptr), ns_len);
-    jsi::Value fin = controller_fn(handle, "registerEvaluatedNamespace").call(rt, ns_id, ret);
+    jsi::Value fin = controller_fn(handle, "registerEvaluatedNamespace")
+                         .call(rt, utf8_value(rt, ns_ptr, ns_len), ret);
     drain_all_microtasks(rt);
     *json_out = alloc_out(fin.getString(rt).utf8(rt));
-    return true;
-  } catch (const std::exception &ex) {
-    if (err_out) *err_out = alloc_out(ex.what());
-    return false;
-  } catch (...) {
-    if (err_out) *err_out = alloc_out("Unknown C++ exception evaluating Hermes bytecode module.");
-    return false;
-  }
+  });
 }
 
 bool qua_hermes_call_export(
@@ -404,32 +478,21 @@ bool qua_hermes_call_export(
     uint64_t timeout_ms,
     QuaHermesStringOut *json_out,
     QuaHermesStringOut *err_out) {
-  if (!handle) return false;
-  try {
-    TimeLimitGuard guard(handle->rt.get(), timeout_ms);
-    auto &rt = *handle->rt;
-    jsi::Value ns_val = jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(ns_ptr), ns_len);
-    jsi::Value exp_val = jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(export_ptr), export_len);
-    jsi::Value args_val = has_args
-        ? jsi::Value(rt, jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(args_ptr), args_len))
-        : jsi::Value::undefined();
-    jsi::Value res = controller_fn(handle, "callExport").call(rt, ns_val, exp_val, args_val);
+  return guarded(handle, timeout_ms, err_out, [&](fhermes::HermesRuntime &rt) {
+    jsi::Value res = controller_fn(handle, "callExport")
+                         .call(
+                             rt,
+                             utf8_value(rt, ns_ptr, ns_len),
+                             utf8_value(rt, export_ptr, export_len),
+                             optional_utf8_value(rt, args_ptr, args_len, has_args));
     drain_all_microtasks(rt);
     if (res.isObject()) {
-      jsi::Object obj = res.getObject(rt);
-      jsi::Value obs = obj.getProperty(rt, "pendingPromise");
+      jsi::Value obs = res.getObject(rt).getProperty(rt, "pendingPromise");
       res = controller_fn(handle, "finishExportPromise").call(rt, obs);
       drain_all_microtasks(rt);
     }
     *json_out = alloc_out(res.getString(rt).utf8(rt));
-    return true;
-  } catch (const std::exception &ex) {
-    if (err_out) *err_out = alloc_out(ex.what());
-    return false;
-  } catch (...) {
-    if (err_out) *err_out = alloc_out("Unknown C++ exception in Hermes bridge call.");
-    return false;
-  }
+  });
 }
 
 bool qua_hermes_call_step_factory(
@@ -444,30 +507,20 @@ bool qua_hermes_call_step_factory(
     uint64_t timeout_ms,
     QuaHermesStringOut *json_out,
     QuaHermesStringOut *err_out) {
-  if (!handle) return false;
-  try {
-    TimeLimitGuard guard(handle->rt.get(), timeout_ms);
-    auto &rt = *handle->rt;
-    jsi::Value ns_val = jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(ns_ptr), ns_len);
-    jsi::Value exp_val = jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(export_ptr), export_len);
-    jsi::Value scope_val = has_scope
-        ? jsi::Value(rt, jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(scope_ptr), scope_len))
-        : jsi::Value::undefined();
-    jsi::Value res = controller_fn(handle, "callStepFactory").call(rt, ns_val, exp_val, scope_val);
+  return guarded(handle, timeout_ms, err_out, [&](fhermes::HermesRuntime &rt) {
+    jsi::Value res = controller_fn(handle, "callStepFactory")
+                         .call(
+                             rt,
+                             utf8_value(rt, ns_ptr, ns_len),
+                             utf8_value(rt, export_ptr, export_len),
+                             optional_utf8_value(rt, scope_ptr, scope_len, has_scope));
     drain_all_microtasks(rt);
     if (res.isObject()) {
       res = controller_fn(handle, "finishStepFactory").call(rt, res);
       drain_all_microtasks(rt);
     }
     *json_out = alloc_out(res.getString(rt).utf8(rt));
-    return true;
-  } catch (const std::exception &ex) {
-    if (err_out) *err_out = alloc_out(ex.what());
-    return false;
-  } catch (...) {
-    if (err_out) *err_out = alloc_out("Unknown C++ exception in Hermes bridge call.");
-    return false;
-  }
+  });
 }
 
 bool qua_hermes_step_run_or_resume(
@@ -481,16 +534,12 @@ bool qua_hermes_step_run_or_resume(
     uint64_t timeout_ms,
     QuaHermesStringOut *json_out,
     QuaHermesStringOut *err_out) {
-  if (!handle) return false;
-  try {
-    TimeLimitGuard guard(handle->rt.get(), timeout_ms);
-    auto &rt = *handle->rt;
-    jsi::Value id_val = jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(handle_ptr), handle_len);
-    jsi::Value pay_val = has_payload
-        ? jsi::Value(rt, jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(payload_ptr), payload_len))
-        : jsi::Value::undefined();
-    const char *entry = is_resume ? "beginStepResume" : "startStepRun";
-    jsi::Value res = controller_fn(handle, entry).call(rt, id_val, pay_val);
+  return guarded(handle, timeout_ms, err_out, [&](fhermes::HermesRuntime &rt) {
+    jsi::Value res = controller_fn(handle, is_resume ? "beginStepResume" : "startStepRun")
+                         .call(
+                             rt,
+                             utf8_value(rt, handle_ptr, handle_len),
+                             optional_utf8_value(rt, payload_ptr, payload_len, has_payload));
     drain_all_microtasks(rt);
     if (res.isObject()) {
       jsi::Object holder = res.getObject(rt);
@@ -500,14 +549,7 @@ bool qua_hermes_step_run_or_resume(
       drain_all_microtasks(rt);
     }
     *json_out = alloc_out(res.getString(rt).utf8(rt));
-    return true;
-  } catch (const std::exception &ex) {
-    if (err_out) *err_out = alloc_out(ex.what());
-    return false;
-  } catch (...) {
-    if (err_out) *err_out = alloc_out("Unknown C++ exception in Hermes bridge call.");
-    return false;
-  }
+  });
 }
 
 bool qua_hermes_dispatch_pipeline_listener(
@@ -519,27 +561,16 @@ bool qua_hermes_dispatch_pipeline_listener(
     uint64_t timeout_ms,
     QuaHermesStringOut *json_out,
     QuaHermesStringOut *err_out) {
-  if (!handle) return false;
-  try {
-    TimeLimitGuard guard(handle->rt.get(), timeout_ms);
-    auto &rt = *handle->rt;
-    jsi::Value sub_val = jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(sub_ptr), sub_len);
-    jsi::Value ctx_val = jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(ctx_ptr), ctx_len);
-    jsi::Value res = controller_fn(handle, "dispatchPipelineListener").call(rt, sub_val, ctx_val);
+  return guarded(handle, timeout_ms, err_out, [&](fhermes::HermesRuntime &rt) {
+    jsi::Value res = controller_fn(handle, "dispatchPipelineListener")
+                         .call(rt, utf8_value(rt, sub_ptr, sub_len), utf8_value(rt, ctx_ptr, ctx_len));
     drain_all_microtasks(rt);
     if (res.isObject()) {
       res = controller_fn(handle, "finishPipelineListener").call(rt, res);
       drain_all_microtasks(rt);
     }
     *json_out = alloc_out(res.getString(rt).utf8(rt));
-    return true;
-  } catch (const std::exception &ex) {
-    if (err_out) *err_out = alloc_out(ex.what());
-    return false;
-  } catch (...) {
-    if (err_out) *err_out = alloc_out("Unknown C++ exception in Hermes bridge call.");
-    return false;
-  }
+  });
 }
 
 bool qua_hermes_dispatch_intent(
@@ -552,109 +583,61 @@ bool qua_hermes_dispatch_intent(
     uint64_t timeout_ms,
     bool *dispatched_out,
     QuaHermesStringOut *err_out) {
-  if (!handle) return false;
-  try {
-    TimeLimitGuard guard(handle->rt.get(), timeout_ms);
-    auto &rt = *handle->rt;
-    jsi::Value t_val = jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(type_ptr), type_len);
-    jsi::Value p_val = has_payload
-        ? jsi::Value(rt, jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(payload_ptr), payload_len))
-        : jsi::Value::undefined();
-    jsi::Value res = controller_fn(handle, "dispatchIntent").call(rt, t_val, p_val);
+  return guarded(handle, timeout_ms, err_out, [&](fhermes::HermesRuntime &rt) {
+    jsi::Value res = controller_fn(handle, "dispatchIntent")
+                         .call(
+                             rt,
+                             utf8_value(rt, type_ptr, type_len),
+                             optional_utf8_value(rt, payload_ptr, payload_len, has_payload));
     drain_all_microtasks(rt);
     *dispatched_out = res.getBool();
-    return true;
-  } catch (const std::exception &ex) {
-    if (err_out) *err_out = alloc_out(ex.what());
-    return false;
-  } catch (...) {
-    if (err_out) *err_out = alloc_out("Unknown C++ exception dispatching renderer intent.");
-    return false;
-  }
+  });
 }
 
 bool qua_hermes_drain_pipeline_json(
     QuaHermesRuntime *handle,
     QuaHermesStringOut *json_out,
     QuaHermesStringOut *err_out) {
-  if (!handle) return false;
-  try {
-    auto &rt = *handle->rt;
-    jsi::Value res = controller_fn(handle, "drainPipelineJson").call(rt);
-    *json_out = alloc_out(res.getString(rt).utf8(rt));
-    return true;
-  } catch (const std::exception &ex) {
-    if (err_out) *err_out = alloc_out(ex.what());
-    return false;
-  } catch (...) {
-    if (err_out) *err_out = alloc_out("Unknown C++ exception in Hermes bridge call.");
-    return false;
-  }
+  return guarded(handle, 0, err_out, [&](fhermes::HermesRuntime &rt) {
+    *json_out = alloc_out(
+        controller_fn(handle, "drainPipelineJson").call(rt).getString(rt).utf8(rt));
+  });
 }
 
 bool qua_hermes_next_timer_delay_ms(
     QuaHermesRuntime *handle,
     double *delay_out,
     QuaHermesStringOut *err_out) {
-  if (!handle) return false;
-  try {
-    auto &rt = *handle->rt;
-    jsi::Value res = controller_fn(handle, "nextTimerDelayMs").call(rt);
-    *delay_out = res.getNumber();
-    return true;
-  } catch (const std::exception &ex) {
-    if (err_out) *err_out = alloc_out(ex.what());
-    return false;
-  } catch (...) {
-    if (err_out) *err_out = alloc_out("Unknown C++ exception querying timer delay.");
-    return false;
-  }
+  return guarded(handle, 0, err_out, [&](fhermes::HermesRuntime &rt) {
+    *delay_out = controller_fn(handle, "nextTimerDelayMs").call(rt).getNumber();
+  });
 }
 
 bool qua_hermes_pump_timers(
     QuaHermesRuntime *handle,
     uint64_t timeout_ms,
     QuaHermesStringOut *err_out) {
-  if (!handle) return false;
-  try {
-    TimeLimitGuard guard(handle->rt.get(), timeout_ms);
-    auto &rt = *handle->rt;
+  return guarded(handle, timeout_ms, err_out, [&](fhermes::HermesRuntime &rt) {
     controller_fn(handle, "pumpTimers").call(rt);
     drain_all_microtasks(rt);
-    return true;
-  } catch (const std::exception &ex) {
-    if (err_out) *err_out = alloc_out(ex.what());
-    return false;
-  } catch (...) {
-    if (err_out) *err_out = alloc_out("Unknown C++ exception pumping timers.");
-    return false;
-  }
+  });
 }
 
 void qua_hermes_release_namespace(
     QuaHermesRuntime *handle,
     const char *ns_ptr,
     size_t ns_len) {
-  if (!handle) return;
-  try {
-    auto &rt = *handle->rt;
-    jsi::Value ns_val = jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(ns_ptr), ns_len);
-    controller_fn(handle, "releaseNamespace").call(rt, ns_val);
-  } catch (...) {}
+  guarded(handle, 0, nullptr, [&](fhermes::HermesRuntime &rt) {
+    controller_fn(handle, "releaseNamespace").call(rt, utf8_value(rt, ns_ptr, ns_len));
+  });
 }
 
 bool qua_hermes_counts_json(
     QuaHermesRuntime *handle,
     QuaHermesStringOut *json_out) {
-  if (!handle) return false;
-  try {
-    auto &rt = *handle->rt;
-    jsi::Value res = controller_fn(handle, "countsJson").call(rt);
-    *json_out = alloc_out(res.getString(rt).utf8(rt));
-    return true;
-  } catch (...) {
-    return false;
-  }
+  return guarded(handle, 0, nullptr, [&](fhermes::HermesRuntime &rt) {
+    *json_out = alloc_out(controller_fn(handle, "countsJson").call(rt).getString(rt).utf8(rt));
+  });
 }
 
 } // extern "C"

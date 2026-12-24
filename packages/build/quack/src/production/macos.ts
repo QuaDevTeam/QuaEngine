@@ -65,7 +65,7 @@ export async function signMacos(
       args.push('--entitlements', entitlements)
     }
     else if (requiresJitEntitlement) {
-      // System JavaScriptCore's JIT requires this under hardened runtime; Static Hermes AOT omits it.
+      // System JavaScriptCore's JIT requires this under hardened runtime; Hermes AOT omits it.
       const entitlements = join(app, '..', 'entitlements.plist')
       await writeFile(entitlements, '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>')
       args.push('--entitlements', entitlements)

@@ -9,11 +9,12 @@ use std::sync::OnceLock;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PackagedAppDelivery {
     pub mode: String,
+    /// SHA-256 of the bytecode embedded in the executable.
     #[serde(default)]
-    pub manifest_sha256: Option<String>,
-    #[serde(default)]
-    pub unit_count: Option<u32>,
+    pub sha256: Option<String>,
 }
+
+pub(crate) const HERMES_BYTECODE_DELIVERY: &str = "hermes-bytecode";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -58,6 +59,34 @@ pub(crate) fn config() -> Option<&'static PackagedApp> {
     APP.get()
 }
 
+/// Returns the app bytecode compiled into this executable after checking that it is the
+/// one the signed launch manifest was written for.
+#[cfg(feature = "hermes-aot")]
+pub(crate) fn embedded_bytecode(expected_sha256: &str) -> Result<&'static [u8], String> {
+    #[cfg(qua_embedded_app_bytecode)]
+    {
+        /// Hermes reads aligned bytecode in place instead of copying it to the heap.
+        #[repr(C, align(16))]
+        struct Aligned<T: ?Sized>(T);
+        static BYTECODE: &Aligned<[u8]> = &Aligned(*include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/qua_native_app.hbc"
+        )));
+        let actual = env!("QUA_NATIVE_APP_BYTECODE_SHA256");
+        if actual != expected_sha256 {
+            return Err(format!(
+                "Embedded app bytecode does not match the launch manifest (expected {expected_sha256}, embedded {actual})."
+            ));
+        }
+        Ok(&BYTECODE.0)
+    }
+    #[cfg(not(qua_embedded_app_bytecode))]
+    {
+        let _ = expected_sha256;
+        Err("This executable was built without embedded app bytecode; set QUA_NATIVE_APP_BYTECODE when compiling it.".into())
+    }
+}
+
 pub(crate) fn initialize() -> Result<(), Box<dyn std::error::Error>> {
     if !enabled() {
         return Ok(());
@@ -84,11 +113,7 @@ pub(crate) fn initialize() -> Result<(), Box<dyn std::error::Error>> {
         option_env!("QUA_NATIVE_DISTRIBUTION_SHA256").unwrap_or(""),
     )?;
     let mut app: PackagedApp = serde_json::from_slice(&bytes)?;
-    validate_packaged_app_config(
-        &app,
-        cfg!(target_os = "ios"),
-        cfg!(feature = "hermes-aot"),
-    )?;
+    validate_packaged_app_config(&app, cfg!(target_os = "ios"), cfg!(feature = "hermes-aot"))?;
     app.resources = resources;
     // NativeActivity can be recreated in the same signed process.
     if let Err(new) = APP.set(app) {
@@ -142,44 +167,40 @@ pub(crate) fn validate_packaged_app_config(
         .map(|delivery| delivery.mode.as_str());
 
     match delivery_mode {
-        Some("aot-linked") => {
+        Some(HERMES_BYTECODE_DELIVERY) => {
             if !is_hermes_aot {
-                return Err(
-                    "AOT-linked packaged application requires the hermes-aot runtime".into(),
-                );
+                return Err("Packaged Hermes bytecode requires the hermes-aot runtime".into());
             }
             if app.app_asset.is_some() {
                 return Err(
-                    "AOT-linked packaged application must not expose a plain-text appAsset".into(),
+                    "Packaged Hermes bytecode must not expose a plain-text appAsset".into(),
                 );
             }
             let delivery = app.app_delivery.as_ref().unwrap();
-            let valid_hash = delivery.manifest_sha256.as_deref().is_some_and(|hash| {
+            let valid_hash = delivery.sha256.as_deref().is_some_and(|hash| {
                 hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
             });
             if !valid_hash {
-                return Err("Invalid AOT manifest SHA-256 in packaged application".into());
-            }
-            let count = delivery.unit_count.unwrap_or(0);
-            if count == 0 || count > 7 {
-                return Err("AOT-linked packaged application requires unitCount in 1..=7".into());
+                return Err("Invalid app bytecode SHA-256 in packaged application".into());
             }
         }
         Some("qpk-asset") | None => {
             if is_ios {
                 return Err(
-                    "iOS packaged distribution forbids JIT/plain-text appAsset; build with Static Hermes AOT"
+                    "iOS packaged distribution forbids JIT/plain-text appAsset; build with Hermes AOT"
                         .into(),
                 );
             }
             if is_hermes_aot {
                 return Err(
-                    "Static Hermes AOT executable refuses plain-text appAsset delivery; expected aot-linked appDelivery"
+                    "Hermes AOT executable refuses plain-text appAsset delivery; expected hermes-bytecode appDelivery"
                         .into(),
                 );
             }
             let Some(app_asset) = app.app_asset.as_deref() else {
-                return Err("Packaged application requires appAsset or aot-linked appDelivery".into());
+                return Err(
+                    "Packaged application requires appAsset or hermes-bytecode appDelivery".into(),
+                );
             };
             if app_asset.contains(['\\', ':'])
                 || app_asset
@@ -216,12 +237,11 @@ mod tests {
     }
 
     #[test]
-    fn validates_aot_linked_and_blocks_jit_on_ios_or_hermes_aot() {
+    fn validates_bytecode_delivery_and_blocks_plain_text_on_ios_or_hermes_aot() {
         let valid_aot: PackagedApp = serde_json::from_value(serde_json::json!({
             "appDelivery": {
-                "mode": "aot-linked",
-                "manifestSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-                "unitCount": 7
+                "mode": "hermes-bytecode",
+                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
             },
             "bundles": [{ "file": "content-0.qpk", "sha256": "abc" }],
             "targetManifestSha256": "def"
@@ -231,17 +251,16 @@ mod tests {
         assert!(validate_packaged_app_config(&valid_aot, false, true).is_ok());
         assert!(validate_packaged_app_config(&valid_aot, false, false).is_err());
 
-        let too_many_units: PackagedApp = serde_json::from_value(serde_json::json!({
+        let invalid_hash: PackagedApp = serde_json::from_value(serde_json::json!({
             "appDelivery": {
-                "mode": "aot-linked",
-                "manifestSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-                "unitCount": 8
+                "mode": "hermes-bytecode",
+                "sha256": "0123"
             },
             "bundles": [{ "file": "content-0.qpk", "sha256": "abc" }],
             "targetManifestSha256": "def"
         }))
         .unwrap();
-        assert!(validate_packaged_app_config(&too_many_units, false, true).is_err());
+        assert!(validate_packaged_app_config(&invalid_hash, false, true).is_err());
 
         let jit_app: PackagedApp = serde_json::from_value(serde_json::json!({
             "appAsset": "assets/scripts/native-app.mjs",

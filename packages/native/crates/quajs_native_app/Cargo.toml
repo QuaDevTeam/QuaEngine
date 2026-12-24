@@ -84,6 +84,7 @@ winit = { version = "0.30.12", optional = true, features = ["android-native-acti
 
 [build-dependencies]
 cc = "1"
+sha2.workspace = true
 
 [dev-dependencies]
 qualix = { path = "../../../qualix/crates/qualix" }

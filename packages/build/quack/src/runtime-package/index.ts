@@ -20,10 +20,10 @@ import type {
   VersionCompatibility,
 } from '../core/types'
 import type { QpkSignatureOptions } from '../security/signature'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, extname, join, posix } from 'node:path'
+import { basename, dirname, extname, join, posix } from 'node:path'
 import {
   createRuntimeSurfaceKey,
   isValidRuntimeSurfaceKey,
@@ -35,7 +35,7 @@ import { compileQuaScriptModuleToTs } from '@quajs/script-compiler'
 import ts from 'typescript'
 import { defaultScriptModuleId } from '../assets/asset-keys'
 import { QPKBundler } from '../bundlers/qpk-bundler'
-import { compileHermesBytecode } from '../production/aot'
+import { compileHermesBytecode } from '../production/hermes-bytecode'
 import { buildRunner } from '../production/process'
 import { computeAssetMerkleRoot } from '../security/merkle'
 import { signRuntimePackageManifest } from '../security/signature'
@@ -84,7 +84,7 @@ export interface BuildRuntimePackageInput {
   /** Optional ECDSA P-384 signing options. */
   signing?: QpkSignatureOptions
   /**
-   * Optional Static Hermes `.hbc` precompiled bytecode variant emission (`variants["hermes-hbc-100"]`).
+   * Optional Hermes `.hbc` precompiled bytecode variant emission (`variants["hermes-hbc-100"]`).
    * Emits self-contained `.hbc` bytecode alongside `.js` assets before Merkle root and P-384 v2 signing.
    */
   hermesAot?: boolean | { enabled?: boolean, sdkDir?: string }
@@ -658,6 +658,29 @@ export function validateRuntimePackage(
     checkEntryVariants(`Store migration "${migration.id}"`, migration.variants)
   }
 
+  const declaresNative = [runtimePackage, ...runtimePackage.plugins || []].some(({ metadata }) =>
+    metadata?.nativeRenderer || (metadata?.renderers as { native?: unknown } | undefined)?.native,
+  )
+  if (declaresNative) {
+    const uncovered = [
+      ...runtimePackage.scripts || [],
+      ...runtimePackage.scenes || [],
+      ...runtimePackage.plugins || [],
+      ...runtimePackage.uiSurfaces || [],
+      ...runtimePackage.storeMigrations || [],
+    ].flatMap(({ assetName, variants }) =>
+      assetName && !assetName.endsWith('.hbc') && !Object.keys(variants || {}).some(key => key.startsWith('hermes-hbc-')) ? [assetName] : [],
+    )
+    if (uncovered.length > 0) {
+      diagnostics.push({
+        severity: 'warning',
+        code: 'missing-hermes-bytecode',
+        assetName: uncovered[0],
+        message: `Runtime package "${runtimePackage.id}" targets Native but has no Hermes bytecode for ${[...new Set(uncovered)].join(', ')}. Default Native releases cannot load it; build it with hermesAot: true.`,
+      })
+    }
+  }
+
   // 5. Additive mode collision & non-destructive guard
   const enforceAdditive = options.enforceAdditive ?? runtimePackage.contentMode === 'additive'
   if (enforceAdditive) {
@@ -1024,6 +1047,37 @@ function inferMimeType(ext: string): string {
   }
 }
 
+/**
+ * Package modules that `entryName` can load. Bytecode files are self-contained, so each
+ * one should carry only its own modules. A computed import can reach any module.
+ */
+function collectReachableModules(entryName: string, cjsSources: ReadonlyMap<string, string>): Set<string> {
+  const reachable = new Set([entryName])
+  // Sets visit members added during iteration, so this walks the whole graph.
+  for (const name of reachable) {
+    let computedImport = false
+    const visit = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require') {
+        const specifier = node.arguments[0]
+        if (!specifier || !ts.isStringLiteralLike(specifier)) {
+          computedImport = true
+        }
+        else if (specifier.text.startsWith('.')) {
+          const path = posix.join(posix.dirname(name), specifier.text)
+          const target = [path, `${path}.js`].find(candidate => cjsSources.has(candidate))
+          if (target)
+            reachable.add(target)
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(ts.createSourceFile(name, cjsSources.get(name)!, ts.ScriptTarget.ES2022))
+    if (computedImport)
+      return new Set(cjsSources.keys())
+  }
+  return reachable
+}
+
 async function emitHermesBytecodeVariants(options: {
   assets: AssetInfo[]
   scripts: RuntimePackageScriptManifest[]
@@ -1083,11 +1137,12 @@ async function emitHermesBytecodeVariants(options: {
   const emittedByEntry = new Map<string, { hbcAssetName: string, hbcVersion: number }>()
 
   try {
-    const factoryEntries = [...cjsFactories.entries()]
-      .map(([key, body]) => `${JSON.stringify(key)}: function(exports, require, module) {\n${body}\n}`)
-      .join(',\n')
-
     for (const entryName of uniqueEntryNames) {
+      const reachable = collectReachableModules(entryName, cjsFactories)
+      const factoryEntries = [...cjsFactories]
+        .filter(([key]) => reachable.has(key))
+        .map(([key, body]) => `${JSON.stringify(key)}: function(exports, require, module) {\n${body}\n}`)
+        .join(',\n')
       const hbcAssetName = replaceExtension(entryName, '.hbc')
       const bundledJs = `(() => {
   const shared = globalThis.__quaDirectSharedModules || globalThis.__quaNativeSharedModules || Object.create(null);
@@ -1133,9 +1188,11 @@ async function emitHermesBytecodeVariants(options: {
   localFactories[${JSON.stringify(entryName)}](mod.exports, (next) => load(dirnameOf(${JSON.stringify(entryName)}), next), mod);
   return mod.exports;
 })();\n`
-      const tag = randomUUID()
-      const jsPath = join(tempDir, `${tag}.js`)
-      const hbcPath = join(tempDir, `${tag}.hbc`)
+      // Stack traces show this file name, and it must not vary between builds.
+      const entryDir = join(tempDir, String(emittedByEntry.size))
+      await mkdir(entryDir)
+      const jsPath = join(entryDir, basename(replaceExtension(entryName, '.js')))
+      const hbcPath = join(entryDir, 'module.hbc')
       await writeFile(jsPath, bundledJs, 'utf8')
       const { hbcVersion } = await compileHermesBytecode({
         root: process.cwd(),

@@ -49,11 +49,11 @@ pub(super) fn check_native_runtime_info(
             let is_hermes = jsc_ver.starts_with("hermes-static-");
             if mode == "aot" && !is_hermes {
                 diagnostics.push(format!(
-                    "Native target bundle manifest nativeRuntime.executionMode \"aot\" requires a Static Hermes AOT runtime version, not \"{jsc_ver}\"."
+                    "Native target bundle manifest nativeRuntime.executionMode \"aot\" requires a Hermes AOT runtime version, not \"{jsc_ver}\"."
                 ));
             } else if mode == "jit" && is_hermes {
                 diagnostics.push(format!(
-                    "Native target bundle manifest nativeRuntime.executionMode \"jit\" cannot pair with Static Hermes AOT runtime \"{jsc_ver}\"."
+                    "Native target bundle manifest nativeRuntime.executionMode \"jit\" cannot pair with Hermes AOT runtime \"{jsc_ver}\"."
                 ));
             }
         }

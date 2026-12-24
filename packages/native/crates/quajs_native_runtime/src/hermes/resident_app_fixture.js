@@ -1,5 +1,4 @@
-// Compiled to native C/machine code via `shermes -O -w -emit-c -exported-unit=qua_hermes_selftest_unit`
-// during `build.rs` to verify real native SHUnit execution in Rust unit tests.
+// App bundle used by the runtime tests: it exercises the same bridges as a packaged app.
 (() => {
   const wm = new WeakMap();
   const baseState = { count: 41n, label: 'aot' };
@@ -66,8 +65,5 @@
     },
   };
 
-  if (typeof globalThis.__quaInstallResidentAppNamespace === 'function') {
-    globalThis.__quaInstallResidentAppNamespace(app);
-  }
   return app;
 })();

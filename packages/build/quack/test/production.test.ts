@@ -1,10 +1,13 @@
 import type { QuaProductionBuildProgress } from '../src/production/progress'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import sharp from 'sharp'
 import { afterEach, describe, expect, it } from 'vitest'
+import { buildNativeHermesBytecode, HERMES_AOT_PIN, resolveNativeRustTarget, verifyHermesAotSdk } from '../src/production/hermes-bytecode'
 import { exportIosDeviceIpa } from '../src/production/ios-export'
 import { macosInfoPlist, signMacos } from '../src/production/macos'
 import { buildIosApp, writeAndroidIcon } from '../src/production/mobile'
@@ -12,6 +15,10 @@ import { buildRunner, productionEnvironment } from '../src/production/process'
 import { normalizeQuaProjectConfig } from '../src/project'
 import { buildRuntimePackageBuffer } from '../src/runtime-package'
 import { generateP384KeyPair, verifyQpkBuffer } from '../src/security/signature'
+
+const repoRoot = resolve(import.meta.dirname, '../../../..')
+const hermesSdkStaged = Boolean(process.env.QUA_HERMES_AOT_SDK_DIR) || existsSync(join(repoRoot, '.local/hermes-aot/sdk-manifest.json'))
+const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
 const temporary: string[] = []
 afterEach(async () => {
@@ -281,66 +288,57 @@ describe('local iOS device export', () => {
   })
 })
 
-describe('static Hermes AOT sharded CJS archive builder', () => {
-  it('inlines dynamic import() chunks via CJS require so lazy modules execute without filesystem dynamic import', async () => {
-    const { existsSync } = await import('node:fs')
-    const { readdir } = await import('node:fs/promises')
-    const { resolve } = await import('node:path')
-    const { buildNativeHermesAotArchive, resolveNativeRustTarget } = await import('../src/production/aot')
-    const { buildRunner, productionEnvironment } = await import('../src/production/process')
-    const repoRoot = resolve(import.meta.dirname, '../../../..')
-    if (!existsSync(join(repoRoot, '.local/hermes-aot/sdk-manifest.json')))
-      return
+describe('native Hermes bytecode builder', () => {
+  it('stays in step with the runtime crate pin', async () => {
+    const pin = JSON.parse(await readFile(join(repoRoot, 'packages/native/crates/quajs_native_runtime/aot-hermes.json'), 'utf8'))
+    expect(pin).toMatchObject(HERMES_AOT_PIN)
+  })
 
-    const projectDir = await mkdtemp(join(tmpdir(), 'qua-aot-dyn-import-'))
+  it.skipIf(!hermesSdkStaged)('bundles every import into one reproducible bytecode file without local paths', async () => {
+    const projectDir = await mkdtemp(join(tmpdir(), 'qua-bytecode-app-'))
     temporary.push(projectDir)
-    await writeFile(join(projectDir, 'package.json'), JSON.stringify({
-      name: 'aot-dyn-import-fixture',
-      private: true,
-      type: 'module',
-    }))
-    await mkdir(join(projectDir, 'src'), { recursive: true })
-    await writeFile(join(projectDir, 'src/lazy.ts'), 'export const chapterTitle = "Chapter Two AOT";\n')
-    await writeFile(join(projectDir, 'src/entry.ts'), 'export async function bootstrap() { const mod = await import("./lazy"); return mod.chapterTitle === "Chapter Two AOT"; }\n')
+    await mkdir(join(projectDir, 'src'))
+    await writeFile(join(projectDir, 'package.json'), JSON.stringify({ name: 'bytecode-app-fixture', private: true, type: 'module' }))
+    await writeFile(join(projectDir, 'src/lazy.ts'), 'export const chapterTitle = "Chapter Two"\n')
+    await writeFile(join(projectDir, 'src/entry.ts'), `export const isStrict = (function () { return this === undefined })()
+export async function bootstrap() { return (await import("./lazy")).chapterTitle }
+`)
+    // Vite accepts an output list, and the project's own output format must not leak through.
     await writeFile(join(projectDir, 'vite.native.config.mjs'), `export default {
   publicDir: false,
   ssr: { noExternal: true },
   build: {
     ssr: ${JSON.stringify(join(projectDir, 'src/entry.ts'))},
-    rollupOptions: {
-      output: [{ entryFileNames: 'native-app.mjs', codeSplitting: false }],
-    },
+    rollupOptions: { output: [{ entryFileNames: 'native-app.mjs', chunkFileNames: '[name].mjs' }] },
   },
-};\n`)
-
-    const env = {
-      ...productionEnvironment(process.env),
-      QUA_HERMES_AOT_SDK_DIR: join(repoRoot, '.local/hermes-aot'),
+}
+`)
+    const env = productionEnvironment(process.env)
+    const build = async (stage: string) => {
+      const stageDir = join(projectDir, stage)
+      await mkdir(stageDir)
+      return await buildNativeHermesBytecode({
+        root: repoRoot,
+        viteConfig: join(projectDir, 'vite.native.config.mjs'),
+        stageDir,
+        rustTargets: [resolveNativeRustTarget(process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux')],
+        env,
+        run: buildRunner(repoRoot, env),
+      })
     }
-    const stageDir = join(projectDir, 'stage')
-    await mkdir(stageDir, { recursive: true })
-    const hostPlatformName = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux'
-    const rustTarget = resolveNativeRustTarget(hostPlatformName)
-    const run = buildRunner(repoRoot, env)
-    const artifact = await buildNativeHermesAotArchive({
-      root: repoRoot,
-      viteConfig: join(projectDir, 'vite.native.config.mjs'),
-      stageDir,
-      cacheDir: join(projectDir, 'cache'),
-      platform: hostPlatformName,
-      rustTarget,
-      env,
-      run,
-    })
+    const [first, second] = await Promise.all([build('first'), build('second')])
+    const bytes = await readFile(first.bytecodePath)
+    expect(first.sha256).toBe(sha256(bytes))
+    expect(second.sha256).toBe(first.sha256)
+    expect(bytes.subarray(0, 4)).toEqual(Buffer.from([0xC6, 0x1F, 0xBC, 0x03]))
+    expect(bytes.includes(projectDir)).toBe(false)
 
-    expect(artifact.unitCount).toBeGreaterThanOrEqual(1)
-    expect(artifact.unitCount).toBeLessThanOrEqual(7)
-    expect(existsSync(artifact.archivePath)).toBe(true)
-    const unitFiles = (await readdir(join(stageDir, 'aot-units'))).filter(f => f.endsWith('.js'))
-    expect(unitFiles.length).toBe(artifact.unitCount)
-    for (const file of unitFiles) {
-      const text = await readFile(join(stageDir, 'aot-units', file), 'utf8')
-      expect(text).not.toMatch(/\bimport\s*\(/u)
-    }
+    const app = runInNewContext(await readFile(join(projectDir, 'first/app-bytecode/app.js'), 'utf8'))
+    expect(app.isStrict).toBe(true)
+    await expect(app.bootstrap()).resolves.toBe('Chapter Two')
   }, 60_000)
+
+  it.skipIf(!hermesSdkStaged)('names every missing runtime slice before compiling', async () => {
+    await expect(verifyHermesAotSdk(repoRoot, ['made-up-target', 'other-target'], process.env)).rejects.toThrow('--targets made-up-target other-target')
+  })
 })

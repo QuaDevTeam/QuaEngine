@@ -167,7 +167,7 @@ function assertNativeJscCargoFeature(
       return
     }
     throw new Error(
-      `Native ${plan.profile}/${plan.platform} artifact declares Static Hermes AOT runtime "${nativeRuntime.jscVersion}" but targets.native.build.cargoFeatures does not include "${QUA_NATIVE_HERMES_AOT_CARGO_FEATURE}".`,
+      `Native ${plan.profile}/${plan.platform} artifact declares Hermes AOT runtime "${nativeRuntime.jscVersion}" but targets.native.build.cargoFeatures does not include "${QUA_NATIVE_HERMES_AOT_CARGO_FEATURE}".`,
     )
   }
   if (hasQuaProjectNativeCargoFeature(plan.build, QUA_NATIVE_JSC_CARGO_FEATURE)) {

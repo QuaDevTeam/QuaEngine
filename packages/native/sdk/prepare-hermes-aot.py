@@ -1,4 +1,4 @@
-"""Build and stage the pinned Static Hermes AOT compiler (shermes/hermesc) and lean VM archives."""
+"""Build and stage the pinned Hermes bytecode compiler (hermesc) and lean VM archives."""
 import argparse
 import hashlib
 import json
@@ -27,6 +27,8 @@ COMMON_CMAKE_FLAGS = [
     "-DHERMES_ENABLE_CORE_EXTENSIONS=OFF",
     "-DHERMES_ENABLE_CONTRIB_EXTENSIONS=OFF",
     "-DHERMES_BUILD_SHARED_JSI=OFF",
+    # Report a full JS heap to the shim as an error instead of aborting the game process.
+    "-DHERMESVM_EXCEPTION_ON_OOM=ON",
 ]
 
 
@@ -47,7 +49,7 @@ def default_host_target() -> str:
         return "x86_64-pc-windows-msvc"
     if sys.platform.startswith("linux"):
         return f"{arch}-unknown-linux-gnu"
-    raise ValueError(f"Unsupported host OS for Static Hermes SDK build: {sys.platform}")
+    raise ValueError(f"Unsupported host OS for Hermes SDK build: {sys.platform}")
 
 
 def resolve_android_ndk(ndk_arg: Path | None, version: str) -> Path:
@@ -65,7 +67,7 @@ def resolve_android_ndk(ndk_arg: Path | None, version: str) -> Path:
         raise ValueError(f"Set ANDROID_NDK_HOME or pass --ndk for Android NDK {version}")
     properties = (location / "source.properties").read_text(encoding="utf-8")
     if not re.search(rf"^Pkg\.Revision\s*=\s*{re.escape(version)}\s*$", properties, re.M):
-        raise ValueError(f"Static Hermes Android build requires Android NDK {version}")
+        raise ValueError(f"Hermes Android build requires Android NDK {version}")
     return location
 
 
@@ -119,6 +121,9 @@ def target_cmake_flags(target: str, pin: dict, import_compilers: Path | None, nd
             "-DANDROID_ABI=arm64-v8a",
             f"-DANDROID_PLATFORM=android-{pin['androidMinSdk']}",
             "-DHERMES_IS_MOBILE_BUILD=ON",
+            # The default Android backend calls java.text through fbjni, which a
+            # NativeActivity game does not ship. Use Hermes's built-in tables.
+            "-DHERMES_UNICODE_LITE=ON",
         ])
     elif target in ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"):
         if not sys.platform.startswith("linux"):
@@ -127,7 +132,7 @@ def target_cmake_flags(target: str, pin: dict, import_compilers: Path | None, nd
         if sys.platform != "win32":
             raise ValueError("Target x86_64-pc-windows-msvc requires a Windows MSVC build host.")
     else:
-        raise ValueError(f"Unsupported Static Hermes target: {target}")
+        raise ValueError(f"Unsupported Hermes target: {target}")
     return flags
 
 
@@ -170,10 +175,9 @@ def manifest_is_valid(sdk_dir: Path, pin: dict, requested_targets: list[str]) ->
         if manifest.get(field) != pin[field]:
             return False
     exe_ext = ".exe" if sys.platform == "win32" else ""
-    for tool_key, filename in (("shermesSha256", f"shermes{exe_ext}"), ("hermescSha256", f"hermesc{exe_ext}")):
-        tool_path = sdk_dir / "bin" / filename
-        if not tool_path.is_file() or sha256(tool_path) != manifest.get(tool_key):
-            return False
+    hermesc = sdk_dir / "bin" / f"hermesc{exe_ext}"
+    if not hermesc.is_file() or sha256(hermesc) != manifest.get("hermescSha256"):
+        return False
     targets_record = manifest.get("targets", {})
     for target in requested_targets:
         entry = targets_record.get(target)
@@ -196,7 +200,7 @@ def manifest_is_valid(sdk_dir: Path, pin: dict, requested_targets: list[str]) ->
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path, help="QUA_HERMES_AOT_SDK_DIR")
-    parser.add_argument("--archive", type=Path, help="Use a pre-downloaded Static Hermes source archive")
+    parser.add_argument("--archive", type=Path, help="Use a pre-downloaded Hermes source archive")
     parser.add_argument("--work-dir", type=Path, help="Persistent build cache directory (defaults to <destination>/.build-cache)")
     parser.add_argument("--ndk", type=Path, help="Pinned Android NDK directory when building aarch64-linux-android")
     parser.add_argument(
@@ -226,7 +230,7 @@ def main() -> None:
     if not archive_path.is_file():
         urllib.request.urlretrieve(pin["sourceArchiveUrl"], archive_path)
     if sha256(archive_path) != pin["sourceArchiveSha256"]:
-        raise ValueError(f"Static Hermes source archive SHA-256 mismatch for {archive_path}")
+        raise ValueError(f"Hermes source archive SHA-256 mismatch for {archive_path}")
 
     src_dir = work_dir / f"src-{pin['commit'][:12]}"
     marker = src_dir / ".extracted-ok"
@@ -253,6 +257,8 @@ def main() -> None:
 
     gen_args = cmake_generator_args()
     host_build_dir = work_dir / f"build-host-{host_target}"
+    # Hermes compiles its own internal unit with shermes, including for cross builds,
+    # so the host build provides it. Only hermesc is staged for QuaEngine.
     host_targets = ["shermes", "hermesc"]
     if host_target in requested_targets:
         host_targets.extend(["hermesvmlean_a", "jsi"])
@@ -275,15 +281,13 @@ def main() -> None:
     )
 
     exe_ext = ".exe" if sys.platform == "win32" else ""
-    shermes_built = find_built_file(host_build_dir, (f"shermes{exe_ext}",))
     hermesc_built = find_built_file(host_build_dir, (f"hermesc{exe_ext}",))
     verify_hbc_version(hermesc_built, int(pin["hbcVersion"]))
 
     bin_dir = sdk_dir / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    staged_shermes = bin_dir / f"shermes{exe_ext}"
     staged_hermesc = bin_dir / f"hermesc{exe_ext}"
-    shutil.copy2(shermes_built, staged_shermes)
+    (bin_dir / f"shermes{exe_ext}").unlink(missing_ok=True)
     shutil.copy2(hermesc_built, staged_hermesc)
 
     include_root = sdk_dir / "include"
@@ -297,7 +301,7 @@ def main() -> None:
     if manifest_path.is_file():
         try:
             prev = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if prev.get("commit") == pin["commit"]:
+            if prev.get("runtimeVersion") == pin["runtimeVersion"]:
                 existing_targets = prev.get("targets", {})
         except Exception:
             existing_targets = {}
@@ -359,7 +363,6 @@ def main() -> None:
         "runtimeVersion": pin["runtimeVersion"],
         "sourceArchiveSha256": pin["sourceArchiveSha256"],
         "hostTarget": host_target,
-        "shermesSha256": sha256(staged_shermes),
         "hermescSha256": sha256(staged_hermesc),
         "targets": existing_targets,
     }
