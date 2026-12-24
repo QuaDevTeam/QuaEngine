@@ -302,6 +302,8 @@ describe('native Hermes bytecode builder', () => {
     await writeFile(join(projectDir, 'src/lazy.ts'), 'export const chapterTitle = "Chapter Two"\n')
     await writeFile(join(projectDir, 'src/entry.ts'), `export const isStrict = (function () { return this === undefined })()
 export async function bootstrap() { return (await import("./lazy")).chapterTitle }
+// Libraries keep computed imports for Node tooling. Hermes cannot parse them.
+export const loadTool = async (name: string) => await import(/* @vite-ignore */ await import(name))
 `)
     // Vite accepts an output list, and the project's own output format must not leak through.
     await writeFile(join(projectDir, 'vite.native.config.mjs'), `export default {
@@ -336,6 +338,7 @@ export async function bootstrap() { return (await import("./lazy")).chapterTitle
     const app = runInNewContext(await readFile(join(projectDir, 'first/app-bytecode/app.js'), 'utf8'))
     expect(app.isStrict).toBe(true)
     await expect(app.bootstrap()).resolves.toBe('Chapter Two')
+    await expect(app.loadTool('tool')).rejects.toThrow('Cannot import tool in a packaged Native app.')
   }, 60_000)
 
   it.skipIf(!hermesSdkStaged)('names every missing runtime slice before compiling', async () => {

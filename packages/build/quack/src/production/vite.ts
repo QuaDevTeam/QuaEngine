@@ -11,7 +11,7 @@ export async function buildProductionVite(root: string, config: string | undefin
   const require = createRequire(join(root, 'package.json'))
   const vite = pathToFileURL(require.resolve('vite')).href
   const code = `
-import { build } from ${JSON.stringify(vite)};
+import { build, parseAst } from ${JSON.stringify(vite)};
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, isAbsolute } from 'node:path';
 const commonJsFile = ${JSON.stringify(commonJsFile)};
@@ -31,6 +31,22 @@ async function packageName(id) {
   for (const path of visited) cache.set(path, name);
   return name;
 }
+// Hermes cannot parse import(). Vite inlines the ones it can resolve, so the rest are computed
+// and have nothing to load inside an app that is one file.
+function rejectDynamicImports(code) {
+  if (!/\\bimport\\s*\\(/.test(code)) return code;
+  const starts = [];
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'ImportExpression') starts.push(node.start);
+    for (const child of Object.values(node)) visit(child);
+  };
+  visit(parseAst(code));
+  if (!starts.length) return code;
+  for (const start of starts.sort((a, b) => b - a))
+    code = code.slice(0, start) + '__quaUnavailableImport' + code.slice(start + 'import'.length);
+  return code + '\\nfunction __quaUnavailableImport(id){return Promise.reject(new Error("Cannot import "+id+" in a packaged Native app."))}\\n';
+}
 await build({ root: ${JSON.stringify(root)}, mode: 'production', configFile: ${JSON.stringify(config)},
   define: { 'import.meta.env.VITE_QUA_EDITOR_PREVIEW': '"0"' },
   build: { ${outDir ? `outDir: ${JSON.stringify(outDir)},` : ''} sourcemap: false, ...(commonJsFile && { emptyOutDir: true, minify: true }) },
@@ -49,6 +65,7 @@ await build({ root: ${JSON.stringify(root)}, mode: 'production', configFile: ${J
           if (commonJsFile && !(id in bundle)) throw new Error('Unbundled import in the native app: ' + id);
           if (id.startsWith('@quajs/')) packages.add(id);
         }
+        if (commonJsFile) chunk.code = rejectDynamicImports(chunk.code);
       }
       await writeFile(${JSON.stringify(graphFile)}, JSON.stringify([...packages].sort()));
     }
