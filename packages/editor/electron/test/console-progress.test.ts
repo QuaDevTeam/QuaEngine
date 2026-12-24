@@ -24,8 +24,8 @@ describe('structured preview output', () => {
     progress.append('Building native TypeScript renderer con')
     expect(updates).toHaveLength(1)
     progress.append('tracts...\n')
-    progress.append('Bundling the complete native demo engine for JavaScriptCore...\n')
-    progress.append('Building native demo assets and resident JavaScriptCore app QPK...\n')
+    progress.append('Compiling the complete native demo to Hermes bytecode...\n')
+    progress.append('Building native demo assets QPK...\n')
     progress.append('\u001B[32mCompiling quajs_native_app v0.1\u001B[0m\n')
     progress.append('Launching complete native demo from /tmp/demo.qpk\n')
     expect(updates).toEqual([

@@ -28,6 +28,8 @@ import { normalizeUnityTarget } from './project-unity-config'
 export { buildQuaProjectProduction } from './production/build'
 export type { QuaProductionBuildOptions, QuaProductionBuildResult } from './production/build'
 
+export { buildQuaProjectNativeDevelopmentBytecode } from './production/hermes-bytecode'
+
 export type { QuaProductionBuildProgress, QuaProductionBuildStep, QuaProductionProgressListener } from './production/progress'
 export { buildQuaProjectCocosWorkspace } from './project-cocos'
 export type { QuaCocosWorkspaceBuildOptions, QuaCocosWorkspaceBuildResult } from './project-cocos'

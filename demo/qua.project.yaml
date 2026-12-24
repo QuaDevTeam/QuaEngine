@@ -111,7 +111,7 @@ targets:
           enabled: false
     build:
       cargoManifest: ../packages/native/Cargo.toml
-      viteConfig: vite.native-jsc.config.ts
+      viteConfig: vite.native.config.ts
       appAsset: assets/scripts/native-app.mjs
       startupAssets:
         - assets/data/NOTICE.txt
@@ -120,4 +120,4 @@ targets:
       cargoFeatures:
         - native-window
         - native-audio-rodio
-        - javascriptcore
+        - hermes-aot

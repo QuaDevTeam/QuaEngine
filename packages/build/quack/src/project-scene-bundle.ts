@@ -12,6 +12,8 @@ export async function buildSceneScriptBundle(options: {
   target: 'godot' | 'unity' | 'web' | 'native'
   entry: string
   viteConfig?: string
+  /** Writes `<file>.map` next to the script, for the bytecode compiler. */
+  sourceMap?: boolean
 }): Promise<string[]> {
   const { root, target } = options
   const resolver = `${target}-core-resolver`
@@ -71,10 +73,13 @@ export async function buildSceneScriptBundle(options: {
             throw new Error(`${target} runtime must be a self-contained JavaScript bundle; retained imports: ${[...chunk.imports, ...chunk.dynamicImports].join(', ')}`)
           if (target !== 'web')
             assertStandaloneRuntimeCode(chunk.code, target)
+          // A Native host calls the exports, which it takes from the completion value of the script.
+          if (target === 'native')
+            chunk.code += '\nQuaSceneTarget;\n'
         }
       },
     }],
-    build: { outDir: options.outputDir, emptyOutDir: false, minify: false, target: 'es2022', lib: { entry: `virtual:${resolver}`, formats: [target === 'native' ? 'es' : 'iife'], name: 'QuaSceneTarget', fileName: () => target === 'native' ? 'runtime.mjs' : 'runtime.js' }, rollupOptions: { experimental: { attachDebugInfo: 'none' }, input: `virtual:${resolver}`, external: [], output: { codeSplitting: false } } },
+    build: { outDir: options.outputDir, emptyOutDir: false, minify: false, sourcemap: options.sourceMap ? 'hidden' : false, target: 'es2022', lib: { entry: `virtual:${resolver}`, formats: ['iife'], name: 'QuaSceneTarget', fileName: () => 'runtime.js' }, rollupOptions: { experimental: { attachDebugInfo: 'none' }, input: `virtual:${resolver}`, external: [], output: { codeSplitting: false } } },
   })
   await writeFile(join(options.artifactDir, 'retained-module-graph.json'), `${JSON.stringify({ schemaVersion: 1, target, modules: retained }, null, 2)}\n`)
   return [...dependencies].sort()

@@ -124,7 +124,7 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
     || build.cargoFeatures?.includes(QUA_NATIVE_HERMES_AOT_CARGO_FEATURE),
   )
   if (!build.cargoFeatures?.includes('native-window') || !hasRuntimeFeature)
-    throw new Error('Native production requires cargoFeatures: [native-window, javascriptcore] (or hermes-aot).')
+    throw new Error('Native production requires cargoFeatures: [native-window, hermes-aot].')
   const icon = plan.app.icon
   if (!icon || !await stat(resolve(root, icon)).then(file => file.isFile()).catch(() => false))
     throw new Error('Native production requires a local app.icon or icons.source file.')

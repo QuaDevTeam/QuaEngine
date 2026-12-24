@@ -103,7 +103,7 @@ try {
     assert.ok(source, catalog.note)
     assert.ok(source.description.includes('内存'), source.description)
     const records = await query({ action: 'page', source: source.id })
-    assert.ok(records.rows.length > 0, 'Actual JavaScriptCore engine checkpoints must be visible')
+    assert.ok(records.rows.length > 0, 'Actual engine checkpoints must be visible')
     const checkpoint = records.rows.find(row => row.key.includes('editor:baseline'))
     assert.ok(checkpoint)
     assert.ok((await query({ action: 'detail', source: source.id, key: checkpoint.key })).detail.text.includes('editor:baseline'))

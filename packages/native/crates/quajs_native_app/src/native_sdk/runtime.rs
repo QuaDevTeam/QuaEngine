@@ -4,10 +4,9 @@ use crate::{
     startup::{create_native_startup_host_info, NativeAppConfig},
 };
 use quajs_native_runtime::{
-    dispatch_native_host_api_request, InMemoryNativeHostApi, JavaScriptCoreEvaluator,
-    JscEvaluationRequest, JscModuleEvaluator, JscModuleExportCallRequest, JscRuntimeModuleKind,
-    JscRuntimeModuleRecord, JscSandboxLimits, NativeHostApi, NativeHostApiRequest,
-    NativeRendererIntent,
+    dispatch_native_host_api_request, HermesAotEvaluator, InMemoryNativeHostApi,
+    JscModuleEvaluator, JscModuleExportCallRequest, JscSandboxLimits, NativeHostApi,
+    NativeHostApiRequest, NativeRendererIntent,
 };
 use quajs_wgpu_renderer::{
     input::{KeyModifiers, NativeKeyInput, NativePointerButton, NativePointerEventPhase},
@@ -25,6 +24,9 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+/// Hermes bytecode of the story. Its hash is checked first, because Hermes trusts bytecode.
+const RUNTIME_FILE: &str = "runtime.hbc";
+
 fn err(error: impl std::fmt::Debug) -> String {
     format!("{error:?}")
 }
@@ -40,7 +42,7 @@ struct Config {
 }
 
 pub(super) struct Session {
-    evaluator: JavaScriptCoreEvaluator,
+    evaluator: HermesAotEvaluator,
     namespace: String,
     host: Option<InMemoryNativeHostApi>,
     window: Option<NativeProductWindowInMemoryRuntime>,
@@ -115,7 +117,7 @@ impl Session {
             if size > 1024 * 1024 * 1024 || Some(size) != record["size"].as_u64() {
                 return Err(format!("Invalid module file size: {name}"));
             }
-            let needed = name == "runtime.mjs"
+            let needed = name == RUNTIME_FILE
                 || name == "native-module.json"
                 || name == "target-bundle-manifest.json"
                 || name.starts_with("qua/");
@@ -187,27 +189,15 @@ impl Session {
                 .with_asset(file, bytes.clone());
         }
         let runtime = verified
-            .get("runtime.mjs")
-            .ok_or("Missing runtime.mjs")?
-            .clone();
-        let mut evaluator = JavaScriptCoreEvaluator::new().map_err(err)?;
+            .remove(RUNTIME_FILE)
+            .ok_or_else(|| format!("Missing {RUNTIME_FILE}"))?;
+        let mut evaluator = HermesAotEvaluator::new().map_err(err)?;
         let response = evaluator
-            .evaluate_module(&JscEvaluationRequest {
-                module: JscRuntimeModuleRecord {
-                    asset_name: "runtime.mjs".into(),
-                    bundle_name: module_id.clone(),
-                    package_id: module_id.clone(),
-                    kind: JscRuntimeModuleKind::Script,
-                    code: String::from_utf8(runtime.clone()).map_err(err)?,
-                    bytes: runtime,
-                },
-                module_graph: vec![],
-                limits: JscSandboxLimits::default(),
-            })
+            .evaluate_resident_bytecode(runtime.into(), &module_id, &JscSandboxLimits::default())
             .map_err(err)?;
         let namespace = response
             .module_namespace_id
-            .ok_or("Missing JSC namespace")?;
+            .ok_or("Missing script namespace")?;
         Ok(Self {
             evaluator,
             namespace,
@@ -345,7 +335,7 @@ impl Session {
                         }
                         let request: NativeHostApiRequest =
                             serde_json::from_value(value["request"].clone()).map_err(err)?;
-                        // Static-only SDK: never route arbitrary JSC execution/namespace requests.
+                        // Static-only SDK: never route arbitrary script execution/namespace requests.
                         if !matches!(
                             request,
                             NativeHostApiRequest::GetHostInfo

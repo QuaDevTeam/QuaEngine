@@ -6,8 +6,9 @@ import { pathToFileURL } from 'node:url'
 /**
  * Use the project's Vite and config. The emitted graph records actual runtime imports.
  * `commonJsFile` replaces the project's output with one self-contained CommonJS file of that name.
+ * With `development`, that file stays readable and gets a source map, and an editor can preview it.
  */
-export async function buildProductionVite(root: string, config: string | undefined, outDir: string | undefined, graphFile: string, run: BuildRunner, commonJsFile?: string): Promise<void> {
+export async function buildProductionVite(root: string, config: string | undefined, outDir: string | undefined, graphFile: string, run: BuildRunner, commonJsFile?: string, development = false): Promise<void> {
   const require = createRequire(join(root, 'package.json'))
   const vite = pathToFileURL(require.resolve('vite')).href
   const code = `
@@ -48,8 +49,8 @@ function rejectDynamicImports(code) {
   return code + '\\nfunction __quaUnavailableImport(id){return Promise.reject(new Error("Cannot import "+id+" in a packaged Native app."))}\\n';
 }
 await build({ root: ${JSON.stringify(root)}, mode: 'production', configFile: ${JSON.stringify(config)},
-  define: { 'import.meta.env.VITE_QUA_EDITOR_PREVIEW': '"0"' },
-  build: { ${outDir ? `outDir: ${JSON.stringify(outDir)},` : ''} sourcemap: false, ...(commonJsFile && { emptyOutDir: true, minify: true }) },
+  define: ${development ? '{}' : `{ 'import.meta.env.VITE_QUA_EDITOR_PREVIEW': '"0"' }`},
+  build: { ${outDir ? `outDir: ${JSON.stringify(outDir)},` : ''} sourcemap: ${development ? '\'hidden\'' : 'false'}, ...(commonJsFile && { emptyOutDir: true, minify: ${!development} }) },
   plugins: [{ name: 'qua-production-graph',
     configResolved(config) {
       if (commonJsFile) config.build.rolldownOptions.output = { format: 'cjs', codeSplitting: false, entryFileNames: commonJsFile };

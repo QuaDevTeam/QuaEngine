@@ -1,9 +1,11 @@
 import type { QuaNativeDistributionPlatform } from '../project-native-distribution'
 import type { BuildRunner } from './process'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { arch as hostArch, platform as hostPlatform } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { arch as hostArch, platform as hostPlatform, tmpdir } from 'node:os'
+import { basename, dirname, join, relative, resolve } from 'node:path'
+import process from 'node:process'
+import { buildRunner } from './process'
 import { buildProductionVite } from './vite'
 
 /** Must match `packages/native/crates/quajs_hermes/aot-hermes.json`. */
@@ -27,6 +29,8 @@ export interface BuildNativeHermesBytecodeOptions {
   stageDir: string
   /** Rust targets that will link the Hermes runtime. Their SDK slices are checked before compiling. */
   rustTargets: string[]
+  /** Makes errors name the original files and lines, and lets an editor preview the app. */
+  development?: boolean
   env: NodeJS.ProcessEnv
   run: BuildRunner
 }
@@ -37,6 +41,9 @@ export interface NativeHermesBytecode {
   dependencies: string[]
   sdkDir: string
 }
+
+/** The Hermes SDK is missing, outdated or damaged on this computer. */
+export class HermesSdkError extends Error {}
 
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
 
@@ -85,7 +92,7 @@ async function resolveHermesAotSdkDir(root: string, env: NodeJS.ProcessEnv): Pro
       break
     current = parent
   }
-  throw new Error(
+  throw new HermesSdkError(
     'Missing Hermes AOT SDK. Run `python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot` and set QUA_HERMES_AOT_SDK_DIR (or place it at .local/hermes-aot).',
   )
 }
@@ -99,7 +106,7 @@ export async function verifyHermesAotSdk(
   const sdkDir = await resolveHermesAotSdkDir(root, env)
   const manifestPath = join(sdkDir, 'sdk-manifest.json')
   if (!await isFile(manifestPath))
-    throw new Error(`Hermes AOT SDK manifest was not found at ${manifestPath}.`)
+    throw new HermesSdkError(`Hermes AOT SDK manifest was not found at ${manifestPath}.`)
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, any>
   if (
     manifest.commit !== HERMES_AOT_PIN.commit
@@ -107,18 +114,18 @@ export async function verifyHermesAotSdk(
     || manifest.runtimeVersion !== HERMES_AOT_PIN.runtimeVersion
     || Number(manifest.hbcVersion) !== HERMES_AOT_PIN.hbcVersion
   ) {
-    throw new Error(
+    throw new HermesSdkError(
       `Hermes AOT SDK at ${sdkDir} is "${manifest.runtimeVersion}", but this version of Quack needs "${HERMES_AOT_PIN.runtimeVersion}". Re-run prepare-hermes-aot.py.`,
     )
   }
 
   const hermescPath = join(sdkDir, 'bin', `hermesc${hostPlatform() === 'win32' ? '.exe' : ''}`)
   if (!await matchesSha256(hermescPath, manifest.hermescSha256))
-    throw new Error(`Hermes hermesc binary failed SHA-256 verification at ${hermescPath}.`)
+    throw new HermesSdkError(`Hermes hermesc binary failed SHA-256 verification at ${hermescPath}.`)
 
   const missing = rustTargets.filter(target => !manifest.targets?.[target])
   if (missing.length > 0) {
-    throw new Error(
+    throw new HermesSdkError(
       `Hermes AOT SDK at ${sdkDir} has no staged slice for ${missing.join(', ')}. Run \`python3 packages/native/sdk/prepare-hermes-aot.py ${sdkDir} --targets ${missing.join(' ')}\`.`,
     )
   }
@@ -126,18 +133,18 @@ export async function verifyHermesAotSdk(
     const slice = manifest.targets[target]
     for (const file of ['vmArchive', 'jsiArchive', 'configHeader']) {
       if (typeof slice[file] !== 'string' || !await matchesSha256(join(sdkDir, slice[file]), slice[`${file}Sha256`]))
-        throw new Error(`Hermes target artifact ${file} (${target}) failed SHA-256 verification.`)
+        throw new HermesSdkError(`Hermes target artifact ${file} (${target}) failed SHA-256 verification.`)
     }
   }
   return { sdkDir, hermescPath, manifest }
 }
 
-async function runHermesc(sdk: HermesAotSdk, source: string, output: string, env: NodeJS.ProcessEnv, run: BuildRunner, breakChecks = true): Promise<void> {
+async function runHermesc(sdk: HermesAotSdk, source: string, output: string, env: NodeJS.ProcessEnv, run: BuildRunner, { breakChecks = true, sourceMapPath }: { breakChecks?: boolean, sourceMapPath?: string } = {}): Promise<void> {
   // Bytecode records the source path as given, so a relative one keeps local paths out and
   // builds reproducible.
   await run(
     sdk.hermescPath,
-    ['-O', '-w', '-Xes6-block-scoping', '-Xasync-generators', ...(breakChecks ? ['-emit-async-break-check'] : []), '-emit-binary', '-out', output, basename(source)],
+    ['-O', '-w', '-Xes6-block-scoping', '-Xasync-generators', ...(breakChecks ? ['-emit-async-break-check'] : []), ...(sourceMapPath ? [`-source-map=${sourceMapPath}`] : []), '-emit-binary', '-out', output, basename(source)],
     env,
     dirname(source),
   )
@@ -151,7 +158,7 @@ export async function buildNativeHermesBytecode(options: BuildNativeHermesByteco
   await mkdir(workDir)
   const graphFile = join(workDir, 'graph.json')
   const entry = 'app.cjs'
-  await buildProductionVite(root, options.viteConfig, join(workDir, 'js'), graphFile, run, entry)
+  await buildProductionVite(root, options.viteConfig, join(workDir, 'js'), graphFile, run, entry, options.development)
 
   // The module object is the script's completion value, which the host registers as the app.
   const source = join(workDir, 'app.js')
@@ -161,13 +168,54 @@ ${await readFile(join(workDir, 'js', entry), 'utf8')}
 return module.exports;
 }).apply(undefined, ((module) => [module.exports, (id) => { throw new Error('Unbundled native app import: ' + id); }, module])({ exports: {} }));
 `)
+  let sourceMapPath: string | undefined
+  if (options.development) {
+    const map = JSON.parse(await readFile(join(workDir, 'js', `${entry}.map`), 'utf8'))
+    sourceMapPath = `${source}.map`
+    await writeFile(sourceMapPath, JSON.stringify({
+      ...map,
+      sources: map.sources.map((file: string) => relative(root, resolve(workDir, 'js', file))),
+      // Each semicolon skips a line that the wrapper above adds before the app.
+      mappings: `;;${map.mappings}`,
+    }))
+  }
   const bytecodePath = join(workDir, 'app.hbc')
-  await runHermesc(sdk, source, bytecodePath, env, run)
+  await runHermesc(sdk, source, bytecodePath, env, run, { sourceMapPath })
   return {
     bytecodePath,
     sha256: sha256(await readFile(bytecodePath)),
     dependencies: JSON.parse(await readFile(graphFile, 'utf8')),
     sdkDir: sdk.sdkDir,
+  }
+}
+
+/** Compiles the Native app for a development window, which runs it on the engine that releases use. */
+export async function buildQuaProjectNativeDevelopmentBytecode(options: {
+  cwd: string
+  viteConfig: string
+  outputPath: string
+  onLog?: (text: string) => void
+  signal?: AbortSignal
+}): Promise<{ bytecodePath: string, sdkDir: string }> {
+  const root = resolve(options.cwd)
+  const bytecodePath = resolve(root, options.outputPath)
+  const stageDir = await mkdtemp(join(tmpdir(), 'qua-native-dev-'))
+  try {
+    const built = await buildNativeHermesBytecode({
+      root,
+      viteConfig: resolve(root, options.viteConfig),
+      stageDir,
+      rustTargets: [hostRustTarget()],
+      development: true,
+      env: process.env,
+      run: buildRunner(root, process.env, options.signal, options.onLog),
+    })
+    await mkdir(dirname(bytecodePath), { recursive: true })
+    await copyFile(built.bytecodePath, bytecodePath)
+    return { bytecodePath, sdkDir: built.sdkDir }
+  }
+  finally {
+    await rm(stageDir, { recursive: true, force: true })
   }
 }
 
@@ -178,11 +226,13 @@ export async function compileHermesBytecode(options: {
   hbcOutputPath: string
   /** Lets the host stop code that exceeds its time limit. On unless disabled. */
   breakChecks?: boolean
+  /** Makes stack traces name the original files and lines instead of the bundled script. */
+  sourceMapPath?: string
   env: NodeJS.ProcessEnv
   run: BuildRunner
 }): Promise<{ hbcVersion: number, sha256: string }> {
   const sdk = await verifyHermesAotSdk(options.root, [], options.env)
-  await runHermesc(sdk, options.jsSourcePath, options.hbcOutputPath, options.env, options.run, options.breakChecks)
+  await runHermesc(sdk, options.jsSourcePath, options.hbcOutputPath, options.env, options.run, options)
   return {
     hbcVersion: HERMES_AOT_PIN.hbcVersion,
     sha256: sha256(await readFile(options.hbcOutputPath)),

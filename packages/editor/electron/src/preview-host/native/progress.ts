@@ -20,8 +20,8 @@ export class NativeBuildProgress {
         continue
       if (/Building native TypeScript renderer contracts/iu.test(detail))
         next = { stage: 'contracts', label: '构建 TypeScript 依赖与渲染契约' }
-      else if (/Bundling .*JavaScriptCore/iu.test(detail))
-        next = { stage: 'scripts', label: '编译剧本与 JavaScriptCore 应用' }
+      else if (/Compiling .* to Hermes bytecode/iu.test(detail))
+        next = { stage: 'scripts', label: '将剧本与应用编译为 Hermes 字节码' }
       else if (/Building .*QPK|workspace:bundle/iu.test(detail))
         next = { stage: 'assets', label: '打包资源与 QPK' }
       else if (/Compiling |Checking |cargo (?:run|build)|Finished .* (?:target|profile)/u.test(detail))

@@ -6,6 +6,7 @@
 //! Hermes trusts bytecode: a crafted `.hbc` can corrupt memory, so callers must verify
 //! hashes and signatures first. A separate heap does not sandbox untrusted bytecode.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::os::raw::c_char;
@@ -457,11 +458,11 @@ impl HermesAotEvaluator {
         })
     }
 
-    /// Evaluates the app bundle embedded in the executable. The bundle ships with the
-    /// binary, so `max_module_bytes` does not apply to it.
+    /// Evaluates the app bundle, which the host has already verified. `max_module_bytes` does
+    /// not apply to it. Hermes reads borrowed bytes in place and copies owned ones.
     pub fn evaluate_resident_bytecode(
         &mut self,
-        bytes: &'static [u8],
+        bytes: Cow<'static, [u8]>,
         package_id: &str,
         limits: &JscSandboxLimits,
     ) -> JscEvaluationResult {
@@ -474,8 +475,9 @@ impl HermesAotEvaluator {
             });
         }
         self.evaluate_bytecode(
-            bytes,
-            (bytes.as_ptr() as usize).is_multiple_of(BYTECODE_ALIGNMENT),
+            &bytes,
+            matches!(bytes, Cow::Borrowed(_))
+                && (bytes.as_ptr() as usize).is_multiple_of(BYTECODE_ALIGNMENT),
             RESIDENT_APP_SOURCE_URL,
             format!("hermes-aot:{}", sanitize_id(package_id)),
             limits.max_execution_time_ms,
@@ -1259,7 +1261,7 @@ mod tests {
 
         let eval = evaluator
             .evaluate_resident_bytecode(
-                resident_app_bytecode(),
+                resident_app_bytecode().into(),
                 "demo.native.aot",
                 &JscSandboxLimits::default(),
             )
@@ -1572,7 +1574,7 @@ mod tests {
                 .unwrap();
             let ns_id = evaluator
                 .evaluate_resident_bytecode(
-                    resident_app_bytecode(),
+                    resident_app_bytecode().into(),
                     "demo.recreate",
                     &JscSandboxLimits::default(),
                 )

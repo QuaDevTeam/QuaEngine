@@ -21,8 +21,8 @@ mod product_storage;
 #[cfg(feature = "hermes-aot")]
 mod resident_host;
 
-pub(super) const WINDOW_DEV_JSC_APP_ASSET_ENV: &str =
-    "QUA_NATIVE_RENDERER_WINDOW_DEV_JSC_APP_ASSET";
+/// Path of the Hermes bytecode that a development window runs. Packaged apps ignore it.
+pub(super) const WINDOW_DEV_APP_BYTECODE_ENV: &str = "QUA_NATIVE_RENDERER_WINDOW_DEV_APP_BYTECODE";
 
 const JSC_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -99,14 +99,21 @@ struct JscProductModule {
 }
 
 enum JscProductSource {
+    /// JavaScript text in a packaged app that runs on JavaScriptCore.
     Asset(JscProductAsset),
     #[cfg(feature = "hermes-aot")]
-    EmbeddedBytecode {
-        bytes: &'static [u8],
-        storage_path: std::path::PathBuf,
-        host: Box<resident_host::ResidentHost>,
-        bundle_changes: Arc<Mutex<Vec<RuntimeBundleChange>>>,
+    Bytecode {
+        bytes: std::borrow::Cow<'static, [u8]>,
+        /// Missing in a development window, which keeps its state in memory.
+        packaged: Option<PackagedServices>,
     },
+}
+
+#[cfg(feature = "hermes-aot")]
+struct PackagedServices {
+    storage_path: std::path::PathBuf,
+    host: Box<resident_host::ResidentHost>,
+    bundle_changes: Arc<Mutex<Vec<RuntimeBundleChange>>>,
 }
 
 struct JscProductAsset {
@@ -114,7 +121,7 @@ struct JscProductAsset {
     bundle_name: String,
     code: String,
     bytes: Vec<u8>,
-    storage_path: Option<std::path::PathBuf>,
+    storage_path: std::path::PathBuf,
 }
 
 impl NativeWindowJscProduct {
@@ -135,24 +142,27 @@ impl NativeWindowJscProduct {
                     NativeWindowSmokeError::new("Missing application data directory.")
                 })?;
                 let bundle_changes = Arc::new(Mutex::new(Vec::new()));
-                JscProductSource::EmbeddedBytecode {
-                    host: Box::new(
-                        resident_host::ResidentHost::new(
-                            host,
-                            storage_path.with_file_name("qua-packages"),
-                            crate::packaged_app::config()
-                                .map(|app| app.download_origins.clone())
-                                .unwrap_or_default(),
-                            bundle_changes.clone(),
-                        )
-                        .map_err(NativeWindowSmokeError::new)?,
-                    ),
-                    bundle_changes,
+                JscProductSource::Bytecode {
                     bytes: crate::packaged_app::embedded_bytecode(
                         delivery.sha256.as_deref().unwrap_or_default(),
                     )
-                    .map_err(NativeWindowSmokeError::new)?,
-                    storage_path,
+                    .map_err(NativeWindowSmokeError::new)?
+                    .into(),
+                    packaged: Some(PackagedServices {
+                        host: Box::new(
+                            resident_host::ResidentHost::new(
+                                host,
+                                storage_path.with_file_name("qua-packages"),
+                                crate::packaged_app::config()
+                                    .map(|app| app.download_origins.clone())
+                                    .unwrap_or_default(),
+                                bundle_changes.clone(),
+                            )
+                            .map_err(NativeWindowSmokeError::new)?,
+                        ),
+                        bundle_changes,
+                        storage_path,
+                    }),
                 }
             }
             #[cfg(not(feature = "hermes-aot"))]
@@ -162,18 +172,16 @@ impl NativeWindowJscProduct {
                     "Packaged Hermes bytecode requires the hermes-aot runtime feature.",
                 ));
             }
-        } else {
-            let Some(asset_url) = crate::packaged_app::config()
-                .and_then(|app| app.app_asset.as_ref())
-                .map(std::ffi::OsString::from)
-                .or_else(|| std::env::var_os(WINDOW_DEV_JSC_APP_ASSET_ENV))
-            else {
+        } else if let Some(app) = crate::packaged_app::config() {
+            let Some(asset_url) = &app.app_asset else {
                 return Ok(None);
             };
-            JscProductSource::Asset(load_product_asset(
-                host,
-                asset_url.to_string_lossy().as_ref(),
-            )?)
+            JscProductSource::Asset(load_product_asset(host, asset_url)?)
+        } else {
+            let Some(path) = std::env::var_os(WINDOW_DEV_APP_BYTECODE_ENV) else {
+                return Ok(None);
+            };
+            development_source(std::path::Path::new(&path))?
         };
         let latest = Arc::new(RwLock::new(JscProductSnapshot::default()));
         let pipeline_sequence = Arc::new(AtomicU64::new(0));
@@ -182,7 +190,7 @@ impl NativeWindowJscProduct {
         let worker_latest = latest.clone();
         let worker_pipeline_sequence = pipeline_sequence.clone();
         let worker = std::thread::Builder::new()
-            .name("quaengine-jsc".to_string())
+            .name("quaengine-js".to_string())
             .spawn(move || {
                 run_jsc_product_worker(
                     source,
@@ -195,14 +203,14 @@ impl NativeWindowJscProduct {
             })
             .map_err(|error| {
                 NativeWindowSmokeError::new(format!(
-                    "Failed to start the resident QuaEngine JavaScriptCore thread: {error}."
+                    "Failed to start the resident QuaEngine JavaScript thread: {error}."
                 ))
             })?;
         startup_receiver
             .recv_timeout(JSC_STARTUP_TIMEOUT)
             .map_err(|error| {
                 NativeWindowSmokeError::new(format!(
-                    "Resident QuaEngine JavaScriptCore startup did not complete: {error}."
+                    "Resident QuaEngine JavaScript startup did not complete: {error}."
                 ))
             })?
             .map_err(NativeWindowSmokeError::new)?;
@@ -222,16 +230,14 @@ impl NativeWindowJscProduct {
         &self,
     ) -> Result<JscPipelineUpdate, NativeWindowSmokeError> {
         let mut snapshot = self.latest.write().map_err(|_| {
-            NativeWindowSmokeError::new(
-                "Resident QuaEngine JavaScriptCore pipeline lock was poisoned.",
-            )
+            NativeWindowSmokeError::new("Resident QuaEngine JavaScript pipeline lock was poisoned.")
         })?;
         if let Some(error) = &snapshot.error {
             return Err(NativeWindowSmokeError::new(error.clone()));
         }
         let projection_source = snapshot.projection_source.clone().ok_or_else(|| {
             NativeWindowSmokeError::new(
-                "Resident QuaEngine JavaScriptCore has not published a view projection.",
+                "Resident QuaEngine JavaScript has not published a view projection.",
             )
         })?;
         Ok(JscPipelineUpdate {
@@ -249,7 +255,7 @@ impl NativeWindowJscProduct {
             .send(JscProductCommand::RendererIntent(intent))
             .map_err(|error| {
                 NativeWindowSmokeError::new(format!(
-                    "Failed to queue renderer intent on the resident QuaEngine JavaScriptCore thread: {error}."
+                    "Failed to queue renderer intent on the resident QuaEngine JavaScript thread: {error}."
                 ))
             })
     }
@@ -287,16 +293,30 @@ fn run_jsc_product_worker(
         }
     };
     match module.call_export("bootstrap") {
-        Ok(_) => match module.drain_pipeline() {
-            Ok(batch) => {
-                publish_pipeline_batch(&latest, &pipeline_sequence, &event_loop_proxy, batch);
-                if latest
-                    .read()
-                    .ok()
-                    .and_then(|snapshot| snapshot.projection_source.clone())
-                    .is_none()
-                {
-                    let message = "Native JavaScriptCore app did not publish an initial view/update pipeline projection.".to_string();
+        Ok(_) => {
+            match module.drain_pipeline() {
+                Ok(batch) => {
+                    publish_pipeline_batch(&latest, &pipeline_sequence, &event_loop_proxy, batch);
+                    if latest
+                        .read()
+                        .ok()
+                        .and_then(|snapshot| snapshot.projection_source.clone())
+                        .is_none()
+                    {
+                        let message = "Native app did not publish an initial view/update pipeline projection.".to_string();
+                        publish_error(
+                            &latest,
+                            &pipeline_sequence,
+                            &event_loop_proxy,
+                            message.clone(),
+                        );
+                        let _ = startup.send(Err(message));
+                        return;
+                    }
+                    let _ = startup.send(Ok(()));
+                }
+                Err(error) => {
+                    let message = error.to_string();
                     publish_error(
                         &latest,
                         &pipeline_sequence,
@@ -306,20 +326,8 @@ fn run_jsc_product_worker(
                     let _ = startup.send(Err(message));
                     return;
                 }
-                let _ = startup.send(Ok(()));
             }
-            Err(error) => {
-                let message = error.to_string();
-                publish_error(
-                    &latest,
-                    &pipeline_sequence,
-                    &event_loop_proxy,
-                    message.clone(),
-                );
-                let _ = startup.send(Err(message));
-                return;
-            }
-        },
+        }
         Err(error) => {
             let message = error.to_string();
             publish_error(
@@ -359,7 +367,7 @@ fn run_jsc_product_worker(
                 });
                 if super::config::native_window_demo_e2e_enabled() {
                     if let Ok(Some(diagnostics)) = module.call_export("getInteractionDiagnostics") {
-                        println!("Native JavaScriptCore demo E2E diagnostics: {diagnostics}");
+                        println!("Native demo E2E diagnostics: {diagnostics}");
                     }
                 }
                 match result {
@@ -404,9 +412,11 @@ impl JscProductModule {
     fn load(source: JscProductSource) -> Result<Self, NativeWindowSmokeError> {
         let mut evaluator = ActiveProductEvaluator::new().map_err(jsc_error)?;
         let storage_path = match &source {
-            JscProductSource::Asset(asset) => asset.storage_path.clone(),
+            JscProductSource::Asset(asset) => Some(asset.storage_path.clone()),
             #[cfg(feature = "hermes-aot")]
-            JscProductSource::EmbeddedBytecode { storage_path, .. } => Some(storage_path.clone()),
+            JscProductSource::Bytecode { packaged, .. } => packaged
+                .as_ref()
+                .map(|services| services.storage_path.clone()),
         };
         if let Some(path) = storage_path {
             let mut store = product_storage::ProductStorage::open(&path).map_err(|error| {
@@ -435,18 +445,19 @@ impl JscProductModule {
                 Arc::default(),
             ),
             #[cfg(feature = "hermes-aot")]
-            JscProductSource::EmbeddedBytecode {
-                bytes,
-                mut host,
-                bundle_changes,
-                ..
-            } => {
-                evaluator
-                    .install_host_service(move |request, bytes| host.call(request, bytes))
-                    .map_err(jsc_error)?;
-                evaluator
-                    .install_resident_bytecode_loader()
-                    .map_err(jsc_error)?;
+            JscProductSource::Bytecode { bytes, packaged } => {
+                let mut bundle_changes = Arc::default();
+                if let Some(mut services) = packaged {
+                    bundle_changes = services.bundle_changes;
+                    evaluator
+                        .install_host_service(move |request, bytes| {
+                            services.host.call(request, bytes)
+                        })
+                        .map_err(jsc_error)?;
+                    evaluator
+                        .install_resident_bytecode_loader()
+                        .map_err(jsc_error)?;
+                }
                 let response = evaluator
                     .evaluate_resident_bytecode(
                         bytes,
@@ -458,9 +469,7 @@ impl JscProductModule {
             }
         };
         let namespace_id = response.module_namespace_id.ok_or_else(|| {
-            NativeWindowSmokeError::new(
-                "Native JavaScriptCore demo app did not return a namespace id.",
-            )
+            NativeWindowSmokeError::new("Native app did not return a namespace id.")
         })?;
         Ok(Self {
             evaluator,
@@ -480,7 +489,7 @@ impl JscProductModule {
         {
             true => Ok(()),
             false => Err(NativeWindowSmokeError::new(
-                "Native JavaScriptCore demo app did not subscribe to renderer intents.",
+                "Native app did not subscribe to renderer intents.",
             )),
         }
     }
@@ -526,6 +535,24 @@ impl JscProductModule {
     }
 }
 
+#[cfg(feature = "hermes-aot")]
+fn development_source(path: &std::path::Path) -> Result<JscProductSource, NativeWindowSmokeError> {
+    let bytes = std::fs::read(path).map_err(|error| {
+        NativeWindowSmokeError::new(format!("Cannot read {}: {error}.", path.display()))
+    })?;
+    Ok(JscProductSource::Bytecode {
+        bytes: bytes.into(),
+        packaged: None,
+    })
+}
+
+#[cfg(not(feature = "hermes-aot"))]
+fn development_source(_path: &std::path::Path) -> Result<JscProductSource, NativeWindowSmokeError> {
+    Err(NativeWindowSmokeError::new(format!(
+        "{WINDOW_DEV_APP_BYTECODE_ENV} needs an executable built with the hermes-aot feature."
+    )))
+}
+
 fn load_product_asset<H>(
     host: &H,
     asset_url: &str,
@@ -545,23 +572,14 @@ where
             asset_id: None,
         })
         .map_err(host_error)?;
-    let code = if asset_url.to_ascii_lowercase().ends_with(".hbc") {
-        String::new()
-    } else {
-        String::from_utf8(bytes.clone()).map_err(|error| {
-            NativeWindowSmokeError::new(format!(
-                "Native JavaScriptCore demo app asset {asset_url} is not UTF-8: {error}."
-            ))
-        })?
-    };
+    let code = String::from_utf8(bytes.clone()).map_err(|error| {
+        NativeWindowSmokeError::new(format!(
+            "Native app asset {asset_url} is not UTF-8: {error}."
+        ))
+    })?;
     Ok(JscProductAsset {
-        storage_path: if crate::packaged_app::enabled() {
-            Some(product_storage::directory().ok_or_else(|| {
-                NativeWindowSmokeError::new("Missing application data directory.")
-            })?)
-        } else {
-            None
-        },
+        storage_path: product_storage::directory()
+            .ok_or_else(|| NativeWindowSmokeError::new("Missing application data directory."))?,
         asset_name: asset_url
             .strip_prefix("assets/")
             .unwrap_or(asset_url)
@@ -645,7 +663,7 @@ fn publish_error(
 
 fn host_error(error: quajs_native_runtime::NativeHostApiError) -> NativeWindowSmokeError {
     NativeWindowSmokeError::new(format!(
-        "Native JavaScriptCore demo host asset read failed: {}.",
+        "Native app asset read failed: {}.",
         error.message()
     ))
 }
@@ -653,11 +671,8 @@ fn host_error(error: quajs_native_runtime::NativeHostApiError) -> NativeWindowSm
 fn jsc_error(error: quajs_native_runtime::JscEvaluationError) -> NativeWindowSmokeError {
     let detail = error.detail.filter(|message| !message.is_empty());
     NativeWindowSmokeError::new(match detail {
-        Some(detail) => format!(
-            "Native JavaScriptCore app failed: {} {detail}",
-            error.message
-        ),
-        None => format!("Native JavaScriptCore app failed: {}", error.message),
+        Some(detail) => format!("Native app failed: {} {detail}", error.message),
+        None => format!("Native app failed: {}", error.message),
     })
 }
 

@@ -18,7 +18,7 @@ size_t qua_native_last_error(uint8_t *output, size_t capacity);
 size_t qua_native_describe(uint8_t *output, size_t capacity);
 /* config: {moduleDirectory,moduleManifestSha256,storageDirectory}. Pin the hash
  * of module.json in the parent build; a hash read from the same writable module
- * is not an independent trust decision. Each handle owns an isolated JSC VM. */
+ * is not an independent trust decision. Each handle owns an isolated Hermes VM. */
 int32_t qua_native_create(const uint8_t *config, size_t length, uint64_t *handle);
 /* open/cancel use qua-embedded v1 JSON (<=64 KiB). One open per handle. */
 int32_t qua_native_open(uint64_t handle, const uint8_t *request, size_t length);

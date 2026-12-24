@@ -11,7 +11,7 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 
 [features]
 default = []
-embedded-sdk = ["javascriptcore", "native-gpu", "native-audio-rodio", "dep:winit"]
+embedded-sdk = ["hermes-aot", "native-gpu", "native-audio-rodio", "dep:winit"]
 image-decode = ["quajs_wgpu_renderer/image-decode"]
 # Compile-time log ceiling. `log`'s `max_level_*` features are additive and
 # resolved by a least-verbose-wins cfg chain, so exposing one feature per level

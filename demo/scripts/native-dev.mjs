@@ -10,6 +10,7 @@ import { BACKLOG_UI_SURFACE_ENTRY } from '@quajs/plugin-backlog/surface'
 import { GALLERY_UI_SURFACE_ENTRY } from '@quajs/plugin-gallery/surface'
 import { SETTINGS_UI_SURFACE_ENTRY } from '@quajs/plugin-settings/surface'
 import {
+  buildQuaProjectNativeDevelopmentBytecode,
   createQuaProjectNativeArtifactPlans,
   emitQuaProjectNativeTargetBundleManifest,
   loadQuaProjectConfig,
@@ -19,10 +20,9 @@ const DEMO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const REPO_ROOT = resolve(DEMO_ROOT, '..')
 const CAPTURE_PATH = resolve(DEMO_ROOT, 'dist/native/dev/e2e-final.png')
 const CHECKPOINT_DIR = resolve(DEMO_ROOT, 'dist/native/dev/e2e-checkpoints')
-const JSC_APP_ASSET = 'assets/scripts/native-app.mjs'
-const GENERATED_JSC_APP_WATCH_PATH = 'scripts/native-app.mjs'
+const APP_BYTECODE_PATH = resolve(DEMO_ROOT, 'dist/native/dev/app.hbc')
 const ASSET_INDEX_PATH = resolve(DEMO_ROOT, 'dist/assets/index.json')
-const NATIVE_FEATURES = 'native-window,native-audio-rodio,javascriptcore'
+const NATIVE_FEATURES = 'native-window,native-audio-rodio,hermes-aot'
 const e2e = process.argv.includes('--e2e')
 const fullscreen = process.argv.includes('--fullscreen')
 const unsupportedArguments = process.argv.slice(2).filter(argument => argument !== '--e2e' && argument !== '--fullscreen')
@@ -87,18 +87,19 @@ async function rebuildAndLaunch() {
       console.warn('Building native TypeScript renderer contracts...')
       await buildNativeTypeScriptPackages()
     }
-    console.warn('Bundling the complete native demo engine for JavaScriptCore...')
-    await run(resolveBin('vite'), [
-      'build',
-      '--config',
-      resolve(DEMO_ROOT, 'vite.native-jsc.config.ts'),
-    ], { cwd: DEMO_ROOT })
-    console.warn('Building native demo assets and resident JavaScriptCore app QPK...')
+    console.warn('Compiling the complete native demo to Hermes bytecode...')
+    const { sdkDir } = await buildQuaProjectNativeDevelopmentBytecode({
+      cwd: DEMO_ROOT,
+      viteConfig: 'vite.native.config.ts',
+      outputPath: APP_BYTECODE_PATH,
+      onLog: text => process.stderr.write(text),
+    })
+    console.warn('Building native demo assets QPK...')
     await run(resolveBin('quack'), ['workspace:bundle', '--all'], { cwd: DEMO_ROOT })
 
     const project = await loadQuaProjectConfig({ cwd: DEMO_ROOT })
     const plan = selectNativePlan(project)
-    const compileEnv = nativeCompileEnv(project, plan)
+    const compileEnv = { ...nativeCompileEnv(project, plan), QUA_HERMES_AOT_SDK_DIR: sdkDir }
     const hostInfo = await readNativeHostInfo(compileEnv)
     const emitted = await emitQuaProjectNativeTargetBundleManifest(plan, {
       manifestPath: resolve(DEMO_ROOT, plan.artifactDir, 'target-bundle-manifest.json'),
@@ -157,7 +158,7 @@ async function rebuildAndLaunch() {
         QUA_NATIVE_DEV_ICON: resolve(DEMO_ROOT, plan.app.icon),
         QUA_NATIVE_RENDERER_WINDOW_SMOKE: '1',
         QUA_NATIVE_RENDERER_WINDOW_DEV_QPK: qpkPath,
-        QUA_NATIVE_RENDERER_WINDOW_DEV_JSC_APP_ASSET: JSC_APP_ASSET,
+        QUA_NATIVE_RENDERER_WINDOW_DEV_APP_BYTECODE: APP_BYTECODE_PATH,
         ...(e2e
           ? {
               QUA_NATIVE_RENDERER_WINDOW_CAPTURE_PATH: CAPTURE_PATH,
@@ -254,8 +255,7 @@ function shouldIgnoreNativeDevWatchEvent(filename) {
     return true
   }
   const normalized = filename.replaceAll('\\', '/')
-  return normalized === GENERATED_JSC_APP_WATCH_PATH
-    || normalized.includes('/dist/')
+  return normalized.includes('/dist/')
     || normalized.endsWith('.tmp')
     || normalized.endsWith('.qpk')
 }

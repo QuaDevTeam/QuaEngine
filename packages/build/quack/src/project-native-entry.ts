@@ -1,4 +1,4 @@
-/** Native resolver: business factory + engine-owned embedding + existing JSC pipeline transport. */
+/** Native resolver: business factory + engine-owned embedding + the Native pipeline transport. */
 export function createNativeEmbeddedEntry(entry: string, bundles: string[], project: unknown, layout: unknown): string {
   return `
 import {createNativeHostApiFromBridge} from '@quajs/native-contracts';
@@ -8,10 +8,6 @@ import {createNativeEngineBootstrap,createNativeRendererViewProjection,installNa
 import {createEmbeddedSession} from '@quajs/plugin-embedded/session';
 import {parseEmbeddedOpen,parseEmbeddedCancel} from '@quajs/plugin-embedded/protocol';
 import {bootstrap} from ${JSON.stringify(entry)};
-// JavaScriptCore supplies timers/cancellation; these small byte primitives are
-// local to this native entry and never emulate DOM, fetch or a browser runtime.
-if(!globalThis.TextEncoder)globalThis.TextEncoder=class{encode(text=''){const bytes=[];for(const c of text){let n=c.codePointAt(0);if(n>=0xd800&&n<=0xdfff)n=0xfffd;if(n<128)bytes.push(n);else if(n<2048)bytes.push(192|(n>>6),128|(n&63));else if(n<65536)bytes.push(224|(n>>12),128|((n>>6)&63),128|(n&63));else bytes.push(240|(n>>18),128|((n>>12)&63),128|((n>>6)&63),128|(n&63));}return new Uint8Array(bytes);}};
-if(!globalThis.TextDecoder)globalThis.TextDecoder=class{decode(input){if(!input)return '';const bytes=input instanceof ArrayBuffer?new Uint8Array(input):new Uint8Array(input.buffer,input.byteOffset,input.byteLength);return decodeURIComponent(Array.from(bytes,b=>'%'+b.toString(16).padStart(2,'0')).join(''));}};
 const bridge=resolveNativeJscPipelineBridge();
 if(!bridge)throw new Error('Native pipeline bridge unavailable');
 let sequence=0,app,assets,session,starting,closing,disposePipeline;

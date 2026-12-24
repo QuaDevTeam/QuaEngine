@@ -1,16 +1,23 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import sharp from 'sharp'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildQuaProjectEmbeddedModule } from '../src/project-embedded'
 
 const run = promisify(execFile)
-describe.skipIf(process.platform !== 'darwin')('native library delivery', () => {
+const hermesSdk = process.env.QUA_HERMES_AOT_SDK_DIR || resolve(import.meta.dirname, '../../../../.local/hermes-aot')
+describe.skipIf(process.platform !== 'darwin' || !existsSync(join(hermesSdk, 'sdk-manifest.json')))('native library delivery', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   it('exports a pinned C ABI module and runs a separate Cocoa/Metal parent', async () => {
+    vi.stubEnv('QUA_HERMES_AOT_SDK_DIR', hermesSdk)
     const root = await mkdtemp(join(tmpdir(), 'qua-native-library-'))
     try {
       await symlink(resolve(import.meta.dirname, '../../../../demo/node_modules'), join(root, 'node_modules'), 'dir')
@@ -36,6 +43,10 @@ export async function bootstrap(services){
       for (const file of module.files)
         expect(createHash('sha256').update(await readFile(join(result.artifact, file.path))).digest('hex')).toBe(file.sha256)
       expect(module.files.some((file: any) => /\.app\/|native-app\.json|ProjectSettings|package\.json$/.test(file.path))).toBe(false)
+      const files = module.files.map((file: any) => file.path)
+      expect(files).toContain('runtime.hbc')
+      expect(files.filter((file: string) => /\.m?js$/.test(file))).toEqual([])
+      expect((await readFile(join(result.artifact, 'runtime.hbc'))).includes(root)).toBe(false)
       const pin = createHash('sha256').update(moduleBytes).digest('hex')
       const executable = join(root, 'protocol')
       await run('clang', [join(result.artifact, 'examples/protocol.c'), '-I', join(result.artifact, 'include'), '-L', join(result.artifact, 'lib'), '-lquajs_native', `-Wl,-rpath,${join(result.artifact, 'lib')}`, '-o', executable])
@@ -61,10 +72,19 @@ export async function bootstrap(services){
       const otherAccount = await run(executable, [result.artifact, pin, join(root, 'storage'), '{"quest":46}', 'test', 'other-account'])
       expect(otherAccount.stdout).toContain('"prior":0')
       await expect(run(executable, [result.artifact, '0'.repeat(64), join(root, 'storage'), '{}', 'test'])).rejects.toMatchObject({ code: 1 })
-      const runtime = await readFile(join(result.artifact, 'runtime.mjs'))
-      await writeFile(join(result.artifact, 'runtime.mjs'), Buffer.concat([runtime, Buffer.from('\n')]))
+      // The CMake file must name every library that the static archive needs.
+      const cmake = await readFile(join(result.artifact, 'qua-native.cmake'), 'utf8')
+      const libraries = cmake.match(/INTERFACE_LINK_LIBRARIES "([^"]+)"/)![1].split(';').flatMap(library => library.startsWith('-') ? library.split(' ') : [`-l${library}`])
+      const staticExecutable = join(root, 'static-protocol')
+      await run('clang', [join(result.artifact, 'examples/protocol.c'), '-I', join(result.artifact, 'include'), join(result.artifact, 'lib/libquajs_native.a'), ...libraries, '-o', staticExecutable])
+      expect((await run(staticExecutable, [result.artifact, pin, join(root, 'static-storage'), '{"quest":47}', 'test'])).stdout).toContain('QUA_NATIVE_PARENT_OK')
+      const linked = (await run('otool', ['-L', join(result.artifact, 'lib/libquajs_native.dylib')])).stdout
+      expect(linked).toContain('libc++')
+      expect(linked).not.toContain('JavaScriptCore')
+      const runtime = await readFile(join(result.artifact, 'runtime.hbc'))
+      await writeFile(join(result.artifact, 'runtime.hbc'), Buffer.concat([runtime, Buffer.from('\n')]))
       await expect(run(executable, [result.artifact, pin, join(root, 'storage'), '{}', 'test'])).rejects.toMatchObject({ code: 1 })
-      await writeFile(join(result.artifact, 'runtime.mjs'), runtime)
+      await writeFile(join(result.artifact, 'runtime.hbc'), runtime)
       if (process.env.QUA_NATIVE_VISUAL_SMOKE === '1') {
         const parent = join(root, 'parent')
         await run('clang', ['-fobjc-arc', join(result.artifact, 'examples/macos-parent.m'), '-I', join(result.artifact, 'include'), '-L', join(result.artifact, 'lib'), '-lquajs_native', '-framework', 'Cocoa', '-framework', 'QuartzCore', `-Wl,-rpath,${join(result.artifact, 'lib')}`, '-o', parent])

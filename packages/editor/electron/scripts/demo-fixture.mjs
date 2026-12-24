@@ -15,7 +15,7 @@ export async function copyDemoFixture(repository, destination, { native = false 
   // The authored tsconfig resolves JSX sources from the workspace parent.
   await symlink(join(repository, 'packages'), join(dirname(destination), 'packages'), 'dir')
   if (native) {
-    for (const entry of ['scripts', 'vite.native-jsc.config.ts'])
+    for (const entry of ['scripts', 'vite.native.config.ts'])
       await cp(join(demo, entry), join(destination, entry), { recursive: true })
     await symlink(join(repository, 'node_modules'), join(dirname(destination), 'node_modules'), 'dir')
     const manifest = JSON.parse(await readFile(join(destination, 'package.json'), 'utf8'))

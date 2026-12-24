@@ -1,7 +1,6 @@
 import type { NativeJscPipelineBridge, NativeJscRendererIntentBridge } from '@quajs/engine-native'
 import type { DemoNativeSession } from './session'
 import {
-
   resolveNativeJscPipelineBridge,
   resolveNativeJscRendererIntentBridge,
 } from '@quajs/engine-native'
@@ -43,7 +42,7 @@ export async function destroy(): Promise<void> {
 function requirePipelineBridge(): NativeJscPipelineBridge {
   const bridge = resolveNativeJscPipelineBridge()
   if (!bridge) {
-    throw new Error('Native JavaScriptCore pipeline bridge is unavailable.')
+    throw new Error('Native pipeline bridge is unavailable.')
   }
   return bridge
 }
@@ -51,7 +50,7 @@ function requirePipelineBridge(): NativeJscPipelineBridge {
 function requireRendererBridge(): NativeJscRendererIntentBridge {
   const bridge = resolveNativeJscRendererIntentBridge()
   if (!bridge) {
-    throw new Error('Native JavaScriptCore renderer intent bridge is unavailable.')
+    throw new Error('Native renderer intent bridge is unavailable.')
   }
   return bridge
 }

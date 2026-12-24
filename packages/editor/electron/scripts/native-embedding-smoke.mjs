@@ -51,7 +51,7 @@ try {
   await page.locator('#target').selectOption('native')
   await page.locator('#preview-mute').click()
   await page.locator('#run').click()
-  process.stdout.write('Native embedding: building isolated JSC/QPK fixture\n')
+  process.stdout.write('Native embedding: building isolated bytecode/QPK fixture\n')
   await until(async () => {
     const current = await state()
     if (current.phase === 'error')
