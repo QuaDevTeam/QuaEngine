@@ -141,7 +141,8 @@ func _layout_image() -> void:
 	image_node.scale = image_scale
 	image_node.size = size / image_scale
 
-func apply_sprite(resource: Resource, options: Dictionary) -> void:
+# A QuaLix clip is no `Resource`.
+func apply_sprite(resource: RefCounted, options: Dictionary) -> void:
 	blur_passes.clear()
 	if is_instance_valid(image_node): image_node.hide()
 	var is_qlx: bool = resource != null and resource.has_method("decode_rgba8")

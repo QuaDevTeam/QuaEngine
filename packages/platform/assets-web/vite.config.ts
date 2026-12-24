@@ -21,7 +21,7 @@ export default defineConfig({
       formats: ['es'],
     },
     rollupOptions: {
-      external: ['@quajs/assets', 'dexie', 'lzma-web'],
+      external: ['@quajs/assets', 'dexie', /^lzma-web(?:\/|$)/],
       output: {
         globals: {},
       },

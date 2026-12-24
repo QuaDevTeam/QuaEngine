@@ -1,8 +1,12 @@
 extends "res://addons/quaengine/host.gd"
 
-# Runs in a real Godot window; all inputs are disposable files extracted from a
-# generated QPK by demo/scripts/godot-native-smoke.mjs, never loose game updates.
+# Runs in a real Godot window; all inputs are disposable files prepared by
+# demo/scripts/godot-native-smoke.mjs, never loose game updates. The font and the
+# video come from a generated QPK.
 func _ready() -> void:
+	# start_module() loads the native library in a game. QuaLix video needs it here as well.
+	if not ClassDB.class_exists("QuaLixVideoClip"):
+		GDExtensionManager.load_extension("res://addons/quaengine/quaengine.gdextension")
 	nodes["root"] = self
 	var report: Dictionary = {}
 	var font_result := _create_resource({"id": "font", "kind": "font"}, FileAccess.get_file_as_bytes("res://.native-smoke/font.otf"))
@@ -17,7 +21,7 @@ func _ready() -> void:
 	report.visibleTextLines = nodes.text.text_node.get_visible_line_count()
 	report.measured = _call("measure_text", {"text": "单行", "style": {"fontFamily": "Fixture", "fontSize": 30, "lineHeight": 54}, "maxWidth": 400}).value
 	if report.visibleTextLines != 1 or report.measured.height != 54: return _fail("Font line metrics do not match the logical line box")
-	var video_result := _create_resource({"id": "video", "kind": "video"}, FileAccess.get_file_as_bytes("res://.native-smoke/video.ogv"))
+	var video_result := _create_resource({"id": "video", "kind": "video"}, FileAccess.get_file_as_bytes("res://.native-smoke/video.bin"))
 	if video_result.has("error"): return _fail(video_result.error)
 	_call("node_create", {"id": "video", "kind": "video"})
 	_call("node_transform", {"id": "video", "transform": {"x": 30, "y": 90, "width": 640, "height": 360}})
@@ -36,8 +40,10 @@ func _ready() -> void:
 	report.audioFrames = pcm.size()
 	report.audioPeak = peak
 	report.audioPosition = _call("audio_position", {"id": "tone"}).value
-	report.videoPosition = nodes.video.video_node.stream_position
-	if peak <= 0.001 or report.audioPosition <= 100 or report.videoPosition <= 0.1: return _fail("Native media did not produce audio/video progress: " + JSON.stringify(report))
+	var qualix: bool = nodes.video.qlx_clip != null
+	report.videoPosition = nodes.video._qlx_position_ms() / 1000.0 if qualix else nodes.video.video_node.stream_position
+	report.videoFrame = nodes.video.qlx_last_frame if qualix else null
+	if peak <= 0.001 or report.audioPosition <= 100 or report.videoPosition <= 0.1 or (qualix and report.videoFrame < 1): return _fail("Native media did not produce audio/video progress: " + JSON.stringify(report))
 	_call("audio_pause", {"id": "tone"})
 	var paused: float = audio.tone.get_playback_position()
 	await get_tree().create_timer(0.1).timeout

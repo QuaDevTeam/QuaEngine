@@ -102,6 +102,10 @@ export type WebSandboxedModuleEvaluator = (
 export interface WebRuntimeModuleLoaderOptions {
   allowBlobFallback?: boolean
   assets?: QuaAssets
+  /**
+   * `same-origin-with-blob-fallback` (default) imports the `module` URL of a manifest entry when it is
+   * same-origin and serves exactly the package file named by `assetName`. The other modes ignore `module`.
+   */
   moduleUrlMode?: QuaRuntimeModuleUrlMode
   resolveBundleName?: (packageId: string) => string | Promise<string>
   /**
@@ -116,10 +120,25 @@ export interface WebRuntimeModuleLoaderOptions {
 
 export interface WebRuntimeRendererPluginLoaderOptions extends WebRuntimeModuleLoaderOptions {}
 
-interface ModuleUrlHandle {
-  dynamic?: boolean
-  cleanup: () => void
-  url: string
+/**
+ * Module URLs of one mounted bundle. Identical code of one asset keeps one URL, so entry modules that
+ * import the same file share one instance of it.
+ */
+interface ModuleGraph {
+  /** Module URL by asset name and code. */
+  urls: Map<string, string>
+  /** Keys of `urls` that belong to a completed import. */
+  loaded: Set<string>
+  /** Same-origin URLs whose code equals the file in this bundle. */
+  hosted: Set<string>
+  objectUrls: string[]
+}
+
+interface ModuleGraphStore {
+  /** The graph lives as long as `owner`, or until `forget` or `dispose`. */
+  get: (owner: object) => ModuleGraph
+  forget: (owner: object) => void
+  dispose: () => void
 }
 
 const SHARED_MODULE_REGISTRY_KEY = '__QUA_WEB_SHARED_MODULES__'
@@ -284,7 +303,7 @@ export interface WebRuntimeModuleLoader extends RuntimeModuleLoader {
 }
 
 export function createWebRuntimeModuleLoader(options: WebRuntimeModuleLoaderOptions = {}): WebRuntimeModuleLoader {
-  const retained = new Set<() => void>()
+  const graphs = createModuleGraphStore()
   const loaderId = `web-loader-${++loaderCounter}`
   if (options.sharedModules && Object.keys(options.sharedModules).length > 0) {
     getGlobalSharedModuleRegistry()[loaderId] = { ...options.sharedModules }
@@ -309,8 +328,7 @@ export function createWebRuntimeModuleLoader(options: WebRuntimeModuleLoaderOpti
       throw new Error(`Sandboxed runtime package ${ctx.package.id} requires an explicit sandboxEvaluator.`)
     }
 
-    const handle = await createModuleUrlGraph(record, ctx, options, loaderId)
-    return await importModuleUrl<T>(handle, retained)
+    return await importRuntimeModule<T>(record, ctx, options, loaderId, graphs.get(ctx.bundle))
   }
 
   return {
@@ -320,20 +338,19 @@ export function createWebRuntimeModuleLoader(options: WebRuntimeModuleLoaderOpti
     loadStoreMigrationModule: (record, ctx) => loadModule<RuntimeLoadedMigrationModule>(record, ctx),
     loadUiSurfaceModule: (record, ctx) => loadModule<RuntimeLoadedUiSurfaceModule>(record, ctx),
     dispose: () => {
-      retained.forEach(release => release())
-      retained.clear()
+      graphs.dispose()
       delete getGlobalSharedModuleRegistry()[loaderId]
     },
   }
 }
 
 export function createWebRuntimeRendererPluginLoader(options: WebRuntimeRendererPluginLoaderOptions = {}) {
-  const retained = new Set<() => void>()
+  const graphs = createModuleGraphStore()
   const loaderId = `web-renderer-loader-${++loaderCounter}`
   if (options.sharedModules && Object.keys(options.sharedModules).length > 0) {
     getGlobalSharedModuleRegistry()[loaderId] = { ...options.sharedModules }
   }
-  const moduleLoader = createWebRuntimeModuleImporter(options, loaderId, retained)
+  const moduleLoader = createWebRuntimeModuleImporter(options, loaderId, graphs)
   const load = async (pluginManifest: unknown, context: { packageId: string }): Promise<RendererPlugin | undefined> => {
     if (!isRuntimePackagePluginManifest(pluginManifest) || pluginManifest.kind !== 'renderer') {
       return undefined
@@ -343,8 +360,7 @@ export function createWebRuntimeRendererPluginLoader(options: WebRuntimeRenderer
     return isRendererPlugin(candidate) ? candidate : undefined
   }
   return Object.assign(load, { dispose() {
-    retained.forEach(release => release())
-    retained.clear()
+    graphs.dispose()
     delete getGlobalSharedModuleRegistry()[loaderId]
   } })
 }
@@ -400,7 +416,9 @@ export function serializeCspPolicy(policy: QuaCspPolicy): string {
     .join('; ')
 }
 
-function createWebRuntimeModuleImporter(options: WebRuntimeModuleLoaderOptions, loaderId: string, retained: Set<() => void>) {
+function createWebRuntimeModuleImporter(options: WebRuntimeModuleLoaderOptions, loaderId: string, graphs: ModuleGraphStore) {
+  /** The renderer gets no unload call, so a package keeps its graph until another build of it loads. */
+  const mounted = new Map<string, { bundleVersionKey: string }>()
   return async <T>(record: RuntimeWebModuleRecord, packageId: string): Promise<T> => {
     if (!options.assets) {
       throw new Error('Runtime renderer plugin loading requires QuaAssets.')
@@ -411,12 +429,20 @@ function createWebRuntimeModuleImporter(options: WebRuntimeModuleLoaderOptions, 
     if (!runtimePackage || runtimePackage.id !== packageId) {
       throw new Error(`Runtime package "${packageId}" is not available to the Web renderer.`)
     }
-    const handle = await createModuleUrlGraph(record, {
+    const bundleVersionKey = createBundleVersionKey(preferredBundleName, bundle.bundleVersion || 1, bundle.buildNumber || 'unknown', bundle.assetTarget?.name)
+    let owner = mounted.get(packageId)
+    if (owner?.bundleVersionKey !== bundleVersionKey) {
+      if (owner)
+        graphs.forget(owner)
+      owner = { bundleVersionKey }
+      mounted.set(packageId, owner)
+    }
+    return await importRuntimeModule<T>(record, {
       assets: options.assets,
       bundle: {
         assetCount: 0,
         bundleName: preferredBundleName,
-        bundleVersionKey: createBundleVersionKey(preferredBundleName, bundle.bundleVersion || 1, bundle.buildNumber || 'unknown', bundle.assetTarget?.name),
+        bundleVersionKey,
         bundleVersion: bundle.bundleVersion || 1,
         hash: '',
         loadedAt: Date.now(),
@@ -426,33 +452,83 @@ function createWebRuntimeModuleImporter(options: WebRuntimeModuleLoaderOptions, 
         version: runtimePackage.version,
       },
       package: runtimePackage,
-    }, options, loaderId)
-    return await importModuleUrl<T>(handle, retained)
+    }, options, loaderId, graphs.get(owner))
   }
 }
 
-async function importModuleUrl<T>(handle: ModuleUrlHandle, retained: Set<() => void>): Promise<T> {
-  try {
-    const result = await import(/* @vite-ignore */ handle.url) as T
-    if (handle.dynamic)
-      retained.add(handle.cleanup)
-    return result
+function createModuleGraphStore(): ModuleGraphStore {
+  const byOwner = new WeakMap<object, ModuleGraph>()
+  const live = new Set<ModuleGraph>()
+  const release = (graph: ModuleGraph) => {
+    graph.objectUrls.splice(0).forEach(url => URL.revokeObjectURL(url))
+    graph.urls.clear()
+    graph.loaded.clear()
+    graph.hosted.clear()
+    live.delete(graph)
   }
-  finally {
-    if (!retained.has(handle.cleanup))
-      handle.cleanup()
+  // Unmounting a bundle drops its record, and nothing can import its modules after that.
+  const registry = typeof FinalizationRegistry === 'function'
+    ? new FinalizationRegistry<ModuleGraph>(release)
+    : undefined
+  return {
+    get(owner) {
+      let graph = byOwner.get(owner)
+      if (!graph) {
+        graph = { urls: new Map(), loaded: new Set(), hosted: new Set(), objectUrls: [] }
+        byOwner.set(owner, graph)
+        live.add(graph)
+        registry?.register(owner, graph)
+      }
+      return graph
+    },
+    forget(owner) {
+      const graph = byOwner.get(owner)
+      byOwner.delete(owner)
+      if (graph)
+        release(graph)
+    },
+    dispose: () => live.forEach(release),
   }
 }
 
-async function createModuleUrlGraph(
+async function importRuntimeModule<T>(
   record: RuntimeWebModuleRecord,
   ctx: RuntimeModuleLoadContext,
   options: WebRuntimeModuleLoaderOptions,
   loaderId: string,
-): Promise<ModuleUrlHandle> {
+  graph: ModuleGraph,
+): Promise<T> {
+  const used = new Set<string>()
+  const url = await resolveModuleUrl(record, ctx, options, loaderId, graph, used)
+  try {
+    const module = await import(/* @vite-ignore */ url) as T
+    used.forEach(key => graph.loaded.add(key))
+    return module
+  }
+  catch (error) {
+    // Browsers remember a failed module by its URL. New URLs let the next attempt run the code again.
+    for (const key of used) {
+      if (!graph.loaded.has(key))
+        graph.urls.delete(key)
+    }
+    throw error
+  }
+}
+
+async function resolveModuleUrl(
+  record: RuntimeWebModuleRecord,
+  ctx: RuntimeModuleLoadContext,
+  options: WebRuntimeModuleLoaderOptions,
+  loaderId: string,
+  graph: ModuleGraph,
+  used: Set<string>,
+): Promise<string> {
   const mode = options.moduleUrlMode || 'same-origin-with-blob-fallback'
   if (mode === 'same-origin-with-blob-fallback' && typeof record.module === 'string' && isSameOriginUrl(record.module)) {
-    return { url: record.module, cleanup: () => {} }
+    // `import()` resolves relative URLs against the importing script, not the page, so it gets the checked URL.
+    const { href } = new URL(record.module, globalThis.location.href)
+    await verifyHostedModule(href, record.assetName, ctx, graph)
+    return href
   }
 
   const allowBlobFallback = options.allowBlobFallback !== false
@@ -464,29 +540,28 @@ async function createModuleUrlGraph(
     throw new Error('Runtime module manifest is missing assetName.')
   }
 
-  const cleanupFns: Array<() => void> = []
-  let dynamic = false
   const resolvedCache = new Map<string, string>()
   const resolving = new Set<string>()
-  const sharedShimUrls = new Map<string, string>()
   const useDataUrl = mode === 'data-url' || typeof URL.createObjectURL !== 'function'
 
-  const createScriptUrl = (code: string): string => {
-    if (useDataUrl) {
-      const encoded = base64StandardEncode(new TextEncoder().encode(code))
-      return `data:text/javascript;base64,${encoded}`
+  const createScriptUrl = (name: string, code: string): string => {
+    const key = `${name}\n${code}`
+    used.add(key)
+    let url = graph.urls.get(key)
+    if (!url) {
+      if (useDataUrl) {
+        url = `data:text/javascript;base64,${base64StandardEncode(new TextEncoder().encode(code))}`
+      }
+      else {
+        url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
+        graph.objectUrls.push(url)
+      }
+      graph.urls.set(key, url)
     }
-    const blob = new Blob([code], { type: 'text/javascript' })
-    const url = URL.createObjectURL(blob)
-    cleanupFns.push(() => URL.revokeObjectURL(url))
     return url
   }
 
   const getSharedModuleUrl = (specifier: string): string | undefined => {
-    const existing = sharedShimUrls.get(specifier)
-    if (existing) {
-      return existing
-    }
     const sharedMod = options.sharedModules?.[specifier]
     if (!sharedMod) {
       return undefined
@@ -503,9 +578,7 @@ async function createModuleUrlGraph(
       }
     }
     lines.push('export default ("default" in __m ? __m.default : __m);')
-    const url = createScriptUrl(lines.join('\n'))
-    sharedShimUrls.set(specifier, url)
-    return url
+    return createScriptUrl(specifier, lines.join('\n'))
   }
 
   const resolveAssetModule = async (assetName: string): Promise<string> => {
@@ -518,28 +591,14 @@ async function createModuleUrlGraph(
     }
     resolving.add(assetName)
     try {
-      const asset = await ctx.assets.getAsset('scripts' as AssetType, assetName, {
-        bundleName: ctx.bundle.bundleName,
-        bundleVersionKey: ctx.bundle.bundleVersionKey,
-        targetPackageId: ctx.package.id,
-        locale: ctx.locale,
-      })
-      const source = new TextDecoder().decode(asset.data)
+      const source = await readPackageModule(assetName, ctx)
 
       // Collect all specifiers to rewrite (relative intra-package & registered host singletons)
-      const [imports] = await parse(source)
-      const spans = imports.flatMap(item => item.n === undefined
-        ? []
-        : [{
-            specifier: item.n,
-            start: item.d >= 0 ? item.s + 1 : item.s,
-            end: item.d >= 0 ? item.e - 1 : item.e,
-          }])
-      dynamic ||= imports.some(item => item.d >= 0)
+      const spans = await parseImports(source)
       const replacements = new Map<string, string>()
       for (const span of spans) {
         const spec = span.specifier
-        if (spec.startsWith('./') || spec.startsWith('../')) {
+        if (isRelativeSpecifier(spec)) {
           const targetAsset = resolveRelativeAssetName(assetName, spec)
           const targetUrl = await resolveAssetModule(targetAsset)
           replacements.set(spec, targetUrl)
@@ -568,7 +627,9 @@ async function createModuleUrlGraph(
         rewritten = out
       }
 
-      const url = createScriptUrl(rewritten)
+      // The name also separates equal files of different packages, which data URLs would merge.
+      const sourceName = encodeURI(`${ctx.package.id}@${ctx.package.version}/${assetName}`)
+      const url = createScriptUrl(assetName, `${rewritten}\n//# sourceURL=qua-package/${sourceName}`)
       resolvedCache.set(assetName, url)
       return url
     }
@@ -577,17 +638,73 @@ async function createModuleUrlGraph(
     }
   }
 
-  const cleanup = () => {
-    while (cleanupFns.length) cleanupFns.pop()?.()
+  return await resolveAssetModule(record.assetName)
+}
+
+/** Code that ran from a URL. The browser keeps a module for as long as the page lives, whatever the server sends later. */
+const hostedModules = new Map<string, string>()
+
+/**
+ * The signature of a package covers its own files, not the ones a server returns. A module
+ * loaded by URL therefore has to be the file of the package, and so do the files it imports.
+ */
+async function verifyHostedModule(
+  moduleUrl: string,
+  assetName: string | undefined,
+  ctx: RuntimeModuleLoadContext,
+  graph: ModuleGraph,
+): Promise<void> {
+  if (!assetName)
+    throw new Error(`Runtime module "${moduleUrl}" needs an assetName, so it can be compared with the file in package "${ctx.package.id}".`)
+
+  const checked = new Map<string, string>()
+  const check = async (url: string, name: string): Promise<void> => {
+    if (checked.has(url) || graph.hosted.has(url))
+      return
+    const source = await readPackageModule(name, ctx)
+    checked.set(url, source)
+    const response = await fetch(url, { credentials: 'same-origin', redirect: 'error' })
+    if (!response.ok)
+      throw new Error(`Runtime module "${url}" of package "${ctx.package.id}" could not be loaded (HTTP ${response.status}).`)
+    if (await response.text() !== source)
+      throw new Error(`Runtime module "${url}" differs from "${name}" in package "${ctx.package.id}@${ctx.package.version}".`)
+    if ((hostedModules.get(url) ?? source) !== source)
+      throw new Error(`Runtime module "${url}" already ran with other code on this page. Give every version of package "${ctx.package.id}" its own URL.`)
+    await Promise.all((await parseImports(source))
+      .filter(item => isRelativeSpecifier(item.specifier))
+      .map(item => check(new URL(item.specifier, url).href, resolveRelativeAssetName(name, item.specifier))))
   }
-  try {
-    const url = await resolveAssetModule(record.assetName)
-    return { url, cleanup, dynamic: dynamic && cleanupFns.length > 0 }
+  await check(moduleUrl, assetName)
+
+  for (const [url, source] of checked) {
+    hostedModules.set(url, source)
+    graph.hosted.add(url)
   }
-  catch (error) {
-    cleanup()
-    throw error
-  }
+}
+
+async function readPackageModule(assetName: string, ctx: RuntimeModuleLoadContext): Promise<string> {
+  const asset = await ctx.assets.getAsset('scripts' as AssetType, assetName, {
+    bundleName: ctx.bundle.bundleName,
+    bundleVersionKey: ctx.bundle.bundleVersionKey,
+    targetPackageId: ctx.package.id,
+    locale: ctx.locale,
+  })
+  return new TextDecoder().decode(asset.data)
+}
+
+async function parseImports(source: string): Promise<Array<{ specifier: string, start: number, end: number }>> {
+  const [imports] = await parse(source)
+  return imports.flatMap(item => item.n === undefined
+    ? []
+    : [{
+        specifier: item.n,
+        start: item.d >= 0 ? item.s + 1 : item.s,
+        end: item.d >= 0 ? item.e - 1 : item.e,
+      }])
+}
+
+function isRelativeSpecifier(specifier: string): boolean {
+  return specifier.startsWith('./') || specifier.startsWith('../')
 }
 
 function resolveRelativeAssetName(baseAssetName: string, relativeSpecifier: string): string {

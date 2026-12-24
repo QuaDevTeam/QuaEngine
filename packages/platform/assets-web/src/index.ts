@@ -28,10 +28,6 @@ import {
 } from '@quajs/assets'
 import Dexie from 'dexie'
 
-type LzmaConstructor = new () => {
-  decompress: (data: Uint8Array | ArrayBuffer) => Promise<string | Uint8Array>
-}
-
 export interface WebAssetsAdapterOptions {
   databaseName?: string
   databaseVersion?: number
@@ -129,19 +125,21 @@ export function createWebAssetsAdapter(options: WebAssetsAdapterOptions = {}): A
       },
     },
     codec: {
-      async lzmaDecompress(data) {
-        const { default: LZMA } = await import('lzma-web') as { default: LzmaConstructor }
-        const lzma = new LZMA()
-        const result = await lzma.decompress(data)
-        if (typeof result === 'string')
-          return new TextEncoder().encode(result)
-        if (Array.isArray(result))
-          return new Uint8Array(result)
-        return result instanceof Uint8Array ? result : new Uint8Array(result as ArrayBuffer)
-      },
+      lzmaDecompress: decompressLzma,
     },
     now: options.now,
   }
+}
+
+/** Decodes on this thread: the package's main entry starts a worker from a URL that bundlers do not emit. */
+async function decompressLzma(data: Uint8Array): Promise<Uint8Array> {
+  const imported = await import('lzma-web/dist/lzma_worker.js')
+  // Bundlers expose this CommonJS file either as named exports or only as the default one.
+  const decompress = imported.decompress ?? imported.default.decompress
+  const result = await new Promise<string | ArrayLike<number>>((resolve, reject) => {
+    decompress(data, (output, error) => error ? reject(error) : resolve(output))
+  })
+  return typeof result === 'string' ? new TextEncoder().encode(result) : Uint8Array.from(result)
 }
 
 async function withRequestDeadline<T>(

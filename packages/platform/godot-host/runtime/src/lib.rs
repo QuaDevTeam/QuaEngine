@@ -76,6 +76,10 @@ fn decode_quaaudio_for_godot(
     raw: &[u8],
     banks: &MountedBankStore,
 ) -> Result<Option<Vec<u8>>, String> {
+    // Hashes go through the same call and need the file as it is.
+    if extract_json_string_field(metadata, "kind").as_deref() == Some("sha256") {
+        return Ok(None);
+    }
     if quaaudio::is_qaa(raw) {
         let decoded = quaaudio::decode_qaa_f32_only(raw)
             .map_err(|error| format!("Failed decoding QuaAudio (.qaa): {error}"))?;
@@ -775,5 +779,35 @@ impl QuaAudioHrtf {
             self.cursor += self.rate;
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hashes_read_quaaudio_files_as_they_are() {
+        let pointer = quaaudio::QaarPointer {
+            bank_path: "data/__quaaudio__/solid.qaab".into(),
+            track_key: "audio/theme.wav".into(),
+            sample_rate: 48_000,
+            channels: 2,
+            precision: quaaudio::SamplePrecision::Int16,
+            total_samples: 48_000,
+        }
+        .encode();
+        let banks: MountedBankStore = Arc::new(Mutex::new(VecDeque::new()));
+
+        // Loading a bundle hashes every file before any bank can be mounted.
+        assert_eq!(
+            decode_quaaudio_for_godot(r#"{"kind":"sha256"}"#, &pointer, &banks),
+            Ok(None)
+        );
+        assert!(
+            decode_quaaudio_for_godot(r#"{"id":"theme","kind":"audio"}"#, &pointer, &banks)
+                .unwrap_err()
+                .contains("is not mounted")
+        );
     }
 }

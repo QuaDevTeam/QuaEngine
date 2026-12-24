@@ -132,6 +132,23 @@ describe('assets-web adapter', () => {
     }))
   })
 
+  it('decompresses LZMA manifests without starting a worker', async () => {
+    const Worker = vi.fn()
+    vi.stubGlobal('Worker', Worker)
+    try {
+      const { codec } = createWebAssetsAdapter({ storage: new MemoryAssetStorage() })
+      const decode = (base64: string) => codec!.lzmaDecompress!(Uint8Array.from(atob(base64), char => char.charCodeAt(0)))
+
+      expect(new TextDecoder().decode(await decode('XQAAgAD//////////wA9iInGVDbDF0/lNuGgRdusRb5LQgW9NiF////sUQAA'))).toBe('{"name":"星の海"}')
+      expect(await decode('XQAAgAD//////////wAAP9CAF2+znR///b4QAA==')).toEqual(new Uint8Array([0, 255, 128, 1, 254]))
+      await expect(codec!.lzmaDecompress!(new Uint8Array(32).fill(255))).rejects.toThrow()
+      expect(Worker).not.toHaveBeenCalled()
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('creates and revokes Blob object URLs outside core', async () => {
     const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:qua')
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
