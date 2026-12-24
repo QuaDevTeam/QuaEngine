@@ -44,6 +44,7 @@
   "dependencies": {
     "@quajs/assets": "workspace:*",
     "@quajs/assets-memory": "workspace:*",
+    "@quajs/character": "workspace:*",
     "@quajs/engine": "workspace:*",
     "@quajs/pipeline": "workspace:*",
     "@quajs/plugin-story-graph": "workspace:*",

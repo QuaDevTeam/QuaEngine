@@ -10,6 +10,7 @@ import type {
   VerifyDraftOptions,
 } from './types'
 import { QPKBundler } from '@quajs/quack'
+import { canonicalAssetPath, mergeDraftAssets } from './draft-assets'
 import { verifyDraftInMemory } from './verifier'
 
 export interface QuaGenerativeMcpServerOptions {
@@ -52,7 +53,7 @@ export const QUA_MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   },
   {
     name: 'qua_validate_draft',
-    description: 'Validate a generative runtime QPK draft in memory: static TS typecheck against Host SDK + upstream .d.ts, QSS analysis, Quack additive/native gatekeeper, headless QuaEngine Dry-Run, wgpu surface check, Save/Load, and Rollback.',
+    description: 'Validate a generative runtime QPK draft in memory: static TS typecheck against Host SDK + upstream .d.ts, QSS analysis, Quack additive/native gatekeeper, headless QuaEngine Dry-Run of every UI surface, script step and scene, wgpu surface check, Save/Load, and Rollback.',
     inputSchema: {
       type: 'object',
       required: ['draft'],
@@ -63,7 +64,7 @@ export const QUA_MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   },
   {
     name: 'qua_generate_asset',
-    description: 'Generate a media/data asset through the host project asset generator and write it into the scoped draft workspace.',
+    description: 'Generate a media/data asset through the host project asset generator. The asset is added to the package you validate or finalize next, so do not repeat it in "files". A draft file with the same path replaces it.',
     inputSchema: {
       type: 'object',
       required: ['kind', 'assetPath', 'prompt'],
@@ -97,6 +98,8 @@ export const QUA_MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
 export class QuaGenerativeMcpServer {
   private readonly options: QuaGenerativeMcpServerOptions
   private lastFinalized?: FinalizedMcpPackageResult
+  /** Assets the agent generated. They belong to the package of the first draft that follows. */
+  private readonly generatedAssets = new Map<string, { data: string | Uint8Array, packageId?: string }>()
 
   constructor(options: QuaGenerativeMcpServerOptions) {
     this.options = options
@@ -143,7 +146,8 @@ export class QuaGenerativeMcpServer {
   }
 
   async handleRequest(request: JsonRpcRequest): Promise<JsonRpcResponse | undefined> {
-    if (request.method === 'notifications/initialized') {
+    // A message without an id is a notification, which must not be answered.
+    if (request.id === undefined) {
       return undefined
     }
     try {
@@ -162,6 +166,10 @@ export class QuaGenerativeMcpServer {
             },
           },
         }
+      }
+
+      if (request.method === 'ping') {
+        return { jsonrpc: '2.0', id: request.id, result: {} }
       }
 
       if (request.method === 'tools/list') {
@@ -215,6 +223,33 @@ export class QuaGenerativeMcpServer {
     }
   }
 
+  private async verifyDraft(draft: RuntimePackageDraft): Promise<DryRunVerificationResult> {
+    const context = await this.options.getContext()
+    const verifyOpts = typeof this.options.verifyOptions === 'function'
+      ? this.options.verifyOptions()
+      : (this.options.verifyOptions || {})
+    const completeDraft = mergeDraftAssets(draft, await this.collectGeneratedAssets(this.options.expectedPackageId ?? draft.packageId))
+    return await verifyDraftInMemory(this.options.prepareDraft?.(completeDraft) ?? completeDraft, {
+      ...verifyOpts,
+      context,
+      hostSdk: verifyOpts.hostSdk ?? context.hostSdk,
+    })
+  }
+
+  private async collectGeneratedAssets(packageId: string): Promise<Map<string, string | Uint8Array>> {
+    const assets = new Map<string, string | Uint8Array>()
+    for (const [path, asset] of this.generatedAssets) {
+      asset.packageId ??= packageId
+      if (asset.packageId !== packageId)
+        continue
+      // The agent may have changed or deleted the file since.
+      const data = this.options.fsGatekeeper ? await this.options.fsGatekeeper.readBinaryFile(path) : asset.data
+      if (data !== undefined)
+        assets.set(path, data)
+    }
+    return assets
+  }
+
   async callTool(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     switch (name) {
       case 'qua_inspect_context': {
@@ -231,19 +266,13 @@ export class QuaGenerativeMcpServer {
         if (!draft || typeof draft !== 'object') {
           throw new Error('qua_validate_draft requires a "draft" object.')
         }
-        const context = await this.options.getContext()
-        const verifyOpts = typeof this.options.verifyOptions === 'function'
-          ? this.options.verifyOptions()
-          : (this.options.verifyOptions || {})
-        const verification = await verifyDraftInMemory(this.options.prepareDraft?.(draft) ?? draft, {
-          ...verifyOpts,
-          context,
-          hostSdk: verifyOpts.hostSdk ?? context.hostSdk,
-        })
+        const verification = await this.verifyDraft(draft)
         return {
           ok: verification.ok,
           diagnostics: verification.diagnostics,
           surfacesTested: verification.surfacesTested,
+          scriptsTested: verification.scriptsTested,
+          scenesTested: verification.scenesTested,
           callbacksProbed: verification.callbacksProbed,
           saveLoadVerified: verification.saveLoadVerified,
           rollbackVerified: verification.rollbackVerified,
@@ -255,13 +284,16 @@ export class QuaGenerativeMcpServer {
         if (!this.options.assetGenerator) {
           throw new Error('No ProjectAssetGenerator is configured on the QuaEngine MCP server.')
         }
+        const assetPath = String(args.assetPath || '')
+        canonicalAssetPath(assetPath) // Rejects paths a package cannot contain, before anything is generated.
         const generated = await this.options.assetGenerator.generateAsset({
           kind: args.kind as any,
-          assetPath: String(args.assetPath || ''),
+          assetPath,
           prompt: String(args.prompt || ''),
           style: typeof args.style === 'string' ? args.style : undefined,
           metadata: (args.metadata && typeof args.metadata === 'object') ? args.metadata as Record<string, unknown> : undefined,
         })
+        canonicalAssetPath(generated.assetPath)
         if (this.options.fsGatekeeper) {
           if (typeof generated.data === 'string') {
             await this.options.fsGatekeeper.writeTextFile(generated.assetPath, generated.data)
@@ -270,6 +302,7 @@ export class QuaGenerativeMcpServer {
             await this.options.fsGatekeeper.writeBinaryFile(generated.assetPath, generated.data)
           }
         }
+        this.generatedAssets.set(generated.assetPath, { data: generated.data })
         return {
           assetPath: generated.assetPath,
           mimeType: generated.mimeType,
@@ -294,15 +327,7 @@ export class QuaGenerativeMcpServer {
             }],
           }
         }
-        const context = await this.options.getContext()
-        const verifyOpts = typeof this.options.verifyOptions === 'function'
-          ? this.options.verifyOptions()
-          : (this.options.verifyOptions || {})
-        const verification = await verifyDraftInMemory(this.options.prepareDraft?.(draft) ?? draft, {
-          ...verifyOpts,
-          context,
-          hostSdk: verifyOpts.hostSdk ?? context.hostSdk,
-        })
+        const verification = await this.verifyDraft(draft)
         if (!verification.ok || !verification.built) {
           return {
             ok: false,

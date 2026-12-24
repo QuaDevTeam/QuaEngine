@@ -10,6 +10,7 @@ const external = [
   ...nodeBuiltins,
   '@quajs/assets',
   '@quajs/assets-memory',
+  '@quajs/character',
   '@quajs/engine',
   '@quajs/pipeline',
   '@quajs/plugin-story-graph',

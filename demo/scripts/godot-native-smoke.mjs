@@ -15,12 +15,14 @@ try {
   if (!qpk)
     throw new Error('Run build:godot first')
   const { assets } = await readQpkBundle(join(project, 'qua', qpk))
-  for (const [source, target] of [['fonts/NotoSansCJKsc-Regular.otf', 'font.otf'], ['audio/qa-media/tone-a.wav', 'tone.wav'], ['video/qa-media/motion.mp4', 'video.ogv']]) {
+  for (const [source, target] of [['fonts/NotoSansCJKsc-Regular.otf', 'font.otf'], ['video/qa-media/motion.mp4', 'video.bin']]) {
     const bytes = assets.get(`assets/${source}`)
     if (!bytes)
       throw new Error(`QPK is missing ${source}`)
     await writeFile(join(fixture, target), bytes)
   }
+  // The QPK holds QuaAudio. The native library hands the host WAV, which is what this scene plays.
+  await cp(join(demo, 'assets/audio/qa-media/tone-a.wav'), join(fixture, 'tone.wav'))
   await cp(join(demo, '../packages/platform/godot-host/test/native-smoke.gd'), join(fixture, 'smoke.gd'))
   await writeFile(join(fixture, 'smoke.tscn'), '[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://.native-smoke/smoke.gd" id="1"]\n[node name="NativeSmoke" type="Control"]\nlayout_mode=3\nanchors_preset=15\nanchor_right=1.0\nanchor_bottom=1.0\nscript=ExtResource("1")\n')
   await new Promise((resolve, reject) => {

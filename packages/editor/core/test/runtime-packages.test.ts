@@ -57,4 +57,46 @@ describe('@quajs/editor-core runtime packages & scope inspection', () => {
     expect(safeContext.contextDetail?.text).toContain('core/public')
     expect(safeContext.contextDetail?.text).not.toContain('core/secret')
   })
+  it('hot-loads package bytes under the requested bundle name', async () => {
+    const engine = new QuaEngine({
+      assets: { adapter: createMemoryAssetsAdapter() },
+      appVersion: '1.0.0',
+      trustPolicy: { allowUnsignedInDevelopment: true },
+    })
+    await engine.init()
+    const bytesBase64 = (id: string) => Buffer.from(createPackage(id)).toString('base64')
+    const named = await executeRuntimePackageCommand(engine, { kind: 'load', bytesBase64: bytesBase64('gen.named'), bundleName: 'draft' })
+    expect(named.snapshot.packages).toEqual([
+      expect.objectContaining({ id: 'gen.named', state: 'active', bundleName: 'draft' }),
+    ])
+    const unnamed = await executeRuntimePackageCommand(engine, { kind: 'load', bytesBase64: bytesBase64('gen.unnamed') })
+    expect(unnamed.snapshot.packages).toContainEqual(expect.objectContaining({ id: 'gen.unnamed', bundleName: 'gen.unnamed' }))
+    await engine.destroy()
+  })
 })
+
+/** The smallest QPK: a header followed by its manifest. */
+function createPackage(id: string): Uint8Array {
+  const manifest = new TextEncoder().encode(JSON.stringify({
+    name: id,
+    version: '1.0.0',
+    bundler: 'quack',
+    created: '2026-01-01T00:00:00Z',
+    format: 'qpk',
+    bundleVersion: 1,
+    buildNumber: 'b1',
+    locales: ['default'],
+    defaultLocale: 'default',
+    assets: {},
+    runtimePackage: { id, version: '1.0.0' },
+  }))
+  const bytes = new Uint8Array(32 + manifest.length)
+  const view = new DataView(bytes.buffer)
+  view.setUint32(0, 0x51504B00, false)
+  view.setUint32(4, 1, true)
+  view.setUint32(12, 32, true)
+  view.setBigUint64(16, 32n, true)
+  view.setBigUint64(24, BigInt(manifest.length), true)
+  bytes.set(manifest, 32)
+  return bytes
+}

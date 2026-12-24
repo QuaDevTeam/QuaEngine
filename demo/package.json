@@ -28,6 +28,7 @@
     "test:ui": "node scripts/ui-review.mjs",
     "test:quit": "node scripts/quit-smoke.mjs",
     "test:navigation": "node scripts/navigation-smoke.mjs",
+    "test:runtime-packages": "node scripts/runtime-package-smoke.mjs",
     "test:backlog": "node --experimental-strip-types --test scripts/backlog-policy.test.mjs",
     "test:blur": "node scripts/blur-smoke.mjs",
     "test:cocos:opening": "node scripts/cocos-opening-smoke.mjs",

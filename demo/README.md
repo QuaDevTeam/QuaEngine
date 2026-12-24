@@ -47,6 +47,8 @@ pnpm dev:native
 
 Web 故事与 UI 冒烟回归：先运行 `pnpm --filter demo exec vite preview --port 4178`，再运行 `pnpm --filter demo test:story`。需要仓库的 Playwright 和本机 Chrome；可用 `QUA_STORY_URL` 指定预览地址。脚本检查开场推进、刷新读档、标题续读、覆盖确认、回看与不同窗口尺寸；结果位于 `.generated/qa/story/`。此命令不证明全部分支和结局通过。
 
+运行时资源包的浏览器回归：`pnpm --filter demo test:runtime-packages`。它自行构建一个小型生产站点和多个已签名资源包，在 Chrome 中检查拒绝未签名或被改动的包、包内剧情与图层、存档在新版本中继续、热升级、移除后恢复背景，以及同源模块校验；报告位于 `.generated/qa/runtime-package/`。
+
 旧 `assets:generate` / `assets:regenerate*` 命令已移除。首批角色参考及背景提示词已经整理为 [.agents/prologue-art.json](.agents/prologue-art.json)。用户已要求所有图片后续统一制作，当前不再等待生成方式确认。没有新生成图片，也未注册计划中的素材路径。
 
 `pnpm native:e2e` 仍要求正式美术、声音、图库及原生端完整演出，当前文字回归不能替代该门禁。统一制作媒体并接入后，更新真实选项与断言并运行该命令，不能删掉交互检查。

@@ -1,11 +1,16 @@
 export {
   AcpJsonRpcClient,
+  AcpResponseError,
+  AcpTurnTimeoutError,
   createScopedWorkspaceFsGatekeeper,
 } from './acp-client'
 export type {
   AcpClientOptions,
   AcpInitializeResult,
   AcpNewSessionParams,
+  AcpPermissionHandler,
+  AcpPermissionOption,
+  AcpPermissionRequest,
   AcpPromptContentBlock,
   AcpPromptResult,
   AcpSessionUpdateNotification,
@@ -51,6 +56,7 @@ export type {
   DraftDiagnostic,
   DraftDiagnosticStage,
   DryRunMigrationTestInput,
+  DryRunStoryInputs,
   DryRunVerificationResult,
   GenerativeContextSnapshot,
   LocalDeviceP384SignerOptions,

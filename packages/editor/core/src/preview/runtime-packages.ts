@@ -216,7 +216,8 @@ export async function executeRuntimePackageCommand(
     case 'load': {
       if (request.bytesBase64) {
         const bytes = decodeBase64(request.bytesBase64)
-        await engine.loadRuntimePackageFromBytes(bytes, request.bundleName || 'editor-hotload.qpk', {
+        await engine.loadRuntimePackageFromBytes(bytes, 'editor-hotload.qpk', {
+          bundleName: request.bundleName,
           activate: request.activate ?? true,
         })
       }

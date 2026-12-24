@@ -1,10 +1,11 @@
 import type { NativeUiSurfaceProjection } from '@quajs/quaui/runtime'
-import type { DryRunGuestInput, DryRunGuestResult } from './dry-run-contract'
+import type { DryRunGuestInput, DryRunGuestResult, DryRunPackageBytes, GuestModuleName } from './dry-run-contract'
 import type { DraftDiagnostic } from './types'
-import { base64UrlDecode } from '@quajs/assets'
 import { createMemoryAssetsAdapter } from '@quajs/assets-memory'
+import * as CharacterModule from '@quajs/character'
 import * as QuaEngineModule from '@quajs/engine'
-import { LogicToRenderEvents, QuaEngine, RenderToLogicEvents } from '@quajs/engine'
+import { initEngine, LogicToRenderEvents, QuaEngine, RenderToLogicEvents } from '@quajs/engine'
+import * as StoryGraphModule from '@quajs/plugin-story-graph'
 import { StoryGraphPlugin } from '@quajs/plugin-story-graph'
 import * as UiSurfaceModule from '@quajs/plugin-ui-surface'
 import { UiSurfacePlugin } from '@quajs/plugin-ui-surface'
@@ -12,38 +13,46 @@ import * as QuaUiModule from '@quajs/quaui'
 import * as QuaUiJsxRuntime from '@quajs/quaui/jsx-runtime'
 import * as QuaUiRuntime from '@quajs/quaui/runtime'
 import { createWebRuntimeModuleLoader } from '@quajs/security-web'
+import { hostSha256, progress } from './dry-run-environment'
+import { createHostModuleStubs } from './dry-run-host-modules'
+import { createCallbackProbes } from './dry-run-probes'
+import { describeError, probeStory } from './dry-run-story'
 import { validateUiSurfaceForWgpu } from './surface-validation'
-import './dry-run-environment'
 
-export async function run(input: DryRunGuestInput): Promise<DryRunGuestResult> {
+export async function run(input: DryRunGuestInput, bytes: DryRunPackageBytes<ArrayBuffer>): Promise<DryRunGuestResult> {
   const draft = input.manifest
   const options = input
   const diagnostics: DraftDiagnostic[] = []
   const surfacesTested: string[] = []
+  let scriptsTested: string[] = []
+  let scenesTested: string[] = []
   const migrationScopes: Record<string, unknown> = {}
   let callbacksProbed = 0
   let saveLoadVerified = false
   let rollbackVerified = false
   let upgradeVerified = false
   // Stage 5: Headless QuaEngine Dry-Run
-  const sharedModules: Record<string, Record<string, unknown>> = {
-    '@quajs/engine': QuaEngineModule as unknown as Record<string, unknown>,
-    '@quajs/quaui': QuaUiModule as unknown as Record<string, unknown>,
-    '@quajs/quaui/runtime': QuaUiRuntime as unknown as Record<string, unknown>,
-    '@quajs/quaui/jsx-runtime': QuaUiJsxRuntime as unknown as Record<string, unknown>,
-    '@quajs/plugin-ui-surface': UiSurfaceModule as unknown as Record<string, unknown>,
+  const guestModules: Record<GuestModuleName, object> = {
+    '@quajs/character': CharacterModule,
+    '@quajs/engine': QuaEngineModule,
+    '@quajs/plugin-story-graph': StoryGraphModule,
+    '@quajs/plugin-ui-surface': UiSurfaceModule,
+    '@quajs/quaui': QuaUiModule,
+    '@quajs/quaui/jsx-runtime': QuaUiJsxRuntime,
+    '@quajs/quaui/runtime': QuaUiRuntime,
   }
+  const hostModules = createHostModuleStubs(input.hostModules)
   const uiSurfacePlugin = new UiSurfacePlugin()
   const storyGraphPlugin = new StoryGraphPlugin()
   const moduleLoader = createWebRuntimeModuleLoader({
     moduleUrlMode: 'data-url',
     allowBlobFallback: true,
-    sharedModules,
+    sharedModules: { ...hostModules.modules, ...guestModules as Record<string, Record<string, unknown>> },
   })
-  const engine = new QuaEngine({
-    isolated: true,
+  // The game's singleton, because draft code may use the global engine helpers.
+  const engine = QuaEngine.getInstance({
     assets: {
-      adapter: createMemoryAssetsAdapter(),
+      adapter: { ...createMemoryAssetsAdapter(), crypto: { sha256: hostSha256 } },
     },
     runtimeModuleLoader: moduleLoader,
     trustPolicy: {
@@ -86,23 +95,26 @@ export async function run(input: DryRunGuestInput): Promise<DryRunGuestResult> {
   }
 
   try {
-    await engine.init()
+    await initEngine()
+    CharacterModule.configureCharacterRuntime({ engine })
     engine.getPipeline().on(LogicToRenderEvents.RUNTIME_PACKAGE_FAULT, faultListener)
     await engine.use(storyGraphPlugin)
     await engine.use(uiSurfacePlugin)
 
     // 5a. Mount & activate upstream packages first
-    for (const upstream of options.upstreamQpkBuffers || []) {
-      await engine.loadRuntimePackageFromBytes(base64UrlDecode(upstream.buffer), `${upstream.packageId}.qpk`, {
+    for (const [index, packageId] of (options.upstreamPackageIds || []).entries()) {
+      progress(`Upstream package "${packageId}"`)
+      await engine.loadRuntimePackageFromBytes(new Uint8Array(bytes.upstream[index]), `${packageId}.qpk`, {
         activate: true,
       })
     }
 
     // 5b. Either run atomic migration upgrade test (v1 -> v2) or normal fresh activation
-    if (options.migrationTest) {
+    progress('Package activation')
+    if (options.migrationTest && bytes.previous) {
       try {
         await engine.loadRuntimePackageFromBytes(
-          base64UrlDecode(options.migrationTest.previousQpkBuffer),
+          new Uint8Array(bytes.previous),
           `${draft.id}@prev.qpk`,
           { activate: true, suspendIfIncompatible: true },
         )
@@ -120,7 +132,7 @@ export async function run(input: DryRunGuestInput): Promise<DryRunGuestResult> {
             engine.setScopeState(scopeId, seedValue as any)
           }
         }
-        await engine.upgradeRuntimePackage(draft.id, base64UrlDecode(input.buffer))
+        await engine.upgradeRuntimePackage(draft.id, new Uint8Array(bytes.draft))
         for (const scope of engine.getScopeDescriptors())
           migrationScopes[scope.id] = engine.getScopeState(scope.id)
         upgradeVerified = diagnostics.every(d => d.stage !== 'migration-upgrade')
@@ -130,18 +142,19 @@ export async function run(input: DryRunGuestInput): Promise<DryRunGuestResult> {
           stage: 'migration-upgrade',
           severity: 'error',
           code: 'migration-upgrade-failed',
-          message: error instanceof Error ? error.message : String(error),
+          message: describeError(error),
         })
       }
     }
     else {
-      await engine.loadRuntimePackageFromBytes(base64UrlDecode(input.buffer), `${draft.id}.qpk`, {
+      await engine.loadRuntimePackageFromBytes(new Uint8Array(bytes.draft), `${draft.id}.qpk`, {
         activate: true,
       })
     }
 
     // 5c. Render every declared uiSurface (and host surfaces for slotTarget contributions) and validate for wgpu
     for (const surface of draft.uiSurfaces || []) {
+      progress(`UI surface "${surface.id}"`)
       try {
         if (surface.slotTarget) {
           // Verify slot contribution renders inside any upstream/registered host surface
@@ -164,12 +177,8 @@ export async function run(input: DryRunGuestInput): Promise<DryRunGuestResult> {
               continue
             diagnostics.push(...validateUiSurfaceForWgpu(proj, key))
             if (options.probeCallbacks !== false) {
-              for (const action of collectCallbackActions(proj.root)) {
-                await engine.getPipeline().emit(RenderToLogicEvents.UI_INTENT, {
-                  surfaceKey: key,
-                  action,
-                  payload: {},
-                })
+              for (const probe of createCallbackProbes(proj.root, key)) {
+                await engine.getPipeline().emit(RenderToLogicEvents.UI_INTENT, probe)
                 callbacksProbed += 1
               }
             }
@@ -200,13 +209,8 @@ export async function run(input: DryRunGuestInput): Promise<DryRunGuestResult> {
             requiredRuntimePackages: (overlay as any)?.requiredRuntimePackages,
           }))
           if (options.probeCallbacks !== false) {
-            const actionIds = collectCallbackActions(projection.root)
-            for (const action of actionIds) {
-              await engine.getPipeline().emit(RenderToLogicEvents.UI_INTENT, {
-                surfaceKey: expectedKey,
-                action,
-                payload: {},
-              })
+            for (const probe of createCallbackProbes(projection.root, expectedKey)) {
+              await engine.getPipeline().emit(RenderToLogicEvents.UI_INTENT, probe)
               callbacksProbed += 1
             }
           }
@@ -218,12 +222,13 @@ export async function run(input: DryRunGuestInput): Promise<DryRunGuestResult> {
           severity: 'error',
           code: 'surface-render-failed',
           file: surface.assetName,
-          message: `UI surface "${surface.id}" failed dry-run render: ${error instanceof Error ? error.message : String(error)}`,
+          message: `UI surface "${surface.id}" failed dry-run render: ${describeError(error)}`,
         })
       }
     }
 
     // 5d. Save / Load round-trip check
+    progress('Save/load check')
     try {
       await engine.saveToSlot('dry-run-slot-1', { name: 'Dry Run Check' })
       await engine.loadFromSlot('dry-run-slot-1', { force: true })
@@ -234,11 +239,12 @@ export async function run(input: DryRunGuestInput): Promise<DryRunGuestResult> {
         stage: 'dry-run',
         severity: 'error',
         code: 'save-load-failed',
-        message: `Save/Load dry-run failed: ${error instanceof Error ? error.message : String(error)}`,
+        message: `Save/Load dry-run failed: ${describeError(error)}`,
       })
     }
 
     // 5e. Rollback smoke check
+    progress('Rollback check')
     try {
       const scopeId = 'qua-dry-run/rollback-probe'
       engine.defineScope(scopeId, { initialState: { value: 0 } })
@@ -256,11 +262,25 @@ export async function run(input: DryRunGuestInput): Promise<DryRunGuestResult> {
         stage: 'dry-run',
         severity: 'error',
         code: 'rollback-check-failed',
-        message: `Rollback dry-run failed: ${error instanceof Error ? error.message : String(error)}`,
+        message: `Rollback dry-run failed: ${describeError(error)}`,
       })
     }
 
-    // 5f. Clean teardown / unload check (if package was loaded)
+    // 5f. Run every declared script and scene
+    if (engine.getRuntimePackages().some(pkg => pkg.id === draft.id && pkg.state === 'active')) {
+      const story = await probeStory({
+        engine,
+        input,
+        diagnostics,
+        progress,
+        takeHostValueUsage: hostModules.takeValueUsage,
+      })
+      scriptsTested = story.scriptsTested
+      scenesTested = story.scenesTested
+    }
+
+    // 5g. Clean teardown / unload check (if package was loaded)
+    progress('Package unload')
     if (engine.getRuntimePackages().some(pkg => pkg.id === draft.id)) {
       try {
         await engine.unloadRuntimePackage(draft.id, { force: true })
@@ -270,7 +290,7 @@ export async function run(input: DryRunGuestInput): Promise<DryRunGuestResult> {
           stage: 'dry-run',
           severity: 'error',
           code: 'unload-failed',
-          message: `Unload dry-run failed: ${error instanceof Error ? error.message : String(error)}`,
+          message: `Unload dry-run failed: ${describeError(error)}`,
         })
       }
     }
@@ -289,7 +309,7 @@ export async function run(input: DryRunGuestInput): Promise<DryRunGuestResult> {
       stage: 'dry-run',
       severity: 'error',
       code: 'dry-run-exception',
-      message: error instanceof Error ? error.message : String(error),
+      message: describeError(error),
     })
   }
   finally {
@@ -318,49 +338,13 @@ export async function run(input: DryRunGuestInput): Promise<DryRunGuestResult> {
     diagnostics,
     migrationScopes,
     surfacesTested,
+    scriptsTested,
+    scenesTested,
     callbacksProbed,
     saveLoadVerified,
     rollbackVerified,
     upgradeVerified,
   }
-}
-
-function collectCallbackActions(node: any): string[] {
-  const actions: string[] = []
-  const seen = new Set<string>()
-  const pushAction = (intent: any) => {
-    const action = intent?.action
-    if (typeof action === 'string' && action.startsWith('cb.') && !seen.has(action)) {
-      seen.add(action)
-      actions.push(action)
-    }
-  }
-  const visit = (current: any) => {
-    if (!current || typeof current !== 'object')
-      return
-    pushAction(current.intent)
-    if (current.events && typeof current.events === 'object') {
-      for (const evIntent of Object.values(current.events)) {
-        pushAction(evIntent)
-      }
-    }
-    if (current.control && typeof current.control === 'object') {
-      pushAction(current.control.change)
-      pushAction(current.control.submit)
-      if (Array.isArray(current.control.options)) {
-        for (const opt of current.control.options) {
-          pushAction(opt?.intent)
-        }
-      }
-    }
-    if (Array.isArray(current.children)) {
-      for (const child of current.children) {
-        visit(child)
-      }
-    }
-  }
-  visit(node)
-  return actions
 }
 
 export { advanceTimer } from './dry-run-environment'

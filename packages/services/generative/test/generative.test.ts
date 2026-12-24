@@ -1,8 +1,6 @@
-import type { AcpStreamTransport, JsonRpcMessage } from '../src'
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PassThrough } from 'node:stream'
 import { createMemoryAssetsAdapter } from '@quajs/assets-memory'
 import { QuaEngine } from '@quajs/engine'
 import { buildHostSdkArtifact, buildRuntimePackageBuffer, generateP384KeyPair, verifyQpkBuffer } from '@quajs/quack'
@@ -17,101 +15,7 @@ import {
   validateUiSurfaceForWgpu,
   verifyDraftInMemory,
 } from '../src'
-
-/**
- * In-memory ACP JSON-RPC 2.0 loopback agent for deterministic E2E testing.
- */
-function createLoopbackAcpAgent(
-  onPrompt: (input: {
-    sessionId: string
-    promptText: string
-    callClient: (method: string, params?: unknown) => Promise<unknown>
-    notifyUpdate: (update: Record<string, unknown>) => void
-  }) => Promise<void>,
-): AcpStreamTransport {
-  const clientToAgent = new PassThrough()
-  const agentToClient = new PassThrough()
-  let buf = ''
-  let nextReverseId = 1000
-  const reversePending = new Map<number | string, { resolve: (v: unknown) => void, reject: (e: Error) => void }>()
-
-  const sendToClient = (msg: JsonRpcMessage) => {
-    agentToClient.write(`${JSON.stringify(msg)}\n`)
-  }
-
-  const callClient = (method: string, params?: unknown) => {
-    const id = nextReverseId++
-    return new Promise<unknown>((resolve, reject) => {
-      reversePending.set(id, { resolve, reject })
-      sendToClient({ jsonrpc: '2.0', id, method, params })
-    })
-  }
-
-  clientToAgent.setEncoding('utf8')
-  clientToAgent.on('data', (chunk: string) => {
-    buf += chunk
-    let idx = buf.indexOf('\n')
-    while (idx !== -1) {
-      const line = buf.slice(0, idx).trim()
-      buf = buf.slice(idx + 1)
-      if (line) {
-        const msg = JSON.parse(line) as any
-        if ('id' in msg && !('method' in msg)) {
-          const entry = reversePending.get(msg.id)
-          if (entry) {
-            reversePending.delete(msg.id)
-            if (msg.error)
-              entry.reject(new Error(msg.error.message))
-            else entry.resolve(msg.result)
-          }
-        }
-        else if (msg.method === 'initialize') {
-          sendToClient({
-            jsonrpc: '2.0',
-            id: msg.id,
-            result: { protocolVersion: 1, agentInfo: { name: 'loopback-acp', version: '1.0.0' } },
-          })
-        }
-        else if (msg.method === 'session/new') {
-          sendToClient({
-            jsonrpc: '2.0',
-            id: msg.id,
-            result: { sessionId: 'acp-sess-1' },
-          })
-        }
-        else if (msg.method === 'session/prompt') {
-          const sessionId = String(msg.params?.sessionId || 'acp-sess-1')
-          const promptText = (msg.params?.prompt || []).map((b: any) => b.text || '').join('\n')
-          void onPrompt({
-            sessionId,
-            promptText,
-            callClient,
-            notifyUpdate(update) {
-              sendToClient({
-                jsonrpc: '2.0',
-                method: 'session/update',
-                params: { sessionId, update },
-              })
-            },
-          }).then(
-            () => sendToClient({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }),
-            error => sendToClient({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: error instanceof Error ? error.message : String(error) } }),
-          )
-        }
-      }
-      idx = buf.indexOf('\n')
-    }
-  })
-
-  return {
-    input: agentToClient,
-    output: clientToAgent,
-    close() {
-      clientToAgent.end()
-      agentToClient.end()
-    },
-  }
-}
+import { createLoopbackAcpAgent } from './loopback-agent'
 
 describe('@quajs/generative ACP + MCP pipeline', () => {
   it('enforces player-safe zero-source-disclosure context extraction and scoped fs/* gatekeeper', async () => {
@@ -407,7 +311,7 @@ describe('@quajs/generative ACP + MCP pipeline', () => {
           const parsedCtx = JSON.parse(ctxRes.content)
           expect(parsedCtx.projectContext.migrationSource.previousVersion).toBe('1.0.0')
           expect(parsedCtx.projectContext.migrationSource.sourceSnapshot.files['plugins/craft.ts']).toContain('CraftStateV1')
-          expect(parsedCtx.projectContext.migrationSource.mediaPaths).toContain('images/crest.png')
+          expect(parsedCtx.projectContext.migrationSource.retainedAssetPaths).toContain('images/crest.png')
           await callClient('fs/write_text_file', { path: 'badge.svg', content: '<svg id="updated"/>' })
 
           await callClient('fs/write_text_file', {

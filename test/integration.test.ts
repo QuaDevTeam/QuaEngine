@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { QuaAssets } from '@quajs/assets'
+import { MemoryAssetStorage, QuaAssets } from '@quajs/assets'
 import { createMemoryAssetsAdapter } from '@quajs/assets-memory'
+import { createWebAssetsAdapter } from '@quajs/assets-web'
 import { defineConfig, QuackBundler } from '@quajs/quack'
 import { createMockAssets, createMockQPKBundle, createTestAssetDirectory } from './utils'
 
@@ -47,6 +48,28 @@ describe('Integration: Quack to QuaAssets workflow', () => {
       state: 'loaded',
       assetCount: 6,
     })
+    expect(await quaAssets.getJSON('data', 'data.json')).toEqual({
+      version: '1.0',
+      name: 'test-game',
+    })
+
+    await quaAssets.cleanup()
+  })
+
+  it('loads a QPK bundle with the default compression in the web adapter', async () => {
+    const { filename, bytes } = await buildQuackBundle({})
+    const quaAssets = new QuaAssets({
+      endpoint: 'https://cdn.example.com',
+      adapter: createWebAssetsAdapter({
+        fetcher: async () => new Response(bytes),
+        storage: new MemoryAssetStorage(),
+      }),
+      locale: 'default',
+    })
+
+    await quaAssets.initialize()
+    await quaAssets.loadBundle(filename)
+
     expect(await quaAssets.getJSON('data', 'data.json')).toEqual({
       version: '1.0',
       name: 'test-game',
@@ -132,7 +155,7 @@ describe('Integration: Quack to QuaAssets workflow', () => {
     await quaAssets.cleanup()
   })
 
-  async function buildQuackBundle(): Promise<{
+  async function buildQuackBundle(compression: { algorithm?: 'none' } = { algorithm: 'none' }): Promise<{
     filename: string
     bytes: Uint8Array
     stats: Awaited<ReturnType<QuackBundler['bundle']>>
@@ -143,9 +166,7 @@ describe('Integration: Quack to QuaAssets workflow', () => {
       source: assetsDir,
       output: join(outputDir, 'test-bundle.qpk'),
       format: 'qpk',
-      compression: {
-        algorithm: 'none',
-      },
+      compression,
       versioning: {
         bundleVersion: 1,
         buildNumber: 'integration-test-001',

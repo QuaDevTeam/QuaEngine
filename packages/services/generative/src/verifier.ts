@@ -9,6 +9,7 @@ import { buildRuntimePackageBuffer } from '@quajs/quack'
 import { analyzeQssSource } from '@quajs/quaui/runtime'
 import ts from 'typescript'
 import { runIsolatedDryRun } from './dry-run-isolate'
+import { scanModuleImports } from './module-imports'
 
 export { validateUiSurfaceForWgpu } from './surface-validation'
 
@@ -18,18 +19,27 @@ export { validateUiSurfaceForWgpu } from './surface-validation'
  * 2. Static QSS analysis via QuaUI `analyzeQssSource`
  * 3. Project custom validation hooks (`ProjectValidationHook[]`)
  * 4. In-memory Quack build & gatekeeper (`buildRuntimePackageBuffer`)
- * 5. Headless `QuaEngine` Dry-Run (mount upstream -> activate/upgrade -> render every `uiSurface` -> wgpu validate -> probe callbacks -> Save/Load/Rollback -> unload)
+ * 5. Headless `QuaEngine` Dry-Run (mount upstream -> activate/upgrade -> render every `uiSurface` -> wgpu validate -> probe callbacks -> Save/Load/Rollback -> run every script step and scene -> unload)
  */
 export async function verifyDraftInMemory(
   draft: RuntimePackageDraft,
   options: VerifyDraftOptions = {},
 ): Promise<DryRunVerificationResult> {
   const diagnostics: DraftDiagnostic[] = []
-  const surfacesTested: string[] = []
-  const callbacksProbed = 0
-  const saveLoadVerified = false
-  const rollbackVerified = false
-  const upgradeVerified = false
+  const unverified = {
+    surfacesTested: [],
+    scriptsTested: [],
+    scenesTested: [],
+    callbacksProbed: 0,
+    saveLoadVerified: false,
+    rollbackVerified: false,
+    upgradeVerified: false,
+  }
+
+  // Drafts can come from an agent as plain JSON.
+  const malformed = findMalformedFiles(draft)
+  if (malformed.length > 0)
+    return { ok: false, diagnostics: malformed, ...unverified }
 
   // Stage 1: Static TypeScript check in virtual filesystem
   if (!options.skipStaticTypecheck) {
@@ -85,15 +95,7 @@ export async function verifyDraftInMemory(
   }
 
   if (diagnostics.some(d => d.severity === 'error')) {
-    return {
-      ok: false,
-      diagnostics,
-      surfacesTested,
-      callbacksProbed,
-      saveLoadVerified,
-      rollbackVerified,
-      upgradeVerified,
-    }
+    return { ok: false, diagnostics, ...unverified }
   }
 
   // Stage 4: In-memory QPK build & Quack gatekeeper
@@ -101,6 +103,14 @@ export async function verifyDraftInMemory(
   try {
     built = await buildRuntimePackageBuffer({
       ...draft,
+      // The host decides what its decorators mean, so its contract wins over the draft's mappings.
+      baseDecorators: {
+        ...draft.baseDecorators,
+        ...Object.fromEntries((options.hostSdk?.quascriptDecorators || []).map(decorator => [
+          decorator.name.replace(/^@/, ''),
+          { function: decorator.helper, module: decorator.module },
+        ])),
+      },
       signing: undefined,
       baseAssetPaths: options.baseAssetPaths ?? draft.baseAssetPaths,
       validate: true,
@@ -122,20 +132,15 @@ export async function verifyDraftInMemory(
       code: 'build-failed',
       message: error instanceof Error ? error.message : String(error),
     })
-    return {
-      ok: false,
-      diagnostics,
-      surfacesTested,
-      callbacksProbed,
-      saveLoadVerified,
-      rollbackVerified,
-      upgradeVerified,
-    }
+    return { ok: false, diagnostics, ...unverified }
   }
+
+  const imports = scanModuleImports(built.runtimePackage, built.assets, draft, options)
+  if (imports.diagnostics.length > 0)
+    return { ok: false, diagnostics: [...diagnostics, ...imports.diagnostics], built, ...unverified }
 
   try {
     const result = await runIsolatedDryRun({
-      buffer: built.buffer.toString('base64'),
       manifest: built.runtimePackage,
       hostSdk: options.hostSdk && {
         gameVersion: options.hostSdk.gameVersion,
@@ -143,15 +148,15 @@ export async function verifyDraftInMemory(
         hostContractVersion: options.hostSdk.hostContractVersion,
         pluginContracts: options.hostSdk.pluginContracts,
       },
+      hostModules: imports.hostModules,
       probeCallbacks: options.probeCallbacks,
-      upstreamQpkBuffers: options.upstreamQpkBuffers?.map(pkg => ({
-        packageId: pkg.packageId,
-        buffer: Buffer.from(pkg.buffer).toString('base64'),
-      })),
-      migrationTest: options.migrationTest && {
-        previousQpkBuffer: Buffer.from(options.migrationTest.previousQpkBuffer).toString('base64'),
-        seedScopes: options.migrationTest.seedScopes,
-      },
+      storyInputs: options.storyInputs,
+      upstreamPackageIds: options.upstreamQpkBuffers?.map(pkg => pkg.packageId),
+      migrationTest: options.migrationTest && { seedScopes: options.migrationTest.seedScopes },
+    }, {
+      draft: built.buffer,
+      upstream: options.upstreamQpkBuffers?.map(pkg => pkg.buffer) || [],
+      previous: options.migrationTest?.previousQpkBuffer,
     })
     diagnostics.push(...result.diagnostics)
     if (result.upgradeVerified && options.migrationTest?.verifyScopes) {
@@ -170,7 +175,7 @@ export async function verifyDraftInMemory(
       code: 'dry-run-exception',
       message: error instanceof Error ? error.message : String(error),
     })
-    return { ok: false, diagnostics, built, surfacesTested, callbacksProbed, saveLoadVerified, rollbackVerified, upgradeVerified }
+    return { ok: false, diagnostics, built, ...unverified }
   }
 }
 
@@ -274,11 +279,37 @@ declare module '@quajs/engine' {
   export type EnginePlugin = any;
   export function createGameStep(uuid: string, run: (ctx: any) => void | Promise<void>, metadata?: Record<string, unknown>): any;
 }
+declare module '@quajs/character' {
+  export function speakWithEngine(engine: any, character: any, text: any, options?: any): Promise<void>;
+  export function narrateWithEngine(engine: any, text: any, options?: any): Promise<void>;
+  export function showWithEngine(engine: any, character: any, options?: any): Promise<void>;
+  export function hideWithEngine(engine: any, character: any): Promise<void>;
+  export function hideAllCharactersWithEngine(engine: any): Promise<void>;
+  export function moveWithEngine(engine: any, character: any, position: any): Promise<void>;
+  export function expressionWithEngine(engine: any, character: any, expression?: string): Promise<void>;
+  export function spriteWithEngine(engine: any, character: any, sprite?: string): Promise<void>;
+}
 declare module '@quajs/plugin-story-graph' {
   export function setStoryMetadataWithEngine(engine: any, metadata: Record<string, unknown>): Promise<void>;
   export function emitStoryEventWithEngine(engine: any, event: string, payload?: unknown): Promise<void>;
 }
 `
+
+function findMalformedFiles(draft: RuntimePackageDraft): DraftDiagnostic[] {
+  const report = (message: string, file?: string): DraftDiagnostic => ({
+    stage: 'build',
+    severity: 'error',
+    code: 'invalid-draft',
+    ...(file !== undefined ? { file } : {}),
+    message,
+  })
+  const files: unknown = draft.files ?? {}
+  if (typeof files !== 'object' || Array.isArray(files))
+    return [report('"files" must be an object that maps each path to its content.')]
+  return Object.entries(files as object)
+    .filter(([, content]) => typeof content !== 'string' && !(content instanceof Uint8Array))
+    .map(([file]) => report(`The content of "${file}" must be a string or a Uint8Array.`, file))
+}
 
 function runVirtualTypecheck(
   draft: RuntimePackageDraft,

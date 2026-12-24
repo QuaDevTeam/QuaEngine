@@ -73,6 +73,7 @@ export type DraftDiagnosticStage
     | 'dry-run'
     | 'wgpu-validate'
     | 'migration-upgrade'
+    | 'agent'
 
 export interface DraftDiagnostic {
   stage: DraftDiagnosticStage
@@ -140,6 +141,12 @@ export interface DryRunMigrationTestInput {
   verifyScopes?: (scopes: Record<string, unknown>) => string[] | Promise<string[]>
 }
 
+/** Values the game passes to scripts and scenes that cannot run without them, keyed by manifest id. */
+export interface DryRunStoryInputs {
+  scripts?: Record<string, unknown>
+  scenes?: Record<string, Record<string, unknown>>
+}
+
 export interface VerifyDraftOptions {
   hostSdk?: HostSdkArtifact
   context?: GenerativeContextSnapshot
@@ -152,6 +159,8 @@ export interface VerifyDraftOptions {
   validationHooks?: readonly ProjectValidationHook[]
   probeCallbacks?: boolean
   migrationTest?: DryRunMigrationTestInput
+  /** Script scopes and scene states used when the dry run executes the story. */
+  storyInputs?: DryRunStoryInputs
   /** Additional ambient module declarations keyed by virtual path. */
   extraAmbientDts?: Record<string, string>
   /** Skip TypeScript semantic checking if caller only wants runtime Dry-Run (default: false). */
@@ -163,6 +172,9 @@ export interface DryRunVerificationResult {
   diagnostics: DraftDiagnostic[]
   built?: BuildRuntimePackageResult
   surfacesTested: string[]
+  /** Scripts and scenes the dry run executed. Warnings name the parts that depend on the real game. */
+  scriptsTested: string[]
+  scenesTested: string[]
   callbacksProbed: number
   saveLoadVerified: boolean
   rollbackVerified: boolean
