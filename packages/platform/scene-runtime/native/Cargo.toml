@@ -7,11 +7,11 @@ repository = "https://github.com/QuaDevTeam/QuaEngine"
 description = "JavaScript VM shared by the QuaEngine hosts of game engines"
 
 [features]
-default = ["quickjs"]
+default = [ "quickjs" ]
 # Runs `runtime.js`. Works wherever a C compiler does.
-quickjs = ["dep:rquickjs"]
+quickjs = [ "dep:rquickjs" ]
 # Runs `runtime.hbc` and needs the pinned Hermes SDK. Takes precedence over `quickjs`.
-hermes = ["dep:quajs_hermes"]
+hermes = [ "dep:quajs_hermes" ]
 
 [dependencies]
 quajs_hermes = { path = "../../../native/crates/quajs_hermes", optional = true }

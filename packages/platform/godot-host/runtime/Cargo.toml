@@ -8,10 +8,10 @@ license = "Apache-2.0"
 crate-type = [ "cdylib" ]
 
 [features]
-default = ["quickjs"]
-quickjs = ["quajs_scene_vm/quickjs"]
+default = [ "quickjs" ]
+quickjs = [ "quajs_scene_vm/quickjs" ]
 # Runs Hermes bytecode instead of JavaScript source.
-hermes = ["quajs_scene_vm/hermes"]
+hermes = [ "quajs_scene_vm/hermes" ]
 
 [dependencies]
 godot = { version = "=0.5.5", default-features = false, features = [ "api-4-7" ] }
