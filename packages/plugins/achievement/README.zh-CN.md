@@ -30,7 +30,9 @@ await engine.init()
 - 成就定义与分组保存在插件运行时状态中。
 - 玩家进度保存在 `QuaStore` 的档案快照中，键前缀为 `@quajs/plugin-achievement:profile:<profileId>`。
 - 档案进度独立于剧情存档/读档与回滚流程。
-- 卸载运行时包会移除该包归属的成就定义，但会保留玩家的档案解锁记录。
+- 如果已保存的档案无法读取，插件会报告错误并重试，在档案成功加载或调用 `resetProfile()` 之前不会写入。
+- 卸载运行时包会移除该包归属的成就定义，但会保留玩家的档案解锁记录。资源包被禁用或休眠期间定义保持注册，升级时由新版本的定义替换。
+- 解锁与进度按成就 id 保存，因此每个成就或分组 id 只有一个所有者。资源包注册的 id 若已属于宿主或其他资源包，会抛出错误，且该次调用不会注册任何内容。要向宿主分组添加成就，请直接引用其 `groupId`，不要重复注册分组。宿主可以重新定义任意 id。
 - 隐藏成就在渲染器投影中默认保持隐藏，除非面板或筛选条件显式请求包含隐藏项。
 
 ## 注册成就定义
@@ -72,7 +74,7 @@ await achievement.registerDefinitions({
 ```ts
 await achievement.unlockAchievement('first-contact', { source: 'story' })
 await achievement.incrementProgress('route-reader', 1)
-await achievement.incrementCounter('choices-made', 1)
+await achievement.incrementCounter('choices-made', 1) // 同时进行的多次累加都会计入。
 
 const unlocked = achievement.hasAchievement('first-contact')
 const profile = achievement.getProfile()

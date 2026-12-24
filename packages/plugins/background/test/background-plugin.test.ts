@@ -2,6 +2,7 @@ import type { EngineContext, QuaEngineInterface } from '@quajs/engine'
 import { pauseAnimationWithEngine, resumeAnimationWithEngine, seekAnimationWithEngine, waitAnimationWithEngine } from '@quajs/plugin-animation'
 import { createViewLayoutProjection, emitRenderToLogic, LogicToRenderEvents, onLogicToRender, projectBackground, RenderToLogicEvents, resolveBackgroundLayers } from '@quajs/render-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { removeRuntimePackageFromBackground } from '../../../core/engine/src/core/runtime-provenance'
 import { Pipeline } from '../../../core/pipeline/src'
 import {
   addBackgroundLayerWithEngine,
@@ -770,6 +771,9 @@ function createEngine(): QuaEngineInterface {
     getStore: vi.fn(() => store),
     setBackgroundProjection: vi.fn(async (next) => {
       background = next
+    }),
+    clearRuntimePackageBackground: vi.fn(async (packageId) => {
+      background = background && removeRuntimePackageFromBackground(background, packageId)
     }),
     setAnimationProjection: vi.fn(async (animation) => {
       animations = [

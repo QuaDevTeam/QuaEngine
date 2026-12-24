@@ -1,4 +1,4 @@
-import type { ChoiceIntent, EngineContext, JumpOptions, QuaEngineInterface, StoryPoint } from '@quajs/engine'
+import type { ChoiceIntent, EngineContext, JumpOptions, LoadLifecycleContext, QuaEngineInterface, StoryPoint } from '@quajs/engine'
 import { BaseEnginePlugin, LogicToRenderEvents, RenderToLogicEvents } from '@quajs/engine'
 import { storyGraphDecoratorMappings } from './decorators'
 
@@ -148,9 +148,25 @@ export interface StoryCursor {
   updatedAt: number
 }
 
+/** Story point details and chapter select settings recorded while the story ran. */
+export interface StoryNodeRecord {
+  id: string
+  point: StoryPoint
+  chapterSelect?: StoryNodeChapterSelectOptions
+  metadata?: Readonly<Record<string, unknown>>
+}
+
+export interface StoryGraphRecord {
+  nodes: readonly StoryNodeRecord[]
+  edges: readonly StoryEdge[]
+}
+
 export interface StoryGraphProjection {
   revision: number
+  /** Registered graphs and package deltas with `recorded` applied on top. */
   graphs: Readonly<Record<string, StoryGraph>>
+  /** Changes made by story steps, kept apart so graphs can be rebuilt without losing them. */
+  recorded: Readonly<Record<string, StoryGraphRecord>>
   cursors: Readonly<Record<string, StoryCursor>>
   unlockedNodes: readonly string[]
   events: readonly StoryEventRecord[]
@@ -191,6 +207,11 @@ interface RuntimePackageGraphCleanup {
   changed: boolean
 }
 
+interface PendingStoryRestore {
+  kind: 'load' | 'rewind'
+  before: StoryGraphProjection
+}
+
 const runtimeStoryGraphDeltas = new WeakMap<object, RuntimeStoryGraphDeltaState>()
 
 export class StoryGraphPlugin extends BaseEnginePlugin {
@@ -200,6 +221,7 @@ export class StoryGraphPlugin extends BaseEnginePlugin {
   readonly description = 'Story graph metadata, multi-lane cursors, events, and jump helpers'
   private disposers: Array<() => void> = []
   private unregisterStoryTargetResolver?: () => void
+  private pendingRestore?: PendingStoryRestore
 
   getProjection(): StoryGraphProjection {
     return getStoryGraphProjection(this.getEngine())
@@ -318,10 +340,39 @@ export class StoryGraphPlugin extends BaseEnginePlugin {
     }
   }
 
+  override async onBeforeRollback(ctx: EngineContext): Promise<void> {
+    this.pendingRestore = { kind: 'rewind', before: getStoryGraphProjection(ctx.engine) }
+  }
+
   override async onAfterRollback(ctx: EngineContext): Promise<void> {
-    const runtimeState = runtimeStoryGraphDeltas.get(runtimeStoryGraphDeltaKey(ctx.engine))
-    if (runtimeState) {
-      await rebuildRuntimeStoryGraphDeltas(ctx.engine, runtimeState)
+    await this.keepStoryHistory(ctx.engine)
+  }
+
+  override onBeforeLoad(ctx: LoadLifecycleContext): void {
+    this.pendingRestore = { kind: 'load', before: getStoryGraphProjection(ctx.engine) }
+  }
+
+  override async onAfterLoad(ctx: LoadLifecycleContext): Promise<void> {
+    await this.keepStoryHistory(ctx.engine)
+  }
+
+  // Loading a slot with a story point also runs the jump hooks, between the load hooks.
+  override async onBeforeJump(ctx: EngineContext): Promise<void> {
+    this.pendingRestore = {
+      kind: this.pendingRestore?.kind || 'rewind',
+      before: getStoryGraphProjection(ctx.engine),
+    }
+  }
+
+  override async onAfterJump(ctx: EngineContext): Promise<void> {
+    await this.keepStoryHistory(ctx.engine)
+  }
+
+  private async keepStoryHistory(engine: QuaEngineInterface): Promise<void> {
+    const pending = this.pendingRestore
+    this.pendingRestore = undefined
+    if (pending) {
+      await keepStoryHistoryWithEngine(engine, pending)
     }
   }
 
@@ -376,10 +427,10 @@ export async function registerStoryGraphWithEngine(
   await setStoryGraphProjection(engine, {
     ...projection,
     revision: projection.revision + 1,
-    graphs: {
+    graphs: applyStoryGraphRecords({
       ...projection.graphs,
       [normalizedGraph.id]: cloneStoryGraph(normalizedGraph),
-    },
+    }, pickStoryGraphRecord(projection.recorded, normalizedGraph.id)),
   })
 }
 
@@ -414,18 +465,32 @@ export async function registerStoryGraphDeltaWithEngine(
   if (options.packageId) {
     const runtimeState = getRuntimeStoryGraphDeltaState(engine)
     const packageDeltas = runtimeState.packageDeltas.get(options.packageId) || []
-    runtimeState.packageDeltas.set(options.packageId, [...packageDeltas, delta])
+    // A package registers its deltas again each time it activates.
+    runtimeState.packageDeltas.set(options.packageId, [...packageDeltas.filter(item => !delta.id || item.id !== delta.id), delta])
     await rebuildRuntimeStoryGraphDeltas(engine, runtimeState)
     return
   }
 
   const point = engine.getStoryPoint()
   const projection = getStoryGraphProjection(engine)
-  const graphs = applyStoryGraphDeltaToGraphMap(projection.graphs, delta, point)
+  const graphId = storyGraphDeltaGraphId(delta, point)
+  const recorded = delta.operation === 'remove'
+    ? omitStoryGraphRecord(projection.recorded, graphId)
+    : projection.recorded
+  const runtimeState = runtimeStoryGraphDeltas.get(runtimeStoryGraphDeltaKey(engine))
+  if (runtimeState) {
+    runtimeState.baseGraphs = applyStoryGraphDeltaToGraphMap(runtimeState.baseGraphs, delta, point)
+  }
   await setStoryGraphProjection(engine, {
     ...projection,
     revision: projection.revision + 1,
-    graphs,
+    graphs: runtimeState
+      ? composeRuntimeStoryGraphs(runtimeState, recorded, point)
+      : applyStoryGraphRecords(
+          applyStoryGraphDeltaToGraphMap(projection.graphs, delta, point),
+          pickStoryGraphRecord(recorded, graphId),
+        ),
+    recorded,
   })
 }
 
@@ -474,11 +539,15 @@ export async function removeRuntimePackageStoryGraphContentWithEngine(
 
   const projection = getStoryGraphProjection(engine)
   const cleanup = removeRuntimePackageContentFromGraphs(projection.graphs, packageId)
-  const cleaned = cleanRuntimePackageProjectionState({ ...projection, graphs: cleanup.graphs }, packageId, cleanup.graphs)
+  const cleaned = cleanRuntimePackageProjectionState(projection, packageId)
+  const recorded = removeStoryGraphRecordEdges(
+    cleaned.recorded,
+    difference(cleanup.removedNodeIds, getGraphNodeIds(cleanup.graphs)),
+  )
   const changed = cleanup.changed
     || Object.keys(cleaned.cursors).length !== Object.keys(projection.cursors).length
     || cleaned.events.length !== projection.events.length
-    || cleaned.unlockedNodes.length !== projection.unlockedNodes.length
+    || countStoryGraphRecords(recorded) !== countStoryGraphRecords(projection.recorded)
 
   if (!changed) {
     return
@@ -488,9 +557,49 @@ export async function removeRuntimePackageStoryGraphContentWithEngine(
     ...projection,
     revision: projection.revision + 1,
     graphs: cleanup.graphs,
+    recorded,
     cursors: cleaned.cursors,
-    unlockedNodes: cleaned.unlockedNodes,
     events: cleaned.events,
+  })
+}
+
+/**
+ * Restoring story state brings back an older projection. Put back the unlocks and recorded
+ * chapters the player already has, so only explicit calls such as `lockNode()` remove them.
+ */
+async function keepStoryHistoryWithEngine(
+  engine: QuaEngineInterface,
+  { kind, before }: PendingStoryRestore,
+): Promise<void> {
+  const restored = getStoryGraphProjection(engine)
+  const recorded = kind === 'load'
+    ? mergeStoryGraphRecords(restored.recorded, before.recorded)
+    : before.recorded
+  const point = engine.getStoryPoint()
+  const runtimeState = runtimeStoryGraphDeltas.get(runtimeStoryGraphDeltaKey(engine))
+  let graphs: Record<string, StoryGraph>
+  if (runtimeState) {
+    if (kind === 'load') {
+      runtimeState.baseGraphs = addMissingStoryGraphContent(
+        runtimeState.baseGraphs,
+        restored.graphs,
+        composeRuntimeStoryGraphs(runtimeState, {}, point),
+      )
+    }
+    graphs = composeRuntimeStoryGraphs(runtimeState, recorded, point)
+  }
+  else {
+    graphs = applyStoryGraphRecords(
+      kind === 'load' ? addMissingStoryGraphContent(before.graphs, restored.graphs) : before.graphs,
+      recorded,
+    )
+  }
+  await setStoryGraphProjection(engine, {
+    ...restored,
+    revision: Math.max(before.revision, restored.revision) + 1,
+    graphs,
+    recorded,
+    unlockedNodes: mergeStringLists(restored.unlockedNodes, before.unlockedNodes),
   })
 }
 
@@ -696,7 +805,7 @@ export async function recordChoiceEdgesWithEngine(
   const projection = getStoryGraphProjection(engine)
   const existingGraph = projection.graphs[graphId] || createImplicitGraph(graphId, point)
   const nextEdges = [...(existingGraph.edges || [])]
-  let changed = false
+  const recordedEdges: StoryEdge[] = []
 
   for (const choice of choices) {
     const edgeIntent = getChoiceEdgeIntent(choice?.metadata)
@@ -725,27 +834,17 @@ export async function recordChoiceEdgesWithEngine(
     else {
       nextEdges[existingIndex] = edge
     }
-    changed = true
+    recordedEdges.push(edge)
   }
 
-  if (!changed) {
+  if (recordedEdges.length === 0) {
     return
   }
 
-  const nextGraph: StoryGraph = {
-    ...existingGraph,
-    nodes: ensureChoiceEdgeNodes(existingGraph.nodes, point, nextEdges),
-    edges: nextEdges,
-  }
-
-  await setStoryGraphProjection(engine, {
-    ...projection,
-    revision: projection.revision + 1,
-    graphs: {
-      ...projection.graphs,
-      [graphId]: nextGraph,
-    },
-  })
+  const knownNodeIds = new Set(projection.graphs[graphId]?.nodes.map(node => node.id))
+  const placeholders = ensureChoiceEdgeNodes(existingGraph.nodes, point, nextEdges)
+    .filter(node => !knownNodeIds.has(node.id))
+  await recordStoryGraphChanges(engine, graphId, { nodes: [], edges: recordedEdges }, placeholders)
 }
 
 export async function resolveStoryTargetFromGraphWithEngine(
@@ -857,6 +956,7 @@ export function createInitialStoryGraphProjection(): StoryGraphProjection {
   return {
     revision: 0,
     graphs: {},
+    recorded: {},
     cursors: {},
     unlockedNodes: [],
     events: [],
@@ -877,6 +977,7 @@ function deriveStoryGraphProjection(
 ): StoryGraphProjection {
   const base = {
     ...projection,
+    recorded: projection.recorded || {},
     chapterSelect: projection.chapterSelect || { nodes: [] },
   }
   return {
@@ -988,42 +1089,175 @@ async function upsertStoryNodeWithEngine(
   metadata?: Record<string, unknown>,
   chapterSelect?: StoryNodeChapterSelectOptions,
 ): Promise<void> {
-  const graphId = point.storyId || 'default'
-  const nodeId = point.nodeId || point.stepId
+  await recordStoryGraphChanges(engine, point.storyId || 'default', {
+    nodes: [{
+      id: point.nodeId || point.stepId,
+      point,
+      chapterSelect: chapterSelect
+        ? normalizeChapterSelectOptions(chapterSelect, currentRuntimePackageId(engine))
+        : undefined,
+      metadata,
+    }],
+    edges: [],
+  })
+}
+
+/** `placeholders` stand in for choice targets until a graph or package delta defines them. */
+async function recordStoryGraphChanges(
+  engine: QuaEngineInterface,
+  graphId: string,
+  changes: StoryGraphRecord,
+  placeholders: readonly StoryNode[] = [],
+): Promise<void> {
   const projection = getStoryGraphProjection(engine)
-  const graph = projection.graphs[graphId] || createImplicitGraph(graphId, point)
-  const existingNode = graph.nodes.find(node => node.id === nodeId)
-  const node: StoryNode = {
-    ...(existingNode || createStoryNodeFromPoint(nodeId, point)),
-    point: {
-      ...(existingNode?.point || {}),
-      ...point,
-    },
-    laneId: point.laneId || existingNode?.laneId,
-    routeId: point.routeId || existingNode?.routeId,
-    timelineId: point.timelineId || existingNode?.timelineId,
-    protagonistId: point.protagonistId || existingNode?.protagonistId,
-    chapterId: point.chapterId || existingNode?.chapterId,
-    chapterSelect: chapterSelect
-      ? normalizeChapterSelectOptions(chapterSelect, currentRuntimePackageId(engine))
-      : existingNode?.chapterSelect,
-    metadata: metadata
-      ? { ...(existingNode?.metadata || {}), ...metadata }
-      : existingNode?.metadata,
+  const placeholderGraphs = placeholders.length > 0
+    ? { [graphId]: { ...createEmptyGraph(graphId), nodes: placeholders } }
+    : {}
+  const runtimeState = runtimeStoryGraphDeltas.get(runtimeStoryGraphDeltaKey(engine))
+  if (runtimeState) {
+    runtimeState.baseGraphs = addMissingStoryGraphContent(runtimeState.baseGraphs, placeholderGraphs)
   }
   await setStoryGraphProjection(engine, {
     ...projection,
     revision: projection.revision + 1,
-    graphs: {
-      ...projection.graphs,
-      [graphId]: {
-        ...graph,
-        nodes: graph.nodes.some(item => item.id === nodeId)
-          ? graph.nodes.map(item => item.id === nodeId ? node : item)
-          : [...graph.nodes, node],
-      },
-    },
+    graphs: applyStoryGraphRecords(
+      addMissingStoryGraphContent(projection.graphs, placeholderGraphs),
+      { [graphId]: changes },
+    ),
+    recorded: mergeStoryGraphRecords(projection.recorded, { [graphId]: changes }),
   })
+}
+
+function applyStoryGraphRecords(
+  graphs: Readonly<Record<string, StoryGraph>>,
+  recorded: Readonly<Record<string, StoryGraphRecord>>,
+): Record<string, StoryGraph> {
+  const next = { ...graphs }
+  for (const [graphId, record] of Object.entries(recorded)) {
+    const graph = next[graphId] || createEmptyGraph(graphId)
+    const nodes = new Map(graph.nodes.map(node => [node.id, node]))
+    for (const nodeRecord of record.nodes) {
+      nodes.set(nodeRecord.id, applyStoryNodeRecord(nodes.get(nodeRecord.id), nodeRecord))
+    }
+    next[graphId] = {
+      ...graph,
+      nodes: Array.from(nodes.values()),
+      edges: replaceById(graph.edges || [], record.edges),
+    }
+  }
+  return next
+}
+
+function applyStoryNodeRecord(existing: StoryNode | undefined, record: StoryNodeRecord): StoryNode {
+  const { point } = record
+  return {
+    ...(existing || createStoryNodeFromPoint(record.id, point)),
+    point: { ...existing?.point, ...point },
+    laneId: point.laneId || existing?.laneId,
+    routeId: point.routeId || existing?.routeId,
+    timelineId: point.timelineId || existing?.timelineId,
+    protagonistId: point.protagonistId || existing?.protagonistId,
+    chapterId: point.chapterId || existing?.chapterId,
+    chapterSelect: record.chapterSelect || existing?.chapterSelect,
+    metadata: record.metadata ? { ...existing?.metadata, ...record.metadata } : existing?.metadata,
+  }
+}
+
+function mergeStoryGraphRecords(
+  base: Readonly<Record<string, StoryGraphRecord>>,
+  changes: Readonly<Record<string, StoryGraphRecord>>,
+): Record<string, StoryGraphRecord> {
+  const next = { ...base }
+  for (const [graphId, change] of Object.entries(changes)) {
+    const nodes = new Map(next[graphId]?.nodes.map(node => [node.id, node]))
+    for (const node of change.nodes) {
+      const existing = nodes.get(node.id)
+      nodes.set(node.id, {
+        id: node.id,
+        point: { ...existing?.point, ...node.point },
+        chapterSelect: node.chapterSelect || existing?.chapterSelect,
+        metadata: node.metadata ? { ...existing?.metadata, ...node.metadata } : existing?.metadata,
+      })
+    }
+    next[graphId] = {
+      nodes: Array.from(nodes.values()),
+      edges: replaceById(next[graphId]?.edges || [], change.edges),
+    }
+  }
+  return next
+}
+
+function pickStoryGraphRecord(
+  recorded: Readonly<Record<string, StoryGraphRecord>>,
+  graphId: string,
+): Record<string, StoryGraphRecord> {
+  return recorded[graphId] ? { [graphId]: recorded[graphId] } : {}
+}
+
+function omitStoryGraphRecord(
+  recorded: Readonly<Record<string, StoryGraphRecord>>,
+  graphId: string,
+): Record<string, StoryGraphRecord> {
+  return Object.fromEntries(Object.entries(recorded).filter(([id]) => id !== graphId))
+}
+
+function filterStoryGraphRecords(
+  recorded: Readonly<Record<string, StoryGraphRecord>>,
+  keepNode: (node: StoryNodeRecord) => boolean,
+  keepEdge: (edge: StoryEdge) => boolean,
+): Record<string, StoryGraphRecord> {
+  return Object.fromEntries(Object.entries(recorded)
+    .map(([graphId, record]): [string, StoryGraphRecord] => [graphId, {
+      nodes: record.nodes.filter(keepNode),
+      edges: record.edges.filter(keepEdge),
+    }])
+    .filter(([, record]) => record.nodes.length > 0 || record.edges.length > 0))
+}
+
+function removeStoryGraphRecordEdges(
+  recorded: Readonly<Record<string, StoryGraphRecord>>,
+  nodeIds: ReadonlySet<string>,
+): Record<string, StoryGraphRecord> {
+  return filterStoryGraphRecords(recorded, () => true, edge => !nodeIds.has(edge.from) && !nodeIds.has(edge.to))
+}
+
+function countStoryGraphRecords(recorded: Readonly<Record<string, StoryGraphRecord>>): number {
+  return Object.values(recorded).reduce((count, record) => count + record.nodes.length + record.edges.length, 0)
+}
+
+/** Add nodes, edges and lanes from `candidates` whose ids `known` does not contain. */
+function addMissingStoryGraphContent(
+  graphs: Readonly<Record<string, StoryGraph>>,
+  candidates: Readonly<Record<string, StoryGraph>>,
+  known: Readonly<Record<string, StoryGraph>> = graphs,
+): Record<string, StoryGraph> {
+  const next = { ...graphs }
+  for (const [graphId, candidate] of Object.entries(candidates)) {
+    const knownGraph = known[graphId]
+    const nodes = withoutIds(candidate.nodes, knownGraph?.nodes)
+    const edges = withoutIds(candidate.edges, knownGraph?.edges)
+    const lanes = withoutIds(candidate.lanes, knownGraph?.lanes)
+    if (knownGraph && nodes.length + edges.length + lanes.length === 0) {
+      continue
+    }
+    const graph = next[graphId] || { ...candidate, nodes: [], edges: [], lanes: [] }
+    next[graphId] = {
+      ...graph,
+      nodes: [...graph.nodes, ...nodes],
+      edges: [...(graph.edges || []), ...edges],
+      lanes: [...(graph.lanes || []), ...lanes],
+    }
+  }
+  return next
+}
+
+function withoutIds<T extends { id: string }>(items: readonly T[] = [], known: readonly T[] = []): T[] {
+  const knownIds = new Set(known.map(item => item.id))
+  return items.filter(item => !knownIds.has(item.id))
+}
+
+function replaceById<T extends { id: string }>(base: readonly T[], items: readonly T[]): T[] {
+  return Array.from(new Map([...base, ...items].map(item => [item.id, item])).values())
 }
 
 function cloneStoryGraph(graph: StoryGraph): StoryGraph {
@@ -1128,22 +1362,13 @@ function storyNodeMatchesTarget(node: StoryNode, target: ChoiceTarget, id: strin
     return getStoryPointField(node.point, 'labelId') === id || node.id === id
   }
   if (target.kind === 'script') {
-    return Boolean(
-      node.point.scriptModuleId === target.moduleId
-      && (
-        (
-          target.nodeId === undefined
-          && target.labelId === undefined
-          && target.entryId === undefined
-          && target.stepId === undefined
-        )
-        || node.point.nodeId === target.nodeId
-        || getStoryPointField(node.point, 'labelId') === target.labelId
-        || getStoryPointField(node.point, 'entryId') === target.entryId
-        || node.point.stepId === target.stepId
-        || node.id === id
-      ),
-    )
+    if (node.point.scriptModuleId !== target.moduleId) {
+      return false
+    }
+    const fields = (['nodeId', 'labelId', 'entryId', 'stepId'] as const).filter(field => target[field] !== undefined)
+    return fields.length === 0
+      || node.id === id
+      || fields.some(field => getStoryPointField(node.point, field) === target[field])
   }
   return node.id === id || node.point.nodeId === id
 }
@@ -1355,31 +1580,47 @@ async function rebuildRuntimeStoryGraphDeltas(
   removedNodeIds: ReadonlySet<string> = new Set(),
 ): Promise<void> {
   const projection = getStoryGraphProjection(engine)
-  const point = engine.getStoryPoint()
-  let graphs = cloneGraphMap(state.baseGraphs)
-
-  for (const [packageId, deltas] of state.packageDeltas.entries()) {
-    for (const delta of deltas) {
-      graphs = applyStoryGraphDeltaToGraphMap(graphs, delta, point, packageId)
-    }
-  }
+  const cleaned = removedPackageId
+    ? cleanRuntimePackageProjectionState(projection, removedPackageId)
+    : projection
+  let recorded = cleaned.recorded
+  let graphs = composeRuntimeStoryGraphs(state, recorded, engine.getStoryPoint())
   const missingRemovedNodeIds = difference(removedNodeIds, getGraphNodeIds(graphs))
   if (missingRemovedNodeIds.size > 0) {
     graphs = pruneStoryGraphEdgesReferencingNodes(graphs, missingRemovedNodeIds)
+    recorded = removeStoryGraphRecordEdges(recorded, missingRemovedNodeIds)
   }
-
-  const cleaned = removedPackageId
-    ? cleanRuntimePackageProjectionState({ ...projection, graphs }, removedPackageId, graphs)
-    : { cursors: projection.cursors, events: projection.events, unlockedNodes: projection.unlockedNodes }
 
   await setStoryGraphProjection(engine, {
     ...projection,
     revision: projection.revision + 1,
     graphs,
+    recorded,
     cursors: cleaned.cursors,
     events: cleaned.events,
-    unlockedNodes: cleaned.unlockedNodes,
   })
+}
+
+function composeRuntimeStoryGraphs(
+  state: RuntimeStoryGraphDeltaState,
+  recorded: Readonly<Record<string, StoryGraphRecord>>,
+  point: StoryPoint | undefined,
+): Record<string, StoryGraph> {
+  let graphs = cloneGraphMap(state.baseGraphs)
+  let visibleRecords = recorded
+  for (const [packageId, deltas] of state.packageDeltas.entries()) {
+    for (const delta of deltas) {
+      graphs = applyStoryGraphDeltaToGraphMap(graphs, delta, point, packageId)
+      if (delta.operation === 'remove') {
+        visibleRecords = omitStoryGraphRecord(visibleRecords, storyGraphDeltaGraphId(delta, point))
+      }
+    }
+  }
+  return applyStoryGraphRecords(graphs, visibleRecords)
+}
+
+function storyGraphDeltaGraphId(delta: StoryGraphDelta, point: StoryPoint | undefined): string {
+  return delta.graphId || point?.storyId || 'default'
 }
 
 function applyStoryGraphDeltaToGraphMap(
@@ -1388,7 +1629,7 @@ function applyStoryGraphDeltaToGraphMap(
   fallbackPoint?: StoryPoint,
   packageId?: string,
 ): Record<string, StoryGraph> {
-  const graphId = delta.graphId || fallbackPoint?.storyId || 'default'
+  const graphId = storyGraphDeltaGraphId(delta, fallbackPoint)
   if (delta.operation === 'remove') {
     const next = { ...graphs }
     delete next[graphId]
@@ -1406,7 +1647,7 @@ function applyStoryGraphDeltaToGraphMap(
       ...(delta.metadata || {}),
       ...packageMetadata,
     },
-    nodes: mergeById(existingGraph.nodes, (delta.nodes || []).map(node => normalizeDeltaNode(node, graphId, packageMetadata))),
+    nodes: mergeById(existingGraph.nodes, (delta.nodes || []).map(node => normalizeDeltaNode(node, graphId, packageMetadata, existingGraph.nodes))),
     edges: mergeById(existingGraph.edges || [], (delta.edges || []).map(edge => normalizeDeltaEdge(edge, packageMetadata))),
     lanes: mergeById(existingGraph.lanes || [], [
       ...(delta.lanes || []).map(lane => normalizeDeltaLane(lane, packageMetadata)),
@@ -1420,18 +1661,21 @@ function applyStoryGraphDeltaToGraphMap(
   }
 }
 
+/** Unlocks stay: the player earned them, and they apply again if the package returns. */
 function cleanRuntimePackageProjectionState(
   projection: StoryGraphProjection,
   packageId: string,
-  graphs: Readonly<Record<string, StoryGraph>>,
-): Pick<StoryGraphProjection, 'cursors' | 'events' | 'unlockedNodes'> {
-  const graphNodeIds = getGraphNodeIds(graphs)
+): Pick<StoryGraphProjection, 'cursors' | 'events' | 'recorded'> {
   return {
     cursors: Object.fromEntries(
       Object.entries(projection.cursors).filter(([, cursor]) => !storyPointRequiresPackage(cursor.point, packageId)),
     ),
     events: projection.events.filter(event => !storyPointRequiresPackage(event.point, packageId)),
-    unlockedNodes: projection.unlockedNodes.filter(nodeId => graphNodeIds.has(nodeId)),
+    recorded: filterStoryGraphRecords(
+      projection.recorded,
+      node => !storyNodeRequiresPackage(node, packageId),
+      edge => !storyEdgeRequiresPackage(edge, packageId),
+    ),
   }
 }
 
@@ -1499,19 +1743,24 @@ function normalizeDeltaNode(
   node: Partial<StoryNode>,
   graphId: string,
   metadata: Record<string, unknown>,
+  existingNodes: readonly StoryNode[],
 ): StoryNode {
   const id = node.id || node.point?.nodeId || node.point?.stepId
   if (!id) {
     throw new Error(`Story graph delta for "${graphId}" contains a node without an id.`)
   }
-  const point: StoryPoint = {
-    storyId: graphId,
-    ...(node.point || { stepId: id, nodeId: id }),
-    stepId: node.point?.stepId || id,
-    nodeId: node.point?.nodeId || id,
-    contentPackageId: node.point?.contentPackageId || (typeof metadata.contentPackageId === 'string' ? metadata.contentPackageId : undefined),
-  }
-  const requiredRuntimePackages = requiredRuntimePackagesForStoryPoint(point, metadata)
+  // A delta without a point only adds details, so the node stays where it is in the story.
+  const existingPoint = node.point ? undefined : existingNodes.find(item => item.id === id)?.point
+  const point: StoryPoint = existingPoint
+    ? { ...existingPoint }
+    : {
+        storyId: graphId,
+        ...(node.point || { stepId: id, nodeId: id }),
+        stepId: node.point?.stepId || id,
+        nodeId: node.point?.nodeId || id,
+        contentPackageId: node.point?.contentPackageId || (typeof metadata.contentPackageId === 'string' ? metadata.contentPackageId : undefined),
+      }
+  const requiredRuntimePackages = existingPoint ? undefined : requiredRuntimePackagesForStoryPoint(point, metadata)
   if (requiredRuntimePackages) {
     point.requiredRuntimePackages = requiredRuntimePackages
   }
@@ -1522,11 +1771,11 @@ function normalizeDeltaNode(
     summary: node.summary,
     presentation: node.presentation ? cloneUnknownValue(node.presentation) as StoryNodePresentation : undefined,
     chapterSelect: node.chapterSelect ? normalizeChapterSelectOptions(node.chapterSelect, contentPackageIdFromMetadata(metadata)) : undefined,
-    laneId: node.laneId || point.laneId,
-    routeId: node.routeId || point.routeId,
-    timelineId: node.timelineId || point.timelineId,
-    protagonistId: node.protagonistId || point.protagonistId,
-    chapterId: node.chapterId || point.chapterId,
+    laneId: node.laneId || node.point?.laneId,
+    routeId: node.routeId || node.point?.routeId,
+    timelineId: node.timelineId || node.point?.timelineId,
+    protagonistId: node.protagonistId || node.point?.protagonistId,
+    chapterId: node.chapterId || node.point?.chapterId,
     metadata: {
       ...(node.metadata || {}),
       ...metadata,
@@ -1628,7 +1877,7 @@ function storyGraphDeltaRequiresPackage(delta: StoryGraphDelta, packageId: strin
     || [...(delta.lanes || []), ...(delta.timelines || [])].some(lane => metadataRequiresPackage(lane.metadata, packageId))
 }
 
-function storyNodeRequiresPackage(node: StoryNode, packageId: string): boolean {
+function storyNodeRequiresPackage(node: StoryNodeRecord, packageId: string): boolean {
   return storyPointRequiresPackage(node.point, packageId)
     || metadataRequiresPackage(node.metadata, packageId)
     || chapterSelectRequiresPackage(node.chapterSelect, packageId)
@@ -1815,12 +2064,13 @@ function stripRuntimePackageMetadata<TMetadata extends Readonly<Record<string, u
   return (Object.keys(next).length > 0 ? next : undefined) as TMetadata
 }
 
+/** Fields a patch leaves undefined keep their base value. */
 function mergeById<T extends { id: string }>(base: readonly T[], patches: readonly T[]): T[] {
   const map = new Map(base.map(item => [item.id, item]))
   for (const patch of patches) {
     map.set(patch.id, {
       ...(map.get(patch.id) || {}),
-      ...patch,
+      ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)) as T,
       metadata: {
         ...((map.get(patch.id) as { metadata?: Record<string, unknown> } | undefined)?.metadata || {}),
         ...((patch as { metadata?: Record<string, unknown> }).metadata || {}),

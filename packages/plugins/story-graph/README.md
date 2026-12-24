@@ -33,7 +33,7 @@ await storyGraph.registerGraph({
 })
 ```
 
-Runtime graph deltas can be registered through `storyGraph.registerDelta()`. Runtime package activation calls the installed `StoryGraphPlugin` instance instead of looking up global helper APIs. Unloading a runtime package removes package-owned nodes, edges, lanes, routes, timelines, chapter select metadata, and stale unlock entries without deleting unrelated same-scene graph content.
+Runtime graph deltas can be registered through `storyGraph.registerDelta()`. A delta for an existing node, edge or lane changes only the fields it sets. Without a `point`, the node keeps its place in the story. Runtime package activation calls the installed `StoryGraphPlugin` instance instead of looking up global helper APIs. Unloading a runtime package removes package-owned nodes, edges, lanes, routes, timelines and chapter select metadata without deleting unrelated same-scene graph content. Unlocks and chapters the player has visited are kept through loading, rewinding, jumping and package removal; only explicit calls such as `storyGraph.lockNode()` remove unlocks.
 
 ## Chapter Select
 

@@ -192,7 +192,7 @@ Decorators include `@SetBackground`, `@ClearBackground`, `@VideoBackground`, `@S
 
 ## Runtime Packages
 
-Background projections preserve package provenance where asset references come from runtime packages. Unloading a runtime package clears background content that depends on the package unless the unload is explicitly forced by engine lifecycle code.
+Background projections preserve package provenance where asset references come from runtime packages. Unloading a runtime package removes the backgrounds and layers it owns. If it only changed or added to a background it does not own, those changes are undone and the background stays.
 
 ## Default and custom background transitions
 

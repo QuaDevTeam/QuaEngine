@@ -24,9 +24,12 @@ import {
   evaluateAchievementConditionWithEngine,
   getAchievementProfile,
   getAchievementProjection,
+  incrementAchievementCounterWithEngine,
+  incrementAchievementProgressWithEngine,
   onAchievementUnlocked,
   openAchievementBoardWithEngine,
   registerAchievementDefinitionsWithEngine,
+  registerAchievementWithEngine,
   removeRuntimePackageAchievementContentWithEngine,
   resetAchievementProfileWithEngine,
   setAchievementNotificationModeWithEngine,
@@ -83,6 +86,46 @@ describe('@quajs/plugin-achievement', () => {
     expect(Object.keys(getAchievementProfile(engine).unlockedAchievements).sort()).toEqual(['cg.master', 'story.first-step'])
   })
 
+  it('does not overwrite a saved achievement profile that could not be read', async () => {
+    const { backend, storage } = createSharedProfileBackend()
+    const startSession = async () => {
+      QuaEngine.resetInstance()
+      const engine = createEngine(backend)
+      engine.use(new AchievementPlugin())
+      await engine.init()
+      await registerBaseAchievements(engine)
+      return engine
+    }
+    let engine = await startSession()
+    await unlockAchievementWithEngine(engine, 'story.first-step', { notification: { mode: 'none' } })
+
+    storage.readable = false
+    engine = await startSession()
+    await unlockAchievementWithEngine(engine, 'cg.master', { notification: { mode: 'none' } })
+    expect(Object.keys(getAchievementProfile(engine).unlockedAchievements).sort()).toEqual(['cg.master'])
+
+    storage.readable = true
+    engine = await startSession()
+    expect(Object.keys(getAchievementProfile(engine).unlockedAchievements).sort()).toEqual(['story.first-step'])
+
+    // A read that recovers before anything changed continues from the saved profile.
+    storage.readable = false
+    engine = await startSession()
+    storage.readable = true
+    await unlockAchievementWithEngine(engine, 'cg.master', { notification: { mode: 'none' } })
+    expect(Object.keys(getAchievementProfile(engine).unlockedAchievements).sort()).toEqual(['cg.master', 'story.first-step'])
+  })
+
+  it('saves again after an unreadable achievement profile is reset on purpose', async () => {
+    const { backend, storage } = createSharedProfileBackend()
+    storage.readable = false
+    const engine = createEngine(backend)
+    engine.use(new AchievementPlugin())
+    await engine.init()
+    await resetAchievementProfileWithEngine(engine)
+    expect(storage.snapshots.size).toBe(1)
+  })
+
   it('keeps achievement profiles usable when profile snapshots fail', async () => {
     const engine = createEngine(FailingAchievementProfileBackend)
     engine.use(new AchievementPlugin())
@@ -101,6 +144,48 @@ describe('@quajs/plugin-achievement', () => {
     expect(getAchievementProfile(engine).unlockedAchievements['story.first-step']).toEqual(expect.objectContaining({
       achievementId: 'story.first-step',
     }))
+  })
+
+  it('counts every increment when calls overlap', async () => {
+    const engine = createEngine()
+    engine.use(new AchievementPlugin())
+    await engine.init()
+    for (const profileId of [undefined, 'second-player']) {
+      await Promise.all([1, 2, 3].flatMap(() => [
+        incrementAchievementCounterWithEngine(engine, 'clicks', 1, { profileId }),
+        incrementAchievementProgressWithEngine(engine, 'collector', 2, { profileId }),
+      ]))
+      const profile = getAchievementProfile(engine, profileId)
+      expect(profile.counters.clicks?.value).toBe(3)
+      expect(profile.progress.collector?.value).toBe(6)
+    }
+  })
+
+  it('does not let a package redefine an achievement or group of the host or another package', async () => {
+    const engine = createEngine()
+    engine.use(new AchievementPlugin())
+    await engine.init()
+    await registerAchievementDefinitionsWithEngine(engine, {
+      groups: [{ id: 'main', title: 'Main' }],
+      achievements: [{ id: 'first-step', groupId: 'main', title: 'First step' }],
+    })
+    await engine.withRuntimePackageContext('gen-a', async (scoped) => {
+      await registerAchievementWithEngine(scoped, { id: 'diver', groupId: 'main', title: 'Diver A' })
+    })
+    await engine.withRuntimePackageContext('gen-b', async (scoped) => {
+      await expect(registerAchievementWithEngine(scoped, { id: 'diver', title: 'Diver B' }))
+        .rejects
+        .toThrow('Runtime package "gen-b" cannot redefine achievement "diver": runtime package "gen-a" already owns this id.')
+      await expect(registerAchievementDefinitionsWithEngine(scoped, {
+        groups: [{ id: 'main', title: 'Mine' }],
+        achievements: [{ id: 'sailor', groupId: 'main', title: 'Sailor' }],
+      })).rejects.toThrow('cannot redefine achievement group "main": the host already owns this id.')
+    })
+    await openAchievementBoardWithEngine(engine)
+
+    const board = getAchievementProjection(engine)
+    expect(board.groups.map(group => group.title)).toEqual(['Main'])
+    expect(board.achievements.map(achievement => achievement.title).sort()).toEqual(['Diver A', 'First step'])
   })
 
   it('rejects unknown achievement unlocks without writing profile progress', async () => {
@@ -345,16 +430,12 @@ describe('@quajs/plugin-achievement', () => {
     await engine.init()
     await registerBaseGallery(engine)
     await registerBaseAchievements(engine)
-    await engine.setStoryPoint({
-      storyId: 'default',
-      sceneId: 'beach',
-      stepId: 'beach.step',
-      contentPackageId: 'runtime.story',
-      requiredRuntimePackages: ['runtime.story', 'runtime.achievement-delta'],
-    })
-
     await engine.dialogue([{
       uuid: 'metadata-step',
+      metadata: {
+        point: { stepId: 'beach.step', storyId: 'default', sceneId: 'beach', contentPackageId: 'runtime.story' },
+        requiredRuntimePackages: ['runtime.story', 'runtime.achievement-delta'],
+      },
       run: async ({ engine: runtimeEngine }) => {
         await setStoryMetadataWithEngine(runtimeEngine, {
           storyId: 'default',
@@ -604,6 +685,27 @@ function createEngine(backend: typeof MemoryBackend = MemoryBackend): QuaEngine 
       },
     },
   })
+}
+
+function createSharedProfileBackend() {
+  const storage = { readable: true, snapshots: new Map<string, Parameters<MemoryBackend['saveSnapshot']>[0]>() }
+  class SharedProfileBackend extends MemoryBackend {
+    override async getSnapshot(id: string) {
+      if (!id.startsWith(ACHIEVEMENT_PROFILE_STORE_PREFIX))
+        return await super.getSnapshot(id)
+      if (!storage.readable)
+        throw new Error('achievement profile snapshot unavailable')
+      return storage.snapshots.get(id)
+    }
+
+    override async saveSnapshot(snapshot: Parameters<MemoryBackend['saveSnapshot']>[0]): Promise<void> {
+      if (snapshot.id.startsWith(ACHIEVEMENT_PROFILE_STORE_PREFIX))
+        storage.snapshots.set(snapshot.id, snapshot)
+      else
+        await super.saveSnapshot(snapshot)
+    }
+  }
+  return { backend: SharedProfileBackend as typeof MemoryBackend, storage }
 }
 
 class FailingAchievementProfileBackend extends MemoryBackend {

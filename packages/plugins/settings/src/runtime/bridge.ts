@@ -31,6 +31,8 @@ export interface SettingsBridgeErrorContext {
 export class SettingsBridgeController implements SettingsBridge {
   private revision = 0
   private projection: SettingsProjection
+  /** Saving while this is set would overwrite stored settings that were never read. */
+  private storedProfileUnreadable = false
   private readonly playerOverrides = new Map<string, SettingsValues>()
   private readonly validationErrors = new Map<string, SettingsValidationIssue[]>()
 
@@ -48,13 +50,7 @@ export class SettingsBridgeController implements SettingsBridge {
   }
 
   async start(): Promise<void> {
-    const stored = await this.loadStoredProfile()
-    if (stored) {
-      for (const [scope, values] of Object.entries(stored.scopes)) {
-        this.playerOverrides.set(scope, cloneSettingsValue(values))
-      }
-      this.revision = stored.revision
-    }
+    await this.loadStoredProfile()
     await this.rebuildProjection({ reason: 'init', apply: true, persist: false })
   }
 
@@ -96,6 +92,7 @@ export class SettingsBridgeController implements SettingsBridge {
       }
     }
 
+    await this.retryStoredProfile()
     const previous = this.resolvePlayerValues(contribution)
     const previousOverrides = cloneSettingsValue(this.playerOverrides.get(scope))
     const nextOverrides = mergeSettingsValues(this.playerOverrides.get(scope), patch)
@@ -135,6 +132,7 @@ export class SettingsBridgeController implements SettingsBridge {
       return this.fail(scope, [{ path: scope, message: `Settings scope "${scope}" does not expose player settings.`, keyword: 'scope' }])
     }
 
+    await this.retryStoredProfile()
     const previous = this.resolvePlayerValues(contribution)
     const previousOverrides = cloneSettingsValue(this.playerOverrides.get(scope))
     this.playerOverrides.delete(scope)
@@ -205,6 +203,8 @@ export class SettingsBridgeController implements SettingsBridge {
     }
 
     if (options.persist !== false) {
+      // Resetting everything discards the stored profile on purpose, even an unreadable one.
+      this.storedProfileUnreadable = false
       await this.persistProfile(options.reason || 'reset')
     }
 
@@ -289,17 +289,37 @@ export class SettingsBridgeController implements SettingsBridge {
     }
   }
 
-  private async loadStoredProfile(): Promise<Awaited<ReturnType<SettingsStorageAdapter['loadProfile']>>> {
+  private async loadStoredProfile(): Promise<void> {
     try {
-      return await this.options.storage.loadProfile(this.options.profileId)
+      const stored = await this.options.storage.loadProfile(this.options.profileId)
+      this.storedProfileUnreadable = false
+      if (stored) {
+        for (const [scope, values] of Object.entries(stored.scopes)) {
+          this.playerOverrides.set(scope, mergeSettingsValues(values, this.playerOverrides.get(scope)))
+        }
+        this.revision = Math.max(this.revision, stored.revision)
+      }
     }
     catch (error) {
+      this.storedProfileUnreadable = true
       this.reportError(error, { reason: 'init' })
-      return undefined
+    }
+  }
+
+  private async retryStoredProfile(): Promise<void> {
+    if (!this.storedProfileUnreadable) {
+      return
+    }
+    await this.loadStoredProfile()
+    if (!this.storedProfileUnreadable) {
+      await this.rebuildProjection({ reason: 'init', apply: true, persist: false })
     }
   }
 
   private async persistProfile(reason: SettingsApplyReason): Promise<void> {
+    if (this.storedProfileUnreadable) {
+      return
+    }
     this.revision += 1
     const scopes: Record<string, SettingsValues> = {}
     for (const [scope, values] of this.playerOverrides.entries()) {

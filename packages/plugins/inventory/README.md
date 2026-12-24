@@ -26,7 +26,9 @@ If `@quajs/plugin-settings` is installed, the inventory plugin registers a devel
 - Item and category definitions live in plugin runtime state.
 - Player item quantities live in `QuaStore` profile snapshots using `@quajs/plugin-inventory:profile:<profileId>`.
 - Profile inventory is independent from story save/load/rollback, matching gallery and achievement profile semantics.
-- Runtime package unload removes definitions/categories owned by or dependent on the package but keeps profile records.
+- If a saved profile cannot be read, the plugin reports it, retries, and does not save until it loads or `resetProfile()` is called.
+- Runtime package unload removes definitions/categories owned by or dependent on the package but keeps profile records. Definitions stay registered while the package is disabled or dormant, and are replaced when it is upgraded.
+- An item or category id has one owner, because quantities are saved under the item id. A package that registers an id owned by the host or another package gets an error, and nothing in that call is registered. The host may redefine any id.
 - Missing definitions are kept in profile data and appear in projections as `available: false`.
 
 The active view plugin projection is intentionally lightweight. It only tracks enough metadata for revision/profile observation and does not keep item definitions, icon asset refs, or profile records in `QuaViewProjection.plugins`.

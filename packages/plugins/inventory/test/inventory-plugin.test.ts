@@ -19,6 +19,7 @@ import {
   InventoryPlugin,
   onInventoryLogic,
   registerInventoryCategoryWithEngine,
+  registerInventoryItemsWithEngine,
   registerInventoryItemWithEngine,
   removeRuntimePackageInventoryContentWithEngine,
   resetInventoryProfileWithEngine,
@@ -66,6 +67,46 @@ describe('@quajs/plugin-inventory', () => {
 
     expect(engine.getViewState().dialogue.text).toBe('Saved line')
     expect(getInventoryItemQuantityWithEngine(engine, 'item.key')).toBe(3)
+  })
+
+  it('does not overwrite a saved inventory profile that could not be read', async () => {
+    const { backend, storage } = createSharedProfileBackend()
+    const startSession = async () => {
+      QuaEngine.resetInstance()
+      const engine = createEngine(backend)
+      engine.use(new InventoryPlugin())
+      await engine.init()
+      await registerBaseItems(engine)
+      return engine
+    }
+    let engine = await startSession()
+    await grantInventoryItemWithEngine(engine, 'item.key', 1)
+
+    storage.readable = false
+    engine = await startSession()
+    await grantInventoryItemWithEngine(engine, 'item.key', 2)
+    expect(getInventoryItemQuantityWithEngine(engine, 'item.key')).toEqual(2)
+
+    storage.readable = true
+    engine = await startSession()
+    expect(getInventoryItemQuantityWithEngine(engine, 'item.key')).toEqual(1)
+
+    // A read that recovers before anything changed continues from the saved profile.
+    storage.readable = false
+    engine = await startSession()
+    storage.readable = true
+    await grantInventoryItemWithEngine(engine, 'item.key', 2)
+    expect(getInventoryItemQuantityWithEngine(engine, 'item.key')).toEqual(3)
+  })
+
+  it('saves again after an unreadable inventory profile is reset on purpose', async () => {
+    const { backend, storage } = createSharedProfileBackend()
+    storage.readable = false
+    const engine = createEngine(backend)
+    engine.use(new InventoryPlugin())
+    await engine.init()
+    await resetInventoryProfileWithEngine(engine)
+    expect(storage.snapshots.size).toBe(1)
   })
 
   it('enforces item registration, profile isolation, maxQuantity, and quantity events', async () => {
@@ -135,6 +176,31 @@ describe('@quajs/plugin-inventory', () => {
     }))
   })
 
+  it('does not let a package redefine an item or category of the host or another package', async () => {
+    const engine = createEngine()
+    engine.use(new InventoryPlugin())
+    await engine.init()
+    await registerInventoryCategoryWithEngine(engine, { id: 'tools', title: 'Tools' })
+    await registerInventoryItemWithEngine(engine, { id: 'key', categoryId: 'tools', title: 'Host key' })
+    await engine.withRuntimePackageContext('gen-a', async (scoped) => {
+      await registerInventoryItemWithEngine(scoped, { id: 'gem', title: 'Gem A' })
+      await registerInventoryItemWithEngine(scoped, { id: 'gem', title: 'Gem A2' })
+    })
+    await grantInventoryItemWithEngine(engine, 'gem', 2)
+
+    await engine.withRuntimePackageContext('gen-b', async (scoped) => {
+      await expect(registerInventoryItemsWithEngine(scoped, [{ id: 'coin' }, { id: 'gem', title: 'Gem B' }]))
+        .rejects
+        .toThrow('Runtime package "gen-b" cannot redefine inventory item "gem": runtime package "gen-a" already owns this id.')
+      await expect(registerInventoryItemWithEngine(scoped, { id: 'key' })).rejects.toThrow('the host already owns this id')
+      await expect(registerInventoryCategoryWithEngine(scoped, { id: 'tools' })).rejects.toThrow('cannot redefine inventory category "tools"')
+    })
+    await removeRuntimePackageInventoryContentWithEngine(engine, 'gen-b')
+
+    expect(getInventoryProjection(engine).definitions.map(item => item.title).sort()).toEqual(['Gem A2', 'Host key'])
+    expect(getInventoryProfile(engine).items.gem?.quantity).toBe(2)
+  })
+
   it('supports set, clear, and profile reset operations', async () => {
     const engine = createEngine()
     engine.use(new InventoryPlugin())
@@ -199,14 +265,35 @@ async function registerBaseItems(engine: QuaEngine): Promise<void> {
   })
 }
 
-function createEngine(): QuaEngine {
+function createSharedProfileBackend() {
+  const storage = { readable: true, snapshots: new Map<string, Parameters<MemoryBackend['saveSnapshot']>[0]>() }
+  class SharedProfileBackend extends MemoryBackend {
+    override async getSnapshot(id: string) {
+      if (!id.startsWith(INVENTORY_PROFILE_STORE_PREFIX))
+        return await super.getSnapshot(id)
+      if (!storage.readable)
+        throw new Error('inventory profile snapshot unavailable')
+      return storage.snapshots.get(id)
+    }
+
+    override async saveSnapshot(snapshot: Parameters<MemoryBackend['saveSnapshot']>[0]): Promise<void> {
+      if (snapshot.id.startsWith(INVENTORY_PROFILE_STORE_PREFIX))
+        storage.snapshots.set(snapshot.id, snapshot)
+      else
+        await super.saveSnapshot(snapshot)
+    }
+  }
+  return { backend: SharedProfileBackend as typeof MemoryBackend, storage }
+}
+
+function createEngine(backend: typeof MemoryBackend = MemoryBackend): QuaEngine {
   return new QuaEngine({
     assets: {
       adapter: createMemoryAdapter(),
     },
     store: {
       storage: {
-        backend: MemoryBackend,
+        backend,
       },
     },
   })

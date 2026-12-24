@@ -96,9 +96,11 @@ Use UI hints for control preference and layout metadata. Renderer implementation
 
 `SettingsPlugin` accepts a storage adapter. If none is provided, it uses in-memory storage. Web projects should provide a persistent storage adapter when settings must survive reloads.
 
+If stored settings cannot be read, the plugin reports it, retries, and does not overwrite them until they load or the player resets all values.
+
 ## Runtime Packages
 
-Runtime packages may register settings scopes. Package unload unregisters package-owned scopes and rebuilds projection.
+Runtime packages may register settings scopes. Package unload unregisters package-owned scopes and rebuilds projection. Scopes are also unregistered while the package is disabled, dormant or being upgraded. The player's values are kept.
 
 ## Renderer Boundary
 

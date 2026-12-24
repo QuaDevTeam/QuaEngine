@@ -114,8 +114,9 @@ interface Live2DRendererRuntimeDefaults {
   lipSync: boolean
 }
 
-const runtimeDefaultsByEngine = new WeakMap<QuaEngineInterface, Live2DRendererRuntimeDefaults>()
-const motionWaitersByEngine = new WeakMap<QuaEngineInterface, Map<string, { playbackId: string, resolve: () => void }>>()
+// Keyed by the store: steps of a runtime package get their own engine facade, which shares only the store with the host.
+const runtimeDefaults = new WeakMap<object, Live2DRendererRuntimeDefaults>()
+const motionWaiters = new WeakMap<object, Map<string, { playbackId: string, resolve: () => void }>>()
 let motionPlaybackSequence = 0
 
 export class Live2DPlugin extends BaseEnginePlugin {
@@ -188,7 +189,7 @@ export class Live2DPlugin extends BaseEnginePlugin {
   protected async setup(ctx: EngineContext): Promise<void> {
     const engine = ctx.engine
     const pluginOptions = this.getPluginOptions()
-    runtimeDefaultsByEngine.set(engine, resolveDefaultsFromOptions(pluginOptions))
+    runtimeDefaults.set(engine.getStore(), resolveDefaultsFromOptions(pluginOptions))
 
     this.disposers.push(
       onLive2DRenderToLogic(ctx.pipeline, Live2DRenderToLogicEvents.MOTION_ENDED, (payload) => {
@@ -206,6 +207,10 @@ export class Live2DPlugin extends BaseEnginePlugin {
     }
   }
 
+  override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
+    await this.onRuntimePackageUnload(ctx)
+  }
+
   override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
     const packageId = ctx.runtimePackage?.package.id
     if (packageId) {
@@ -219,7 +224,7 @@ export class Live2DPlugin extends BaseEnginePlugin {
     }
     if (this.ctx) {
       clearAllPendingMotionWaiters(this.ctx.engine)
-      runtimeDefaultsByEngine.delete(this.ctx.engine)
+      runtimeDefaults.delete(this.ctx.engine.getStore())
     }
     await super.destroy?.()
   }
@@ -972,10 +977,10 @@ function registerSupersededMotionWaiter(
   playbackId: string,
   onSuperseded: () => void,
 ): Promise<'superseded'> {
-  let map = motionWaitersByEngine.get(engine)
+  let map = motionWaiters.get(engine.getStore())
   if (!map) {
     map = new Map()
-    motionWaitersByEngine.set(engine, map)
+    motionWaiters.set(engine.getStore(), map)
   }
   return new Promise<'superseded'>((resolve) => {
     map!.set(waiterKey(kind, id), {
@@ -993,7 +998,7 @@ function resolveSupersededMotionWaiter(
   kind: 'instance' | 'character',
   id: string,
 ): void {
-  const map = motionWaitersByEngine.get(engine)
+  const map = motionWaiters.get(engine.getStore())
   const key = waiterKey(kind, id)
   const entry = map?.get(key)
   if (!entry) {
@@ -1009,7 +1014,7 @@ function clearMotionWaiterIfMatching(
   id: string,
   playbackId: string,
 ): void {
-  const map = motionWaitersByEngine.get(engine)
+  const map = motionWaiters.get(engine.getStore())
   const key = waiterKey(kind, id)
   if (map?.get(key)?.playbackId === playbackId) {
     map.delete(key)
@@ -1017,7 +1022,7 @@ function clearMotionWaiterIfMatching(
 }
 
 function clearAllPendingMotionWaiters(engine: QuaEngineInterface): void {
-  const map = motionWaitersByEngine.get(engine)
+  const map = motionWaiters.get(engine.getStore())
   if (!map) {
     return
   }
@@ -1041,7 +1046,7 @@ function resolveDefaultsFromOptions(options: Live2DPluginOptions): Live2DRendere
 }
 
 function getRuntimeDefaults(engine: QuaEngineInterface): Live2DRendererRuntimeDefaults {
-  return runtimeDefaultsByEngine.get(engine) ?? resolveDefaultsFromOptions({})
+  return runtimeDefaults.get(engine.getStore()) ?? resolveDefaultsFromOptions({})
 }
 
 async function registerOptionalLive2DAnimationAdapter(): Promise<(() => void) | undefined> {
@@ -1072,7 +1077,7 @@ async function registerLive2DSettingsScope(
       defaultLipSync: options.defaultLipSync ?? true,
     }
     const applySettings = (developer: Readonly<Partial<Live2DDeveloperSettings>>) => {
-      runtimeDefaultsByEngine.set(ctx.engine, {
+      runtimeDefaults.set(ctx.engine.getStore(), {
         autoBlink: developer.defaultAutoBlink ?? defaults.defaultAutoBlink,
         autoBreath: developer.defaultAutoBreath ?? defaults.defaultAutoBreath,
         physics: developer.defaultPhysics ?? defaults.defaultPhysics,

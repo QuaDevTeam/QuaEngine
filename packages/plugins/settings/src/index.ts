@@ -225,6 +225,10 @@ export class SettingsPlugin extends BaseEnginePlugin {
     await this.bridge?.rebuildProjection({ reason: 'rollback', apply: true, persist: false })
   }
 
+  override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
+    await this.onRuntimePackageUnload(ctx)
+  }
+
   override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
     const packageId = ctx.runtimePackage?.package.id
     if (!packageId || !this.bridge) {

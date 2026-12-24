@@ -44,11 +44,13 @@ import { audioDecoratorMappings } from './decorators'
 
 const AUDIO_SETTINGS_SCOPE = '@quajs/plugin-audio' as const
 const DEFAULT_AUDIO_GAIN_DB = 0
+const AUDIO_BUS_IDS: readonly AudioBusId[] = ['master', 'bgm', 'voice', 'sfx', 'ambient']
 const DEFAULT_SPATIAL_OUTPUT_PROFILE: AudioSpatialOutputProfile = 'headphones'
 const DEFAULT_MAX_CONCURRENT_SFX = 16
 const DEFAULT_MAX_CONCURRENT_SFX_PER_ASSET = 4
 
-const engineAudioOptions = new WeakMap<QuaEngineInterface, AudioPluginOptions>()
+// Keyed by the store: steps of a runtime package get their own engine facade, which shares only the store with the host.
+const audioOptions = new WeakMap<object, AudioPluginOptions>()
 
 export {
   AUDIO_COCOS_RENDERER_ENTRY,
@@ -258,9 +260,9 @@ export class AudioPlugin extends BaseEnginePlugin {
     const engine = ctx.engine
     const pipeline = ctx.pipeline
     const options = this.getOptions()
-    engineAudioOptions.set(engine, options)
+    audioOptions.set(engine.getStore(), options)
     this.disposers.push(() => {
-      engineAudioOptions.delete(engine)
+      audioOptions.delete(engine.getStore())
     })
     ensureAudioProjection(engine, options)
     this.disposers.push(
@@ -324,6 +326,10 @@ export class AudioPlugin extends BaseEnginePlugin {
     this.projectionBeforeJump = undefined
   }
 
+  override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
+    await this.onRuntimePackageUnload(ctx)
+  }
+
   override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
     const packageId = ctx.runtimePackage?.package.id
     if (packageId) {
@@ -380,26 +386,35 @@ export async function configureAudioChapterWithEngine(
   chapterId: string,
   options: AudioChapterDirectiveOptions = {},
 ): Promise<void> {
-  const projection = getAudioProjection(engine)
-  const next = cloneAudioProjection(projection)
-  next.chapter = {
+  const chapter: AudioViewProjection['chapter'] = {
     chapterId,
     voiceMap: options.voiceMap ? { ...options.voiceMap } : undefined,
     bgm: options.bgm,
     defaults: cloneAudioDefaultsProjection(options.defaults),
     metadata: withCurrentRuntimeAudioMetadata(engine, options.metadata),
   }
-  next.currentLineId = undefined
-  next.revision += 1
+  const enterChapter = (projection: AudioViewProjection): AudioViewProjection => ({
+    ...cloneAudioProjection(projection),
+    chapter,
+    currentLineId: undefined,
+    revision: projection.revision + 1,
+  })
 
   if (options.bgm) {
-    const bgmOptions = await withResolvedAudioDuration(engine, options.bgm, withCurrentRuntimeAudioPackage(engine, mergeBgmOptions(options.defaults?.bgm, {
-      id: next.bgm?.id || 'bgm',
+    const bgm = options.bgm
+    const bgmOptions = withCurrentRuntimeAudioPackage(engine, mergeBgmOptions(options.defaults?.bgm, {
+      id: getAudioProjection(engine).bgm?.id || 'bgm',
       chapterId,
-    }, next)))
-    next.bgmOutgoing = createOutgoingBgmTracks(next, bgmOptions.crossfadeMs)
-    next.bgm = ensureUniqueBgmTrackId(createBgmProjection(options.bgm, bgmOptions, next), next.bgmOutgoing)
+    }))
+    await startTrack(engine, 'bgm', bgm, bgmOptions, (resolved, projection) => {
+      const next = enterChapter(projection)
+      next.bgmOutgoing = createOutgoingBgmTracks(next, resolved.crossfadeMs)
+      next.bgm = ensureUniqueBgmTrackId(createBgmProjection(bgm, resolved, next), next.bgmOutgoing)
+      return next
+    })
+    return
   }
+  const next = enterChapter(getAudioProjection(engine))
 
   await setAudioProjection(engine, next)
 }
@@ -409,16 +424,14 @@ export async function playVoiceWithEngine(
   assetKey: string,
   options: AudioPlayVoiceOptions = {},
 ): Promise<void> {
-  const projection = getAudioProjection(engine)
-  const voiceOptions = await withResolvedAudioDuration(engine, assetKey, withCurrentRuntimeAudioPackage(engine, mergeVoiceOptions(projection, options)))
-  const nextVoice = createVoiceProjection(assetKey, voiceOptions, projection)
-  await setAudioProjection(engine, {
+  const voiceOptions = withCurrentRuntimeAudioPackage(engine, mergeVoiceOptions(getAudioProjection(engine), options))
+  await startTrack(engine, 'voice', assetKey, voiceOptions, (resolved, projection) => ({
     ...projection,
     revision: projection.revision + 1,
     chapter: mergeChapterProjection(projection.chapter, options.chapterId),
     currentLineId: options.lineId || projection.currentLineId,
-    voices: updateVoiceTrackList(projection.voices, nextVoice),
-  })
+    voices: updateVoiceTrackList(projection.voices, createVoiceProjection(assetKey, resolved, projection)),
+  }))
 }
 
 export async function playBGMWithEngine(
@@ -426,16 +439,17 @@ export async function playBGMWithEngine(
   assetKey: string,
   options: AudioPlayBgmOptions = {},
 ): Promise<void> {
-  const projection = getAudioProjection(engine)
-  const bgmOptions = await withResolvedAudioDuration(engine, assetKey, withCurrentRuntimeAudioPackage(engine, mergeBgmOptions(projection.chapter?.defaults?.bgm, options, projection)))
-  const outgoing = createOutgoingBgmTracks(projection, bgmOptions.crossfadeMs)
-  const next = ensureUniqueBgmTrackId(createBgmProjection(assetKey, bgmOptions, projection), outgoing)
-  await setAudioProjection(engine, {
-    ...projection,
-    revision: projection.revision + 1,
-    chapter: mergeChapterProjection(projection.chapter, options.chapterId),
-    bgm: next,
-    bgmOutgoing: outgoing,
+  const current = getAudioProjection(engine)
+  const bgmOptions = withCurrentRuntimeAudioPackage(engine, mergeBgmOptions(current.chapter?.defaults?.bgm, options, current))
+  await startTrack(engine, 'bgm', assetKey, bgmOptions, (resolved, projection) => {
+    const outgoing = createOutgoingBgmTracks(projection, resolved.crossfadeMs)
+    return {
+      ...projection,
+      revision: projection.revision + 1,
+      chapter: mergeChapterProjection(projection.chapter, options.chapterId),
+      bgm: ensureUniqueBgmTrackId(createBgmProjection(assetKey, resolved, projection), outgoing),
+      bgmOutgoing: outgoing,
+    }
   })
 }
 
@@ -444,16 +458,17 @@ export async function playSFXWithEngine(
   assetKey: string,
   options: AudioPlaySfxOptions = {},
 ): Promise<void> {
-  const projection = getAudioProjection(engine)
-  const sfxOptions = await withResolvedAudioDuration(engine, assetKey, withCurrentRuntimeAudioPackage(engine, mergeSfxOptions(projection, options)))
-  const next = createSfxProjection(assetKey, sfxOptions, projection)
-  const pluginOptions = engineAudioOptions.get(engine)
-  await setAudioProjection(engine, {
+  const sfxOptions = withCurrentRuntimeAudioPackage(engine, mergeSfxOptions(getAudioProjection(engine), options))
+  await startTrack(engine, 'sfx', assetKey, sfxOptions, (resolved, projection) => ({
     ...projection,
     revision: projection.revision + 1,
     chapter: mergeChapterProjection(projection.chapter, options.chapterId),
-    sfx: capSfxTrackList(updateTrackList(projection.sfx, next), next.assetKey, pluginOptions),
-  })
+    sfx: capSfxTrackList(
+      updateTrackList(projection.sfx, createSfxProjection(assetKey, resolved, projection)),
+      assetKey,
+      audioOptions.get(engine.getStore()),
+    ),
+  }))
 }
 
 export async function playAmbientWithEngine(
@@ -461,15 +476,79 @@ export async function playAmbientWithEngine(
   assetKey: string,
   options: AudioPlayAmbientOptions = {},
 ): Promise<void> {
-  const projection = getAudioProjection(engine)
-  const ambientOptions = await withResolvedAudioDuration(engine, assetKey, withCurrentRuntimeAudioPackage(engine, mergeAmbientOptions(projection, options)))
-  const next = createAmbientProjection(assetKey, ambientOptions, projection)
-  await setAudioProjection(engine, {
+  const ambientOptions = withCurrentRuntimeAudioPackage(engine, mergeAmbientOptions(getAudioProjection(engine), options))
+  await startTrack(engine, 'ambient', assetKey, ambientOptions, (resolved, projection) => ({
     ...projection,
     revision: projection.revision + 1,
     chapter: mergeChapterProjection(projection.chapter, options.chapterId),
-    ambients: updateTrackList(projection.ambients, next),
-  })
+    ambients: updateTrackList(projection.ambients, createAmbientProjection(assetKey, resolved, projection)),
+  }))
+}
+
+type AudioChannel = AudioTrackProjection['kind']
+
+interface PendingAudioTrack {
+  channel: AudioChannel
+  options: Pick<AudioTrackProjection, 'contentPackageId' | 'lineId' | 'metadata'> & { id?: string }
+  cancelled: boolean
+}
+
+interface AudioStartQueue {
+  pending: Set<PendingAudioTrack>
+  /** Settles when the latest request of the channel has started or was dropped. */
+  tails: Map<AudioChannel, Promise<unknown>>
+}
+
+const audioStartQueues = new WeakMap<object, AudioStartQueue>()
+
+function getAudioStartQueue(engine: QuaEngineInterface): AudioStartQueue {
+  const key = engine.getStore()
+  let queue = audioStartQueues.get(key)
+  if (!queue) {
+    queue = { pending: new Set(), tails: new Map() }
+    audioStartQueues.set(key, queue)
+  }
+  return queue
+}
+
+/**
+ * Start a track once its duration is known. Other calls may change the audio state meanwhile, so
+ * `start` receives the state at that moment. Tracks of one channel start in the order they were
+ * requested, and a request is dropped when its track is stopped first.
+ */
+async function startTrack<TOptions extends PendingAudioTrack['options'] & { durationMs?: number }>(
+  engine: QuaEngineInterface,
+  channel: AudioChannel,
+  assetKey: string,
+  options: TOptions,
+  start: (options: TOptions, projection: AudioViewProjection) => AudioViewProjection,
+): Promise<void> {
+  const queue = getAudioStartQueue(engine)
+  const track: PendingAudioTrack = { channel, options, cancelled: false }
+  const previous = queue.tails.get(channel)
+  queue.pending.add(track)
+  const started = (async () => {
+    try {
+      const resolved = await withResolvedAudioDuration(engine, assetKey, options)
+      await previous
+      // The view update is awaited outside the queue, because a listener may start another track.
+      return track.cancelled
+        ? undefined
+        : { viewUpdate: setAudioProjection(engine, start(resolved, getAudioProjection(engine))) }
+    }
+    finally {
+      queue.pending.delete(track)
+    }
+  })()
+  queue.tails.set(channel, started.catch(() => {}))
+  await (await started)?.viewUpdate
+}
+
+function cancelPendingTracks(engine: QuaEngineInterface, matches: (track: PendingAudioTrack) => boolean): void {
+  for (const track of getAudioStartQueue(engine).pending) {
+    if (matches(track))
+      track.cancelled = true
+  }
 }
 
 export async function setAudioGainWithEngine(
@@ -563,6 +642,10 @@ export async function stopAudioWithEngine(
   target: AudioBusId | string = 'voice',
   options: AudioStopOptions = {},
 ): Promise<void> {
+  cancelPendingTracks(engine, track => target === 'master'
+    || track.channel === target
+    || track.options.id === target
+    || track.options.lineId === target)
   const projection = getAudioProjection(engine)
   const next = cloneAudioProjection(projection)
   mutateTracks(next, target, track => ({ ...track, state: 'stopping', fadeOutMs: options.fadeOutMs ?? track.fadeOutMs }))
@@ -577,7 +660,8 @@ export async function pauseAudioWithEngine(
 ): Promise<void> {
   const projection = getAudioProjection(engine)
   const next = cloneAudioProjection(projection)
-  mutateTracks(next, target, track => ({ ...track, state: 'paused' }))
+  // A track that is fading out finishes its fade, so resume does not bring it back.
+  mutateTracks(next, target, track => track.state === 'playing' ? { ...track, state: 'paused' } : track)
   next.revision += 1
   await setAudioProjection(engine, next)
 }
@@ -589,7 +673,7 @@ export async function resumeAudioWithEngine(
 ): Promise<void> {
   const projection = getAudioProjection(engine)
   const next = cloneAudioProjection(projection)
-  mutateTracks(next, target, track => ({ ...track, state: 'playing' }))
+  mutateTracks(next, target, track => track.state === 'paused' ? { ...track, state: 'playing' } : track)
   next.revision += 1
   await setAudioProjection(engine, next)
 }
@@ -602,7 +686,9 @@ export async function seekAudioWithEngine(
 ): Promise<void> {
   const projection = getAudioProjection(engine)
   const next = cloneAudioProjection(projection)
-  mutateTracks(next, target, track => ({ ...track, seekMs: positionMs, playAt: Date.now(), state: 'playing' }))
+  mutateTracks(next, target, track => track.state === 'stopping' || track.state === 'stopped'
+    ? track
+    : { ...track, seekMs: positionMs, playAt: Date.now(), state: 'playing' })
   next.revision += 1
   await setAudioProjection(engine, next)
 }
@@ -644,6 +730,7 @@ export async function stopRuntimePackageAudioWithEngine(
   packageId: string,
   options: AudioStopOptions = {},
 ): Promise<void> {
+  cancelPendingTracks(engine, track => trackRequiresPackage(track.options, packageId))
   const projection = getAudioProjection(engine)
   const next = cloneAudioProjection(projection)
   let changed = false
@@ -682,6 +769,7 @@ export async function clearRuntimePackageAudioWithEngine(
   engine: QuaEngineInterface,
   packageId: string,
 ): Promise<void> {
+  cancelPendingTracks(engine, track => trackRequiresPackage(track.options, packageId))
   const projection = getAudioProjection(engine)
   const next = cloneAudioProjection(projection)
   let changed = false
@@ -727,14 +815,28 @@ function ensureAudioProjection(engine: QuaEngineInterface, options: AudioPluginO
 }
 
 function setAudioProjection(engine: QuaEngineInterface, projection: AudioViewProjection): Promise<void> {
-  return engine.setPluginProjection(AUDIO_PLUGIN_ID, withAudioRequiredRuntimePackages(projection))
+  return withoutCurrentRuntimePackage(engine).setPluginProjection(AUDIO_PLUGIN_ID, withAudioRequiredRuntimePackages(projection))
+}
+
+/**
+ * Tracks name their own packages, while gains and the unlock state belong to the player. The engine
+ * would otherwise tag all of it with the package whose story is playing, and delete it with that package.
+ */
+function withoutCurrentRuntimePackage(engine: QuaEngineInterface): QuaEngineInterface {
+  return new Proxy(engine, {
+    get(target, property, receiver) {
+      if (property === 'getCurrentRuntimePackageId')
+        return () => undefined
+      const value = Reflect.get(target, property, receiver)
+      return typeof value === 'function' ? value.bind(receiver) : value
+    },
+  })
 }
 
 function withAudioRequiredRuntimePackages(projection: AudioViewProjection): AudioViewProjection {
-  const requiredRuntimePackages = collectActiveAudioRequiredRuntimePackages(projection)
   return {
     ...projection,
-    requiredRuntimePackages,
+    requiredRuntimePackages: collectActiveAudioRequiredRuntimePackages(projection),
   }
 }
 
@@ -915,13 +1017,23 @@ async function applyAudioPlayerSettings(
   player: Readonly<AudioPlayerSettings>,
 ): Promise<void> {
   const projection = getAudioProjection(engine)
+  const gains: Record<AudioBusId, number> = {
+    master: normalizeGainDb(player.masterGainDb, DEFAULT_AUDIO_GAIN_DB),
+    bgm: normalizeGainDb(player.bgmGainDb, DEFAULT_AUDIO_GAIN_DB),
+    voice: normalizeGainDb(player.voiceGainDb, DEFAULT_AUDIO_GAIN_DB),
+    sfx: normalizeGainDb(player.sfxGainDb, DEFAULT_AUDIO_GAIN_DB),
+    ambient: normalizeGainDb(player.ambientGainDb, DEFAULT_AUDIO_GAIN_DB),
+  }
+  const spatialOutputProfile = normalizeSpatialOutputProfile(player.spatialOutputProfile)
+  // Settings are applied again whenever any scope changes, including those of runtime packages.
+  if (projection.spatialOutputProfile === spatialOutputProfile
+    && AUDIO_BUS_IDS.every(bus => projection.buses[bus].gainDb === gains[bus])) {
+    return
+  }
   const next = cloneAudioProjection(projection)
-  next.buses.master.gainDb = normalizeGainDb(player.masterGainDb, DEFAULT_AUDIO_GAIN_DB)
-  next.buses.bgm.gainDb = normalizeGainDb(player.bgmGainDb, DEFAULT_AUDIO_GAIN_DB)
-  next.buses.voice.gainDb = normalizeGainDb(player.voiceGainDb, DEFAULT_AUDIO_GAIN_DB)
-  next.buses.sfx.gainDb = normalizeGainDb(player.sfxGainDb, DEFAULT_AUDIO_GAIN_DB)
-  next.buses.ambient.gainDb = normalizeGainDb(player.ambientGainDb, DEFAULT_AUDIO_GAIN_DB)
-  next.spatialOutputProfile = normalizeSpatialOutputProfile(player.spatialOutputProfile)
+  for (const bus of AUDIO_BUS_IDS)
+    next.buses[bus].gainDb = gains[bus]
+  next.spatialOutputProfile = spatialOutputProfile
   next.revision += 1
   await setAudioProjection(engine, next)
 }
@@ -1354,7 +1466,7 @@ function ensureUniqueBgmTrackId(
   }
 }
 
-function trackRequiresPackage(track: AudioTrackProjection, packageId: string): boolean {
+function trackRequiresPackage(track: Pick<AudioTrackProjection, 'contentPackageId' | 'metadata'>, packageId: string): boolean {
   return track.contentPackageId === packageId || metadataRequiresPackage(track.metadata, packageId)
 }
 
@@ -1675,8 +1787,6 @@ function markAudioUnlocked(engine: QuaEngineInterface): Promise<void> {
 function isCurve(value: number | AudioAutomationCurve): value is AudioAutomationCurve {
   return typeof value === 'object' && value !== null && 'points' in value
 }
-
-const AUDIO_BUS_IDS: readonly AudioBusId[] = ['master', 'bgm', 'voice', 'sfx', 'ambient']
 
 let audioTrackSequence = 0
 

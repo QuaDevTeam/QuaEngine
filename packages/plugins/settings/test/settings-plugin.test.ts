@@ -267,6 +267,39 @@ describe('@quajs/plugin-settings', () => {
     expect(getSettingsProjection(engine)?.scopes.demo.values).toEqual({ volume: 0.8 })
   })
 
+  it('does not overwrite a stored profile that could not be read', async () => {
+    const storage = createMemorySettingsStorage()
+    const stored = { profileId: 'default', revision: 4, updatedAt: 1, scopes: { demo: { volume: 0.3 }, other: { theme: 'dark' } } }
+    await storage.saveProfile(stored)
+    let readable = false
+    const engine = createEngine()
+    registerDemoScope(engine)
+    engine.use(new SettingsPlugin({
+      builtin: false,
+      storage: {
+        loadProfile: async (profileId) => {
+          if (!readable)
+            throw new Error('settings profile unavailable')
+          return await storage.loadProfile(profileId)
+        },
+        saveProfile: profile => storage.saveProfile(profile),
+      },
+    }))
+    await engine.init()
+    const update = (volume: number) => emitSettingsRenderToLogic(engine.getPipeline(), SettingsRenderToLogicEvents.UPDATE_REQUEST, {
+      scope: 'demo',
+      patch: { volume },
+    })
+
+    await update(0.5)
+    expect(getSettingsPlayerValues(engine, 'demo')?.volume).toBe(0.5)
+    expect((await storage.loadProfile('default'))?.scopes).toEqual(stored.scopes)
+
+    readable = true
+    await update(0.6)
+    expect((await storage.loadProfile('default'))?.scopes).toEqual({ demo: { volume: 0.6 }, other: { theme: 'dark' } })
+  })
+
   it('keeps in-memory player settings when profile persistence fails', async () => {
     const engine = createEngine()
     const onError = vi.fn()

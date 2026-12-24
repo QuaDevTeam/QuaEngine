@@ -55,7 +55,7 @@ Each face includes standard CSS font-face fields such as family, weight, style, 
 
 ## Runtime Packages
 
-Font entries can carry `contentPackageId`. Runtime package unload clears font faces that depend on the unloaded package.
+Font entries can carry `contentPackageId`. Runtime package unload clears font faces that depend on the unloaded package. Disabling, upgrading or suspending the package clears them too.
 
 ## Renderer Boundary
 

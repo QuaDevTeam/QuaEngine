@@ -19,7 +19,9 @@ import {
   openGallerySceneWithEngine,
   registerGalleryCatalogWithEngine,
   registerGalleryEntriesWithEngine,
+  registerGalleryEntryWithEngine,
   removeRuntimePackageGalleryContentWithEngine,
+  resetGalleryProfileWithEngine,
   unlockGalleryEntryWithEngine,
 } from '../src'
 
@@ -78,6 +80,46 @@ describe('@quajs/plugin-gallery', () => {
 
     expect(engine.getViewState().dialogue.text).toBe('Saved line')
     expect(Object.keys(getGalleryProfile(engine).unlockedEntries).sort()).toEqual(['cg.night', 'cg.sunset'])
+  })
+
+  it('does not overwrite a saved gallery profile that could not be read', async () => {
+    const { backend, storage } = createSharedProfileBackend()
+    const startSession = async () => {
+      QuaEngine.resetInstance()
+      const engine = createEngine(backend)
+      engine.use(new GalleryPlugin())
+      await engine.init()
+      await registerBaseCatalog(engine)
+      return engine
+    }
+    let engine = await startSession()
+    await unlockGalleryEntryWithEngine(engine, 'cg.sunset')
+
+    storage.readable = false
+    engine = await startSession()
+    await unlockGalleryEntryWithEngine(engine, 'cg.night')
+    expect(Object.keys(getGalleryProfile(engine).unlockedEntries).sort()).toEqual(['cg.night'])
+
+    storage.readable = true
+    engine = await startSession()
+    expect(Object.keys(getGalleryProfile(engine).unlockedEntries).sort()).toEqual(['cg.sunset'])
+
+    // A read that recovers before anything changed continues from the saved profile.
+    storage.readable = false
+    engine = await startSession()
+    storage.readable = true
+    await unlockGalleryEntryWithEngine(engine, 'cg.night')
+    expect(Object.keys(getGalleryProfile(engine).unlockedEntries).sort()).toEqual(['cg.night', 'cg.sunset'])
+  })
+
+  it('saves again after an unreadable gallery profile is reset on purpose', async () => {
+    const { backend, storage } = createSharedProfileBackend()
+    storage.readable = false
+    const engine = createEngine(backend)
+    engine.use(new GalleryPlugin())
+    await engine.init()
+    await resetGalleryProfileWithEngine(engine)
+    expect(storage.snapshots.size).toBe(1)
   })
 
   it('keeps gallery profiles usable when profile snapshots fail', async () => {
@@ -227,6 +269,30 @@ describe('@quajs/plugin-gallery', () => {
     expect(projection.filteredEntryIds).toEqual(['cg.second', 'cg.first'])
   })
 
+  it('does not let a package redefine an entry or catalog of the host or another package', async () => {
+    const engine = createEngine()
+    engine.use(new GalleryPlugin())
+    await engine.init()
+    const contents = [{ id: 'image', kind: 'image' as const, asset: assetRef('cg/picture.png') }]
+    await registerGalleryCatalogWithEngine(engine, { id: 'cg', title: 'CG' })
+    await registerGalleryEntryWithEngine(engine, { id: 'sunset', catalogId: 'cg', title: 'Sunset', contents })
+    await engine.withRuntimePackageContext('gen-a', async (scoped) => {
+      await expect(registerGalleryCatalogWithEngine(scoped, { id: 'cg', title: 'Mine' }))
+        .rejects
+        .toThrow('Runtime package "gen-a" cannot redefine gallery catalog "cg": the host already owns this id.')
+      await expect(registerGalleryEntriesWithEngine(scoped, [
+        { id: 'storm', catalogId: 'cg', title: 'Storm', contents },
+        { id: 'sunset', catalogId: 'cg', title: 'My sunset', contents },
+      ])).rejects.toThrow('cannot redefine gallery entry "sunset"')
+      await registerGalleryEntryWithEngine(scoped, { id: 'storm', catalogId: 'cg', title: 'Storm A', contents })
+    })
+    await engine.withRuntimePackageContext('gen-b', async (scoped) => {
+      await expect(registerGalleryEntryWithEngine(scoped, { id: 'storm', catalogId: 'cg', title: 'Storm B', contents }))
+        .rejects
+        .toThrow('runtime package "gen-a" already owns this id')
+    })
+  })
+
   it('rejects unknown entry unlocks without writing profile progress', async () => {
     const engine = createEngine()
     engine.use(new GalleryPlugin())
@@ -310,16 +376,12 @@ describe('@quajs/plugin-gallery', () => {
     engine.use(new GalleryPlugin())
     await engine.init()
     await registerBaseCatalog(engine)
-    await engine.setStoryPoint({
-      storyId: 'default',
-      sceneId: 'beach',
-      stepId: 'beach.step',
-      contentPackageId: 'runtime.story',
-      requiredRuntimePackages: ['runtime.story', 'runtime.gallery-delta'],
-    })
-
     await engine.dialogue([{
       uuid: 'metadata-step',
+      metadata: {
+        point: { stepId: 'beach.step', storyId: 'default', sceneId: 'beach', contentPackageId: 'runtime.story' },
+        requiredRuntimePackages: ['runtime.story', 'runtime.gallery-delta'],
+      },
       run: async ({ engine: runtimeEngine }) => {
         await setStoryMetadataWithEngine(runtimeEngine, {
           storyId: 'default',
@@ -398,6 +460,38 @@ describe('@quajs/plugin-gallery', () => {
     expect(getGalleryProfile(engine).unlockedEntries['runtime-cg.sunset']).toEqual(expect.objectContaining({
       entryId: 'runtime-cg.sunset',
     }))
+  })
+
+  it('keeps the entries of a stopped package and drops them before another version registers its own', async () => {
+    const engine = createEngine()
+    engine.use(new GalleryPlugin())
+    await engine.init()
+    await engine.withRuntimePackageContext('runtime.gallery', async (runtimeEngine) => {
+      await registerGalleryCatalogWithEngine(runtimeEngine, { id: 'runtime-cg', title: 'Runtime CG' })
+      await registerGalleryEntriesWithEngine(runtimeEngine, [{
+        id: 'runtime-cg.sunset',
+        catalogId: 'runtime-cg',
+        title: 'Runtime Sunset',
+        contents: [{ id: 'sunset-image', kind: 'image', asset: assetRef('cg/runtime-sunset.png') }],
+      }])
+    })
+    await unlockGalleryEntryWithEngine(engine, 'runtime-cg.sunset')
+    const entryIds = async () => {
+      await openGallerySceneWithEngine(engine)
+      const ids = getGalleryProjection(engine).entries.map(entry => entry.id)
+      await closeGallerySceneWithEngine(engine)
+      return ids
+    }
+
+    const runtimePackage = { id: 'runtime.gallery', version: '1.0.0' }
+    for (const reason of ['disable', 'dormant'] as const) {
+      await engine.notifyRuntimePackageDeactivate(runtimePackage, undefined, reason)
+      expect(await entryIds()).toEqual(['runtime-cg.sunset'])
+    }
+
+    await engine.notifyRuntimePackageDeactivate(runtimePackage, undefined, 'upgrade')
+    expect(await entryIds()).toEqual([])
+    expect(getGalleryProfile(engine).unlockedEntries['runtime-cg.sunset']).toBeDefined()
   })
 
   it('declares required packages for every active gallery projection item', async () => {
@@ -593,6 +687,27 @@ function createEngine(backend: typeof MemoryBackend = MemoryBackend): QuaEngine 
       },
     },
   })
+}
+
+function createSharedProfileBackend() {
+  const storage = { readable: true, snapshots: new Map<string, Parameters<MemoryBackend['saveSnapshot']>[0]>() }
+  class SharedProfileBackend extends MemoryBackend {
+    override async getSnapshot(id: string) {
+      if (!id.startsWith(GALLERY_PROFILE_STORE_PREFIX))
+        return await super.getSnapshot(id)
+      if (!storage.readable)
+        throw new Error('gallery profile snapshot unavailable')
+      return storage.snapshots.get(id)
+    }
+
+    override async saveSnapshot(snapshot: Parameters<MemoryBackend['saveSnapshot']>[0]): Promise<void> {
+      if (snapshot.id.startsWith(GALLERY_PROFILE_STORE_PREFIX))
+        storage.snapshots.set(snapshot.id, snapshot)
+      else
+        await super.saveSnapshot(snapshot)
+    }
+  }
+  return { backend: SharedProfileBackend as typeof MemoryBackend, storage }
 }
 
 class FailingGalleryProfileBackend extends MemoryBackend {

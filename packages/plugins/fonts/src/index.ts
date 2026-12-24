@@ -59,6 +59,10 @@ export class FontsPlugin extends BaseEnginePlugin {
     return clearRuntimePackageFontsWithEngine(this.getEngine(), packageId)
   }
 
+  override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
+    await this.onRuntimePackageUnload(ctx)
+  }
+
   override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
     const packageId = ctx.runtimePackage?.package.id
     if (packageId) {

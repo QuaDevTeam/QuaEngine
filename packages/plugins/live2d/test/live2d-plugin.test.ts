@@ -267,6 +267,41 @@ describe('@quajs/plugin-live2d', () => {
     expect(afterUnload.requiredRuntimePackages).toEqual([])
   })
 
+  it('shares plugin options and motion waits with the engine facade a package step receives', async () => {
+    const runtimeManifest = createRuntimeBundleManifest({ id: 'runtime.live2d', version: '1.0.0' })
+    const engine = createEngine({
+      'https://cdn.example.com/live2d.qpk': createQpkBundle(runtimeManifest, new Map()),
+    })
+    engine.use(new Live2DPlugin({ defaultPhysics: false }))
+    await engine.init()
+    await engine.loadRuntimePackage('live2d.qpk')
+    // Every step may get a new facade, so nothing may depend on its identity.
+    const stepEngine = () => engine.getRuntimePackageEngine('runtime.live2d')
+
+    const shown = await showLive2DWithEngine(stepEngine(), 'guest', 'live2d/guest/guest.model3.json')
+    expect(shown).toMatchObject({ physics: false, contentPackageId: 'runtime.live2d' })
+
+    const settled: string[] = []
+    const first = playLive2DMotionWithEngine(stepEngine(), 'guest', 'Wave', { wait: true }).then(() => settled.push('Wave'))
+    await expect.poll(() => getLive2DProjection(engine).instances.guest.motion?.group).toBe('Wave')
+    expect(settled).toEqual([])
+
+    const second = playLive2DMotionWithEngine(stepEngine(), 'guest', 'Bow', { wait: true }).then(() => settled.push('Bow'))
+    await expect.poll(() => settled).toEqual(['Wave'])
+
+    const { playbackId } = getLive2DProjection(engine).instances.guest.motion!
+    await emitLive2DRenderToLogic(engine.getPipeline(), Live2DRenderToLogicEvents.MOTION_ENDED, {
+      targetKind: 'instance',
+      targetId: 'guest',
+      playbackId,
+      group: 'Bow',
+      index: 0,
+    })
+    await expect.poll(() => settled).toEqual(['Wave', 'Bow'])
+    await Promise.all([first, second])
+    expect(getLive2DProjection(engine).instances.guest.motion).toBeUndefined()
+  })
+
   it('registers animation adapter and projects live2dInstance tracks', async () => {
     const engine = createEngine()
     engine.use(new AnimationPlugin())

@@ -72,20 +72,22 @@ uiSurfaces.registerSlotContribution('status:badges', {
 })
 ```
 
-- Contributions are ordered by descending `priority` / `order`.
+- Contributions are ordered by descending `priority` / `order`. Contributions from different packages may use the same `id`.
 - Compiling the tree merges contributor QSS documents and `requiredRuntimePackages`, and tags nodes with `data-qua-surface-key`, `data-qua-package-id`, `data-qua-slot`, and `data-qua-action` provenance metadata.
 - When `compatibilityShims.slotAliases` is configured on the engine, legacy slot IDs resolve to the canonical slot ID.
 
 ## Runtime QPK integration and Fault Boundary
 
 - Runtime package surface keys must use slash format `runtime/<packageId>/<surfaceId>` without colons (`createRuntimeSurfaceKey` from `@quajs/assets`).
-- `RuntimeContentManager` invokes `activatePackageSurfaces` during package activation and prevents `additive` packages from overwriting existing surfaces owned by another package or the host.
+- `RuntimeContentManager` invokes `activatePackageSurfaces` during package activation.
+- A surface `id` has one owner. A package that registers an `id` owned by the host or another package fails to activate with an error that names the owner, whatever its content policy. Use an id that is unique to the package, contribute to a `<UiSlot>`, or replace the surface with `disables` and `replacedBy`. The host may take over a package's `id`.
+- Packages that call `registerSurface` or `registerSlotContribution` in code must pass `packageId` or `ownerPackageId`. Without it, the registration belongs to the host.
 - If a runtime package surface throws during `render` or an action callback, the plugin catches the failure and calls `engine.quarantineRuntimePackage(packageId, 'ui-render' | 'ui-intent', error)` instead of crashing the frame. A failing slot contributor is quarantined in isolation while the host surface and remaining contributors stay visible.
-- Disabling a package, surface, or slot contribution via `disableRuntimeTarget` hides it without unloading the package; `enableRuntimeTarget` restores it.
+- Disabling a package, surface, or slot contribution via `disableRuntimeTarget` hides it without unloading the package. Its open record and `props` are kept, so `enableRuntimeTarget`, recovery and an upgrade bring it back. Only `closeSurface` and unloading the package remove the record.
 
 ## Save, load, and rollback
 
-Open surface IDs and serializable `props` live in `view.plugins['ui-surface']` (`UiSurfacePluginProjection`). `UiSurfacePlugin` implements `onAfterLoad`, `onAfterRollback`, and `onAfterJump` so active surface runtimes stay aligned with restored state.
+Open surface IDs and serializable `props` live in `view.plugins['ui-surface']` (`UiSurfacePluginProjection`). `UiSurfacePlugin` implements `onAfterLoad`, `onAfterRollback`, and `onAfterJump` so active surface runtimes stay aligned with restored state. Host surfaces stay owned by the host when a package's story opens or updates them, so they keep running after that package stops.
 
 ## QuaScript decorators and engine helpers
 

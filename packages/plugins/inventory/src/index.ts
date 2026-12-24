@@ -40,6 +40,9 @@ interface InventoryProfileRuntime {
   store: QuaStore
   snapshotId: string
   state: InventoryProfileState
+  /** The saved profile could not be read. Saving now would overwrite it with partial progress. */
+  unreadable?: boolean
+  changedWhileUnreadable?: boolean
 }
 
 interface InventoryRuntimeState {
@@ -173,6 +176,13 @@ export class InventoryPlugin extends BaseEnginePlugin {
     }
   }
 
+  override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
+    // Another version, or a later activation, registers its own definitions. A stopped package keeps them.
+    const reason = ctx.runtimePackage?.reason
+    if (reason === 'upgrade' || reason === 'activation-failed')
+      await this.onRuntimePackageUnload(ctx)
+  }
+
   override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
     const packageId = ctx.runtimePackage?.package.id
     if (packageId) {
@@ -258,6 +268,7 @@ export async function registerInventoryCategoryWithEngine(
 ): Promise<InventoryCategoryDefinition> {
   const runtimeState = getRequiredInventoryRuntimeState(engine)
   const normalized = normalizeInventoryCategoryDefinition(engine, category)
+  assertCanDefine(runtimeState.categories, normalized, 'inventory category')
   runtimeState.categories.set(normalized.id, normalized)
   await rebuildInventoryViewProjection(engine, runtimeState)
   return cloneInventoryCategoryDefinition(normalized)
@@ -270,6 +281,7 @@ export async function registerInventoryItemWithEngine(
   const runtimeState = getRequiredInventoryRuntimeState(engine)
   const normalized = normalizeInventoryItemDefinition(engine, item)
   assertInventoryCategoryExists(runtimeState, normalized)
+  assertCanDefine(runtimeState.items, normalized, 'inventory item')
   runtimeState.items.set(normalized.id, normalized)
   await rebuildInventoryViewProjection(engine, runtimeState)
   return cloneInventoryItemDefinition(normalized)
@@ -281,7 +293,10 @@ export async function registerInventoryItemsWithEngine(
 ): Promise<InventoryItemDefinition[]> {
   const runtimeState = getRequiredInventoryRuntimeState(engine)
   const normalized = items.map(item => normalizeInventoryItemDefinition(engine, item))
-  normalized.forEach(item => assertInventoryCategoryExists(runtimeState, item))
+  for (const item of normalized) {
+    assertInventoryCategoryExists(runtimeState, item)
+    assertCanDefine(runtimeState.items, item, 'inventory item')
+  }
   normalized.forEach(item => runtimeState.items.set(item.id, item))
   await rebuildInventoryViewProjection(engine, runtimeState)
   return normalized.map(cloneInventoryItemDefinition)
@@ -435,6 +450,8 @@ export async function resetInventoryProfileWithEngine(
   const previousItems = cloneInventoryProfileState(profile.state).items
   const nextProfile = createEmptyInventoryProfile(profileId)
   applyInventoryProfileState(profile, nextProfile)
+  // A reset discards the saved profile on purpose, even one that could not be read.
+  profile.unreadable = false
   await persistInventoryProfile(profile)
   await rebuildInventoryViewProjection(engine, runtimeState, profileId)
   await emitInventoryLogic(engine.getPipeline(), InventoryLogicEvents.PROFILE_RESET, {
@@ -645,7 +662,7 @@ async function ensureInventoryProfile(
 ): Promise<InventoryProfileRuntime> {
   const resolvedProfileId = trimNonEmpty(profileId) || runtimeState.defaultProfileId
   const cached = runtimeState.profiles.get(resolvedProfileId)
-  if (cached) {
+  if (cached && (!cached.unreadable || cached.changedWhileUnreadable)) {
     return cached
   }
 
@@ -668,20 +685,33 @@ async function ensureInventoryProfile(
     storageManager,
   } as any)
 
+  let unreadable = false
   try {
-    await store.restore(snapshotId, { force: true })
+    await store.restoreIfExists(snapshotId, { force: true })
+    if (!isInventoryProfileStoreState(store.getState())) {
+      throw new Error(`Saved inventory profile "${resolvedProfileId}" has an unknown format.`)
+    }
   }
-  catch {
-    // Inventory profiles are long-lived optional progress; failed storage reads fall back to memory.
+  catch (error) {
+    unreadable = true
+    if (!cached) {
+      await engine.reportError(error, {
+        source: 'plugin',
+        severity: 'warning',
+        message: `Could not read inventory profile "${resolvedProfileId}". New progress is kept in memory only, so the saved profile is not overwritten.`,
+        phase: 'inventory:profile-read',
+      })
+    }
   }
 
-  const rawProfile = isInventoryProfileStoreState(store.getState())
+  const rawProfile = !unreadable && isInventoryProfileStoreState(store.getState())
     ? store.getState().profile
     : createEmptyInventoryProfile(resolvedProfileId)
   const runtime: InventoryProfileRuntime = {
     store,
     snapshotId,
     state: normalizeInventoryProfileState(rawProfile, resolvedProfileId),
+    unreadable,
   }
   applyInventoryProfileState(runtime, runtime.state)
   runtimeState.profiles.set(resolvedProfileId, runtime)
@@ -689,6 +719,10 @@ async function ensureInventoryProfile(
 }
 
 async function persistInventoryProfile(profile: InventoryProfileRuntime): Promise<void> {
+  if (profile.unreadable) {
+    profile.changedWhileUnreadable = true
+    return
+  }
   try {
     await profile.store.snapshot(profile.snapshotId)
   }
@@ -814,6 +848,18 @@ function normalizeStoryAssetRef(ref: StoryAssetRef | undefined, packageId?: stri
   return {
     ...cloneUnknownValue(ref) as StoryAssetRef,
     ...(packageId && !ref.runtimePackageId ? { runtimePackageId: packageId } : {}),
+  }
+}
+
+/** Saved player records use the id, so a package must not redefine what the host or another package owns. */
+function assertCanDefine<TDefinition extends { id: string, contentPackageId?: string }>(
+  definitions: ReadonlyMap<string, TDefinition>,
+  definition: TDefinition,
+  label: string,
+): void {
+  const existing = definitions.get(definition.id)
+  if (existing && definition.contentPackageId && existing.contentPackageId !== definition.contentPackageId) {
+    throw new Error(`Runtime package "${definition.contentPackageId}" cannot redefine ${label} "${definition.id}": ${existing.contentPackageId ? `runtime package "${existing.contentPackageId}"` : 'the host'} already owns this id. Use an id that is unique to the package.`)
   }
 }
 

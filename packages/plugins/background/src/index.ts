@@ -165,6 +165,10 @@ export class BackgroundPlugin extends BaseEnginePlugin {
     }
   }
 
+  override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
+    await this.onRuntimePackageUnload(ctx)
+  }
+
   override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
     const packageId = ctx.runtimePackage?.package.id
     if (packageId) {
@@ -229,28 +233,7 @@ export async function clearRuntimePackageBackgroundWithEngine(
     if (!current)
       return
   }
-  if (metadataOwnedByPackage(current.metadata, packageId) || metadataRequiresPackage(current.video?.metadata, packageId)) {
-    await engine.setBackgroundProjection(undefined)
-    return
-  }
-  if (current.mode === 'layered' && current.layers?.length) {
-    const layers = current.layers.filter(layer => !backgroundLayerRequiresPackage(layer, packageId))
-    if (layers.length !== current.layers.length) {
-      await engine.setBackgroundProjection({
-        ...cloneBackground(current),
-        layers,
-        preparationId: undefined,
-        transitionTarget: undefined,
-        shaderTransition: undefined,
-        crossfade: undefined,
-        metadata: removeRuntimePackageFromMetadata(current.metadata, packageId),
-      })
-      return
-    }
-  }
-  if (metadataRequiresPackage(current.metadata, packageId)) {
-    await engine.setBackgroundProjection(undefined)
-  }
+  await engine.clearRuntimePackageBackground(packageId)
 }
 
 export async function setVideoBackgroundWithEngine(
@@ -336,7 +319,7 @@ async function patchBackgroundLayer(engine: QuaEngineInterface, layerId: string,
   const current = getLayeredBackground(engine)
   const layers = normalizeLayers(current.layers.map(layer =>
     layer.id === layerId
-      ? withCurrentRuntimeLayerMetadata(engine, normalizeLayer(mergeLayerPatch(layer, patch, layerId)))
+      ? normalizeLayer(mergeLayerPatch(layer, patch, layerId))
       : layer,
   ))
   await engine.setBackgroundProjection({
@@ -622,34 +605,9 @@ function backgroundLayerRequiresPackage(layer: Readonly<ViewBackgroundLayerProje
   return metadataRequiresPackage(layer.metadata, packageId)
 }
 
-function metadataOwnedByPackage(metadata: Readonly<Record<string, unknown>> | undefined, packageId: string): boolean {
-  return metadata?.contentPackageId === packageId
-}
-
 function metadataRequiresPackage(metadata: Readonly<Record<string, unknown>> | undefined, packageId: string): boolean {
   return metadata?.contentPackageId === packageId
     || getRequiredRuntimePackages(metadata).includes(packageId)
-}
-
-function removeRuntimePackageFromMetadata(
-  metadata: Readonly<Record<string, unknown>> | undefined,
-  packageId: string,
-): Record<string, unknown> | undefined {
-  if (!metadata) {
-    return undefined
-  }
-  if (metadata.contentPackageId === packageId) {
-    return undefined
-  }
-  const next = cloneUnknownRecord(metadata)
-  const requiredRuntimePackages = getRequiredRuntimePackages(next).filter(id => id !== packageId)
-  if (requiredRuntimePackages.length > 0) {
-    next.requiredRuntimePackages = requiredRuntimePackages
-  }
-  else {
-    delete next.requiredRuntimePackages
-  }
-  return Object.keys(next).length > 0 ? next : undefined
 }
 
 function normalizeComposition(composition: NonNullable<ViewBackgroundProjection['composition']>) {
@@ -691,50 +649,6 @@ function mergeUnknownRecord(
       next[key] = cloneUnknownValue(value)
     }
   }
-  return next
-}
-
-function withCurrentRuntimeLayerMetadata(
-  engine: QuaEngineInterface,
-  layer: ViewBackgroundLayerProjection,
-): ViewBackgroundLayerProjection {
-  const packageId = currentRuntimePackageId(engine)
-  if (!packageId) {
-    return layer
-  }
-  return {
-    ...layer,
-    metadata: mergeRuntimePackageMetadata(layer.metadata, packageId),
-  }
-}
-
-function currentRuntimePackageId(engine: QuaEngineInterface): string | undefined {
-  return (engine as Partial<QuaEngineInterface>).getCurrentRuntimePackageId?.()
-    || (engine as Partial<QuaEngineInterface>).getStoryPoint?.()?.contentPackageId
-}
-
-function mergeRuntimePackageMetadata(
-  metadata: Readonly<Record<string, unknown>> | undefined,
-  packageId: string,
-): Record<string, unknown> {
-  const next = metadata ? cloneUnknownRecord(metadata) : {}
-  const currentPackageId = typeof next.contentPackageId === 'string' ? next.contentPackageId : undefined
-  const requiredRuntimePackages = mergeRequiredRuntimePackages(
-    currentPackageId ? [currentPackageId] : [],
-    getRequiredRuntimePackages(next),
-    [packageId],
-  )
-
-  if (!currentPackageId) {
-    next.contentPackageId = packageId
-  }
-  else if (currentPackageId !== packageId) {
-    next.requiredRuntimePackages = requiredRuntimePackages
-  }
-  else if (getRequiredRuntimePackages(next).length > 0) {
-    next.requiredRuntimePackages = requiredRuntimePackages
-  }
-
   return next
 }
 

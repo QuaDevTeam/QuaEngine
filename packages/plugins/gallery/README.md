@@ -74,7 +74,9 @@ const projection = gallery.getProjection()
 - Definitions live in plugin runtime state.
 - Unlock state lives in `QuaStore` profile snapshots using `@quajs/plugin-gallery:profile:<profileId>`.
 - Profile unlocks are independent from story save/load and rollback.
-- Runtime package unload removes definitions owned by the package and rebuilds projection.
+- If a saved profile cannot be read, the plugin reports it, retries, and does not save until it loads or `resetProfile()` is called.
+- Runtime package unload removes definitions owned by the package and rebuilds projection. Definitions stay registered while the package is disabled or dormant, and are replaced when it is upgraded.
+- A catalog or entry id has one owner, because unlocks are saved under the entry id. A package that registers an id owned by the host or another package gets an error, and nothing in that call is registered. To add entries to a host catalog, reference its `catalogId` without registering the catalog again. The host may redefine any id.
 
 ## QuaScript Decorators
 

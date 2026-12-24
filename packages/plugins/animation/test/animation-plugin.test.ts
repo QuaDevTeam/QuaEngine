@@ -249,6 +249,50 @@ describe('@quajs/plugin-animation', () => {
     await expect(playAnimationWithEngine(engine, 'runtime.flash')).rejects.toThrow('Animation definition "runtime.flash" is not registered.')
   })
 
+  it('keeps definitions apart when the host and two packages use the same id', async () => {
+    const engine = createEngine()
+    const plugin = new AnimationPlugin()
+    await plugin.init(createPluginContext(engine))
+    const shake = (duration: number) => ({
+      id: 'shake',
+      duration,
+      tracks: [{ target: 'stage:main', property: 'x', keyframes: [{ at: 0, value: 0 }, { at: duration, value: 1 }] }],
+    })
+    const playedDuration = async (packageId?: string) => await withRuntimePackageContext(engine, packageId as string, async scoped =>
+      (await playAnimationWithEngine(scoped, 'shake')).duration)
+    for (const [packageId, duration] of [['gen-a', 200], ['gen-b', 300]] as const)
+      await withRuntimePackageContext(engine, packageId, async scoped => await registerAnimationWithEngine(scoped, shake(duration)))
+
+    expect(await playedDuration()).toBe(300)
+    await registerAnimationWithEngine(engine, shake(100))
+    expect(await playedDuration('gen-a')).toBe(200)
+    expect(await playedDuration('gen-b')).toBe(300)
+    expect(await playedDuration('gen-c')).toBe(100)
+    expect(await playedDuration()).toBe(100)
+
+    await plugin.onRuntimePackageUnload?.({
+      ...createPluginContext(engine),
+      runtimePackage: { package: { id: 'gen-b', version: '1.0.0' }, bundleName: 'gen-b' },
+    })
+    expect(await playedDuration('gen-a')).toBe(200)
+    expect(await playedDuration('gen-b')).toBe(100)
+  })
+
+  it('leaves the audio state with the host when a package animates a bus gain', async () => {
+    const engine = createEngine({ plugins: { audio: { unlocked: true, buses: { bgm: { gainDb: 0 } } } } })
+    const plugin = new AnimationPlugin()
+    await plugin.init(createPluginContext(engine))
+    await withRuntimePackageContext(engine, 'gen-a', async (scoped) => {
+      await playTimelineWithEngine(scoped, {
+        duration: 100,
+        tracks: [{ target: 'audioBus:bgm', property: 'gainDb', keyframes: [{ at: 0, value: 0 }, { at: 100, value: -12 }] }],
+      })
+    })
+    await vi.advanceTimersByTimeAsync(200)
+
+    expect(engine.getViewState().plugins?.audio).toEqual({ unlocked: true, buses: { bgm: { gainDb: -12 } } })
+  })
+
   it('merges current runtime package dependencies for metadata-owned animation definitions', async () => {
     const engine = createEngine()
     const plugin = new AnimationPlugin()

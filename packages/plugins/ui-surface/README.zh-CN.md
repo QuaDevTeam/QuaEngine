@@ -72,20 +72,22 @@ uiSurfaces.registerSlotContribution('status:badges', {
 })
 ```
 
-- 槽位贡献按 `priority` / `order` 降序排列。
+- 槽位贡献按 `priority` / `order` 降序排列。不同包的贡献可以使用相同的 `id`。
 - 编译整棵树时，插件会自动合并宿主界面和所有贡献者的 `qss` 与 `requiredRuntimePackages`，并在每个节点上打上 `data-qua-surface-key`、`data-qua-package-id`、`data-qua-slot` 与 `data-qua-action` 溯源属性。
 - 若启用了 `compatibilityShims.slotAliases`，旧槽位名会自动映射到新的规范槽位名。
 
 ## Runtime QPK 与 Fault Boundary
 
 - 运行期包的 `surfaceKey` 必须使用不含冒号的斜杠格式 `runtime/<packageId>/<surfaceId>`（可通过 `@quajs/assets` 的 `createRuntimeSurfaceKey` 生成）。
-- `RuntimeContentManager` 在激活包时调用 `activatePackageSurfaces`，按包策略拒绝 `additive` 包覆写已有界面 ID。
+- `RuntimeContentManager` 在激活包时调用 `activatePackageSurfaces`。
+- 每个界面 `id` 只有一个所有者。无论内容策略如何，包注册的 `id` 若已属于宿主或其他包，激活都会失败，错误信息会指出所有者。请使用包内唯一的 id、改为向 `<UiSlot>` 贡献内容，或用 `disables` 与 `replacedBy` 替换该界面。宿主可以接管包的 `id`。
+- 包在代码中调用 `registerSurface` 或 `registerSlotContribution` 时，必须传入 `packageId` 或 `ownerPackageId`，否则注册内容归宿主所有。
 - 当某个运行期包的界面在 `render` 或 `onIntent` / 回调中抛出异常，插件不会让整屏渲染崩溃，而是调用 `engine.quarantineRuntimePackage(packageId, 'ui-render' | 'ui-intent', error)` 隔离该包并关闭其界面；如果是槽位贡献者出错，只隔离该贡献者包，其余界面与贡献继续显示。
-- 包或单个界面/槽位贡献被 `disableRuntimeTarget` 禁用后会自动关闭或跳过投影；重新 `enableRuntimeTarget` 后按需恢复。
+- 包或单个界面/槽位贡献被 `disableRuntimeTarget` 禁用后会隐藏，但不会卸载包。打开记录与 `props` 会保留，因此重新 `enableRuntimeTarget`、恢复或升级包后界面会回来。只有 `closeSurface` 和卸载包会删除该记录。
 
 ## 存档、读档与回退
 
-当前打开的界面 ID 与 `props` 持久化在插件投影 `view.plugins['ui-surface']`（`UiSurfacePluginProjection`）中。插件实现了 `onAfterLoad`、`onAfterRollback` 与 `onAfterJump`，在读档、回退或跳转后自动将活动运行时表面同步回快照记录。
+当前打开的界面 ID 与 `props` 持久化在插件投影 `view.plugins['ui-surface']`（`UiSurfacePluginProjection`）中。插件实现了 `onAfterLoad`、`onAfterRollback` 与 `onAfterJump`，在读档、回退或跳转后自动将活动运行时表面同步回快照记录。包的剧情打开或更新宿主界面时，界面仍归宿主所有，该包停止后界面继续运行。
 
 ## QuaScript 装饰器与引擎辅助函数
 

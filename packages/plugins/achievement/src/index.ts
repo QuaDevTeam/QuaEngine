@@ -83,6 +83,9 @@ interface AchievementProfileRuntime {
   store: QuaStore
   snapshotId: string
   state: AchievementProfileState
+  /** The saved profile could not be read. Saving now would overwrite it with partial progress. */
+  unreadable?: boolean
+  changedWhileUnreadable?: boolean
 }
 
 type AchievementUnlockListener = (
@@ -412,6 +415,13 @@ export class AchievementPlugin extends BaseEnginePlugin {
     await rebuildAchievementProjection(ctx.engine, runtimeState, {})
   }
 
+  override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
+    // Another version, or a later activation, registers its own definitions. A stopped package keeps them.
+    const reason = ctx.runtimePackage?.reason
+    if (reason === 'upgrade' || reason === 'activation-failed')
+      await this.onRuntimePackageUnload(ctx)
+  }
+
   override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
     const packageId = ctx.runtimePackage?.package.id
     if (packageId) {
@@ -543,6 +553,7 @@ export async function registerAchievementGroupWithEngine(
 ): Promise<AchievementGroupDefinition> {
   const runtimeState = getRequiredAchievementRuntimeState(engine)
   const normalized = normalizeAchievementGroupDefinition(engine, group)
+  assertCanDefine(runtimeState.groups, normalized, 'achievement group')
   runtimeState.groups.set(normalized.id, normalized)
   await rebuildAchievementProjection(engine, runtimeState, {})
   return cloneAchievementGroupDefinition(normalized)
@@ -555,6 +566,7 @@ export async function registerAchievementWithEngine(
   const runtimeState = getRequiredAchievementRuntimeState(engine)
   const normalized = normalizeAchievementDefinition(engine, achievement)
   assertAchievementGroupExists(runtimeState, normalized.groupId, normalized.id)
+  assertCanDefine(runtimeState.achievements, normalized, 'achievement')
   runtimeState.achievements.set(normalized.id, normalized)
   await rebuildAchievementProjection(engine, runtimeState, {})
   await evaluateAchievementDefinitionsWithEngine(engine)
@@ -568,6 +580,8 @@ export async function registerAchievementDefinitionsWithEngine(
   const runtimeState = getRequiredAchievementRuntimeState(engine)
   const groups = (definitions.groups || []).map(group => normalizeAchievementGroupDefinition(engine, group))
   const achievements = (definitions.achievements || []).map(achievement => normalizeAchievementDefinition(engine, achievement))
+  groups.forEach(group => assertCanDefine(runtimeState.groups, group, 'achievement group'))
+  achievements.forEach(achievement => assertCanDefine(runtimeState.achievements, achievement, 'achievement'))
   groups.forEach((group) => {
     runtimeState.groups.set(group.id, group)
   })
@@ -782,10 +796,19 @@ export async function setAchievementProgressWithEngine(
   value: number,
   options: AchievementProgressOptions = {},
 ): Promise<AchievementProfileState> {
+  return await updateAchievementProgress(engine, achievementId, () => value, options)
+}
+
+async function updateAchievementProgress(
+  engine: QuaEngineInterface,
+  achievementId: string,
+  update: (previous: number) => number,
+  options: AchievementProgressOptions,
+): Promise<AchievementProfileState> {
   const runtimeState = getRequiredAchievementRuntimeState(engine)
   const profile = await resolveAchievementProfileForUpdate(engine, runtimeState, options.profileId)
   const definition = runtimeState.achievements.get(achievementId)
-  const nextValue = Math.max(0, Number.isFinite(value) ? value : 0)
+  const nextValue = normalizeProgressValue(update(profile.state.progress[achievementId]?.value || 0))
   const progress: Record<string, AchievementProgressRecord> = {
     ...profile.state.progress,
     [achievementId]: {
@@ -813,8 +836,7 @@ export async function incrementAchievementProgressWithEngine(
   amount = 1,
   options: AchievementProgressOptions = {},
 ): Promise<AchievementProfileState> {
-  const current = getAchievementProfile(engine, options.profileId).progress[achievementId]?.value || 0
-  return await setAchievementProgressWithEngine(engine, achievementId, current + amount, options)
+  return await updateAchievementProgress(engine, achievementId, previous => previous + amount, options)
 }
 
 export async function setAchievementCounterWithEngine(
@@ -823,9 +845,18 @@ export async function setAchievementCounterWithEngine(
   value: number,
   options: AchievementProgressOptions = {},
 ): Promise<AchievementProfileState> {
+  return await updateAchievementCounter(engine, counterId, () => value, options)
+}
+
+async function updateAchievementCounter(
+  engine: QuaEngineInterface,
+  counterId: string,
+  update: (previous: number) => number,
+  options: AchievementProgressOptions,
+): Promise<AchievementProfileState> {
   const runtimeState = getRequiredAchievementRuntimeState(engine)
   const profile = await resolveAchievementProfileForUpdate(engine, runtimeState, options.profileId)
-  const nextValue = Math.max(0, Number.isFinite(value) ? value : 0)
+  const nextValue = normalizeProgressValue(update(profile.state.counters[counterId]?.value || 0))
   const counters: Record<string, AchievementCounterRecord> = {
     ...profile.state.counters,
     [counterId]: {
@@ -852,8 +883,11 @@ export async function incrementAchievementCounterWithEngine(
   amount = 1,
   options: AchievementProgressOptions = {},
 ): Promise<AchievementProfileState> {
-  const current = getAchievementProfile(engine, options.profileId).counters[counterId]?.value || 0
-  return await setAchievementCounterWithEngine(engine, counterId, current + amount, options)
+  return await updateAchievementCounter(engine, counterId, previous => previous + amount, options)
+}
+
+function normalizeProgressValue(value: number): number {
+  return Math.max(0, Number.isFinite(value) ? value : 0)
 }
 
 export function hasAchievementWithEngine(
@@ -1000,6 +1034,8 @@ export async function resetAchievementProfileWithEngine(
   const profile = await ensureAchievementProfile(engine, runtimeState, profileId)
   const nextProfile = createEmptyAchievementProfile(profileId)
   applyAchievementProfileState(profile, nextProfile)
+  // A reset discards the saved profile on purpose, even one that could not be read.
+  profile.unreadable = false
   await persistAchievementProfile(profile)
   await dismissAchievementNotificationWithEngine(engine, {})
   await rebuildAchievementProjection(engine, runtimeState, { profileId })
@@ -1336,7 +1372,7 @@ async function ensureAchievementProfile(
 ): Promise<AchievementProfileRuntime> {
   const resolvedProfileId = trimNonEmpty(profileId) || runtimeState.defaultProfileId
   const cached = runtimeState.profiles.get(resolvedProfileId)
-  if (cached) {
+  if (cached && (!cached.unreadable || cached.changedWhileUnreadable)) {
     return cached
   }
 
@@ -1359,20 +1395,39 @@ async function ensureAchievementProfile(
     storageManager,
   } as any)
 
+  let unreadable = false
   try {
-    await store.restore(snapshotId, { force: true })
+    await store.restoreIfExists(snapshotId, { force: true })
+    if (!isAchievementProfileStoreState(store.getState())) {
+      throw new Error(`Saved achievement profile "${resolvedProfileId}" has an unknown format.`)
+    }
   }
-  catch {
-    // Achievement profiles are optional progress persistence. Read failures fall back to in-memory defaults.
+  catch (error) {
+    unreadable = true
+    if (!cached) {
+      await engine.reportError(error, {
+        source: 'plugin',
+        severity: 'warning',
+        message: `Could not read achievement profile "${resolvedProfileId}". New progress is kept in memory only, so the saved profile is not overwritten.`,
+        phase: 'achievement:profile-read',
+      })
+    }
   }
 
-  const rawProfile = isAchievementProfileStoreState(store.getState())
+  // An overlapping call may have read the profile first and already changed it.
+  const loaded = runtimeState.profiles.get(resolvedProfileId)
+  if (loaded && loaded !== cached) {
+    return loaded
+  }
+
+  const rawProfile = !unreadable && isAchievementProfileStoreState(store.getState())
     ? store.getState().profile
     : createEmptyAchievementProfile(resolvedProfileId)
   const runtime: AchievementProfileRuntime = {
     store,
     snapshotId,
     state: normalizeAchievementProfileState(rawProfile, resolvedProfileId),
+    unreadable,
   }
   applyAchievementProfileState(runtime, runtime.state)
   runtimeState.profiles.set(resolvedProfileId, runtime)
@@ -1380,6 +1435,10 @@ async function ensureAchievementProfile(
 }
 
 async function persistAchievementProfile(profile: AchievementProfileRuntime): Promise<void> {
+  if (profile.unreadable) {
+    profile.changedWhileUnreadable = true
+    return
+  }
   try {
     await profile.store.snapshot(profile.snapshotId)
   }
@@ -2478,6 +2537,18 @@ function isOptionalPluginUnavailableError(error: unknown, packageName: string): 
       || error.message.includes('Failed to resolve')
       || error.message.includes('must be installed')
     )
+}
+
+/** Saved player records use the id, so a package must not redefine what the host or another package owns. */
+function assertCanDefine<TDefinition extends { id: string, contentPackageId?: string }>(
+  definitions: ReadonlyMap<string, TDefinition>,
+  definition: TDefinition,
+  label: string,
+): void {
+  const existing = definitions.get(definition.id)
+  if (existing && definition.contentPackageId && existing.contentPackageId !== definition.contentPackageId) {
+    throw new Error(`Runtime package "${definition.contentPackageId}" cannot redefine ${label} "${definition.id}": ${existing.contentPackageId ? `runtime package "${existing.contentPackageId}"` : 'the host'} already owns this id. Use an id that is unique to the package.`)
+  }
 }
 
 function assertAchievementGroupExists(runtimeState: AchievementRuntimeState, groupId: string | undefined, achievementId: string): void {

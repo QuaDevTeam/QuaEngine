@@ -1,7 +1,4 @@
-import type {
-  RuntimePackageContentMode,
-  RuntimePackageUiSurfaceManifest,
-} from '@quajs/assets'
+import type { RuntimePackageUiSurfaceManifest } from '@quajs/assets'
 import type {
   DisabledTargetRecord,
   EngineContext,
@@ -248,10 +245,19 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
 
   private readonly definitions = new Map<string, UiSurfaceDefinition<any>>()
   private readonly activeSurfaces = new Map<string, ActiveSurfaceRuntime>()
+  /** Contributions per slot, keyed by owner and id so packages can reuse an id. */
   private readonly slotContributions = new Map<string, Map<string, UiSlotContribution>>()
   private readonly parsedQssCache = new Map<string, NativeQssDocument>()
   private readonly disposers: Array<() => void> = []
   private readonly pendingFaults: Array<Promise<void>> = []
+  private hostEngine?: QuaEngineInterface
+  /**
+   * Surfaces going off screen. Hiding the last modal overlay returns to the checkpoint taken when it
+   * opened, where the surface is still open.
+   */
+  private readonly hiding = new Map<string, 'close' | 'suspend'>()
+  /** Closes a package surface whose id the host took over. */
+  private takeover?: Promise<void>
 
   protected override setup(ctx: EngineContext): void {
     const intentListener: EventListener<RendererUiIntentPayload> = (pipelineCtx: PipelineContext<RendererUiIntentPayload>) => {
@@ -280,6 +286,7 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
     this.definitions.clear()
     this.slotContributions.clear()
     this.parsedQssCache.clear()
+    this.hostEngine = undefined
     await super.destroy?.()
   }
 
@@ -296,17 +303,22 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
         }
   }
 
+  /**
+   * Register a surface. A package cannot take an id that the host or another package owns.
+   * The host may take over a package's id.
+   */
   registerSurface<TProps extends Record<string, unknown> = Record<string, unknown>>(
     definition: UiSurfaceDefinition<TProps>,
-    options: { contentPolicy?: RuntimePackageContentMode } = {},
   ): () => void {
     const existing = this.definitions.get(definition.id)
-    if (existing && options.contentPolicy === 'additive' && existing.packageId !== definition.packageId) {
+    if (existing && definition.packageId && existing.packageId !== definition.packageId) {
       throw new Error(
-        `Additive runtime package "${definition.packageId || 'unknown'}" cannot overwrite existing UI surface "${definition.id}" owned by "${existing.packageId || 'host'}".`,
+        `Runtime package "${definition.packageId}" cannot register UI surface "${definition.id}": ${existing.packageId ? `runtime package "${existing.packageId}"` : 'the host'} already owns this id. Use a unique id, contribute to a <UiSlot>, or replace the surface with "disables" and "replacedBy".`,
       )
     }
     const resolvedKey = resolveSurfaceKey(definition)
+    if (existing && existing.packageId !== definition.packageId)
+      this.takeover = this.suspendSurface(definition.id).catch(() => {})
     const normalized: UiSurfaceDefinition<TProps> = {
       ...definition,
       surfaceKey: resolvedKey,
@@ -329,12 +341,13 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
       map = new Map()
       this.slotContributions.set(slotId, map)
     }
-    map.set(contribution.id, contribution)
+    const key = slotContributionKey(contribution)
+    map.set(key, contribution)
     this.scheduleReprojectForSlot(slotId)
     return () => {
       const current = this.slotContributions.get(slotId)
-      if (current?.get(contribution.id) === contribution) {
-        current.delete(contribution.id)
+      if (current?.get(key) === contribution) {
+        current.delete(key)
         if (current.size === 0) {
           this.slotContributions.delete(slotId)
         }
@@ -350,8 +363,8 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
       const map = this.slotContributions.get(key)
       if (!map)
         continue
-      for (const [id, contribution] of map.entries()) {
-        entries.set(id, contribution)
+      for (const [contributionKey, contribution] of map.entries()) {
+        entries.set(contributionKey, contribution)
       }
     }
     return Array.from(entries.values())
@@ -366,45 +379,29 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
     if (!definition) {
       throw new Error(`UI surface "${surfaceId}" is not registered.`)
     }
-    const engine = this.getEngine()
     if (this.isSurfaceDisabled(definition)) {
       return undefined
+    }
+    if (this.takeover) {
+      await this.takeover
+      this.takeover = undefined
     }
 
     const surfaceKey = definition.surfaceKey || resolveSurfaceKey(definition)
     const overlayId = createOverlayId(surfaceId)
-    let runtime = this.activeSurfaces.get(surfaceId)
-    if (!runtime) {
-      runtime = {
-        surfaceId,
-        surfaceKey,
-        overlayId,
-        actions: createQuiActions({ scope: surfaceKey }),
-        actionOwnerPackages: new Map(),
-        scopeDisposers: [],
-        watchedScopes: new Set(),
-        reprojectScheduled: false,
-        pendingSlotIds: new Set(),
-        requiredRuntimePackages: [],
-      }
-      this.activeSurfaces.set(surfaceId, runtime)
-    }
-
     const projectionState = this.getProjection()
+    const existing = projectionState.openSurfaces[surfaceId]
     const nextOpenRecord: OpenUiSurfaceStateRecord = {
       surfaceId,
       surfaceKey,
       overlayId,
       props: cloneRecord(props),
       ...(definition.packageId ? { packageId: definition.packageId } : {}),
-      openedAt: projectionState.openSurfaces[surfaceId]?.openedAt ?? Date.now(),
+      openedAt: ownsOpenRecord(definition, existing) ? existing.openedAt : Date.now(),
     }
-    await engine.setPluginProjection<UiSurfacePluginProjection>(UI_SURFACE_PLUGIN_ID, {
-      revision: projectionState.revision + 1,
-      openSurfaces: {
-        ...projectionState.openSurfaces,
-        [surfaceId]: nextOpenRecord,
-      },
+    await this.commitOpenSurfaces({
+      ...projectionState.openSurfaces,
+      [surfaceId]: nextOpenRecord,
     })
 
     return await this.projectSurface(surfaceId)
@@ -413,7 +410,8 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
   async updateSurface(surfaceId: string, propsPatch: Record<string, unknown>): Promise<NativeUiSurfaceProjection | undefined> {
     const projectionState = this.getProjection()
     const existing = projectionState.openSurfaces[surfaceId]
-    if (!existing) {
+    const definition = this.definitions.get(surfaceId)
+    if (!existing || (definition && !ownsOpenRecord(definition, existing))) {
       return await this.openSurface(surfaceId, propsPatch)
     }
     const nextRecord: OpenUiSurfaceStateRecord = {
@@ -423,17 +421,29 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
         ...cloneRecord(propsPatch),
       },
     }
-    await this.getEngine().setPluginProjection<UiSurfacePluginProjection>(UI_SURFACE_PLUGIN_ID, {
-      revision: projectionState.revision + 1,
-      openSurfaces: {
-        ...projectionState.openSurfaces,
-        [surfaceId]: nextRecord,
-      },
+    await this.commitOpenSurfaces({
+      ...projectionState.openSurfaces,
+      [surfaceId]: nextRecord,
     })
     return await this.projectSurface(surfaceId)
   }
 
   async closeSurface(surfaceId: string): Promise<void> {
+    const { openSurfaces } = this.getProjection()
+    if (surfaceId in openSurfaces) {
+      const nextOpen = { ...openSurfaces }
+      delete nextOpen[surfaceId]
+      await this.commitOpenSurfaces(nextOpen)
+    }
+    await this.hideSurface(surfaceId, 'close')
+  }
+
+  /** Take a surface off screen. Its open record stays, so it returns with its props. */
+  private async suspendSurface(surfaceId: string): Promise<void> {
+    await this.hideSurface(surfaceId, 'suspend')
+  }
+
+  private async hideSurface(surfaceId: string, reason: 'close' | 'suspend'): Promise<void> {
     const engine = this.getEngine()
     const runtime = this.activeSurfaces.get(surfaceId)
     const overlayId = runtime?.overlayId || createOverlayId(surfaceId)
@@ -441,17 +451,15 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
       this.cleanupSurfaceRuntime(runtime)
       this.activeSurfaces.delete(surfaceId)
     }
-    const projectionState = this.getProjection()
-    if (surfaceId in projectionState.openSurfaces) {
-      const nextOpen = { ...projectionState.openSurfaces }
-      delete nextOpen[surfaceId]
-      await engine.setPluginProjection<UiSurfacePluginProjection>(UI_SURFACE_PLUGIN_ID, {
-        revision: projectionState.revision + 1,
-        openSurfaces: nextOpen,
-      })
+    if (!engine.getViewState().ui.overlays?.[overlayId]) {
+      return
     }
-    if (engine.getViewState().ui.overlays?.[overlayId]) {
+    this.hiding.set(surfaceId, reason)
+    try {
       await engine.hideUI(overlayId)
+    }
+    finally {
+      this.hiding.delete(surfaceId)
     }
   }
 
@@ -462,7 +470,7 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
     packageId: string,
     surfaces: readonly RuntimePackageUiSurfaceManifest[],
     loader: (surface: RuntimePackageUiSurfaceManifest) => Promise<RuntimeLoadedUiSurfaceModule>,
-    options: { bundleName?: string, contentPolicy?: RuntimePackageContentMode } = {},
+    options: { bundleName?: string } = {},
   ): Promise<void> {
     const engine = this.getEngine()
     const assets = engine.getAssets()
@@ -492,29 +500,28 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
         continue
       }
 
-      this.registerSurface(extracted, { contentPolicy: options.contentPolicy })
-      if (surfaceManifest.openOnActivate && !this.isSurfaceDisabled(extracted)) {
+      this.registerSurface(extracted)
+      if (ownsOpenRecord(extracted, this.getProjection().openSurfaces[extracted.id])) {
+        await this.projectSurface(extracted.id)
+      }
+      else if (surfaceManifest.openOnActivate && !this.isSurfaceDisabled(extracted)) {
         await this.openSurface(extracted.id)
       }
     }
   }
 
+  /** Take a stopped package's surfaces off screen. They return when it runs again. */
   async deactivatePackageSurfaces(packageId: string): Promise<void> {
-    for (const [surfaceId, def] of this.definitions.entries()) {
+    for (const [surfaceId, def] of [...this.definitions.entries()]) {
       if (def.packageId === packageId && this.activeSurfaces.has(surfaceId)) {
-        await this.closeSurface(surfaceId)
+        await this.suspendSurface(surfaceId)
       }
     }
     await this.reprojectSurfacesReferencingPackage(packageId)
   }
 
+  /** Drop what a package registered. Its next activation registers it again. */
   async clearRuntimePackage(packageId: string): Promise<void> {
-    await this.deactivatePackageSurfaces(packageId)
-    for (const [surfaceId, def] of [...this.definitions.entries()]) {
-      if (def.packageId === packageId) {
-        this.definitions.delete(surfaceId)
-      }
-    }
     for (const [slotId, map] of [...this.slotContributions.entries()]) {
       let changed = false
       for (const [contribId, contrib] of [...map.entries()]) {
@@ -530,16 +537,37 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
         this.scheduleReprojectForSlot(slotId)
       }
     }
+    await this.deactivatePackageSurfaces(packageId)
+    for (const [surfaceId, def] of [...this.definitions.entries()]) {
+      if (def.packageId === packageId) {
+        this.definitions.delete(surfaceId)
+      }
+    }
+  }
+
+  /** The package leaves the game, so its surfaces do not come back. */
+  override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
+    const packageId = ctx.runtimePackage?.package.id
+    if (!packageId)
+      return
+    await this.clearRuntimePackage(packageId)
+    const { openSurfaces } = this.getProjection()
+    const remaining = Object.entries(openSurfaces).filter(([, record]) => record.packageId !== packageId)
+    if (remaining.length < Object.keys(openSurfaces).length) {
+      await this.commitOpenSurfaces(Object.fromEntries(remaining))
+    }
   }
 
   override async onRuntimePackageDisable(record: DisabledTargetRecord): Promise<void> {
     if (record.targetKind === 'package') {
       await this.deactivatePackageSurfaces(record.targetId)
+      // The engine also removed host overlays that depended on the package.
+      await this.reprojectAllOpenSurfaces()
       return
     }
     if (record.targetKind === 'ui-surface') {
       if (this.activeSurfaces.has(record.targetId)) {
-        await this.closeSurface(record.targetId)
+        await this.suspendSurface(record.targetId)
       }
       await this.reprojectAllOpenSurfaces()
       return
@@ -550,15 +578,7 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
   }
 
   override async onRuntimePackageEnable(target: { targetKind: DisabledTargetRecord['targetKind'], targetId: string }): Promise<void> {
-    if (target.targetKind === 'package' || target.targetKind === 'slot-contribution') {
-      await this.reprojectAllOpenSurfaces()
-      return
-    }
-    if (target.targetKind === 'ui-surface') {
-      const projectionState = this.getProjection()
-      if (projectionState.openSurfaces[target.targetId]) {
-        await this.projectSurface(target.targetId)
-      }
+    if (target.targetKind === 'package' || target.targetKind === 'slot-contribution' || target.targetKind === 'ui-surface') {
       await this.reprojectAllOpenSurfaces()
     }
   }
@@ -667,12 +687,14 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
     }
     const projectionState = this.getProjection()
     const openRecord = projectionState.openSurfaces[surfaceId]
-    if (!openRecord) {
+    if (!ownsOpenRecord(definition, openRecord)) {
       return undefined
     }
 
     let runtime = this.activeSurfaces.get(surfaceId)
-    if (!runtime) {
+    if (!runtime || runtime.surfaceKey !== openRecord.surfaceKey) {
+      if (runtime)
+        this.cleanupSurfaceRuntime(runtime)
       runtime = {
         surfaceId,
         surfaceKey: openRecord.surfaceKey,
@@ -767,6 +789,9 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
     }
     activeRenderSessionStack.pop()
     await this.flushPendingFaults()
+    // The surface was closed or suspended while faults were handled.
+    if (this.activeSurfaces.get(surfaceId) !== runtime)
+      return undefined
 
     // Atomic callback registry swap ONLY after compile succeeds
     runtime.actions = nextActions
@@ -798,13 +823,35 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
 
     const existsInView = Boolean(engine.getViewState().ui.overlays?.[runtime.overlayId])
     if (existsInView) {
-      await engine.updateUI(runtime.overlayId, overlayConfig)
+      await this.getHostEngine().updateUI(runtime.overlayId, overlayConfig)
     }
     else {
-      await engine.showUI(runtime.overlayId, overlayConfig)
+      await this.getHostEngine().showUI(runtime.overlayId, overlayConfig)
     }
 
     return projection
+  }
+
+  private async commitOpenSurfaces(openSurfaces: Record<string, OpenUiSurfaceStateRecord>): Promise<void> {
+    await this.getHostEngine().setPluginProjection<UiSurfacePluginProjection>(UI_SURFACE_PLUGIN_ID, {
+      revision: this.getProjection().revision + 1,
+      openSurfaces,
+    })
+  }
+
+  /**
+   * Overlays name their own packages. The engine would otherwise tag host surfaces with the package
+   * whose story is playing, and remove them when that package stops.
+   */
+  private getHostEngine(): QuaEngineInterface {
+    return this.hostEngine ||= new Proxy(this.getEngine(), {
+      get(target, property, receiver) {
+        if (property === 'getCurrentRuntimePackageId')
+          return () => undefined
+        const value = Reflect.get(target, property, receiver)
+        return typeof value === 'function' ? value.bind(receiver) : value
+      },
+    })
   }
 
   private async handleUiIntent(payload: RendererUiIntentPayload): Promise<void> {
@@ -960,8 +1007,12 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
   }
 
   async syncWithProjectionState(): Promise<void> {
-    const projectionState = this.getProjection()
-    const openIds = new Set(Object.keys(projectionState.openSurfaces))
+    const restored = Object.entries(this.getProjection().openSurfaces)
+    const open = restored.filter(([surfaceId]) => this.hiding.get(surfaceId) !== 'close')
+    if (open.length < restored.length) {
+      await this.commitOpenSurfaces(Object.fromEntries(open))
+    }
+    const openIds = new Set(open.map(([surfaceId]) => surfaceId))
     for (const [surfaceId, runtime] of [...this.activeSurfaces.entries()]) {
       if (!openIds.has(surfaceId)) {
         this.cleanupSurfaceRuntime(runtime)
@@ -969,7 +1020,7 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
       }
     }
     for (const surfaceId of openIds) {
-      if (this.definitions.has(surfaceId)) {
+      if (this.definitions.has(surfaceId) && !this.hiding.has(surfaceId)) {
         await this.projectSurface(surfaceId)
       }
     }
@@ -1101,6 +1152,17 @@ function resolveSurfaceKey(definition: Pick<UiSurfaceDefinition, 'id' | 'package
     return createRuntimeSurfaceKey(definition.packageId, definition.id)
   }
   return `surface/${definition.id}`
+}
+
+function slotContributionKey(contribution: Pick<UiSlotContribution, 'id' | 'ownerPackageId'>): string {
+  return `${contribution.ownerPackageId || ''}\u0000${contribution.id}`
+}
+
+function ownsOpenRecord(
+  definition: Pick<UiSurfaceDefinition, 'packageId'>,
+  record: OpenUiSurfaceStateRecord | undefined,
+): record is OpenUiSurfaceStateRecord {
+  return record !== undefined && record.packageId === definition.packageId
 }
 
 function createOverlayId(surfaceId: string): string {

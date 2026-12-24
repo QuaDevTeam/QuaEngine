@@ -55,7 +55,7 @@ await fonts.unregisterFont('inter-regular')
 
 ## 运行时资源包
 
-字体条目可以携带 `contentPackageId`。卸载运行时资源包时，会清除依赖该资源包的字体条目。
+字体条目可以携带 `contentPackageId`。卸载运行时资源包时，会清除依赖该资源包的字体条目。禁用、升级或休眠该资源包时同样会清除。
 
 ## 渲染器边界
 

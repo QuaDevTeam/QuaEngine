@@ -71,6 +71,7 @@
     "@babel/types": "catalog:"
   },
   "devDependencies": {
+    "@quajs/assets": "workspace:*",
     "@quajs/engine": "workspace:*",
     "@quajs/pipeline": "workspace:*",
     "@quajs/plugin-animation": "workspace:*",

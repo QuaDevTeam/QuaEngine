@@ -396,6 +396,69 @@ describe('@quajs/character', () => {
       }),
     ])
   })
+
+  it('keeps the sprite, layer and owner of a character that is already on stage', async () => {
+    const engine = createEngine()
+    await showWithEngine(engine as any, 'alice', { sprite: 'alice/idle.png', layer: 3, metadata: { contentPackageId: 'gen-a' } })
+
+    await showWithEngine(engine as any, 'alice', { position: { x: 200, y: 600 } })
+
+    expect(engine.getViewState().characters).toEqual([{
+      id: 'alice',
+      name: 'alice',
+      sprite: 'alice/idle.png',
+      layer: 3,
+      position: { x: 200, y: 600 },
+      metadata: { contentPackageId: 'gen-a' },
+      visible: true,
+    }])
+  })
+
+  it('keeps profiles apart when the host and two packages use the same character id', async () => {
+    const host = createEngine()
+    const packageA = Object.assign(createEngine(), { getCurrentRuntimePackageId: () => 'gen-a' })
+    const packageB = Object.assign(createEngine(), { getCurrentRuntimePackageId: () => 'gen-b' })
+    const packageC = Object.assign(createEngine(), { getCurrentRuntimePackageId: () => 'gen-c' })
+    registerCharacter({ id: 'mira', displayName: 'Mira', sprites: { smile: 'host/smile.png' } })
+    const inA = registerCharacter({ id: 'mira', displayName: 'Mira A', sprites: { smile: 'a/smile.png' }, metadata: { contentPackageId: 'gen-a' } })
+    registerCharacter({ id: 'mira', displayName: 'Mira B', sprites: { smile: 'b/smile.png' }, metadata: { contentPackageId: 'gen-b' } })
+    registerCharacter({ id: 'noor', displayName: 'Noor', sprites: { smile: 'b/noor.png' }, metadata: { contentPackageId: 'gen-b' } })
+
+    for (const engine of [host, packageA, packageB, packageC])
+      await showWithEngine(engine as any, 'mira', { sprite: 'smile' })
+    await showWithEngine(host as any, inA, { sprite: 'smile' })
+    await showWithEngine(host as any, 'Noor', { sprite: 'smile' })
+
+    const shown = (engine: ReturnType<typeof createEngine>) => engine.showCharacter.mock.calls.map(([intent]) => [intent.name, intent.sprite])
+    expect(shown(host)).toEqual([['Mira', 'host/smile.png'], ['Mira A', 'a/smile.png'], ['Noor', 'b/noor.png']])
+    expect(shown(packageA)).toEqual([['Mira A', 'a/smile.png']])
+    expect(shown(packageB)).toEqual([['Mira B', 'b/smile.png']])
+    expect(shown(packageC)).toEqual([['Mira', 'host/smile.png']])
+  })
+
+  it('leaves the configured engine in place when calls for two packages overlap', async () => {
+    const host = createEngine()
+    const first = createEngine()
+    const second = createEngine()
+    const finish: Array<() => void> = []
+    for (const engine of [first, second])
+      engine.showDialogue.mockImplementation(() => new Promise<undefined>(resolve => finish.push(() => resolve(undefined))))
+    configureCharacterRuntime({ engine: host as any, waitForAdvance: false })
+
+    const lines = [speakWithEngine(first as any, 'alice', 'One'), speakWithEngine(second as any, 'bob', 'Two')]
+    await move('carol', { x: 10, y: 20 })
+    finish[0]()
+    await lines[0]
+    finish[1]()
+    await lines[1]
+    await hide('carol')
+
+    expect(host.moveCharacter).toHaveBeenCalledWith('carol', { x: 10, y: 20 })
+    expect(host.hideCharacter).toHaveBeenCalledWith('carol')
+    expect(second.moveCharacter).not.toHaveBeenCalled()
+    expect(first.waitFor).not.toHaveBeenCalled()
+    expect(second.waitFor).not.toHaveBeenCalled()
+  })
 })
 
 function createEngine(viewPatch: Record<string, unknown> = {}) {

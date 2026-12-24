@@ -37,6 +37,7 @@ export default defineConfig({
       '@quajs/utils': resolve(__dirname, 'packages/utils/common/src'),
       '@quajs/store': resolve(__dirname, 'packages/core/store/src'),
       '@quajs/assets': resolve(__dirname, 'packages/core/assets/src'),
+      '@quajs/assets-web': resolve(__dirname, 'packages/platform/assets-web/src'),
       '@quajs/assets-memory': resolve(__dirname, 'packages/platform/assets-memory/src'),
       '@quajs/quack': resolve(__dirname, 'packages/build/quack/src'),
       '@quajs/pipeline': resolve(__dirname, 'packages/core/pipeline/src'),

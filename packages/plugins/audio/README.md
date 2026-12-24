@@ -137,11 +137,15 @@ Decorators include `@PlayVoice`, `@PlayBGM`, `@PlaySFX`, `@PlayAmbient`, gain/EQ
 
 When `@quajs/plugin-settings` is installed, audio contributes developer defaults and player volume preferences. Player settings are profile preferences and are not restored by story save/load.
 
+Starting a track may wait for its duration. Other audio calls can run meanwhile, and none of their changes are lost. Tracks of one channel start in the order they were requested. Stopping a channel, a track or its package also drops requests that have not started yet.
+
+Pause affects playing tracks and resume affects paused tracks. A track that is fading out finishes its fade, so neither resume nor seek brings it back.
+
 Browser autoplay policy is handled by the Web renderer runtime. Autoplay blocks are not engine audio errors; pending tracks resume after a valid user activation unlocks WebAudio.
 
 ## Runtime Packages
 
-Audio track projections preserve `contentPackageId` and `requiredRuntimePackages`. Package unload clears audio entries owned by the unloaded package.
+Audio track projections preserve `contentPackageId` and `requiredRuntimePackages`. Package unload clears audio entries owned by the unloaded package. They are also cleared when the package is disabled, quarantined, dormant or upgraded. Bus gains, the listener and the unlocked state belong to the player and stay.
 
 ### Playback rate
 

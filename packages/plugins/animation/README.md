@@ -105,6 +105,8 @@ await animation.playAnimation('fade-in', {
 })
 ```
 
+Runtime packages and the host may register the same animation id. A call plays the caller's own definition, then the host's, then the newest one of another package.
+
 ## Playback API
 
 ```ts

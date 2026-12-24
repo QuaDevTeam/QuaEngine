@@ -121,8 +121,9 @@ interface SpineRendererRuntimeDefaults {
   lipSync: boolean
 }
 
-const runtimeDefaultsByEngine = new WeakMap<QuaEngineInterface, SpineRendererRuntimeDefaults>()
-const animationWaitersByEngine = new WeakMap<QuaEngineInterface, Map<string, { playbackId: string, resolve: () => void }>>()
+// Keyed by the store: steps of a runtime package get their own engine facade, which shares only the store with the host.
+const runtimeDefaults = new WeakMap<object, SpineRendererRuntimeDefaults>()
+const animationWaiters = new WeakMap<object, Map<string, { playbackId: string, resolve: () => void }>>()
 let animationPlaybackSequence = 0
 
 export class SpinePlugin extends BaseEnginePlugin {
@@ -207,7 +208,7 @@ export class SpinePlugin extends BaseEnginePlugin {
   protected async setup(ctx: EngineContext): Promise<void> {
     const engine = ctx.engine
     const pluginOptions = this.getPluginOptions()
-    runtimeDefaultsByEngine.set(engine, resolveDefaultsFromOptions(pluginOptions))
+    runtimeDefaults.set(engine.getStore(), resolveDefaultsFromOptions(pluginOptions))
 
     this.disposers.push(
       onSpineRenderToLogic(ctx.pipeline, SpineRenderToLogicEvents.ANIMATION_ENDED, (payload) => {
@@ -225,6 +226,10 @@ export class SpinePlugin extends BaseEnginePlugin {
     }
   }
 
+  override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
+    await this.onRuntimePackageUnload(ctx)
+  }
+
   override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
     const packageId = ctx.runtimePackage?.package.id
     if (packageId) {
@@ -238,7 +243,7 @@ export class SpinePlugin extends BaseEnginePlugin {
     }
     if (this.ctx) {
       clearAllPendingAnimationWaiters(this.ctx.engine)
-      runtimeDefaultsByEngine.delete(this.ctx.engine)
+      runtimeDefaults.delete(this.ctx.engine.getStore())
     }
     await super.destroy?.()
   }
@@ -1106,10 +1111,10 @@ function registerSupersededAnimationWaiter(
   playbackId: string,
   onSuperseded: () => void,
 ): Promise<'superseded'> {
-  let map = animationWaitersByEngine.get(engine)
+  let map = animationWaiters.get(engine.getStore())
   if (!map) {
     map = new Map()
-    animationWaitersByEngine.set(engine, map)
+    animationWaiters.set(engine.getStore(), map)
   }
   return new Promise<'superseded'>((resolve) => {
     map!.set(waiterKey(kind, id, trackIndex), {
@@ -1128,7 +1133,7 @@ function resolveSupersededAnimationWaiter(
   id: string,
   trackIndex: number,
 ): void {
-  const map = animationWaitersByEngine.get(engine)
+  const map = animationWaiters.get(engine.getStore())
   const key = waiterKey(kind, id, trackIndex)
   const entry = map?.get(key)
   if (!entry) {
@@ -1143,7 +1148,7 @@ function resolveSupersededAnimationWaitersForTarget(
   kind: 'instance' | 'character',
   id: string,
 ): void {
-  const map = animationWaitersByEngine.get(engine)
+  const map = animationWaiters.get(engine.getStore())
   if (!map) {
     return
   }
@@ -1163,7 +1168,7 @@ function clearAnimationWaiterIfMatching(
   trackIndex: number,
   playbackId: string,
 ): void {
-  const map = animationWaitersByEngine.get(engine)
+  const map = animationWaiters.get(engine.getStore())
   const key = waiterKey(kind, id, trackIndex)
   if (map?.get(key)?.playbackId === playbackId) {
     map.delete(key)
@@ -1171,7 +1176,7 @@ function clearAnimationWaiterIfMatching(
 }
 
 function clearAllPendingAnimationWaiters(engine: QuaEngineInterface): void {
-  const map = animationWaitersByEngine.get(engine)
+  const map = animationWaiters.get(engine.getStore())
   if (!map) {
     return
   }
@@ -1195,7 +1200,7 @@ function resolveDefaultsFromOptions(options: SpinePluginOptions): SpineRendererR
 }
 
 function getRuntimeDefaults(engine: QuaEngineInterface): SpineRendererRuntimeDefaults {
-  return runtimeDefaultsByEngine.get(engine) ?? resolveDefaultsFromOptions({})
+  return runtimeDefaults.get(engine.getStore()) ?? resolveDefaultsFromOptions({})
 }
 
 async function registerOptionalSpineAnimationAdapter(): Promise<(() => void) | undefined> {
@@ -1226,7 +1231,7 @@ async function registerSpineSettingsScope(
       defaultLipSync: options.defaultLipSync ?? true,
     }
     const applySettings = (developer: Readonly<Partial<SpineDeveloperSettings>>) => {
-      runtimeDefaultsByEngine.set(ctx.engine, {
+      runtimeDefaults.set(ctx.engine.getStore(), {
         defaultMix: developer.defaultMix ?? defaults.defaultMix,
         timeScale: developer.defaultTimeScale ?? defaults.defaultTimeScale,
         premultipliedAlpha: developer.defaultPremultipliedAlpha ?? defaults.defaultPremultipliedAlpha,

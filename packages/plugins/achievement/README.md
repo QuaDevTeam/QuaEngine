@@ -30,7 +30,9 @@ Optional renderer entries:
 - Definitions and groups live in plugin runtime state.
 - Player progress lives in `QuaStore` profile snapshots with the `@quajs/plugin-achievement:profile:<profileId>` prefix.
 - Profile progress is independent from story save/load and rollback.
-- Runtime package unload removes definitions owned by the package but preserves profile records.
+- If a saved profile cannot be read, the plugin reports it, retries, and does not save until it loads or `resetProfile()` is called.
+- Runtime package unload removes definitions owned by the package but preserves profile records. Definitions stay registered while the package is disabled or dormant, and are replaced when it is upgraded.
+- An achievement or group id has one owner, because unlocks and progress are saved under the achievement id. A package that registers an id owned by the host or another package gets an error, and nothing in that call is registered. To add achievements to a host group, reference its `groupId` without registering the group again. The host may redefine any id.
 - Hidden achievements stay hidden in renderer projection unless the board/filter asks to include hidden items.
 
 ## Register Definitions
@@ -72,7 +74,7 @@ await achievement.registerDefinitions({
 ```ts
 await achievement.unlockAchievement('first-contact', { source: 'story' })
 await achievement.incrementProgress('route-reader', 1)
-await achievement.incrementCounter('choices-made', 1)
+await achievement.incrementCounter('choices-made', 1) // Overlapping increments all count.
 
 const unlocked = achievement.hasAchievement('first-contact')
 const profile = achievement.getProfile()

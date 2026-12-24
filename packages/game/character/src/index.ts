@@ -30,6 +30,7 @@ export interface CharacterProfile {
   expression?: string
   position?: CharacterIntent['position']
   layer?: number
+  /** Set `contentPackageId` here when a runtime package registers the profile, so packages can reuse an id. */
   metadata?: Record<string, unknown>
   visible?: boolean
 }
@@ -90,6 +91,7 @@ export interface CharacterStageOptions {
 }
 
 let runtime: CharacterRuntimeOptions | undefined
+/** Keyed by owning runtime package and id. */
 const characterProfiles = new Map<string, CharacterProfile>()
 
 export function configureCharacterRuntime(options: CharacterRuntimeOptions): void {
@@ -114,7 +116,7 @@ export function createCharacter(name: string, options: CharacterOptions = {}): Q
 
 export function registerCharacter(profile: CharacterProfile): QuaCharacter {
   const normalized = normalizeCharacterProfile(profile)
-  characterProfiles.set(normalized.id, normalized)
+  characterProfiles.set(`${getProfilePackageId(normalized) || ''}\u0000${normalized.id}`, normalized)
   return new QuaCharacter(normalized.id, normalized.displayName || normalized.name || normalized.id, normalized)
 }
 
@@ -166,6 +168,7 @@ export class QuaCharacter {
 
   async speak(text: RichTextContent, options: CharacterSpeakOptions = {}): Promise<void> {
     const engine = getEngine()
+    const wait = shouldWaitForAdvance(options.wait)
     const speaker = options.speaker ?? this.defaults.speaker
     const characterName = options.characterName
       ?? (speaker !== undefined ? richTextToPlainText(speaker) : undefined)
@@ -183,7 +186,7 @@ export class QuaCharacter {
       mode: options.mode || 'say',
       typewriter: options.typewriter,
     })
-    if (options.wait ?? runtime?.waitForAdvance ?? true) {
+    if (wait) {
       await engine.waitFor(RenderToLogicEvents.USER_ADVANCE)
     }
   }
@@ -244,7 +247,8 @@ export class QuaCharacter {
 
   private createIntent(options: CharacterShowOptions = {}, defaultVisible: boolean): CharacterIntent {
     const resolved = this.resolveSpriteOptions(options)
-    return {
+    // Leave out what is not set: the engine would clear it on a character that is already on stage.
+    return omitUndefined({
       id: this.id,
       name: this.name,
       sprite: resolved.sprite ?? this.defaults.sprite,
@@ -253,7 +257,7 @@ export class QuaCharacter {
       layer: options.layer ?? this.defaults.layer,
       metadata: mergeMetadata(this.defaults.metadata, options.metadata),
       visible: options.visible ?? this.defaults.visible ?? defaultVisible,
-    }
+    })
   }
 
   private resolveSpriteOptions(options: CharacterShowOptions): CharacterSpriteResolution {
@@ -270,12 +274,12 @@ export class QuaCharacter {
       return {}
     }
     const profile = getProfileForCharacter(this)
-    const map = kind === 'sprite' ? profile?.sprites : profile?.expressions
+    const map = kind === 'sprite' ? profile.sprites : profile.expressions
     const direct = map?.[value]
     if (direct !== undefined) {
       return normalizeSpriteResolution(direct, kind)
     }
-    const opposite = kind === 'sprite' ? profile?.expressions?.[value] : profile?.sprites?.[value]
+    const opposite = kind === 'sprite' ? profile.expressions?.[value] : profile.sprites?.[value]
     if (opposite !== undefined) {
       return normalizeSpriteResolution(opposite, kind === 'sprite' ? 'expression' : 'sprite')
     }
@@ -305,13 +309,14 @@ export async function speakWithEngine(
 
 export async function narrate(text: RichTextContent, options: CharacterNarrationOptions = {}): Promise<void> {
   const engine = getEngine()
+  const wait = shouldWaitForAdvance(options.wait)
   await engine.showDialogue({
     text,
     mode: 'narration',
     typewriter: options.typewriter,
     metadata: options.metadata,
   })
-  if (options.wait ?? runtime?.waitForAdvance ?? true) {
+  if (wait) {
     await engine.waitFor(RenderToLogicEvents.USER_ADVANCE)
   }
 }
@@ -421,35 +426,75 @@ function resolveCharacter(character: CharacterRef): QuaCharacter {
   if (typeof character !== 'string') {
     return character
   }
-  const byId = characterProfiles.get(character)
-  if (byId) {
-    return new QuaCharacter(byId.id, byId.displayName || byId.name || byId.id, byId)
-  }
-  const matches = Array.from(characterProfiles.values()).filter(profile =>
-    profile.displayName === character
-    || profile.name === character
-    || profile.aliases?.includes(character),
-  )
-  if (matches.length === 1) {
-    const profile = matches[0]
-    return new QuaCharacter(profile.id, profile.displayName || profile.name || profile.id, profile)
-  }
-  if (matches.length > 1) {
-    const ids = matches.map(profile => profile.id).join(', ')
-    throw new Error(`Character reference "${character}" is ambiguous. Use an explicit character id with @Speaker(...) or a QuaCharacter reference. Matching ids: ${ids}.`)
+  for (const profiles of listProfilesByOwner(getCurrentPackageId())) {
+    const profile = findProfile(profiles, character)
+    if (profile) {
+      return new QuaCharacter(profile.id, profile.displayName || profile.name || profile.id, profile)
+    }
   }
   return createCharacter(character)
 }
 
-async function withEngine<T>(engine: QuaEngineInterface, operation: () => Promise<T>): Promise<T> {
+function findProfile(profiles: readonly CharacterProfile[], reference: string): CharacterProfile | undefined {
+  const byId = profiles.find(profile => profile.id === reference)
+  if (byId) {
+    return byId
+  }
+  const matches = profiles.filter(profile =>
+    profile.displayName === reference
+    || profile.name === reference
+    || profile.aliases?.includes(reference),
+  )
+  const ids = Array.from(new Set(matches.map(profile => profile.id)))
+  if (ids.length > 1) {
+    throw new Error(`Character reference "${reference}" is ambiguous. Use an explicit character id with @Speaker(...) or a QuaCharacter reference. Matching ids: ${ids.join(', ')}.`)
+  }
+  return matches[0]
+}
+
+/** Profiles of the calling package first, then the host's, then those of other packages, newest first. */
+function listProfilesByOwner(packageId: string | undefined): CharacterProfile[][] {
+  const own: CharacterProfile[] = []
+  const host: CharacterProfile[] = []
+  const others: CharacterProfile[] = []
+  for (const profile of characterProfiles.values()) {
+    const owner = getProfilePackageId(profile)
+    if (!owner)
+      host.push(profile)
+    else if (owner === packageId)
+      own.push(profile)
+    else
+      others.unshift(profile)
+  }
+  return [own, host, others]
+}
+
+function getProfilePackageId(profile: Pick<CharacterProfile, 'metadata'>): string | undefined {
+  const packageId = profile.metadata?.contentPackageId
+  return typeof packageId === 'string' && packageId ? packageId : undefined
+}
+
+function getCurrentPackageId(): string | undefined {
+  return (runtime?.engine as Partial<QuaEngineInterface> | undefined)?.getCurrentRuntimePackageId?.()
+}
+
+/**
+ * Character methods read the engine before their first `await`, so only that part needs it.
+ * Holding it longer would leave another call's engine behind when calls overlap.
+ */
+function withEngine<T>(engine: QuaEngineInterface, operation: () => Promise<T>): Promise<T> {
   const previous = runtime
   runtime = { engine, waitForAdvance: previous?.waitForAdvance }
   try {
-    return await operation()
+    return operation()
   }
   finally {
     runtime = previous
   }
+}
+
+function shouldWaitForAdvance(wait: boolean | undefined): boolean {
+  return wait ?? runtime?.waitForAdvance ?? true
 }
 
 function getEngine(): QuaEngineInterface {
@@ -474,6 +519,10 @@ function hasCharacter(engine: QuaEngineInterface, id: string): boolean {
 
 function hasDynamicVisualMetadata(metadata: Readonly<Record<string, unknown>> | undefined): boolean {
   return Boolean(metadata && (metadata.embed || metadata.live2d || metadata.spine))
+}
+
+function omitUndefined<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T
 }
 
 function mergeMetadata(
@@ -551,12 +600,18 @@ function cloneCharacterProfile(profile: CharacterProfile): CharacterProfile {
   }
 }
 
-function getProfileForCharacter(character: QuaCharacter): CharacterProfile | undefined {
-  return characterProfiles.get(character.id) || normalizeCharacterProfile({
+function getProfileForCharacter(character: QuaCharacter): CharacterProfile {
+  const own = normalizeCharacterProfile({
     ...(character.getDefaults() as CharacterProfile),
     id: character.id,
     displayName: character.name,
   })
+  if (own.sprites || own.expressions || own.spriteBase || own.spriteManifest) {
+    return own
+  }
+  return listProfilesByOwner(getProfilePackageId(own) || getCurrentPackageId())
+    .flat()
+    .find(profile => profile.id === character.id) || own
 }
 
 function normalizeSpriteResolution(
@@ -572,11 +627,11 @@ function normalizeSpriteResolution(
 }
 
 function resolveSpriteKeyFromProfile(
-  profile: CharacterProfile | undefined,
+  profile: CharacterProfile,
   value: string,
   kind: 'sprite' | 'expression',
 ): CharacterSpriteResolution | undefined {
-  if (!profile || isExplicitSpriteReference(value)) {
+  if (isExplicitSpriteReference(value)) {
     return undefined
   }
   if (kind === 'sprite' && profile.spriteBase) {

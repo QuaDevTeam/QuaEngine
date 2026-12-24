@@ -287,6 +287,40 @@ describe('@quajs/plugin-spine', () => {
     expect(afterUnload.requiredRuntimePackages).toEqual([])
   })
 
+  it('shares plugin options and animation waits with the engine facade a package step receives', async () => {
+    const runtimeManifest = createRuntimeBundleManifest({ id: 'runtime.spine', version: '1.0.0' })
+    const engine = createEngine({
+      'https://cdn.example.com/spine.qpk': createQpkBundle(runtimeManifest, new Map()),
+    })
+    engine.use(new SpinePlugin({ defaultPremultipliedAlpha: false }))
+    await engine.init()
+    await engine.loadRuntimePackage('spine.qpk')
+    // Every step may get a new facade, so nothing may depend on its identity.
+    const stepEngine = () => engine.getRuntimePackageEngine('runtime.spine')
+
+    const shown = await showSpineWithEngine(stepEngine(), 'guest', 'spine/guest/guest.skel')
+    expect(shown).toMatchObject({ premultipliedAlpha: false, contentPackageId: 'runtime.spine' })
+
+    const settled: string[] = []
+    const first = playSpineAnimationWithEngine(stepEngine(), 'guest', 'wave', { wait: true }).then(() => settled.push('wave'))
+    await expect.poll(() => getSpineProjection(engine).instances.guest.tracks[0]?.animation).toBe('wave')
+    expect(settled).toEqual([])
+
+    const second = playSpineAnimationWithEngine(stepEngine(), 'guest', 'bow', { wait: true }).then(() => settled.push('bow'))
+    await expect.poll(() => settled).toEqual(['wave'])
+
+    const { playbackId } = getSpineProjection(engine).instances.guest.tracks[0]
+    await emitSpineRenderToLogic(engine.getPipeline(), SpineRenderToLogicEvents.ANIMATION_ENDED, {
+      targetKind: 'instance',
+      targetId: 'guest',
+      playbackId,
+      trackIndex: 0,
+      animation: 'bow',
+    })
+    await expect.poll(() => settled).toEqual(['wave', 'bow'])
+    await Promise.all([first, second])
+  })
+
   it('registers animation adapter and projects spineInstance tracks', async () => {
     const engine = createEngine()
     engine.use(new AnimationPlugin())

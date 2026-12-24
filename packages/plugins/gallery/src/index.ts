@@ -75,6 +75,9 @@ interface GalleryProfileRuntime {
   store: QuaStore
   snapshotId: string
   state: GalleryProfileState
+  /** The saved profile could not be read. Saving now would overwrite it with partial progress. */
+  unreadable?: boolean
+  changedWhileUnreadable?: boolean
 }
 
 interface GalleryRuntimeState {
@@ -304,6 +307,13 @@ export class GalleryPlugin extends BaseEnginePlugin {
     await rebuildGalleryProjection(ctx.engine, runtimeState, {})
   }
 
+  override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
+    // Another version, or a later activation, registers its own definitions. A stopped package keeps them.
+    const reason = ctx.runtimePackage?.reason
+    if (reason === 'upgrade' || reason === 'activation-failed')
+      await this.onRuntimePackageUnload(ctx)
+  }
+
   override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
     const packageId = ctx.runtimePackage?.package.id
     if (packageId) {
@@ -373,6 +383,7 @@ export async function registerGalleryCatalogWithEngine(
 ): Promise<GalleryCatalogDefinition> {
   const runtimeState = getRequiredGalleryRuntimeState(engine)
   const normalized = normalizeGalleryCatalogDefinition(engine, catalog)
+  assertCanDefine(runtimeState.catalogs, normalized, 'gallery catalog')
   runtimeState.catalogs.set(normalized.id, normalized)
   await rebuildGalleryProjection(engine, runtimeState, {})
   return cloneGalleryCatalogDefinition(normalized)
@@ -385,6 +396,7 @@ export async function registerGalleryEntryWithEngine(
   const runtimeState = getRequiredGalleryRuntimeState(engine)
   const normalized = normalizeGalleryEntryDefinition(engine, entry)
   assertGalleryCatalogExists(runtimeState, normalized.catalogId, normalized.id)
+  assertCanDefine(runtimeState.entries, normalized, 'gallery entry')
   runtimeState.entries.set(normalized.id, normalized)
   await rebuildGalleryProjection(engine, runtimeState, {})
   return cloneGalleryEntryDefinition(normalized)
@@ -398,6 +410,7 @@ export async function registerGalleryEntriesWithEngine(
   const normalized = entries.map(entry => normalizeGalleryEntryDefinition(engine, entry))
   normalized.forEach((entry) => {
     assertGalleryCatalogExists(runtimeState, entry.catalogId, entry.id)
+    assertCanDefine(runtimeState.entries, entry, 'gallery entry')
   })
   normalized.forEach((entry) => {
     runtimeState.entries.set(entry.id, entry)
@@ -598,6 +611,8 @@ export async function resetGalleryProfileWithEngine(
   const profile = await ensureGalleryProfile(engine, runtimeState, profileId)
   const nextProfile = createEmptyGalleryProfile(profileId)
   applyGalleryProfileState(profile, nextProfile)
+  // A reset discards the saved profile on purpose, even one that could not be read.
+  profile.unreadable = false
   await persistGalleryProfile(profile)
   await rebuildGalleryProjection(engine, runtimeState, { profileId })
   return cloneGalleryProfileState(nextProfile)
@@ -900,7 +915,7 @@ async function ensureGalleryProfile(
 ): Promise<GalleryProfileRuntime> {
   const resolvedProfileId = trimNonEmpty(profileId) || runtimeState.defaultProfileId
   const cached = runtimeState.profiles.get(resolvedProfileId)
-  if (cached) {
+  if (cached && (!cached.unreadable || cached.changedWhileUnreadable)) {
     return cached
   }
 
@@ -923,20 +938,33 @@ async function ensureGalleryProfile(
     storageManager,
   } as any)
 
+  let unreadable = false
   try {
-    await store.restore(snapshotId, { force: true })
+    await store.restoreIfExists(snapshotId, { force: true })
+    if (!isGalleryProfileStoreState(store.getState())) {
+      throw new Error(`Saved gallery profile "${resolvedProfileId}" has an unknown format.`)
+    }
   }
-  catch {
-    // Gallery profiles are long-lived optional progress. Storage read failures fall back to an empty in-memory profile.
+  catch (error) {
+    unreadable = true
+    if (!cached) {
+      await engine.reportError(error, {
+        source: 'plugin',
+        severity: 'warning',
+        message: `Could not read gallery profile "${resolvedProfileId}". New progress is kept in memory only, so the saved profile is not overwritten.`,
+        phase: 'gallery:profile-read',
+      })
+    }
   }
 
-  const rawProfile = isGalleryProfileStoreState(store.getState())
+  const rawProfile = !unreadable && isGalleryProfileStoreState(store.getState())
     ? store.getState().profile
     : createEmptyGalleryProfile(resolvedProfileId)
   const runtime: GalleryProfileRuntime = {
     store,
     snapshotId,
     state: normalizeGalleryProfileState(rawProfile, resolvedProfileId),
+    unreadable,
   }
   applyGalleryProfileState(runtime, runtime.state)
   runtimeState.profiles.set(resolvedProfileId, runtime)
@@ -944,6 +972,10 @@ async function ensureGalleryProfile(
 }
 
 async function persistGalleryProfile(profile: GalleryProfileRuntime): Promise<void> {
+  if (profile.unreadable) {
+    profile.changedWhileUnreadable = true
+    return
+  }
   try {
     await profile.store.snapshot(profile.snapshotId)
   }
@@ -1914,6 +1946,18 @@ function isOptionalPluginUnavailableError(error: unknown, packageName: string): 
       || error.message.includes('Cannot find module')
       || error.message.includes('Failed to resolve')
     )
+}
+
+/** Saved player records use the id, so a package must not redefine what the host or another package owns. */
+function assertCanDefine<TDefinition extends { id: string, contentPackageId?: string }>(
+  definitions: ReadonlyMap<string, TDefinition>,
+  definition: TDefinition,
+  label: string,
+): void {
+  const existing = definitions.get(definition.id)
+  if (existing && definition.contentPackageId && existing.contentPackageId !== definition.contentPackageId) {
+    throw new Error(`Runtime package "${definition.contentPackageId}" cannot redefine ${label} "${definition.id}": ${existing.contentPackageId ? `runtime package "${existing.contentPackageId}"` : 'the host'} already owns this id. Use an id that is unique to the package.`)
+  }
 }
 
 function assertGalleryCatalogExists(runtimeState: GalleryRuntimeState, catalogId: string, entryId: string): void {

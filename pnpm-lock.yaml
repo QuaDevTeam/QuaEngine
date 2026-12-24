@@ -1716,6 +1716,9 @@ importers:
         specifier: 'catalog:'
         version: 7.29.14
     devDependencies:
+      '@quajs/assets':
+        specifier: workspace:*
+        version: link:../../core/assets
       '@quajs/engine':
         specifier: workspace:*
         version: link:../../core/engine
@@ -2445,6 +2448,9 @@ importers:
       '@quajs/assets-memory':
         specifier: workspace:*
         version: link:../../platform/assets-memory
+      '@quajs/character':
+        specifier: workspace:*
+        version: link:../../game/character
       '@quajs/engine':
         specifier: workspace:*
         version: link:../../core/engine

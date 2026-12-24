@@ -1,4 +1,5 @@
 import type { AssetRuntimeAdapter } from '@quajs/assets'
+import type { ChoiceTarget } from '@quajs/engine'
 import { MemoryAssetStorage } from '@quajs/assets'
 import { emitRenderToLogic, QuaEngine, RenderToLogicEvents } from '@quajs/engine'
 import { MemoryBackend } from '@quajs/store'
@@ -526,7 +527,59 @@ describe('@quajs/plugin-story-graph', () => {
     expect(projection.graphs.main.metadata?.contentPackageId).toBeUndefined()
     expect(projection.cursors.main).toBeUndefined()
     expect(projection.events).toEqual([])
-    expect(projection.unlockedNodes).toEqual([])
+    expect(projection.unlockedNodes).toEqual(['runtime-node'])
+  })
+
+  it('keeps the fields of a node, lane and edge that a package delta does not mention', async () => {
+    const engine = createEngine()
+    engine.use(new StoryGraphPlugin())
+    await engine.init()
+    const node = {
+      id: 'n1',
+      title: 'Harbor',
+      point: { storyId: 'main', sceneId: 'pier', stepId: 's1', nodeId: 'n1', chapterId: 'chapter-1' },
+      chapterSelect: { title: 'Chapter 1' },
+      chapterId: 'chapter-1',
+      laneId: 'route-a',
+    }
+    await registerStoryGraphWithEngine(engine, {
+      id: 'main',
+      nodes: [node, { id: 'n2', point: { storyId: 'main', stepId: 's2' } }],
+      edges: [{ id: 'e1', from: 'n1', to: 'n2', kind: 'choice', event: 'go' }],
+      lanes: [{ id: 'route-a', kind: 'route', title: 'Route A' }],
+    })
+
+    await registerStoryGraphDeltaWithEngine(engine, {
+      id: 'delta:details',
+      graphId: 'main',
+      nodes: [{ id: 'n1', summary: 'extra' }],
+      edges: [{ id: 'e1', from: 'n1', to: 'n2', kind: 'choice' }],
+      lanes: [{ id: 'route-a' }],
+    }, { packageId: 'gen-a' })
+
+    const { graphs, chapterSelect } = getStoryGraphProjection(engine)
+    expect(graphs.main.nodes[0]).toMatchObject({ ...node, chapterSelect: expect.objectContaining({ title: 'Chapter 1' }), summary: 'extra' })
+    expect(graphs.main.edges?.[0].event).toBe('go')
+    expect(graphs.main.lanes?.[0]).toMatchObject({ kind: 'route', title: 'Route A' })
+    expect(chapterSelect.nodes).toHaveLength(1)
+  })
+
+  it('resolves a script target only to the node its fields name', async () => {
+    const engine = createEngine()
+    engine.use(new StoryGraphPlugin())
+    await engine.init()
+    await registerStoryGraphWithEngine(engine, {
+      id: 'main',
+      nodes: ['dock', 'tower'].map(id => ({
+        id: `node-${id}`,
+        point: { storyId: 'main', stepId: `${id}-step`, nodeId: id, scriptModuleId: 'main.harbor' } as any,
+      })),
+    })
+    const resolve = async (target: ChoiceTarget) => (await resolveStoryTargetFromGraphWithEngine(target, { engine, target }))?.point?.stepId
+
+    expect(await resolve({ kind: 'script', moduleId: 'main.harbor', nodeId: 'tower' })).toBe('tower-step')
+    expect(await resolve({ kind: 'script', moduleId: 'main.harbor', stepId: 'dock-step' })).toBe('dock-step')
+    expect(await resolve({ kind: 'script', moduleId: 'main.harbor', labelId: 'missing' })).toBeUndefined()
   })
 
   it('restores base graph nodes when a package delta temporarily overlays the same id', async () => {
@@ -766,7 +819,7 @@ describe('@quajs/plugin-story-graph', () => {
     expect(graph.lanes).toEqual([])
   })
 
-  it('removes runtime chapter select nodes and prunes their unlock state on package cleanup', async () => {
+  it('removes runtime chapter select nodes on package cleanup and keeps the player unlocks', async () => {
     const engine = createEngine()
     engine.use(new StoryGraphPlugin())
     await engine.init()
@@ -793,7 +846,7 @@ describe('@quajs/plugin-story-graph', () => {
     await removeRuntimePackageStoryGraphContentWithEngine(engine, 'runtime.chapter')
 
     expect(getStoryChapterSelectProjection(engine).nodes).toEqual([])
-    expect(getStoryGraphProjection(engine).unlockedNodes).not.toContain('runtime-chapter')
+    expect(getStoryGraphProjection(engine).unlockedNodes).toContain('runtime-chapter')
   })
 
   it('tags full graphs registered through package-scoped engine facades', async () => {

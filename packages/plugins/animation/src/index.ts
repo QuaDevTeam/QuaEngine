@@ -114,6 +114,7 @@ interface RuntimePlayback {
 type AnimationCommitFinalMode = Exclude<NonNullable<AnimationTimeline['commit']>, 'none'>
 
 interface AnimationRuntime {
+  /** Keyed by owning runtime package and id, so packages can reuse an id. */
   definitions: Map<string, NormalizedAnimationTimeline>
   playbacks: Map<string, RuntimePlayback>
   adapters: Map<string, AnimationTargetAdapter>
@@ -190,6 +191,10 @@ export class AnimationPlugin extends BaseEnginePlugin {
     if (this.ctx) {
       reconcileAnimationRuntime(this.ctx.engine)
     }
+  }
+
+  override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
+    await this.onRuntimePackageUnload(ctx)
   }
 
   override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
@@ -310,7 +315,10 @@ export async function registerAnimationWithEngine(
   if (!normalized.id) {
     throw new Error('Named animation definitions require an id.')
   }
-  getRuntime(engine).definitions.set(normalized.id, normalized)
+  const { definitions } = getRuntime(engine)
+  const key = `${definitionPackageId(normalized) || ''}\u0000${normalized.id}`
+  definitions.delete(key)
+  definitions.set(key, normalized)
   return normalized
 }
 
@@ -320,7 +328,7 @@ export async function playAnimationWithEngine(
   options: PlayAnimationOptions = {},
 ): Promise<ActiveAnimationProjection> {
   const runtime = getRuntime(engine)
-  const definition = runtime.definitions.get(definitionId)
+  const definition = findDefinition(engine, runtime, definitionId)
   if (!definition) {
     throw new Error(`Animation definition "${definitionId}" is not registered.`)
   }
@@ -328,6 +336,23 @@ export async function playAnimationWithEngine(
     ...options,
     id: options.id,
   }, definitionId)
+}
+
+/** Prefer the calling package's definition, then the host's, then the newest of another package. */
+function findDefinition(
+  engine: QuaEngineInterface,
+  runtime: AnimationRuntime,
+  definitionId: string,
+): NormalizedAnimationTimeline | undefined {
+  const packageId = currentRuntimePackageId(engine)
+  const matches = [...runtime.definitions.values()].filter(definition => definition.id === definitionId)
+  return matches.find(definition => packageId !== undefined && definitionPackageId(definition) === packageId)
+    || matches.find(definition => !definitionPackageId(definition))
+    || matches[matches.length - 1]
+}
+
+function definitionPackageId(definition: Readonly<AnimationTimeline>): string | undefined {
+  return definition.contentPackageId || contentPackageIdFromMetadata(definition.metadata)
 }
 
 export async function playTimelineWithEngine(
@@ -907,9 +932,9 @@ async function removeRuntimePackageAnimations(engine: QuaEngineInterface, packag
     .map(projection => projection.id)
   await Promise.all(packageProjectionIds.map(id => engine.removeAnimationProjection(id)))
 
-  for (const [id, definition] of runtime.definitions.entries()) {
+  for (const [key, definition] of runtime.definitions.entries()) {
     if (timelineRequiresPackage(definition, packageId)) {
-      runtime.definitions.delete(id)
+      runtime.definitions.delete(key)
     }
   }
 }
@@ -1069,7 +1094,12 @@ function mergeRuntimePackageRecord(
   return next
 }
 
-function createRuntimePackageEngineFacade(engine: QuaEngineInterface, packageId: string): QuaEngineInterface {
+/** Audio tracks name their own packages. Gains belong to the player, so an animated bus stays when a package stops. */
+async function commitAudioProjection(engine: QuaEngineInterface, projection: Record<string, unknown>): Promise<void> {
+  await createRuntimePackageEngineFacade(engine, undefined).setPluginProjection('audio', projection)
+}
+
+function createRuntimePackageEngineFacade(engine: QuaEngineInterface, packageId: string | undefined): QuaEngineInterface {
   return new Proxy(engine, {
     get(target, property, receiver) {
       if (property === 'getCurrentRuntimePackageId') {
@@ -1429,7 +1459,7 @@ function registerBuiltInAdapters(): void {
         return false
       const next = cloneUnknownRecord(audio)
       setPath(next, `buses.${targetId(selector)}.${property}`, value)
-      await engine.setPluginProjection('audio', withCurrentRuntimeProjectionRecord(engine, next))
+      await commitAudioProjection(engine, next)
       return true
     },
   })
@@ -1444,7 +1474,7 @@ function registerBuiltInAdapters(): void {
       const next = cloneUnknownRecord(audio)
       const trackId = targetId(selector)
       if (setAudioTrackPath(next, trackId, property, value)) {
-        await engine.setPluginProjection('audio', withCurrentRuntimeProjectionRecord(engine, next))
+        await commitAudioProjection(engine, next)
         return true
       }
       return false
