@@ -5,6 +5,7 @@ use crate::fonts::plan_font_backend_commands;
 use crate::frame::builder::prepare_native_frame_with_measurement;
 use crate::projection::audio::AudioProjection;
 use crate::projection::fonts::FontsProjection;
+use crate::projection::text_measure::{NoFonts, TextMeasurer};
 use crate::projection::ui::media::SurfaceMedia;
 use crate::projection::ui::pose::UiPose;
 use crate::projection::view::ViewProjection;
@@ -29,14 +30,14 @@ impl NativeRendererState {
         layout: ResolvedStageLayout,
         view: &ViewProjection,
     ) -> NativeRendererFrameUpdate {
-        self.prepare_frame_with_measurement(layout, view, &|_, _| None)
+        self.prepare_frame_with_measurement(layout, view, &NoFonts)
     }
 
     pub(crate) fn prepare_frame_with_measurement(
         &mut self,
         layout: ResolvedStageLayout,
         view: &ViewProjection,
-        measure: &crate::projection::dialogue::builder::TextHeightMeasurer<'_>,
+        measure: &dyn TextMeasurer,
     ) -> NativeRendererFrameUpdate {
         let frame = prepare_native_frame_with_measurement(
             layout,
@@ -127,7 +128,7 @@ impl NativeRendererState {
     pub(crate) fn reflow_frame(
         &mut self,
         view: &ViewProjection,
-        measure: &crate::projection::dialogue::builder::TextHeightMeasurer<'_>,
+        measure: &dyn TextMeasurer,
     ) -> bool {
         let Some(current) = &self.frame else {
             return false;

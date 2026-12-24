@@ -82,7 +82,7 @@ impl NativeRendererState {
         let mut targets = graph
             .commands()
             .iter()
-            .filter(|command| focusable.contains(command.id.as_str()))
+            .filter(|command| focusable.contains(command.target_id()))
             .filter_map(|command| {
                 let intent = renderer_intent_from_command(command);
                 if intent.is_none() && command.control.is_none() {
@@ -108,6 +108,8 @@ impl NativeRendererState {
             }
         }
         targets.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.1.total_cmp(&b.1)));
+        let mut seen = std::collections::HashSet::new();
+        targets.retain(|(cmd, _, _, _)| seen.insert(cmd.target_id()));
         let len = targets.len();
         if len == 0 {
             return if modal {
@@ -119,7 +121,11 @@ impl NativeRendererState {
         let focused = self
             .pointer_interaction
             .focused_command_id()
-            .and_then(|id| targets.iter().position(|(cmd, _, _, _)| cmd.id == id));
+            .and_then(|id| {
+                targets
+                    .iter()
+                    .position(|(cmd, _, _, _)| cmd.target_id() == id)
+            });
         if let Some((command, _, _, _)) = focused.map(|index| &targets[index]) {
             if let Some(control) = command.control.as_ref() {
                 let backwards = matches!(action, FocusAction::Left);
@@ -145,7 +151,7 @@ impl NativeRendererState {
             FocusAction::Next | FocusAction::Right => focused.map_or(0, |i| (i + 1) % len),
         };
         let (command, _, _, intent) = &targets[index];
-        self.pointer_interaction.navigate_to(&command.id);
+        self.pointer_interaction.navigate_to(command.target_id());
         if matches!(action, FocusAction::Activate) {
             // Activating a text field only focuses it, to type into.
             let intent = match command.control.as_ref() {
@@ -157,7 +163,7 @@ impl NativeRendererState {
                     controls.toggle(&command.id, control)
                 }
                 None => intent.clone().map(|intent| RendererIntentHit {
-                    command_id: command.id.clone(),
+                    command_id: command.target_id().to_owned(),
                     intent,
                 }),
             };

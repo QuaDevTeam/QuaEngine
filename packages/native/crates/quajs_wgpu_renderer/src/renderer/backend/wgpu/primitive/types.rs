@@ -107,6 +107,7 @@ impl WgpuNativeRenderTextStyle {
                     | "ui-text"
                     | "ui-rich-text"
                     | "ui-text-shadow"
+                    | "ui-text-run"
             ) {
                 WgpuNativeRenderVerticalAlign::Top
             } else {

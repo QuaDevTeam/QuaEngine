@@ -142,6 +142,9 @@ pub(crate) fn is_safe_native_ui_surface_node_numbers(node: &UiSurfaceNodeProject
         && node.state_styles.values().all(|state| {
             is_safe_native_ui_rect(&state.bounds) && is_safe_native_ui_style_numbers(&state.style)
         })
+        && node.runs.iter().all(|run| {
+            is_safe_native_ui_style_numbers(&run.painted_style(&Default::default(), None))
+        })
         && node.transitions.iter().all(|transition| {
             transition.duration_ms.is_finite()
                 && (0.0..=MAX_NATIVE_UI_TRANSITION_DURATION_MS).contains(&transition.duration_ms)

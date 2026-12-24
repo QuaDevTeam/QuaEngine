@@ -1,4 +1,5 @@
 import { LogicToRenderEvents } from '@quajs/render-core'
+import { sceneFontsChanged } from '../text'
 import { resolveAssetWithTargetPackages, runtimePackageCandidatesFromMetadata } from '../utils'
 import { defineSceneRendererPlugin } from './core'
 import { createSceneProjectionTask } from './projection-task'
@@ -15,6 +16,7 @@ export function createFontsSceneRendererPlugin() {
         await context.scene.host.fonts?.unregisterFontFace(key)
         context.scene.setLayerResource('fonts', record.resourceKey, undefined)
         records.delete(key)
+        sceneFontsChanged(context.scene.host)
       }
 
       const project = createSceneProjectionTask<{ retryFailed?: boolean }>(context, 'fonts', async (scene, options) => {
@@ -104,6 +106,7 @@ export function createFontsSceneRendererPlugin() {
               await unregisterRecord(key, nextRecord)
             else
               nextRecord.state = 'loaded'
+            sceneFontsChanged(scene.host)
           }
           catch (error) {
             nextRecord.state = 'error'

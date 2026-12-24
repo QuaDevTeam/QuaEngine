@@ -1,8 +1,9 @@
 //! Optional product-authored dialogue chrome. No demo names or story policy.
-use super::builder::{apply_provenance, TextHeightMeasurer};
+use super::builder::apply_provenance;
 use super::inline::inline_text_commands;
 use super::rich_text::{is_safe_rich_text_payload, rich_text_to_plain_text};
 use super::{DialogueProjection, RichTextContent, RichTextStyle};
+use crate::projection::text_measure::TextMeasurer;
 use crate::render_graph::*;
 use crate::stage_layout::ResolvedStageLayout;
 use serde::{Deserialize, Serialize};
@@ -28,7 +29,7 @@ pub(super) fn build(
     layout: &ResolvedStageLayout,
     dialogue: &DialogueProjection,
     chrome: &DialogueChromeProjection,
-    measure: &TextHeightMeasurer<'_>,
+    measure: &dyn TextMeasurer,
 ) -> Vec<DrawCommand> {
     let safe = layout.safe_area;
     let width = safe.width * 0.9;
@@ -101,7 +102,7 @@ pub(super) fn build(
     .iter()
     .find_map(|c| {
         if let DrawCommandParams::Text(p) = &c.params {
-            measure(p, text_width)
+            measure.paragraph_height(p, text_width)
         } else {
             None
         }

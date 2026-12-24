@@ -135,6 +135,11 @@ pub(super) fn validate_ui_surface_node_required_fields(
         }
     }
 
+    validate_ui_surface_node_runs_required_fields(node_object, path, errors);
+    if !errors.is_empty() {
+        return;
+    }
+
     let Some(children_value) = node_object.get("children") else {
         return;
     };
@@ -177,8 +182,9 @@ fn validate_ui_surface_node_embed_required_fields(
         errors.push(NativeRendererJsonValidationError {
             path: format!("{path}.embed"),
             asset_name: String::new(),
-            reason: "must be an object for Embed native UI surface nodes in resolved projection JSON"
-                .to_string(),
+            reason:
+                "must be an object for Embed native UI surface nodes in resolved projection JSON"
+                    .to_string(),
         });
         return;
     };
@@ -204,6 +210,44 @@ fn validate_ui_surface_node_embed_required_fields(
                 reason: "must be an object when provided for Embed native UI surface nodes"
                     .to_string(),
             });
+        }
+    }
+}
+
+fn validate_ui_surface_node_runs_required_fields(
+    node: &serde_json::Map<String, Value>,
+    path: &str,
+    errors: &mut Vec<NativeRendererJsonValidationError>,
+) {
+    let Some(value) = node.get("runs") else {
+        return;
+    };
+    let Some(runs) = value.as_array() else {
+        push_shape_error(errors, format!("{path}.runs"), "must be an array");
+        return;
+    };
+    for (index, run) in runs.iter().enumerate() {
+        let path = format!("{path}.runs[{index}]");
+        let Some(run) = run.as_object() else {
+            push_shape_error(errors, path, "must be an object");
+            return;
+        };
+        if !run.get("text").is_some_and(Value::is_string) {
+            push_shape_error(
+                errors,
+                format!("{path}.text"),
+                "must be explicitly provided for native text runs",
+            );
+            return;
+        }
+        super::validate_ui_intent_required_fields(
+            run.get("intent"),
+            &format!("{path}.intent"),
+            errors,
+        );
+        validate_ui_surface_node_style_shape_required_fields(run.get("style"), &path, errors);
+        if !errors.is_empty() {
+            return;
         }
     }
 }

@@ -9,7 +9,7 @@ import {
   RenderToLogicEvents,
   UiOverlayPlugin,
 } from '@quajs/engine'
-import { Button, Column, Text } from '@quajs/quaui'
+import { Button, Column, Span, Text } from '@quajs/quaui'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineUiSurface, UiSlot, UiSurfacePlugin } from '../src/index'
 
@@ -244,6 +244,46 @@ describe('@quajs/plugin-ui-surface', () => {
     })
     expect(engine.isRuntimeTargetDisabled('package', 'pkg-a')).toBe(true)
     expect(engine.getViewState().ui.overlays?.['ui-surface-status-hud']).toBeUndefined()
+  })
+
+  it('runs the callback of a link inside a text', async () => {
+    const engine = new QuaEngine({ appVersion: '1.0.0', assets: { adapter: createMemoryAdapter() }, saves: { preview: { defaults: { mode: 'disabled' } } } })
+    engines.push(engine)
+    const uiSurface = new UiSurfacePlugin()
+    engine.use(new UiOverlayPlugin())
+    engine.use(uiSurface)
+    await engine.init()
+    let opened = 0
+    const count = 3
+    uiSurface.registerSurface({
+      id: 'saved',
+      render: () => (
+        <Text id="line" width={300}>
+          Saved
+          {' '}
+          {count}
+          {' files to '}
+          <Span
+            id="folder"
+            onClick={() => {
+              opened += 1
+            }}
+          >
+            the save folder
+          </Span>
+        </Text>
+      ),
+    })
+    await uiSurface.openSurface('saved')
+    const { surface } = engine.getViewState().ui.overlays?.['ui-surface-saved'] as any
+    const { runs, text } = surface.projection.root
+    expect(text).toBe('Saved 3 files to the save folder')
+    expect(() => structuredClone(surface.projection)).not.toThrow()
+    await engine.getPipeline().receive({
+      type: RenderToLogicEvents.UI_INTENT,
+      payload: { surfaceKey: surface.key, action: runs.find((run: any) => run.id === 'folder').intent.action },
+    })
+    expect(opened).toBe(1)
   })
 
   it('re-projects on locale change, unpacks flat metadata on ui/intent, and quarantines ONLY the slot contributor when its callback throws', async () => {

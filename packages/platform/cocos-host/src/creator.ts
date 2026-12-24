@@ -699,7 +699,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
         }
       }
     },
-    measureText(text: string, style: CocosHostTextStyle, maxWidth: number) {
+    measureText(text: string, style: CocosHostTextStyle, maxWidth = 0) {
       const node = nodeHost.createNode('text-measure', { parent: root })
       const native = asCreatorNode(node).native as any
       const label = ensureComponent(native, options.cc?.Label, 'cc.Label')
@@ -715,11 +715,16 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
         label.useSystemFont = false
       }
       ui.setContentSize(maxWidth, 1)
-      label.overflow = (options.cc?.Label as any).Overflow.RESIZE_HEIGHT
+      const { NONE, RESIZE_HEIGHT } = (options.cc?.Label as any).Overflow
+      label.overflow = style.wrap === false ? NONE : RESIZE_HEIGHT
       label.string = text || ' '
       const dispose = installCreatorLetterSpacing(label, style.letterSpacing ?? 0)
       label.updateRenderData(true)
-      const result = { width: ui.width, height: ui.height }
+      const fontSize = style.fontSize ?? label.fontSize
+      const result = style.wrap === false
+        // Creator centers a line by its font size and draws it 0.37 em below the middle.
+        ? { width: text ? ui.width : 0, height: ui.height, baseline: (style.lineHeight ?? label.lineHeight) / 2 + fontSize * 0.37 }
+        : { width: ui.width, height: ui.height }
       dispose?.()
       nodeHost.destroyNode(node)
       return result
@@ -1341,7 +1346,11 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
         ui?.setContentSize?.((node.transform.width ?? 0) / scale.x, (node.transform.height ?? 0) / scale.y)
         visual.setScale?.(scale.x, scale.y, 1)
       }
-      const padding = (kind === 'label' || kind === 'rich-text') ? textStyles.get(node.id)?.style.padding : undefined
+      const textStyle = (kind === 'label' || kind === 'rich-text') ? textStyles.get(node.id)?.style : undefined
+      const padding = textStyle?.padding
+      // A label clips at its box, which would cut a slanted last letter.
+      if (textStyle?.wrap === false)
+        ui?.setContentSize?.((node.transform.width ?? 0) + (textStyle.fontSize ?? 0) / 2, node.transform.height ?? 0)
       if (padding) {
         ui?.setContentSize?.(Math.max(0, (node.transform.width ?? 0) - padding.left - padding.right), Math.max(0, (node.transform.height ?? 0) - padding.top - padding.bottom))
         visual.setPosition?.(padding.left - (node.transform.anchorX ?? 0) * (padding.left + padding.right), -padding.top + (node.transform.anchorY ?? 0) * (padding.top + padding.bottom), 0)
@@ -1709,7 +1718,8 @@ function applyTextStyle(cc: CocosCreatorModule | undefined, component: any, styl
   component.verticalAlign = ((cc?.Label as any)?.VerticalAlign || { TOP: 0, CENTER: 1, BOTTOM: 2 })[(style.verticalAlign || 'top').toUpperCase()]
   if (style.letterSpacing !== undefined)
     component.spacingX = style.letterSpacing
-  component.enableWrapText = true
+  component.enableWrapText = style.wrap !== false
+  component.isItalic = style.fontStyle === 'italic' || style.fontStyle === 'oblique'
   component.isBold = style.fontWeight === 'bold' || Number(style.fontWeight) >= 600
   if ((cc?.Label as any)?.Overflow)
     component.overflow = (cc?.Label as any).Overflow.CLAMP

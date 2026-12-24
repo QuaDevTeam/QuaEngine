@@ -112,9 +112,10 @@ func apply_text(value: String, style: Dictionary, rich: bool = false) -> void:
 	if not is_instance_valid(text_node):
 		text_node = Label.new()
 		text_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		text_node.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		text_node.clip_text = true
 		add_child(text_node)
+	var wrap: bool = style.get("wrap", true)
+	text_node.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
+	text_node.clip_text = wrap
 	# Scene renderer's rich text is a portable projection, never interpreted as code.
 	if rich:
 		var expression := RegEx.new()

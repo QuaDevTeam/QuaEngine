@@ -5,9 +5,6 @@ import type {
   ActiveAnimationProjection,
   BackgroundMaskProjection,
   QuaViewProjection,
-  RichTextBlockProjection,
-  RichTextContent,
-  RichTextSpanProjection,
   ViewBackgroundLayerProjection,
   ViewBackgroundProjection,
   ViewCharacterProjection,
@@ -21,6 +18,7 @@ import type {
 import type { SceneHost, SceneHostAudioSpatial, SceneHostNode, SceneHostResource, SceneHostSpriteMask, SceneHostSpriteOptions, SceneHostTransform, SceneRuntimeHost } from '@quajs/scene-host'
 import type { SceneDialogueTypewriterProjectResult } from './dialogue-typewriter'
 import type { LayerPlacement, RetainedNode } from './retained-nodes'
+import type { RetainedText } from './text'
 import type { SceneRendererHostContext } from './types'
 import { resolveAudioListener, resolveAudioSpatial } from '@quajs/plugin-audio/contracts'
 import { resolveSpriteProjection, resolveSpriteReference } from '@quajs/plugin-sprite/contracts'
@@ -57,6 +55,7 @@ import {
 } from './overlay-placement'
 import { CancelledProjection, renderEach, throwProjectionFailures } from './projection-failures'
 import { addNode, arrangeNodes, moveLayer, omitMotion, placeLayer, updateNodeTransform } from './retained-nodes'
+import { dialogueRuns, removeSceneText, renderSceneText } from './text'
 import { applySceneUiControlSkin } from './ui-skin'
 import {
   choiceText,
@@ -481,7 +480,8 @@ export function syncSceneCharacterMotion(context: SceneRendererHostContext, opti
 }
 
 interface DialogueVisual extends RetainedNode {
-  rich: boolean
+  /** Mixed styles are drawn in nodes inside the box, plain text by the box itself. */
+  text?: RetainedText
   avatar?: DialogueAvatarVisual
 }
 
@@ -509,9 +509,8 @@ export async function renderSceneDialogue(context: SceneRendererHostContext, opt
     }
     return
   }
-  const rich = isRichTextDocument(dialogue.text) || isRichTextDocument(dialogue.speaker)
-  const box = visual?.rich === rich ? visual : createDialogueBox(context, layer, rich, visual)
-  setDialogueNodeText(context, box.node, dialogue)
+  const box: DialogueVisual = visual ?? { node: context.host.nodes.createNode('dialogue-box', { parent: layer }) }
+  dialogueVisuals.set(layer, box)
   context.host.nodes.setNodeMetadata?.(box.node, {
     characterId: dialogue.characterId,
     avatar: dialogue.avatar,
@@ -524,25 +523,16 @@ export async function renderSceneDialogue(context: SceneRendererHostContext, opt
       : undefined,
   })
   const safe = context.getStageLayout().safeArea
+  const { width = Math.max(0, safe.width - 64), height = Math.min(168, safe.height), ...motion } = motionTransform(dialogue as unknown as Record<string, unknown>)
   updateNodeTransform(context, box, {
     x: safe.x + 32,
     y: safe.y + Math.max(0, safe.height - 200),
-    width: Math.max(0, safe.width - 64),
-    height: Math.min(168, safe.height),
-    ...motionTransform(dialogue as unknown as Record<string, unknown>),
+    ...motion,
+    width,
+    height,
   })
+  setDialogueText(context, box, dialogue, { width, height })
   await syncDialogueAvatar(context, box, dialogue)
-}
-
-/** Hosts show plain and rich text with different components, so the other kind needs another node. */
-function createDialogueBox(context: SceneRendererHostContext, layer: SceneHostNode, rich: boolean, replaced: DialogueVisual | undefined): DialogueVisual {
-  const box: DialogueVisual = { node: context.host.nodes.createNode('dialogue-box', { parent: layer }), rich, avatar: replaced?.avatar }
-  if (box.avatar)
-    context.host.nodes.appendChild(box.node, box.avatar.node)
-  if (replaced)
-    context.host.nodes.destroyNode(replaced.node)
-  dialogueVisuals.set(layer, box)
-  return box
 }
 
 function placeChoices(context: SceneRendererHostContext) {
@@ -876,39 +866,30 @@ export async function captureSceneSavePreview(context: SceneRendererHostContext,
   })
 }
 
-function setDialogueNodeText(
+function setDialogueText(
   context: SceneRendererHostContext,
-  node: SceneHostNode,
+  box: DialogueVisual,
   dialogue: ViewDialogueProjection,
+  size: { width: number, height: number },
 ): void {
   const style = {
-    fontSize: numberValue((dialogue as unknown as Record<string, unknown>).fontSize, 32),
+    fontSize: numberValue((dialogue as unknown as Record<string, unknown>).fontSize, undefined) ?? 32,
     color: stringValue((dialogue as unknown as Record<string, unknown>).color, '#ffffff'),
   }
   if (isRichTextDocument(dialogue.text) || isRichTextDocument(dialogue.speaker)) {
-    context.host.nodes.setNodeRichText(node, dialogueMarkup(dialogue), style)
+    if (!box.text)
+      context.host.nodes.setNodeText(box.node, '', style)
+    // No family asks a host for the font it draws plain dialogue with.
+    box.text = renderSceneText(context.host, box.node, dialogueRuns(dialogue, style), { ...style, fontFamily: [''], whiteSpace: 'pre-wrap' }, size, box.text)
     return
   }
+  removeSceneText(context.host, box.text)
+  box.text = undefined
   const speaker = dialogue.speaker !== undefined
     ? richTextToPlainText(dialogue.speaker)
     : dialogue.characterName
   const text = [speaker, richTextToPlainText(dialogue.text)].filter(Boolean).join('\n')
-  context.host.nodes.setNodeText(node, text, style)
-}
-
-function dialogueMarkup(dialogue: ViewDialogueProjection): string {
-  const parts: string[] = []
-  if (dialogue.speaker !== undefined) {
-    parts.push(wrapRichTextStyle(
-      richTextContentToSceneMarkup(dialogue.speaker),
-      (dialogue.speakerStyle as Readonly<Record<string, unknown>> | undefined) || {},
-    ))
-  }
-  else if (dialogue.characterName) {
-    parts.push(`<b>${escapeRichTextMarkup(dialogue.characterName)}</b>`)
-  }
-  parts.push(richTextContentToSceneMarkup(dialogue.text))
-  return parts.filter(Boolean).join('\n')
+  context.host.nodes.setNodeText(box.node, text, style)
 }
 
 /** The typewriter renders every frame, so the avatar loads only when it or its art changed. */
@@ -963,48 +944,6 @@ function removeDialogueAvatar(context: SceneRendererHostContext, box: DialogueVi
   context.host.nodes.destroyNode(box.avatar.node)
   context.setLayerResource('dialogue', 'avatar', undefined)
   box.avatar = undefined
-}
-
-function richTextContentToSceneMarkup(content: RichTextContent): string {
-  if (!isRichTextDocument(content))
-    return escapeRichTextMarkup(content)
-  return content.blocks.map(block => richTextBlockToSceneMarkup(block)).join('\n')
-}
-
-function richTextBlockToSceneMarkup(block: Readonly<RichTextBlockProjection>): string {
-  return wrapRichTextStyle(
-    block.spans.map(span => richTextSpanToSceneMarkup(span)).join(''),
-    block,
-  )
-}
-
-function richTextSpanToSceneMarkup(span: Readonly<RichTextSpanProjection>): string {
-  const text = span.ruby
-    ? `${span.text}(${span.ruby})`
-    : span.text
-  return wrapRichTextStyle(escapeRichTextMarkup(text), span)
-}
-
-function wrapRichTextStyle(markup: string, style: Readonly<Record<string, unknown>>): string {
-  let next = markup
-  const color = stringValue(style.color)
-  const fontSize = numericDimension(style.fontSize as number | string | undefined)
-  if (style.fontWeight === 'bold' || Number(style.fontWeight) >= 600)
-    next = `<b>${next}</b>`
-  if (style.fontStyle === 'italic' || style.fontStyle === 'oblique')
-    next = `<i>${next}</i>`
-  if (fontSize !== undefined)
-    next = `<size=${Math.round(fontSize)}>${next}</size>`
-  if (color)
-    next = `<color=${color}>${next}</color>`
-  return next
-}
-
-function escapeRichTextMarkup(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
 }
 
 async function renderCharacter(

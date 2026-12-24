@@ -13,6 +13,7 @@ use super::helpers::{
     apply_provenance, renderer_control, renderer_intent, renderer_node_events, StageNode,
 };
 use crate::projection::safety::is_transparent_native_color_literal;
+pub(super) use nodes::text_draw_params;
 use nodes::{
     button_node_command, embed_node_command, field_text_node_command, image_node_command,
     text_node_command,
@@ -140,6 +141,9 @@ pub(super) fn surface_text_shadow_commands(
     let Some(shadow) = node.style.text_shadow.as_ref() else {
         return Vec::new();
     };
+    if !node.runs.is_empty() {
+        return Vec::new();
+    }
     if shadow.inset || shadow.spread_radius != 0.0 {
         return Vec::new();
     }

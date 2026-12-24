@@ -1,4 +1,5 @@
 use super::*;
+use crate::projection::text_measure::NoFonts;
 use crate::projection::ui::{
     builder::build_posed_ui_commands,
     pose::{UiMotion, UiPose},
@@ -14,12 +15,12 @@ use quaui::motion::Interaction;
 /// The commands `ms` after the pointer enters the node `id`.
 fn hovered_commands(ui: &UiProjection, id: &str, ms: f64) -> Vec<DrawCommand> {
     let mut motion = UiMotion::default();
-    assert!(!motion.update(ui, 0.0, |_, _| Interaction::default()));
-    assert!(motion.update(ui, 0.0, |_, node| Interaction {
-        hovered: node.id == id,
+    assert!(!motion.update(ui, 0.0, |_| Interaction::default()));
+    assert!(motion.update(ui, 0.0, |command| Interaction {
+        hovered: command.ends_with(&format!(":{id}")),
         ..Default::default()
     }));
-    build_posed_ui_commands(&test_layout(), ui, UiPose::new(&motion, ms))
+    build_posed_ui_commands(&test_layout(), ui, UiPose::new(&motion, ms), &NoFonts)
 }
 
 #[test]

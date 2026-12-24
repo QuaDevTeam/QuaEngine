@@ -643,7 +643,14 @@ namespace QuaEngine.Unity
             var style = args["style"] as JObject ?? new JObject(); var font = ResolveFont(style.Value<string>("fontFamily"));
             int size = Math.Max(1, Mathf.RoundToInt(ProjectionNode.Number(style, "fontSize", 24)));
             var settings = new TextGenerationSettings { font = font, fontSize = size, lineSpacing = ProjectionNode.Number(style, "lineHeight", size * 1.2f) / (size * 1.2f), generationExtents = new Vector2(ProjectionNode.Number(args, "maxWidth", 10000), 10000), scaleFactor = 1, richText = false, horizontalOverflow = HorizontalWrapMode.Wrap, verticalOverflow = VerticalWrapMode.Overflow, textAnchor = TextAnchor.UpperLeft, color = Color.white, pivot = new Vector2(0, 1) };
+            settings.fontStyle = ProjectionNode.StyleOf(style);
             var generator = new TextGenerator(); string text = args.Value<string>("text") ?? "";
+            if (style.Value<bool?>("wrap") == false)
+            {
+                settings.horizontalOverflow = HorizontalWrapMode.Overflow; settings.lineSpacing = 1;
+                float line = ProjectionNode.Number(style, "lineHeight", size * 1.2f), scale = font.fontSize > 0 ? (float)size / font.fontSize : 1;
+                return new JObject { ["width"] = generator.GetPreferredWidth(text, settings), ["height"] = generator.GetPreferredHeight(text, settings), ["baseline"] = line / 2 + (font.ascent - font.lineHeight / 2f) * scale };
+            }
             return new JObject { ["width"] = generator.GetPreferredWidth(text, settings), ["height"] = generator.GetPreferredHeight(text, settings) };
         }
         internal Font ResolveFont(string family)

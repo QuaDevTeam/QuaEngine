@@ -77,7 +77,7 @@ impl NativeRendererState {
         let previous_hovered_id = self.hovered_interactive_commands.remove(&event.pointer_id);
         let next_hovered_id = match event.phase {
             NativePointerEventPhase::Cancel => None,
-            _ => hit_command.map(|cmd| cmd.id.clone()),
+            _ => hit_command.map(|cmd| cmd.target_id().to_owned()),
         };
         if let Some(id) = &next_hovered_id {
             self.hovered_interactive_commands
@@ -91,11 +91,11 @@ impl NativeRendererState {
             let pressed = resolution.pointer.intent.as_ref();
             let pressed = pressed
                 .map(|hit| hit.command_id.as_str())
-                .or_else(|| hit_command.map(|command| command.id.as_str()));
+                .or_else(|| hit_command.map(|command| command.target_id()));
             resolution.visual_state_changed |= self.pointer_interaction.focus.press(pressed);
             if let Some(cmd) = hit_command {
                 self.active_interactive_presses
-                    .insert(event.pointer_id, cmd.id.clone());
+                    .insert(event.pointer_id, cmd.target_id().to_owned());
             } else {
                 self.active_interactive_presses.remove(&event.pointer_id);
             }

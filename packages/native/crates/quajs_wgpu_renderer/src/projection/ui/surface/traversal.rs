@@ -7,6 +7,7 @@ use crate::projection::safety::{
     is_safe_native_ui_rect, is_safe_native_ui_surface_node_numbers,
     is_transparent_native_color_literal,
 };
+use crate::projection::text_measure::TextMeasurer;
 use crate::projection::typography::font_family_resource_ids;
 use crate::render_graph::graph::sort_in_paint_order;
 use crate::render_graph::{
@@ -14,6 +15,7 @@ use crate::render_graph::{
     DrawCompositeGroup, LogicalRect, RoundedClip, ShadowDrawStyle,
 };
 
+use super::super::pose::UiPose;
 use super::super::style::{
     resolve_border_color, resolve_border_edges, resolve_border_radius, resolve_border_width,
     resolve_corner_radii, resolve_font_family, resolve_opacity, resolve_rotate_deg,
@@ -29,6 +31,7 @@ use super::command::{
 };
 use super::helpers::{logical_rect, StageNode};
 use super::rotation::{is_open_backdrop, turn_backdrop, turn_picture, turn_quad, Canvas, Turn};
+use super::runs::NodeText;
 
 pub(super) struct EngineSurfacePainter<'a> {
     pub commands: &'a mut Vec<DrawCommand>,
@@ -37,7 +40,8 @@ pub(super) struct EngineSurfacePainter<'a> {
     pub base: i32,
     /// Interaction states and running transitions. A new one paints at rest.
     pub motion: &'a Motion,
-    pub now: f64,
+    pub pose: UiPose<'a>,
+    pub fonts: &'a dyn TextMeasurer,
 }
 
 /// The commands a node emitted for itself, before those of its descendants.
@@ -53,7 +57,7 @@ impl EngineSurfacePainter<'_> {
     }
 
     fn frame<'n>(&self, node: &'n UiSurfaceNodeProjection) -> Frame<'n> {
-        self.motion.frame(node, self.now)
+        self.motion.frame(node, self.pose.now)
     }
 
     fn stage_node<'n>(&self, entry: &PaintNode<'n, LogicalRect>) -> StageNode<'n> {
@@ -95,6 +99,13 @@ impl NativePaintHost for EngineSurfacePainter<'_> {
                 1.0,
                 self.canvas.physical_scale,
             ));
+            let text = NodeText {
+                overlay: self.overlay,
+                frame: self.frame(entry.node),
+                pose: self.pose,
+                fonts: self.fonts,
+            };
+            self.commands.extend(text.commands(entry, z));
         }
         let own = &mut self.commands[start..];
         for command in own.iter_mut() {

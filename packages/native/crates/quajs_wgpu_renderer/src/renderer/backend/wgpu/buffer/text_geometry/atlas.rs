@@ -7,8 +7,9 @@ use crate::fonts::{
     FontBackendAtlasFaceLayout, FontBackendAtlasGlyph, FontBackendAtlasLayout,
     FontBackendAtlasLayoutMap, FontBackendShapedRun, FontBackendShapingFace,
 };
+use crate::projection::text_measure::TextLineMetrics;
 use crate::render_graph::{
-    FontStyleDrawParam, TextAlign, TextDecorationDrawParam, TextOverflowDrawParam,
+    FontStyleDrawParam, TextAlign, TextDecorationDrawParam, TextDrawParams, TextOverflowDrawParam,
     TextTransformDrawParam, WhiteSpaceDrawParam,
 };
 use crate::renderer::backend::wgpu::WgpuPhysicalRect;
@@ -502,6 +503,33 @@ fn measure_text(
         }
     }
     width + count.saturating_sub(1) as f32 * letter_spacing
+}
+
+/// One line of text as [`atlas_text_geometry`] draws it, in logical units.
+pub(crate) fn measure_line(
+    params: &TextDrawParams,
+    physical_scale: f64,
+    atlases: &FontBackendAtlasLayoutMap,
+) -> Option<TextLineMetrics> {
+    if !physical_scale.is_finite() || physical_scale <= 0.0 {
+        return None;
+    }
+    let style = WgpuNativeRenderTextStyle::from_text_params(params, physical_scale);
+    let layout = select_layout(&style, atlases)?;
+    let scale = (style.font_size as f32).max(1.0) / layout.raster_size.max(1.0);
+    let letter_spacing = (style.letter_spacing as f32).max(0.0);
+    let text = transform_text(&params.text, style.text_transform);
+    let mut width = measure_text(&text, layout, scale, letter_spacing, &style);
+    if !text.is_empty() {
+        width += letter_spacing;
+    }
+    let logical = |value: f32| f64::from(value) / physical_scale;
+    Some(TextLineMetrics {
+        width: logical(width),
+        ascent: logical(layout.ascent * scale),
+        descent: logical(-layout.descent * scale),
+        normal_height: logical(layout.line_height * scale),
+    })
 }
 
 struct AtlasShapedText<'a> {

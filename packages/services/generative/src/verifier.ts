@@ -214,6 +214,7 @@ declare module '@quajs/quaui' {
   export function Spacer(props?: any): any;
   export function Text(props?: any): any;
   export function RichText(props?: any): any;
+  export function Span(props?: any): any;
   export function Image(props?: any): any;
   export function Button(props?: any): any;
   export function TextField(props?: any): any;

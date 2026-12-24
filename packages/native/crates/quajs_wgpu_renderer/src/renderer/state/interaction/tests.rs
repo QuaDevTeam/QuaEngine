@@ -2,12 +2,15 @@ use quaui::prelude::*;
 
 use super::*;
 use crate::input::{NativePointerEvent, NativePointerEventPhase};
+use crate::projection::text_measure::NoFonts;
 use crate::projection::ui::{UiOverlayProjection, UiOverlaySurfaceProjection, UiProjection};
 use crate::render_graph::{DrawCommand, DrawCommandParams};
 use crate::renderer::state::FocusAction;
 use crate::stage_layout::{
     resolve_stage_layout, StageClientPoint, StageClientRectOrigin, StageContainerInput,
 };
+
+mod text_runs;
 
 fn view(element: Element) -> ViewProjection {
     let root = element.compile().unwrap().root.unwrap();
@@ -63,7 +66,7 @@ impl Screen {
     }
 
     fn painted(&mut self, id: &str) -> DrawCommand {
-        self.state.pose_frame(&|_, _| None);
+        self.state.pose_frame(&NoFonts);
         let frame = self.state.painted_frame().unwrap();
         let id = format!("ui:menu:{id}");
         let mut commands = frame.graph.commands().iter();

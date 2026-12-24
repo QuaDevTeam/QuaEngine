@@ -1,5 +1,6 @@
 use super::inline::inline_text_commands;
 use crate::projection::common::{is_safe_native_asset_ref, PackageProvenance};
+use crate::projection::text_measure::{NoFonts, TextMeasurer};
 use crate::projection::typography::font_family_resource_ids;
 use crate::render_graph::{
     BackdropBlurDrawParams, BorderDrawParams, DrawCommand, DrawCommandKind, DrawCommandParams,
@@ -28,16 +29,13 @@ pub fn build_dialogue_commands(
     layout: &ResolvedStageLayout,
     dialogue: &DialogueProjection,
 ) -> Vec<DrawCommand> {
-    build_dialogue_commands_with_measurement(layout, dialogue, &|_, _| None)
+    build_dialogue_commands_with_measurement(layout, dialogue, &NoFonts)
 }
-
-/// Measures renderer-owned text resources only; never writes engine state.
-pub type TextHeightMeasurer<'a> = dyn Fn(&TextDrawParams, f64) -> Option<f64> + 'a;
 
 pub fn build_dialogue_commands_with_measurement(
     layout: &ResolvedStageLayout,
     dialogue: &DialogueProjection,
-    measure: &TextHeightMeasurer<'_>,
+    measure: &dyn TextMeasurer,
 ) -> Vec<DrawCommand> {
     if !dialogue.visible || !is_safe_rich_text_payload(&dialogue.text) {
         return Vec::new();
@@ -61,7 +59,7 @@ pub fn build_dialogue_commands_with_measurement(
 fn build_default_dialogue(
     layout: &ResolvedStageLayout,
     dialogue: &DialogueProjection,
-    measure: &TextHeightMeasurer<'_>,
+    measure: &dyn TextMeasurer,
 ) -> Vec<DrawCommand> {
     let fallback_speaker = dialogue
         .character_name
@@ -131,9 +129,9 @@ fn build_default_dialogue(
         )
         .iter()
         .find_map(|command| match &command.params {
-            DrawCommandParams::Text(params) => {
-                measure(params, width).filter(|v| v.is_finite() && *v >= 0.0)
-            }
+            DrawCommandParams::Text(params) => measure
+                .paragraph_height(params, width)
+                .filter(|v| v.is_finite() && *v >= 0.0),
             _ => None,
         })
     };

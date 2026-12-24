@@ -20,7 +20,7 @@ pub fn resolve_renderer_intent_at(
 ) -> Option<RendererIntentHit> {
     let command = graph.hit_test(logical_x, logical_y)?;
     renderer_intent_from_command(command).map(|intent| RendererIntentHit {
-        command_id: command.id.clone(),
+        command_id: command.target_id().to_owned(),
         intent,
     })
 }

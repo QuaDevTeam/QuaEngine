@@ -12,6 +12,7 @@ pub mod motion;
 pub mod plugins;
 pub(crate) mod safety;
 pub mod scene_transition;
+pub mod text_measure;
 pub mod typography;
 pub mod ui;
 pub mod view;

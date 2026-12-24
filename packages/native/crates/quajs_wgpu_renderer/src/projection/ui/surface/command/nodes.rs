@@ -16,12 +16,12 @@ use super::super::super::style::{
     resolve_background_color, resolve_border_color, resolve_border_edges, resolve_border_radius,
     resolve_border_width, resolve_font_family, resolve_font_size, resolve_font_style,
     resolve_font_weight, resolve_letter_spacing, resolve_line_height, resolve_object_fit,
-    resolve_object_position, resolve_padding, resolve_text_align,
-    resolve_text_color, resolve_text_decoration, resolve_text_overflow, resolve_text_transform,
-    resolve_white_space,
+    resolve_object_position, resolve_padding, resolve_text_align, resolve_text_color,
+    resolve_text_decoration, resolve_text_overflow, resolve_text_transform, resolve_white_space,
 };
 use super::super::super::types::{
-    UiOverlayProjection, UiSurfaceControlProjection, UiSurfaceResolvedStyle,
+    UiOverlayProjection, UiSurfaceControlProjection, UiSurfaceNodeProjection,
+    UiSurfaceResolvedStyle,
 };
 use super::super::helpers::{renderer_intent, StageNode};
 
@@ -53,7 +53,7 @@ pub(super) fn button_node_command(
         .interactive(enabled)
         .resources(font_family_resource_ids(&font_family))
         .params(DrawCommandParams::UiButton(UiButtonDrawParams {
-            label: label.to_string(),
+            label: own_text(node),
             enabled,
             role: "ui-button".to_string(),
             background_color: resolve_background_color(&node.style, "rgba(0,0,0,0.0)"),
@@ -89,36 +89,51 @@ pub(super) fn text_node_command(
         return None;
     }
 
-    let font_family = resolve_font_family(&node.style);
-
+    let params = text_draw_params(&node.style, own_text(node), role);
     Some(
         DrawCommand::new(command_id, RenderPlane::Screen, kind, bounds)
-            .resources(font_family_resource_ids(&font_family))
-            .params(DrawCommandParams::Text(TextDrawParams {
-                inline: None,
-                text: text.to_string(),
-                font_family,
-                font_size: resolve_font_size(&node.style, 28.0),
-                font_style: resolve_font_style(&node.style),
-                font_weight: resolve_font_weight(&node.style),
-                letter_spacing: resolve_letter_spacing(&node.style),
-                line_height: resolve_line_height(&node.style, 36.0),
-                align: resolve_text_align(&node.style, TextAlign::Left),
-                text_decoration: resolve_text_decoration(&node.style),
-                text_overflow: resolve_text_overflow(&node.style),
-                text_transform: resolve_text_transform(&node.style),
-                white_space: resolve_white_space(&node.style),
-                color: resolve_text_color(&node.style, "#ffffff"),
-                // Wire the text-shadow blur radius from the resolved style.
-                // `surface_text_shadow_commands` generates a separate blurred draw for
-                // the shadow itself; `blur_radius` here is the text-body glow (CSS
-                // `filter: blur(Npx)` on the text layer itself), not the shadow blur.
-                blur_radius: 0.0,
-                padding: resolve_padding(&node.style),
-                role: role.to_string(),
-                rotation_degrees: 0.0,
-            })),
+            .resources(font_family_resource_ids(&params.font_family))
+            .params(DrawCommandParams::Text(params)),
     )
+}
+
+/// The text a node draws itself. Text of several styles is drawn in pieces.
+fn own_text(node: &UiSurfaceNodeProjection) -> String {
+    match node.text.as_ref() {
+        Some(text) if node.runs.is_empty() => text.clone(),
+        _ => String::new(),
+    }
+}
+
+pub(in crate::projection::ui::surface) fn text_draw_params(
+    style: &UiSurfaceResolvedStyle,
+    text: String,
+    role: &str,
+) -> TextDrawParams {
+    TextDrawParams {
+        inline: None,
+        text,
+        font_family: resolve_font_family(style),
+        font_size: resolve_font_size(style, 28.0),
+        font_style: resolve_font_style(style),
+        font_weight: resolve_font_weight(style),
+        letter_spacing: resolve_letter_spacing(style),
+        line_height: resolve_line_height(style, 36.0),
+        align: resolve_text_align(style, TextAlign::Left),
+        text_decoration: resolve_text_decoration(style),
+        text_overflow: resolve_text_overflow(style),
+        text_transform: resolve_text_transform(style),
+        white_space: resolve_white_space(style),
+        color: resolve_text_color(style, "#ffffff"),
+        // Wire the text-shadow blur radius from the resolved style.
+        // `surface_text_shadow_commands` generates a separate blurred draw for
+        // the shadow itself; `blur_radius` here is the text-body glow (CSS
+        // `filter: blur(Npx)` on the text layer itself), not the shadow blur.
+        blur_radius: 0.0,
+        padding: resolve_padding(style),
+        role: role.to_string(),
+        rotation_degrees: 0.0,
+    }
 }
 
 /// What a text field shows inside its content box, and whether it is the
@@ -206,7 +221,12 @@ pub(super) fn embed_node_command(
     };
     let props = embed.map(|embed| embed.props.clone()).unwrap_or_default();
     let asset_type = "embed".to_string();
-    let asset_name = format!("ui:{}:{}:{}", overlay.element_id.len(), overlay.element_id, node.id);
+    let asset_name = format!(
+        "ui:{}:{}:{}",
+        overlay.element_id.len(),
+        overlay.element_id,
+        node.id
+    );
     let resource_id = ResourceId::new(format!("{asset_type}:{asset_name}"));
     let slot_id = format!("ui:{}:{}", overlay.element_id, node.id);
     let resource_ids =

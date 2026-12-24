@@ -270,6 +270,43 @@ describe('creator native boundaries', () => {
     expect(((panel as any).native as Node).children.map(child => child.name)).toEqual(['qua-box', 'title', 'action'])
   })
 
+  it('draws and measures a piece of a broken line without wrapping or cutting it', () => {
+    class Label {
+      static Overflow = { NONE: 0, CLAMP: 1, SHRINK: 2, RESIZE_HEIGHT: 3 }
+      string = ''
+      overflow = 0
+      fontSize = 40
+      isItalic = false
+      isBold = false
+      enableWrapText = true
+      node!: Node
+      updateRenderData() {
+        if (this.overflow === Label.Overflow.NONE)
+          this.node.getComponent(UITransform).setContentSize(this.string.length * 10, 50)
+      }
+    }
+    class LabelNode extends Node {
+      override addComponent(Type: new () => unknown) {
+        return Object.assign(super.addComponent(Type) as object, { node: this })
+      }
+    }
+    const root = new LabelNode()
+    const host = createCocosCreatorHost({ rootNode: root, cc: { Node: LabelNode, UITransform, Label } })
+    const style = { fontSize: 20, lineHeight: 30, fontStyle: 'italic', fontWeight: 700, wrap: false }
+    expect(host.nodes.measureText!('ab ', style)).toEqual({ width: 30, height: 50, baseline: 15 + 7.4 })
+    expect(host.nodes.measureText!('', style)?.width).toBe(0)
+    const piece = host.nodes.createNode('Span', { parent: host.nodes.getRootNode() })
+    host.nodes.setNodeTransform(piece, { width: 30, height: 30 })
+    host.nodes.setNodeText(piece, 'ab ', style)
+    const visual = ((piece as any).native as Node).children[0]!
+    expect(visual.getComponent(Label)).toMatchObject({ string: 'ab ', enableWrapText: false, isItalic: true, isBold: true })
+    // Room for the slant of the last letter.
+    expect(visual.getComponent(UITransform).width).toBe(40)
+    host.nodes.setNodeText(piece, 'ab', { fontSize: 20 })
+    expect(visual.getComponent(Label)).toMatchObject({ enableWrapText: true, isItalic: false })
+    expect(visual.getComponent(UITransform).width).toBe(30)
+  })
+
   it('normalizes one Creator touch source and numeric keyboard codes', async () => {
     const { host, root, input } = creator()
     const events: CocosHostInputEvent[] = []

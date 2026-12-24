@@ -28,6 +28,18 @@ where
         )
     }
 
+    fn measure_text_line(
+        &self,
+        text: &crate::render_graph::TextDrawParams,
+        physical_scale: f64,
+    ) -> Option<crate::projection::text_measure::TextLineMetrics> {
+        super::buffer::text_geometry::atlas::measure_line(
+            text,
+            physical_scale,
+            &self.font_atlas_layouts,
+        )
+    }
+
     fn submit_frame(&mut self, frame: NativeRenderFrameRef<'_>) -> NativeRenderBackendResult {
         let submission = frame.submission();
         self.config

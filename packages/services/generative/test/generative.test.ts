@@ -15,6 +15,7 @@ import {
   validateUiSurfaceForWgpu,
   verifyDraftInMemory,
 } from '../src'
+import { createCallbackProbes } from '../src/dry-run-probes'
 import { createLoopbackAcpAgent } from './loopback-agent'
 
 describe('@quajs/generative ACP + MCP pipeline', () => {
@@ -522,6 +523,20 @@ describe('@quajs/generative ACP + MCP pipeline', () => {
     const child = { ...root, bounds: { ...root.bounds, width: -1 }, intent: { event: 'ui' as const, action: 'choice:accept' } }
     const diagnostics = validateUiSurfaceForWgpu({ root: { ...root, children: [child] } }, 'runtime/game/hud')
     expect(diagnostics.map(issue => issue.code)).toEqual(['duplicate-node-id', 'invalid-node-bounds'])
+
+    const link = { id: 'hud', text: 'Map', intent: { event: 'ui' as const, action: '../map' } }
+    const text = { ...root, id: 'line', kind: 'Text' as const, runs: [{ text: 'Open the ' }, link] }
+    expect(validateUiSurfaceForWgpu({ root: { ...root, children: [text] } }, 'runtime/game/hud').map(issue => issue.code)).toEqual(['duplicate-node-id', 'unsafe-intent-action'])
+  })
+
+  it('tries the links inside a text of a drafted surface', () => {
+    const intent = (action: string) => ({ event: 'ui' as const, action })
+    const root = { id: 'line', kind: 'Text' as const, visible: true, bounds: { x: 0, y: 0, width: 120, height: 80 }, runs: [
+      { text: 'Open the ' },
+      { id: 'map', text: 'map', intent: intent('cb.open-map') },
+      { id: 'inn', text: 'inn', intent: intent('cb.open-inn'), accessibility: { disabled: true } },
+    ] }
+    expect(createCallbackProbes(root, 'runtime/game/hud').map(probe => probe.action)).toEqual(['cb.open-map'])
   })
 
   it('runs Dry-Run alongside an active singleton QuaEngine and preserves binary assets generated via MCP', async () => {

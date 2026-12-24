@@ -1,9 +1,9 @@
 import type { AssetType } from '@quajs/assets'
-import type { NativeUiSurfaceIntentProjection as Intent, NativeQssResolvedStyle, NativeUiInteraction, NativeUiSurfaceNodeProjection as Node, NativeUiSurfaceRangeControlProjection as RangeControl, SurfaceNodeIntent, NativeUiSurfaceTextFieldControlProjection as TextControl } from '@quajs/quaui/runtime'
-import type { NativeUiColorMatrix } from '@quajs/quaui/scene'
+import type { NativeUiSurfaceIntentProjection as Intent, NativeQssResolvedStyle, NativeUiInteraction, NativeUiSurfaceNodeProjection as Node, NativeUiSurfaceRangeControlProjection as RangeControl, SurfaceNodeIntent, NativeUiSurfaceTextFieldControlProjection as TextControl, NativeUiSurfaceTextRunProjection as TextRun } from '@quajs/quaui/runtime'
+import type { NativeUiColorMatrix, SceneText } from '@quajs/quaui/scene'
 import type { UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
 import type { SceneHostNode } from '@quajs/scene-host'
-import { nativeUiDeleteText, nativeUiInsertText, nativeUiRangeKeyIntents, nativeUiStepNumber, nativeUiTextIntent, nativeUiToggleIntent, RangeDrag, SurfaceFocus, SurfaceMotion } from '@quajs/quaui/runtime'
+import { nativeUiDeleteText, nativeUiInsertText, nativeUiInteractionState, nativeUiRangeKeyIntents, nativeUiStepNumber, nativeUiTextIntent, nativeUiToggleIntent, RangeDrag, SurfaceFocus, SurfaceMotion } from '@quajs/quaui/runtime'
 import { paintSceneNode, renderSceneSurface, sceneColorFilter, sceneNodePlacement } from '@quajs/quaui/scene'
 import { clientPointToStageLogical, createUiFeatureSurfaceOverlays, matchesQuiSurfaceKey, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { defineSceneRendererPlugin } from './plugins/core'
@@ -11,6 +11,7 @@ import { createSceneProjectionTask } from './plugins/projection-task'
 import { createSceneSurfaceEmbed } from './qui-embed'
 import { createSceneSurfaceMedia } from './qui-media'
 import { createSceneSelectPopup } from './qui-select'
+import { onSceneFontsChanged, sceneTextMeasure } from './text'
 import { runtimePackageCandidatesFromMetadata } from './utils'
 
 export interface QuiSceneRendererOptions {
@@ -46,6 +47,10 @@ interface QuiSceneEntry {
   filter: readonly NativeUiColorMatrix[]
   /** Draws an image or video of this node with another filter. */
   sprites: ((filter: readonly NativeUiColorMatrix[]) => void)[]
+  /** The pieces of a text with mixed styles. Its links have entries of their own, one for each line they are on. */
+  text?: SceneText<SceneHostNode>
+  /** A piece of a link, which the text around it paints. */
+  link?: true
 }
 
 /** Names a surface node across the host nodes a new projection replaces. */
@@ -55,6 +60,11 @@ function nodeKey(elementId: string, nodeId: string): string {
 
 function entryKey(entry: QuiSceneEntry): string {
   return nodeKey(entry.elementId, entry.node.id)
+}
+
+/** The names of what an entry paints: its node and the links in its text. */
+function paintedKeys({ elementId, node, text }: QuiSceneEntry): string[] {
+  return [node.id, ...text ? node.runs!.flatMap(run => run.id === undefined ? [] : [run.id]) : []].map(id => nodeKey(elementId, id))
 }
 
 /** Whether a controller can activate or adjust this node. */
@@ -129,21 +139,40 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           focusVisible,
         }
       }
-      const paint = (entry: QuiSceneEntry, now: number) => paintSceneNode(
-        context.scene.host.nodes,
-        entry.node,
-        entry.hostNode,
-        entry,
-        ringed() === entryKey(entry) ? 'focus-visible' : undefined,
-        entry.z,
-        motions.get(entry.elementId)?.motion.frame(entry.node, now),
-        entries.get(entry.parentId)?.filter,
-      )
+      const linkState = (elementId: string, { accessibility, id, stateStyles }: TextRun) => {
+        if (id === undefined || accessibility?.disabled)
+          return undefined
+        const key = nodeKey(elementId, id)
+        const state = nativeUiInteractionState({ stateStyles }, {
+          hovered: targets.hovered === key,
+          pressed: targets.pressed === key,
+          focused: focus.current === key,
+          focusVisible: ringed() === key,
+        })
+        // A link without a focus style of its own gets a ring.
+        return ringed() === key && (!state || state === 'hover') ? 'focus-visible' : state
+      }
+      const paint = (entry: QuiSceneEntry, now: number) => {
+        const style = paintSceneNode(
+          context.scene.host.nodes,
+          entry.node,
+          entry.hostNode,
+          entry,
+          ringed() === entryKey(entry) ? 'focus-visible' : undefined,
+          entry.z,
+          motions.get(entry.elementId)?.motion.frame(entry.node, now),
+          entries.get(entry.parentId)?.filter,
+        )
+        entry.text?.repaint(style, run => linkState(entry.elementId, entry.node.runs![run]!), entry.filter)
+        return style
+      }
       /** Paint the nodes that changed. A node draws its colors filtered, so a new filter also repaints everything in it. */
       const repaint = (now: number, changed: (entry: QuiSceneEntry) => boolean, painted?: (entry: QuiSceneEntry, style: NativeQssResolvedStyle) => void) => {
         const filtered = new Set<string>()
         // Parents come before their children.
         for (const entry of entries.values()) {
+          if (entry.link)
+            continue
           const inherited = filtered.has(entry.parentId)
           if (!inherited && !changed(entry))
             continue
@@ -193,7 +222,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         const now = context.scene.host.runtime.now()
         for (const [elementId, { motion, root }] of motions)
           motion.update(root, now, node => interaction(elementId, node))
-        repaint(now, entry => changed.has(entryKey(entry)), setMetadata)
+        repaint(now, entry => paintedKeys(entry).some(key => changed.has(key)), setMetadata)
         animate()
       }
       const dispatch = async (
@@ -376,6 +405,29 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
             onSprite: (_node, hostNode, draw) => {
               entries.get(hostNode.id)?.sprites.push(draw)
             },
+            measureText: sceneTextMeasure(scene.host),
+            runStateFor: (node, run) => linkState(overlay.elementId, node.runs![run]!),
+            onText(node, hostNode, text) {
+              const entry = entries.get(hostNode.id)!
+              entry.text = text
+              text.layout.fragments.forEach(({ run, x, top, width, height }, index) => {
+                const { accessibility, id, intent } = node.runs![run]!
+                if (id === undefined || !intent)
+                  return
+                const link: QuiSceneEntry = {
+                  ...entry,
+                  node: { id, kind: 'Text', visible: true, bounds: { x, y: top, width, height }, intent, accessibility },
+                  hostNode: text.handles[index]!,
+                  parentId: hostNode.id,
+                  logicalOrigin: { x: 0, y: 0 },
+                  sprites: [],
+                  text: undefined,
+                  link: true,
+                }
+                entries.set(link.hostNode.id, link)
+                setMetadata(link, {})
+              })
+            },
             captureBackdrop: scene.host.capture?.captureBackdrop && (async () => {
               const layout = scene.getStageLayout()
               await scene.waitForAssets?.()
@@ -438,6 +490,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           pluginName: '@quajs/renderer-scene/qui',
         }))
       })
+      context.addDisposer(onSceneFontsChanged(context.scene.host, () => void render()))
       const scrollTo = (entry: QuiSceneEntry, x: number, y: number) => {
         const state = scrollPositions.get(nodeKey(entry.elementId, entry.node.id))
         if (!state)

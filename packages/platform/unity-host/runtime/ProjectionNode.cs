@@ -205,8 +205,10 @@ namespace QuaEngine.Unity
             text.font = Host.ResolveFont(style.Value<string>("fontFamily"));
             text.fontSize = Mathf.Max(1, Mathf.RoundToInt(Number(style, "fontSize", 24)));
             text.color = ColorValue(style["color"], Color.white);
-            text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow;
-            text.lineSpacing = Number(style, "lineHeight", text.fontSize * 1.2f) / (text.fontSize * 1.2f);
+            text.fontStyle = StyleOf(style);
+            bool wrap = style.Value<bool?>("wrap") ?? true;
+            text.horizontalOverflow = wrap ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow; text.verticalOverflow = VerticalWrapMode.Overflow;
+            text.lineSpacing = wrap ? Number(style, "lineHeight", text.fontSize * 1.2f) / (text.fontSize * 1.2f) : 1;
             var vertical = style.Value<string>("verticalAlign") ?? "top";
             var align = style.Value<string>("align") ?? "left";
             int row = vertical == "bottom" ? 6 : vertical == "center" ? 3 : 0;
@@ -218,6 +220,13 @@ namespace QuaEngine.Unity
                 text.rectTransform.offsetMax = new Vector2(-Number(pad, "right"), -Number(pad, "top"));
             }
             if (Number(style, "letterSpacing") != 0) Host.WarnOnce("letterSpacing", "uGUI Text does not implement authored letter spacing.");
+        }
+
+        internal static FontStyle StyleOf(JObject style)
+        {
+            string weight = style.Value<string>("fontWeight"), slant = style.Value<string>("fontStyle");
+            bool bold = weight == "bold" || (float.TryParse(weight, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value) && value >= 600);
+            return (bold ? FontStyle.Bold : FontStyle.Normal) | (slant == "italic" || slant == "oblique" ? FontStyle.Italic : FontStyle.Normal);
         }
 
         internal void RefreshFont() { if (text) text.font = Host.ResolveFont(TextStyle.Value<string>("fontFamily")); }

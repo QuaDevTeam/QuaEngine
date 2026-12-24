@@ -7,7 +7,7 @@ use quaui::motion::Interaction;
 use super::NativeRendererState;
 use crate::frame::builder::prepare_native_frame_with_measurement;
 use crate::frame::PreparedNativeFrame;
-use crate::projection::dialogue::builder::TextHeightMeasurer;
+use crate::projection::text_measure::TextMeasurer;
 use crate::projection::ui::pose::{UiMotion, UiPose};
 use crate::projection::view::ViewProjection;
 
@@ -133,7 +133,7 @@ impl NativeRendererState {
     }
 
     /// Prepare the frame that [`painted_frame`](Self::painted_frame) returns.
-    pub(super) fn pose_frame(&mut self, measure: &TextHeightMeasurer<'_>) {
+    pub(super) fn pose_frame(&mut self, measure: &dyn TextMeasurer) {
         let (Some(resting), Some(interactive)) = (&self.frame, &mut self.interactive) else {
             return;
         };
@@ -167,12 +167,11 @@ impl InteractiveView {
         let Some(ui) = &self.view.ui else {
             return false;
         };
-        let changed = self.motion.update(ui, now, |overlay, node| {
-            let id = format!("ui:{overlay}:{}", node.id);
-            let focused = targets.focused.as_ref() == Some(&id);
+        let changed = self.motion.update(ui, now, |id| {
+            let focused = targets.focused.as_deref() == Some(id);
             Interaction {
-                hovered: targets.hovered.contains(&id),
-                pressed: targets.pressed.contains(&id),
+                hovered: targets.hovered.contains(id),
+                pressed: targets.pressed.contains(id),
                 focused,
                 focus_visible: focused && targets.focus_visible,
             }

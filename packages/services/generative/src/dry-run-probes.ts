@@ -71,6 +71,10 @@ export function createCallbackProbes(root: NativeUiSurfaceNodeProjection | undef
       for (const name of Object.keys(events ?? {}) as EventName[])
         add(events![name], EVENT_DATA[name])
     }
+    for (const { accessibility, intent } of node.runs ?? []) {
+      if (!accessibility?.disabled)
+        add(intent)
+    }
     node.children?.forEach(visit)
   }
 

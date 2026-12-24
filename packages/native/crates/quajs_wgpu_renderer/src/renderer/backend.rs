@@ -1,5 +1,8 @@
 use std::fmt::{Display, Formatter};
 
+use crate::projection::text_measure::{TextLineMetrics, TextMeasurer};
+use crate::render_graph::TextDrawParams;
+
 pub mod command_stream;
 pub mod draw_plan;
 pub mod encoder_plan;
@@ -44,9 +47,9 @@ pub use wgpu::{
     configure_wgpu_surface_for_native_renderer, create_real_wgpu_surface_target,
     native_renderer_required_limits, plan_wgpu_surface_configuration, EmbedAlphaMode,
     EmbedSurfaceRenderContext, ExternalEmbedTexture, NativeEmbedRenderProvider,
-    NativeEmbedSurfaceMode, RealRuntimeFrameTargetSnapshot, RealWgpuEmbedSurfaceSyncReport, RealWgpuEncodedFrameCapture,
-    RealWgpuFrameCapture, RealWgpuFrameCaptureError, RealWgpuFrameCopyReport,
-    RealWgpuNativeRenderRuntimeDevice, RealWgpuNativeRenderRuntimeTarget,
+    NativeEmbedSurfaceMode, RealRuntimeFrameTargetSnapshot, RealWgpuEmbedSurfaceSyncReport,
+    RealWgpuEncodedFrameCapture, RealWgpuFrameCapture, RealWgpuFrameCaptureError,
+    RealWgpuFrameCopyReport, RealWgpuNativeRenderRuntimeDevice, RealWgpuNativeRenderRuntimeTarget,
     RealWgpuSurfacePresentReport, RealWgpuSurfacePresentStatus, RealWgpuSurfaceTargetBootstrap,
     RealWgpuSurfaceTargetBootstrapError, RealWgpuSurfaceTargetBootstrapErrorKind,
     RealWgpuSurfaceTargetBootstrapRequest, RealWgpuTargetResizeReport,
@@ -133,14 +136,40 @@ impl std::error::Error for NativeRenderBackendError {}
 
 pub type NativeRenderBackendResult = Result<NativeRenderSubmission, NativeRenderBackendError>;
 
+/// Measures with the fonts of a backend at the scale of a frame.
+pub(crate) struct BackendFonts<'a, B> {
+    pub backend: &'a B,
+    pub physical_scale: f64,
+}
+
+impl<B: NativeRenderBackend> TextMeasurer for BackendFonts<'_, B> {
+    fn paragraph_height(&self, text: &TextDrawParams, width: f64) -> Option<f64> {
+        self.backend
+            .measure_text_height(text, width, self.physical_scale)
+    }
+
+    fn line(&self, text: &TextDrawParams) -> Option<TextLineMetrics> {
+        self.backend.measure_text_line(text, self.physical_scale)
+    }
+}
+
 pub trait NativeRenderBackend {
     /// Content height in logical units, using resident font metrics. None while fonts are unavailable.
     fn measure_text_height(
         &self,
-        _text: &crate::render_graph::TextDrawParams,
+        _text: &TextDrawParams,
         _width: f64,
         _physical_scale: f64,
     ) -> Option<f64> {
+        None
+    }
+
+    /// One line of text in logical units, using resident font metrics. None while fonts are unavailable.
+    fn measure_text_line(
+        &self,
+        _text: &TextDrawParams,
+        _physical_scale: f64,
+    ) -> Option<TextLineMetrics> {
         None
     }
 

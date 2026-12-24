@@ -46,11 +46,15 @@ export function validateUiSurfaceForWgpu(
       error('invalid-node', `UI node at "${path}" must be an object.`)
       return
     }
-    if (typeof node.id !== 'string' || !isDispatchIdentifier(node.id))
-      error('invalid-node-id', `UI node at "${path}" has an invalid native identifier.`)
-    else if (nodeIds.has(node.id))
-      error('duplicate-node-id', `UI node "${node.id}" is repeated at "${path}".`)
-    nodeIds.add(node.id)
+    const checkId = (id: unknown, path: string) => {
+      if (typeof id !== 'string' || !isDispatchIdentifier(id))
+        error('invalid-node-id', `UI node at "${path}" has an invalid native identifier.`)
+      else if (nodeIds.has(id))
+        error('duplicate-node-id', `UI node "${id}" is repeated at "${path}".`)
+      else
+        nodeIds.add(id)
+    }
+    checkId(node.id, path)
 
     const bounds = node.bounds
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(n => Number.isFinite(n) && Math.abs(n) <= maxLogicalExtent)
@@ -67,6 +71,11 @@ export function validateUiSurfaceForWgpu(
     checkIntent(node.intent, 'intent')
     for (const [event, intent] of Object.entries(node.events ?? {}))
       checkIntent(intent, `events.${event}`)
+    node.runs?.forEach((run, index) => {
+      if (run.id !== undefined || run.intent)
+        checkId(run.id, `${path}.runs[${index}]`)
+      checkIntent(run.intent, `runs[${index}].intent`)
+    })
     const control = node.control
     if (control) {
       if ('change' in control)

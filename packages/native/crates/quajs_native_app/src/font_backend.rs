@@ -238,6 +238,11 @@ impl NativeFontBackend for SimpleNativeFontAtlasBackend {
                     .extend(text.chars().filter(|character| !character.is_control()));
                 if !text.is_empty() || command.id == "dialogue:text" {
                     let texts = requested_texts.entry(key).or_default();
+                    // The line breaker measures spaces between two of these.
+                    if matches!(&command.params, DrawCommandParams::Text(p) if p.role == "ui-text-run")
+                    {
+                        texts.insert("x".into());
+                    }
                     texts.insert(text);
                     if command.id == "dialogue:text"
                         && matches!(&command.params, DrawCommandParams::Text(params) if params.inline.is_none())

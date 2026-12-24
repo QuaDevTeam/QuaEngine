@@ -2,6 +2,7 @@ import type { DialogueTypewriterProjection } from '@quajs/render-core'
 import { projectDialogue, viewAllowsDialogueChrome } from '@quajs/render-core'
 import { SceneDialogueTypewriterRuntime } from '../dialogue-typewriter'
 import { renderSceneDialogue } from '../projection'
+import { onSceneFontsChanged } from '../text'
 import { resolveAssetWithTargetPackages, runtimePackageCandidatesFromMetadata } from '../utils'
 import { defineSceneRendererPlugin } from './core'
 import { createSceneProjectionTask, subscribeSceneProjection } from './projection-task'
@@ -169,6 +170,7 @@ export function createDialogueSceneRendererPlugin(options: { render?: typeof ren
       }))
       context.addDisposer(subscribeSceneProjection(context, sync))
       context.addDisposer(context.scene.registerAnimationSync(sync))
+      context.addDisposer(onSceneFontsChanged(context.scene.host, sync))
       context.addDisposer(() => {
         if (frame !== undefined) {
           context.scene.host.scheduler.cancelFrame(frame)

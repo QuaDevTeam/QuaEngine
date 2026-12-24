@@ -49,7 +49,7 @@ order: 1
 
 Quack 可以从同一份 Demo 源码直接生成独立的 Godot 4.7 项目。剧情 JS 在 Rust GDExtension 内以 Hermes 字节码执行，Godot 节点通过共享 scene renderer 绘制 QuaUI（QUI/TSX、QSS）、角色、对白、选择与媒体，运行时不依赖 Node 服务、WebView 或源码目录。配置和启动方式见 [Godot 独立项目](/docs/platforms/godot)。
 
-目前 macOS 已作为首批平台完成实测；Windows 与 Linux 的原生构建路径已经就绪，但还需要在对应系统上实际验证。仓库里的媒体夹具和独立打包测试能验证基础解码和篡改拒绝，不过不能代替全剧情流程测试和主观听音。Godot 目前仅支持构建时静态 QPK，且参数化音频 EQ、非 `normal` 混合、图片阴影与部分富文本样式和 Web 端仍有差异，详见 [Godot Host 参考](/docs/reference/godot-host)。
+目前 macOS 已作为首批平台完成实测；Windows 与 Linux 的原生构建路径已经就绪，但还需要在对应系统上实际验证。仓库里的媒体夹具和独立打包测试能验证基础解码和篡改拒绝，不过不能代替全剧情流程测试和主观听音。Godot 目前仅支持构建时静态 QPK，且参数化音频 EQ、非 `normal` 混合与图片阴影和 Web 端仍有差异，详见 [Godot Host 参考](/docs/reference/godot-host)。
 
 ## Native 运行时变化
 

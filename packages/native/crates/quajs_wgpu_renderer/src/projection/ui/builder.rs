@@ -3,13 +3,13 @@ use crate::projection::common::{
     is_safe_native_dispatch_identifier, PackageProvenance,
 };
 use crate::projection::safety::is_safe_native_ui_overlay_numbers;
+use crate::projection::text_measure::{NoFonts, TextMeasurer};
 use crate::render_graph::{
     DrawCommand, DrawCommandKind, DrawCommandParams, RenderGraph, RenderPlane, RendererIntent,
     UiSurfaceDrawParams,
 };
 use crate::resources::ResourceId;
 use crate::stage_layout::ResolvedStageLayout;
-use quaui::motion::Motion;
 
 use super::layout::{
     compare_ui_overlay_projection, resolve_ui_overlay_placement, ui_overlay_bounds,
@@ -21,16 +21,17 @@ use super::surface::build_ui_surface_node_commands;
 use super::types::{UiIntentProjection, UiOverlayProjection, UiProjection};
 
 pub fn append_ui_commands(graph: &mut RenderGraph, ui: &UiProjection) {
-    append_posed_ui_commands(graph, ui, UiPose::default());
+    append_posed_ui_commands(graph, ui, UiPose::default(), &NoFonts);
 }
 
 pub(crate) fn append_posed_ui_commands(
     graph: &mut RenderGraph,
     ui: &UiProjection,
     pose: UiPose<'_>,
+    fonts: &dyn TextMeasurer,
 ) {
     graph.hide_hud_chrome = ui.visible && ui.hide_hud_chrome;
-    graph.extend(build_posed_ui_commands(&graph.layout, ui, pose));
+    graph.extend(build_posed_ui_commands(&graph.layout, ui, pose, fonts));
 }
 
 /// The overlays that are drawn, in no particular order.
@@ -61,20 +62,21 @@ pub(crate) fn stacked_overlays(ui: &UiProjection) -> Vec<&UiOverlayProjection> {
 
 /// Paint the UI at rest, in its authored styles.
 pub fn build_ui_commands(layout: &ResolvedStageLayout, ui: &UiProjection) -> Vec<DrawCommand> {
-    build_posed_ui_commands(layout, ui, UiPose::default())
+    build_posed_ui_commands(layout, ui, UiPose::default(), &NoFonts)
 }
 
 pub(crate) fn build_posed_ui_commands(
     layout: &ResolvedStageLayout,
     ui: &UiProjection,
     pose: UiPose<'_>,
+    fonts: &dyn TextMeasurer,
 ) -> Vec<DrawCommand> {
     let mut commands = Vec::new();
     let mut next_level = i32::MIN;
     for overlay in stacked_overlays(ui) {
         let mut placement = resolve_ui_overlay_placement(overlay);
         placement.effective_z_index = placement.effective_z_index.max(next_level);
-        let subtree = ui_overlay_commands(layout, ui, overlay, &placement, pose);
+        let subtree = ui_overlay_commands(layout, ui, overlay, &placement, pose, fonts);
         next_level = subtree
             .iter()
             .map(|command| command.z_index)
@@ -92,19 +94,19 @@ fn ui_overlay_commands(
     overlay: &UiOverlayProjection,
     placement: &ResolvedUiOverlayPlacement,
     pose: UiPose<'_>,
+    fonts: &dyn TextMeasurer,
 ) -> Vec<DrawCommand> {
     let surface = ui_overlay_surface(overlay);
     let mut commands = vec![ui_overlay_command(layout, ui, overlay, placement, surface)];
 
     if let Some(surface) = surface {
-        let resting = Motion::new();
         commands.extend(build_ui_surface_node_commands(
             overlay,
             surface,
             placement.effective_z_index,
             layout,
-            pose.overlay(&overlay.element_id).unwrap_or(&resting),
-            pose.now,
+            pose,
+            fonts,
         ));
     }
 

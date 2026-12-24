@@ -49,7 +49,7 @@ Run `quack project build --target <target> --embedded --all` to export a story s
 
 Quack generates standalone Godot 4.7 projects directly from the same Demo source. Story JS runs as Hermes bytecode within a Rust GDExtension, while Godot nodes draw QuaUI (QUI/TSX, QSS), characters, dialogue, choices, and media via the shared scene renderer—with no Node server, WebView, or source checkout at runtime. Setup instructions live in [Godot standalone projects](/docs/en/platforms/godot).
 
-macOS is the first platform verified end to end; Windows and Linux native build paths are wired up but still need execution on those operating systems. Repository media fixtures and standalone bundle tests verify basic decoding and tamper rejection, but they do not replace full-story playthroughs or listening checks. Godot currently supports build-time static QPKs only, and still differs from Web on parametric audio EQ, non-`normal` blend modes, image shadows, and some rich-text styling—see [Godot host reference](/docs/en/reference/godot-host).
+macOS is the first platform verified end to end; Windows and Linux native build paths are wired up but still need execution on those operating systems. Repository media fixtures and standalone bundle tests verify basic decoding and tamper rejection, but they do not replace full-story playthroughs or listening checks. Godot currently supports build-time static QPKs only, and still differs from Web on parametric audio EQ, non-`normal` blend modes, and image shadows—see [Godot host reference](/docs/en/reference/godot-host).
 
 ## Native runtime changes
 

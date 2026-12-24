@@ -37,8 +37,8 @@ const statusPanel = defineUiSurface({
   render(ctx) {
     const hp = ctx.getScopeValue<number>('player:stats', 'hp') ?? 100
     return (
-      <Column id="status-root" className="panel">
-        <Text className="title">{`HP: ${hp}`}</Text>
+      <Column id="status-root" class="panel">
+        <Text class="title">{`HP: ${hp}`}</Text>
         <UiSlot id="status:badges" fallback={<Text>No active effects</Text>} />
         <Button onClick={() => ctx.close()}>Close</Button>
       </Column>
@@ -54,6 +54,18 @@ await uiSurfaces.openSurface('status-panel')
 
 - Surfaces can declare scope dependencies via `watchScopes`, or automatically track scopes read through `ctx.getScope(scopeId)` and `ctx.getScopeValue(scopeId, path)` during `render(ctx)`.
 - Whenever a watched scope mutates, locale assets change, slot contributions change, or load/rollback completes, the plugin re-compiles the projection and swaps the callback table atomically only after compilation succeeds.
+
+### Mixed styles and links in text
+
+A `Span` styles part of a `Text`. With `onClick` it becomes a link that pointer, Tab and controller can reach. Variables can stand directly in the text:
+
+```tsx
+<Text>
+  Saved <Span class="strong">{count} files</Span> to <Span onClick={openFolder}>the save folder</Span>.
+</Text>
+```
+
+Every renderer breaks these lines with the same rules. The native renderer and the Cocos, Godot and Unity hosts measure words with their own fonts. A `Text` without a size still gets its box from the shared estimate, so give long mixed text a width.
 
 ### Keyboard and controller focus
 

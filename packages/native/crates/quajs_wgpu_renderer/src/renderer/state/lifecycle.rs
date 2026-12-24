@@ -4,7 +4,8 @@ use crate::frame::PreparedNativeFrame;
 use crate::projection::ui::surface::{tile_pictures, Canvas};
 use crate::render_graph::{plan_render_passes, DrawCommand};
 use crate::renderer::backend::{
-    NativeRenderBackend, NativeRenderBackendError, NativeRenderBackendResult, NativeRenderFrameRef,
+    BackendFonts, NativeRenderBackend, NativeRenderBackendError, NativeRenderBackendResult,
+    NativeRenderFrameRef,
 };
 use crate::renderer::interaction_feedback::frame_with_interaction_feedback;
 use crate::renderer::resource_update::{
@@ -57,14 +58,17 @@ impl NativeRendererState {
     where
         B: NativeRenderBackend,
     {
-        let scale = self
+        let physical_scale = self
             .frame
             .as_ref()
             .ok_or_else(NativeRenderBackendError::no_prepared_frame)?
             .graph
             .layout
             .physical_scale;
-        self.pose_frame(&|text, width| backend.measure_text_height(text, width, scale));
+        self.pose_frame(&BackendFonts {
+            backend: &*backend,
+            physical_scale,
+        });
         let frame = self
             .painted_frame()
             .ok_or_else(NativeRenderBackendError::no_prepared_frame)?;

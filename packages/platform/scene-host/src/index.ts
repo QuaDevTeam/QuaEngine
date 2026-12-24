@@ -12,6 +12,11 @@ export interface SceneHostSize {
   height: number
 }
 
+export interface SceneHostTextMetrics extends SceneHostSize {
+  /** From the top of a single line to its baseline, where `setNodeText` draws it with `wrap: false` in a box of its line height. */
+  baseline?: number
+}
+
 export interface SceneHostRect extends SceneHostVec2, SceneHostSize {}
 
 export interface SceneHostInsets {
@@ -57,6 +62,8 @@ export interface SceneHostTextStyle {
   align?: string
   letterSpacing?: number
   verticalAlign?: 'top' | 'center' | 'bottom'
+  /** False for a piece of a line that is already broken. Draw it on one line, even when it is a little wider than its node. */
+  wrap?: boolean
   padding?: { top: number, right: number, bottom: number, left: number }
 }
 
@@ -304,7 +311,11 @@ export interface SceneNodeHost {
   clearChildren: (node: SceneHostNode) => void
   setNodeVisible: (node: SceneHostNode, visible: boolean) => void
   setNodeTransform: (node: SceneHostNode, transform: SceneHostTransform) => void
-  measureText?: (text: string, style: SceneHostTextStyle, maxWidth: number) => SceneHostSize | undefined
+  /**
+   * Measure text with the fonts `setNodeText` draws, wrapped to `maxWidth`. With
+   * `wrap: false` it is one line, whose spaces at the end count, and `maxWidth` is left out.
+   */
+  measureText?: (text: string, style: SceneHostTextStyle, maxWidth?: number) => SceneHostTextMetrics | undefined
   setNodeText: (node: SceneHostNode, text: string, style?: SceneHostTextStyle) => void
   setNodeRichText: (node: SceneHostNode, markup: string, style?: SceneHostTextStyle) => void
   setNodeSprite: (node: SceneHostNode, resource?: SceneHostResource, options?: SceneHostSpriteOptions) => void

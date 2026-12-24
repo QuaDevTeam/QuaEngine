@@ -435,9 +435,9 @@ describe('@quajs/renderer-cocos', () => {
     })
     await renderer.start()
 
-    expect(findNodeByKind(host, 'dialogue-box')?.richText).not.toContain('Hello')
+    expect(dialogueSpans(host).map(node => node.text).join('')).not.toContain('Hello')
     await renderer.actions.advance('test')
-    expect(findNodeByKind(host, 'dialogue-box')?.richText).toContain('<color=#ff0000><b>Hello</b></color>')
+    expect(dialogueSpans(host)).toContainEqual(expect.objectContaining({ text: 'Hello', textStyle: expect.objectContaining({ color: '#ff0000', fontWeight: 700 }) }))
     expect(advances).toEqual([])
 
     now = 1000
@@ -505,9 +505,7 @@ describe('@quajs/renderer-cocos', () => {
     })
     await renderer.start()
 
-    const dialogue = findNodeByKind(host, 'dialogue-box')
-    expect(dialogue?.richText).toContain('<color=#7cc7ff><size=28><color=#ff6699>Hero</color></size></color>')
-    expect(dialogue?.richText).toContain('Line')
+    expect(dialogueSpans(host).map(({ text, textStyle }) => [text, textStyle?.color, textStyle?.fontSize])).toEqual([['Hero', '#ff6699', 28], ['Line', '#ffffff', 32]])
 
     await pipeline.emit(LogicToRenderEvents.VIEW_UPDATE, {
       view: createView({ dialogueText: 'Plain speaker' }),
@@ -2953,6 +2951,11 @@ function findNode(host: ReturnType<typeof createFakeCocosHost>, name: string) {
 
 function findNodeByKind(host: ReturnType<typeof createFakeCocosHost>, kind: string) {
   return [...host.nodesById.values()].find(node => node.kind === kind)
+}
+
+/** What a dialogue with mixed styles draws, in reading order. */
+function dialogueSpans(host: ReturnType<typeof createFakeCocosHost>) {
+  return findNodeByKind(host, 'dialogue-box')?.children.filter(node => node.kind === 'Span') ?? []
 }
 
 function firstRichTextBlockSpans(content: QuaViewProjection['dialogue']['text']) {

@@ -1,3 +1,4 @@
+use crate::projection::text_measure::{NoFonts, TextMeasurer};
 use crate::projection::ui::pose::UiPose;
 use crate::projection::view::ViewProjection;
 use crate::render_graph::plan_render_passes;
@@ -27,7 +28,7 @@ pub fn prepare_native_frame_with_video_frame_resources(
         layout,
         view,
         video_frame_resources,
-        &|_, _| None,
+        &NoFonts,
         UiPose::default(),
     )
 }
@@ -36,7 +37,7 @@ pub(crate) fn prepare_native_frame_with_measurement(
     layout: ResolvedStageLayout,
     view: &ViewProjection,
     video_frame_resources: &VideoBackendFrameResourceMap,
-    measure: &crate::projection::dialogue::builder::TextHeightMeasurer<'_>,
+    measure: &dyn TextMeasurer,
     pose: UiPose<'_>,
 ) -> PreparedNativeFrame {
     let mut graph = crate::render_graph::RenderGraph::new(layout);

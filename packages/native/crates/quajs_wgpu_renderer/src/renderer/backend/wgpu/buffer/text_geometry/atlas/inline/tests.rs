@@ -379,3 +379,62 @@ fn zero_line_height_keeps_overflowing_ink_for_ancestor_clipping() {
     assert!(output[0].0.vertices.iter().any(|v| v.position[1] < 20.0));
     assert!(output[0].0.vertices.iter().any(|v| v.position[1] > 21.0));
 }
+
+#[test]
+fn a_measured_line_is_as_wide_as_it_is_drawn_at_any_display_density() {
+    let atlases = atlas();
+    let params = |text: &str, letter_spacing: f64| crate::render_graph::TextDrawParams {
+        inline: None,
+        text: text.into(),
+        font_family: Vec::new(),
+        font_size: 20.0,
+        font_style: FontStyleDrawParam::Normal,
+        font_weight: None,
+        letter_spacing,
+        line_height: 30.0,
+        align: TextAlign::Left,
+        text_decoration: crate::render_graph::TextDecorationDrawParam::None,
+        text_overflow: crate::render_graph::TextOverflowDrawParam::Clip,
+        text_transform: crate::render_graph::TextTransformDrawParam::None,
+        white_space: WhiteSpaceDrawParam::Pre,
+        color: "#ffffff".into(),
+        blur_radius: 0.0,
+        padding: Default::default(),
+        role: "ui-text-run".into(),
+        rotation_degrees: 0.0,
+    };
+    for scale in [1.0, 1.5, 2.0] {
+        let measure = |text: &str, spacing: f64| {
+            let line = crate::renderer::backend::wgpu::buffer::text_geometry::atlas::measure_line(
+                &params(text, spacing),
+                scale,
+                &atlases,
+            );
+            line.unwrap().width
+        };
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-3;
+        // Pieces of a line add up to the line, with a gap after each letter.
+        assert!(close(
+            measure("WiW", 0.0),
+            measure("W", 0.0) + measure("iW", 0.0)
+        ));
+        assert!(close(measure("Wi", 3.0), measure("Wi", 0.0) + 6.0));
+        let style = WgpuNativeRenderTextStyle::from_text_params(&params("WiW", 0.0), scale);
+        let bounds = WgpuPhysicalRect {
+            x: 0,
+            y: 0,
+            width: 400,
+            height: 100,
+        };
+        let (drawn, _) =
+            atlas_text_geometry(bounds, "WiW", &style, [1.0; 4], 1.0, &atlases).unwrap();
+        // The last letter starts where the ones before it end.
+        let quad = &drawn.vertices[drawn.vertices.len() - drawn.vertices.len() / 3..];
+        let start = quad
+            .iter()
+            .map(|v| f64::from(v.position[0]))
+            .fold(f64::MAX, f64::min);
+        let advance = measure("Wi", 0.0) * scale;
+        assert!((start - advance).abs() <= 1.0, "{start} {advance}");
+    }
+}

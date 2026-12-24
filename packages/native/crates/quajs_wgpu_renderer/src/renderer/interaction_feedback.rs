@@ -146,9 +146,9 @@ fn apply_generic_interaction_feedback(
         return false;
     }
 
-    let hovered = interaction.hovered_command_id() == Some(command.id.as_str());
-    let focused = interaction.focus.ring() == Some(command.id.as_str());
-    let pressed = hovered && interaction.is_pressed(&command.id);
+    let hovered = interaction.hovered_command_id() == Some(command.target_id());
+    let focused = interaction.focus.ring() == Some(command.target_id());
+    let pressed = hovered && interaction.is_pressed(command.target_id());
     if !hovered && !focused && !pressed {
         return false;
     }

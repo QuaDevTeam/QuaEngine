@@ -37,8 +37,8 @@ const statusPanel = defineUiSurface({
   render(ctx) {
     const hp = ctx.getScopeValue<number>('player:stats', 'hp') ?? 100
     return (
-      <Column id="status-root" className="panel">
-        <Text className="title">{`HP: ${hp}`}</Text>
+      <Column id="status-root" class="panel">
+        <Text class="title">{`HP: ${hp}`}</Text>
         <UiSlot id="status:badges" fallback={<Text>暂无状态效果</Text>} />
         <Button onClick={() => ctx.close()}>关闭</Button>
       </Column>
@@ -54,6 +54,18 @@ await uiSurfaces.openSurface('status-panel')
 
 - 界面可以通过 `watchScopes` 显式声明依赖的作用域，或在 `render(ctx)` 内调用 `ctx.getScope(scopeId)` / `ctx.getScopeValue(scopeId, path)` 自动建立依赖追踪。
 - 当依赖的 `state.engine.scopes` 变化，或语言包切换、槽位贡献增减、读档/回退完成时，插件自动重新编译投影并原子替换回调绑定表（渲染报错不会破坏上一次有效绑定）。
+
+### 文本中的混排样式与链接
+
+`Span` 为 `Text` 的一部分设置样式。加上 `onClick` 后它就成为链接，可用指针、Tab 键和手柄操作。变量可以直接写在文本里：
+
+```tsx
+<Text>
+  已将 <Span class="strong">{count} 个文件</Span> 保存到 <Span onClick={openFolder}>存档目录</Span>。
+</Text>
+```
+
+所有渲染器都按同一套规则断行。原生渲染器以及 Cocos、Godot、Unity 宿主用各自的字体测量文字。未指定尺寸的 `Text` 仍按共享估算得到边框，因此较长的混排文本请设置宽度。
 
 ### 键盘与手柄焦点
 

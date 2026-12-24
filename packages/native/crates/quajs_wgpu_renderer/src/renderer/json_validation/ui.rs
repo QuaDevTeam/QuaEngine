@@ -5,6 +5,7 @@ use crate::projection::ui::{
     UiSurfaceImageProjection, UiSurfaceNodeProjection, UiSurfaceResolvedStyle,
 };
 use crate::renderer::json_input::NativeRendererJsonValidationError;
+use quaui::UiSurfaceTextRunProjection;
 
 use super::ui_intent::validate_native_json_ui_intent_projection;
 use super::JsonProjectionValidator;
@@ -198,6 +199,9 @@ impl JsonProjectionValidator {
                 }
             }
         }
+        for (index, run) in node.runs.iter().enumerate() {
+            self.validate_ui_text_run(run, &format!("{path}.runs[{index}]"), surface_node_ids);
+        }
         if let Some(control) = &node.control {
             self.validate_ui_control(control, &format!("{path}.control"));
         }
@@ -240,6 +244,37 @@ impl JsonProjectionValidator {
                 &format!("{path}.children[{index}]"),
                 surface_node_ids,
             );
+        }
+    }
+
+    fn validate_ui_text_run(
+        &mut self,
+        run: &UiSurfaceTextRunProjection,
+        path: &str,
+        surface_node_ids: &mut BTreeSet<String>,
+    ) {
+        self.validate_ui_text(&format!("{path}.text"), &run.text);
+        if let Some(id) = &run.id {
+            let path = format!("{path}.id");
+            self.validate_ui_dispatch_identifier(&path, id, "UI surface node ids");
+            self.validate_unique_identifier(&path, id, surface_node_ids, "UI surface node ids");
+        }
+        if let Some(intent) = &run.intent {
+            self.validate_ui_intent(&format!("{path}.intent"), intent);
+        }
+        let states = run
+            .state_styles
+            .iter()
+            .map(|(state, style)| (format!("{path}.stateStyles.{state:?}"), style));
+        for (path, style) in run
+            .style
+            .iter()
+            .map(|style| (format!("{path}.style"), style))
+            .chain(states)
+        {
+            let mut resolved = UiSurfaceResolvedStyle::default();
+            style.lay_over(&mut resolved);
+            self.validate_ui_style(&path, &resolved);
         }
     }
 

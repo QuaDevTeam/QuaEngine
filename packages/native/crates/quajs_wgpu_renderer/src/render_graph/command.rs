@@ -336,6 +336,9 @@ pub struct DrawCommand {
     /// Stage units per layout unit of a node inside a CSS `scale`. Media is
     /// fitted, and pointer positions are reported, in layout units.
     pub magnification: [f64; 2],
+    /// The command this one is a further piece of. A link that wraps has one
+    /// for each line, which hover, press and focus treat as one.
+    pub piece_of: Option<String>,
 }
 
 impl DrawCommand {
@@ -366,7 +369,13 @@ impl DrawCommand {
             label: None,
             state_styled: false,
             magnification: [1.0; 2],
+            piece_of: None,
         }
+    }
+
+    /// What input on this command is about.
+    pub fn target_id(&self) -> &str {
+        self.piece_of.as_deref().unwrap_or(&self.id)
     }
 
     /// A fragment shader may generate pixels even when its input picture is empty.

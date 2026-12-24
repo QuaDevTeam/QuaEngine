@@ -409,6 +409,11 @@ func _call(method: String, args: Dictionary) -> Dictionary:
 			var style: Dictionary = args.get("style", {})
 			var font := resolve_font(style)
 			var font_size := int(style.get("fontSize", 24))
+			if not style.get("wrap", true):
+				var line := font.get_string_size(args.get("text", ""), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+				# CSS spaces after every letter, Godot only between them.
+				var spacing := int(style.get("letterSpacing", 0)) if line.x > 0 else 0
+				return {"value": {"width": line.x + spacing, "height": font.get_height(font_size), "baseline": font.get_ascent(font_size)}}
 			var measured := font.get_multiline_string_size(args.get("text", ""), HORIZONTAL_ALIGNMENT_LEFT, float(args.get("maxWidth", -1)), font_size)
 			# Font sizes are fractional but measured extents are pixel-rounded.
 			# Ceil would turn a single 43.75-unit line measured as 44 into two.
@@ -950,23 +955,32 @@ func _refresh_fonts() -> void:
 		if node != self and is_instance_valid(node) and is_instance_valid(node.text_node):
 			node.apply_text(node.text_value, node.text_style, node.text_rich)
 
+func _is_bold(weight: String) -> bool:
+	return weight == "bold" or int(weight) >= 600
+
 func resolve_font(style: Dictionary) -> Font:
 	var family: String = style.get("fontFamily", "")
 	var weight: String = str(style.get("fontWeight", "400"))
-	var key := family + "/" + weight + "/" + str(style.get("letterSpacing", 0)) + "/" + str(style.get("fontSize", 24)) + "/" + str(style.get("lineHeight", 0))
+	var slanted: bool = style.get("fontStyle", "normal") in ["italic", "oblique"]
+	var key := family + "/" + weight + "/" + str(slanted) + "/" + str(style.get("letterSpacing", 0)) + "/" + str(style.get("fontSize", 24)) + "/" + str(style.get("lineHeight", 0))
 	if font_variations.has(key): return font_variations[key]
 	var selected: Font = ThemeDB.fallback_font
+	var face := {}
 	for candidate in family.split(","):
 		var found := false
 		for entry in fonts.values():
 			if entry.options.get("family") == candidate.strip_edges().trim_prefix('"').trim_suffix('"'):
 				selected = entry.font
+				face = entry.options
 				found = true
 				if str(entry.options.get("weight", "400")) == weight: break
 		if found: break
 	var variation := FontVariation.new()
 	variation.base_font = selected
 	variation.spacing_glyph = int(style.get("letterSpacing", 0))
+	# Like a browser, imitate the bold or slanted face a family does not have.
+	if _is_bold(weight) and not _is_bold(str(face.get("weight", "400"))): variation.variation_embolden = 0.8
+	if slanted and str(face.get("style", "normal")) == "normal": variation.variation_transform = Transform2D(Vector2(1, 0.2), Vector2(0, 1), Vector2.ZERO)
 	if style.has("lineHeight"):
 		# CSS line-height distributes leading around the font metrics. Label otherwise
 		# suppresses a complete line when its native ascent/descent exceeds the box.

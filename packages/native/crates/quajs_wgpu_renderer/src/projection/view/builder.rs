@@ -6,10 +6,11 @@ use crate::projection::{
         embed_candidate_resource_ids, insert_unique_safe_native_dispatch_identifier,
         is_safe_native_asset_name, is_safe_native_dispatch_identifier,
     },
-    dialogue::builder::{build_dialogue_commands_with_measurement, TextHeightMeasurer},
+    dialogue::builder::build_dialogue_commands_with_measurement,
     effects::append_effect_commands,
     safety::{is_safe_native_opacity, is_safe_native_z_index},
     scene_transition::append_scene_transition_commands,
+    text_measure::{NoFonts, TextMeasurer},
     ui::{builder::append_posed_ui_commands, pose::UiPose},
 };
 use crate::render_graph::{
@@ -57,7 +58,7 @@ pub fn append_view_commands_with_video_frame_resources(
         graph,
         view,
         video_frame_resources,
-        &|_, _| None,
+        &NoFonts,
         UiPose::default(),
     );
 }
@@ -66,7 +67,7 @@ pub(crate) fn append_view_commands_with_measurement(
     graph: &mut RenderGraph,
     view: &ViewProjection,
     video_frame_resources: &VideoBackendFrameResourceMap,
-    measure: &TextHeightMeasurer<'_>,
+    measure: &dyn TextMeasurer,
     pose: UiPose<'_>,
 ) {
     if let Some(background) = &view.background {
@@ -106,7 +107,7 @@ pub(crate) fn append_view_commands_with_measurement(
 
     if let Some(ui) = &view.ui {
         let ui = super::shaders::ui_with_shaders(ui, &view.layer_shaders);
-        append_posed_ui_commands(graph, &ui, pose);
+        append_posed_ui_commands(graph, &ui, pose, measure);
         for command in graph
             .commands_mut()
             .iter_mut()

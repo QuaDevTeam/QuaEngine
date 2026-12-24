@@ -3,9 +3,10 @@ use quajs_native_runtime::{NativeHostApi, NativeHostApiResult};
 use crate::audio::NullNativeAudioBackend;
 use crate::fonts::NullNativeFontBackend;
 use crate::input::{
-    NativeKeyInput, native_renderer_intent_from_hit, NativePointerEvent, NativePointerEventResolution,
-    PointerIntentResolution, RendererIntentHit,
+    native_renderer_intent_from_hit, NativeKeyInput, NativePointerEvent,
+    NativePointerEventResolution, PointerIntentResolution, RendererIntentHit,
 };
+use crate::projection::ui::pose::has_text_runs;
 use crate::projection::view::ViewProjection;
 use crate::renderer::metrics::NativeRendererMetrics;
 use crate::resources::{
@@ -16,7 +17,7 @@ use crate::stage_layout::{ResolvedStageLayout, StageClientPoint, StageClientRect
 use crate::video::NullNativeVideoBackend;
 
 use super::super::backend::{
-    NativeRenderBackend, NativeRenderBackendError, NativeRenderBackendResult,
+    BackendFonts, NativeRenderBackend, NativeRenderBackendError, NativeRenderBackendResult,
 };
 use super::super::resource_update::{
     NativeRendererFrameUpdate, NativeRendererHostCleanupRecord, NativeRendererPackageRelease,
@@ -294,20 +295,20 @@ where
         layout: ResolvedStageLayout,
         view: &ViewProjection,
     ) -> NativeRendererFrameUpdate {
-        let backend = &self.backend;
+        let fonts = BackendFonts {
+            backend: &self.backend,
+            physical_scale: layout.physical_scale,
+        };
         self.state
-            .prepare_frame_with_measurement(layout, view, &|text, width| {
-                backend.measure_text_height(text, width, layout.physical_scale)
-            })
+            .prepare_frame_with_measurement(layout, view, &fonts)
     }
 
     /// Rebuild layout after font upload using the caller's current borrowed projection.
     /// Does not re-plan audio, fonts, or engine lifecycle; hit tests use this same graph.
     pub fn reflow_text(&mut self, view: &ViewProjection) -> bool {
-        if !view
-            .dialogue
-            .as_ref()
-            .is_some_and(|dialogue| dialogue.visible)
+        let dialogue = view.dialogue.as_ref();
+        if !dialogue.is_some_and(|dialogue| dialogue.visible)
+            && !view.ui.as_ref().is_some_and(has_text_runs)
         {
             return false;
         }
@@ -326,11 +327,11 @@ where
         let Some(frame) = self.state.frame() else {
             return false;
         };
-        let scale = frame.graph.layout.physical_scale;
-        let backend = &self.backend;
-        self.state.reflow_frame(view, &|text, width| {
-            backend.measure_text_height(text, width, scale)
-        })
+        let fonts = BackendFonts {
+            backend: &self.backend,
+            physical_scale: frame.graph.layout.physical_scale,
+        };
+        self.state.reflow_frame(view, &fonts)
     }
 
     pub fn render_frame(&mut self) -> NativeRenderBackendResult {
