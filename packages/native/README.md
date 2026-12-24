@@ -19,8 +19,9 @@ Consumers should use package exports rather than internal source paths.
 
 The Rust workspace already follows domain modules:
 
-- `quajs_native_runtime`: `host/` owns host APIs and metadata; `hermes/` owns the
-  default evaluator; `jsc/` owns the opt-in JavaScriptCore evaluator, closed module graph, rooted values and namespace registry.
+- `quajs_native_runtime`: `host/` owns host APIs and metadata; `js/` owns the
+  script bridge contract, request validation and namespace registry; `hermes/`
+  runs the bytecode.
 - `quajs_wgpu_renderer`: projection, layout, render graph, input, resource and
   media modules, with GPU execution under `renderer/backend/wgpu/`.
 - `quajs_native_app`: startup and target manifests, product/window coordinators,
@@ -115,15 +116,3 @@ The signed standalone game stores save slots and settings in the application's
 private data directory. Slot payloads and indexes are committed together and
 survive process termination. On Android the data belongs to the NativeActivity's
 internal files directory. On iOS it lives under Application Support in the sandbox.
-
-### Android JavaScriptCore
-
-Only builds with `jsExecution: jit` need this. From the repository root, prepare the arm64 library once per build machine.
-
-```sh
-export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-export QUA_ANDROID_JSC_LIB_DIR="$PWD/.local/android-jsc"
-python3 packages/native/sdk/prepare-android-jsc.py "$QUA_ANDROID_JSC_LIB_DIR"
-```
-
-The helper downloads a pinned JSConly archive, verifies the archive hash, and links JavaScriptCore, WTF, bmalloc and ICU into one shared library. The resulting ELF supports both 4 KiB and 16 KiB Android page sizes. Cargo and Quack verify its SHA-256 before linking or packaging. Pass `--archive /path/to/bun-webkit-linux-arm64-android.tar.gz` to rebuild from a local copy. See the [distribution pin](crates/quajs_native_runtime/mobile-jsc.json), [upstream source](https://github.com/oven-sh/WebKit/tree/6ef83cb658722ff1f33f4a4c9335fb094bed4c6b), and [upstream binary distribution](https://github.com/oven-sh/WebKit/releases/tag/autobuild-6ef83cb658722ff1f33f4a4c9335fb094bed4c6b).

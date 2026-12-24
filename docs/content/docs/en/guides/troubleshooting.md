@@ -26,7 +26,7 @@ The logical stage scales proportionally at a fixed aspect ratio, so horizontal o
 
 ## Rust/wgpu Native fails to load asset bundles after an upgrade
 
-Check that `jscVersion`, signing host, and module metadata in `target-bundle-manifest.json` match the current native binary. After an upgrade, rebuild the [Hermes SDK](/docs/en/platforms/native) if the build asks for it, then regenerate the affected build outputs.
+Check that `jsEngineVersion`, signing host, and module metadata in `target-bundle-manifest.json` match the current native binary. After an upgrade, rebuild the [Hermes SDK](/docs/en/platforms/native) if the build asks for it, then regenerate the affected build outputs.
 
 Godot uses a separate GDExtension host. Troubleshoot Godot builds by verifying the host OS/architecture dynamic library, static QPK hashes, and `target-bundle-manifest.json` instead of Native metadata; see [Godot standalone projects](/docs/en/platforms/godot).
 

@@ -55,7 +55,7 @@ Full-frame expressions/poses are mutually exclusive: the manifest base has opaci
 
 Author entrances, exits, expression changes and small committed motion in QS at exact action beats. Use explicit character IDs and logical stage positions. Keep remote speakers offscreen, restore hands after phone/explaining poses, and clear actors before location/time/branch transitions. Prefer no sprite over missing rainwear or autumn outfits. Use short finite motion with a known final state; don't add per-line bounces or continuous breathing. For an exit followed by a cut, run the exit before clearing/changing the scene. The demo uses exit opacityTo1 with visiblefalse so a subsequent ShowCharacter does not inherit opacity0. Re-establish the complete position at scene entries.
 
-Validate actual QPK images in the normal-reading story regression, including offscreen dialogue, selected expression, alternate companion, and fresh-page save/load of position/expression. Run shared native JavaScriptCore and Web builds, but report native visual verification separately. Keep `qs-staging-cues.json` as an audit snapshot of actual QS, not a runtime keyword-driven directing layer. Recount prose only when prose changed; stage decorators are not novel text.
+Validate actual QPK images in the normal-reading story regression, including offscreen dialogue, selected expression, alternate companion, and fresh-page save/load of position/expression. Run shared native bytecode and Web builds, but report native visual verification separately. Keep `qs-staging-cues.json` as an audit snapshot of actual QS, not a runtime keyword-driven directing layer. Recount prose only when prose changed; stage decorators are not novel text.
 
 ## Start here
 
@@ -138,7 +138,7 @@ Validate actual QPK images in the normal-reading story regression, including off
 
 `demo/scripts/story-length.py` rejects mismatched QS/runtime choice IDs and retired interpolation flags before counting reachable routes. Its JSON snapshot is archived under `.agents/manuscript-count.json`; update the status page after prose changes. Do not add different complete endings together or include the early ending in the complete-route range.
 
-Fast-forward can omit intermediate dialogue paint. A MutationObserver over the dialogue DOM therefore cannot validate the skipped manuscript. The story smoke test uses normal click intents for the callback/disclosure and explicit mutual confession, checking their text in order; fast-forward remains suitable for branch, save/load and ending navigation. Preserve both checks without adding test-only narrative behavior or renderer-owned story state. Native JavaScriptCore compilation and Web build must consume the final same QS; remove only the generated `assets/scripts/native-app.mjs` after native compilation before Web bundling.
+Fast-forward can omit intermediate dialogue paint. A MutationObserver over the dialogue DOM therefore cannot validate the skipped manuscript. The story smoke test uses normal click intents for the callback/disclosure and explicit mutual confession, checking their text in order; fast-forward remains suitable for branch, save/load and ending navigation. Preserve both checks without adding test-only narrative behavior or renderer-owned story state. Native bytecode and Web builds must consume the final same QS.
 
 ## Everyday pacing revision
 
@@ -172,7 +172,7 @@ Four additional scene cards are integrated: June11 Rin with the landlord after w
 
 June16's first personal invitation is now at Rin's lodging; its six-minute backup is her own project. June18 Rin hears an ordinary public web broadcast at home, and June19 the substitute editor forwards the service desk’s completed umbrella collection notice; no extra temporal reception or compulsory holiday office work. June20 noodles follow17:30 departure. June21's personal editing is17:45–18:45, so Rin cannot know that evening's future audio yet. June25 Rin submits her own application from home after work; June26 returns a privately borrowed record catalog, not station adapters. Maintain June19 name change, June20 first entry into Rin's room and June27 mutual confession. June23 remains an exceptional emergency, followed by actual rest.
 
-The current19-case production story suite normally reads the new off-duty scenes and revised home/phone transitions, preserving all three endings and save/navigation checks. Its click bound is2400 for the longer sections, not a bypass of expected prose order. Recount QS, update current status and validate native JavaScriptCore→remove generated native bootstrap→Web build→story regression after further changes.
+The current19-case production story suite normally reads the new off-duty scenes and revised home/phone transitions, preserving all three endings and save/navigation checks. Its click bound is2400 for the longer sections, not a bypass of expected prose order. Recount QS, update current status and validate native bytecode build→Web build→story regression after further changes.
 
 ## 2019 demo media logic
 
@@ -275,7 +275,7 @@ Keep product layout in native TSX/QSS and `settings-skin.ts`/`backlog-skin.ts`, 
 
 ## Mandatory shared demo UI
 
-All demo product menus and panels live under `src/game/ui`: shared TSX screens, `app.scss`, pure plugin skins and `session.ts` navigation. Web `bootstrap.ts` is only the Vue stage plus optional QUI DOM host; native target files are JSC/host/frame adapters. Do not restore separate Vue product pages. Other projects may opt out of QUI for Web-specific presentation.
+All demo product menus and panels live under `src/game/ui`: shared TSX screens, `app.scss`, pure plugin skins and `session.ts` navigation. Web `bootstrap.ts` is only the Vue stage plus optional QUI DOM host; native target files are script/host/frame adapters. Do not restore separate Vue product pages. Other projects may opt out of QUI for Web-specific presentation.
 
 The title design uses the existing harbor illustration, a quiet cream gradient, dark teal two-line title, one primary resume/start action and restrained archive/chapter/settings/quit controls. Preserve fixed logical composition and fitted stage scaling. Shared controls must stay readable, keyboard-operable and package-aware; browser OS option popups may differ from WGPU.
 

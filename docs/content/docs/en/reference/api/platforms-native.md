@@ -105,7 +105,7 @@ The Native target runs on Rust + Hermes + wgpu + QuaUI (the `packages/quaui` sub
 - **Key exports**:
   - Compatibility and capability hashing: `checkNativeCompatibility`, `createNativeUiSurfaceCompatibility`, `isCapabilityCompatible`, `createNativeCapabilityManifestPayload`, `createNativeCapabilityManifestHash`.
   - Host and product bridges: `QuaNativeHostApi`, `QuaNativeHostInfo`, `createNativeRendererIntent`, `parseNativeRendererIntentPayload`, `QuaNativeProductBridge`, `createNativeProductBridgeFromBridge`, `createNativeProductBridgeProjectionFrameRequest`.
-  - JSC sandbox protocol: `DEFAULT_NATIVE_JSC_SANDBOX_LIMITS`, `NATIVE_JSC_GAME_STEP_ENGINE_COMMAND_METHODS`, `createNativeJsc*Request`, `assertNativeJsc*Response`, `validateNativeJscEvaluationRequest`.
+  - Script bridge protocol: `DEFAULT_NATIVE_JS_SANDBOX_LIMITS`, `NATIVE_JS_GAME_STEP_ENGINE_COMMAND_METHODS`, `createNativeJs*Request`, `assertNativeJs*Response`, `validateNativeJsEvaluationRequest`.
   - Target packaging isolation checks: `checkNativeRuntimePackageGuard`, `assertNativeRuntimePackageGuard`, `validateTargetBundleManifest`, `assertTargetBundleManifest`, `validateTargetBootstrap`, `validateExclusiveTargetBootstrap`, `validateOrdinaryPluginListTargetIsolation`, `validateTargetPluginManifest`.
   - `./ui`: `createNativeUiSurfaceCompatibilityFromDocuments`, `createNativeUiSurfaceCompatibilityFromProjection`.
 
@@ -116,7 +116,7 @@ The Native target runs on Rust + Hermes + wgpu + QuaUI (the `packages/quaui` sub
   - Bootstrap and adapters: `createNativeEngineBootstrap`, `createNativeRuntimeAdapters`, `createNativeRuntimeTrustPolicy`, `resolveNativeResidentHost`, `createNativeResidentRuntimeAdapters`, `NativeHostPlugin`, `readNativeHostInfo`.
   - Manifest and compatibility assertions: `assertNativeTargetBootstrap`, `assertNativeTargetBundleManifest`, `checkNativeAppManifestCompatibility`, `checkNativeRendererManifestCompatibility`, `checkNativeRuntimeManifestCompatibility`, `assertNativeRuntimePackageCompatibility`.
   - Frame projection and input bridge: `createNativeRendererViewProjection`, `createNativeRendererJsonFrameInput`, `createNativeAssetPreloadProjection`, `installNativeProductInput`, `installNativeRendererIntentBridge`, `drainNativeRendererIntentsToPipeline`, `emitNativeRendererIntentToPipeline`, `installNativeSavePreviewCaptureResponder`.
-  - JSC bridge and dynamic modules: `createNativeRuntimeModuleLoader`, `createNativeHostJscModuleEvaluator`, `installNativeJscPipelineBridge`, `installNativeJscRendererIntentBridge`, `callNativeJsc*`, `executeNativeJsc*`, `releaseNativeJsc*`.
+  - Script bridge and dynamic modules: `createNativeRuntimeModuleLoader`, `createNativeHostJsModuleEvaluator`, `installNativeJsPipelineBridge`, `installNativeJsRendererIntentBridge`, `callNativeJs*`, `executeNativeJs*`, `releaseNativeJs*`.
 
 ### `@quajs/vite-plugin-native-ui` and Native C ABI 1
 

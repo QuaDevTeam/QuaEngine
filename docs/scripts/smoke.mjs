@@ -72,8 +72,8 @@ try {
   await shot('search-desktop');
   await dialog.locator('input').fill('zxq92741qqqqzzz');
   await dialog.getByText('没有找到相关内容，试试其他关键词。').waitFor();
-  await dialog.locator('input').fill('JavaScriptCore');
-  await dialog.locator('a[href*="native-jsc"]').first().waitFor();
+  await dialog.locator('input').fill('Hermes');
+  await dialog.locator('a[href*="native-aot"]').first().waitFor();
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(previous => document.activeElement?.className === previous, focusBeforeSearch);

@@ -36,7 +36,7 @@ python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 | iOS / iOS Simulator | Xcode 与 iOS 15.4+ SDK；通过 Quack `ios` / `ios-simulator` 平台构建 | 可以编译，未在真机运行 |
 | Android | Android NDK、API 28+（Vulkan 1.1+）；通过 Quack `android` 平台构建 | 可以编译，未在真机运行 |
 
-`target-bundle-manifest.json` 中的 `nativeRuntime.jscVersion` 记录资源包对应的引擎，宿主会拒绝不匹配的引擎。启动校验、执行限制与运行时包见[原生字节码运行时](/docs/design/native-aot-runtime)。桌面和 Android 打包应用可以通过 `jsExecution: jit` 改用 [JavaScriptCore](/docs/design/native-jsc-runtime)。完整的桌面与移动端构建细节见 [Native 架构与移动端指南](/docs/reference/native-stack)。
+`target-bundle-manifest.json` 中的 `nativeRuntime.jsEngineVersion` 记录资源包对应的引擎，宿主会拒绝不匹配的引擎。启动校验、执行限制与运行时包见[原生字节码运行时](/docs/design/native-aot-runtime)。完整的桌面与移动端构建细节见 [Native 架构与移动端指南](/docs/reference/native-stack)。
 
 ## UI、媒体、着色器与显示特性
 

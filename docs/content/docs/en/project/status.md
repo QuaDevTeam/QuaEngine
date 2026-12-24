@@ -53,7 +53,7 @@ macOS is the first platform verified end to end; Windows and Linux native build 
 
 ## Native runtime changes
 
-Native development, packaged apps, the embeddable library, signed runtime packages, Godot and Unity all run on one pinned Hermes version. macOS runs cover the demo's development window and packaged app, the embeddable library, Godot, and loading, upgrading and removing signed packages. See [Native bytecode runtime](/docs/en/design/native-aot-runtime). JavaScriptCore remains only for packaged apps that set `jsExecution: jit`.
+Native development, packaged apps, the embeddable library, signed runtime packages, Godot and Unity all run on one pinned Hermes version. macOS runs cover the demo's development window and packaged app, the embeddable library, Godot, and loading, upgrading and removing signed packages. See [Native bytecode runtime](/docs/en/design/native-aot-runtime).
 
 Bridge benchmarks in that report only measure call overhead under fixed workloads and cannot predict full-game frame rates. Windows cross-compilation checks do not replace running real Windows binaries, and iOS/Android mobile packages still require testing on physical devices.
 

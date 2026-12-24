@@ -137,15 +137,10 @@ const translatedDocsMeta = {
     '固定比例逻辑舞台、等比黑边缩放、安全区换算与高 DPR 投影的设计说明。',
     'Fixed-aspect logical stage, letterboxed scaling, safe-area conversion, and DPR projection rules.'
   ],
-  'design/native-jsc-runtime': [
-    'JavaScriptCore 运行时', 'Native JavaScriptCore runtime',
-    '可选 JavaScriptCore 引擎（jsExecution: jit）的脚本宿主、桥接边界与执行预算说明。',
-    'The opt-in JavaScriptCore engine (jsExecution: jit): script host, bridge boundaries, and execution budgets.'
-  ],
   'design/native-aot-runtime': [
     '原生 AOT 编译与运行时', 'Native AOT compilation and runtime',
-    'Native 目标的 Hermes 字节码提前编译、禁 JIT 平台门禁、运行时限制与动态 QPK 字节码设计。',
-    'Ahead-of-time Hermes bytecode, JIT-free platform rules, runtime limits, and Runtime QPK bytecode for Native builds.'
+    'Native 目标的 Hermes 字节码提前编译、启动校验、运行时限制与动态 QPK 字节码设计。',
+    'Ahead-of-time Hermes bytecode, startup checks, runtime limits, and Runtime QPK bytecode for Native builds.'
   ],
   'design/native-text-layout': [
     'Native 文字排版', 'Native text layout and Web parity',
@@ -328,11 +323,11 @@ for (const source of sources) {
     if (source.archive) {
       const notice = english
         ? (source.originalLocale === 'zh'
-          ? '> Historical verification record. Current support status is tracked in [Project status](/docs/en/project/status), and runtime notes live in [Native JavaScriptCore runtime](/docs/en/design/native-jsc-runtime). The archived report below is kept in its original Chinese.\n\n'
-          : '> Historical verification record. Current support status is tracked in [Project status](/docs/en/project/status), and runtime notes live in [Native JavaScriptCore runtime](/docs/en/design/native-jsc-runtime).\n\n')
+          ? '> Historical verification record. Current support status is tracked in [Project status](/docs/en/project/status), and runtime notes live in [Native bytecode runtime](/docs/en/design/native-aot-runtime). The archived report below is kept in its original Chinese.\n\n'
+          : '> Historical verification record. Current support status is tracked in [Project status](/docs/en/project/status), and runtime notes live in [Native bytecode runtime](/docs/en/design/native-aot-runtime).\n\n')
         : (source.originalLocale === 'en'
-          ? '> 本页为历史验证记录，不代表当前全部平台能力。最新状态见[项目进展](/docs/project/status)，运行时说明见[JavaScriptCore 运行时](/docs/design/native-jsc-runtime)。下方正文保留当时的英文原始记录。\n\n'
-          : '> 本页为历史验证记录，不代表当前全部平台能力。最新状态见[项目进展](/docs/project/status)，运行时说明见[JavaScriptCore 运行时](/docs/design/native-jsc-runtime)。\n\n');
+          ? '> 本页为历史验证记录，不代表当前全部平台能力。最新状态见[项目进展](/docs/project/status)，运行时说明见[原生字节码运行时](/docs/design/native-aot-runtime)。下方正文保留当时的英文原始记录。\n\n'
+          : '> 本页为历史验证记录，不代表当前全部平台能力。最新状态见[项目进展](/docs/project/status)，运行时说明见[原生字节码运行时](/docs/design/native-aot-runtime)。\n\n');
       body = `${notice}${body}`;
     }
     body = `---\ntitle: ${JSON.stringify(source.title)}\ndescription: ${JSON.stringify(source.description)}\n${source.order === undefined ? '' : `order: ${source.order}\n`}source: ${source.source}\n---\n\n${body}`;

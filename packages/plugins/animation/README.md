@@ -58,7 +58,7 @@ Discrete fields such as `fit`, `origin`, and `composition.blendMode` should use 
 
 ## WGSL layer animation
 
-Call `animation.playLayerShader(shader, timing)` directly or pass a reusable shader timeline to the normal playback API. Bundled GameStep modules can import `playLayerShaderWithEngine` and pass `ctx.engine`. For an external QPK module, register the same function in the native host’s `jscHelperModules['@quajs/plugin-animation']`. The native wgpu renderer samples the selected pixels after their subtree paints. The timeline controls delay, easing, direction, repetition, seeking, pause and resume.
+Call `animation.playLayerShader(shader, timing)` directly or pass a reusable shader timeline to the normal playback API. Bundled GameStep modules can import `playLayerShaderWithEngine` and pass `ctx.engine`. For an external QPK module, register the same function in the native host’s `jsHelperModules['@quajs/plugin-animation']`. The native wgpu renderer samples the selected pixels after their subtree paints. The timeline controls delay, easing, direction, repetition, seeking, pause and resume.
 
 ```ts
 import { defineLayerShaderAnimation, playTimelineWithEngine } from '@quajs/plugin-animation'

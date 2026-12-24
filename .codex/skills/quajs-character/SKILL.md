@@ -63,9 +63,9 @@ Dialogue avatars are optional projection assets for the dialogue box, useful whe
 
 Set `metadata.contentPackageId` on profiles that runtime packages register, so packages with the same local id stay separate. `*WithEngine` helpers must read the engine before their first `await`.
 
-## Native JavaScriptCore
+## Native scripts
 
-Native QPK scripts import the same `@quajs/character` helpers, but the Rust JavaScriptCore evaluator must suspend with `pendingHelperCall`. The TS product host registers `speakWithEngine`, `narrateWithEngine`, `showWithEngine`, `hideWithEngine`, `hideAllCharactersWithEngine`, `moveWithEngine`, `expressionWithEngine`, and `spriteWithEngine` through `jscHelperModules`; `@quajs/engine-native` invokes them with the real `StepContext.engine`. Do not duplicate character profiles, aliases, or sprite-key resolution in Rust. Product smoke must register a profile and verify the resulting native character projection/command graph.
+Native QPK scripts import the same `@quajs/character` helpers, but the Rust Hermes evaluator must suspend with `pendingHelperCall`. The TS product host registers `speakWithEngine`, `narrateWithEngine`, `showWithEngine`, `hideWithEngine`, `hideAllCharactersWithEngine`, `moveWithEngine`, `expressionWithEngine`, and `spriteWithEngine` through `jsHelperModules`; `@quajs/engine-native` invokes them with the real `StepContext.engine`. Do not duplicate character profiles, aliases, or sprite-key resolution in Rust. Product smoke must register a profile and verify the resulting native character projection/command graph.
 
 ## QuaScript Decorators
 

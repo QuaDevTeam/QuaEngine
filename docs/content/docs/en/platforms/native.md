@@ -36,7 +36,7 @@ Every system needs the Hermes SDK and Rust. Building the SDK also takes Python 3
 | iOS / iOS Simulator | Xcode and iOS 15.4+ SDK; built via Quack `ios` / `ios-simulator` platforms | Compiles. Not run on a device |
 | Android | Android NDK, API 28+ (Vulkan 1.1+); built via Quack `android` platform | Compiles. Not run on a device |
 
-`nativeRuntime.jscVersion` in `target-bundle-manifest.json` names the engine a bundle was built for, and the host refuses a different one. See [Native bytecode runtime](/docs/en/design/native-aot-runtime) for startup checks, execution limits, and runtime packages. Packaged desktop and Android apps can opt into [JavaScriptCore](/docs/en/design/native-jsc-runtime) with `jsExecution: jit`. See [Native runtime and mobile stack](/docs/en/reference/native-stack) for desktop and mobile build instructions.
+`nativeRuntime.jsEngineVersion` in `target-bundle-manifest.json` names the engine a bundle was built for, and the host refuses a different one. See [Native bytecode runtime](/docs/en/design/native-aot-runtime) for startup checks, execution limits, and runtime packages. See [Native runtime and mobile stack](/docs/en/reference/native-stack) for desktop and mobile build instructions.
 
 ## UI, media, shaders, and display features
 

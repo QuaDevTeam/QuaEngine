@@ -8,6 +8,6 @@ order: 9
 
 - [Web 安全指南](/docs/security/web-security)：CSP、SRI、运行期模块加载与发布响应头配置。
 - [动态 Runtime QPK](/docs/design/dynamic-runtime-qpk)：包依赖、幂等迁移与受保护卸载。
-- [JavaScriptCore 运行时](/docs/design/native-jsc-runtime)：原生脚本执行预算与隔离边界。
+- [原生字节码运行时](/docs/design/native-aot-runtime)：原生脚本执行预算与隔离边界。
 
 原生 JavaScript 的执行预算不等于进程级硬内存隔离，渲染器也不拥有授权或信任校验的最终决定权。编写扩展时，应把校验固定在引擎与平台服务的边界上。

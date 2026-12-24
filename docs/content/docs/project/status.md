@@ -53,7 +53,7 @@ Quack 可以从同一份 Demo 源码直接生成独立的 Godot 4.7 项目。剧
 
 ## Native 运行时变化
 
-Native 开发、打包应用、嵌入库、已签名的运行时包、Godot 与 Unity 都运行在同一个固定版本的 Hermes 上。macOS 实测覆盖 Demo 的开发窗口与打包应用、嵌入库、Godot，以及签名包的加载、升级和移除，详见[原生字节码运行时](/docs/design/native-aot-runtime)。只有设置 `jsExecution: jit` 的打包应用仍使用 JavaScriptCore。
+Native 开发、打包应用、嵌入库、已签名的运行时包、Godot 与 Unity 都运行在同一个固定版本的 Hermes 上。macOS 实测覆盖 Demo 的开发窗口与打包应用、嵌入库、Godot，以及签名包的加载、升级和移除，详见[原生字节码运行时](/docs/design/native-aot-runtime)。
 
 报告里的桥接基准数据只反映固定测试负载下的调用开销，不能直接推算实际游戏的帧率；Windows 交叉编译检查也不能替代真实的 Windows 可执行文件运行，移动端 iOS/Android 发布包同样需要真机实测。
 

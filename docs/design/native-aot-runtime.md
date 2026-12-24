@@ -1,8 +1,8 @@
 # Native AOT compilation and runtime design
 
-> Status: implemented. Hermes runs the game everywhere QuaEngine supplies the JavaScript engine. For the opt-in JIT path, see [Native JavaScriptCore runtime](./native-jsc-runtime.md).
+> Status: implemented. Hermes runs the game everywhere QuaEngine supplies the JavaScript engine.
 
-`quack project build --target native` compiles the app's JavaScript ahead of time to Hermes bytecode (`.hbc`), embeds it in the executable and runs it without a JIT. "AOT" in config and APIs (`jsExecution: 'aot'`, `executionMode: 'aot'`, the `hermes-aot` Cargo feature) means exactly this. No JavaScript is compiled to machine code.
+`quack project build --target native` compiles the app's JavaScript ahead of time to Hermes bytecode (`.hbc`), embeds it in the executable and runs it without a JIT. "AOT" in names such as the `hermes-aot` Cargo feature and the `hermesAot` package option means exactly this. No JavaScript is compiled to machine code.
 
 ## One engine
 
@@ -11,7 +11,6 @@
 | Native development window, packaged apps and embeddable library | Hermes |
 | Signed runtime packages in packaged Native apps | Hermes |
 | Godot and Unity | Hermes. `build.jsEngine: quickjs` opts out |
-| Packaged Native apps with `jsExecution: jit` | JavaScriptCore |
 | Web, Cocos | The platform's own engine |
 | Dry run of generated packages in `@quajs/generative` | QuickJS compiled to WebAssembly, as a sandbox |
 
@@ -19,16 +18,18 @@ Engines differ in ways a game can notice. QuickJS sorts `'a'` after `'B'` and fo
 
 ## Goals
 
-- **Run where JIT is forbidden.** iOS, Mac App Store builds and consoles block writable-executable memory. JavaScriptCore falls back to parsing source on the device and interpreting it.
-- **Use only public APIs on iOS.** JavaScriptCore's execution-time limit is missing from Apple's public headers.
+- **Run where JIT is forbidden.** iOS, Mac App Store builds and consoles block writable-executable memory.
+- **Use only public APIs on iOS.** Hermes ships inside the app, including its execution-time limit.
 - **Ship no plain-text story source.** Bytecode can still be extracted and decompiled, so treat it as obfuscation, not protection.
-- **Avoid system runtimes.** Linux builds no longer need `JavaScriptCoreGTK`.
+- **Avoid system runtimes.** The engine does not change with the operating system, and Linux builds need no JavaScript library.
 
 `.qs` files still compile to ordinary TypeScript/JavaScript modules.
 
-## Why bytecode instead of machine code
+## Why Hermes bytecode
 
-An earlier version compiled the bundle to C with Static Hermes and linked the machine code. It was replaced because it was no faster and harder to ship. Median time per step over a 400-step Demo playthrough on macOS arm64, including the JSON sent to the renderer:
+Two alternatives were built, measured and removed: machine code from Static Hermes, and JavaScriptCore with its JIT.
+
+**Machine code** compiled the bundle to C and linked it. It was no faster and harder to ship. Median time per step over a 400-step Demo playthrough on macOS arm64, including the JSON sent to the renderer:
 
 | Engine | ms per step |
 | --- | --- |
@@ -38,7 +39,7 @@ An earlier version compiled the bundle to C with Static Hermes and linked the ma
 | JavaScriptCore without JIT | 26–29 |
 | QuickJS | 89.5–96.3 |
 
-That benchmark runs only the JavaScript, without pauses. In the packaged macOS Demo, JIT brings no gain. Launching and advancing 12 lines, four runs each on an M5 Max that was busy with other work:
+**JavaScriptCore** won that benchmark, which runs only the JavaScript without pauses. In the packaged macOS Demo its JIT brought no gain and used about 165 MB more memory. It was also a second engine that players ran and developers did not. Launching and advancing 12 lines, four runs each on an M5 Max that was busy with other work:
 
 | | Hermes bytecode | JavaScriptCore with JIT |
 | --- | --- | --- |
@@ -61,9 +62,8 @@ These numbers cover one machine and one game. Measure on target devices before r
 1. Vite bundles the project's Native entry into one minified CommonJS file. The build fails on any import that is not bundled. The rendered modules are recorded for target isolation checks.
 2. Quack wraps the file in a strict-mode function whose completion value is the module's exports, then runs `hermesc -O -emit-async-break-check`. Break checks are what make time limits work.
 3. Cargo builds `quajs_native_app` with `--features hermes-aot`. `QUA_NATIVE_APP_BYTECODE` names the `.hbc` file, and `build.rs` embeds it with its SHA-256.
-4. QPKs are packed without `build.appAsset`. The build fails if one still contains it.
 
-`hermesc` runs with a relative source path, so bytecode contains no local paths and identical input gives identical output. Release builds of the Rust code also replace the home, Cargo and source folders in panic messages with `/home`, `/cargo` and `/source`. The Demo takes about six seconds from source to bytecode.
+`hermesc` runs with a relative source path, so bytecode contains no local paths and identical input gives identical output. Release builds of the Rust code also replace the home, Cargo and source folders in panic messages with `/home`, `/cargo` and `/source`. The Demo takes about six seconds from source to bytecode. `pnpm dev:native` follows the same steps with a source map and rebuilds on save.
 
 The code is in [`hermes-bytecode.ts`](../../packages/build/quack/src/production/hermes-bytecode.ts), [`vite.ts`](../../packages/build/quack/src/production/vite.ts) and [`build.ts`](../../packages/build/quack/src/production/build.ts).
 
@@ -83,40 +83,31 @@ The SDK differs from a stock Hermes build:
 - Text functions use Hermes's built-in Unicode tables (`HERMES_UNICODE_LITE`) on every target. The default backends call the operating system, so sorting, dates and case mapping would change with the system and its language.
 - `drainMicrotasks(n)` stops after `n` promise jobs. Hermes ignores that limit, which Godot and Unity need to spread long job chains over several frames.
 
-## Execution policy
-
-| Target | Default | `jit` allowed |
-| --- | --- | --- |
-| `ios`, `ios-simulator` | `aot` | No |
-| `macos` with `mac-app-store` signing or `allowJit: false` | `aot` | No |
-| `macos`, `windows`, `linux`, `android` | `aot` | Yes |
-| `pnpm dev:native` | Bytecode with source maps, rebuilt on save | No |
-
-```yaml
-targets:
-  native:
-    distribution:
-      jsExecution: aot # 'aot' (default), 'auto' (same as 'aot') or 'jit'
-```
-
-Forbidden combinations fail during config validation and again at startup. Quack selects the matching Cargo feature, `hermes-aot` or `javascriptcore`, from `jsExecution`. macOS bytecode builds omit `com.apple.security.cs.allow-jit`. JIT builds keep `build.appAsset` as plain text in a QPK.
-
 ## Startup checks
 
-`native-app.json` records `appDelivery: { mode: "hermes-bytecode", sha256 }`, and the executable pins the hash of `native-app.json`. At startup [`packaged_app.rs`](../../packages/native/crates/quajs_native_app/src/packaged_app.rs) compares that hash with the embedded bytecode's. A `hermes-aot` executable refuses plain-text apps, and iOS refuses them in any build.
+`native-app.json` records the bytecode's hash as `appBytecodeSha256`, and the executable pins the hash of `native-app.json`. At startup [`packaged_app.rs`](../../packages/native/crates/quajs_native_app/src/packaged_app.rs) compares that hash with the embedded bytecode's. It also rejects a launch file with fields it does not know.
 
-The runtime version has the form `hermes-static-<commit>;hermes-aot-c-api-<n>;hbc-<version>`. Bump the C API number whenever the shim or SDK build changes incompatibly.
+`nativeRuntime.jsEngineVersion` in `target-bundle-manifest.json` must match the host exactly. It has the form `hermes-static-<commit>;hermes-aot-c-api-<n>;hbc-<version>`, or `unsupported` for a host built without an engine. Bump the C API number whenever the shim or SDK build changes incompatibly.
 
 ## Runtime
 
-The backend is [`src/hermes`](../../packages/native/crates/quajs_native_runtime/src/hermes): a Rust module, a C++ shim over JSI and a JavaScript prelude. It exposes the same bridges, storage and `GameStep` calls as the JavaScriptCore backend.
+The backend is [`src/hermes`](../../packages/native/crates/quajs_native_runtime/src/hermes): a Rust module, a C++ shim over JSI and a JavaScript prelude. JavaScript runs on one worker thread, which sleeps until the next timer or input.
 
 - **Bytecode in place.** Hermes reads the embedded app directly from the executable, so the OS pages it in on demand.
 - **Microtasks.** The shim drains microtasks before each host call returns.
 - **Time limits.** `maxExecutionTimeMs` uses Hermes's public time-limit API. Hermes only checks for an expired limit in bytecode with break checks, so a limit that expires inside native code stays pending. The shim runs a small probe after each limited call to clear it. Otherwise it would interrupt the next call.
 - **Heap limits.** The default limit is 1 GiB. Reaching it fails the call and retires the runtime. The process keeps running. Hermes does not see the size of buffers it receives from Rust, so `array_buffer` in [`qua_hermes.h`](../../packages/native/crates/quajs_hermes/include/qua_hermes.h) reports it. Otherwise dropped packages and images would stay in memory.
-- **Pipeline listeners.** Listeners may await work that settles at once. A listener that suspends, for example on `waitFor`, fails with `unsupportedStepContextCommand`, as on JavaScriptCore.
+- **Pipeline listeners.** Listeners may await work that settles at once. A listener that suspends, for example on `waitFor`, fails with `unsupportedStepContextCommand`.
 - **Missing built-ins.** This Hermes build has no `Intl`, `eval` or `Function` constructor. The prelude supplies UTF-8 `TextEncoder` and `TextDecoder`. `splitGraphemes` in `@quajs/render-core` falls back to a pattern so the typewriter never splits emoji or accents.
+
+### Script bridge
+
+When the engine runs outside the app, such as in tests, it calls package scripts through JSON requests. Their types are the `NativeJs*` names in `@quajs/native-contracts` and [`src/js`](../../packages/native/crates/quajs_native_runtime/src/js) in Rust.
+
+- **Handles.** Modules, steps, continuations and listeners are opaque ids owned by a package. Unloading the package releases them.
+- **Limits.** `maxModuleBytes` defaults to 4 MiB. `maxExecutionTimeMs` defaults to `0`, which means no limit, and accepts up to 60,000.
+- **Modules.** Only bytecode runs. Quack bundles a module's imports into it, and a module cannot use top-level `await`.
+- **Test host.** With `QUA_NATIVE_JS_BRIDGE=1`, an app built with `hermes-aot` reads these requests from standard input, one JSON object per line. It applies the usual package checks and cannot run loose files.
 
 ## Runtime QPKs
 
@@ -139,7 +130,7 @@ Hermes **does not validate bytecode**. A crafted `.hbc` file can corrupt memory,
 
 ### Loading packages in a packaged app
 
-Package bytecode runs in the app's own heap and shares its `@quajs/*` instances. `resolveNativeResidentHost` returns `undefined` outside a packaged Hermes app, including `jsExecution: jit` builds.
+Package bytecode runs in the app's own heap and shares its `@quajs/*` instances. `resolveNativeResidentHost` returns `undefined` outside a packaged app.
 
 ```ts
 import * as engine from '@quajs/engine'
@@ -148,7 +139,7 @@ import { createNativeResidentRuntimeAdapters, resolveNativeResidentHost } from '
 
 const host = resolveNativeResidentHost({ trustedKeys: { studio: STUDIO_PUBLIC_KEY_PEM } })
 if (!host)
-  throw new Error('Runtime packages need a packaged Hermes app.')
+  throw new Error('Runtime packages need a packaged app.')
 
 const game = new engine.QuaEngine({
   assets: { adapter: createNativeResidentAssetsAdapter({ host }) },
@@ -207,3 +198,13 @@ Both hosts run the same bytecode by default. [`build.jsEngine`](../content/docs/
 | --- | --- |
 | Web, Cocos | Not applicable. The platform supplies the JavaScript engine. |
 | Consoles | Bytecode suits them, but each needs its platform SDK. Not evaluated. |
+
+## Testing
+
+These need the staged SDK. The last command drives the real app with signed packages:
+
+```sh
+cargo test --manifest-path packages/native/Cargo.toml -p quajs_native_runtime --features hermes-aot --lib
+cargo test --manifest-path packages/native/Cargo.toml -p quajs_native_app --features hermes-aot
+pnpm --filter @quajs/native-product-smoke exec vitest run
+```

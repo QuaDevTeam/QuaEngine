@@ -228,7 +228,7 @@ await pipeline.emit('user/advance', { source: 'keyboard' });
 
 | 符号 | 核心方法 / 成员 | 说明 |
 | --- | --- | --- |
-| `Pipeline` | `setTransport(transport)`、`getTransport()`、`addMiddleware(mw)`、`removeMiddleware(mw)`、`clearMiddlewares()`、`use(plugin)`、`on(type, listener)`、`off(type, listener)`、`removeAllListeners(type?)`、`emit(type, payload)`、`receive(event)`、`getEventTypes()`、`getListenerCount(type)` | 支持 `'*'` 通配符监听、异步中间件链与可插拔 `PipelineTransport`（如跨线程 / JSC 桥接传输） |
+| `Pipeline` | `setTransport(transport)`、`getTransport()`、`addMiddleware(mw)`、`removeMiddleware(mw)`、`clearMiddlewares()`、`use(plugin)`、`on(type, listener)`、`off(type, listener)`、`removeAllListeners(type?)`、`emit(type, payload)`、`receive(event)`、`getEventTypes()`、`getListenerCount(type)` | 支持 `'*'` 通配符监听、异步中间件链与可插拔 `PipelineTransport`（如跨线程或原生脚本桥接传输） |
 | `LocalPipelineTransport` | `name = 'local'` | 默认同进程同步派发传输层 |
 | `Middleware<T>` | `constructor(eventTypes?)`、`setup?(pipeline)`、`abstract handle(ctx, next)`、`toFunction()` | 面向对象中间件基类 |
 | `Plugin` | `abstract readonly name`、`abstract setup(pipeline)`、`install(pipeline)` | Pipeline 插件基类 |

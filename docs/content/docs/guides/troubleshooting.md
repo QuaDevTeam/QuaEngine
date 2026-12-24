@@ -26,7 +26,7 @@ order: 7
 
 ## Rust/wgpu Native 升级后加载不了资源包
 
-检查 `target-bundle-manifest.json` 里的 `jscVersion`、签名宿主和模块元数据是否与当前二进制一致。升级后，如果构建提示缺少 [Hermes SDK](/docs/platforms/native)，请先重新构建 SDK，再重新生成受影响的构建产物。
+检查 `target-bundle-manifest.json` 里的 `jsEngineVersion`、签名宿主和模块元数据是否与当前二进制一致。升级后，如果构建提示缺少 [Hermes SDK](/docs/platforms/native)，请先重新构建 SDK，再重新生成受影响的构建产物。
 
 Godot 使用另一套独立的 GDExtension 宿主，遇到问题时核对当前操作系统和架构对应的动态库、静态 QPK 哈希以及 `target-bundle-manifest.json`，不要套用 Native 的配置。项目生成和已知差异见[Godot 独立项目](/docs/platforms/godot)。
 

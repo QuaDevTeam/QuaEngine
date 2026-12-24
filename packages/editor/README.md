@@ -196,7 +196,7 @@ const preview = import.meta.env.DEV && import.meta.env.VITE_QUA_EDITOR_PREVIEW =
 
 保存 `.qs` 后自动更新预览。已定位的剧本会从引擎 checkpoint 重新执行到当前步骤；普通对白修改会保留位置，当前步骤被删除或无法可靠匹配时从该文件起点重放。删除整个文件或尚未定位过文件时返回项目启动状态，遇到选择仍会暂停。不会自动推断前面章节的分支变量。
 
-Web 通过 CDP 刷新；Native 自动重建项目 JavaScriptCore/QPK 并替换进程，再恢复预览位置。因此 Native 更新时间包含构建和启动时间。编辑器模式由统一文件监听协调重载，项目需要关闭自身重复的 HMR/watch；Demo 已接入。引擎包和 Rust 实现代码变更仍需普通重启构建。
+Web 通过 CDP 刷新；Native 自动重建项目字节码与 QPK 并替换进程，再恢复预览位置。因此 Native 更新时间包含构建和启动时间。编辑器模式由统一文件监听协调重载，项目需要关闭自身重复的 HMR/watch；Demo 已接入。引擎包和 Rust 实现代码变更仍需普通重启构建。
 
 编译、加载或执行失败时，预览区域显示错误详情和“刷新预览”。修复并保存也会自动重试，独立窗口有相同覆盖层。运行错误仍沿用引擎 pipeline；Inspector 和编辑器不会接管游戏状态。
 
@@ -278,7 +278,7 @@ pnpm --filter @quajs/editor-core typecheck
 pnpm --filter @quajs/editor-ui typecheck
 pnpm --filter @quajs/editor-electron typecheck
 pnpm exec eslint packages/editor
-cargo test --manifest-path packages/native/Cargo.toml -p quajs_native_app --features native-window,native-audio-rodio,javascriptcore editor_preview
+cargo test --manifest-path packages/native/Cargo.toml -p quajs_native_app --features native-window,native-audio-rodio,hermes-aot editor_preview
 pnpm exec turbo build --filter=@quajs/editor-electron...
 node packages/editor/electron/scripts/smoke.mjs --native
 node packages/editor/electron/scripts/native-embedding-smoke.mjs
@@ -296,7 +296,7 @@ node packages/editor/electron/scripts/check-project.mjs demo
 
 Electron smoke 打开真实 Demo，验证 Web 设置交互、Native 原生画面/设置/剧情推进、面板缩放后的指针映射、源码定位和 F10 单步、设置面板遮挡、未认证 Native 控制拒绝、切换与停止；截图和 macOS/Linux 进程树 RSS 采样写入 `.codex-tmp/editor-smoke/`。这是开发运行基线，RSS 包含预览及构建服务，可能重复计算共享页。完整 Native 产品门禁另跑 `pnpm native:e2e`。
 
-Native embedding smoke 使用临时 Demo 副本和已构建的工作区依赖，在真实 Electron 画布上验证 JSC/wgpu 画面、缩放后的点击、自定义背景 shader 连续帧、弹出后重新嵌回同一会话，以及停止后清空画面。它不修改 Demo 源文件、不安装依赖或更改供应链策略；运行前需要构建 Editor 和 Native 的 TypeScript 包。截图与结果位于 `.codex-tmp/editor-native-embedding/`。本机通过只代表当前操作系统的验证，不代表零拷贝或其他平台的视觉验收。
+Native embedding smoke 使用临时 Demo 副本和已构建的工作区依赖，在真实 Electron 画布上验证 Hermes/wgpu 画面、缩放后的点击、自定义背景 shader 连续帧、弹出后重新嵌回同一会话，以及停止后清空画面。它不修改 Demo 源文件、不安装依赖或更改供应链策略；运行前需要构建 Editor 和 Native 的 TypeScript 包。截图与结果位于 `.codex-tmp/editor-native-embedding/`。本机通过只代表当前操作系统的验证，不代表零拷贝或其他平台的视觉验收。
 
 Tabs smoke 使用临时项目验证多文档草稿与撤销隔离、全部保存、关闭保护、单编辑器实例、偏好持久化、缩进和查找；截图在 `.codex-tmp/editor-tabs-smoke/`。
 
@@ -475,7 +475,7 @@ QS 文档工具栏可打开底部「语句属性」，表单直接编辑同一�
 
 新建插件项目使用 Lit + SCSS，Vite 将浏览器依赖打入 `dist/editor.js`，并在 devtools 元数据中声明 `dist/editor.css`。请拆分功能组件，复用宿主设计变量与原生表单语义；项目文本只能通过普通模板绑定呈现。Lit 管理的根节点应通过 `render(nothing, host)` 清空，不能混用 `innerHTML` 或 `replaceChildren`。
 
-预览、预览工具、性能、存储和 Inspector smoke 使用独立 Demo 副本与现有已构建依赖，不修改 Demo、不安装依赖；Native 副本仍会构建自身的 JSC/QPK 并运行实际渲染器。验证范围包括实际预览的 CDP 元素与存储、分页、无执行的文本呈现、异步请求串行化和隐藏面板停止轮询。macOS 上的 Electron 结果不代表 Windows/Linux 或 Native 视觉验收。
+预览、预览工具、性能、存储和 Inspector smoke 使用独立 Demo 副本与现有已构建依赖，不修改 Demo、不安装依赖；Native 副本仍会构建自身的字节码与 QPK 并运行实际渲染器。验证范围包括实际预览的 CDP 元素与存储、分页、无执行的文本呈现、异步请求串行化和隐藏面板停止轮询。macOS 上的 Electron 结果不代表 Windows/Linux 或 Native 视觉验收。
 
 插件市场作为停靠视图显示，打开时保留侧栏和工作区布局；列表与详情按面板宽度调整，在窄面板中上下排列。启停插件和外部依赖变化后，列表与详情按钮同步更新。
 

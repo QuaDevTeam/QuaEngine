@@ -16,7 +16,7 @@
 
 Rust 工作区按领域模块划分：
 
-- `quajs_native_runtime`：`host/` 负责宿主 API 与元数据；`hermes/` 负责默认求值器；`jsc/` 负责可选的 JavaScriptCore 求值器、封闭模块图、持根值（rooted values）与命名空间注册表。
+- `quajs_native_runtime`：`host/` 负责宿主 API 与元数据；`js/` 负责脚本桥接契约、请求校验与命名空间注册表；`hermes/` 负责运行字节码。
 - `quajs_wgpu_renderer`：包含投影、布局、渲染图、输入、资源与媒体模块，GPU 执行位于 `renderer/backend/wgpu/`。
 - `quajs_native_app`：包含启动与目标清单、产品/窗口协调器、媒体后端与同步机制，以及独立的渲染器/窗口冒烟测试模块。现有子目录存放各模块的辅助代码与测试。
 
@@ -65,15 +65,3 @@ Android 构建支持 macOS 或 Linux 构建宿主机，要求 JDK 17+、Rust tar
 如需生成可安装的签名 APK，构建前请设置 `QUA_ANDROID_KEYSTORE`、`QUA_ANDROID_KEY_ALIAS` 和 `QUA_ANDROID_STORE_PASSWORD`；若密钥使用独立密码，还需设置 `QUA_ANDROID_KEY_PASSWORD`。产物会按平台归档至配置的原生输出目录。iOS 与 Android 均通过原生解析器加载项目的 QPK 资源包，并使用 wgpu 渲染共享 QUI。单独导出的嵌入式 C SDK 仅面向 macOS。
 
 签名后的独立游戏会将存档槽与设置保存在应用私有数据目录中。槽位数据与索引会一并提交，在进程终止后依然保留。在 Android 上数据位于 `NativeActivity` 的内部文件目录；在 iOS 上位于沙盒的 `Application Support` 目录。
-
-### Android JavaScriptCore
-
-只有设置 `jsExecution: jit` 的构建需要这一步。在仓库根目录中，每台构建机只需准备一次 arm64 动态库：
-
-```sh
-export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-export QUA_ANDROID_JSC_LIB_DIR="$PWD/.local/android-jsc"
-python3 packages/native/sdk/prepare-android-jsc.py "$QUA_ANDROID_JSC_LIB_DIR"
-```
-
-该辅助脚本会下载版本锁定的 JSConly 归档、校验归档哈希，并将 JavaScriptCore、WTF、bmalloc 与 ICU 链接为单个共享库。生成的 ELF 同时兼容 Android 的 4 KiB 与 16 KiB 内存页大小。Cargo 与 Quack 在链接或打包前都会校验其 SHA-256。传入 `--archive /path/to/bun-webkit-linux-arm64-android.tar.gz` 可从本地副本重新构建。详见 [分发版本锁定文件](crates/quajs_native_runtime/mobile-jsc.json)、[上游源码](https://github.com/oven-sh/WebKit/tree/6ef83cb658722ff1f33f4a4c9335fb094bed4c6b) 及 [上游二进制分发](https://github.com/oven-sh/WebKit/releases/tag/autobuild-6ef83cb658722ff1f33f4a4c9335fb094bed4c6b)。

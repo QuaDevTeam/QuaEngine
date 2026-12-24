@@ -8,6 +8,6 @@ In production, dynamically loaded runtime content must pass QPK hash and signatu
 
 - [Web security guide](/docs/en/security/web-security): CSP, SRI, runtime module loading, and deployment response headers.
 - [Dynamic Runtime QPK architecture](/docs/en/design/dynamic-runtime-qpk): package dependencies, idempotent migrations, and guarded unload rules.
-- [Native JavaScriptCore runtime](/docs/en/design/native-jsc-runtime): native script execution budgets and isolation limits.
+- [Native bytecode runtime](/docs/en/design/native-aot-runtime): native script execution budgets and isolation limits.
 
 Native JavaScript execution budgets are not hard process-level memory isolation, and renderers never hold final authority over authorization or trust checks. Keep verification enforced at the engine and platform service boundaries when writing extensions.

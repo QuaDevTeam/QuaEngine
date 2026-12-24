@@ -1,8 +1,8 @@
 # 原生 AOT 编译与运行时设计
 
-> 状态：已实现。凡是由 QuaEngine 提供 JavaScript 引擎的地方，游戏都由 Hermes 运行。可选的 JIT 路径见 [原生 JavaScriptCore 运行时](./native-jsc-runtime.md)。
+> 状态：已实现。凡是由 QuaEngine 提供 JavaScript 引擎的地方，游戏都由 Hermes 运行。
 
-`quack project build --target native` 会把应用的 JavaScript 提前编译成 Hermes 字节码（`.hbc`），嵌入可执行文件，并在不使用 JIT 的情况下运行。配置和 API 中的 “AOT”（`jsExecution: 'aot'`、`executionMode: 'aot'`、Cargo feature `hermes-aot`）指的就是这一点。JavaScript 不会被编译成机器码。
+`quack project build --target native` 会把应用的 JavaScript 提前编译成 Hermes 字节码（`.hbc`），嵌入可执行文件，并在不使用 JIT 的情况下运行。Cargo feature `hermes-aot`、包选项 `hermesAot` 等名称中的 “AOT” 指的就是这一点。JavaScript 不会被编译成机器码。
 
 ## 统一引擎
 
@@ -11,7 +11,6 @@
 | Native 开发窗口、打包应用与嵌入库 | Hermes |
 | Native 打包应用中的已签名运行时包 | Hermes |
 | Godot 与 Unity | Hermes，可用 `build.jsEngine: quickjs` 改用 QuickJS |
-| 设置 `jsExecution: jit` 的 Native 打包应用 | JavaScriptCore |
 | Web、Cocos | 平台自带的引擎 |
 | `@quajs/generative` 对生成包的试运行 | 编译为 WebAssembly 的 QuickJS，用作沙箱 |
 
@@ -19,16 +18,18 @@
 
 ## 目标
 
-- **在禁止 JIT 的平台上运行。** iOS、Mac App Store 构建和主机平台禁止可写可执行内存。JavaScriptCore 在这些平台上只能在设备端解析源码再解释执行。
-- **在 iOS 上只使用公开 API。** Apple 的公开头文件中没有 JavaScriptCore 的执行时限接口。
+- **在禁止 JIT 的平台上运行。** iOS、Mac App Store 构建和主机平台禁止可写可执行内存。
+- **在 iOS 上只使用公开 API。** Hermes 随应用一起分发，执行时限接口也包含在内。
 - **不分发明文剧本源码。** 字节码仍然可以被提取和反编译，只能视为混淆，不能视为保护。
-- **不依赖系统运行时。** Linux 构建不再需要 `JavaScriptCoreGTK`。
+- **不依赖系统运行时。** 引擎不会随操作系统变化，Linux 构建也不需要额外的 JavaScript 库。
 
 `.qs` 文件仍然编译为普通的 TypeScript/JavaScript 模块。
 
-## 为什么用字节码而不是机器码
+## 为什么用 Hermes 字节码
 
-早期版本用 Static Hermes 把 bundle 编译成 C，再链接为机器码。它并不更快，而且更难分发，因此已被替换。下表是 macOS arm64 上 Demo 400 步流程中每一步的中位耗时，包含发送给渲染器的 JSON：
+项目实现并实测过两种替代方案，现已移除：Static Hermes 生成的机器码，以及开启 JIT 的 JavaScriptCore。
+
+**机器码**方案把 bundle 编译成 C 再链接。它并不更快，而且更难分发。下表是 macOS arm64 上 Demo 400 步流程中每一步的中位耗时，包含发送给渲染器的 JSON：
 
 | 引擎 | 每步耗时（ms） |
 | --- | --- |
@@ -38,7 +39,7 @@
 | JavaScriptCore，关闭 JIT | 26–29 |
 | QuickJS | 89.5–96.3 |
 
-上面的测试只连续运行 JavaScript，中间没有停顿。在打包后的 macOS Demo 中，JIT 没有带来提升。下表为启动并推进 12 句对白的结果，两者各运行四次，测试机为 M5 Max，当时还有其他负载：
+**JavaScriptCore** 在上面的测试中最快，但该测试只连续运行 JavaScript，中间没有停顿。在打包后的 macOS Demo 中，它的 JIT 没有带来提升，还多占用约 165 MB 内存。它也意味着玩家运行的引擎与开发者不同。下表为启动并推进 12 句对白的结果，两者各运行四次，测试机为 M5 Max，当时还有其他负载：
 
 | | Hermes 字节码 | JavaScriptCore，开启 JIT |
 | --- | --- | --- |
@@ -61,9 +62,8 @@
 1. Vite 把项目的 Native 入口打包成一个压缩后的 CommonJS 文件。只要有未打包的导入，构建就会失败。渲染进产物的模块会被记录，用于目标隔离检查。
 2. Quack 用严格模式函数包裹该文件，以模块导出作为脚本的完成值，然后运行 `hermesc -O -emit-async-break-check`。执行时限依赖其中的中断检查。
 3. Cargo 以 `--features hermes-aot` 构建 `quajs_native_app`。`QUA_NATIVE_APP_BYTECODE` 指定 `.hbc` 文件，`build.rs` 将其与 SHA-256 一起嵌入。
-4. 打包 QPK 时会排除 `build.appAsset`。如果仍有 QPK 包含它，构建会失败。
 
-`hermesc` 使用相对源码路径，因此字节码不含本地路径，相同输入得到相同输出。Rust 代码的发布构建也会把 panic 信息中的用户目录、Cargo 目录和源码目录替换为 `/home`、`/cargo` 和 `/source`。Demo 从源码到字节码约需六秒。
+`hermesc` 使用相对源码路径，因此字节码不含本地路径，相同输入得到相同输出。Rust 代码的发布构建也会把 panic 信息中的用户目录、Cargo 目录和源码目录替换为 `/home`、`/cargo` 和 `/source`。Demo 从源码到字节码约需六秒。`pnpm dev:native` 使用相同的步骤并附带 source map，保存后自动重新编译。
 
 实现位于 [`hermes-bytecode.ts`](../../packages/build/quack/src/production/hermes-bytecode.ts)、[`vite.ts`](../../packages/build/quack/src/production/vite.ts) 和 [`build.ts`](../../packages/build/quack/src/production/build.ts)。
 
@@ -83,40 +83,31 @@ python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot --targets aa
 - 所有目标的文本函数都使用 Hermes 内置的 Unicode 表（`HERMES_UNICODE_LITE`）。默认后端会调用操作系统，排序、日期和大小写转换会随系统及其语言变化。
 - `drainMicrotasks(n)` 执行 `n` 个 Promise 任务后停止。原版 Hermes 会忽略这个上限，而 Godot 和 Unity 需要用它把很长的任务链分摊到多帧。
 
-## 执行策略
-
-| 目标 | 默认 | 是否允许 `jit` |
-| --- | --- | --- |
-| `ios`、`ios-simulator` | `aot` | 否 |
-| `macos`，使用 `mac-app-store` 签名或 `allowJit: false` | `aot` | 否 |
-| `macos`、`windows`、`linux`、`android` | `aot` | 是 |
-| `pnpm dev:native` | 带 source map 的字节码，保存后重新编译 | 否 |
-
-```yaml
-targets:
-  native:
-    distribution:
-      jsExecution: aot # 'aot'（默认）、'auto'（等同 'aot'）或 'jit'
-```
-
-被禁止的组合会在配置校验时失败，启动时也会再次拒绝。Quack 会根据 `jsExecution` 选择对应的 Cargo feature，即 `hermes-aot` 或 `javascriptcore`。macOS 字节码构建不包含 `com.apple.security.cs.allow-jit`。JIT 构建仍以明文形式把 `build.appAsset` 保存在 QPK 中。
-
 ## 启动校验
 
-`native-app.json` 记录 `appDelivery: { mode: "hermes-bytecode", sha256 }`，可执行文件固定了 `native-app.json` 的哈希。启动时 [`packaged_app.rs`](../../packages/native/crates/quajs_native_app/src/packaged_app.rs) 会将其与嵌入字节码的哈希比对。`hermes-aot` 可执行文件拒绝明文应用，iOS 的任何构建都拒绝明文应用。
+`native-app.json` 以 `appBytecodeSha256` 记录字节码的哈希，可执行文件固定了 `native-app.json` 的哈希。启动时 [`packaged_app.rs`](../../packages/native/crates/quajs_native_app/src/packaged_app.rs) 会将其与嵌入字节码的哈希比对，并拒绝包含未知字段的启动文件。
 
-运行时版本格式为 `hermes-static-<commit>;hermes-aot-c-api-<n>;hbc-<version>`。shim 或 SDK 构建出现不兼容变化时，需要提升 C API 编号。
+`target-bundle-manifest.json` 中的 `nativeRuntime.jsEngineVersion` 必须与宿主完全一致，格式为 `hermes-static-<commit>;hermes-aot-c-api-<n>;hbc-<version>`。不含引擎的宿主使用 `unsupported`。shim 或 SDK 构建出现不兼容变化时，需要提升 C API 编号。
 
 ## 运行时
 
-后端位于 [`src/hermes`](../../packages/native/crates/quajs_native_runtime/src/hermes)，由 Rust 模块、基于 JSI 的 C++ shim 和 JavaScript prelude 组成。它提供与 JavaScriptCore 后端相同的桥接、存储和 `GameStep` 调用。
+后端位于 [`src/hermes`](../../packages/native/crates/quajs_native_runtime/src/hermes)，由 Rust 模块、基于 JSI 的 C++ shim 和 JavaScript prelude 组成。JavaScript 在一个工作线程上运行，没有定时器或输入时线程会休眠。
 
 - **原地读取字节码。** Hermes 直接从可执行文件读取嵌入的应用，由操作系统按需换入。
 - **微任务。** 每次宿主调用返回前，shim 都会清空微任务队列。
 - **执行时限。** `maxExecutionTimeMs` 使用 Hermes 的公开时限 API。Hermes 只在带中断检查的字节码中检查时限，因此在原生代码中到期的时限会保持挂起。shim 会在每次限时调用后运行一个小探针将其清除，否则它会中断下一次调用。
 - **堆上限。** 默认 1 GiB。达到上限时当前调用失败，该运行时不再可用，进程继续运行。Hermes 不知道从 Rust 收到的缓冲区有多大，因此由 [`qua_hermes.h`](../../packages/native/crates/quajs_hermes/include/qua_hermes.h) 中的 `array_buffer` 上报大小，否则已丢弃的资源包和图片会一直留在内存中。
-- **管线监听器。** 监听器可以等待立即完成的异步操作。如果监听器挂起（例如等待 `waitFor`），会以 `unsupportedStepContextCommand` 失败，与 JavaScriptCore 一致。
+- **管线监听器。** 监听器可以等待立即完成的异步操作。如果监听器挂起（例如等待 `waitFor`），会以 `unsupportedStepContextCommand` 失败。
 - **缺少的内置对象。** 该 Hermes 构建没有 `Intl`、`eval` 和 `Function` 构造器。prelude 提供 UTF-8 的 `TextEncoder` 与 `TextDecoder`。`@quajs/render-core` 的 `splitGraphemes` 会退回到正则匹配，打字机效果不会拆开表情符号或组合字符。
+
+### 脚本桥接
+
+当引擎在应用之外运行时（例如测试中），它通过 JSON 请求调用包脚本。类型定义为 `@quajs/native-contracts` 中的 `NativeJs*`，以及 Rust 中的 [`src/js`](../../packages/native/crates/quajs_native_runtime/src/js)。
+
+- **句柄。** 模块、步骤、续体和监听器都是归属于某个包的不透明 id，卸载包时会一并释放。
+- **限制。** `maxModuleBytes` 默认 4 MiB。`maxExecutionTimeMs` 默认为 `0`，即不限时，最大可设为 60,000。
+- **模块。** 只能运行字节码。Quack 会把模块的导入打包进模块本身，模块不能使用顶层 `await`。
+- **测试宿主。** 设置 `QUA_NATIVE_JS_BRIDGE=1` 后，以 `hermes-aot` 构建的应用会从标准输入读取这些请求，每行一个 JSON 对象。它执行同样的包检查，不能直接运行零散文件。
 
 ## 动态 Runtime QPK
 
@@ -139,7 +130,7 @@ Hermes **不校验字节码**。恶意构造的 `.hbc` 可以破坏内存，独�
 
 ### 在打包后的应用中加载
 
-包的字节码在应用自身的堆中执行，并共享应用的 `@quajs/*` 实例。在打包后的 Hermes 应用之外，`resolveNativeResidentHost` 返回 `undefined`，`jsExecution: jit` 构建也是如此。
+包的字节码在应用自身的堆中执行，并共享应用的 `@quajs/*` 实例。在打包后的应用之外，`resolveNativeResidentHost` 返回 `undefined`。
 
 ```ts
 import * as engine from '@quajs/engine'
@@ -148,7 +139,7 @@ import { createNativeResidentRuntimeAdapters, resolveNativeResidentHost } from '
 
 const host = resolveNativeResidentHost({ trustedKeys: { studio: STUDIO_PUBLIC_KEY_PEM } })
 if (!host)
-  throw new Error('Runtime packages need a packaged Hermes app.')
+  throw new Error('Runtime packages need a packaged app.')
 
 const game = new engine.QuaEngine({
   assets: { adapter: createNativeResidentAssetsAdapter({ host }) },
@@ -207,3 +198,13 @@ await game.loadRuntimePackage(`https://packages.example.com/${index.event}`)
 | --- | --- |
 | Web、Cocos | 不适用，JavaScript 引擎由平台提供。 |
 | 主机平台 | 适合使用字节码，但需要各平台 SDK，尚未评估。 |
+
+## 测试
+
+以下命令需要已准备好的 SDK，最后一条会用签名包驱动真实应用：
+
+```sh
+cargo test --manifest-path packages/native/Cargo.toml -p quajs_native_runtime --features hermes-aot --lib
+cargo test --manifest-path packages/native/Cargo.toml -p quajs_native_app --features hermes-aot
+pnpm --filter @quajs/native-product-smoke exec vitest run
+```

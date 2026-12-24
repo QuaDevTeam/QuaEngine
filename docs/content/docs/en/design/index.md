@@ -32,7 +32,6 @@ QuaEngine strictly separates **narrative logic and authoritative state**, **even
 
 - [Dynamic Runtime QPK architecture](/docs/en/design/dynamic-runtime-qpk)
 - [Web resource loading pipeline](/docs/en/design/web-asset-loading)
-- [Native JavaScriptCore runtime](/docs/en/design/native-jsc-runtime)
 - [Native AOT compilation and runtime](/docs/en/design/native-aot-runtime)
 
 ## Rendering and coordinates

@@ -140,7 +140,7 @@
     <rect x="848" y="612" width="188" height="28" rx="12" fill="#3b303a"/>
     <rect x="848" y="628" width="188" height="12" fill="#3b303a"/>
     <text x="942" y="631" text-anchor="middle" font-size="13.5" font-weight="800" fill="#f3acc3">Native</text>
-    <text x="942" y="658" text-anchor="middle" font-size="11.5" font-weight="600" fill="#f6e9ec" font-family="'Nunito Variable', ui-rounded, system-ui, -apple-system, sans-serif">Rust + wgpu + JSC</text>
+    <text x="942" y="658" text-anchor="middle" font-size="11.5" font-weight="600" fill="#f6e9ec" font-family="'Nunito Variable', ui-rounded, system-ui, -apple-system, sans-serif">Rust + wgpu + Hermes</text>
     <text x="942" y="676" text-anchor="middle" font-size="11" fill="#c1b1ba">macOS / Win / Linux</text>
     <text x="942" y="693" text-anchor="middle" font-size="11" fill="#c1b1ba">iOS / Android / C ABI</text>
 

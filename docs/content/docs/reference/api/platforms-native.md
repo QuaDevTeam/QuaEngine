@@ -105,7 +105,7 @@ Native 目标基于 Rust + Hermes + wgpu + QuaUI（`packages/quaui` 子模块）
 - **主要导出**：
   - 兼容性与能力哈希：`checkNativeCompatibility`、`createNativeUiSurfaceCompatibility`、`isCapabilityCompatible`、`createNativeCapabilityManifestPayload`、`createNativeCapabilityManifestHash`。
   - 宿主与产品桥接：`QuaNativeHostApi`、`QuaNativeHostInfo`、`createNativeRendererIntent`、`parseNativeRendererIntentPayload`、`QuaNativeProductBridge`、`createNativeProductBridgeFromBridge`、`createNativeProductBridgeProjectionFrameRequest`。
-  - JSC 沙箱协议：`DEFAULT_NATIVE_JSC_SANDBOX_LIMITS`、`NATIVE_JSC_GAME_STEP_ENGINE_COMMAND_METHODS`、`createNativeJsc*Request`、`assertNativeJsc*Response`、`validateNativeJscEvaluationRequest`。
+  - 脚本桥接协议：`DEFAULT_NATIVE_JS_SANDBOX_LIMITS`、`NATIVE_JS_GAME_STEP_ENGINE_COMMAND_METHODS`、`createNativeJs*Request`、`assertNativeJs*Response`、`validateNativeJsEvaluationRequest`。
   - 目标打包隔离校验：`checkNativeRuntimePackageGuard`、`assertNativeRuntimePackageGuard`、`validateTargetBundleManifest`、`assertTargetBundleManifest`、`validateTargetBootstrap`、`validateExclusiveTargetBootstrap`、`validateOrdinaryPluginListTargetIsolation`、`validateTargetPluginManifest`。
   - `./ui`：`createNativeUiSurfaceCompatibilityFromDocuments`、`createNativeUiSurfaceCompatibilityFromProjection`。
 
@@ -116,7 +116,7 @@ Native 目标基于 Rust + Hermes + wgpu + QuaUI（`packages/quaui` 子模块）
   - 启动引导与适配器：`createNativeEngineBootstrap`、`createNativeRuntimeAdapters`、`createNativeRuntimeTrustPolicy`、`resolveNativeResidentHost`、`createNativeResidentRuntimeAdapters`、`NativeHostPlugin`、`readNativeHostInfo`。
   - 清单与兼容性断言：`assertNativeTargetBootstrap`、`assertNativeTargetBundleManifest`、`checkNativeAppManifestCompatibility`、`checkNativeRendererManifestCompatibility`、`checkNativeRuntimeManifestCompatibility`、`assertNativeRuntimePackageCompatibility`。
   - 帧投影与输入桥接：`createNativeRendererViewProjection`、`createNativeRendererJsonFrameInput`、`createNativeAssetPreloadProjection`、`installNativeProductInput`、`installNativeRendererIntentBridge`、`drainNativeRendererIntentsToPipeline`、`emitNativeRendererIntentToPipeline`、`installNativeSavePreviewCaptureResponder`。
-  - JSC 桥接与动态模块：`createNativeRuntimeModuleLoader`、`createNativeHostJscModuleEvaluator`、`installNativeJscPipelineBridge`、`installNativeJscRendererIntentBridge`、`callNativeJsc*`、`executeNativeJsc*`、`releaseNativeJsc*`。
+  - 脚本桥接与动态模块：`createNativeRuntimeModuleLoader`、`createNativeHostJsModuleEvaluator`、`installNativeJsPipelineBridge`、`installNativeJsRendererIntentBridge`、`callNativeJs*`、`executeNativeJs*`、`releaseNativeJs*`。
 
 ### `@quajs/vite-plugin-native-ui` 与 Native C ABI 1
 

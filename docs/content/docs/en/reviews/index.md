@@ -27,4 +27,4 @@ Each archived review preserves its original language (English or Chinese) along 
 - [2026-09-07: Historical QuickJS execution optimization](/docs/en/reviews/native-quickjs-performance-2026-09-07)
 - [2026-09-05: Native and Web renderer audit](/docs/en/reviews/native-renderer-audit-2026-09-05)
 
-The historical QuickJS benchmarks record the pre-migration baseline for the Rust/wgpu Native target, which now runs on JavaScriptCore. Godot and Unity each use their own Hermes or QuickJS hosts. For the current platform overview and limits, see [Project status](/docs/en/project/status).
+The historical QuickJS benchmarks record the pre-migration baseline for the Rust/wgpu Native target, which later moved to JavaScriptCore and now runs on Hermes. Godot and Unity use the same Hermes version by default and can opt into QuickJS. For the current platform overview and limits, see [Project status](/docs/en/project/status).

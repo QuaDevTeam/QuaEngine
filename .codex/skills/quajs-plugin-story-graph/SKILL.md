@@ -122,7 +122,7 @@ pnpm --filter @quajs/plugin-story-graph build
 
 Run script-compiler/project-inspector tests when story declaration extraction changes.
 
-Package or export changes must also update plugin discovery, Quack compiler imports, Native JavaScriptCore helper registration, demo dependencies, the official package catalog, and docs reference generation. Validate compiled decorators and native helper imports with the public package name.
+Package or export changes must also update plugin discovery, Quack compiler imports, Native script helper registration, demo dependencies, the official package catalog, and docs reference generation. Validate compiled decorators and native helper imports with the public package name.
 
 ## Review Checklist
 

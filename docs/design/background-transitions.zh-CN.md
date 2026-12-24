@@ -81,4 +81,4 @@ Narrator: A line of light moves across the street.
 
 ## 验证
 
-运行 background、animation、render-core、Web/Vue 和原生桥接的测试与类型检查。原生测试覆盖排队图片的取消、着色器编译失败和背景合成。`node scripts/native-render-audit/background-transitions.mjs` 会通过 Web 插件检查真实 Chrome WebGL 像素、延迟资源准备与回滚，再在三个进度点抓取原生 GPU 截图。原生二进制必须启用 `native-window,native-audio-rodio,javascriptcore` 特性构建；`--web-only` 参数会跳过原生截图。GPU 回读证据与操作系统可见窗口验收、宏观帧耗时测量相互独立。
+运行 background、animation、render-core、Web/Vue 和原生桥接的测试与类型检查。原生测试覆盖排队图片的取消、着色器编译失败和背景合成。`node scripts/native-render-audit/background-transitions.mjs` 会通过 Web 插件检查真实 Chrome WebGL 像素、延迟资源准备与回滚，再在三个进度点抓取原生 GPU 截图。原生二进制必须启用 `native-window,native-audio-rodio,hermes-aot` 特性构建；`--web-only` 参数会跳过原生截图。GPU 回读证据与操作系统可见窗口验收、宏观帧耗时测量相互独立。

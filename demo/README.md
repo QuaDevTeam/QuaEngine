@@ -65,7 +65,7 @@ Web 故事与 UI 冒烟回归：先运行 `pnpm --filter demo exec vite preview 
 | `src/game/runtime*.ts`             | 共用插件与 Web 平台适配                                                 |
 | `src/game/ui/`                     | Web / Native 共用的 TSX、QSS、插件皮肤与导航会话                        |
 | `src/game/bootstrap.ts`            | Vue 舞台与共享 QUI Web 适配器接线                                       |
-| `src/targets/native/`              | Native 帧投影、宿主接线与 JavaScriptCore 入口                           |
+| `src/targets/native/`              | Native 帧投影、宿主接线与 Hermes 入口                                   |
 | `src/targets/scene/`               | Cocos/Godot 共用的业务初始化与共享 QUI 接线                            |
 | `src/targets/cocos/`               | Cocos 目标业务入口                                                     |
 | `src/targets/godot/`               | Godot 目标业务入口                                                     |
@@ -125,7 +125,7 @@ pnpm --dir demo test:godot:package
 
 `run:godot` 直接运行游戏，`edit:godot` 打开编辑器。双击 `project.godot` 只打开编辑器；在编辑器中用右上角运行项目按钮启动主场景。`GODOT_BIN` 可指定 Godot 可执行文件，macOS 默认使用 `/Applications/Godot.app/Contents/MacOS/Godot`，Windows/Linux 默认从 PATH 查找 `godot`。
 
-Cocos/Godot 的业务入口共用 `src/targets/scene/main.ts`，引擎、QuaScript 与 QUI/QSS 和 Web 共用。macOS 为首批验证平台；Windows/Linux 的宿主构建路径已实现，仍需在对应系统实测。原生媒体测试读取 QPK 内的确定性夹具，不能替代全剧情、全部分支和主观听感验收。Godot 当前仅支持静态 QPK，不支持动态 Runtime Package；它的 QuickJS 宿主与 JavaScriptCore/wgpu Native 分别构建。接入与导出前提见[Godot 项目指南](../docs/content/docs/platforms/godot.md)，完整 API、现有功能差异和调试入口见 [Godot host 指南](../packages/platform/godot-host/README.md)。
+Cocos/Godot 的业务入口共用 `src/targets/scene/main.ts`，引擎、QuaScript 与 QUI/QSS 和 Web 共用。macOS 为首批验证平台；Windows/Linux 的宿主构建路径已实现，仍需在对应系统实测。原生媒体测试读取 QPK 内的确定性夹具，不能替代全剧情、全部分支和主观听感验收。Godot 当前仅支持静态 QPK，不支持动态 Runtime Package；它的脚本宿主与 wgpu Native 分别构建。接入与导出前提见[Godot 项目指南](../docs/content/docs/platforms/godot.md)，完整 API、现有功能差异和调试入口见 [Godot host 指南](../packages/platform/godot-host/README.md)。
 
 ## 授权与导出声明
 

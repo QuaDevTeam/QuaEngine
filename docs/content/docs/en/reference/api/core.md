@@ -228,7 +228,7 @@ await pipeline.emit('user/advance', { source: 'keyboard' });
 
 | Symbol | Core methods / members | Notes |
 | --- | --- | --- |
-| `Pipeline` | `setTransport(transport)`, `getTransport()`, `addMiddleware(mw)`, `removeMiddleware(mw)`, `clearMiddlewares()`, `use(plugin)`, `on(type, listener)`, `off(type, listener)`, `removeAllListeners(type?)`, `emit(type, payload)`, `receive(event)`, `getEventTypes()`, `getListenerCount(type)` | Supports `'*'` wildcard listeners, async middleware chains, and pluggable `PipelineTransport` implementations (such as worker or JSC bridge transports) |
+| `Pipeline` | `setTransport(transport)`, `getTransport()`, `addMiddleware(mw)`, `removeMiddleware(mw)`, `clearMiddlewares()`, `use(plugin)`, `on(type, listener)`, `off(type, listener)`, `removeAllListeners(type?)`, `emit(type, payload)`, `receive(event)`, `getEventTypes()`, `getListenerCount(type)` | Supports `'*'` wildcard listeners, async middleware chains, and pluggable `PipelineTransport` implementations (such as worker or native script bridge transports) |
 | `LocalPipelineTransport` | `name = 'local'` | Default in-process synchronous dispatch transport |
 | `Middleware<T>` | `constructor(eventTypes?)`, `setup?(pipeline)`, `abstract handle(ctx, next)`, `toFunction()` | Class-based middleware base |
 | `Plugin` | `abstract readonly name`, `abstract setup(pipeline)`, `install(pipeline)` | Pipeline plugin base class |

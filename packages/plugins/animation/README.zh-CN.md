@@ -58,7 +58,7 @@ await animation.playTimeline({
 
 ## WGSL 图层着色器动画
 
-可以直接调用 `animation.playLayerShader(shader, timing)`，也可以将可复用的着色器时间轴交给常规播放 API 执行。打包在工程内的 GameStep 模块可直接导入 `playLayerShaderWithEngine` 并传入 `ctx.engine`；如果是外部 QPK 资源包模块，则需在原生宿主的 `jscHelperModules['@quajs/plugin-animation']` 中注册该函数。原生 wgpu 渲染器会在选中子树绘制完成后对像素进行采样，时间轴负责控制延迟、缓动、播放方向、循环次数、跳转进度、暂停与恢复。
+可以直接调用 `animation.playLayerShader(shader, timing)`，也可以将可复用的着色器时间轴交给常规播放 API 执行。打包在工程内的 GameStep 模块可直接导入 `playLayerShaderWithEngine` 并传入 `ctx.engine`；如果是外部 QPK 资源包模块，则需在原生宿主的 `jsHelperModules['@quajs/plugin-animation']` 中注册该函数。原生 wgpu 渲染器会在选中子树绘制完成后对像素进行采样，时间轴负责控制延迟、缓动、播放方向、循环次数、跳转进度、暂停与恢复。
 
 ```ts
 import { defineLayerShaderAnimation, playTimelineWithEngine } from '@quajs/plugin-animation'
