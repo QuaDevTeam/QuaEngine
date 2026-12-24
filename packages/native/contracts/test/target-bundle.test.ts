@@ -230,15 +230,15 @@ describe('target bundle manifest validation', () => {
   })
 
   it('validates Hermes AOT runtime versions and blocks iOS JIT target bundle manifests fail-closed', () => {
-    expect(isHermesAotRuntimeVersion('hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100')).toBe(true)
-    expect(extractHermesBytecodeVersion('hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100')).toBe(100)
+    expect(isHermesAotRuntimeVersion('hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100')).toBe(true)
+    expect(extractHermesBytecodeVersion('hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100')).toBe(100)
     expect(isHermesAotRuntimeVersion('javascriptcore-macos-system;javascriptcore-c-api-1')).toBe(false)
 
     const validIosAot = validateTargetBundleManifest(targetBundleManifest({
       platform: 'ios',
       nativeRuntime: {
         ...targetBundleManifest().nativeRuntime!,
-        jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100',
+        jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100',
         executionMode: 'aot',
       },
     }))

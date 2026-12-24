@@ -341,7 +341,7 @@ fn rejects_execution_mode_mismatch_against_jsc_and_hermes_aot_hosts() {
     let mut aot_manifest = native_manifest();
     {
         let rt = aot_manifest.native_runtime.as_mut().unwrap();
-        rt.jsc_version = Some("hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100".to_string());
+        rt.jsc_version = Some("hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100".to_string());
         rt.execution_mode = Some("aot".to_string());
     }
     let jsc_err = create_native_startup_host_info_with(
@@ -380,7 +380,7 @@ fn rejects_execution_mode_mismatch_against_jsc_and_hermes_aot_hosts() {
                 .app_version(config.version)
                 .build_number(config.build_number)
                 .renderer_version(env!("CARGO_PKG_VERSION"))
-                .jsc_version("hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100")
+                .jsc_version("hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100")
                 .execution_mode(Some("aot"))
                 .native_runtime_version(env!("CARGO_PKG_VERSION"))
                 .asset_adapter_version(env!("CARGO_PKG_VERSION"))

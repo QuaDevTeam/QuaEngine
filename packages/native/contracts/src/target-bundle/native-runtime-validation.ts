@@ -38,7 +38,7 @@ export const NATIVE_HERMES_HBC_TAG_PREFIX = 'hbc-'
 
 /**
  * Extracts the pinned Hermes Bytecode version (e.g. `100`) from a Hermes
- * AOT runtime descriptor (`"hermes-static-<commit>;hermes-aot-c-api-3;hbc-100"`).
+ * AOT runtime descriptor (`"hermes-static-<commit>;hermes-aot-c-api-4;hbc-100"`).
  */
 export function extractHermesBytecodeVersion(version: string): number | undefined {
   if (!version || version.trim() !== version || /\s/u.test(version))

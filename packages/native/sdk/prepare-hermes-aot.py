@@ -75,6 +75,9 @@ COMMON_CMAKE_FLAGS = [
     "-DHERMES_BUILD_SHARED_JSI=OFF",
     # Report a full JS heap to the shim as an error instead of aborting the game process.
     "-DHERMESVM_EXCEPTION_ON_OOM=ON",
+    # Sort, format dates and change case with Hermes's own tables. The other backends ask the
+    # OS, so results would depend on the device and its language. Android's also needs fbjni.
+    "-DHERMES_UNICODE_LITE=ON",
 ]
 
 
@@ -167,9 +170,6 @@ def target_cmake_flags(target: str, pin: dict, import_compilers: Path | None, nd
             "-DANDROID_ABI=arm64-v8a",
             f"-DANDROID_PLATFORM=android-{pin['androidMinSdk']}",
             "-DHERMES_IS_MOBILE_BUILD=ON",
-            # The default Android backend calls java.text through fbjni, which a
-            # NativeActivity game does not ship. Use Hermes's built-in tables.
-            "-DHERMES_UNICODE_LITE=ON",
         ])
     elif target in ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"):
         if not sys.platform.startswith("linux"):

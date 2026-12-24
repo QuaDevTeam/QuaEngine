@@ -254,7 +254,7 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
       ...baseHostInfo,
       runtime: {
         ...baseHostInfo.runtime,
-        jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100',
+        jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100',
         executionMode: 'aot' as const,
       },
     }

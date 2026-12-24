@@ -306,3 +306,28 @@ fn refuses_a_program_built_for_the_other_engine() {
     let error = SceneVm::start(program, []).err().unwrap();
     assert!(error.contains("bytecode"), "{error}");
 }
+
+/// Hermes brings its own Unicode tables. The language and version of the system must not change
+/// how a game sorts names or prints dates, so every platform has to give these results.
+#[cfg(feature = "hermes")]
+#[test]
+fn text_functions_do_not_depend_on_the_system() {
+    let lines = run(r#"
+        const words = ['zebra', 'Äpfel', 'apple', 'Zoo', 'éclair', '日本', 'あい', 'アイ', '한국', 'ÅNGSTRÖM', 'a-b', 'ab', '10', '9'];
+        log(words.sort((a, b) => a.localeCompare(b)).join(' '));
+        log(['İI'.toLocaleLowerCase('tr'), 'straße i'.toLocaleUpperCase('tr'), 'ΑΣ'.toLowerCase()].join(' '));
+        log(['ﬁ'.normalize('NFKC'), 'é'.normalize('NFD').length, 'ｶﾞ'.normalize('NFKC')].join(' '));
+        log(new Date(2026, 11, 24, 20, 5).toLocaleString('de').replace(/\s/g, ' '));
+        log((1234567.891).toLocaleString('de'));
+    "#);
+    assert_eq!(
+        lines,
+        [
+            "10 9 a-b ab ÅNGSTRÖM Äpfel apple éclair zebra Zoo 한국 あい アイ 日本",
+            "i̇i STRASSE I ας",
+            "fi 2 ガ",
+            "Dec 24, 2026, 8:05:00 PM",
+            "1234567.891",
+        ]
+    );
+}

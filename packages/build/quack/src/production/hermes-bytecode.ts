@@ -10,7 +10,7 @@ import { buildProductionVite } from './vite'
 export const HERMES_AOT_PIN = {
   commit: 'd660d29e6a5cf6b861ccdae196684a9a4dea98af',
   hbcVersion: 100,
-  runtimeVersion: 'hermes-static-d660d29e;hermes-aot-c-api-3;hbc-100',
+  runtimeVersion: 'hermes-static-d660d29e;hermes-aot-c-api-4;hbc-100',
   sourceArchiveSha256: 'ba26ab2c6ed61fcc5513b7fe34786bb39ad03a62373621ae18143c8239b05244',
 }
 
