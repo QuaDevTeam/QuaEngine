@@ -55,4 +55,4 @@ The child page checks the configured exact parent origins and `event.source`; th
 
 ## Validation
 
-Run package builds, typechecks, and tests across `@quajs/plugin-embedded`, `@quajs/quack`, `@quajs/renderer-scene`, and target hosts. Rust `cargo fmt`/`test`/`clippy` and the protocol-smoke example exercise real QuickJS; browser, Godot, and Creator Web fixtures verify the parent boundary (recording drawing bridges do not replace real Unity C# compilation, Player/IL2CPP, or device testing). For the full integration workflow, see [Exported module integration](../../../docs/content/docs/guides/exported-module.md).
+Run package builds, typechecks, and tests across `@quajs/plugin-embedded`, `@quajs/quack`, `@quajs/renderer-scene`, and target hosts. Rust `cargo fmt`/`test`/`clippy` and the protocol-smoke example run the real native plugin; browser, Godot, and Creator Web fixtures verify the parent boundary (recording drawing bridges do not replace real Unity C# compilation, Player/IL2CPP, or device testing). For the full integration workflow, see [Exported module integration](../../../docs/content/docs/guides/exported-module.md).

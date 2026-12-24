@@ -14,7 +14,7 @@ pnpm dev:native
 pnpm native:e2e
 ```
 
-These commands enable the JavaScriptCore feature automatically. The legacy QuickJS path on the Native target has been removed; after upgrading the host, regenerate native JS, QPK bundles, and `target-bundle-manifest.json`. The [Godot target](/docs/en/platforms/godot) and [Unity target](/docs/en/platforms/unity) use their own standalone QuickJS hosts and are not part of that migration.
+These commands enable the JavaScriptCore feature automatically. The legacy QuickJS path on the Native target has been removed; after upgrading the host, regenerate native JS, QPK bundles, and `target-bundle-manifest.json`. The [Godot target](/docs/en/platforms/godot) and [Unity target](/docs/en/platforms/unity) use their own Hermes or QuickJS hosts and are not part of that migration.
 
 ## Desktop and mobile dependencies
 

@@ -6,13 +6,13 @@ order: 4
 
 ## 运行时结构
 
-Godot 是独立的 `godot-core` 目标：由 Rust GDExtension 内置的 QuickJS 执行引擎和剧情 JavaScript，Godot 节点负责把共享场景投影画到屏幕上。运行时不需要 Node 服务、浏览器或 WebView，它和基于 JavaScriptCore + wgpu 的 [Native 目标](/docs/platforms/native) 分开构建。
+Godot 是独立的 `godot-core` 目标：由 Rust GDExtension 中的 [Hermes 或 QuickJS](#选择-javascript-引擎) 执行引擎和剧情 JavaScript，Godot 节点负责把共享场景投影画到屏幕上。运行时不需要 Node 服务、浏览器或 WebView，它和基于 JavaScriptCore + wgpu 的 [Native 目标](/docs/platforms/native) 分开构建。
 
 `@quajs/renderer-scene` 和 `@quajs/scene-host` 提供 Cocos、Godot 与 Unity 共用的投影和宿主契约；`@quajs/renderer-godot` 是薄适配层，`@quajs/godot-host` 则具体实现 Godot 的资源读取、输入、媒体和持久化。故事状态依然归引擎和 store，玩家意图通过 pipeline 传回引擎。
 
 ## 先运行仓库 Demo
 
-开始前请准备好 Godot **4.7**、Rust/Cargo 以及 C 编译器。GDExtension 基于 4.7 API 编译并声明最低要求 4.7；后续 4.x 小版本更新需要回归测试，目前不支持 Godot 5，详见 [宿主版本与兼容性](/docs/platforms/compatibility)。如果需要转换视频，还要准备带 **libtheora/libvorbis** 的 FFmpeg（在 macOS 上可通过 Homebrew 安装 `ffmpeg-full`，Demo 构建脚本会自动优先选用它）。
+开始前请准备好 Godot **4.7**、Rust/Cargo 以及 C 编译器。在 macOS 上还需要[构建一次 Hermes SDK](#选择-javascript-引擎)。GDExtension 基于 4.7 API 编译并声明最低要求 4.7；后续 4.x 小版本更新需要回归测试，目前不支持 Godot 5，详见 [宿主版本与兼容性](/docs/platforms/compatibility)。如果需要转换视频，还要准备带 **libtheora/libvorbis** 的 FFmpeg（在 macOS 上可通过 Homebrew 安装 `ffmpeg-full`，Demo 构建脚本会自动优先选用它）。
 
 在仓库根目录执行：
 
@@ -70,9 +70,40 @@ godot --path dist/godot/workspace
 
 生成器会先在暂存目录中准备 QPK、JavaScript、动态库与清单，全部成功后再替换带生成标记的输出目录；构建失败时会保留上一次的结果，并拒绝覆盖作者自己的源码目录。因为每次成功重建都会替换整个输出目录，建议把剧情、界面和资源改动都留在 QuaEngine 源工程里，改完重新生成即可。
 
+## 选择 JavaScript 引擎
+
+`build.jsEngine` 决定用什么引擎运行游戏的 JavaScript：
+
+| 取值 | 工程包含 | 适用场景 |
+| --- | --- | --- |
+| `hermes` | `qua/runtime.hbc` 字节码 | 脚本更快，目前仅在 macOS arm64 上测试过 |
+| `quickjs` | `qua/runtime.js` JavaScript | 调试，以及需要在其他系统上重新构建的工程 |
+| `auto`（默认） | macOS 上使用 Hermes，其他系统使用 QuickJS | 大多数项目 |
+
+Hermes 需要 SDK。每台电脑构建一次，QuaEngine 更新 Hermes 版本后需要重新构建，大约需要十分钟：
+
+```sh
+python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
+```
+
+缺少 SDK 时构建会停止，并提示执行上述命令或设置 `jsEngine: quickjs`。
+
+以下是 Demo 发布构建推进 12 步剧情的结果，测试机为 M5 Max，当时还有其他负载：
+
+| | Hermes | QuickJS |
+| --- | --- | --- |
+| 最近 600 帧的脚本耗时 | 326–372 ms | 550–658 ms |
+| 用满 4 ms 脚本预算的帧数 | 34–39 | 75–93 |
+| 启动到标题画面 | 1.9–2.3 s | 2.1–2.2 s |
+| 内存 | 1.6 GB | 1.4 GB |
+
+- **错误信息。** Hermes 的错误只包含函数名，没有源码行号。调试时请改用 `quickjs`。
+- **重新构建 addon。** Hermes 工程内置生成时所在系统的 Hermes 库，约 12 MB。要支持其他系统，请在该系统上重新生成工程，或使用 `quickjs`。
+- **信任。** Hermes 不校验字节码。请像对待旁边的原生库一样对待 `runtime.hbc`。
+
 ## 嵌入已有 Godot 工程
 
-如果要把剧情作为子模块放进已有的 Godot 游戏，请把生成的 addon、QPK/JS 和目标清单复制到父工程指定目录下，保留父工程原本的源码和 `ProjectSettings`（切勿把 `projectDir` 直接指向父工程）。接着把 `host.gd` 挂到父工程的某个 `Control` 区域，并在加入场景树前做好配置：
+如果要把剧情作为子模块放进已有的 Godot 游戏，请把生成的 addon、`qua/` 目录和目标清单复制到父工程指定目录下，保留父工程原本的源码和 `ProjectSettings`（切勿把 `projectDir` 直接指向父工程）。接着把 `host.gd` 挂到父工程的某个 `Control` 区域，并在加入场景树前做好配置：
 
 ```gdscript
 var module = preload("res://addons/quaengine/host.gd").new()
@@ -90,7 +121,7 @@ module.start_module()
 module.stop_module()
 ```
 
-注意保持 addon 位于 `res://addons/quaengine`，并将 `qua/` 目录与目标清单放到 `content_root` 下面。嵌入模式下必须设置 `storage_namespace`，每个挂载控件会运行在独立的 QuickJS VM 中。宿主会自动适配父 `Control` 的尺寸并局限焦点到该区域内，音频也会走模块自己的独立总线；关闭模块既不会退出父工程，也不会篡改父工程的帧率或 Master 音量。至于节点隐藏时是否暂停后台运行，则由父工程自己决定。由于主线程停机采用延迟清理机制，调用 `stop_module()` 后请等待 `module_closed` 信号再移除父节点。
+注意保持 addon 位于 `res://addons/quaengine`，并将 `qua/` 目录与目标清单放到 `content_root` 下面。嵌入模式下必须设置 `storage_namespace`，每个挂载控件会运行在独立的 JavaScript VM 中。宿主会自动适配父 `Control` 的尺寸并局限焦点到该区域内，音频也会走模块自己的独立总线；关闭模块既不会退出父工程，也不会篡改父工程的帧率或 Master 音量。至于节点隐藏时是否暂停后台运行，则由父工程自己决定。由于主线程停机采用延迟清理机制，调用 `stop_module()` 后请等待 `module_closed` 信号再移除父节点。
 
 在仓库里执行 `pnpm --dir demo test:godot:embedding` 会在真实窗口中同时跑两个独立的 VM，检查父容器尺寸适配、存储隔离、关闭重启、兄弟模块互不干扰、作者节点保留以及父工程音频和帧率不变，结果记录在 `demo/.generated/godot-embedding-smoke`。
 

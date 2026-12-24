@@ -28,7 +28,7 @@ order: 7
 
 检查 `target-bundle-manifest.json` 里的 `javascriptcore` 标识、`jscVersion`、签名宿主和模块元数据是否与当前二进制一致。升级后清理并重新生成受影响的构建产物，不要再试图接回已移除的 QuickJS 路径。
 
-Godot 使用另一套独立的 GDExtension + QuickJS 宿主，遇到问题时核对当前操作系统和架构对应的动态库、静态 QPK 哈希以及 `target-bundle-manifest.json`，不要套用 Native 的 JSC 配置。项目生成和已知差异见[Godot 独立项目](/docs/platforms/godot)。
+Godot 使用另一套独立的 GDExtension 宿主（Hermes 或 QuickJS），遇到问题时核对当前操作系统和架构对应的动态库、静态 QPK 哈希以及 `target-bundle-manifest.json`，不要套用 Native 的 JSC 配置。项目生成和已知差异见[Godot 独立项目](/docs/platforms/godot)。
 
 ## 安装依赖时被安全策略拦截
 

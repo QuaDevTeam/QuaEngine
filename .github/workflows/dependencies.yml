@@ -51,6 +51,8 @@ jobs:
             lockfile: packages/platform/godot-host/runtime/Cargo.lock
           - name: unity
             lockfile: packages/platform/unity-host/runtime/Cargo.lock
+          - name: scene-vm
+            lockfile: packages/platform/scene-runtime/native/Cargo.lock
     steps:
       - uses: actions/checkout@v6.0.2
       - name: Install pinned RustSec auditor

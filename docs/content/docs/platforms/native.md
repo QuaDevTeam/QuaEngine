@@ -14,7 +14,7 @@ pnpm dev:native
 pnpm native:e2e
 ```
 
-上述仓库命令会自动开启 JavaScriptCore 特性。Native 目标原先使用的 QuickJS 路径已经彻底移除，升级宿主后请重新生成原生 JS、QPK 以及 `target-bundle-manifest.json`。[Godot 目标](/docs/platforms/godot) 与 [Unity 目标](/docs/platforms/unity)使用各自独立的 QuickJS 宿主，不在这条迁移路径上。
+上述仓库命令会自动开启 JavaScriptCore 特性。Native 目标原先使用的 QuickJS 路径已经彻底移除，升级宿主后请重新生成原生 JS、QPK 以及 `target-bundle-manifest.json`。[Godot 目标](/docs/platforms/godot) 与 [Unity 目标](/docs/platforms/unity)使用各自独立的 Hermes 或 QuickJS 宿主，不在这条迁移路径上。
 
 ## 桌面与移动平台依赖
 

@@ -57,8 +57,8 @@ pnpm run project:doctor
 
 Cocos 配置需要提供 `creatorVersion`、`projectDir`、`platforms` 和 `build.entry`，其中业务入口导出 `bootstrap(services)`。注意区分两条命令：`quack project sync --target cocos` 只更新平台配置和图标，而 `quack project build --target cocos --all` 才会生成可独立打开的完整 Creator 工作区。Hybrid 媒体、静态资源与 Demo 配置详见[Cocos 与 Creator 工作区](/docs/platforms/cocos)。
 
-Godot 配置写在 `targets.godot` 下，至少需要指定 `build.entry`；可按需配置 `projectDir`、`layout`、`build.viteConfig`、`build.profile`（`debug` 或 `release`）以及 `assetTarget`。执行 `quack project build --target godot --all` 会生成本机 GDExtension、打包后的 JS、QPK 资源和完整 Godot 工程。该目标使用独立的 `godot-core-resolver`，目前仅支持构建时静态 QPK，详细配置和前提条件见[Godot 独立项目](/docs/platforms/godot)。
+Godot 配置写在 `targets.godot` 下，至少需要指定 `build.entry`；可按需配置 `projectDir`、`layout`、`build.viteConfig`、`build.profile`（`debug` 或 `release`）、[`build.jsEngine`](/docs/platforms/godot#选择-javascript-引擎)（`auto`、`hermes` 或 `quickjs`）以及 `assetTarget`。执行 `quack project build --target godot --all` 会生成本机 GDExtension、编译后的游戏程序、QPK 资源和完整 Godot 工程。该目标使用独立的 `godot-core-resolver`，目前仅支持构建时静态 QPK，详细配置和前提条件见[Godot 独立项目](/docs/platforms/godot)。
 
-Unity 配置写在 `targets.unity` 下，需提供稳定的 `editorVersion`（`6000.3.NfN`）与 `build.entry`；执行 `quack project build --target unity --all` 会生成独立工程与本地 UPM 嵌入包，详见[Unity 适配与嵌入](/docs/platforms/unity)。
+Unity 配置写在 `targets.unity` 下，需提供稳定的 `editorVersion`（`6000.3.NfN`）与 `build.entry`，同样支持 `build.jsEngine`；执行 `quack project build --target unity --all` 会生成独立工程与本地 UPM 嵌入包，详见[Unity 适配与嵌入](/docs/platforms/unity)。
 
 完整字段与构建 API 见[Quack 参考](/docs/reference/quack)与[编译、打包与工具链 API](/docs/reference/api/tooling)，目标原则见[平台概览](/docs/platforms)。

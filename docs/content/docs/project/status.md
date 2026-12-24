@@ -11,8 +11,8 @@ order: 1
 | 叙事与状态        | 场景、可恢复场景栈（`@PushScene` / `@PopScene` / `@GotoScene`）、对白、选择、角色、检查点、存读档、故事图与章节选择                                                                |
 | Web               | 共用 DOM/WebAudio 运行时、逻辑舞台适配，以及 Vue、React、Svelte 适配器                                                                                                             |
 | Cocos             | 生成独立 Creator 3.8.8 工作区、共享 QuaUI（QUI/TSX）、动态角色投影与 QuaLix 解码、Web/macOS 构建、持久化与媒体投影；通用 Host 对不支持的能力自动回退或告警并忽略                   |
-| Godot             | Godot 4.7.x 独立项目、GDExtension/QuickJS、共享场景投影、QuaUI、动态节点与 QuaLix 播放、持久化；仅支持构建时静态 QPK                                                               |
-| Unity（初始适配） | Unity 6.3 LTS（6000.3.28f1）工程与 UPM 嵌入包、QuickJS VM、共享场景投影、动态节点绑定与 QuaLix 帧解码；待真实 Editor 与 Player 验收                                                |
+| Godot             | Godot 4.7.x 独立项目、GDExtension（Hermes 或 QuickJS）、共享场景投影、QuaUI、动态节点与 QuaLix 播放、持久化；仅支持构建时静态 QPK                                                               |
+| Unity（初始适配） | Unity 6.3 LTS（6000.3.28f1）工程与 UPM 嵌入包、Hermes 或 QuickJS VM、共享场景投影、动态节点绑定与 QuaLix 帧解码；待真实 Editor 与 Player 验收                                                |
 | Native            | Rust + JavaScriptCore + wgpu + 独立 QuaUI 子模块，支持 MP4/QuaLix 背景视频、着色器图层合成、按需加载验证包、HDR/240 Hz 显示与 iOS/Android 移动构建                                 |
 | 共享生态组件      | **QuaUI**（TSX/QUI 与 QSS 跨平台界面）、**QuaAudio**（`.qaa`/`.qaab` 频谱无损与空间 VBR 音频编解码及固实音库）、**QuaLix**（`.qlx` 无损 RGBA / VBR / CBR / HDR10 游戏视频）        |
 | 嵌入模块导出      | `--embedded` 统一导出 Web、Godot、Creator、Unity 及 macOS Native C ABI 1 剧情子模块与业务协议                                                                                      |
@@ -47,13 +47,13 @@ order: 1
 
 ## Godot 接入
 
-Quack 可以从同一份 Demo 源码直接生成独立的 Godot 4.7 项目。剧情 JS 在 Rust GDExtension 内的 QuickJS 中执行，Godot 节点通过共享 scene renderer 绘制 QuaUI（QUI/TSX、QSS）、角色、对白、选择与媒体，运行时不依赖 Node 服务、WebView 或源码目录。配置和启动方式见 [Godot 独立项目](/docs/platforms/godot)。
+Quack 可以从同一份 Demo 源码直接生成独立的 Godot 4.7 项目。剧情 JS 在 Rust GDExtension 内的 Hermes 或 QuickJS 中执行，Godot 节点通过共享 scene renderer 绘制 QuaUI（QUI/TSX、QSS）、角色、对白、选择与媒体，运行时不依赖 Node 服务、WebView 或源码目录。配置和启动方式见 [Godot 独立项目](/docs/platforms/godot)。
 
 目前 macOS 已作为首批平台完成实测；Windows 与 Linux 的原生构建路径已经就绪，但还需要在对应系统上实际验证。仓库里的媒体夹具和独立打包测试能验证基础解码和篡改拒绝，不过不能代替全剧情流程测试和主观听音。Godot 目前仅支持构建时静态 QPK，且参数化音频 EQ、非 `normal` 混合、图片阴影与部分富文本样式和 Web 端仍有差异，详见 [Godot Host 参考](/docs/reference/godot-host)。
 
 ## Native 运行时变化
 
-Rust/wgpu Native 端的常驻宿主和动态 QPK 执行已迁至 JavaScriptCore，旧的 QuickJS 依赖和兼容别名已移除（Godot 与 Unity 使用各自独立的 QuickJS 宿主，不受影响）。macOS 实测已覆盖真实模块加载、异步执行、包卸载以及 Demo 完整流程，详见 [迁移验证报告](/docs/reviews/native-jsc-migration-2026-09-21)。
+Rust/wgpu Native 端的常驻宿主和动态 QPK 执行已迁至 JavaScriptCore，旧的 QuickJS 依赖和兼容别名已移除（Godot 与 Unity 使用各自独立的 Hermes 或 QuickJS 宿主，不受影响）。macOS 实测已覆盖真实模块加载、异步执行、包卸载以及 Demo 完整流程，详见 [迁移验证报告](/docs/reviews/native-jsc-migration-2026-09-21)。
 
 报告里的桥接基准数据只反映固定测试负载下的调用开销，不能直接推算实际游戏的帧率；Windows 交叉编译检查也不能替代真实的 Windows 可执行文件运行，移动端 iOS/Android 发布包同样需要真机实测。
 

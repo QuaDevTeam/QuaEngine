@@ -1,12 +1,12 @@
 # QuaEngine on Godot
 
-Generate a native Godot 4.7 project from the same engine, QuaScript, QPK assets and product UI used by Web. QuickJS runs platform-neutral JavaScript in a Rust GDExtension; Godot draws the shared scene renderer's projections. Runtime needs neither a browser nor Node.
+Generate a native Godot 4.7 project from the same engine, QuaScript, QPK assets and product UI used by Web. Hermes or QuickJS runs platform-neutral JavaScript in a Rust GDExtension; Godot draws the shared scene renderer's projections. Runtime needs neither a browser nor Node.
 
 Start with the Chinese [Godot project guide](../../../docs/content/docs/platforms/godot.md). This target is separate from the JavaScriptCore/wgpu Native runtime. Shared projection and host contracts live in [renderer-scene](../../render/scene/README.md) and [scene-host](../scene-host/README.md); the thin adapter is [renderer-godot](../../render/godot/README.md).
 
 ## Build the demo
 
-Install Godot 4.7+, Rust/Cargo and a C compiler. Video conversion requires FFmpeg with libtheora/libvorbis (macOS: `brew install ffmpeg-full`). Build the workspace packages, then:
+Install Godot 4.7+, Rust/Cargo and a C compiler. On macOS, also build the Hermes SDK once or set `build.jsEngine: quickjs`; see [Choose the JavaScript engine](https://quaengine.com/docs/en/platforms/godot/#choose-the-javascript-engine). Video conversion requires FFmpeg with libtheora/libvorbis (macOS: `brew install ffmpeg-full`). Build the workspace packages, then:
 
 ```sh
 pnpm exec turbo run build --filter=demo^...
@@ -50,7 +50,7 @@ The business entry exports `async bootstrap(services)`. Services include `host`,
 
 QUI selects open a themed option list with pointer selection, arrow-key navigation and Escape cancellation. Hover clears when the pointer leaves the stage or the window loses focus. Choices can supply `choiceStyles.normal/hover` in transient node metadata. Fonts use hinted, oversampled rasterization for compact CJK UI and preserve authored line boxes.
 
-The engine's frame-rate setting drives Godot's frame limit. QuickJS yields between promise jobs after a 4 ms per-frame budget; a single synchronous job still runs to completion. The C interpreter is optimized even in debug builds, while native debug symbols/checks remain available. Character nodes and textures survive unrelated dialogue/UI updates, and presence fades change opacity without decoding sprites again. Debug snapshots report both frame intervals and script timings, so static FPS, story-load stalls and display throttling can be assessed separately.
+The engine's frame-rate setting drives Godot's frame limit. Both JavaScript engines yield between promise jobs after a 4 ms per-frame budget; a single synchronous job still runs to completion. The engines are optimized even in debug builds, while native debug symbols/checks remain available. Character nodes and textures survive unrelated dialogue/UI updates, and presence fades change opacity without decoding sprites again. Debug snapshots report both frame intervals and script timings, so static FPS, story-load stalls and display throttling can be assessed separately.
 
 ## Services and remaining differences
 

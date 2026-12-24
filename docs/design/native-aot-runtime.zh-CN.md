@@ -56,7 +56,7 @@
 
 ### 工具链
 
-[`aot-hermes.json`](../../packages/native/crates/quajs_native_runtime/aot-hermes.json) 固定了 Hermes 的提交、源码哈希和字节码版本。每台机器需要构建一次 SDK，固定版本变化后需要重新构建：
+[`aot-hermes.json`](../../packages/native/crates/quajs_hermes/aot-hermes.json) 固定了 Hermes 的提交、源码哈希和字节码版本。每台机器需要构建一次 SDK，固定版本变化后需要重新构建：
 
 ```sh
 python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot --targets aarch64-apple-darwin aarch64-apple-ios
@@ -64,8 +64,11 @@ python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot --targets aa
 
 移动端发布同样需要宿主机切片，因为 Quack 会运行一次宿主机构建来读取运行时元数据。Quack 会在编译前列出所有缺失的切片。Quack 和 `build.rs` 都会校验 SDK 哈希。可用 `QUA_HERMES_AOT_SDK_DIR` 指定其他位置。
 
+该 SDK 与标准 Hermes 构建有以下不同：
+
 - 达到堆上限时抛出错误，而不是中止进程（`HERMESVM_EXCEPTION_ON_OOM`）。
 - Android 使用 Hermes 内置的 Unicode 表，因为默认后端需要 `fbjni` 和 Java 类，而 NativeActivity 游戏不包含它们。因此 Android 上的日期、排序和大小写转换不跟随设备语言。
+- `drainMicrotasks(n)` 执行 `n` 个 Promise 任务后停止。原版 Hermes 会忽略这个上限，而 Godot 和 Unity 需要用它把很长的任务链分摊到多帧。
 
 ## 执行策略
 
@@ -98,7 +101,7 @@ targets:
 - **原地读取字节码。** Hermes 直接从可执行文件读取嵌入的应用，由操作系统按需换入。
 - **微任务。** 每次宿主调用返回前，shim 都会清空微任务队列。
 - **执行时限。** `maxExecutionTimeMs` 使用 Hermes 的公开时限 API。Hermes 只在带中断检查的字节码中检查时限，因此在原生代码中到期的时限会保持挂起。shim 会在每次限时调用后运行一个小探针将其清除，否则它会中断下一次调用。
-- **堆上限。** 默认 1 GiB。达到上限时当前调用失败，该运行时不再可用，进程继续运行。
+- **堆上限。** 默认 1 GiB。达到上限时当前调用失败，该运行时不再可用，进程继续运行。Hermes 不知道从 Rust 收到的缓冲区有多大，因此由 [`qua_hermes.h`](../../packages/native/crates/quajs_hermes/include/qua_hermes.h) 中的 `array_buffer` 上报大小，否则已丢弃的资源包和图片会一直留在内存中。
 - **管线监听器。** 监听器可以等待立即完成的异步操作。如果监听器挂起（例如等待 `waitFor`），会以 `unsupportedStepContextCommand` 失败，与 JavaScriptCore 一致。
 - **缺少的内置对象。** 该 Hermes 构建没有 `Intl`、`eval` 和 `Function` 构造器。prelude 提供 UTF-8 的 `TextEncoder` 与 `TextDecoder`。`@quajs/render-core` 的 `splitGraphemes` 会退回到正则匹配，打字机效果不会拆开表情符号或组合字符。
 
@@ -166,10 +169,18 @@ await game.loadRuntimePackage(`https://packages.example.com/${index.event}`)
 - **权限。** 只有列表不为空时，Quack 才会添加 Android 的 `INTERNET` 权限和 Mac App Store 的网络权限。自定义的 macOS entitlements 文件需要自行包含 `com.apple.security.network.client`。
 - **iOS 备份。** 保存的包会计入玩家的设备备份。
 
+## Godot 与 Unity
+
+这两个宿主可以用同样的字节码替代 QuickJS，由 [`build.jsEngine`](../content/docs/platforms/godot.md#选择-javascript-引擎) 选择引擎。
+
+- **共用一个 VM crate。** [`quajs_scene_vm`](../../packages/platform/scene-runtime/native) 为两个宿主提供同一套 API，可使用任一引擎，并用同一套测试覆盖两者。[`quajs_hermes`](../../packages/native/crates/quajs_hermes) 保存固定版本、SDK 校验和链接逻辑，Native 也使用它。
+- **帧预算。** 每帧最多用 4 ms 执行 Promise 任务，其余留到下一帧。这依赖修改后的 SDK 提供的任务数上限。
+- **没有执行时间限制。** 这些宿主不会中断 JavaScript，因此字节码不包含中断检查。
+- **信任。** 游戏程序与旁边的原生库具有相同的信任级别。两个宿主仍然拒绝运行时 QPK。
+
 ## 其他目标
 
 | 目标 | 适用性 |
 | --- | --- |
-| Godot、Unity | 适合用同样的字节码替换 QuickJS，尚未实现。 |
 | Web、Cocos | 不适用，JavaScript 引擎由平台提供。 |
 | 主机平台 | 适合使用字节码，但需要各平台 SDK，尚未评估。 |

@@ -28,7 +28,7 @@ The logical stage scales proportionally at a fixed aspect ratio, so horizontal o
 
 Check that `javascriptcore`, `jscVersion`, signing host, and module metadata in `target-bundle-manifest.json` match the current native binary. Clean and regenerate affected build outputs after an upgrade rather than re-enabling the removed QuickJS path.
 
-Godot uses a separate GDExtension + QuickJS host. Troubleshoot Godot builds by verifying the host OS/architecture dynamic library, static QPK hashes, and `target-bundle-manifest.json` instead of Native JSC metadata; see [Godot standalone projects](/docs/en/platforms/godot).
+Godot uses a separate GDExtension host with Hermes or QuickJS. Troubleshoot Godot builds by verifying the host OS/architecture dynamic library, static QPK hashes, and `target-bundle-manifest.json` instead of Native JSC metadata; see [Godot standalone projects](/docs/en/platforms/godot).
 
 ## Dependency installation blocked by security policies
 

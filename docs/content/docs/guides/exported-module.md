@@ -214,4 +214,4 @@ targets:
 
 `result.outcome` 的形态为 `completed`（带 `value`）、`cancelled`（带 `reason`）或 `error`（带 `code` 与 `message`）。父工程在发放奖励或处理支付前，务必核对 `sessionId` 和业务结果版本并做幂等控制，防止重放、读档或重试时重复发奖。如果清理过程失败，还会额外产生 error 消息，不要把这种情况当成正常关闭。
 
-仓库里的消费者测试已覆盖 Web、Godot、Creator 和 Unity 的导出流程、目标隔离、文件哈希以及真实 QuickJS 结果往返；`demo/scripts/embedded-module-smoke.mjs <四目标模块父目录>` 会用真实浏览器和 Godot 验证完成、取消、持久化报错、初始化期间关闭以及父工程继续运行；Creator 另有 `demo/scripts/cocos-embedding-smoke.mjs <cocos模块目录>` 验证 Web 结果与输入释放；Native 库则由 `native-embedded-project.test.ts` 验证真实 JSC 与跨进程存档，设置 `QUA_NATIVE_VISUAL_SMOKE=1` 还能拉起真实的 Cocoa 父窗口做视觉验证。最终集成到父工程后，仍需按[集成交付验收清单](/docs/guides/embedding#集成交付验收)走一遍真机实测。
+仓库里的消费者测试已覆盖 Web、Godot、Creator 和 Unity 的导出流程、目标隔离、文件哈希以及真实原生插件中的结果往返；`demo/scripts/embedded-module-smoke.mjs <四目标模块父目录>` 会用真实浏览器和 Godot 验证完成、取消、持久化报错、初始化期间关闭以及父工程继续运行；Creator 另有 `demo/scripts/cocos-embedding-smoke.mjs <cocos模块目录>` 验证 Web 结果与输入释放；Native 库则由 `native-embedded-project.test.ts` 验证真实 JSC 与跨进程存档，设置 `QUA_NATIVE_VISUAL_SMOKE=1` 还能拉起真实的 Cocoa 父窗口做视觉验证。最终集成到父工程后，仍需按[集成交付验收清单](/docs/guides/embedding#集成交付验收)走一遍真机实测。

@@ -1,10 +1,10 @@
 # @quajs/unity-host
 
-面向 Unity **6.3 LTS** 的初期宿主实现，提供组件级隔离的 QuickJS 虚拟机、限定作用域的 uGUI 投影、静态 QPK 资源包以及按命名空间隔离的文件持久化。`@quajs/renderer-unity` 复用 `@quajs/renderer-scene`，`@quajs/scene-runtime` 则与 Godot 共享虚拟机适配器、资源租约、有序输入及强类型文件存储。
+面向 Unity **6.3 LTS** 的初期宿主实现，提供组件级隔离的 JavaScript 虚拟机（Hermes 或 QuickJS）、限定作用域的 uGUI 投影、静态 QPK 资源包以及按命名空间隔离的文件持久化。`@quajs/renderer-unity` 复用 `@quajs/renderer-scene`，`@quajs/scene-runtime` 则与 Godot 共享虚拟机适配器、资源租约、有序输入及强类型文件存储。
 
 ## 构建与兼容性
 
-环境要求：Node.js 22.12+、pnpm 12.3.4、Rust/Cargo 与 C 编译器。在项目配置中设置 `targets.unity.build.entry`（导出 `async bootstrap(services)`），按需配置 `build.viteConfig`、`build.profile`、`layout`、`projectDir` 及精确的 `editorVersion`（默认为 **6000.3.28f1**；支持其他 `6000.3` 正式补丁版本，拒绝其他大版本及预览版）。
+环境要求：Node.js 22.12+、pnpm 12.3.4、Rust/Cargo 与 C 编译器。在 macOS 上还需要构建一次 Hermes SDK，或设置 `build.jsEngine: quickjs`，参见[选择 JavaScript 引擎](https://quaengine.com/docs/platforms/godot/#选择-javascript-引擎)。在项目配置中设置 `targets.unity.build.entry`（导出 `async bootstrap(services)`），按需配置 `build.viteConfig`、`build.profile`、`layout`、`projectDir` 及精确的 `editorVersion`（默认为 **6000.3.28f1**；支持其他 `6000.3` 正式补丁版本，拒绝其他大版本及预览版）。
 
 ```sh
 pnpm exec quack project build --target unity --all
@@ -46,7 +46,7 @@ module.StopModule();
 
 初期 C# 宿主已实现变换与透明度、固定逻辑舞台适配、文本与字体、图像区域、纯色矩形与分边边框、指针和键盘输入、`AudioSource` 总线/音量/循环/跳转/倍速、`VideoPlayer` 以及原子文件存储。UI 节点的 QSS `filter` 和旋转节点内的裁剪已经实现，并能针对 Unity 6000.3 程序集通过编译，但尚未在 Editor 或 Player 中运行。部分特性尚未与其他宿主对齐：字间距（letter spacing）、场景图像与背景的模糊、遮罩与混合模式、渐变、阴影、圆角、完整文本塑形与富文本，以及可编辑输入控件仍待后续完善。遇到不支持的效果会输出告警，截图捕获能力当前未声明支持。
 
-原生插件针对构建宿主机的桌面操作系统与 CPU 架构编译。当前基于记录型绘制桥接的 QuickJS/C ABI 测试验证了生成项目的启动、对话投影与关闭流程，但并未覆盖 C# 编译或 Unity 实际渲染。由于当前测试环境未安装 Unity Editor，Editor/Player/IL2CPP 构建、实时画面渲染、真实输入及物理音频播放均尚待验收；Android、iOS、WebGL 与 Unity-as-a-Library 也尚未完成适配验证。
+原生插件针对构建宿主机的桌面操作系统与 CPU 架构编译。当前基于记录型绘制桥接的 C ABI 测试在两种 JavaScript 引擎上验证了生成项目的启动、对话投影与关闭流程，但并未覆盖 C# 编译或 Unity 实际渲染。由于当前测试环境未安装 Unity Editor，Editor/Player/IL2CPP 构建、实时画面渲染、真实输入及物理音频播放均尚待验收；Android、iOS、WebGL 与 Unity-as-a-Library 也尚未完成适配验证。
 
 ```sh
 pnpm exec turbo run build typecheck test --filter=@quajs/unity-host --filter=@quajs/renderer-unity --filter=@quajs/scene-runtime --filter=@quajs/native-contracts --filter=@quajs/quack

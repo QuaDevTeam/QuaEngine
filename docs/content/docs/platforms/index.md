@@ -11,8 +11,8 @@ order: 5
 | --- | --- | --- | --- |
 | Web | DOM / WebAudio + Vue、React、Svelte 薄适配器 | 默认 Vue 脚手架 | 需遵循浏览器安全策略与自动播放限制 |
 | Cocos | Cocos renderer + Creator Host + 共享 QuaUI（QUI/TSX） | 从 Demo 生成独立 Creator 工作区 | 基于本机 Creator 3.8.8 的 Web 与 macOS 构建；通用 Host 可选能力自动回退 |
-| Godot | Godot 4.7 API + Rust GDExtension / QuickJS + 共享场景投影 | 从 Demo 生成独立 Godot 项目 | 首批已完成 macOS 验证；仅支持静态 QPK；Windows 与 Linux 需自行实测 |
-| Unity（初始适配） | Unity 6.3 LTS + Rust / QuickJS + 共享场景投影 | 生成工程或接入 UPM 包 | 仍待真实 Unity Editor、Player 与 IL2CPP 运行验收 |
+| Godot | Godot 4.7 API + Rust GDExtension / Hermes 或 QuickJS + 共享场景投影 | 从 Demo 生成独立 Godot 项目 | 首批已完成 macOS 验证；仅支持静态 QPK；Windows 与 Linux 需自行实测 |
+| Unity（初始适配） | Unity 6.3 LTS + Rust / Hermes 或 QuickJS + 共享场景投影 | 生成工程或接入 UPM 包 | 仍待真实 Unity Editor、Player 与 IL2CPP 运行验收 |
 | Native | Rust + JavaScriptCore + wgpu + QuaUI | 仓库 Demo 或 Native 工具链 | 已支持 macOS 与移动目标构建；Windows/Linux 与移动真机仍需实机验收 |
 
 默认脚手架只提供 Vue 模板；仓库同时提供 React 和 Svelte 渲染器，但目前没有为它们单独配备同等数量的内置模板。
@@ -23,7 +23,7 @@ order: 5
 
 QuaScript 剧本、场景流程、故事状态、资源身份、存档依赖和功能插件都可以跨平台复用。Cocos、Godot 和 Unity 还共同使用 `@quajs/renderer-scene` 与 `@quajs/scene-host`，把由独立子模块 [QuaUI](https://ui.quaengine.com/)（`packages/quaui`，QUI/TSX 与 QSS）编写的同一套界面投影到各自宿主。DOM、对象 URL、WebAudio 解锁、Cocos/Godot 节点、Unity uGUI 组件和 wgpu 纹理则属于各平台自己的实现细节，不会混进引擎核心。
 
-Godot 和 Unity 使用独立的 QuickJS 宿主，Native 使用 JavaScriptCore。运行期能否加载动态 Runtime QPK 取决于目标宿主的能力边界——例如 Godot、Unity 和生成的 Creator 工作区目前仅支持构建期静态 QPK，拒绝动态包和可执行模块。
+Godot 和 Unity 使用 Hermes 或 QuickJS 执行脚本。Native 的打包应用使用 Hermes，开发时使用 JavaScriptCore。运行期能否加载动态 Runtime QPK 取决于目标宿主的能力边界——例如 Godot、Unity 和生成的 Creator 工作区目前仅支持构建期静态 QPK，拒绝动态包和可执行模块。
 
 ## 一个产物只保留一套目标核心
 

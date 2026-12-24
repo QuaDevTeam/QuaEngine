@@ -372,7 +372,8 @@ publication. The copied workspace needs no repository links or QuaEngine server.
 
 Configure `targets.godot` with `enabled: true`, `build.entry` exporting
 `bootstrap(services)`, and optionally `projectDir`, `layout`, `build.viteConfig`,
-`build.profile: debug|release` and `assetTarget`. Godot uses static QPKs; video
+`build.profile: debug|release`, `build.jsEngine: auto|hermes|quickjs` and
+`assetTarget`. Godot uses static QPKs; video
 conversion should use `video: { format: ogv, rewriteExtension: false }` in the
 asset target pipeline. The [Godot project guide](../../../docs/content/docs/platforms/godot.md)
 includes the configuration and demo commands.
@@ -385,9 +386,9 @@ godot --path dist/godot/workspace
 The public `@quajs/quack/project` API provides
 `buildQuaProjectGodotWorkspace({ cwd, configPath?, workspaceConfig?, signal?, onLog? })`,
 returning `{ target: 'godot', artifact, manifest, hostPlatform }`. Generation
-requires built public package entries, Rust/Cargo and a C compiler. The output
-contains a Godot 4.7+ project, current-host GDExtension library, QuickJS runtime
-bundle, QPKs, Rust source, retained-module graph and target manifest. Video
+requires built public package entries, Rust/Cargo, a C compiler and, for Hermes,
+its SDK. The output contains a Godot 4.7+ project, current-host GDExtension
+library, game program (`runtime.hbc` or `runtime.js`), QPKs, Rust source, retained-module graph and target manifest. Video
 conversion requires FFmpeg with libtheora/libvorbis. Application export also
 requires matching Godot export templates and platform export configuration.
 

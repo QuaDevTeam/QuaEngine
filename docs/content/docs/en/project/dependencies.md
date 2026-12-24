@@ -6,7 +6,7 @@ order: 4
 
 ## Pinning versions and regular audits
 
-QuaEngine has four separate pnpm workspaces—the repository root, `packages/quaui` (a separate Git submodule), `docs`, and `packages/editor/release`—plus three Rust lockfiles: `packages/native/Cargo.lock`, `packages/platform/godot-host/runtime/Cargo.lock`, and `packages/platform/unity-host/runtime/Cargo.lock`. Updating only the root lockfile leaves the other workspaces and native crates behind. Shared versions live in the root `pnpm-workspace.yaml` catalog; upgrades also require checking package `peerDependencies`, starter templates, Demo, CI workflows, and docs. After a fresh clone, run `pnpm --dir packages/quaui install --frozen-lockfile` before parallel checks or Native/Editor builds.
+QuaEngine has four separate pnpm workspaces—the repository root, `packages/quaui` (a separate Git submodule), `docs`, and `packages/editor/release`—plus four Rust lockfiles: `packages/native/Cargo.lock`, `packages/platform/godot-host/runtime/Cargo.lock`, `packages/platform/unity-host/runtime/Cargo.lock`, and `packages/platform/scene-runtime/native/Cargo.lock`. Hermes is pinned separately in `packages/native/crates/quajs_hermes/aot-hermes.json`. Updating only the root lockfile leaves the other workspaces and native crates behind. Shared versions live in the root `pnpm-workspace.yaml` catalog; upgrades also require checking package `peerDependencies`, starter templates, Demo, CI workflows, and docs. After a fresh clone, run `pnpm --dir packages/quaui install --frozen-lockfile` before parallel checks or Native/Editor builds.
 
 From the repository root, run:
 
@@ -17,7 +17,7 @@ pnpm deps:report
 
 The report writes gitignored `.local/dependencies/report.json` and `report.md` files listing installed versions, latest versions, deprecation flags, and `npm audit` advisories with dependency paths for the three repo-owned pnpm workspaces (`.`, `docs`, and `packages/editor/release`; `packages/quaui` is checked in its submodule). The command exits `1` only on `high`/`critical` advisories or failed registry queries—newer versions alone do not fail the check. Reports include dev tooling dependencies, so advisory counts are not directly equal to exploitable product vulnerabilities and must be assessed against real runtime call paths. `npm audit` also does not cover Rust crates, system SDKs, FFmpeg, or native binaries.
 
-`.github/workflows/dependencies.yml` runs the same checks every Monday at 09:00 SGT (and on manual dispatch), audits all three Cargo lockfiles with a pinned `cargo-audit`, and uploads the report. The npm audit stage is read-only: it runs no install scripts and makes no automated edits (scheduled triggers activate once the workflow is merged into the default branch).
+`.github/workflows/dependencies.yml` runs the same checks every Monday at 09:00 SGT (and on manual dispatch), audits all four Cargo lockfiles with a pinned `cargo-audit`, and uploads the report. The npm audit stage is read-only: it runs no install scripts and makes no automated edits (scheduled triggers activate once the workflow is merged into the default branch).
 
 `renovate.json` defines update rules for npm/pnpm catalogs, Cargo, and GitHub Actions, grouping related packages for Vitest, React, Tailwind, and svedocs without automerge (the config file alone does not open PRs unless the Renovate app is enabled on the repository; see [Renovate configuration options](https://docs.renovatebot.com/configuration-options/)). Starter template directories are excluded from automated updates and synced manually when their target versions bump. Tightly coupled or `0.x` APIs such as Godot, `rquickjs`, and Electron always require manual review.
 
@@ -37,11 +37,11 @@ The report writes gitignored `.local/dependencies/report.json` and `report.md` f
 | `Dexie` / storage adapters | Schema upgrades, transaction rollbacks, cache identity, save/load round-trips, and account isolation; verify in real IndexedDB after mocks |
 | Vue / React / Svelte / Vite | Framework thin adapters, SSR client mount boundaries, production builds, asset base paths, mount/unmount, and host style/input isolation |
 | Electron / `node-pty` / `keytar` | Node-API native rebuilds for the target Electron version, Editor startup and embedded preview, installers, and target OS |
-| Creator / Godot / Unity / `godot-rust` / `rquickjs` | Bridge compilation, standalone project generation, target core isolation, real SDK import/build, window input, and media/save flows; test embedded mode separately |
+| Creator / Godot / Unity / `godot-rust` / `rquickjs` / Hermes | Bridge compilation, standalone project generation, target core isolation, real SDK import/build, window input, and media/save flows; test embedded mode separately |
 | `wgpu` / fonts / media codecs | Locked Rust builds, GPU/font/media fixtures, and real window rendering; numeric assertions do not replace visual and audio checks |
 | Docs site dependencies | `docs check`, Markdown tests, static build, smoke, and SEO checks; after upgrading svedocs, also check sidebar scrolling and browser history navigation |
 
-Handle Rust updates separately in each of the three Cargo workspaces: inspect the dependency graph with `cargo metadata --locked` or `cargo tree`, bump specific crates with `cargo update -p <crate>`, run the matching Cargo tests and target gates, and audit all three lockfiles with `cargo audit` (the npm report excludes Rust advisories). Record versions, sources, and licenses for system tools and SDKs separately in release notes.
+Handle Rust updates separately in each of the four Cargo workspaces: inspect the dependency graph with `cargo metadata --locked` or `cargo tree`, bump specific crates with `cargo update -p <crate>`, run the matching Cargo tests and target gates, and audit all four lockfiles with `cargo audit` (the npm report excludes Rust advisories). Record versions, sources, and licenses for system tools and SDKs separately in release notes.
 
 ## 2026-11-14 maintenance batch
 

@@ -37,7 +37,7 @@ pnpm dev:native
 
 其他引擎目标各自通过独立构建入口生成：
 
-- Godot 使用独立的 GDExtension / QuickJS 宿主，执行 `pnpm --dir demo build:godot` 后运行 `pnpm --dir demo run:godot`，详见[Godot 指南](/docs/platforms/godot)。
+- Godot 使用独立的 GDExtension 宿主。在 macOS 上先[构建 Hermes SDK](/docs/platforms/godot#选择-javascript-引擎)，然后执行 `pnpm --dir demo build:godot` 后运行 `pnpm --dir demo run:godot`，详见[Godot 指南](/docs/platforms/godot)。
 - Cocos Creator 工作区构建见[Cocos 指南](/docs/platforms/cocos)。
 - Unity 6.3 LTS 初始工程与 UPM 包可通过 `pnpm --dir demo build:unity` 生成，详见[Unity 指南](/docs/platforms/unity)。
 

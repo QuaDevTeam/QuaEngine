@@ -343,14 +343,14 @@ Quack 生成的是工作区，而不是最终的平台可执行应用。请将�
 
 ### Godot 工作区
 
-在 `targets.godot` 中配置 `enabled: true`、指向导出 `bootstrap(services)` 的 `build.entry`，以及可选的 `projectDir`、`layout`、`build.viteConfig`、`build.profile: debug|release` 和 `assetTarget`。Godot 目标使用静态 QPK 资源包；视频转码应在资源目标管线中配置 `video: { format: ogv, rewriteExtension: false }`。完整配置与示例命令见 [Godot 项目指南](../../../docs/content/docs/platforms/godot.md)。
+在 `targets.godot` 中配置 `enabled: true`、指向导出 `bootstrap(services)` 的 `build.entry`，以及可选的 `projectDir`、`layout`、`build.viteConfig`、`build.profile: debug|release`、`build.jsEngine: auto|hermes|quickjs` 和 `assetTarget`。Godot 目标使用静态 QPK 资源包；视频转码应在资源目标管线中配置 `video: { format: ogv, rewriteExtension: false }`。完整配置与示例命令见 [Godot 项目指南](../../../docs/content/docs/platforms/godot.md)。
 
 ```bash
 quack project build --target godot --all
 godot --path dist/godot/workspace
 ```
 
-公共 API `@quajs/quack/project` 提供了 `buildQuaProjectGodotWorkspace({ cwd, configPath?, workspaceConfig?, signal?, onLog? })`，返回 `{ target: 'godot', artifact, manifest, hostPlatform }`。生成前需要先构建好公开包产物，并具备 Rust/Cargo 与 C 编译器。产物包含 Godot 4.7+ 项目、当前宿主平台的 GDExtension 动态库、QuickJS 运行时产物包、QPK 资源包、Rust 源码、保留模块图以及目标清单。视频转码需要内置 libtheora/libvorbis 的 FFmpeg。导出独立应用还需要对应版本的 Godot 导出模板与平台导出配置。
+公共 API `@quajs/quack/project` 提供了 `buildQuaProjectGodotWorkspace({ cwd, configPath?, workspaceConfig?, signal?, onLog? })`，返回 `{ target: 'godot', artifact, manifest, hostPlatform }`。生成前需要先构建好公开包产物，并具备 Rust/Cargo 与 C 编译器，使用 Hermes 时还需要其 SDK。产物包含 Godot 4.7+ 项目、当前宿主平台的 GDExtension 动态库、游戏程序（`runtime.hbc` 或 `runtime.js`）、QPK 资源包、Rust 源码、保留模块图以及目标清单。视频转码需要内置 libtheora/libvorbis 的 FFmpeg。导出独立应用还需要对应版本的 Godot 导出模板与平台导出配置。
 
 只有 `godot-core-resolver` 会注入引导逻辑。共享的 `@quajs/renderer-scene` 和 `@quajs/scene-host` 保持平台中立，Web/Cocos/Native 目标核心都会被拦截。运行时不依赖浏览器、Node 服务或源码仓库。宿主会严格校验静态 QPK 哈希，并拒绝动态 Runtime QPK 和可执行模块。
 

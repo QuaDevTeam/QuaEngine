@@ -6,13 +6,13 @@ order: 4
 
 ## Runtime architecture
 
-Godot is a standalone `godot-core` target: a Rust GDExtension embeds QuickJS to execute engine and story JavaScript, while Godot nodes draw the shared scene projection. The runtime needs no Node server, browser, or WebView, and is built separately from the JavaScriptCore + wgpu [Native target](/docs/en/platforms/native).
+Godot is a standalone `godot-core` target: a Rust GDExtension runs the engine and story JavaScript in [Hermes or QuickJS](#choose-the-javascript-engine), while Godot nodes draw the shared scene projection. The runtime needs no Node server, browser, or WebView, and is built separately from the JavaScriptCore + wgpu [Native target](/docs/en/platforms/native).
 
 `@quajs/renderer-scene` and `@quajs/scene-host` define the projection layer and host contracts shared across Cocos, Godot, and Unity. `@quajs/renderer-godot` is a thin adapter, and `@quajs/godot-host` implements Godot asset loading, input, media, and persistence. Story state stays in the engine and store; player intents return to the engine through `@quajs/pipeline`.
 
 ## Run the repository demo first
 
-Install Godot **4.7**, Rust/Cargo, and a C compiler before starting. The GDExtension compiles against the 4.7 API and declares 4.7 as its minimum version; newer 4.x minor releases require regression testing, and Godot 5 is not supported—see [Host versions and compatibility](/docs/en/platforms/compatibility). If your project transcodes video, also install FFmpeg with **libtheora/libvorbis** (on macOS, Homebrew `ffmpeg-full` is picked up automatically by the demo build script).
+Install Godot **4.7**, Rust/Cargo, and a C compiler before starting. On macOS, also [build the Hermes SDK](#choose-the-javascript-engine) once. The GDExtension compiles against the 4.7 API and declares 4.7 as its minimum version; newer 4.x minor releases require regression testing, and Godot 5 is not supported—see [Host versions and compatibility](/docs/en/platforms/compatibility). If your project transcodes video, also install FFmpeg with **libtheora/libvorbis** (on macOS, Homebrew `ffmpeg-full` is picked up automatically by the demo build script).
 
 From the repository root:
 
@@ -23,7 +23,7 @@ pnpm --dir demo build:godot
 pnpm --dir demo run:godot
 ```
 
-Output lands in `demo/dist/godot/workspace` with `project.godot`, the main scene, the host-compiled GDExtension dynamic library, bundled JavaScript, QPK asset bundles, Rust sources, and `target-bundle-manifest.json`. You can copy that directory outside the repository and run it standalone (the compiled dynamic library matches the build host's OS and CPU architecture).
+Output lands in `demo/dist/godot/workspace` with `project.godot`, the main scene, the host-compiled GDExtension dynamic library, the compiled game program, QPK asset bundles, Rust sources, and `target-bundle-manifest.json`. You can copy that directory outside the repository and run it standalone (the compiled dynamic library matches the build host's OS and CPU architecture).
 
 To open the generated project in the Godot editor:
 
@@ -70,9 +70,40 @@ Only `godot-core-resolver` injects Godot startup code, and the generated startup
 
 The generator stages QPKs, JavaScript, the dynamic library, and manifests in a temporary directory before swapping the marked output folder. Failed builds keep the previous output, and the generator refuses to overwrite an authored source directory. Because every successful rebuild replaces the output folder, keep story, UI, and asset edits in your QuaEngine source project and regenerate.
 
+## Choose the JavaScript engine
+
+`build.jsEngine` selects what runs your game's JavaScript:
+
+| Value | The project ships | Use it for |
+| --- | --- | --- |
+| `hermes` | Bytecode in `qua/runtime.hbc` | Faster scripts. Tested on macOS arm64 only |
+| `quickjs` | JavaScript in `qua/runtime.js` | Debugging, and projects that are rebuilt on other systems |
+| `auto` (default) | Hermes on macOS, QuickJS on other systems | Most projects |
+
+Hermes needs an SDK, which you build once per computer and again when QuaEngine updates its Hermes version. This takes about ten minutes:
+
+```sh
+python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
+```
+
+Without the SDK, the build stops and tells you to run this command or to set `jsEngine: quickjs`.
+
+In release builds of the demo on an M5 Max that was busy with other work, playing 12 story steps gave:
+
+| | Hermes | QuickJS |
+| --- | --- | --- |
+| Script time in the last 600 frames | 326–372 ms | 550–658 ms |
+| Frames that used the whole 4 ms script budget | 34–39 | 75–93 |
+| Launch to title screen | 1.9–2.3 s | 2.1–2.2 s |
+| Memory | 1.6 GB | 1.4 GB |
+
+- **Errors.** Hermes errors name the function but not the source line. Switch to `quickjs` to debug.
+- **Rebuilding the addon.** A Hermes project contains the Hermes library for the system that generated it, about 12 MB. To support another system, generate the project there or use `quickjs`.
+- **Trust.** Hermes does not validate bytecode. Treat `runtime.hbc` like the native library next to it.
+
 ## Embedding in an existing Godot project
 
-To host a story inside an existing Godot game, copy the generated addon, QPK/JS files, and target manifest into a dedicated subdirectory of your parent project while keeping your own source files and `ProjectSettings` (never point `projectDir` at your parent project). Attach `host.gd` to a parent `Control` region and configure it before adding it to the scene tree:
+To host a story inside an existing Godot game, copy the generated addon, the `qua/` folder, and target manifest into a dedicated subdirectory of your parent project while keeping your own source files and `ProjectSettings` (never point `projectDir` at your parent project). Attach `host.gd` to a parent `Control` region and configure it before adding it to the scene tree:
 
 ```gdscript
 var module = preload("res://addons/quaengine/host.gd").new()
@@ -90,7 +121,7 @@ module.start_module()
 module.stop_module()
 ```
 
-Keep the addon at `res://addons/quaengine` and place the `qua/` directory and target manifest under `content_root`. `storage_namespace` is required in embedded mode, and each mounted Control runs in its own QuickJS VM. The host fits its parent `Control` size, scopes focus to that region, and routes audio through a module-local bus. Closing the module never quits the parent project or changes the parent frame rate or Master bus volume. Whether to pause background execution when the Control is hidden is up to the parent project. Because main-thread teardown uses deferred cleanup, wait for `module_closed` after calling `stop_module()` before removing the parent node.
+Keep the addon at `res://addons/quaengine` and place the `qua/` directory and target manifest under `content_root`. `storage_namespace` is required in embedded mode, and each mounted Control runs in its own JavaScript VM. The host fits its parent `Control` size, scopes focus to that region, and routes audio through a module-local bus. Closing the module never quits the parent project or changes the parent frame rate or Master bus volume. Whether to pause background execution when the Control is hidden is up to the parent project. Because main-thread teardown uses deferred cleanup, wait for `module_closed` after calling `stop_module()` before removing the parent node.
 
 Running `pnpm --dir demo test:godot:embedding` launches a real window with two independent VMs and checks parent container sizing, storage isolation, close and restart, sibling isolation, preservation of authored nodes, and unchanged parent audio and frame rate. Results are written to `demo/.generated/godot-embedding-smoke`.
 

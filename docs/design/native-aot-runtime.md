@@ -56,7 +56,7 @@ The code is in [`hermes-bytecode.ts`](../../packages/build/quack/src/production/
 
 ### Toolchain
 
-[`aot-hermes.json`](../../packages/native/crates/quajs_native_runtime/aot-hermes.json) pins the Hermes commit, source hash and bytecode version. Build the SDK once per machine, and again whenever the pin changes:
+[`aot-hermes.json`](../../packages/native/crates/quajs_hermes/aot-hermes.json) pins the Hermes commit, source hash and bytecode version. Build the SDK once per machine, and again whenever the pin changes:
 
 ```sh
 python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot --targets aarch64-apple-darwin aarch64-apple-ios
@@ -64,8 +64,11 @@ python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot --targets aa
 
 Mobile releases need the host slice too, because Quack runs a host build to read runtime metadata. Quack lists every missing slice before it compiles anything. Both Quack and `build.rs` verify SDK hashes. Set `QUA_HERMES_AOT_SDK_DIR` to use another location.
 
+The SDK differs from a stock Hermes build:
+
 - The heap limit raises an error instead of aborting (`HERMESVM_EXCEPTION_ON_OOM`).
 - Android uses Hermes's built-in Unicode tables, because the default backend needs `fbjni` and Java classes that a NativeActivity game does not ship. Dates, sorting and case mapping ignore the device locale there.
+- `drainMicrotasks(n)` stops after `n` promise jobs. Hermes ignores that limit, which Godot and Unity need to spread long job chains over several frames.
 
 ## Execution policy
 
@@ -98,7 +101,7 @@ The backend is [`src/hermes`](../../packages/native/crates/quajs_native_runtime/
 - **Bytecode in place.** Hermes reads the embedded app directly from the executable, so the OS pages it in on demand.
 - **Microtasks.** The shim drains microtasks before each host call returns.
 - **Time limits.** `maxExecutionTimeMs` uses Hermes's public time-limit API. Hermes only checks for an expired limit in bytecode with break checks, so a limit that expires inside native code stays pending. The shim runs a small probe after each limited call to clear it. Otherwise it would interrupt the next call.
-- **Heap limits.** The default limit is 1 GiB. Reaching it fails the call and retires the runtime. The process keeps running.
+- **Heap limits.** The default limit is 1 GiB. Reaching it fails the call and retires the runtime. The process keeps running. Hermes does not see the size of buffers it receives from Rust, so `array_buffer` in [`qua_hermes.h`](../../packages/native/crates/quajs_hermes/include/qua_hermes.h) reports it. Otherwise dropped packages and images would stay in memory.
 - **Pipeline listeners.** Listeners may await work that settles at once. A listener that suspends, for example on `waitFor`, fails with `unsupportedStepContextCommand`, as on JavaScriptCore.
 - **Missing built-ins.** This Hermes build has no `Intl`, `eval` or `Function` constructor. The prelude supplies UTF-8 `TextEncoder` and `TextDecoder`. `splitGraphemes` in `@quajs/render-core` falls back to a pattern so the typewriter never splits emoji or accents.
 
@@ -166,10 +169,18 @@ await game.loadRuntimePackage(`https://packages.example.com/${index.event}`)
 - **Permissions.** Quack adds the Android `INTERNET` permission and the Mac App Store network entitlement only when the list is not empty. A custom macOS entitlements file must include `com.apple.security.network.client` itself.
 - **iOS backups.** Stored packages count towards the player's device backup.
 
+## Godot and Unity
+
+Both hosts can run the same bytecode in place of QuickJS. [`build.jsEngine`](../content/docs/en/platforms/godot.md#choose-the-javascript-engine) selects the engine.
+
+- **One VM crate.** [`quajs_scene_vm`](../../packages/platform/scene-runtime/native) gives both hosts one API over either engine, and one test suite runs on both. [`quajs_hermes`](../../packages/native/crates/quajs_hermes) holds the pin, SDK checks and linking that Native uses too.
+- **Frame budget.** Promise jobs run for up to 4 ms per frame, then continue in the next frame. This needs the job limit from the patched SDK.
+- **No time limits.** These hosts never interrupt JavaScript, so their bytecode has no break checks.
+- **Trust.** The program is trusted like the native library shipped next to it. Both hosts still refuse runtime QPKs.
+
 ## Other targets
 
 | Target | Fit |
 | --- | --- |
-| Godot, Unity | Good candidates for the same bytecode in place of QuickJS. Not implemented. |
 | Web, Cocos | Not applicable. The platform supplies the JavaScript engine. |
 | Consoles | Bytecode suits them, but each needs its platform SDK. Not evaluated. |

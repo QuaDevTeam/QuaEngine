@@ -55,4 +55,4 @@ await story.closed
 
 ## 验证
 
-在 `@quajs/plugin-embedded`、`@quajs/quack`、`@quajs/renderer-scene` 及各目标宿主包中运行构建、类型检查和测试。Rust 的 `cargo fmt`/`test`/`clippy` 以及 protocol-smoke 示例覆盖真实的 QuickJS 运行路径；浏览器、Godot 和 Creator Web 测试夹具用于验证父子边界（记录式绘制桥接测试不能替代真实的 Unity C# 编译、Player/IL2CPP 或真机测试）。完整集成流程参见[把导出产物嵌入父工程](../../../docs/content/docs/guides/exported-module.md)。
+在 `@quajs/plugin-embedded`、`@quajs/quack`、`@quajs/renderer-scene` 及各目标宿主包中运行构建、类型检查和测试。Rust 的 `cargo fmt`/`test`/`clippy` 以及 protocol-smoke 示例覆盖真实的原生插件运行路径；浏览器、Godot 和 Creator Web 测试夹具用于验证父子边界（记录式绘制桥接测试不能替代真实的 Unity C# 编译、Player/IL2CPP 或真机测试）。完整集成流程参见[把导出产物嵌入父工程](../../../docs/content/docs/guides/exported-module.md)。

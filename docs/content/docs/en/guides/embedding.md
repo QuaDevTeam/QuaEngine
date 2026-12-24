@@ -103,7 +103,7 @@ Godot host scripts expose `auto_start`, `standalone`, `content_root`, `storage_n
 
 Generators produce standalone workspace layouts; the parent project remains responsible for wiring its own scenes, Canvas, Camera, asset imports, and native SDKs. Unity mounts `QuaEngineHost` from the exported local UPM package under a parent Canvas; see [Unity integration and embedding](/docs/en/platforms/unity).
 
-Every release artifact still allows only one active target core family. Cross-platform logic can share `@quajs/renderer-scene` and `@quajs/scene-host`, never another platform's bootstrap code. Embedding does not lift Godot's QuickJS host or static-QPK constraints. A passing standalone build does not mean parent-project integration is done—check version ranges and verification limits in [Host compatibility](/docs/en/platforms/compatibility).
+Every release artifact still allows only one active target core family. Cross-platform logic can share `@quajs/renderer-scene` and `@quajs/scene-host`, never another platform's bootstrap code. Embedding does not lift Godot's static-QPK constraints. A passing standalone build does not mean parent-project integration is done—check version ranges and verification limits in [Host compatibility](/docs/en/platforms/compatibility).
 
 ## Integration acceptance checklist
 

@@ -37,7 +37,7 @@ This requires Rust and your OS build toolchain. The native runtime runs scripts 
 
 Other engine targets are generated through their own build scripts:
 
-- Godot uses a standalone GDExtension / QuickJS host. Run `pnpm --dir demo build:godot` followed by `pnpm --dir demo run:godot`; see the [Godot guide](/docs/en/platforms/godot).
+- Godot uses a standalone GDExtension host. On macOS, [build the Hermes SDK](/docs/en/platforms/godot#choose-the-javascript-engine) first. Run `pnpm --dir demo build:godot` followed by `pnpm --dir demo run:godot`; see the [Godot guide](/docs/en/platforms/godot).
 - Cocos Creator workspace generation and builds are covered in the [Cocos guide](/docs/en/platforms/cocos).
 - The initial Unity 6.3 LTS project and UPM package can be generated with `pnpm --dir demo build:unity`; see the [Unity guide](/docs/en/platforms/unity).
 

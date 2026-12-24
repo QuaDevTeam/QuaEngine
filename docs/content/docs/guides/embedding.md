@@ -103,7 +103,7 @@ Godot 宿主脚本提供 `auto_start`、`standalone`、`content_root`、`storage
 
 生成器交付的是独立工作区结构，父工程仍需负责接入自己的场景、Canvas、Camera、资源导入以及实际 SDK 接线。Unity 通过导出的本地 UPM 包，在父 Canvas 下挂载 `QuaEngineHost` 运行，详情见[Unity 适配与嵌入](/docs/platforms/unity)。
 
-每个发布产物里依然只允许存在一套目标核心。跨平台共用逻辑可复用 `@quajs/renderer-scene` 和 `@quajs/scene-host`，但绝不能混入另一个平台的启动代码。嵌入后，Godot 的 QuickJS 宿主和静态 QPK 限制也不会改变。独立项目跑通不等于宿主接入就绪，版本范围和当前验证边界见[宿主版本与兼容性](/docs/platforms/compatibility)。
+每个发布产物里依然只允许存在一套目标核心。跨平台共用逻辑可复用 `@quajs/renderer-scene` 和 `@quajs/scene-host`，但绝不能混入另一个平台的启动代码。嵌入后，Godot 的静态 QPK 限制也不会改变。独立项目跑通不等于宿主接入就绪，版本范围和当前验证边界见[宿主版本与兼容性](/docs/platforms/compatibility)。
 
 ## 集成交付验收
 

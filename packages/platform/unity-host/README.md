@@ -1,10 +1,10 @@
 # @quajs/unity-host
 
-Initial Unity **6.3 LTS** host providing a per-component QuickJS VM, scoped uGUI projection, static QPK assets, and namespaced file persistence. `@quajs/renderer-unity` reuses `@quajs/renderer-scene`, while `@quajs/scene-runtime` shares VM adapters, resource leases, ordered input, and typed file storage with Godot.
+Initial Unity **6.3 LTS** host providing a per-component JavaScript VM (Hermes or QuickJS), scoped uGUI projection, static QPK assets, and namespaced file persistence. `@quajs/renderer-unity` reuses `@quajs/renderer-scene`, while `@quajs/scene-runtime` shares VM adapters, resource leases, ordered input, and typed file storage with Godot.
 
 ## Build and compatibility
 
-Use Node.js 22.12+, pnpm 12.3.4, Rust/Cargo, and a C compiler. Configure `targets.unity.build.entry` (exporting async `bootstrap(services)`), along with optional `build.viteConfig`, `build.profile`, `layout`, `projectDir`, and an exact `editorVersion` (defaults to **6000.3.28f1**; other stable `6000.3` patches are accepted, while other series and prereleases are rejected).
+Use Node.js 22.12+, pnpm 12.3.4, Rust/Cargo, and a C compiler. On macOS, also build the Hermes SDK once or set `build.jsEngine: quickjs`; see [Choose the JavaScript engine](https://quaengine.com/docs/en/platforms/godot/#choose-the-javascript-engine). Configure `targets.unity.build.entry` (exporting async `bootstrap(services)`), along with optional `build.viteConfig`, `build.profile`, `layout`, `projectDir`, and an exact `editorVersion` (defaults to **6000.3.28f1**; other stable `6000.3` patches are accepted, while other series and prereleases are rejected).
 
 ```sh
 pnpm exec quack project build --target unity --all
@@ -46,7 +46,7 @@ Engine/store owns narrative and audio intent, and `@quajs/pipeline` remains the 
 
 The initial C# host implements transforms and alpha, fixed logical-stage fitting, text and fonts, image regions, solid boxes and per-edge borders, pointer and keyboard input, `AudioSource` buses/volume/loop/seek/rate, `VideoPlayer`, and atomic file storage. QSS `filter` on UI nodes and clipping inside rotated nodes are implemented and compile against Unity 6000.3 assemblies, but have not run in an Editor or Player yet. Several features are not yet at parity with other hosts: letter spacing, blur of scene images and backdrops, masks and blend modes, gradients, shadows, rounded corners, full text shaping and rich text, and editable input controls still need further work. Unsupported effects log a warning, and screen capture is not advertised.
 
-Native plugins target the build host's desktop OS/CPU. Current QuickJS/C ABI tests with a recording drawing bridge verify generated-project startup, dialogue projection, and shutdown, but do not exercise C# compilation or Unity rendering. Because this environment does not have Unity Editor installed, Editor/Player/IL2CPP builds, live graphics, input, and physical audio remain pending acceptance. Android, iOS, WebGL, and Unity-as-a-Library are also not yet qualified.
+Native plugins target the build host's desktop OS/CPU. Current C ABI tests on both JavaScript engines with a recording drawing bridge verify generated-project startup, dialogue projection, and shutdown, but do not exercise C# compilation or Unity rendering. Because this environment does not have Unity Editor installed, Editor/Player/IL2CPP builds, live graphics, input, and physical audio remain pending acceptance. Android, iOS, WebGL, and Unity-as-a-Library are also not yet qualified.
 
 ```sh
 pnpm exec turbo run build typecheck test --filter=@quajs/unity-host --filter=@quajs/renderer-unity --filter=@quajs/scene-runtime --filter=@quajs/native-contracts --filter=@quajs/quack

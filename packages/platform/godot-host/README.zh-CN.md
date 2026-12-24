@@ -1,12 +1,12 @@
 # 在 Godot 上运行 QuaEngine
 
-使用与 Web 相同的引擎、QuaScript、QPK 资源包和产品 UI，生成原生 Godot 4.7 项目。QuickJS 在 Rust GDExtension 中执行平台无关的 JavaScript，Godot 负责绘制共享场景渲染器的投影输出。运行时既不依赖浏览器，也不依赖 Node。
+使用与 Web 相同的引擎、QuaScript、QPK 资源包和产品 UI，生成原生 Godot 4.7 项目。Hermes 或 QuickJS 在 Rust GDExtension 中执行平台无关的 JavaScript，Godot 负责绘制共享场景渲染器的投影输出。运行时既不依赖浏览器，也不依赖 Node。
 
 建议先阅读 [Godot 项目指南](../../../docs/content/docs/platforms/godot.md)（中文）。该目标与 JavaScriptCore/wgpu Native 运行时相互独立。共享投影与宿主契约位于 [renderer-scene](../../render/scene/README.md) 和 [scene-host](../scene-host/README.md)，薄适配层位于 [renderer-godot](../../render/godot/README.md)。
 
 ## 构建示例项目
 
-先安装 Godot 4.7+、Rust/Cargo 以及 C 编译器。视频转码需要带 libtheora/libvorbis 支持的 FFmpeg（macOS 下可执行 `brew install ffmpeg-full`）。构建工作区包后运行：
+先安装 Godot 4.7+、Rust/Cargo 以及 C 编译器。在 macOS 上还需要构建一次 Hermes SDK，或设置 `build.jsEngine: quickjs`，参见[选择 JavaScript 引擎](https://quaengine.com/docs/platforms/godot/#选择-javascript-引擎)。视频转码需要带 libtheora/libvorbis 支持的 FFmpeg（macOS 下可执行 `brew install ffmpeg-full`）。构建工作区包后运行：
 
 ```sh
 pnpm exec turbo run build --filter=demo^...
@@ -50,7 +50,7 @@ targets:
 
 QUI 下拉选择器会打开带主题样式的选项列表，支持指针点选、方向键导航及 Escape 取消。指针移出舞台或窗口失焦时会自动清除悬停状态。选项可在临时节点元数据中提供 `choiceStyles.normal/hover`。字体针对紧凑型 CJK 界面采用带 hinting 的超采样光栅化，并保留设定的行盒尺寸。
 
-引擎的帧率设置会直接驱动 Godot 的帧率上限。QuickJS 在每帧超过 4 ms 预算后会在 Promise 微任务之间让出执行权；单个同步任务仍会完整运行至结束。即便在 debug 构建下，C 解释器也会开启优化，同时保留原生调试符号与检查。角色节点和纹理在无关的对话或 UI 更新期间会被复用，淡入淡出仅调整不透明度而不会重新解码立绘。调试快照同时记录帧间隔与脚本耗时，便于将静态帧率、剧情加载卡顿与显示限频分开评估。
+引擎的帧率设置会直接驱动 Godot 的帧率上限。两种 JavaScript 引擎在每帧超过 4 ms 预算后会在 Promise 微任务之间让出执行权；单个同步任务仍会完整运行至结束。即便在 debug 构建下，引擎也会开启优化，同时保留原生调试符号与检查。角色节点和纹理在无关的对话或 UI 更新期间会被复用，淡入淡出仅调整不透明度而不会重新解码立绘。调试快照同时记录帧间隔与脚本耗时，便于将静态帧率、剧情加载卡顿与显示限频分开评估。
 
 ## 宿主能力与已知差异
 

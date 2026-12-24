@@ -11,8 +11,8 @@ order: 5
 | --- | --- | --- | --- |
 | Web | DOM / WebAudio + thin Vue, React, and Svelte adapters | Default Vue scaffolder | Subject to browser security policies and autoplay restrictions |
 | Cocos | Cocos renderer + Creator Host + shared QuaUI (QUI/TSX) | Generate a standalone Creator workspace from the demo | Based on local Creator 3.8.8 Web and macOS builds; optional generic host capabilities fall back automatically |
-| Godot | Godot 4.7 API + Rust GDExtension / QuickJS + shared scene projection | Generate a standalone Godot project from the demo | Verified on macOS first; static QPK only; Windows and Linux require local testing |
-| Unity (initial adaptation) | Unity 6.3 LTS + Rust / QuickJS + shared scene projection | Generate a project or install the UPM package | Real Unity Editor, Player, and IL2CPP validation is still pending |
+| Godot | Godot 4.7 API + Rust GDExtension / Hermes or QuickJS + shared scene projection | Generate a standalone Godot project from the demo | Verified on macOS first; static QPK only; Windows and Linux require local testing |
+| Unity (initial adaptation) | Unity 6.3 LTS + Rust / Hermes or QuickJS + shared scene projection | Generate a project or install the UPM package | Real Unity Editor, Player, and IL2CPP validation is still pending |
 | Native | Rust + JavaScriptCore + wgpu + QuaUI | Repo demo or Native toolchain | Supports macOS and mobile target builds; Windows, Linux, and mobile device testing are still required |
 
 The default project scaffolder ships a Vue template. The repository also provides React and Svelte renderers, though they do not yet have the same number of built-in starter templates.
@@ -23,7 +23,7 @@ See [Host versions and compatibility](/docs/en/platforms/compatibility) for exac
 
 QuaScript scripts, scene flow, story state, asset identity, save dependencies, and feature plugins are reused across targets. Cocos, Godot, and Unity also share `@quajs/renderer-scene` and `@quajs/scene-host` to project the same UI authored with the standalone [QuaUI](https://ui.quaengine.com/) submodule (`packages/quaui`, QUI/TSX and QSS) onto each host. DOM nodes, object URLs, WebAudio unlocking, Cocos/Godot nodes, Unity uGUI components, and wgpu textures stay inside each platform's own implementation layer rather than leaking into engine core.
 
-Godot and Unity run on standalone QuickJS hosts, while Native uses JavaScriptCore. Whether dynamic Runtime QPK loading is available at runtime depends on what the target host exposes: Godot, Unity, and generated Creator workspaces currently accept build-time static QPKs only and reject dynamic packages and executable modules.
+Godot and Unity run scripts in Hermes or QuickJS. Native uses Hermes in packaged apps and JavaScriptCore during development. Whether dynamic Runtime QPK loading is available at runtime depends on what the target host exposes: Godot, Unity, and generated Creator workspaces currently accept build-time static QPKs only and reject dynamic packages and executable modules.
 
 ## One artifact, one target core
 
