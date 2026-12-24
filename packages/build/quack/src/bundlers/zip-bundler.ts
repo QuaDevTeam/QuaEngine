@@ -211,6 +211,46 @@ export class ZipBundler {
   }
 
   /**
+   * Read selected entries of a ZIP bundle
+   */
+  async readEntries(zipPath: string, paths: ReadonlySet<string>): Promise<Map<string, Buffer>> {
+    return new Promise((resolve, reject) => {
+      const contents = new Map<string, Buffer>()
+
+      yauzl.open(zipPath, { lazyEntries: true }, (err: Error | null, zipfile: any) => {
+        if (err) {
+          reject(err)
+          return
+        }
+
+        zipfile.on('entry', (entry: any) => {
+          if (!paths.has(entry.fileName)) {
+            zipfile.readEntry()
+            return
+          }
+          zipfile.openReadStream(entry, (streamError: Error | null, readStream: any) => {
+            if (streamError) {
+              reject(streamError)
+              return
+            }
+            const chunks: Buffer[] = []
+            readStream.on('data', (chunk: Buffer) => chunks.push(chunk))
+            readStream.on('error', reject)
+            readStream.on('end', () => {
+              contents.set(entry.fileName, Buffer.concat(chunks))
+              zipfile.readEntry()
+            })
+          })
+        })
+        zipfile.on('end', () => resolve(contents))
+        zipfile.on('error', reject)
+
+        zipfile.readEntry()
+      })
+    })
+  }
+
+  /**
    * List contents of ZIP bundle
    */
   async listContents(zipPath: string): Promise<string[]> {

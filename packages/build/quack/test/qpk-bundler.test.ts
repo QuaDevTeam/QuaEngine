@@ -1,6 +1,6 @@
 import type { AssetInfo, BundleManifest } from '../src/core/types'
 import { createHash, generateKeyPairSync } from 'node:crypto'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -52,6 +52,12 @@ describe('qPKBundler', () => {
       const outputPath = join(tempDir, 'large.qpk')
 
       await qpkBundler.createBundle([asset], manifest, outputPath, { compress: true, encrypt: false })
+
+      // Browsers can only decode the `.lzma` format: a properties byte, the dictionary size, then the content size.
+      const file = await readFile(outputPath)
+      const manifestStart = file.indexOf(Buffer.from([0x5D, 0x00, 0x00, 0x80, 0x00]))
+      expect(manifestStart).toBeGreaterThan(0)
+      expect(file.indexOf(Buffer.from('fd377a585a00', 'hex'))).toBe(-1)
 
       const bundle = await qpkBundler.readBundle(outputPath)
       expect(bundle.manifest.compression.algorithm).toBe('lzma')

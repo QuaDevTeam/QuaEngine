@@ -1,4 +1,5 @@
-import type { BuildLog } from '../src/core/types'
+import type { BuildLog, BuildLogAsset } from '../src/core/types'
+import { createHash } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -109,10 +110,10 @@ describe('patchGenerator', () => {
   it('requires minGameVersion and records compatibility in patch manifest and index', async () => {
     await writeFile(join(tempDir, 'asset.txt'), 'new')
     const fromBuildLog = createBuildLog(1, {
-      'asset.txt': { hash: 'old-hash', size: 3, version: 1, mtime: 1 },
+      'asset.txt': createLogAsset(tempDir, 'old', 1),
     })
     const toBuildLog = createBuildLog(2, {
-      'asset.txt': { hash: 'new-hash', path: join(tempDir, 'asset.txt'), size: 3, version: 2, mtime: 2 },
+      'asset.txt': createLogAsset(tempDir, 'new', 2),
     }, { minGameVersion: '1.2.0' })
     const generator = new PatchGenerator(tempDir)
 
@@ -141,10 +142,10 @@ describe('patchGenerator', () => {
       fromVersion: 1,
       toVersion: 2,
       fromBuildLog: createBuildLog(1, {
-        'asset.txt': { hash: 'old-hash', size: 3, version: 1, mtime: 1 },
+        'asset.txt': createLogAsset(tempDir, 'old', 1),
       }),
       toBuildLog: createBuildLog(2, {
-        'asset.txt': { hash: 'new-hash', size: 3, version: 2, mtime: 2 },
+        'asset.txt': createLogAsset(tempDir, 'new', 2),
       }),
       output: join(tempDir, 'patch-1-2.qpk'),
       format: 'qpk',
@@ -159,10 +160,10 @@ describe('patchGenerator', () => {
       fromVersion: 1,
       toVersion: 2,
       fromBuildLog: createBuildLog(1, {
-        'asset.txt': { hash: 'old-hash', size: 3, version: 1, mtime: 1 },
+        'asset.txt': createLogAsset(tempDir, 'old', 1),
       }),
       toBuildLog: createBuildLog(2, {
-        'asset.txt': { hash: 'new-hash', path: join(tempDir, 'asset.txt'), size: 3, version: 2, mtime: 2 },
+        'asset.txt': createLogAsset(tempDir, 'new', 2),
       }, { minGameVersion: '1.2.0' }),
       output: join(tempDir, 'patch-1-2.qpk'),
       format: 'qpk',
@@ -231,6 +232,19 @@ async function writeWorkspaceIndex(
     ),
     globalPatches: [],
   }, null, 2))
+}
+
+function createLogAsset(tempDir: string, content: string, version: number): BuildLogAsset {
+  return {
+    name: 'asset.txt',
+    path: join(tempDir, 'asset.txt'),
+    type: 'data',
+    locales: ['default'],
+    hash: createHash('sha256').update(content).digest('hex'),
+    size: content.length,
+    version,
+    mtime: version,
+  }
 }
 
 function createBuildLog(

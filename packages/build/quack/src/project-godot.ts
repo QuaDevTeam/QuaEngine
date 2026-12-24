@@ -1,6 +1,5 @@
 import type { TargetBundleManifest } from '@quajs/native-contracts'
 import type { NormalizedQuaProjectConfig } from './project'
-import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -8,6 +7,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { arch, platform } from 'node:process'
 import { assertTargetBundleManifest, createTargetCoreSelection } from '@quajs/native-contracts'
 import { QuackBundler } from './core/bundler'
+import { buildHostLibrary } from './host-library'
 import { AssetPipelinePlugin } from './plugins/asset-pipeline'
 import { createQuaProjectAssetTargets, loadQuaProjectConfig } from './project'
 import { createQuaHostCompatibility } from './project-host-compatibility'
@@ -176,26 +176,12 @@ async function generateGodotShell(stage: string, hostPackage: string, project: N
       .replace('../../../qualix/crates/qualix', 'vendor/qualix'),
   )
   await writeFile(join(addon, 'runtime/.gdignore'), '')
-  const release = target.build.profile === 'release'
-  const cargoTarget = join(resolve(options.cwd), 'node_modules/.cache/qua-godot-runtime')
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn('cargo', ['build', '--locked', '--manifest-path', join(hostPackage, 'runtime/Cargo.toml'), ...(release ? ['--release'] : [])], { signal: options.signal, env: { ...process.env, CARGO_TARGET_DIR: cargoTarget }, stdio: ['ignore', 'pipe', 'pipe'] })
-    let output = ''
-    for (const stream of [child.stdout, child.stderr]) {
-      stream.on('data', (bytes) => {
-        const text = bytes.toString()
-        output = (output + text).slice(-16000)
-        options.onLog?.(text)
-      })
-    }
-    child.once('error', reject)
-    child.once('exit', code => code === 0 ? resolve() : reject(new Error(`Godot GDExtension build failed (${code}):\n${output}`)))
-  })
   const library = platform === 'darwin' ? 'libquajs_godot_runtime.dylib' : platform === 'win32' ? 'quajs_godot_runtime.dll' : 'libquajs_godot_runtime.so'
   const godotPlatform = platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : 'linux'
   const godotArch = arch === 'arm64' ? 'arm64' : arch === 'x64' ? 'x86_64' : arch
   await mkdir(join(addon, 'bin'), { recursive: true })
-  await cp(join(cargoTarget, release ? 'release' : 'debug', library), join(addon, 'bin', library))
+  const built = await buildHostLibrary({ manifestPath: join(hostPackage, 'runtime/Cargo.toml'), library, targetDirectory: join(resolve(options.cwd), 'node_modules/.cache/qua-godot-runtime'), release: target.build.profile === 'release', signal: options.signal, onLog: options.onLog })
+  await cp(built, join(addon, 'bin', library))
   await writeFile(join(addon, 'quaengine.gdextension'), `[configuration]\nentry_symbol = "gdext_rust_init"\ncompatibility_minimum = "4.7"\nreloadable = false\n\n[libraries]\n${godotPlatform}.${godotArch} = "res://addons/quaengine/bin/${library}"\n`)
   let projectIcon = ''
   let exportIcon = ''

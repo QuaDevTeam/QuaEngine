@@ -1,4 +1,5 @@
-import { generateKeyPairSync } from 'node:crypto'
+import { createHash, generateKeyPairSync } from 'node:crypto'
+import { MemoryAssetStorage, QuaAssets } from '@quajs/assets'
 import { describe, expect, it } from 'vitest'
 import {
   buildHostSdkArtifact,
@@ -11,6 +12,57 @@ import {
 } from '../src'
 
 describe('generative runtime package builder & host SDK', () => {
+  it('gives unchanged script lines the same step ids on every build and in every version, so saves keep resolving', async () => {
+    const build = async (extra: Record<string, string> = {}, version = '1.0.0') => {
+      const built = await buildRuntimePackageBuffer({
+        packageId: 'gen.stable',
+        version,
+        scripts: [{ id: 'fishing-intro', assetName: 'scripts/intro.qs' }],
+        files: { 'scripts/intro.qs': 'Narrator: Cast your line.\n\nNarrator: Wait for a bite.\n', ...extra },
+      })
+      const script = (await readQpkBuffer(built.buffer)).assets.get('assets/scripts/intro.js')!
+      return new TextDecoder().decode(script).match(/qs:[\w.:-]+/g)!
+    }
+
+    const ids = await build()
+    expect(new Set(ids).size).toBeGreaterThanOrEqual(2)
+    expect(ids.every(id => id.startsWith('qs:fishing-intro:'))).toBe(true)
+    expect(await build()).toEqual(ids)
+    expect(await build({ 'scripts/side.qs': 'Narrator: Elsewhere.\n' })).toEqual(ids)
+    expect(await build({}, '2.0.0')).toEqual(ids)
+
+    const extended = 'Narrator: Dawn breaks.\n\nNarrator: Cast your line.\n\nNarrator: Wait for a bite.\n'
+    expect((await build({ 'scripts/intro.qs': extended }, '2.1.0')).filter(id => ids.includes(id))).toEqual(ids)
+  })
+
+  it('mounts a later version next to the previous one without choosing bundle numbers', async () => {
+    const build = async (version: string, text: string) => new Uint8Array((await buildRuntimePackageBuffer({
+      packageId: 'gen.tides',
+      version,
+      files: { 'data/tide.txt': text },
+    })).buffer)
+    const first = await build('1.0.0', 'low')
+    const second = await build('1.1.0', 'high')
+    const assets = new QuaAssets({
+      adapter: {
+        name: 'runtime-package-versions-test',
+        storage: new MemoryAssetStorage(),
+        crypto: { sha256: async data => createHash('sha256').update(data).digest('hex') },
+      },
+    })
+    await assets.initialize()
+
+    const mountedFirst = await assets.loadDynamicBundleFromBytes(first, 'tides-1.qpk')
+    const mountedSecond = await assets.loadDynamicBundleFromBytes(second, 'tides-2.qpk')
+    expect(mountedSecond.bundleVersionKey).not.toBe(mountedFirst.bundleVersionKey)
+    expect(await assets.getText('data', 'tide.txt', { targetPackageId: 'gen.tides' })).toBe('high')
+
+    // The same file keeps its identity, so loading it again reuses what is stored.
+    expect((await assets.loadDynamicBundleFromBytes(second, 'tides-2.qpk')).bundleVersionKey).toBe(mountedSecond.bundleVersionKey)
+    await assets.unloadDynamicBundle(mountedSecond.bundleVersionKey!)
+    expect(await assets.getText('data', 'tide.txt', { targetPackageId: 'gen.tides' })).toBe('low')
+  })
+
   it('compiles TSX + QSS + QuaScript into a signed ECDSA P-384 QPK buffer with contract.d.ts and source snapshot', async () => {
     const keys = generateP384KeyPair()
     const built = await buildRuntimePackageBuffer({
@@ -138,6 +190,25 @@ describe('generative runtime package builder & host SDK', () => {
     expect(built.contractDts).not.toContain('implementation default')
   })
 
+  it('points relative imports at emitted assets across the scripts/ prefix and omitted extensions', async () => {
+    const built = await buildRuntimePackageBuffer({
+      packageId: 'layout',
+      version: '1',
+      files: {
+        'scripts/story/intro.ts': 'import { hero } from "../../lib/names"; import "../shared.ts"; import "./missing"; export default hero',
+        'scripts/shared.ts': 'export * from "../lib/names.js"',
+        'lib/names.ts': 'export const hero = "Alice"; export const lazy = () => import("../scripts/story/intro")',
+      },
+    })
+    const { assets } = await readQpkBuffer(built.buffer)
+    const intro = assets.get('assets/scripts/story/intro.js')!.toString()
+    expect(intro).toContain('from "../lib/names.js"')
+    expect(intro).toContain('import "../shared.js"')
+    expect(intro).toContain('import "./missing"')
+    expect(assets.get('assets/scripts/shared.js')!.toString()).toContain('from "./lib/names.js"')
+    expect(assets.get('assets/scripts/lib/names.js')!.toString()).toContain('import("../story/intro.js")')
+  })
+
   it('preserves explicitly supplied contract declarations and requires a signature when a verification key is supplied', async () => {
     const declaration = 'export declare const shop: string'
     const built = await buildRuntimePackageBuffer({
@@ -227,4 +298,5 @@ describe('generative runtime package builder & host SDK', () => {
       },
     })).rejects.toThrow(/only permits public TypeScript declaration files/)
   })
+
 })

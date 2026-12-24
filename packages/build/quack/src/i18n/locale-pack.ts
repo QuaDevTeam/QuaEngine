@@ -11,13 +11,15 @@ import type {
 } from '../core/types'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { basename, extname, resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import { compileLocalizedQuaScriptModuleToTsAsync } from '@quajs/script-compiler'
 import { isValidSemverVersion } from '@quajs/utils'
 import ts from 'typescript'
 import { AssetDetector } from '../assets/asset-detector'
+import { findScriptEntry, manifestAssetKey, quaScriptAssetName } from '../assets/asset-keys'
 import { MetadataGenerator } from '../assets/metadata'
 import { QPKBundler } from '../bundlers/qpk-bundler'
+import { computeAssetMerkleRoot } from '../security/merkle'
 
 export interface LocalePackBuildOptions {
   source: string
@@ -67,7 +69,8 @@ export async function buildLocalePack(options: LocalePackBuildOptions): Promise<
     : []
   const baseCandidates = [...baseSourceAssets, ...sourceAssets]
   const localeSourceAssets = sourceAssets.filter(asset => asset.locales.map(normalizeLocale).includes(locale))
-  const compiled = await compileLocaleAssets(localeSourceAssets, baseCandidates, baseManifest, locale, source, options.version)
+  const version = options.version || baseManifest.runtimePackage?.version || baseManifest.version || '1.0.0'
+  const compiled = await compileLocaleAssets(localeSourceAssets, baseCandidates, baseManifest, locale, source, version)
   const assets = compiled.assets.filter(asset => !baseManifestHasSameLocaleAsset(baseManifest, asset, locale))
 
   if (assets.length === 0) {
@@ -78,10 +81,11 @@ export async function buildLocalePack(options: LocalePackBuildOptions): Promise<
   const runtimePackage = createLocaleRuntimePackage({
     baseManifest,
     locale,
+    version,
     options,
     resourceTypes,
     scripts: compiled.scripts.filter(script =>
-      assets.some(asset => asset.type === 'scripts' && stableAssetKey(asset, locale) === script.assetName),
+      assets.some(asset => asset.type === 'scripts' && manifestAssetKey(asset, locale) === script.assetName),
     ),
   })
   const compression = {
@@ -99,7 +103,7 @@ export async function buildLocalePack(options: LocalePackBuildOptions): Promise<
     compatibility,
     version: runtimePackage.version,
   })
-  manifest.runtimePackage = withRuntimePackageIntegrity(runtimePackage, createMerkleRoot(assets))
+  manifest.runtimePackage = withRuntimePackageIntegrity(runtimePackage, computeAssetMerkleRoot(assets))
   manifest.merkleRoot = manifest.runtimePackage.integrity?.hash
 
   const qpk = new QPKBundler([], encryption.algorithm, options.encryption?.key)
@@ -125,10 +129,14 @@ async function compileLocaleAssets(
   baseManifest: BundleManifest,
   locale: string,
   projectRoot: string,
-  version = '1.0.0',
+  version: string,
 ): Promise<CompiledLocaleAssets> {
   const compiled: AssetInfo[] = []
   const scripts: RuntimePackageScriptManifest[] = []
+  const basePackage = baseManifest.runtimePackage
+  const baseScripts = new Map(baseCandidates
+    .filter(asset => asset.type === 'scripts' && asset.relativePath.toLowerCase().endsWith('.qs') && (asset.locales[0] || 'default') === 'default')
+    .map(asset => [quaScriptAssetName(asset, 'default'), asset]))
 
   for (const asset of assets) {
     if (asset.type !== 'scripts' || !asset.relativePath.toLowerCase().endsWith('.qs')) {
@@ -136,19 +144,15 @@ async function compileLocaleAssets(
       continue
     }
 
-    const stableRelativePath = stripLocaleFromRelativePath(asset.relativePath, locale).replace(/\.qs$/i, '.js')
-    const assetName = basename(stableRelativePath)
-    const baseAsset = baseCandidates.find(candidate =>
-      candidate.type === 'scripts'
-      && candidate.relativePath.toLowerCase().endsWith('.qs')
-      && (candidate.locales[0] || 'default') === 'default'
-      && stripLocaleFromRelativePath(candidate.relativePath, 'default').replace(/\.qs$/i, '.js') === stableRelativePath,
-    )
+    const assetName = quaScriptAssetName(asset, locale)
+    const baseAsset = baseScripts.get(assetName)
     if (!baseAsset) {
-      throw new Error(`Localized QuaScript "${asset.relativePath}" requires --base-source with "${stableRelativePath.replace(/\.js$/i, '.qs')}".`)
+      throw new Error(`Localized QuaScript "${asset.relativePath}" requires --base-source with "${assetName.replace(/\.js$/i, '.qs')}".`)
     }
 
-    const moduleId = resolveBaseScriptModuleId(baseManifest.runtimePackage, assetName, stableRelativePath)
+    const moduleId = findScriptEntry(basePackage, assetName, baseScripts.keys())?.id
+    if (basePackage && !moduleId)
+      throw new Error(`Runtime package "${basePackage.id}" has no script "${assetName}", so "${asset.relativePath}" cannot localize it.`)
     const localizedSource = await readFile(asset.path, 'utf8')
     const baseSource = await readFile(baseAsset.path, 'utf8')
     const compiledTs = await compileLocalizedQuaScriptModuleToTsAsync({
@@ -156,13 +160,8 @@ async function compileLocaleAssets(
       localizedSource,
       locale,
       projectRoot,
-      runtimeModule: moduleId
-        ? {
-            moduleId,
-            version,
-            stableSeed: baseAsset.hash,
-          }
-        : undefined,
+      // The same id as the base script has, so saves and read progress still match after a locale change.
+      moduleId: moduleId ?? assetName,
     })
     const output = ts.transpileModule(compiledTs, {
       compilerOptions: {
@@ -197,6 +196,7 @@ async function compileLocaleAssets(
 function createLocaleRuntimePackage(input: {
   baseManifest: BundleManifest
   locale: string
+  version: string
   options: LocalePackBuildOptions
   resourceTypes: AssetType[]
   scripts: RuntimePackageScriptManifest[]
@@ -205,10 +205,9 @@ function createLocaleRuntimePackage(input: {
     .filter(target => target.kind === 'runtimePackage')
     .map(target => target.id)
   const id = input.options.packageId || defaultLocalePackPackageId(input.options.targets, input.locale)
-  const version = input.options.version || input.baseManifest.runtimePackage?.version || input.baseManifest.version || '1.0.0'
   return {
     id,
-    version,
+    version: input.version,
     priority: input.options.priority ?? input.baseManifest.runtimePackage?.priority,
     compatibility: input.options.compatibility || input.baseManifest.runtimePackage?.compatibility || input.baseManifest.compatibility,
     dependencies: unique([
@@ -241,7 +240,7 @@ function defaultLocalePackPackageId(targets: RuntimeLocalePackTargetManifest[], 
 }
 
 function baseManifestHasSameLocaleAsset(manifest: BundleManifest, asset: AssetInfo, locale: string): boolean {
-  const key = stableAssetKey(asset, locale)
+  const key = manifestAssetKey(asset, locale)
   const record = manifest.assets[asset.type]?.[key]
   if (!record) {
     return false
@@ -253,50 +252,6 @@ function baseManifestHasSameLocaleAsset(manifest: BundleManifest, asset: AssetIn
   return record.locales?.map(normalizeLocale).includes(locale) && record.hash === asset.hash
 }
 
-function stableAssetKey(asset: AssetInfo, locale: string): string {
-  const relativePath = stripLocaleFromRelativePath(asset.relativePath, locale)
-  const parts = relativePath.split('/')
-  if (asset.type === 'characters') {
-    return parts.slice(1).join('/')
-  }
-  if (parts[0]?.toLowerCase() === asset.type) {
-    return parts.slice(1).join('/')
-  }
-  return basename(relativePath)
-}
-
-function resolveBaseScriptModuleId(
-  runtimePackage: RuntimePackageManifest | undefined,
-  assetName: string,
-  stableRelativePath: string,
-): string | undefined {
-  return runtimePackage?.scripts?.find(script =>
-    script.assetName === assetName
-    || script.assetName === stableRelativePath
-    || script.assetName === basename(stableRelativePath),
-  )?.id
-}
-
-function stripLocaleFromRelativePath(relativePath: string, locale: string): string {
-  if (!locale || locale === 'default') {
-    return relativePath
-  }
-
-  const normalized = normalizeLocale(locale)
-  const parts = relativePath.split('/')
-  const withoutLocaleDirs = parts.filter(part => normalizeLocale(part) !== normalized)
-  const fileName = withoutLocaleDirs.pop()
-  if (!fileName) {
-    return withoutLocaleDirs.join('/')
-  }
-
-  const extension = extname(fileName)
-  const stem = extension ? fileName.slice(0, -extension.length) : fileName
-  const stemParts = stem.split('.').filter(part => normalizeLocale(part) !== normalized)
-  withoutLocaleDirs.push(`${stemParts.join('.')}${extension}`)
-  return withoutLocaleDirs.join('/')
-}
-
 function withRuntimePackageIntegrity(runtimePackage: RuntimePackageManifest, merkleRoot: string): RuntimePackageManifest {
   return {
     ...runtimePackage,
@@ -306,14 +261,6 @@ function withRuntimePackageIntegrity(runtimePackage: RuntimePackageManifest, mer
       hash: merkleRoot,
     },
   }
-}
-
-function createMerkleRoot(assets: AssetInfo[]): string {
-  const hashes = [...assets].sort((a, b) => a.relativePath.localeCompare(b.relativePath)).map(asset => asset.hash)
-  if (hashes.length === 0) {
-    return createHash('sha256').update('').digest('hex')
-  }
-  return hashes.reduce((left, right) => createHash('sha256').update(left).update(right).digest('hex'))
 }
 
 function normalizeLocale(locale: string): string {

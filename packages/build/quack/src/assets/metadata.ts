@@ -11,6 +11,7 @@ import type {
 import { createHash } from 'node:crypto'
 import { createLogger } from '@quajs/logger'
 import { isValidSemverVersion } from '@quajs/utils'
+import { manifestAssetKey, stripLocaleFromRelativePath } from './asset-keys'
 
 const logger = createLogger('quack:metadata')
 
@@ -119,7 +120,7 @@ export class MetadataGenerator {
 
     for (const asset of assets) {
       const type = asset.type
-      const key = this.getAssetKey(asset)
+      const key = manifestAssetKey(asset, asset.locales[0] || 'default')
       const locale = asset.locales[0] || 'default'
       const variant = {
         locale,
@@ -133,6 +134,9 @@ export class MetadataGenerator {
         mediaMetadata: asset.mediaMetadata,
         pipeline: asset.pipeline,
       }
+      // A file tagged with several locales serves each of them.
+      const variants = Object.fromEntries((asset.locales.length > 0 ? asset.locales : [locale])
+        .map(code => [code, { ...variant, locale: code }]))
 
       const existing = grouped[type][key]
       if (existing) {
@@ -141,7 +145,7 @@ export class MetadataGenerator {
           locales: Array.from(new Set([...existing.locales, ...asset.locales])),
           variants: {
             ...(existing.variants || {}),
-            [locale]: variant,
+            ...variants,
           },
         }
         continue
@@ -161,35 +165,11 @@ export class MetadataGenerator {
         version: asset.version,
         mediaMetadata: asset.mediaMetadata,
         pipeline: asset.pipeline,
-        variants: {
-          [locale]: variant,
-        },
+        variants,
       }
     }
 
     return grouped
-  }
-
-  /**
-   * Generate a unique key for an asset in the manifest
-   */
-  private getAssetKey(asset: AssetInfo): string {
-    const locale = asset.locales[0] || 'default'
-    const relativePath = stripLocaleFromRelativePath(asset.relativePath, locale)
-    const parts = relativePath.split('/')
-
-    // For character assets, include character name
-    if (asset.type === 'characters') {
-      // characters/alice/normal.png -> alice/normal.png
-      return parts.slice(1).join('/')
-    }
-
-    // For other assets, remove the type folder
-    if (parts[0]?.toLowerCase() === asset.type) {
-      return parts.slice(1).join('/')
-    }
-
-    return relativePath
   }
 
   /**
@@ -411,7 +391,7 @@ export class MetadataGenerator {
 
     // Check each asset
     for (const asset of assets) {
-      const key = this.getAssetKey(asset)
+      const key = manifestAssetKey(asset, asset.locales[0] || 'default')
       const manifestAsset = manifestAssets.get(key)
 
       if (!manifestAsset) {
@@ -430,7 +410,7 @@ export class MetadataGenerator {
 
     // Check for missing assets
     for (const [key] of manifestAssets) {
-      const found = assets.some(asset => this.getAssetKey(asset) === key)
+      const found = assets.some(asset => manifestAssetKey(asset, asset.locales[0] || 'default') === key)
       if (!found) {
         errors.push(`Manifest asset not found in bundle: ${key}`)
       }
@@ -640,26 +620,4 @@ function createStableAssetName(asset: AssetInfo): string {
     return relativePath.slice('data/'.length)
   }
   return relativePath.split('/').pop() || asset.name
-}
-
-function stripLocaleFromRelativePath(relativePath: string, locale: string): string {
-  if (!locale || locale === 'default') {
-    return relativePath
-  }
-
-  const normalized = locale.toLowerCase()
-  const parts = relativePath.split('/')
-  const withoutLocaleDirs = parts.filter(part => part.toLowerCase() !== normalized)
-  const fileName = withoutLocaleDirs.pop()
-  if (!fileName) {
-    return withoutLocaleDirs.join('/')
-  }
-
-  const localePattern = new RegExp(`\\.${escapeRegExp(normalized)}(?=\\.[^.]+$)`, 'i')
-  withoutLocaleDirs.push(fileName.replace(localePattern, ''))
-  return withoutLocaleDirs.join('/')
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }

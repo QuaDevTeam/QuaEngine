@@ -260,6 +260,10 @@ assets/
     │   └── ja/
 ```
 
+A script is identified by its path below `scripts/`, without the locale. `scripts/ch1/intro.qs` compiles to the asset `ch1/intro.js`, and its default module ID is `<package>.ch1.intro`. A script entry may use the bare file name only while no other folder has a script with that name.
+
+Step IDs come from the module ID and the text of each step, not from the package version, so saves survive a new version. An edited line gets a new ID unless it was released with a `@LineId`. Localized scripts in a locale pack get the step IDs of the base package, so saves and rewind work in every language. The build fails when the base package has no such script.
+
 ## CLI Usage
 
 Use Quack from a source workspace or an SDK project containing the package. Confirm package availability before installing it from a registry. In a project terminal, run:
@@ -535,6 +539,8 @@ const patchGen = new PatchGenerator()
 await patchGen.generatePatch(patchOptions)
 ```
 
+A patch is a ZIP or QPK with the added and changed assets. `QuaAssets.applyPatch()` turns the loaded version into the target version. Keep the build logs of both versions and the target bundle: compiled, optimized and packed assets are copied from the published bundle. Build logs from older Quack releases lack asset details, so rebuild those versions first.
+
 ### Utility Classes
 
 #### EncryptionManager
@@ -592,7 +598,7 @@ Standard ZIP archives with JSON manifest:
 
 Custom binary format optimized for games:
 
-- LZMA compression for better ratios
+- LZMA compression of the manifest (`.lzma` format, readable in Node and browsers)
 - Built-in encryption support
 - Optimized for sequential reading
 - Metadata embedding

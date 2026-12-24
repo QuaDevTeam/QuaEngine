@@ -8,6 +8,7 @@ import {
   QUA_RUNTIME_SIGNATURE_SCHEMA,
 } from '@quajs/assets'
 import { readQpkBuffer, readQpkBundle } from '../qpk-reader'
+import { computeAssetMerkleRoot } from './merkle'
 
 export {
   canonicalJson,
@@ -295,14 +296,7 @@ function verifyManifestMerkleRoot(manifest: BundleManifest): string[] {
   if (!manifest.merkleRoot) {
     return []
   }
-  const assets = listManifestAssets(manifest)
-  if (assets.length === 0) {
-    const emptyRoot = createHash('sha256').update('').digest('hex')
-    return manifest.merkleRoot === emptyRoot
-      ? []
-      : [`Merkle root mismatch: expected ${manifest.merkleRoot}, got ${emptyRoot}`]
-  }
-  const root = createMerkleRoot(assets)
+  const root = computeAssetMerkleRoot(listManifestAssets(manifest))
   return root === manifest.merkleRoot
     ? []
     : [`Merkle root mismatch: expected ${manifest.merkleRoot}, got ${root}`]
@@ -393,23 +387,6 @@ function qpkPathForManifestAsset(asset: AssetInfo): string | undefined {
     ? asset.relativePath.slice(asset.type.length + 1)
     : asset.relativePath
   return `assets/${asset.type}/${relativePath}`
-}
-
-function createMerkleRoot(assets: AssetInfo[]): string {
-  const sortedAssets = [...assets].sort((left, right) => left.relativePath.localeCompare(right.relativePath))
-  let nodes = sortedAssets.map(asset => asset.hash)
-  while (nodes.length > 1) {
-    const next: string[] = []
-    for (let i = 0; i < nodes.length; i += 2) {
-      const left = nodes[i]
-      const right = nodes[i + 1]
-      next.push(right
-        ? createHash('sha256').update(left).update(right).digest('hex')
-        : left)
-    }
-    nodes = next
-  }
-  return nodes[0] || createHash('sha256').update('').digest('hex')
 }
 
 function createPrivateKeyObject(key: QpkKeyInput) {

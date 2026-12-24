@@ -29,6 +29,7 @@ import { compileLocalizedQuaScriptModuleToTsAsync, compileQuaScriptModuleToTsAsy
 import { isValidSemverVersion } from '@quajs/utils'
 import ts from 'typescript'
 import { AssetDetector } from '../assets/asset-detector'
+import { defaultScriptModuleId, findScriptEntry, quaScriptAssetName } from '../assets/asset-keys'
 import { MetadataGenerator } from '../assets/metadata'
 import { QPKBundler } from '../bundlers/qpk-bundler'
 import { ZipBundler } from '../bundlers/zip-bundler'
@@ -405,11 +406,8 @@ export class QuackBundler extends EventEmitter {
         totalFiles: assets.length,
         totalSize: assets.reduce((sum, asset) => sum + asset.size, 0),
         assets: Object.fromEntries(
-          assets.map(asset => [asset.relativePath, {
-            hash: asset.hash,
-            path: asset.path,
-            qpkAssetType: (textureOptions || solidAudioOptions || qualixVideoOptions) ? asset.type : undefined,
-            size: asset.size,
+          assets.map(({ relativePath, content: _content, variants: _variants, ...asset }) => [relativePath, {
+            ...asset,
             version: asset.version || 1,
             mtime: asset.mtime || Date.now(),
           }]),
@@ -633,44 +631,34 @@ export class QuackBundler extends EventEmitter {
    */
   private async compileQuaScriptAssets(assets: AssetInfo[], config: BundleOptions): Promise<AssetInfo[]> {
     const compiled: AssetInfo[] = []
-    const scriptVariants = new Map<string, { locales: Set<string>, stableRelativePath: string }>()
+    const scriptVariants = new Map<string, Set<string>>()
+    const defaultScripts = new Map(assets
+      .filter(asset => isQuaScriptAsset(asset) && (asset.locales[0] || 'default') === 'default')
+      .map(asset => [quaScriptAssetName(asset, 'default'), asset]))
 
     for (const asset of assets) {
-      if (asset.type !== 'scripts' || !asset.relativePath.toLowerCase().endsWith('.qs')) {
+      if (!isQuaScriptAsset(asset)) {
         compiled.push(asset)
         continue
       }
 
       const locale = asset.locales[0] || 'default'
-      const stableRelativePath = stripLocaleFromRelativePath(asset.relativePath, locale).replace(/\.qs$/i, '.js')
-      const assetName = basename(stableRelativePath)
-      const baseAsset = locale === 'default'
-        ? asset
-        : assets.find(candidate =>
-            candidate.type === 'scripts'
-            && candidate.relativePath.toLowerCase().endsWith('.qs')
-            && (candidate.locales[0] || 'default') === 'default'
-            && stripLocaleFromRelativePath(candidate.relativePath, 'default').replace(/\.qs$/i, '.js') === stableRelativePath,
-          )
+      const assetName = quaScriptAssetName(asset, locale)
+      const baseAsset = locale === 'default' ? asset : defaultScripts.get(assetName)
       if (!baseAsset) {
-        throw new Error(`Localized QuaScript "${asset.relativePath}" requires a default base "${stableRelativePath.replace(/\.js$/i, '.qs')}".`)
+        throw new Error(`Localized QuaScript "${asset.relativePath}" requires a default base "${assetName.replace(/\.js$/i, '.qs')}".`)
       }
-      const moduleId = resolveQuaScriptModuleId(config.runtimePackage, assetName, stableRelativePath)
+      const moduleId = config.runtimePackage
+        && (findScriptEntry(config.runtimePackage, assetName, defaultScripts.keys())?.id
+          ?? defaultScriptModuleId(config.runtimePackage.id, assetName))
       const source = await readFile(asset.path, 'utf8')
-      const runtimeModule = moduleId
-        ? {
-            moduleId,
-            version: config.runtimePackage?.version,
-            stableSeed: baseAsset.hash,
-          }
-        : undefined
       const compiledTs = locale === 'default'
         ? await compileQuaScriptModuleToTsAsync(source, {
             hotReload: false,
             projectRoot: config.quascript.projectRoot,
             autoCollectDecorators: config.quascript.autoCollectDecorators,
             decoratorMappings: config.quascript.decoratorMappings,
-            runtimeModule,
+            moduleId: moduleId ?? assetName,
           })
         : await compileLocalizedQuaScriptModuleToTsAsync({
             baseSource: await readFile(baseAsset.path, 'utf8'),
@@ -679,7 +667,7 @@ export class QuackBundler extends EventEmitter {
             projectRoot: config.quascript.projectRoot,
             autoCollectDecorators: config.quascript.autoCollectDecorators,
             decoratorMappings: config.quascript.decoratorMappings,
-            runtimeModule,
+            moduleId: moduleId ?? assetName,
           })
       if (locale === 'default' && config.runtimePackage && moduleId) {
         mergeQuaScriptStoryDeclaration(config.runtimePackage, moduleId, source)
@@ -703,9 +691,7 @@ export class QuackBundler extends EventEmitter {
         content,
       })
 
-      const variant = scriptVariants.get(assetName) || { locales: new Set<string>(), stableRelativePath }
-      variant.locales.add(locale)
-      scriptVariants.set(assetName, variant)
+      scriptVariants.set(assetName, (scriptVariants.get(assetName) || new Set()).add(locale))
     }
 
     if (config.runtimePackage && scriptVariants.size > 0) {
@@ -1306,29 +1292,29 @@ function addOutputSuffix(output: string, suffix: string): string {
   return resolve(directory, `${basename(output, extension)}.${suffix}${extension}`)
 }
 
+function isQuaScriptAsset(asset: AssetInfo): boolean {
+  return asset.type === 'scripts' && asset.relativePath.toLowerCase().endsWith('.qs')
+}
+
 function mergeRuntimeQuaScriptVariants(
   runtimePackage: RuntimePackageManifest,
-  groups: Map<string, { locales: Set<string>, stableRelativePath: string }>,
+  localesByAssetName: ReadonlyMap<string, ReadonlySet<string>>,
 ): NonNullable<RuntimePackageManifest['scripts']> {
   const scripts = [...(runtimePackage.scripts || [])]
 
-  for (const [assetName, group] of groups) {
-    let script = scripts.find(candidate =>
-      candidate.assetName === assetName
-      || candidate.assetName === group.stableRelativePath
-      || candidate.assetName === basename(group.stableRelativePath),
-    )
+  for (const [assetName, locales] of localesByAssetName) {
+    let script = findScriptEntry({ scripts }, assetName, localesByAssetName.keys())
     if (!script) {
-      script = {
-        id: `${runtimePackage.id}.${assetName.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '.')}`,
-        version: runtimePackage.version,
-        assetName,
-      }
+      const id = defaultScriptModuleId(runtimePackage.id, assetName)
+      const taken = scripts.find(candidate => candidate.id === id)
+      if (taken)
+        throw new Error(`Scripts "${taken.assetName}" and "${assetName}" share the module id "${id}". Declare an id for one of them in runtimePackage.scripts.`)
+      script = { id, version: runtimePackage.version, assetName }
       scripts.push(script)
     }
 
     const variants = { ...(script.variants || {}) }
-    for (const locale of group.locales) {
+    for (const locale of locales) {
       if (locale === 'default') {
         script.assetName = assetName
         continue
@@ -1387,43 +1373,6 @@ function mergeQuaScriptStoryDeclaration(
       },
     },
   ]
-}
-
-function resolveQuaScriptModuleId(
-  runtimePackage: RuntimePackageManifest | undefined,
-  assetName: string,
-  stableRelativePath: string,
-): string | undefined {
-  if (!runtimePackage) {
-    return undefined
-  }
-  const existing = runtimePackage.scripts?.find(script =>
-    script.assetName === assetName
-    || script.assetName === stableRelativePath
-    || script.assetName === basename(stableRelativePath),
-  )
-  if (existing) {
-    return existing.id
-  }
-  return `${runtimePackage.id}.${assetName.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '.')}`
-}
-
-function stripLocaleFromRelativePath(relativePath: string, locale: string): string {
-  if (!locale || locale === 'default') {
-    return relativePath
-  }
-
-  const normalized = locale.toLowerCase()
-  const parts = relativePath.split('/')
-  const withoutLocaleDirs = parts.filter(part => part.toLowerCase() !== normalized)
-  const fileName = withoutLocaleDirs.pop()
-  if (!fileName) {
-    return withoutLocaleDirs.join('/')
-  }
-
-  const localePattern = new RegExp(`\\.${escapeRegExp(normalized)}(?=\\.[^.]+$)`, 'i')
-  withoutLocaleDirs.push(fileName.replace(localePattern, ''))
-  return withoutLocaleDirs.join('/')
 }
 
 function escapeRegExp(value: string): string {

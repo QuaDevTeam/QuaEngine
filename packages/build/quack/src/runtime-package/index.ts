@@ -22,7 +22,7 @@ import type {
 import type { QpkSignatureOptions } from '../security/signature'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, extname } from 'node:path'
+import { dirname, extname, posix } from 'node:path'
 import {
   createRuntimeSurfaceKey,
   isValidRuntimeSurfaceKey,
@@ -32,7 +32,9 @@ import { assertNativeRuntimePackageGuard } from '@quajs/native-contracts'
 import { analyzeQssSource } from '@quajs/quaui/runtime'
 import { compileQuaScriptModuleToTs } from '@quajs/script-compiler'
 import ts from 'typescript'
+import { defaultScriptModuleId } from '../assets/asset-keys'
 import { QPKBundler } from '../bundlers/qpk-bundler'
+import { computeAssetMerkleRoot } from '../security/merkle'
 import { signRuntimePackageManifest } from '../security/signature'
 
 export interface UpstreamPackageBuildContext {
@@ -46,6 +48,8 @@ export interface BuildRuntimePackageInput {
   version: string
   bundleName?: string
   bundleVersion?: number
+  /** Distinguishes builds of one bundle version (default: derived from the package content). */
+  buildNumber?: string
   sequence?: number
   priority?: number
   compatibility?: VersionCompatibility
@@ -238,14 +242,15 @@ export async function buildRuntimePackageBuffer(
     }
 
     if (ext === '.qs') {
+      const jsPath = replaceExtension(filePath, '.js')
       const compiledTs = compileQuaScriptModuleToTs(textContent, {
         autoCollectDecorators: false,
         decoratorMappings: mergedDecorators,
         hotReload: false,
+        moduleId: resolveScriptModuleId(input, stripTypePrefix(jsPath, 'scripts')),
       })
-      const jsPath = replaceExtension(filePath, '.js')
       tsSourcesForDts.set(replaceExtension(filePath, '.ts'), compiledTs)
-      const jsCode = transpileRuntimeTsToEsm(compiledTs, `${filePath}.ts`)
+      const jsCode = rewriteRelativeImports(transpileRuntimeTsToEsm(compiledTs, `${filePath}.ts`), filePath, normalizedFiles)
       assets.push(createVirtualAsset('scripts', stripTypePrefix(jsPath, 'scripts'), Buffer.from(jsCode, 'utf8'), 'application/javascript'))
       continue
     }
@@ -256,14 +261,14 @@ export async function buildRuntimePackageBuffer(
         continue
       }
       tsSourcesForDts.set(filePath, textContent)
-      const jsCode = transpileRuntimeTsToEsm(textContent, filePath)
+      const jsCode = rewriteRelativeImports(transpileRuntimeTsToEsm(textContent, filePath), filePath, normalizedFiles)
       const jsPath = replaceExtension(filePath, '.js')
       assets.push(createVirtualAsset('scripts', stripTypePrefix(jsPath, 'scripts'), Buffer.from(jsCode, 'utf8'), 'application/javascript'))
       continue
     }
 
     if (ext === '.js' || ext === '.mjs' || ext === '.cjs') {
-      const rewritten = rewriteRelativeTsImportExtensions(textContent)
+      const rewritten = rewriteRelativeImports(textContent, filePath, normalizedFiles)
       assets.push(createVirtualAsset('scripts', stripTypePrefix(filePath, 'scripts'), Buffer.from(rewritten, 'utf8'), 'application/javascript'))
       continue
     }
@@ -378,7 +383,7 @@ export async function buildRuntimePackageBuffer(
     totalSize += asset.size
   }
 
-  const merkleRoot = computeMerkleRoot(assets)
+  const merkleRoot = computeAssetMerkleRoot(assets)
   let runtimePackage: RuntimePackageManifest = {
     id: input.packageId,
     version: input.version,
@@ -431,6 +436,10 @@ export async function buildRuntimePackageBuffer(
     merkleRoot,
     runtimePackage,
   }
+  // QuaAssets stores a bundle under its name, version and build number and never replaces one in place,
+  // so every build needs its own identity to mount next to the previous version.
+  manifest.buildNumber = input.buildNumber
+    ?? createHash('sha256').update(JSON.stringify(manifest)).digest('hex').slice(0, 16)
 
   if (input.signing) {
     runtimePackage = await signRuntimePackageManifest(manifest, input.signing)
@@ -576,19 +585,40 @@ export function validateRuntimePackage(
     }
   }
 
+  const checkEntryVariants = (
+    label: string,
+    variants?: Record<string, { assetName?: string }>,
+  ) => {
+    for (const [variantKey, variant] of Object.entries(variants || {})) {
+      if (!variant?.assetName || !variant.assetName.trim()) {
+        diagnostics.push({
+          severity: 'error',
+          code: 'missing-module-asset',
+          message: `${label} variant "${variantKey}" requires a non-empty script assetName.`,
+        })
+        continue
+      }
+      checkScriptAsset(`${label} variant "${variantKey}"`, variant.assetName)
+    }
+  }
+
   for (const script of runtimePackage.scripts || []) {
     checkScriptAsset(`Script "${script.id}"`, script.assetName)
+    checkEntryVariants(`Script "${script.id}"`, script.variants)
   }
   for (const scene of runtimePackage.scenes || []) {
     checkScriptAsset(`Scene "${scene.id}"`, scene.assetName)
+    checkEntryVariants(`Scene "${scene.id}"`, scene.variants)
   }
   for (const plugin of runtimePackage.plugins || []) {
     if (plugin.assetName) {
       checkScriptAsset(`Plugin "${plugin.id}"`, plugin.assetName)
     }
+    checkEntryVariants(`Plugin "${plugin.id}"`, plugin.variants)
   }
   for (const surface of runtimePackage.uiSurfaces || []) {
     checkScriptAsset(`UI surface "${surface.id}"`, surface.assetName)
+    checkEntryVariants(`UI surface "${surface.id}"`, surface.variants)
     for (const qssAsset of surface.qssAssets || []) {
       const qssNorm = stripTypePrefix(normalizePackageRelativePath(qssAsset), 'data')
       if (!presentDataNames.has(qssNorm) && !presentDataNames.has(qssAsset)) {
@@ -603,6 +633,7 @@ export function validateRuntimePackage(
   }
   for (const migration of runtimePackage.storeMigrations || []) {
     checkScriptAsset(`Store migration "${migration.id}"`, migration.assetName)
+    checkEntryVariants(`Store migration "${migration.id}"`, migration.variants)
   }
 
   // 5. Additive mode collision & non-destructive guard
@@ -752,18 +783,26 @@ function transpileRuntimeTsToEsm(source: string, fileName: string): string {
       .join('; ')
     throw new Error(`Failed to compile runtime package module "${fileName}": ${message}`)
   }
-  return rewriteRelativeTsImportExtensions(result.outputText)
+  return result.outputText
 }
 
-function rewriteRelativeTsImportExtensions(code: string): string {
+const RUNTIME_MODULE_SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.qs'] as const
+
+/**
+ * Point relative imports at the emitted asset names. Authored paths can differ from them:
+ * the `scripts/` prefix is dropped, sources become `.js`, and extensions may be omitted.
+ */
+function rewriteRelativeImports(code: string, filePath: string, files: ReadonlyMap<string, unknown>): string {
   const source = ts.createSourceFile('runtime.js', code, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS)
   const edits: { start: number, end: number, value: string }[] = []
   const visit = (node: ts.Node) => {
     const specifier = ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
       ? node.moduleSpecifier
       : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0] : undefined
-    if (specifier && ts.isStringLiteralLike(specifier) && /^\.\.?\//.test(specifier.text) && /\.(?:tsx?|qs)$/.test(specifier.text)) {
-      edits.push({ start: specifier.getStart(source), end: specifier.end, value: JSON.stringify(specifier.text.replace(/\.(?:tsx?|qs)$/, '.js')) })
+    if (specifier && ts.isStringLiteralLike(specifier) && /^\.\.?\//.test(specifier.text)) {
+      const value = resolveRelativeImport(specifier.text, filePath, files)
+      if (value !== specifier.text)
+        edits.push({ start: specifier.getStart(source), end: specifier.end, value: JSON.stringify(value) })
     }
     ts.forEachChild(node, visit)
   }
@@ -771,6 +810,20 @@ function rewriteRelativeTsImportExtensions(code: string): string {
   for (const edit of edits.reverse())
     code = code.slice(0, edit.start) + edit.value + code.slice(edit.end)
   return code
+}
+
+function resolveRelativeImport(specifier: string, filePath: string, files: ReadonlyMap<string, unknown>): string {
+  const authored = posix.join(posix.dirname(filePath), specifier)
+  const base = authored.replace(/\.(?:tsx?|[cm]?js|qs)$/, '')
+  const target = [authored, ...RUNTIME_MODULE_SOURCE_EXTENSIONS.map(ext => `${base}${ext}`)]
+    .find(candidate => files.has(candidate) && RUNTIME_MODULE_SOURCE_EXTENSIONS.some(ext => candidate.endsWith(ext)))
+  if (!target)
+    return specifier.replace(/\.(?:tsx?|qs)$/, '.js')
+  const emitted = posix.relative(
+    posix.dirname(normalizeCompiledScriptAssetName(filePath)),
+    normalizeCompiledScriptAssetName(target),
+  )
+  return emitted.startsWith('.') ? emitted : `./${emitted}`
 }
 
 function synthesizeContractDts(
@@ -860,24 +913,6 @@ function createVirtualAsset(
   }
 }
 
-function computeMerkleRoot(assets: readonly AssetInfo[]): string {
-  if (assets.length === 0) {
-    return createHash('sha256').update('').digest('hex')
-  }
-  const sorted = [...assets].sort((a, b) => a.relativePath.localeCompare(b.relativePath))
-  let nodes = sorted.map(asset => asset.hash)
-  while (nodes.length > 1) {
-    const next: string[] = []
-    for (let i = 0; i < nodes.length; i += 2) {
-      const left = nodes[i]
-      const right = nodes[i + 1]
-      next.push(right ? createHash('sha256').update(left).update(right).digest('hex') : left)
-    }
-    nodes = next
-  }
-  return nodes[0]
-}
-
 function normalizePackageRelativePath(value: string): string {
   const normalized = value.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '')
   if (!normalized || normalized.split('/').some(seg => seg === '..' || seg === '')) {
@@ -894,6 +929,11 @@ function stripTypePrefix(filePath: string, type: AssetType): string {
 function replaceExtension(filePath: string, nextExt: string): string {
   const ext = extname(filePath)
   return ext ? `${filePath.slice(0, -ext.length)}${nextExt}` : `${filePath}${nextExt}`
+}
+
+function resolveScriptModuleId(input: BuildRuntimePackageInput, assetName: string): string {
+  const declared = input.scripts?.find(script => normalizeCompiledScriptAssetName(script.assetName) === assetName)
+  return declared?.id || defaultScriptModuleId(input.packageId, assetName)
 }
 
 function normalizeCompiledScriptAssetName(assetName: string): string {
@@ -926,7 +966,7 @@ function inferAssetType(filePath: string): AssetType {
     return 'video'
   if (['.woff2', '.woff', '.ttf', '.otf'].includes(ext))
     return 'fonts'
-  if (['.js', '.mjs', '.cjs', '.ts', '.tsx', '.qs'].includes(ext))
+  if (['.js', '.mjs', '.cjs', '.hbc', '.ts', '.tsx', '.qs'].includes(ext))
     return 'scripts'
   return 'data'
 }
@@ -961,3 +1001,4 @@ function inferMimeType(ext: string): string {
       return 'application/octet-stream'
   }
 }
+

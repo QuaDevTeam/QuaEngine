@@ -1,5 +1,4 @@
 import type { TargetBundleManifest } from '@quajs/native-contracts'
-import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { cp, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -9,6 +8,7 @@ import { assertTargetBundleManifest, createTargetCoreSelection } from '@quajs/na
 import { isQuaLix } from '@quajs/qualix/header'
 import { QuackBundler } from './core/bundler'
 import { generateProjectAtomically } from './generated-project'
+import { buildHostLibrary } from './host-library'
 import { AssetPipelinePlugin } from './plugins/asset-pipeline'
 import { createQuaProjectAssetTargets, loadQuaProjectConfig } from './project'
 import { createQuaHostCompatibility } from './project-host-compatibility'
@@ -183,24 +183,10 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
 }
 
 async function buildNativePlugin(root: string, hostPackage: string, packageDir: string, release: boolean, options: QuaUnityWorkspaceBuildOptions): Promise<void> {
-  const output = join(root, 'node_modules/.cache/qua-unity-runtime')
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn('cargo', ['build', '--locked', '--manifest-path', join(hostPackage, 'runtime/Cargo.toml'), ...(release ? ['--release'] : [])], { signal: options.signal, env: { ...process.env, CARGO_TARGET_DIR: output }, stdio: ['ignore', 'pipe', 'pipe'] })
-    let log = ''
-    for (const stream of [child.stdout, child.stderr]) {
-      stream.on('data', (data) => {
-        const text = data.toString()
-        log = (log + text).slice(-16000)
-        options.onLog?.(text)
-      })
-    }
-    child.once('error', reject)
-    child.once('exit', code => code === 0 ? resolve() : reject(new Error(`Unity native runtime build failed (${code}):\n${log}`)))
-  })
   const file = platform === 'darwin' ? 'libquajs_unity_runtime.dylib' : platform === 'win32' ? 'quajs_unity_runtime.dll' : 'libquajs_unity_runtime.so'
   const destination = join(packageDir, 'Runtime/Plugins', `${platform}-${arch}`, file)
   await mkdir(dirname(destination), { recursive: true })
-  await cp(join(output, release ? 'release' : 'debug', file), destination)
+  await cp(await buildHostLibrary({ manifestPath: join(hostPackage, 'runtime/Cargo.toml'), library: file, targetDirectory: join(root, 'node_modules/.cache/qua-unity-runtime'), release, signal: options.signal, onLog: options.onLog }), destination)
   const os = platform === 'darwin' ? 'OSX' : platform === 'win32' ? 'Windows' : 'Linux'
   const standalone = platform === 'darwin' ? 'OSXUniversal' : platform === 'win32' ? 'Win64' : 'Linux64'
   const cpu = arch === 'arm64' ? 'ARM64' : 'x86_64'

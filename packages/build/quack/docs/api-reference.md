@@ -234,7 +234,7 @@ class PatchGenerator {
 
 ##### `generatePatch(options: PatchOptions): Promise<void>`
 
-Generates a patch bundle between two versions.
+Generates a patch bundle between two versions for `QuaAssets.applyPatch()`. The target bundle at `toBuildLog.bundlePath` must still exist when published assets differ from their source files.
 
 **Example:**
 
@@ -740,10 +740,10 @@ quack extract <bundle> <output>
 quack patch --from <version> --to <version> [options]
 
 # List patches
-quack patch list [--from <version>]
+quack patches [--from <version>]
 
 # Validate patch
-quack patch validate <patch> --target <version>
+quack validate-patch <patch> --target-version <version>
 ```
 
 ## Error Handling

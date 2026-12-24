@@ -7,10 +7,12 @@ import type {
   PatchOptions,
 } from '../core/types'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdir, readFile, stat } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, extname } from 'node:path'
 import { createLogger } from '@quajs/logger'
 import { isValidSemverVersion } from '@quajs/utils'
+import { MetadataGenerator } from '../assets/metadata'
 import { getQpkAssetPath, QPKBundler } from '../bundlers/qpk-bundler'
 import { ZipBundler } from '../bundlers/zip-bundler'
 import { readQpkEntries, readQpkSummary } from '../qpk-reader'
@@ -18,6 +20,13 @@ import { getErrorMessage } from '../utils/error'
 import { VersionManager } from './versioning'
 
 const logger = createLogger('quack:patch-generator')
+
+interface PatchDiffs {
+  added: AssetDiff[]
+  modified: AssetDiff[]
+  deleted: AssetDiff[]
+  totalChanges: number
+}
 
 interface PatchChainEntry {
   filename: string
@@ -51,14 +60,7 @@ export class PatchGenerator {
 
     logger.info(`Found ${diffs.totalChanges} changes (${diffs.added.length} added, ${diffs.modified.length} modified, ${diffs.deleted.length} deleted)`)
 
-    // Collect assets that need to be included in patch
-    const patchAssets = await this.collectPatchAssets(diffs, options.toBuildLog)
-
-    // Create patch manifest
-    const patchManifest = this.createPatchManifest(diffs, options)
-
-    // Generate patch bundle
-    await this.createPatchBundle(patchAssets, patchManifest, options)
+    const patchManifest = await this.createPatch(diffs, options, basename(options.output, extname(options.output)), 'Patch')
 
     // Update bundle index with patch info
     await this.updateIndexWithPatch(options, patchManifest)
@@ -69,12 +71,7 @@ export class PatchGenerator {
   /**
    * Analyze differences between two build logs
    */
-  private analyzeDifferences(fromLog: BuildLog, toLog: BuildLog): {
-    added: AssetDiff[]
-    modified: AssetDiff[]
-    deleted: AssetDiff[]
-    totalChanges: number
-  } {
+  private analyzeDifferences(fromLog: BuildLog, toLog: BuildLog): PatchDiffs {
     const added: AssetDiff[] = []
     const modified: AssetDiff[] = []
     const deleted: AssetDiff[] = []
@@ -132,133 +129,81 @@ export class PatchGenerator {
   }
 
   /**
-   * Collect assets that need to be included in patch
+   * Write the patch bundle and return its manifest
    */
-  private async collectPatchAssets(
-    diffs: { added: AssetDiff[], modified: AssetDiff[], deleted: AssetDiff[] },
-    toBuildLog: BuildLog,
-  ): Promise<AssetInfo[]> {
-    const patchAssets: AssetInfo[] = []
-
-    // Collect added and modified files (deleted files don't need content)
-    const filesToInclude = [...diffs.added, ...diffs.modified]
-
-    for (const diff of filesToInclude) {
-      const assetInfo = toBuildLog.assets[diff.path]
-      if (assetInfo) {
-        // Create AssetInfo for patch
-        const patchAsset: AssetInfo = {
-          name: basename(diff.path),
-          path: resolvePatchAssetPath(assetInfo.path, diff.path, toBuildLog),
-          relativePath: diff.path,
-          size: assetInfo.size,
-          hash: assetInfo.hash,
-          version: assetInfo.version,
-          type: assetInfo.qpkAssetType ?? this.inferAssetType(diff.path),
-          locales: ['default'], // Will be properly detected later
-          mtime: assetInfo.mtime,
-        }
-
-        patchAssets.push(patchAsset)
-      }
-    }
-
-    const published = new Map(patchAssets.filter(asset => toBuildLog.assets[asset.relativePath]?.qpkAssetType)
-      .map(asset => [getQpkAssetPath(asset), asset]))
-    if (published.size) {
-      const summary = await readQpkSummary(toBuildLog.bundlePath)
-      const entries = await readQpkEntries(toBuildLog.bundlePath, summary.assets.filter(entry => published.has(entry.path)))
-      for (const [path, asset] of published) {
-        const content = entries.get(path)
-        if (!content || createHash('sha256').update(content).digest('hex') !== asset.hash)
-          throw new Error(`QPK entry does not match the target build log: ${path}`)
-        asset.content = content
-      }
-    }
-    return patchAssets
-  }
-
-  /**
-   * Infer asset type from file path
-   */
-  private inferAssetType(path: string): AssetInfo['type'] {
-    const lowerPath = path.toLowerCase()
-
-    if (lowerPath.includes('/characters/') || lowerPath.startsWith('characters/')) {
-      return 'characters'
-    }
-    if (lowerPath.includes('/images/') || lowerPath.startsWith('images/')) {
-      return 'images'
-    }
-    if (lowerPath.includes('/audio/') || lowerPath.startsWith('audio/')) {
-      return 'audio'
-    }
-    if (lowerPath.includes('/video/') || lowerPath.startsWith('video/')) {
-      return 'video'
-    }
-    if (lowerPath.includes('/fonts/') || lowerPath.startsWith('fonts/')) {
-      return 'fonts'
-    }
-    if (lowerPath.includes('/scripts/') || lowerPath.startsWith('scripts/')) {
-      return 'scripts'
-    }
-
-    // Default based on extension
-    const ext = path.split('.').pop()?.toLowerCase()
-    if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext || '')) {
-      return 'images'
-    }
-    if (['mp3', 'wav', 'ogg', 'flac'].includes(ext || '')) {
-      return 'audio'
-    }
-    if (['mp4', 'webm', 'avi', 'mov', 'qlx'].includes(ext || '')) {
-      return 'video'
-    }
-    if (['woff2', 'woff', 'ttf', 'otf', 'ttc'].includes(ext || '')) {
-      return 'fonts'
-    }
-    if (['js', 'mjs', 'json'].includes(ext || '')) {
-      return 'scripts'
-    }
-
-    return 'images' // Default fallback
-  }
-
-  /**
-   * Create patch manifest
-   */
-  private createPatchManifest(
-    diffs: { added: AssetDiff[], modified: AssetDiff[], deleted: AssetDiff[] },
+  private async createPatch(
+    diffs: PatchDiffs,
     options: PatchOptions,
-  ): PatchManifest {
-    return {
-      version: '1.0.0',
-      bundler: '@quajs/quack@0.1.0',
-      created: new Date().toISOString(),
-      format: options.format,
+    name: string,
+    subject: string,
+    workspaceBundle?: PatchManifest['workspaceBundle'],
+  ): Promise<PatchManifest> {
+    const compatibility = resolvePatchCompatibility(options.compatibility, options.toBuildLog, subject)
+    const assets = await this.collectPatchAssets(diffs, options.toBuildLog)
+    const manifest = new MetadataGenerator().generateManifest(
+      assets.map(asset => ({ ...asset, path: asset.relativePath })),
+      name,
+      {
+        format: options.format,
+        // Only the manifest of a QPK is compressed, and not every target ships an LZMA decoder.
+        compression: { algorithm: options.format === 'qpk' ? 'none' : 'deflate' },
+        encryption: { enabled: false, algorithm: 'none' },
+        compatibility,
+        version: options.toVersion.toString(),
+        buildNumber: options.toBuildLog.buildNumber,
+      },
+    )
+    const patchManifest: PatchManifest = {
+      ...manifest,
+      locales: manifest.locales.length > 0 ? manifest.locales : [manifest.defaultLocale],
+      bundleVersion: options.toVersion,
+      merkleRoot: options.toBuildLog.merkleRoot,
       isPatch: true,
-      buildNumber: options.toBuildLog.buildNumber,
       patchVersion: this.generatePatchVersion(options.fromVersion, options.toVersion),
       fromVersion: options.fromVersion,
       toVersion: options.toVersion,
-      compatibility: resolvePatchCompatibility(options.compatibility, options.toBuildLog, 'Patch'),
-      compression: {
-        algorithm: options.format === 'qpk' ? 'lzma' : 'deflate',
-      },
-      encryption: {
-        enabled: false, // Patches typically don't need encryption
-        algorithm: 'none',
-      },
-      locales: ['default'],
-      defaultLocale: 'default',
       changes: {
         added: diffs.added,
         modified: diffs.modified,
         deleted: diffs.deleted,
       },
-      totalChanges: diffs.added.length + diffs.modified.length + diffs.deleted.length,
-      totalSize: [...diffs.added, ...diffs.modified].reduce((sum, diff) => sum + (diff.size || 0), 0),
+      totalChanges: diffs.totalChanges,
+      ...(workspaceBundle ? { workspaceBundle } : {}),
     }
+    await this.createPatchBundle(assets, patchManifest, options)
+    return patchManifest
+  }
+
+  /**
+   * Collect the added and modified assets with the bytes that were published for them
+   */
+  private async collectPatchAssets(diffs: PatchDiffs, toBuildLog: BuildLog): Promise<AssetInfo[]> {
+    const assets = [...diffs.added, ...diffs.modified].map(({ path }): AssetInfo => {
+      const asset = toBuildLog.assets[path]
+      if (!asset?.type || !asset.locales?.length) {
+        throw new Error(`The build log of version ${toBuildLog.bundleVersion} does not describe "${path}" completely. Build that version again before creating a patch.`)
+      }
+      return { ...asset, relativePath: path }
+    })
+
+    // Compiled, optimized and packed assets differ from their source file, which may also have changed since.
+    const published = new Map<string, AssetInfo>()
+    for (const asset of assets) {
+      const source = await readFile(asset.path).catch(() => undefined)
+      if (!source || sha256(source) !== asset.hash)
+        published.set(getQpkAssetPath(asset), asset)
+    }
+    if (published.size === 0)
+      return assets
+
+    const entries = await readPublishedEntries(toBuildLog, new Set(published.keys()))
+    for (const [path, asset] of published) {
+      const content = entries.get(path)
+      if (!content || sha256(content) !== asset.hash)
+        throw new Error(`Bundle entry does not match the target build log: ${path}`)
+      asset.content = content
+    }
+    return assets
   }
 
   /**
@@ -283,12 +228,12 @@ export class PatchGenerator {
     // Create bundle based on format
     if (options.format === 'zip') {
       const zipBundler = new ZipBundler([])
-      await zipBundler.createBundle(patchAssets, patchManifest as any, options.output)
+      await zipBundler.createBundle(patchAssets, patchManifest, options.output)
     }
     else {
       const qpkBundler = new QPKBundler([], 'none')
-      await qpkBundler.createBundle(patchAssets, patchManifest as any, options.output, {
-        compress: true,
+      await qpkBundler.createBundle(patchAssets, patchManifest, options.output, {
+        compress: false,
         encrypt: false,
       })
     }
@@ -446,62 +391,16 @@ export class PatchGenerator {
 
     logger.info(`Found ${diffs.totalChanges} changes in bundle "${options.bundleName}" (${diffs.added.length} added, ${diffs.modified.length} modified, ${diffs.deleted.length} deleted)`)
 
-    // Collect assets that need to be included in patch
-    const patchAssets = await this.collectPatchAssets(diffs, options.toBuildLog)
-
-    // Create patch manifest for workspace bundle
-    const patchManifest = this.createWorkspaceBundlePatchManifest(diffs, options)
-
-    // Generate patch bundle
-    await this.createPatchBundle(patchAssets, patchManifest, options)
+    const patchManifest = await this.createPatch(diffs, options, options.bundleName, `Workspace patch "${options.bundleName}"`, {
+      name: options.bundleName,
+      fromBuild: options.fromBuildLog.buildNumber,
+      toBuild: options.toBuildLog.buildNumber,
+    })
 
     // Update workspace index with patch info
     await this.updateWorkspaceIndexWithPatch(options, patchManifest)
 
     logger.info(`Workspace bundle patch generated successfully: ${options.output}`)
-  }
-
-  /**
-   * Create patch manifest for workspace bundle
-   */
-  private createWorkspaceBundlePatchManifest(
-    diffs: { added: AssetDiff[], modified: AssetDiff[], deleted: AssetDiff[] },
-    options: MultiBundlePatchOptions,
-  ): PatchManifest {
-    return {
-      version: '1.0.0',
-      bundler: '@quajs/quack@0.1.0',
-      created: new Date().toISOString(),
-      format: options.format,
-      isPatch: true,
-      buildNumber: options.toBuildLog.buildNumber,
-      patchVersion: this.generatePatchVersion(options.fromVersion, options.toVersion),
-      fromVersion: options.fromVersion,
-      toVersion: options.toVersion,
-      compatibility: resolvePatchCompatibility(options.compatibility, options.toBuildLog, `Workspace patch "${options.bundleName}"`),
-      compression: {
-        algorithm: options.format === 'qpk' ? 'lzma' : 'deflate',
-      },
-      encryption: {
-        enabled: false,
-        algorithm: 'none',
-      },
-      locales: ['default'],
-      defaultLocale: 'default',
-      changes: {
-        added: diffs.added,
-        modified: diffs.modified,
-        deleted: diffs.deleted,
-      },
-      totalChanges: diffs.added.length + diffs.modified.length + diffs.deleted.length,
-      totalSize: [...diffs.added, ...diffs.modified].reduce((sum, diff) => sum + (diff.size || 0), 0),
-      // Workspace-specific metadata
-      workspaceBundle: {
-        name: options.bundleName,
-        fromBuild: options.fromBuildLog.buildNumber,
-        toBuild: options.toBuildLog.buildNumber,
-      },
-    }
   }
 
   /**
@@ -834,15 +733,17 @@ function resolvePatchCompatibility(
   return { ...compatibility }
 }
 
-function resolvePatchAssetPath(
-  assetPath: string | undefined,
-  relativePath: string,
-  targetBuildLog: BuildLog,
-): string {
-  if (assetPath) {
-    return assetPath
+async function readPublishedEntries(buildLog: BuildLog, paths: ReadonlySet<string>): Promise<Map<string, Buffer>> {
+  const { bundlePath } = buildLog
+  if (!bundlePath || !existsSync(bundlePath)) {
+    throw new Error(`Source files of version ${buildLog.bundleVersion} are missing or changed since the build, and its bundle was not found: ${bundlePath || 'no path recorded'}`)
   }
+  if (!bundlePath.endsWith('.qpk'))
+    return await new ZipBundler().readEntries(bundlePath, paths)
+  const summary = await readQpkSummary(bundlePath)
+  return await readQpkEntries(bundlePath, summary.assets.filter(entry => paths.has(entry.path)))
+}
 
-  const baseDir = targetBuildLog.bundlePath ? dirname(targetBuildLog.bundlePath) : process.cwd()
-  return isAbsolute(relativePath) ? relativePath : join(baseDir, relativePath)
+function sha256(data: Uint8Array): string {
+  return createHash('sha256').update(data).digest('hex')
 }

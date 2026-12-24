@@ -182,34 +182,18 @@ export interface AssetDiff {
   size?: number
 }
 
-export interface PatchManifest {
-  version: string
-  bundler: string
-  created: string
-  format: BundleFormat
+/** A patch is a bundle holding the added and modified assets, plus the list of changes. */
+export interface PatchManifest extends BundleManifest {
   isPatch: true
-  buildNumber?: string
   patchVersion: number
   fromVersion: number
   toVersion: number
-  compatibility?: VersionCompatibility
-  compression: {
-    algorithm: CompressionAlgorithm
-    level?: number
-  }
-  encryption: {
-    enabled: boolean
-    algorithm: EncryptionAlgorithm
-  }
-  locales: string[]
-  defaultLocale: string
   changes: {
     added: AssetDiff[]
     modified: AssetDiff[]
     deleted: AssetDiff[]
   }
   totalChanges: number
-  totalSize: number
   workspaceBundle?: {
     name: string
     fromBuild: string
@@ -244,6 +228,7 @@ export interface RuntimePackageSceneManifest {
   assetName: string
   exportName?: string
   module?: string
+  variants?: Record<string, RuntimePackageScriptVariantManifest>
   metadata?: Record<string, unknown>
 }
 
@@ -256,6 +241,7 @@ export interface RuntimePackagePluginManifest {
   exportName?: string
   renderer?: string
   dependencies?: string[]
+  variants?: Record<string, RuntimePackageScriptVariantManifest>
   metadata?: Record<string, unknown>
 }
 
@@ -266,6 +252,7 @@ export interface RuntimePackageStoreMigrationManifest {
   assetName: string
   exportName?: string
   dependsOn?: string[]
+  variants?: Record<string, RuntimePackageScriptVariantManifest>
   metadata?: Record<string, unknown>
 }
 
@@ -637,6 +624,11 @@ export interface MerkleNode {
   isLeaf: boolean
 }
 
+export type BuildLogAsset = Omit<AssetInfo, 'relativePath' | 'content' | 'variants'> & {
+  version: number
+  mtime: number
+}
+
 export interface BuildLog {
   buildNumber: string
   bundleVersion: number
@@ -647,15 +639,8 @@ export interface BuildLog {
   assetTarget?: AssetBundleTargetManifest
   totalFiles: number
   totalSize: number
-  assets: Record<string, {
-    hash: string
-    path?: string
-    /** Read the published bytes from this QPK domain when assembling patches. */
-    qpkAssetType?: AssetType
-    size: number
-    version: number
-    mtime: number
-  }>
+  /** Keyed by the asset's relative path. Holds what a patch needs to describe the asset again. */
+  assets: Record<string, BuildLogAsset>
   merkleTree: MerkleNode
   merkleRoot: string
   buildStats: {

@@ -318,12 +318,19 @@ export class QPKBundler {
   }
 
   /**
-   * Compress buffer using LZMA
+   * Compress buffer into the `.lzma` format. `lzma.compress()` writes `.xz`
+   * instead, which browsers have no decoder for.
    */
   private async compressBuffer(buffer: Buffer): Promise<Buffer> {
     const lzma = await import('lzma-native')
-    const result = await lzma.compress(buffer, { preset: 6 })
-    return Buffer.from(result)
+    return new Promise((resolve, reject) => {
+      const chunks: Buffer[] = []
+      const encoder = lzma.createStream('aloneEncoder', { preset: 6 })
+      encoder.on('data', (chunk: Buffer) => chunks.push(chunk))
+      encoder.once('end', () => resolve(Buffer.concat(chunks)))
+      encoder.once('error', reject)
+      encoder.end(buffer)
+    })
   }
 
   /**
