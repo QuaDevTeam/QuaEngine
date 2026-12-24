@@ -59,7 +59,7 @@ export function createSettingsUiSurfaceFeature(options: SettingsUiSurfaceOptions
         event: SettingsRenderToLogicEvents.UPDATE_REQUEST,
         createPayload: payload => ({
           scope: requiredString(payload.scope, 'scope'),
-          patch: parsePatch(payload.patchJson),
+          patch: requestedPatch(payload),
         }),
       },
     ],
@@ -377,8 +377,7 @@ function createSliderControlNodes(
   const trackWidth = Math.max(40, bounds.width - outputWidth - 16)
   const trackY = bounds.y + bounds.height / 2 - 2
   const thumbX = trackX + trackWidth * progress
-  const options = field.readonly ? [] : createRangeControlOptions(scope, field, min, max)
-  const selectedIndex = nearestNumericOptionIndex(options, current)
+  const step = finiteNumber(field.control.step) ?? finiteNumber(field.schema.multipleOf) ?? 1
   return [
     node(`${id}-slider-control`, 'Box', {
       x: trackX,
@@ -386,17 +385,23 @@ function createSliderControlNodes(
       width: trackWidth,
       height: bounds.height,
     }, {
-      control: options.length > 0
+      control: !field.readonly
         ? {
             kind: 'range',
-            options: options.map(option => ({ label: option.label, intent: option.intent })),
+            options: [],
+            selectedIndex: 0,
+            scale: { value: current, min, max, step: step > 0 ? step : 1 },
+            change: uiIntent(ACTIONS.update, {
+              patchJson: JSON.stringify(createSettingsValuePatch(scope.source, field.path, current)),
+              pathJson: JSON.stringify(field.path),
+              scope: scope.scope,
+            }),
             parts: {
               progress: `${id}-slider-progress`,
               thumb: `${id}-slider-thumb`,
               thumbHalo: `${id}-slider-thumb-halo`,
               value: `${id}-value`,
             },
-            selectedIndex,
           }
         : undefined,
       provenance,
@@ -656,37 +661,6 @@ function controlOption(
   }
 }
 
-function createRangeControlOptions(
-  scope: SettingsScopeFormProjection,
-  field: SettingsFieldFormProjection,
-  min: number,
-  max: number,
-): NativeSettingsControlOption[] {
-  const step = Math.max(Number.EPSILON, finiteNumber(field.control.step) ?? finiteNumber(field.schema.multipleOf) ?? 1)
-  // Bound the wire payload while sampling the entire valid step lattice.
-  // Appending max after the first 511 steps made most of a large range unreachable.
-  const steps = Math.max(0, Math.floor((max - min) / step + 1e-9))
-  const count = Math.min(512, steps + 1)
-  return Array.from({ length: count }, (_, index) => {
-    const stepIndex = count > 1 ? Math.round(index * steps / (count - 1)) : 0
-    const value = Number((min + step * stepIndex).toPrecision(15))
-    return controlOption(scope, field, value, formatNativeSettingsValue(field, String(value)))
-  })
-}
-
-function nearestNumericOptionIndex(options: readonly NativeSettingsControlOption[], value: number): number {
-  let nearestIndex = 0
-  let nearestDistance = Number.POSITIVE_INFINITY
-  options.forEach((option, index) => {
-    const distance = Math.abs(Number(option.value) - value)
-    if (distance < nearestDistance) {
-      nearestDistance = distance
-      nearestIndex = index
-    }
-  })
-  return nearestIndex
-}
-
 function settingsOverlay(view: Readonly<Record<string, unknown>>) {
   const ui = recordValue(view.ui)
   const overlays = recordValue(ui?.overlays)
@@ -771,6 +745,25 @@ function normalizeProvenance(contentPackageId: string | undefined, requiredRunti
     ...(contentPackageId ? { contentPackageId } : {}),
     ...(packages.length > 0 ? { requiredRuntimePackages: packages } : {}),
   }
+}
+
+/** The patch of an option, or of a slider: it sends its number beside the patch and the path that takes it. */
+function requestedPatch(payload: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const patch = parsePatch(payload.patchJson)
+  if (payload.pathJson === undefined)
+    return patch
+  const value = finiteNumber(payload.value)
+  const path: unknown = JSON.parse(requiredString(payload.pathJson, 'pathJson'))
+  const keys = Array.isArray(path) ? [...path] : []
+  const last: unknown = keys.pop()
+  let target: Record<string, unknown> | undefined = patch
+  for (const key of keys)
+    target = target && Object.keys(target).includes(String(key)) ? recordValue(target[String(key)]) : undefined
+  // Own keys only: the patch was checked for unsafe ones.
+  if (value === undefined || !target || typeof last !== 'string' || !Object.keys(target).includes(last))
+    throw new Error('Native settings slider requires a number and the path of a value in its patch.')
+  target[last] = value
+  return patch
 }
 
 function parsePatch(value: unknown): Record<string, unknown> {

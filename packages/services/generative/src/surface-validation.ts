@@ -71,6 +71,8 @@ export function validateUiSurfaceForWgpu(
     if (control) {
       if ('change' in control)
         checkIntent(control.change, 'control.change')
+      if ('commit' in control)
+        checkIntent(control.commit, 'control.commit')
       if ('submit' in control)
         checkIntent(control.submit, 'control.submit')
       if ('options' in control)

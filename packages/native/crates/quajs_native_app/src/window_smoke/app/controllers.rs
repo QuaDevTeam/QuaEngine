@@ -44,6 +44,10 @@ impl NativeWindowSmokeApp {
                 .runtime_mut()
                 .renderer_and_host_mut();
             self.input.product_input.cancel_touch(renderer);
+            renderer.state_mut().close_select();
+            renderer
+                .emit_pending_intents(host)
+                .map_err(|error| NativeWindowSmokeError::new(error.message().to_owned()))?;
             self.input
                 .product_input
                 .release_gamepad_buttons(host, None)

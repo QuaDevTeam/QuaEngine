@@ -1,9 +1,9 @@
 import type { AssetType } from '@quajs/assets'
-import type { NativeUiSurfaceIntentProjection as Intent, NativeQssResolvedStyle, NativeUiInteraction, NativeUiSurfaceNodeProjection as Node, SurfaceNodeIntent } from '@quajs/quaui/runtime'
+import type { NativeUiSurfaceIntentProjection as Intent, NativeQssResolvedStyle, NativeUiInteraction, NativeUiSurfaceNodeProjection as Node, NativeUiSurfaceRangeControlProjection as RangeControl, SurfaceNodeIntent, NativeUiSurfaceTextFieldControlProjection as TextControl } from '@quajs/quaui/runtime'
 import type { NativeUiColorMatrix } from '@quajs/quaui/scene'
 import type { UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
 import type { SceneHostNode } from '@quajs/scene-host'
-import { SurfaceFocus, SurfaceMotion } from '@quajs/quaui/runtime'
+import { nativeUiDeleteText, nativeUiInsertText, nativeUiRangeKeyIntents, nativeUiStepNumber, nativeUiTextIntent, nativeUiToggleIntent, RangeDrag, SurfaceFocus, SurfaceMotion } from '@quajs/quaui/runtime'
 import { paintSceneNode, renderSceneSurface, sceneColorFilter, sceneNodePlacement } from '@quajs/quaui/scene'
 import { clientPointToStageLogical, createUiFeatureSurfaceOverlays, matchesQuiSurfaceKey, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { defineSceneRendererPlugin } from './plugins/core'
@@ -62,6 +62,23 @@ function isOperable({ control, intent, kind }: Node): boolean {
   return kind !== 'Backdrop' && (control ? control.kind !== 'progress' : !!intent)
 }
 
+/** What a key or committed text sends from a text field, with the caret at its end. */
+function fieldIntent(control: TextControl, key: string, text?: string): Intent | undefined {
+  const { value } = control
+  const end = Array.from(value).length
+  if (!text && key === 'Enter' && !control.multiline)
+    return nativeUiTextIntent(control, value, true)
+  const typed = text || (key === 'Enter' ? '\n' : Array.from(key).length === 1 ? key : undefined)
+  const next = typed
+    ? nativeUiInsertText(control, value, end, end, typed)?.text
+    : key === 'Backspace'
+      ? nativeUiDeleteText(control, value, end - 1, end)?.text
+      : key === 'ArrowUp' || key === 'ArrowDown'
+        ? nativeUiStepNumber(control, value, key === 'ArrowUp')
+        : undefined
+  return next === undefined ? undefined : nativeUiTextIntent(control, next)
+}
+
 /** Transient nodes for the resolved QUI product UI shared with Web and native. */
 export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
   return defineSceneRendererPlugin({
@@ -77,7 +94,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       /** Keyboard focus across every visible surface. Its ids are {@link nodeKey}s. */
       const focus = new SurfaceFocus()
       const surfaces = new Map<string, { elementId: string, surfaceKey: string }>()
-      /** Focus intents on their way to the pipeline, in order. */
+      /** Focus and slider intents on their way to the pipeline, in order. */
       const outbox: SurfaceNodeIntent[] = []
       const entryAt = (key: string | undefined) => key === undefined ? undefined : [...entries.values()].find(entry => entryKey(entry) === key)
       const ringed = () => focus.focusVisible ? focus.current : undefined
@@ -85,7 +102,6 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       /** Nodes painted in mid-transition. They need one more frame once they arrive. */
       let moving = new Set<string>()
       let frame: number | undefined
-      const select = createSceneSelectPopup(context)
       const media = createSceneSurfaceMedia(context.scene)
       const embed = createSceneSurfaceEmbed(context.scene)
       const setMetadata = (entry: QuiSceneEntry, style: NativeQssResolvedStyle) => {
@@ -163,7 +179,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           animate()
         })
       }
-      /** Move the pointer or focus, and repaint the nodes this changes. {@link sendFocus} then reports the focus. */
+      /** Move the pointer or focus, and repaint the nodes this changes. {@link sendQueued} then reports the focus. */
       const interact = (next: typeof targets, moveFocus?: () => SurfaceNodeIntent[]) => {
         const states = () => [targets.hovered, targets.pressed, focus.current, ringed()]
         const before = states()
@@ -206,12 +222,82 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         if (surface)
           await dispatch(intent, surface.elementId, surface.surfaceKey, extraMetadata)
       }
-      const sendFocus = async () => {
+      const sendQueued = async () => {
         for (let next = outbox.shift(); next; next = outbox.shift())
           await send(next)
       }
+      /**
+       * A node's size before CSS transforms and where it is on the stage as
+       * painted now, or at rest: `[a, b, c, d, e, f]` as in CSS `matrix()`.
+       */
+      const placementOf = (entry: QuiSceneEntry, resting = false) => {
+        const now = context.scene.host.runtime.now()
+        let size = { width: 0, height: 0 }
+        let matrix = [1, 0, 0, 1, 0, 0]
+        for (let current: QuiSceneEntry | undefined = entry; current; current = entries.get(current.parentId)) {
+          const { bounds, style } = (!resting && motions.get(current.elementId)?.motion.frame(current.node, now)) || current.node
+          const { x, y, width, height, scaleX, scaleY, rotation } = sceneNodePlacement(bounds, style, current.logicalOrigin)
+          if (current === entry)
+            size = { width, height }
+          const cos = Math.cos(rotation * Math.PI / 180)
+          const sin = Math.sin(rotation * Math.PI / 180)
+          const place = (px: number, py: number) => [cos * scaleX * px - sin * scaleY * py, sin * scaleX * px + cos * scaleY * py]
+          const [a, b, c, d, e, f] = matrix as [number, number, number, number, number, number]
+          const [left, top] = place(e, f) as [number, number]
+          matrix = [...place(a, b), ...place(c, d), left + x, top + y]
+        }
+        return { ...size, matrix: matrix as [number, number, number, number, number, number] }
+      }
+      type Placement = ReturnType<typeof placementOf>
+      const stagePoint = ({ matrix: [a, b, c, d, e, f] }: Placement, x: number, y: number) => ({ x: a * x + c * y + e, y: b * x + d * y + f })
+      /** The upright box around a node on the stage. */
+      const displayedBounds = (placement: Placement) => {
+        const { width, height } = placement
+        const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([x, y]) => stagePoint(placement, x!, y!))
+        const [x, y] = [Math.min(...corners.map(p => p.x)), Math.min(...corners.map(p => p.y))]
+        return { x, y, width: Math.max(...corners.map(p => p.x)) - x, height: Math.max(...corners.map(p => p.y)) - y }
+      }
+      /** Where a stage point falls in a node, in logical pixels before CSS transforms. */
+      const localPoint = ({ matrix: [a, b, c, d, e, f] }: Placement, point: { x: number, y: number }) => {
+        const [x, y, area] = [point.x - e, point.y - f, a * d - b * c]
+        return { x: (d * x - c * y) / area, y: (a * y - b * x) / area }
+      }
+      const select = createSceneSelectPopup(context, {
+        find(id) {
+          const entry = entryAt(id)
+          return entry && { node: { ...entry.node, bounds: displayedBounds(placementOf(entry, true)) }, elementId: entry.elementId }
+        },
+        onToggle(id, open) {
+          const { elementId, node } = entryAt(id) ?? {}
+          const chevron = node?.control?.kind === 'select' && elementId && entryAt(nodeKey(elementId, node.control.parts?.chevron ?? ''))
+          if (chevron)
+            context.scene.host.nodes.setNodeBoxStyle?.(chevron.hostNode, { ...chevron.node.style, shape: open ? 'chevron-up' : 'chevron-down' })
+        },
+        send: intent => send(intent),
+      })
+      /** The slider the pointer is dragging. A render replaces its entry, so it keeps the last place. */
+      let drag: { key: string, range: RangeDrag, control: RangeControl, placement: Placement } | undefined
+      const currentDrag = () => {
+        const entry = drag && entryAt(drag.key)
+        if (drag && entry?.node.control?.kind === 'range')
+          Object.assign(drag, { control: entry.node.control, placement: placementOf(entry) })
+        return drag
+      }
+      const moveDrag = (point: { x: number, y: number }) => {
+        const dragged = currentDrag()
+        if (!dragged)
+          return
+        const { control, key, placement, range } = dragged
+        if (placement.width > 0)
+          outbox.push(...range.move(control, localPoint(placement, point).x / placement.width).map(intent => ({ id: key, intent })))
+      }
+      const endDrag = () => {
+        const dragged = currentDrag()
+        drag = undefined
+        if (dragged)
+          outbox.push(...dragged.range.end(dragged.control).map(intent => ({ id: dragged.key, intent })))
+      }
       const render = createSceneProjectionTask(context, 'qui', async (scene) => {
-        select.close()
         media.begin()
         embed.begin()
         topSurface = undefined
@@ -225,6 +311,8 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }
         const view = scene.getViewState()
         if (view.ui.visible === false) {
+          select.close()
+          drag = undefined
           scrollPositions.clear()
           motions.clear()
           targets.hovered = targets.pressed = undefined
@@ -326,6 +414,10 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }
         media.finish()
         await embed.finish()
+        select.follow()
+        const dragged = drag && entryAt(drag.key)?.node
+        if (dragged?.control?.kind !== 'range' || dragged.accessibility?.disabled)
+          drag = undefined
         for (const role of ['hovered', 'pressed'] as const) {
           if (!entryAt(targets[role]))
             targets[role] = undefined
@@ -340,48 +432,12 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }
         animate()
         // Not awaited: a handler can wait for the next render.
-        void sendFocus().catch(error => context.reportError(error, {
-          message: 'A focus intent failed.',
+        void sendQueued().catch(error => context.reportError(error, {
+          message: 'A UI intent failed.',
           phase: 'renderer-scene:qui',
           pluginName: '@quajs/renderer-scene/qui',
         }))
       })
-      /**
-       * A node's size before CSS transforms and where it is on the stage as
-       * painted now, or at rest: `[a, b, c, d, e, f]` as in CSS `matrix()`.
-       */
-      const placementOf = (entry: QuiSceneEntry, resting = false) => {
-        const now = context.scene.host.runtime.now()
-        let size = { width: 0, height: 0 }
-        let matrix = [1, 0, 0, 1, 0, 0]
-        for (let current: QuiSceneEntry | undefined = entry; current; current = entries.get(current.parentId)) {
-          const { bounds, style } = (!resting && motions.get(current.elementId)?.motion.frame(current.node, now)) || current.node
-          const { x, y, width, height, scaleX, scaleY, rotation } = sceneNodePlacement(bounds, style, current.logicalOrigin)
-          if (current === entry)
-            size = { width, height }
-          const cos = Math.cos(rotation * Math.PI / 180)
-          const sin = Math.sin(rotation * Math.PI / 180)
-          const place = (px: number, py: number) => [cos * scaleX * px - sin * scaleY * py, sin * scaleX * px + cos * scaleY * py]
-          const [a, b, c, d, e, f] = matrix as [number, number, number, number, number, number]
-          const [left, top] = place(e, f) as [number, number]
-          matrix = [...place(a, b), ...place(c, d), left + x, top + y]
-        }
-        return { ...size, matrix: matrix as [number, number, number, number, number, number] }
-      }
-      type Placement = ReturnType<typeof placementOf>
-      const stagePoint = ({ matrix: [a, b, c, d, e, f] }: Placement, x: number, y: number) => ({ x: a * x + c * y + e, y: b * x + d * y + f })
-      /** The upright box around a node on the stage. */
-      const displayedBounds = (placement: Placement) => {
-        const { width, height } = placement
-        const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([x, y]) => stagePoint(placement, x!, y!))
-        const [x, y] = [Math.min(...corners.map(p => p.x)), Math.min(...corners.map(p => p.y))]
-        return { x, y, width: Math.max(...corners.map(p => p.x)) - x, height: Math.max(...corners.map(p => p.y)) - y }
-      }
-      /** Where a stage point falls in a node, in logical pixels before CSS transforms. */
-      const localPoint = ({ matrix: [a, b, c, d, e, f] }: Placement, point: { x: number, y: number }) => {
-        const [x, y, area] = [point.x - e, point.y - f, a * d - b * c]
-        return { x: (d * x - c * y) / area, y: (a * y - b * x) / area }
-      }
       const scrollTo = (entry: QuiSceneEntry, x: number, y: number) => {
         const state = scrollPositions.get(nodeKey(entry.elementId, entry.node.id))
         if (!state)
@@ -422,7 +478,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         if (prefix === undefined || !surfaces.has(prefix) || (!nodeId && !focus.current?.startsWith(prefix)))
           return
         interact({}, () => focus.focus(nodeId ? prefix + nodeId : undefined))
-        await sendFocus()
+        await sendQueued()
       }
       context.getPipeline().on('native-ui/scroll', scrollRequest)
       context.getPipeline().on('native-ui/focus', focusRequest)
@@ -458,7 +514,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
             focus.setKeyboard(true)
             return focus.focus(entryKey(entry))
           })
-          await sendFocus()
+          await sendQueued()
         }
         const index = buttons.findIndex(entry => entryKey(entry) === focus.current)
         const confirm = command === 'choice:confirm'
@@ -470,22 +526,20 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         const entry = buttons[index]
         const control = entry?.node.control
         if (entry && control && (control.kind === 'range' || control.kind === 'select') && [14, 15].includes(Number(event.metadata?.button))) {
-          const next = Math.min(control.options.length - 1, Math.max(0, control.selectedIndex + delta))
-          if (next !== control.selectedIndex)
-            await dispatch(control.options[next]?.intent, entry.elementId)
+          const intents = control.kind === 'range'
+            ? nativeUiRangeKeyIntents(control, delta < 0 ? 'ArrowLeft' : 'ArrowRight')
+            : [control.options[control.selectedIndex + delta]?.intent]
+          for (const intent of intents ?? [])
+            await dispatch(intent, entry.elementId, entry.surfaceKey)
         }
         else if (confirm) {
           const target = entry || buttons[0]!
           await moveTo(target)
           const field = target.node.control
-          if (!field)
-            await dispatch(target.node.intent, target.elementId)
-          else if (field.kind === 'switch')
-            await dispatch(field.options[field.selectedIndex === 1 ? 0 : 1]?.intent, target.elementId)
-          else if (field.kind === 'checkbox' && field.change)
-            await dispatch({ ...field.change, metadata: { ...field.change.metadata, checked: !field.checked } }, target.elementId)
-          else if (field.kind === 'radio' && !field.checked && field.change)
-            await dispatch({ ...field.change, metadata: { ...field.change.metadata, checked: true } }, target.elementId)
+          if (field?.kind === 'select')
+            select.toggle(entryKey(target))
+          else
+            await dispatch(field ? nativeUiToggleIntent(field) : target.node.intent, target.elementId, target.surfaceKey)
         }
         else {
           const next = index < 0 ? (delta > 0 ? 0 : buttons.length - 1) : (index + delta + buttons.length) % buttons.length
@@ -496,8 +550,11 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       context.addDisposer(context.scene.host.input.onInput(async (event) => {
         if (await select.input(event))
           return
-        if (event.kind === 'focus' && event.phase === 'blur')
+        if (event.kind === 'focus' && event.phase === 'blur') {
+          endDrag()
           interact({ hovered: undefined, pressed: undefined })
+          await sendQueued()
+        }
         if (event.kind === 'keyboard' && event.phase === 'down' && context.getViewState().ui.visible !== false) {
           const key = typeof event.key === 'string' ? event.key : String(event.metadata?.key ?? '')
           const code = typeof event.code === 'string' ? event.code : String(event.metadata?.code ?? key)
@@ -507,51 +564,35 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
             const modifiers = Object.fromEntries(['shift', 'ctrl', 'alt', 'meta'].map(name => [name, event.metadata?.[name] === true]))
             await send(binding, { key, code, ...modifiers, repeat: event.repeat === true })
           }
-          if (focusedEntry) {
-            const control = focusedEntry.node.control
-            if (control?.kind === 'textField') {
-              const chars = Array.from(control.value)
-              const imeText = typeof event.metadata?.text === 'string' ? event.metadata.text : undefined
-              if (imeText && control.change) {
-                const combined = Array.from(`${control.value}${imeText}`)
-                const truncated = control.maxLength !== undefined ? combined.slice(0, control.maxLength).join('') : combined.join('')
-                await dispatch(control.change, focusedEntry.elementId, focusedEntry.surfaceKey, { value: truncated })
-              }
-              else if (key === 'Enter' && !control.multiline) {
-                if (control.submit)
-                  await dispatch(control.submit, focusedEntry.elementId, focusedEntry.surfaceKey, { value: control.value })
-              }
-              else if (key === 'Backspace') {
-                if (control.change) {
-                  chars.pop()
-                  await dispatch(control.change, focusedEntry.elementId, focusedEntry.surfaceKey, { value: chars.join('') })
-                }
-              }
-              else if (key === 'Enter' && control.multiline && control.change) {
-                const next = control.maxLength === undefined || chars.length < control.maxLength
-                  ? `${control.value}\n`
-                  : control.value
-                await dispatch(control.change, focusedEntry.elementId, focusedEntry.surfaceKey, { value: next })
-              }
-              else if (key.length === 1 && control.change) {
-                const next = control.maxLength === undefined || chars.length < control.maxLength
-                  ? `${control.value}${key}`
-                  : control.value
-                await dispatch(control.change, focusedEntry.elementId, focusedEntry.surfaceKey, { value: next })
-              }
-            }
+          const control = focusedEntry?.node.control
+          if (focusedEntry && control?.kind === 'textField') {
+            const text = typeof event.metadata?.text === 'string' ? event.metadata.text : undefined
+            await dispatch(fieldIntent(control, key, text), focusedEntry.elementId, focusedEntry.surfaceKey)
           }
           return
         }
         if (event.kind !== 'pointer' || event.x === undefined || event.y === undefined || context.getViewState().ui.visible === false)
           return
         const point = clientPointToStageLogical(context.scene.getStageLayout(), { clientX: event.x, clientY: event.y })
+        if (drag && event.phase === 'move') {
+          moveDrag(point)
+          const events = entryAt(drag.key)?.node.events
+          if (events?.pointerMove)
+            outbox.push({ id: drag.key, intent: { ...events.pointerMove, metadata: { ...events.pointerMove.metadata, ...localPoint(drag.placement, point), button: 0 } } })
+          await sendQueued()
+          return
+        }
+        if (event.phase === 'up') {
+          moveDrag(point)
+          endDrag()
+        }
         const left = entryAt(targets.hovered)
         const leftPlacement = left && placementOf(left)
         if (!point.insideStage) {
           interact({ hovered: undefined, ...(event.phase === 'up' ? { pressed: undefined } : {}) })
           if (left && leftPlacement && left.node.events?.pointerLeave)
             await dispatch(left.node.events.pointerLeave, left.elementId, left.surfaceKey, localPoint(leftPlacement, point))
+          await sendQueued()
           return
         }
         const hit = context.scene.host.nodes.hitTest?.(context.scene.getRootNode(), point, { metadataKeys: ['elementId', 'choiceId'] })
@@ -588,10 +629,15 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           ...(event.phase === 'down' ? { pressed: key } : {}),
           ...(event.phase === 'up' ? { pressed: undefined } : {}),
         }, event.phase === 'down' ? () => focus.press(key) : undefined)
+        const pressedControl = entry?.node.control
+        if (event.phase === 'down' && !drag && key && placement && pressedControl?.kind === 'range' && !entry.node.accessibility?.disabled && !Number(event.metadata?.button)) {
+          drag = { key, range: new RangeDrag(pressedControl), control: pressedControl, placement }
+          moveDrag(point)
+        }
         if (left && leftPlacement && left !== entry && left.node.events?.pointerLeave && !left.node.accessibility?.disabled)
           await dispatch(left.node.events.pointerLeave, left.elementId, left.surfaceKey, localPoint(leftPlacement, point))
         if (!entry || !placement || entry.node.accessibility?.disabled) {
-          await sendFocus()
+          await sendQueued()
           return
         }
         if (left !== entry && entry.node.events?.pointerEnter)
@@ -603,38 +649,17 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         if (event.phase === 'down' && entry.node.events?.pointerDown) {
           await dispatch(entry.node.events.pointerDown, entry.elementId, entry.surfaceKey, pointerMeta)
         }
-        await sendFocus()
+        await sendQueued()
         if (event.phase === 'up' && entry.node.events?.pointerUp) {
           await dispatch(entry.node.events.pointerUp, entry.elementId, entry.surfaceKey, pointerMeta)
         }
         if (!clicked)
           return
         const control = entry.node.control
-        if (!control) {
-          await dispatch(entry.node.intent, entry.elementId, entry.surfaceKey)
-        }
-        else if (control.kind === 'select') {
-          const chevron = [...entries.values()].find(child => child.node.id === control.parts?.chevron && child.elementId === entry.elementId)
-          const setChevron = (shape: 'chevron-down' | 'chevron-up') => {
-            if (chevron)
-              context.scene.host.nodes.setNodeBoxStyle?.(chevron.hostNode, { ...chevron.node.style, shape })
-          }
-          select.open({ ...entry.node, bounds: displayedBounds(placementOf(entry, true)) }, entry.elementId, () => setChevron('chevron-down'))
-          setChevron('chevron-up')
-        }
-        else if (control.kind === 'switch') {
-          await dispatch(control.options[control.selectedIndex === 1 ? 0 : 1]?.intent, entry.elementId, entry.surfaceKey)
-        }
-        else if (control.kind === 'range') {
-          const index = Math.round(Math.max(0, Math.min(1, localPoint(placement, point).x / placement.width)) * (control.options.length - 1))
-          await dispatch(control.options[index]?.intent, entry.elementId, entry.surfaceKey)
-        }
-        else if (control.kind === 'checkbox' && control.change) {
-          await dispatch(control.change, entry.elementId, entry.surfaceKey, { checked: !control.checked })
-        }
-        else if (control.kind === 'radio' && !control.checked && control.change) {
-          await dispatch(control.change, entry.elementId, entry.surfaceKey, { checked: true })
-        }
+        if (control?.kind === 'select')
+          select.toggle(entryKey(entry))
+        else
+          await dispatch(control ? nativeUiToggleIntent(control) : entry.node.intent, entry.elementId, entry.surfaceKey)
       }))
       context.addDisposer(() => {
         if (frame !== undefined)

@@ -6,14 +6,13 @@ use quaui::renderer::PaintNode;
 
 use crate::projection::common::{is_safe_native_dispatch_identifier, PackageProvenance};
 use crate::render_graph::{
-    DrawCommand, LogicalRect, RendererIntent, UiControlDrawParam, UiControlOptionDrawParam,
-    UiControlPartsDrawParam, UiNodeEventsDrawParam, UiTextFieldDrawParam, UiToggleDrawParam,
-    UiToggleKind,
+    DrawCommand, LogicalRect, RendererIntent, UiControlDrawParam, UiControlPartsDrawParam,
+    UiNodeEventsDrawParam,
 };
 
 use super::super::types::{
-    UiIntentProjection, UiOverlayProjection, UiSurfaceControlProjection, UiSurfaceNodeProjection,
-    UiSurfaceNodeRect, UiSurfaceResolvedStyle,
+    UiIntentProjection, UiOverlayProjection, UiSurfaceControlOptionProjection,
+    UiSurfaceControlProjection, UiSurfaceNodeProjection, UiSurfaceNodeRect, UiSurfaceResolvedStyle,
 };
 
 /// One surface node as it is painted now, in stage units: its transition frame
@@ -118,110 +117,93 @@ pub(crate) fn surface_renderer_intent(
     })
 }
 
+/// The control of a node, ready to take input. A disabled slider, select or
+/// switch is only a picture of itself.
 pub(super) fn renderer_control(
     overlay: &UiOverlayProjection,
     node: &UiSurfaceNodeProjection,
 ) -> Option<UiControlDrawParam> {
-    let control = node.control.as_ref()?;
-    let options = control
-        .options()
-        .iter()
-        .filter_map(|option| {
-            renderer_intent(overlay, node, &option.intent).map(|intent| UiControlOptionDrawParam {
-                label: option.label.clone(),
-                intent,
-            })
+    let mut control = node.control.clone()?;
+    let safe = |intent: &UiIntentProjection| {
+        renderer_intent(overlay, node, intent).map(|intent| UiIntentProjection {
+            event: intent.event,
+            action: intent.action,
+            choice_id: intent.choice_id,
+            metadata: intent.metadata.into_iter().collect(),
         })
-        .collect::<Vec<_>>();
-    if options.is_empty() || control.selected_index() >= options.len() {
-        return None;
-    }
-
+    };
+    let keep_safe = |intent: &mut Option<UiIntentProjection>| {
+        *intent = intent.as_ref().and_then(safe);
+    };
+    let keep_safe_options = |options: &mut Vec<UiSurfaceControlOptionProjection>| {
+        options.retain_mut(|option| match safe(&option.intent) {
+            Some(intent) => {
+                option.intent = intent;
+                true
+            }
+            None => false,
+        });
+    };
     let command_id = |part: &str| format!("ui:{}:{}", overlay.element_id, part);
-    let parts = match control {
-        UiSurfaceControlProjection::Range { parts, .. } => UiControlPartsDrawParam::Range {
-            progress_command_id: command_id(&parts.progress),
-            thumb_command_id: command_id(&parts.thumb),
-            thumb_halo_command_id: parts.thumb_halo.as_deref().map(command_id),
-            value_command_id: command_id(&parts.value),
-        },
-        UiSurfaceControlProjection::Select { parts, .. } => UiControlPartsDrawParam::Select {
-            chevron_command_id: command_id(&parts.chevron),
-            value_command_id: command_id(&parts.value),
-        },
-        UiSurfaceControlProjection::Switch { parts, .. } => UiControlPartsDrawParam::Switch {
-            track_command_id: command_id(&parts.track),
-            thumb_command_id: command_id(&parts.thumb),
-            value_command_id: command_id(&parts.value),
-        },
-        _ => return None,
-    };
-
-    Some(UiControlDrawParam {
-        options,
-        parts,
-        selected_index: control.selected_index(),
-    })
-}
-
-pub(super) fn renderer_text_field(
-    overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
-) -> Option<UiTextFieldDrawParam> {
-    let UiSurfaceControlProjection::TextField {
-        value,
-        placeholder,
-        max_length,
-        multiline,
-        change,
-        submit,
-    } = node.control.as_ref()?
-    else {
-        return None;
-    };
-    Some(UiTextFieldDrawParam {
-        value: value.clone(),
-        placeholder: placeholder.clone(),
-        max_length: *max_length,
-        multiline: *multiline,
-        change: change
-            .as_ref()
-            .and_then(|intent| renderer_intent(overlay, node, intent)),
-        submit: submit
-            .as_ref()
-            .and_then(|intent| renderer_intent(overlay, node, intent)),
-    })
-}
-
-pub(super) fn renderer_toggle(
-    overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
-) -> Option<UiToggleDrawParam> {
-    match node.control.as_ref()? {
-        UiSurfaceControlProjection::Checkbox {
-            checked,
-            indeterminate,
+    let mut has_scale = false;
+    let parts = match &mut control {
+        UiSurfaceControlProjection::Range {
+            options,
+            parts,
+            scale,
             change,
-        } => Some(UiToggleDrawParam {
-            kind: UiToggleKind::Checkbox,
-            checked: *checked,
-            indeterminate: *indeterminate,
-            change: change
-                .as_ref()
-                .and_then(|intent| renderer_intent(overlay, node, intent)),
-        }),
-        UiSurfaceControlProjection::Radio {
-            checked, change, ..
-        } => Some(UiToggleDrawParam {
-            kind: UiToggleKind::Radio,
-            checked: *checked,
-            indeterminate: false,
-            change: change
-                .as_ref()
-                .and_then(|intent| renderer_intent(overlay, node, intent)),
-        }),
-        _ => None,
+            commit,
+            ..
+        } => {
+            has_scale = scale.is_some();
+            keep_safe_options(options);
+            keep_safe(change);
+            keep_safe(commit);
+            Some(UiControlPartsDrawParam::Range {
+                progress_command_id: command_id(&parts.progress),
+                thumb_command_id: command_id(&parts.thumb),
+                thumb_halo_command_id: parts.thumb_halo.as_deref().map(command_id),
+                value_command_id: command_id(&parts.value),
+            })
+        }
+        UiSurfaceControlProjection::Select { options, parts, .. } => {
+            keep_safe_options(options);
+            Some(UiControlPartsDrawParam::Select {
+                chevron_command_id: command_id(&parts.chevron),
+                value_command_id: command_id(&parts.value),
+            })
+        }
+        UiSurfaceControlProjection::Switch { options, parts, .. } => {
+            keep_safe_options(options);
+            Some(UiControlPartsDrawParam::Switch {
+                track_command_id: command_id(&parts.track),
+                thumb_command_id: command_id(&parts.thumb),
+                value_command_id: command_id(&parts.value),
+            })
+        }
+        UiSurfaceControlProjection::TextField { change, submit, .. } => {
+            keep_safe(change);
+            keep_safe(submit);
+            None
+        }
+        UiSurfaceControlProjection::Checkbox { change, .. }
+        | UiSurfaceControlProjection::Radio { change, .. } => {
+            keep_safe(change);
+            None
+        }
+        UiSurfaceControlProjection::Progress { .. } => return None,
+    };
+    if parts.is_some() {
+        let disabled = node.accessibility.as_ref().is_some_and(|a| a.disabled);
+        if disabled || !has_scale && control.selected_index() >= control.options().len() {
+            return None;
+        }
     }
+    Some(UiControlDrawParam {
+        control,
+        element_id: format!("{}:{}", overlay.element_id, node.id),
+        parts,
+    })
 }
 
 pub(super) fn renderer_node_events(

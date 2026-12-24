@@ -20,11 +20,7 @@ pub(super) fn frame_with_interaction_feedback(
             frame.graph.layout.logical_height,
         );
     }
-    let control_changed = apply_control_feedback(
-        &mut feedback_frame,
-        &interaction.controls,
-        interaction.hovered_command_id(),
-    );
+    let control_changed = apply_control_feedback(&mut feedback_frame, &interaction.controls);
     if !generic_changed && !control_changed {
         return None;
     }

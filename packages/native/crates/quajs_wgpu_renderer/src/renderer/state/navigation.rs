@@ -1,9 +1,7 @@
-use super::input::toggle_intent;
 use super::NativeRendererState;
 use crate::input::{renderer_intent_from_command, RendererIntentHit};
-use crate::render_graph::{
-    DrawCommand, DrawCommandParams, RenderGraph, RendererIntent, UiControlPartsDrawParam,
-};
+use crate::projection::ui::UiSurfaceControlProjection as Control;
+use crate::render_graph::{DrawCommand, DrawCommandParams, RenderGraph, RendererIntent};
 
 #[derive(Clone, Copy, Debug)]
 pub enum FocusAction {
@@ -55,6 +53,16 @@ impl NativeRendererState {
             return FocusResult::Unhandled;
         };
         let graph = &frame.graph;
+        let controls = &mut self.pointer_interaction.controls;
+        if controls.open_select().is_some() {
+            let key = match action {
+                FocusAction::Previous | FocusAction::Left => "ArrowUp",
+                FocusAction::Next | FocusAction::Right => "ArrowDown",
+                FocusAction::Activate => "Enter",
+            };
+            let chosen = controls.select_key(graph, key).flatten();
+            return chosen.map_or(FocusResult::Focused, FocusResult::Intent);
+        }
         let surface = graph
             .commands()
             .iter()
@@ -77,7 +85,7 @@ impl NativeRendererState {
             .filter(|command| focusable.contains(command.id.as_str()))
             .filter_map(|command| {
                 let intent = renderer_intent_from_command(command);
-                if intent.is_none() && command.text_field.is_none() && command.toggle.is_none() {
+                if intent.is_none() && command.control.is_none() {
                     return None;
                 }
                 let (x, y) = focus_center(graph, command)?;
@@ -114,14 +122,14 @@ impl NativeRendererState {
             .and_then(|id| targets.iter().position(|(cmd, _, _, _)| cmd.id == id));
         if let Some((command, _, _, _)) = focused.map(|index| &targets[index]) {
             if let Some(control) = command.control.as_ref() {
-                if !matches!(control.parts, UiControlPartsDrawParam::Switch { .. })
-                    && matches!(action, FocusAction::Left | FocusAction::Right)
-                {
-                    return self
+                let backwards = matches!(action, FocusAction::Left);
+                if (backwards || matches!(action, FocusAction::Right))
+                    && self
                         .pointer_interaction
                         .controls
-                        .step_option(&command.id, control, matches!(action, FocusAction::Left))
-                        .map_or(FocusResult::Focused, FocusResult::Intent);
+                        .step(&command.id, control, backwards)
+                {
+                    return FocusResult::Focused;
                 }
             }
         }
@@ -139,25 +147,21 @@ impl NativeRendererState {
         let (command, _, _, intent) = &targets[index];
         self.pointer_interaction.navigate_to(&command.id);
         if matches!(action, FocusAction::Activate) {
-            if let Some(control) = command.control.as_ref() {
-                if matches!(control.parts, UiControlPartsDrawParam::Switch { .. }) {
-                    return self
-                        .pointer_interaction
-                        .controls
-                        .step_option(&command.id, control, false)
-                        .map_or(FocusResult::Focused, FocusResult::Intent);
-                }
-                return FocusResult::Focused;
-            }
             // Activating a text field only focuses it, to type into.
-            intent
-                .clone()
-                .map(|intent| RendererIntentHit {
+            let intent = match command.control.as_ref() {
+                Some(control) => {
+                    let controls = &mut self.pointer_interaction.controls;
+                    if let Control::Select { .. } = control.control {
+                        controls.toggle_select(graph, &command.id, control);
+                    }
+                    controls.toggle(&command.id, control)
+                }
+                None => intent.clone().map(|intent| RendererIntentHit {
                     command_id: command.id.clone(),
                     intent,
-                })
-                .or_else(|| toggle_intent(command))
-                .map_or(FocusResult::Focused, FocusResult::Intent)
+                }),
+            };
+            intent.map_or(FocusResult::Focused, FocusResult::Intent)
         } else {
             FocusResult::Focused
         }

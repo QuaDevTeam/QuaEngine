@@ -847,6 +847,12 @@ impl NativeWindowSmokeApp {
         let Some(point) = self.input.cursor_client_point() else {
             return false;
         };
+        if let Some(shell) = self.product_shell.as_mut() {
+            let renderer = shell.window_loop_mut().runtime_mut().renderer_mut();
+            if renderer.state_mut().scroll_select(delta_y) {
+                return true;
+            }
+        }
         self.scroll_window_at(point, delta_x, delta_y, ScrollInput::Wheel)
     }
 

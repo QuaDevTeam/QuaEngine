@@ -3,6 +3,7 @@ import type {
   NativeUiSurfaceIntentProjection,
   NativeUiSurfaceNodeProjection,
 } from '@quajs/quaui/runtime'
+import { nativeUiRangeAt } from '@quajs/quaui/runtime'
 
 type EventName = keyof NativeUiSurfaceEventsProjection
 type EventData = Readonly<Record<string, boolean | number | string>>
@@ -45,8 +46,9 @@ export function createCallbackProbes(root: NativeUiSurfaceNodeProjection | undef
     if (!node.accessibility?.disabled) {
       const { control, events } = node
       if (control?.kind === 'textField') {
-        const value = [...(control.value || 'a')].slice(0, control.maxLength).join('')
-        add(control.change, { value })
+        const value = [...(control.value || (control.type === 'number' ? '1' : 'a'))].slice(0, control.maxLength).join('')
+        if (!control.readOnly)
+          add(control.change, { value })
         add(control.submit, { value })
       }
       else if (control?.kind === 'checkbox') {
@@ -55,6 +57,11 @@ export function createCallbackProbes(root: NativeUiSurfaceNodeProjection | undef
       else if (control?.kind === 'radio') {
         if (!control.checked)
           add(control.change, { checked: true })
+      }
+      else if (control?.kind === 'range' && control.scale) {
+        const value = nativeUiRangeAt(control, 1)
+        add(control.change, { value })
+        add(control.commit, { value })
       }
       else if (control && 'options' in control) {
         for (const option of control.options)

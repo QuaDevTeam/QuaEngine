@@ -23,8 +23,9 @@ use super::super::types::{
 };
 use super::command::{
     scroll_clip_command, surface_background_gradient_command, surface_background_image_command,
-    surface_border_edge_commands, surface_box_shadow_commands, surface_node_command,
-    surface_scroll_panel_command, surface_state_image_commands, surface_text_shadow_commands,
+    surface_border_edge_commands, surface_box_shadow_commands, surface_field_text_command,
+    surface_node_command, surface_scroll_panel_command, surface_state_image_commands,
+    surface_text_shadow_commands,
 };
 use super::helpers::{logical_rect, StageNode};
 use super::rotation::{is_open_backdrop, turn_backdrop, turn_picture, turn_quad, Canvas, Turn};
@@ -668,6 +669,14 @@ fn painted_surface_node_commands(
     ) {
         commands.push(command);
     }
+    commands.extend(surface_field_text_command(
+        overlay,
+        node,
+        z_base,
+        clip_bounds,
+        &command_id,
+        effective_opacity,
+    ));
     commands.extend(surface_border_edge_commands(
         overlay,
         node,

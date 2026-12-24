@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::projection::ui::{UiIntentProjection, UiSurfaceControlProjection};
 use crate::resources::ResourceId;
 use serde_json::Value;
 
@@ -301,12 +302,6 @@ pub struct RendererIntent {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UiControlOptionDrawParam {
-    pub label: String,
-    pub intent: RendererIntent,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UiControlPartsDrawParam {
     Range {
         progress_command_id: String,
@@ -325,11 +320,39 @@ pub enum UiControlPartsDrawParam {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A form control. [`quaui::controls`] says what input does to it.
+#[derive(Clone, Debug, PartialEq)]
 pub struct UiControlDrawParam {
-    pub options: Vec<UiControlOptionDrawParam>,
-    pub parts: UiControlPartsDrawParam,
-    pub selected_index: usize,
+    /// The authored control, with only the intents that are safe to send.
+    pub control: UiSurfaceControlProjection,
+    /// The overlay and node that send its intents.
+    pub element_id: String,
+    /// The commands that show the value of a slider, select or switch.
+    pub parts: Option<UiControlPartsDrawParam>,
+}
+
+impl UiControlDrawParam {
+    /// Marks the control as hit. What it sends depends on what the input does.
+    pub(crate) fn pressed(&self) -> RendererIntent {
+        let options = self.control.options();
+        let shown = options.get(self.control.selected_index());
+        let intent = shown.map(|option| option.intent.clone());
+        self.intent(intent.unwrap_or_else(|| UiIntentProjection::new("")))
+    }
+
+    pub fn intent(&self, intent: UiIntentProjection) -> RendererIntent {
+        RendererIntent {
+            event: intent.event,
+            choice_id: intent.choice_id,
+            element_id: Some(self.element_id.clone()),
+            action: intent.action,
+            metadata: intent.metadata.into_iter().collect(),
+        }
+    }
+
+    pub fn is_text_field(&self) -> bool {
+        matches!(self.control, UiSurfaceControlProjection::TextField { .. })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -341,36 +364,6 @@ pub struct UiNodeEventsDrawParam {
     pub pointer_enter: Option<RendererIntent>,
     pub pointer_leave: Option<RendererIntent>,
     pub scroll: Option<RendererIntent>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UiTextFieldDrawParam {
-    pub value: String,
-    pub placeholder: Option<String>,
-    pub max_length: Option<u32>,
-    pub multiline: bool,
-    pub change: Option<RendererIntent>,
-    pub submit: Option<RendererIntent>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UiToggleKind {
-    Checkbox,
-    Radio,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UiToggleDrawParam {
-    pub kind: UiToggleKind,
-    pub checked: bool,
-    pub indeterminate: bool,
-    pub change: Option<RendererIntent>,
-}
-
-impl UiControlDrawParam {
-    pub fn selected_option(&self) -> Option<&UiControlOptionDrawParam> {
-        self.options.get(self.selected_index)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

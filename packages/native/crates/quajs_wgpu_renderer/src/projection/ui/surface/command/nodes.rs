@@ -8,6 +8,7 @@ use crate::render_graph::{
     BorderDrawParams, DrawCommand, DrawCommandKind, DrawCommandParams, EmbedDrawParams,
     EmbedSurfaceDescriptor, ImageDrawParams, LogicalRect, MediaFit, MediaOrigin, PanelDrawParams,
     RenderPlane, RendererIntent, TextAlign, TextDrawParams, UiButtonDrawParams,
+    WhiteSpaceDrawParam,
 };
 use crate::resources::ResourceId;
 
@@ -19,7 +20,9 @@ use super::super::super::style::{
     resolve_text_color, resolve_text_decoration, resolve_text_overflow, resolve_text_transform,
     resolve_white_space,
 };
-use super::super::super::types::{UiOverlayProjection, UiSurfaceResolvedStyle};
+use super::super::super::types::{
+    UiOverlayProjection, UiSurfaceControlProjection, UiSurfaceResolvedStyle,
+};
 use super::super::helpers::{renderer_intent, StageNode};
 
 pub(super) fn button_node_command(
@@ -116,6 +119,35 @@ pub(super) fn text_node_command(
                 rotation_degrees: 0.0,
             })),
     )
+}
+
+/// What a text field shows inside its content box, and whether it is the
+/// placeholder. One line is centered, as in browsers.
+pub(super) fn field_text_node_command(
+    node: &StageNode<'_>,
+    command_id: String,
+    content: LogicalRect,
+) -> Option<(DrawCommand, bool)> {
+    let UiSurfaceControlProjection::TextField { multiline, .. } = node.control.as_ref()? else {
+        return None;
+    };
+    let (text, is_placeholder) = node.painted_text()?;
+    if !is_safe_native_text_payload(&text) {
+        return None;
+    }
+    let kind = DrawCommandKind::Text;
+    let mut command = text_node_command(node, command_id, content, kind, "ui-field-text")?;
+    if let DrawCommandParams::Text(params) = &mut command.params {
+        params.text = text.into_owned();
+        params.padding = Default::default();
+        if *multiline {
+            params.white_space = WhiteSpaceDrawParam::PreWrap;
+        } else {
+            params.white_space = WhiteSpaceDrawParam::Pre;
+            params.line_height = content.height.max(1.0);
+        }
+    }
+    Some((command, is_placeholder))
 }
 
 pub(super) fn image_node_command(

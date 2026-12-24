@@ -119,7 +119,7 @@ describe('draft files', () => {
 describe('callback probes', () => {
   const formDraft = (body: string) => badgeDraft('gen.form', {
     'ui/badge.tsx': `
-      import { Button, Checkbox, Panel, Radio, Select, TextField } from '@quajs/quaui'
+      import { Button, Checkbox, Panel, Radio, Select, Slider, TextField } from '@quajs/quaui'
       import { defineUiSurface } from '@quajs/plugin-ui-surface'
       const need = (ok, what) => { if (!ok) throw new Error('missing ' + what) }
       export default defineUiSurface({ id: 'badge', render: () => <Panel id="form">${body}</Panel> })
@@ -139,6 +139,18 @@ describe('callback probes', () => {
     `), { skipStaticTypecheck: true })
     expect(result.diagnostics.filter(item => item.severity === 'error')).toEqual([])
     expect(result.callbacksProbed).toBe(7)
+  })
+
+  it('gives numeric controls numbers, and leaves read-only fields alone', async () => {
+    const result = await verifyDraftInMemory(formDraft(`
+      <Slider id="volume" value={20} min={0} max={95} step={10}
+        onChange={(intent) => need(intent.metadata.value === 90, 'value')}
+        onCommit={(intent) => need(intent.metadata.value === 90, 'resting value')} />
+      <TextField id="amount" type="number" value="" onChange={(intent) => need(Number(intent.metadata.value) > 0, 'number')} />
+      <TextField id="serial" readOnly value="QUA" onChange={() => { throw new Error('unreachable') }} />
+    `), { skipStaticTypecheck: true })
+    expect(result.diagnostics.filter(item => item.severity === 'error')).toEqual([])
+    expect(result.callbacksProbed).toBe(3)
   })
 
   it('still reports a callback that fails, but not one a player cannot reach', async () => {

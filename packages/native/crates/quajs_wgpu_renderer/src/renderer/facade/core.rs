@@ -496,13 +496,13 @@ where
         self.state.cancel_pointer_interaction(pointer_id)
     }
 
-    /// Emit the focus and blur intents of input and new frames. Call it after
-    /// either of them.
-    pub fn emit_focus_intents<H: NativeHostApi>(
+    /// Emit what input and new frames add on their own: focus and blur, and the
+    /// last value of a slider that was let go. Call it after either of them.
+    pub fn emit_pending_intents<H: NativeHostApi>(
         &mut self,
         host: &mut H,
     ) -> NativeHostApiResult<()> {
-        for hit in self.state.take_focus_intents() {
+        for hit in self.state.take_pending_intents() {
             host.emit_renderer_intent(native_renderer_intent_from_hit(&hit))?;
         }
         Ok(())
@@ -511,12 +511,22 @@ where
     /// Route a key or committed IME text to the focused text field and the key
     /// binding around the focus. An empty key carries only text.
     pub fn emit_focused_input<H: NativeHostApi>(
-        &self,
+        &mut self,
         host: &mut H,
         input: NativeKeyInput<'_>,
         text: Option<&str>,
         pressed: bool,
     ) -> NativeHostApiResult<bool> {
+        // Releases pass through, so a binding held since before the list opened
+        // still ends.
+        if pressed && !input.key.is_empty() {
+            if let Some(chosen) = self.state.dispatch_select_key(input.key) {
+                if let Some(hit) = chosen {
+                    host.emit_renderer_intent(native_renderer_intent_from_hit(&hit))?;
+                }
+                return Ok(true);
+            }
+        }
         let field = self.state.focused_text_field();
         if !pressed {
             return Ok(field);
@@ -572,7 +582,7 @@ where
         for hit in &resolution.additional_intents {
             host.emit_renderer_intent(native_renderer_intent_from_hit(hit))?;
         }
-        self.emit_focus_intents(host)?;
+        self.emit_pending_intents(host)?;
 
         Ok(Some(NativeRendererPointerEventDispatch {
             resolution,

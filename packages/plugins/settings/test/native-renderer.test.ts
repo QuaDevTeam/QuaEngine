@@ -118,10 +118,8 @@ describe('settings native renderer feature', () => {
     expect(speed?.intent).toBeUndefined()
     expect(speedControl?.control).toEqual(expect.objectContaining({
       kind: 'range',
-      selectedIndex: 31,
-      options: expect.arrayContaining([
-        expect.objectContaining({ label: '37 cps', intent: expect.objectContaining({ metadata: expect.objectContaining({ patchJson: '{"textSpeedCps":37}' }) }) }),
-      ]),
+      scale: { value: 36, min: 5, max: 120, step: 1 },
+      change: expect.objectContaining({ metadata: { patchJson: '{"textSpeedCps":36}', pathJson: '["textSpeedCps"]', scope: '@quajs/plugin-settings' } }),
     }))
     expect(nickname?.intent).toBeUndefined()
     expect(confirmValue?.text).toBe('ON')
@@ -152,7 +150,7 @@ describe('settings native renderer feature', () => {
     })
   })
 
-  it('caps overflowing panels and samples large numeric ranges across their full extent', () => {
+  it('caps overflowing panels and reaches every value of a large range', () => {
     const properties = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [
       `value${i}`,
       { type: 'number', minimum: 0, maximum: 10000, multipleOf: 1 },
@@ -171,12 +169,7 @@ describe('settings native renderer feature', () => {
     expect(findNode(root, 'settings-panel')?.bounds.height).toBe(720)
     expect(findNode(root, 'settings-scroll')?.clipChildren).toBe(true)
     const control = findNode(root, 'settings-field-test-value0-slider-control')?.control
-    expect(control?.options).toHaveLength(512)
-    const values = control!.options.map(option => JSON.parse(String(option.intent.metadata?.patchJson)).value0)
-    expect(values[0]).toBe(0)
-    expect(values.at(-1)).toBe(10000)
-    expect(values[256]).toBeGreaterThan(4900)
-    expect(Math.max(...values.slice(1).map((v, i) => v - values[i]))).toBeLessThanOrEqual(20)
+    expect(control).toEqual(expect.objectContaining({ options: [], scale: { value: 5000, min: 0, max: 10000, step: 1 } }))
   })
 
   it('maps update, reset, and close actions without arbitrary event dispatch', () => {
@@ -188,6 +181,16 @@ describe('settings native renderer feature', () => {
       event: SettingsRenderToLogicEvents.UPDATE_REQUEST,
       payload: { scope: '@quajs/plugin-audio', patch: { audio: { enabled: false } } },
     })
+    const slide = (over: Record<string, unknown> = {}) => resolveUiFeatureIntent(entries, 'settings-update', {
+      patchJson: '{"audio":{"enabled":true,"volume":0.5}}',
+      pathJson: '["audio","volume"]',
+      scope: '@quajs/plugin-audio',
+      value: 0.75,
+      ...over,
+    })
+    expect(slide()?.payload).toEqual({ scope: '@quajs/plugin-audio', patch: { audio: { enabled: true, volume: 0.75 } } })
+    for (const over of [{ value: '1' }, { pathJson: '["__proto__","polluted"]' }, { pathJson: '["audio","other"]' }, { pathJson: '[]' }])
+      expect(() => slide(over)).toThrow('requires a number and the path')
     expect(resolveUiFeatureIntent(entries, 'settings-reset-scope', {
       scope: '@quajs/plugin-audio',
     })).toEqual({

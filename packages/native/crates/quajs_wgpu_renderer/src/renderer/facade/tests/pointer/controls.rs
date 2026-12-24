@@ -5,7 +5,7 @@ const NATIVE_CONTROLS_FRAME: &str =
     include_str!("../../../../../../../test-fixtures/renderer/native-controls-frame.json");
 
 #[test]
-fn range_drag_updates_locally_and_emits_only_the_release_value() {
+fn an_option_slider_reports_each_option_it_reaches_once() {
     let mut renderer = NativeRenderer::new(RecordingBackend::default());
     let mut host = InMemoryNativeHostApi::new(test_host_info());
     renderer
@@ -32,7 +32,7 @@ fn range_drag_updates_locally_and_emits_only_the_release_value() {
             &mut host,
         )
         .unwrap();
-    assert!(host.renderer_intents().is_empty());
+    assert_eq!(host.renderer_intents().len(), 1);
 
     let local_submission = renderer.render_frame().unwrap();
     assert!(
@@ -48,9 +48,9 @@ fn range_drag_updates_locally_and_emits_only_the_release_value() {
         )
         .unwrap()
         .unwrap();
-    let emitted = release.emitted_intent.expect("range release should emit");
+    assert!(release.emitted_intent.is_none());
     let payload: serde_json::Value =
-        serde_json::from_str(emitted.payload_json.as_deref().unwrap()).unwrap();
+        serde_json::from_str(host.renderer_intents()[0].payload_json.as_deref().unwrap()).unwrap();
     assert_eq!(payload["patchJson"], "{\"speed\":30}");
     assert_eq!(host.renderer_intents().len(), 1);
 }

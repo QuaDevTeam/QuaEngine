@@ -46,7 +46,10 @@ pub(super) fn turn_quad(commands: &mut [DrawCommand], degrees: f64) -> bool {
         return false;
     };
     // The popup of a control opens in the space of its composite groups.
-    if command.control.is_some()
+    if command
+        .control
+        .as_ref()
+        .is_some_and(|control| control.parts.is_some())
         || !command.rounded_clips.is_empty()
         || !command.composite_groups.is_empty()
     {

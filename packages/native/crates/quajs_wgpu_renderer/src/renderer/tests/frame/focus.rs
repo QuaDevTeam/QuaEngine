@@ -102,7 +102,7 @@ impl Screen {
 
     /// The focus events since the last call. `!` marks a visible focus.
     fn sent(&mut self) -> Vec<String> {
-        let intents = self.state.take_focus_intents().into_iter();
+        let intents = self.state.take_pending_intents().into_iter();
         intents
             .map(|hit| {
                 let ring = hit.intent.metadata.get("focusVisible") == Some(&json!(true));

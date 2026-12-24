@@ -82,6 +82,11 @@ fn dispatches_text_field_toggle_and_node_events_without_activation_intent() {
         placeholder: Some("Enter name".to_string()),
         max_length: Some(8),
         multiline: false,
+        input_type: Default::default(),
+        read_only: false,
+        min: None,
+        max: None,
+        step: None,
         change: Some(ui_action("cb.s.name.change")),
         submit: Some(ui_action("cb.s.name.submit")),
     });

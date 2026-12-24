@@ -54,9 +54,10 @@ describe('controller navigation on Web', () => {
     const host = createQuiWebOverlayHost({ container, pipeline, surfaceKeyPrefixes: ['key/'] })
     cleanups.push(() => host.dispose())
     return {
+      pipeline,
       sent: recorder(pipeline),
-      press: (command: 'choice:next' | 'choice:confirm', storyChoices = false) =>
-        navigateQuiGamepad(pipeline, { command, device: 'gamepad', source: 'test' }, storyChoices),
+      press: (command: 'choice:next' | 'choice:previous' | 'choice:confirm', storyChoices = false, button?: number) =>
+        navigateQuiGamepad(pipeline, { command, device: 'gamepad', source: 'test', metadata: { button } }, storyChoices),
       show: (overlays: Record<string, { root: Node, zIndex?: number }>) => host.update({
         layout: { preset: 'landscape', height: 1080, aspectRatio: 16 / 9, minAspectRatio: 4 / 3, maxAspectRatio: 21 / 9 },
         plugins: {},
@@ -82,6 +83,23 @@ describe('controller navigation on Web', () => {
     }
     expect(stops).toEqual(['item', 'name', 'agree', 'item'])
     expect(await ui.sent()).toEqual(['form:+item', 'form:item', 'form:-item', 'form:agree', 'form:+item', 'form:item'])
+  })
+
+  it('moves a slider by its step and reports where it rests', async () => {
+    const ui = screen()
+    const values: unknown[] = []
+    ui.pipeline.on('ui/intent', ({ event }) => {
+      values.push((event.payload as Record<string, unknown>).value)
+    })
+    const parts = { progress: '', thumb: '', value: '' }
+    const slider = (id: string, step: number) => node(id, { kind: 'Box', control: { kind: 'range', options: [], selectedIndex: 0, parts, scale: { value: 50, min: 0, max: 200, step }, change: intent(id), commit: intent(`${id}-saved`) } })
+    ui.show({ form: { root: node('root', { children: [slider('volume', 25), slider('free', 0)] }) } })
+    ui.press('choice:next')
+    ui.press('choice:next', false, 15)
+    ui.press('choice:next')
+    ui.press('choice:previous', false, 14)
+    expect(await ui.sent()).toEqual(['form:volume', 'form:volume-saved', 'form:free', 'form:free-saved'])
+    expect(values).toEqual([75, 75, 48, 48])
   })
 
   it('stays in an open dialog under a notice and before story choices', async () => {

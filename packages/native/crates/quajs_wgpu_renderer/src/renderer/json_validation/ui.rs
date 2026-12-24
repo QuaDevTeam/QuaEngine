@@ -249,18 +249,38 @@ impl JsonProjectionValidator {
                 options,
                 parts,
                 selected_index,
-            } => (
-                options,
-                *selected_index,
-                vec![
-                    parts.progress.as_str(),
-                    parts.thumb.as_str(),
-                    parts.value.as_str(),
-                ]
-                .into_iter()
-                .chain(parts.thumb_halo.as_deref())
-                .collect::<Vec<_>>(),
-            ),
+                scale,
+                change,
+                commit,
+            } => {
+                for (name, intent) in [("change", change), ("commit", commit)] {
+                    if let Some(intent) = intent {
+                        self.validate_ui_intent(&format!("{path}.{name}"), intent);
+                    }
+                }
+                let part_ids = [&parts.progress, &parts.thumb, &parts.value]
+                    .into_iter()
+                    .chain(&parts.thumb_halo)
+                    .map(String::as_str)
+                    .collect::<Vec<_>>();
+                if let Some(scale) = scale {
+                    let numbers = [scale.value, scale.min, scale.max, scale.step];
+                    if !options.is_empty()
+                        || scale.step < 0.0
+                        || !numbers.into_iter().all(f64::is_finite)
+                    {
+                        self.errors.push(NativeRendererJsonValidationError {
+                            path: format!("{path}.scale"),
+                            asset_name: String::new(),
+                            reason: "native UI numeric sliders require finite numbers, a step of at least 0 and no options"
+                                .to_string(),
+                        });
+                    }
+                    self.validate_ui_control_parts(path, part_ids);
+                    return;
+                }
+                (options, *selected_index, part_ids)
+            }
             UiSurfaceControlProjection::Select {
                 options,
                 parts,
@@ -325,6 +345,10 @@ impl JsonProjectionValidator {
             self.validate_ui_text(&format!("{path}.options[{index}].label"), &option.label);
             self.validate_ui_intent(&format!("{path}.options[{index}].intent"), &option.intent);
         }
+        self.validate_ui_control_parts(path, part_ids);
+    }
+
+    fn validate_ui_control_parts(&mut self, path: &str, part_ids: Vec<&str>) {
         for (index, part_id) in part_ids.into_iter().enumerate() {
             self.validate_ui_dispatch_identifier(
                 &format!("{path}.parts[{index}]"),

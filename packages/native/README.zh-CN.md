@@ -36,9 +36,9 @@ Rust 工作区按领域模块划分：
 
 ### 窗口输入
 
-主点按会激活命中的 UI 元素或推进舞台剧情。拖拽可滚动列表或调节滑块数值。触摸取消、失去焦点或应用挂起会丢弃当前手势。鼠标与触摸使用相互独立的指针标识。
+主点按会激活命中的 UI 元素或推进舞台剧情。拖拽可滚动列表或调节滑块数值。触摸取消、失去焦点或应用挂起会丢弃当前手势，但滑块会保留已到达的数值。鼠标与触摸使用相互独立的指针标识。
 
-方向键（D-pad）用于在可见操作与选项间移动焦点。A/Cross 激活当前焦点项、确认首个可见弹窗操作，或在游玩时推进对话；B/Circle 取消；Start 呼出菜单。左右方向调整已聚焦的范围控件或选择器。A/Cross 切换已聚焦的开关。按住右肩键和右扳机分别对应快进与跳过。Apple 窗口使用 GameController 扩展手柄接口；Windows 与 Linux 使用 gilrs（Linux 构建需安装 libudev 开发包）。Android 上 `NativeActivity` 在 winit 回调中读取 NDK 输入源、方向键 HAT 轴与右扳机/GAS 轴。同时上报按键和轴事件的手柄会被合并为单次逻辑按下与抬起。常规键盘与触摸屏事件保持其 winit 绑定。嵌入式 C SDK 接受宿主转发的标准按钮索引与主触控事件，详见 [SDK 输入契约](sdk/include/qua_native.h)。
+方向键（D-pad）用于在可见操作与选项间移动焦点。A/Cross 激活当前焦点项、确认首个可见弹窗操作，或在游玩时推进对话；B/Circle 取消；Start 呼出菜单。左右方向调整已聚焦的范围控件或选择器。A/Cross 切换已聚焦的开关，或展开已聚焦的选择器；列表展开后由方向键、A/Cross 和 B/Circle 操作。按住右肩键和右扳机分别对应快进与跳过。Apple 窗口使用 GameController 扩展手柄接口；Windows 与 Linux 使用 gilrs（Linux 构建需安装 libudev 开发包）。Android 上 `NativeActivity` 在 winit 回调中读取 NDK 输入源、方向键 HAT 轴与右扳机/GAS 轴。同时上报按键和轴事件的手柄会被合并为单次逻辑按下与抬起。常规键盘与触摸屏事件保持其 winit 绑定。嵌入式 C SDK 接受宿主转发的标准按钮索引与主触控事件，详见 [SDK 输入契约](sdk/include/qua_native.h)。
 
 ## Embed 纹理绑定与 CSS 管线规划
 

@@ -26,10 +26,9 @@ pub fn resolve_renderer_intent_at(
 }
 
 pub fn renderer_intent_from_command(command: &DrawCommand) -> Option<RendererIntent> {
-    if let Some(control) = &command.control {
-        return control
-            .selected_option()
-            .map(|option| option.intent.clone());
+    // A slider, select or switch can be hit whatever it goes on to send.
+    if let Some(control) = command.control.as_ref().filter(|c| c.parts.is_some()) {
+        return Some(control.pressed());
     }
     if command.interactive {
         if let Some(intent) = command

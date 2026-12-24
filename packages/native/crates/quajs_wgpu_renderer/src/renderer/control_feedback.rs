@@ -1,97 +1,104 @@
+use quaui::controls::SelectPopupLayout;
+
 use crate::frame::PreparedNativeFrame;
-use crate::input::control::{select_option_rects, NativeUiControlInteractionState};
+use crate::input::control::{select_option_command_id, NativeUiControlInteractionState};
+use crate::projection::ui::{UiSurfaceControlProjection, UiSurfaceNodeRect};
 use crate::render_graph::{
-    DrawCommand, DrawCommandParams, PanelDrawParams, UiControlPartsDrawParam,
+    BorderDrawParams, DrawCommand, DrawCommandParams, LogicalRect, PanelDrawParams,
+    UiControlPartsDrawParam,
 };
 
+/// Show what the user did to sliders, selects and switches before the engine
+/// projects it, and the list of an open select.
 pub(super) fn apply_control_feedback(
     frame: &mut PreparedNativeFrame,
     controls: &NativeUiControlInteractionState,
-    hovered_command_id: Option<&str>,
 ) -> bool {
     let control_commands = frame
         .graph
         .commands()
         .iter()
         .filter_map(|command| {
-            command
-                .control
-                .as_ref()
-                .map(|control| (command.clone(), control.clone()))
+            let control = command.control.as_ref()?;
+            let shown = controls.shown(&command.id, control);
+            Some((command.clone(), shown, control.parts.clone()?))
         })
         .collect::<Vec<_>>();
     let mut changed = false;
     let mut appended = Vec::new();
 
-    for (command, control) in control_commands {
-        let selected_index = controls.selected_index(&command.id, &control);
-        let Some(selected) = control.options.get(selected_index) else {
-            continue;
-        };
-        match &control.parts {
+    for (command, control, parts) in control_commands {
+        let label = control.options().get(control.selected_index());
+        let label = label.map(|option| option.label.as_str());
+        match &parts {
             UiControlPartsDrawParam::Range {
                 progress_command_id,
                 thumb_command_id,
                 thumb_halo_command_id,
                 value_command_id,
             } => {
-                let denominator = control.options.len().saturating_sub(1).max(1) as f64;
-                let progress = selected_index as f64 / denominator;
+                let position = control.range_position().unwrap_or_default();
+                let progress = control.range_fraction(position).unwrap_or_default();
                 if let Some(progress_command) = find_command_mut(frame, progress_command_id) {
                     progress_command.bounds.width = (command.bounds.width * progress).max(2.0);
                     changed = true;
                 }
                 let center_x = command.bounds.x + command.bounds.width * progress;
-                if let Some(thumb) = find_command_mut(frame, thumb_command_id) {
-                    thumb.bounds.x = center_x - thumb.bounds.width / 2.0;
-                    changed = true;
-                }
-                if let Some(thumb_halo_command_id) = thumb_halo_command_id {
-                    if let Some(thumb_halo) = find_command_mut(frame, thumb_halo_command_id) {
-                        thumb_halo.bounds.x = center_x - thumb_halo.bounds.width / 2.0;
+                for id in [Some(thumb_command_id), thumb_halo_command_id.as_ref()] {
+                    if let Some(thumb) = id.and_then(|id| find_command_mut(frame, id)) {
+                        thumb.bounds.x = center_x - thumb.bounds.width / 2.0;
                         changed = true;
                     }
                 }
-                changed |= replace_text(frame, value_command_id, &selected.label);
+                // Only the application knows how a numeric slider writes its value.
+                if let Some(label) = label {
+                    changed |= replace_text(frame, value_command_id, label);
+                }
             }
             UiControlPartsDrawParam::Select {
                 chevron_command_id,
                 value_command_id,
             } => {
-                changed |= replace_text(frame, value_command_id, &selected.label);
-                let is_open = controls.open_select_command_id() == Some(command.id.as_str());
+                if let Some(label) = label {
+                    changed |= replace_text(frame, value_command_id, label);
+                }
+                let is_open = controls.open_select() == Some(command.id.as_str());
                 changed |= replace_select_chevron(frame, chevron_command_id, is_open);
-                if is_open {
+                let layout = is_open
+                    .then(|| controls.popup_layout(&frame.graph))
+                    .flatten();
+                if let Some(layout) = layout {
                     append_select_menu(
                         frame,
                         &command,
                         &control,
-                        selected_index,
-                        hovered_command_id,
+                        value_command_id,
+                        &layout,
+                        controls.highlighted_option(),
                         &mut appended,
                     );
                     changed = true;
                 }
             }
+            // Product-authored track/thumb colors come from the projection.
+            // Optimistic feedback moves the thumb and label only; the next
+            // engine projection resolves the selected state styling.
             UiControlPartsDrawParam::Switch {
-                track_command_id,
+                track_command_id: _,
                 thumb_command_id,
                 value_command_id,
             } => {
-                let active = selected_index > 0;
-                // Product-authored track/thumb colors come from the projection.
-                // Optimistic feedback moves the thumb and label only; the next
-                // engine projection resolves the selected state styling.
-                let _ = track_command_id;
                 if let Some(thumb) = find_command_mut(frame, thumb_command_id) {
-                    thumb.bounds.x = if active {
+                    thumb.bounds.x = if control.selected_index() == 1 {
                         command.bounds.x + command.bounds.width - thumb.bounds.width - 4.0
                     } else {
                         command.bounds.x + 4.0
                     };
                     changed = true;
                 }
-                changed |= replace_text(frame, value_command_id, &selected.label);
+                if let Some(label) = label {
+                    changed |= replace_text(frame, value_command_id, label);
+                }
             }
         }
     }
@@ -105,72 +112,71 @@ pub(super) fn apply_control_feedback(
 fn append_select_menu(
     frame: &PreparedNativeFrame,
     command: &DrawCommand,
-    control: &crate::render_graph::UiControlDrawParam,
-    selected_index: usize,
-    hovered_command_id: Option<&str>,
+    control: &UiSurfaceControlProjection,
+    value_command_id: &str,
+    layout: &SelectPopupLayout,
+    highlighted: usize,
     output: &mut Vec<DrawCommand>,
 ) {
-    let Some(value_command_id) = (match &control.parts {
-        UiControlPartsDrawParam::Select {
-            value_command_id, ..
-        } => Some(value_command_id),
+    let mut commands = frame.graph.commands().iter();
+    let value_command = commands.find(|candidate| candidate.id == *value_command_id);
+    let text_color = value_command.and_then(|value| match &value.params {
+        DrawCommandParams::Text(params) => Some(params.color.clone()),
         _ => None,
-    }) else {
-        return;
+    });
+    let fill_color = match &command.params {
+        DrawCommandParams::Panel(params) => params.fill_color.clone(),
+        _ => "transparent".into(),
     };
-    let value_command = frame
-        .graph
-        .commands()
-        .iter()
-        .find(|candidate| candidate.id == *value_command_id);
-
-    for (index, bounds) in select_option_rects(&frame.graph, command, control) {
-        let Some(option) = control.options.get(index) else {
-            continue;
-        };
+    let panel = |id: String, bounds: &UiSurfaceNodeRect, layer: i32, fill: &str, width: f64| {
         let mut panel = command.clone();
-        panel.id = format!("{}::option:{}::panel", command.id, index);
-        panel.bounds = bounds;
+        panel.id = id;
+        panel.bounds = logical_rect(bounds);
         // Popup is a transient top-level surface, outside the owner Scroll clip.
         leave_clips(&mut panel);
-        panel.z_index = command.z_index.saturating_add(100 + index as i32 * 2);
+        panel.z_index = command.z_index.saturating_add(layer);
         panel.interactive = false;
         panel.control = None;
         panel.params = DrawCommandParams::Panel(PanelDrawParams {
             role: "ui-select-option".to_string(),
             corner_radius: 0.0,
-            fill_color: match &command.params {
-                DrawCommandParams::Panel(params) => params.fill_color.clone(),
-                _ => "transparent".into(),
-            },
-            border: crate::render_graph::BorderDrawParams {
-                color: value_command.and_then(|value| match &value.params {
-                    DrawCommandParams::Text(params) => Some(params.color.clone()),
-                    _ => None,
-                }),
-                width: if index == selected_index
-                    || hovered_command_id
-                        == Some(format!("{}::option:{}", command.id, index).as_str())
-                {
-                    1.0
-                } else {
-                    0.0
-                },
+            fill_color: fill.to_string(),
+            border: BorderDrawParams {
+                color: text_color.clone(),
+                width,
             },
             padding: Default::default(),
             rotation_degrees: 0.0,
             intent: None,
         });
-        output.push(panel);
+        panel
+    };
+
+    let list_id = format!("{}::options", command.id);
+    output.push(panel(list_id, &layout.bounds, 100, &fill_color, 0.0));
+    for (index, bounds) in &layout.rows {
+        let Some(option) = control.options().get(*index) else {
+            continue;
+        };
+        let option_id = select_option_command_id(&command.id, *index);
+        let marked = *index == highlighted || *index == control.selected_index();
+        let width = if marked { 1.0 } else { 0.0 };
+        output.push(panel(
+            format!("{option_id}::panel"),
+            bounds,
+            101,
+            "transparent",
+            width,
+        ));
 
         if let Some(template) = value_command {
             let mut text = template.clone();
-            text.id = format!("{}::option:{}::text", command.id, index);
-            text.bounds = bounds;
+            text.id = format!("{option_id}::text");
+            text.bounds = logical_rect(bounds);
             text.bounds.x += 12.0;
             text.bounds.width = (text.bounds.width - 24.0).max(0.0);
             leave_clips(&mut text);
-            text.z_index = command.z_index.saturating_add(101 + index as i32 * 2);
+            text.z_index = command.z_index.saturating_add(102);
             text.interactive = false;
             text.control = None;
             if let DrawCommandParams::Text(params) = &mut text.params {
@@ -178,6 +184,15 @@ fn append_select_menu(
             }
             output.push(text);
         }
+    }
+}
+
+fn logical_rect(rect: &UiSurfaceNodeRect) -> LogicalRect {
+    LogicalRect {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
     }
 }
 

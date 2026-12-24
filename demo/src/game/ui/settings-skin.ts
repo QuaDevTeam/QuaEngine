@@ -1,4 +1,5 @@
 import type { NativeUiSurfaceNodeProjection as Node, NativeUiSurfaceRect as Rect } from '@quajs/quaui/runtime'
+import { nativeUiRangeFraction, nativeUiRangePosition } from '@quajs/quaui/runtime'
 
 const paper = '#f5f3eb'
 const sheet = '#fffdf7'
@@ -69,14 +70,13 @@ export function layoutDemoSettings(root: Node, width: number, height: number): N
     const select = nodes.get(`${id}-select`)
     const toggle = nodes.get(`${id}-switch-track`)
     if (slider?.control?.kind === 'range') {
-      const format = (label: string) => key === 'textSpeedCps' ? `每秒 ${Math.round(Number.parseFloat(label))} 字` : `${(Number.parseFloat(label) / 1000).toFixed(1)} 秒`
-      const options = slider.control.options.map(o => ({ ...o, label: format(o.label) }))
-      const value = options[slider.control.selectedIndex]?.label || ''
-      const progress = slider.control.selectedIndex / Math.max(1, options.length - 1)
+      const position = nativeUiRangePosition(slider.control)
+      const value = key === 'textSpeedCps' ? `每秒 ${Math.round(position)} 字` : `${(position / 1000).toFixed(1)} 秒`
+      const progress = nativeUiRangeFraction(slider.control)
       const tw = innerWidth - 116 - 26
       const tx = innerX + (tw - 23) * progress + 11.5
       const ty = cy + 24
-      children.push(make({ ...slider, control: { ...slider.control, options } }, rect(innerX + 11.5, cy + 3, tw - 23, 42), { backgroundColor: 'transparent' }, undefined, [
+      children.push(make(slider, rect(innerX + 11.5, cy + 3, tw - 23, 42), { backgroundColor: 'transparent' }, undefined, [
         named(`${id}-slider-track`, rect(innerX, ty - 2.5, tw, 5), { backgroundColor: line, borderRadius: 3 }),
         named(`${id}-slider-progress`, rect(innerX, ty - 2.5, tw * progress, 5), { backgroundColor: sea, borderRadius: 3 }),
         named(`${id}-slider-thumb-halo`, rect(tx - 12.5, ty - 12.5, 25, 25), { backgroundColor: paper, borderColor: sea, borderWidth: 1, borderRadius: 13 }),

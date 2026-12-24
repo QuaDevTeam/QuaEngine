@@ -33,6 +33,9 @@ impl NativeProductInputController {
         {
             return Ok(false);
         }
+        if pressed && button == 1 && renderer.state_mut().close_select() {
+            return Ok(true);
+        }
         if pressed {
             let navigation = match button {
                 0 => Some(FocusAction::Activate),
@@ -45,7 +48,7 @@ impl NativeProductInputController {
             if let Some(action) = navigation {
                 let result = renderer.state_mut().navigate_focus(action);
                 renderer
-                    .emit_focus_intents(host)
+                    .emit_pending_intents(host)
                     .map_err(NativeProductInputError::from_host_error)?;
                 match result {
                     FocusResult::Intent(hit) => {

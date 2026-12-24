@@ -76,14 +76,16 @@ export function navigateQuiGamepad(pipeline: Pipeline, input: RendererInputComma
       if (focused instanceof realm.HTMLSelectElement) {
         focused.selectedIndex = Math.min(focused.options.length - 1, Math.max(0, focused.selectedIndex + delta))
       }
-      else if (delta > 0) {
-        focused.stepUp()
-      }
       else {
-        focused.stepDown()
+        // The browser keeps the value on a step and within the limits.
+        const { max, min, step } = focused
+        focused.valueAsNumber += delta * (step === 'any' ? (Number(max || 100) - Number(min || 0)) / 100 : Number(step || 1))
       }
-      if (previous !== focused.value)
-        focused.dispatchEvent(new realm.Event('input', { bubbles: true }))
+      if (previous !== focused.value) {
+        // A slider moves, then rests.
+        for (const type of ['input', 'change'])
+          focused.dispatchEvent(new realm.Event(type, { bubbles: true }))
+      }
       return true
     }
     if (confirm)

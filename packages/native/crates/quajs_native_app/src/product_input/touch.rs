@@ -44,11 +44,12 @@ impl NativeProductInputController {
         };
         if phase == TouchPhase::Started {
             if self.touch.is_none() {
-                let press = renderer.pointer_event(event(NativePointerEventPhase::Press));
+                let press = renderer
+                    .pointer_event_and_emit_intent(event(NativePointerEventPhase::Press), host)
+                    .map_err(NativeProductInputError::from_host_error)?;
                 let stage_tap = press.is_some_and(|r| {
-                    r.pointer.point.inside_stage
-                        && r.pointer.point.inside_viewport
-                        && r.pointer.intent.is_none()
+                    let p = r.resolution.pointer;
+                    p.point.inside_stage && p.point.inside_viewport && p.intent.is_none()
                 });
                 self.touch = Some(TouchContact {
                     id,
@@ -65,6 +66,9 @@ impl NativeProductInputController {
         };
         if phase == TouchPhase::Cancelled {
             self.cancel_touch(renderer);
+            renderer
+                .emit_pending_intents(host)
+                .map_err(NativeProductInputError::from_host_error)?;
             return Ok(None);
         }
 
@@ -90,10 +94,13 @@ impl NativeProductInputController {
             if phase == TouchPhase::Ended {
                 self.touch = None;
             }
-            return Ok(Some(delta));
+            let in_select = renderer.state_mut().scroll_select(delta.dy);
+            return Ok((!in_select).then_some(delta));
         }
         if phase == TouchPhase::Moved {
-            renderer.pointer_event(event(NativePointerEventPhase::Move));
+            renderer
+                .pointer_event_and_emit_intent(event(NativePointerEventPhase::Move), host)
+                .map_err(NativeProductInputError::from_host_error)?;
             return Ok(None);
         }
         let stage_tap = contact.stage_tap;

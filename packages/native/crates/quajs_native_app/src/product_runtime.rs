@@ -85,7 +85,7 @@ where
             .map_err(native_audio_intent_error_to_json_frame_error)?;
         self.emit_background_ready(input, &result)?;
         self.renderer
-            .emit_focus_intents(&mut self.host)
+            .emit_pending_intents(&mut self.host)
             .map_err(NativeTextureJsonLifecycleFrameError::Host)?;
         Ok(result)
     }

@@ -1151,6 +1151,61 @@ mod tests {
     }
 
     #[test]
+    fn touch_drags_sliders_and_scrolls_an_open_list() {
+        use quajs_wgpu_renderer::stage_layout::{
+            stage_logical_to_client_point, StageLogicalPoint,
+        };
+        use winit::event::TouchPhase::*;
+        let mut renderer =
+            NativeRenderer::new(quajs_wgpu_renderer::renderer::NullNativeRenderBackend::new());
+        renderer
+            .prepare_and_render_json_str(include_str!(
+                "../../../test-fixtures/renderer/native-controls-frame.json"
+            ))
+            .unwrap();
+        let graph = &renderer.state().frame().unwrap().graph;
+        let layout = graph.layout;
+        let place = |id: &str, across: f64| {
+            let command = graph.commands().iter().find(|c| c.id == id).unwrap();
+            let point = StageLogicalPoint {
+                x: command.bounds.x + command.bounds.width * across,
+                y: command.bounds.y + command.bounds.height / 2.0,
+            };
+            stage_logical_to_client_point(&layout, point, Default::default())
+        };
+        let (left, right) = (
+            place("ui:settings:range", 0.0),
+            place("ui:settings:range", 1.0),
+        );
+        let select = place("ui:settings:select", 0.5);
+        let mut input = NativeProductInputController::new();
+        let mut host = product_input_host();
+        let mut touch = |renderer: &mut NativeRenderer<_, _, _, _>, phase, point| {
+            let scroll = input
+                .dispatch_touch(renderer, &mut host, 0, phase, point)
+                .unwrap();
+            (scroll.is_some(), host.renderer_intents().len())
+        };
+        // Each option the finger reaches is sent on the way, and none again at the end.
+        let (_, pressed) = touch(&mut renderer, Started, left);
+        assert_eq!(touch(&mut renderer, Moved, right), (false, pressed + 1));
+        assert_eq!(touch(&mut renderer, Ended, right), (false, pressed + 1));
+
+        touch(&mut renderer, Started, select);
+        touch(&mut renderer, Ended, select);
+        let mut up = select;
+        up.client_y -= 200.0;
+        touch(&mut renderer, Started, select);
+        assert_eq!(touch(&mut renderer, Moved, up), (false, pressed + 1));
+        touch(&mut renderer, Ended, up);
+        // The swipe moved the list, not what is behind it, and left it open.
+        assert!(renderer.state_mut().close_select());
+        // With no list open, the same swipe scrolls the surface.
+        touch(&mut renderer, Started, select);
+        assert!(touch(&mut renderer, Moved, up).0);
+    }
+
+    #[test]
     fn standard_gamepad_edges_focus_activation_and_disconnect() {
         let mut renderer =
             NativeRenderer::new(quajs_wgpu_renderer::renderer::NullNativeRenderBackend::new());

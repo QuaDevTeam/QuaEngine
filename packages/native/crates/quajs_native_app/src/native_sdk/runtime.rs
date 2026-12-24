@@ -768,6 +768,9 @@ impl Session {
                     if !focused {
                         self.input.cancel_pointer_interaction(window.renderer_mut());
                         self.input.cancel_touch(window.renderer_mut());
+                        let (renderer, host) = window.renderer_and_host_mut();
+                        renderer.state_mut().close_select();
+                        renderer.emit_pending_intents(host).map_err(err)?;
                     }
                 }
                 let mut controller = std::mem::take(&mut self.input);

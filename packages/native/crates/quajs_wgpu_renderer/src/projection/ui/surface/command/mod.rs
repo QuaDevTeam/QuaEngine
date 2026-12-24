@@ -10,11 +10,13 @@ use crate::render_graph::{
 
 use super::super::types::{UiOverlayProjection, UiSurfaceNodeKind};
 use super::helpers::{
-    apply_provenance, renderer_control, renderer_intent, renderer_node_events, renderer_text_field,
-    renderer_toggle, StageNode,
+    apply_provenance, renderer_control, renderer_intent, renderer_node_events, StageNode,
 };
 use crate::projection::safety::is_transparent_native_color_literal;
-use nodes::{button_node_command, embed_node_command, image_node_command, text_node_command};
+use nodes::{
+    button_node_command, embed_node_command, field_text_node_command, image_node_command,
+    text_node_command,
+};
 
 pub(super) use background::{
     surface_background_gradient_command, surface_background_image_command,
@@ -295,12 +297,6 @@ pub(super) fn surface_node_command(
     if let Some(control) = renderer_control(overlay, node) {
         command = command.interactive(true).control(control);
     }
-    if let Some(text_field) = renderer_text_field(overlay, node) {
-        command = command.interactive(true).text_field(text_field);
-    }
-    if let Some(toggle) = renderer_toggle(overlay, node) {
-        command = command.interactive(true).toggle(toggle);
-    }
     if let Some(node_events) = renderer_node_events(overlay, node) {
         command = command.interactive(true).node_events(node_events);
     }
@@ -310,6 +306,27 @@ pub(super) fn surface_node_command(
         .opacity(effective_opacity)
         .clip_bounds(clip_bounds.iter().copied());
     command = apply_provenance(command, &overlay.provenance);
+    Some(apply_provenance(command, &node.provenance))
+}
+
+/// The text of a text field, or its placeholder while it is empty.
+pub(super) fn surface_field_text_command(
+    overlay: &UiOverlayProjection,
+    node: &StageNode<'_>,
+    z_base: i32,
+    clip_bounds: &[LogicalRect],
+    command_id: &str,
+    effective_opacity: f32,
+) -> Option<DrawCommand> {
+    let content = node.content_box();
+    let (command, is_placeholder) =
+        field_text_node_command(node, format!("{command_id}:field-text"), content)?;
+    let muted = if is_placeholder { 0.5 } else { 1.0 };
+    let command = command
+        .z_index(z_base)
+        .opacity(effective_opacity * muted)
+        .clip_bounds(clip_bounds.iter().copied().chain([content]));
+    let command = apply_provenance(command, &overlay.provenance);
     Some(apply_provenance(command, &node.provenance))
 }
 
