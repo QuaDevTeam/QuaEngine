@@ -9,6 +9,7 @@ import { platform as hostPlatform } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { createTargetCoreSelection } from '@quajs/native-contracts'
 import { isQuaAudioPointer, parseQuaAudioPointer } from '@quajs/quaaudio/header'
+import { hideLocalPaths } from '../cargo-local-paths'
 import { QuackBundler } from '../core/bundler'
 import { loadQuaProjectConfig } from '../project'
 import { iconPng, writeLinuxLauncher, writeWindowsIcon } from '../project-icons'
@@ -299,7 +300,8 @@ export async function buildQuaProjectProduction(options: QuaProductionBuildOptio
     }
     const cargoArgs = ['build', '--release', '--manifest-path', resolve(root, build.cargoManifest), '-p', build.cargoPackage ?? 'quajs_native_app', '--features', [...new Set([...activeCargoFeatures, 'native-log-strip-release'])].join(','), '--message-format=json-render-diagnostics']
     const compile = async (environment: NodeJS.ProcessEnv, target?: string): Promise<string> => {
-      const output = await run('cargo', [...cargoArgs, ...hostOrTargetArgs(target)], environment)
+      const local = hideLocalPaths(resolve(root, build.cargoManifest!), environment)
+      const output = await run('cargo', [...cargoArgs, ...local.args, ...hostOrTargetArgs(target)], local.env)
       const records = output.split('\n').flatMap((line) => {
         try {
           return [JSON.parse(line)]

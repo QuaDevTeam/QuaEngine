@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { createTargetCoreSelection } from '@quajs/native-contracts'
+import { hideLocalPaths } from './cargo-local-paths'
 import { QuackBundler } from './core/bundler'
 import { AssetPipelinePlugin } from './plugins/asset-pipeline'
 import { createQuaProjectNativeAssetTarget } from './project'
@@ -32,8 +33,9 @@ export async function buildEmbeddedNative(root: string, output: string, project:
     throw new Error('Native target identity requires targets.native.app.icon or icons.source (module metadata only; the parent keeps its application icon).')
   const moduleIcon = `module-icon${extname(icon)}`
   await cp(resolve(root, icon), join(output, moduleIcon))
-  const run = (command: string, args: string[]) => new Promise<string>((resolvePromise, reject) => {
-    const child = spawn(command, args, { cwd: root, signal: options.signal, env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: '11.0' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const environment: NodeJS.ProcessEnv = { ...process.env, MACOSX_DEPLOYMENT_TARGET: '11.0' }
+  const run = (command: string, args: string[], env = environment) => new Promise<string>((resolvePromise, reject) => {
+    const child = spawn(command, args, { cwd: root, signal: options.signal, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let output = ''
     child.stdout.on('data', (data) => {
       output += data
@@ -49,7 +51,8 @@ export async function buildEmbeddedNative(root: string, output: string, project:
   const sdk = join(metadata.workspace_root, 'sdk')
   await cp(resolve(metadata.workspace_root, '../../LICENSE'), join(output, 'LICENSE'))
   options.onLog?.('Building host-driven JavaScriptCore/wgpu native library…\n')
-  const cargo = await run('cargo', ['build', '--locked', '--release', '--lib', '--manifest-path', manifestPath, '-p', 'quajs_native_app', '--features', 'embedded-sdk', '--message-format=json-render-diagnostics'])
+  const local = hideLocalPaths(manifestPath, environment)
+  const cargo = await run('cargo', ['build', ...local.args, '--locked', '--release', '--lib', '--manifest-path', manifestPath, '-p', 'quajs_native_app', '--features', 'embedded-sdk', '--message-format=json-render-diagnostics'], local.env)
   const records = cargo.split('\n').flatMap((line) => {
     try {
       return [JSON.parse(line)]
