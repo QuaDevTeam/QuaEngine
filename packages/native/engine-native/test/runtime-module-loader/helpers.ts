@@ -12,6 +12,7 @@ export {
   createNativeJscPipelineSubscriptionBridge,
   createNativeRendererJsonFrameInput,
   createNativeRendererViewProjection,
+  createNativeResidentBytecodeEvaluator,
   createNativeRuntimeAdapters,
   createNativeRuntimeModuleLoader,
   executeNativeJscGameStepCommand,

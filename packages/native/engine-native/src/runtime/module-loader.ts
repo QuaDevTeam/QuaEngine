@@ -118,7 +118,7 @@ export interface NativeRuntimeModuleLoaderOptions {
    * package throws when it is missing; there is no fallback to a trusted evaluator.
    */
   sandboxEvaluator?: NativeRuntimeModuleEvaluator
-  /** Optional host metadata resolver used to select precompiled `.hbc` variants on Static Hermes AOT hosts. */
+  /** Optional host metadata resolver used to select precompiled `.hbc` variants on Hermes AOT hosts. */
   getHostInfo?: () => QuaNativeHostInfo | undefined | Promise<QuaNativeHostInfo | undefined>
   limits?: Partial<NativeJscSandboxLimits>
   moduleKinds?: readonly NativeRuntimeModuleKind[]
@@ -740,7 +740,7 @@ function getNativeRuntimeModuleAssetName(
       return variantAsset
     }
     throw new Error(
-      `Runtime package "${packageId || '<unknown>'}" ${kind} module "${record.assetName}" has no precompiled "${variantKey}" bytecode variant required by Static Hermes AOT runtime.`,
+      `Runtime package "${packageId || '<unknown>'}" ${kind} module "${record.assetName}" has no precompiled "${variantKey}" bytecode variant required by Hermes AOT runtime.`,
     )
   }
   return record.assetName

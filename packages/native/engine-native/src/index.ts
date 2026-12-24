@@ -115,3 +115,4 @@ export type {
   NativeRuntimeModuleLoaderOptions,
   NativeRuntimeModuleRecord,
 } from './runtime/module-loader'
+export { createNativeResidentBytecodeEvaluator } from './runtime/resident-bytecode'

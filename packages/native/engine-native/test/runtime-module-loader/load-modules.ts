@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createHost,
   createModuleLoadContext,
+  createNativeResidentBytecodeEvaluator,
   createNativeRuntimeAdapters,
   createNativeRuntimeModuleLoader,
 } from './helpers'
@@ -142,6 +143,42 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
     expect(calls).toEqual(['direct', 'sandboxed'])
   })
 
+  it('evaluates every module kind in the packaged app when it supplies a resident bytecode evaluator', async () => {
+    const globals = globalThis as { __quaNativeEvaluateBytecode?: unknown, __quaDirectSharedModules?: Record<string, unknown> }
+    expect(() => createNativeResidentBytecodeEvaluator({})).toThrow('only available in a packaged Native app')
+    globals.__quaNativeEvaluateBytecode = (bytes: Uint8Array, sourceUrl: string) => ({
+      source: new TextDecoder().decode(bytes),
+      sourceUrl,
+      shared: globals.__quaDirectSharedModules!['@quajs/engine'],
+    })
+    try {
+      const { ctx } = createModuleLoadContext({
+        'scripts/opening.hbc': 'script bytecode',
+        'scenes/opening.hbc': 'scene bytecode',
+      })
+      const host = createHost()
+      // A host JSON bridge supports scripts only and must not narrow the resident evaluator.
+      host.evaluateJscModule = host.callJscGameStepFactory = host.callJscGameStepRun = host.resumeJscGameStepRun = () => {
+        throw new Error('The host bridge must not evaluate direct packages.')
+      }
+      const engineModule = { name: 'resident engine' }
+      const { runtimeModuleLoader } = createNativeRuntimeAdapters(host, {
+        directModuleEvaluator: createNativeResidentBytecodeEvaluator({ '@quajs/engine': engineModule }),
+      })
+      const bundle = { packageId: 'runtime.chapter.native-ui', bundleName: 'runtime.chapter.native-ui' }
+      await expect(runtimeModuleLoader?.loadScriptModule?.({ id: 'opening', ...bundle, assetName: 'scripts/opening.hbc' }, ctx))
+        .resolves
+        .toEqual({ source: 'script bytecode', sourceUrl: 'runtime.chapter.native-ui/scripts/opening.hbc', shared: engineModule })
+      await expect(runtimeModuleLoader?.loadSceneModule?.({ id: 'opening', assetName: 'scenes/opening.hbc' }, ctx))
+        .resolves
+        .toMatchObject({ source: 'scene bytecode', shared: engineModule })
+    }
+    finally {
+      delete globals.__quaNativeEvaluateBytecode
+      delete globals.__quaDirectSharedModules
+    }
+  })
+
   it('refuses sandboxed packages when only trusted evaluators are supplied', async () => {
     const { calls, ctx } = createModuleLoadContext({
       'scripts/opening.js': 'export default function opening() {}',
@@ -206,7 +243,7 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
     }, ctx)).resolves.toEqual({ default: 'scripts/opening.js' })
   })
 
-  it('selects matching hermes-hbc-100 bytecode variants on Static Hermes AOT hosts and rejects plain-text-only modules fail-closed', async () => {
+  it('selects matching hermes-hbc-100 bytecode variants on Hermes AOT hosts and rejects plain-text-only modules fail-closed', async () => {
     const hbcBytes = new Uint8Array([0xC6, 0x1F, 0xBC, 0x03, 0x64, 0x00, 0x00, 0x00])
     const { calls, ctx } = createModuleLoadContext({
       'scripts/opening.js': 'export default function opening() {}',
@@ -217,7 +254,7 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
       ...baseHostInfo,
       runtime: {
         ...baseHostInfo.runtime,
-        jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-1;hbc-100',
+        jscVersion: 'hermes-static-d660d29e;hermes-aot-c-api-2;hbc-100',
         executionMode: 'aot' as const,
       },
     }
@@ -252,6 +289,6 @@ describe('@quajs/engine-native runtime module loader module loading', () => {
       packageId: 'runtime.chapter.native-ui',
       bundleName: 'runtime.chapter.native-ui',
       assetName: 'scripts/opening.js',
-    }, ctx)).rejects.toThrow('has no precompiled "hermes-hbc-100" bytecode variant required by Static Hermes AOT runtime')
+    }, ctx)).rejects.toThrow('has no precompiled "hermes-hbc-100" bytecode variant required by Hermes AOT runtime')
   })
 })

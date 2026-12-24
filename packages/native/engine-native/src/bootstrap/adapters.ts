@@ -109,7 +109,8 @@ export function createNativeRuntimeAdapters(host: QuaNativeHostApi, options: Nat
           directEvaluator: options.directModuleEvaluator,
           sandboxEvaluator: options.sandboxModuleEvaluator,
           getHostInfo: () => options.hostInfo || host.getHostInfo(),
-          moduleKinds: moduleNamespaceResolver === options.moduleNamespaceResolver
+          // Only the host's JSON namespace bridge is limited to scripts.
+          moduleKinds: options.directModuleEvaluator || moduleNamespaceResolver === options.moduleNamespaceResolver
             ? undefined
             : ['script'],
         })

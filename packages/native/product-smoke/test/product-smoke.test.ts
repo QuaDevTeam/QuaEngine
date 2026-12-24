@@ -964,10 +964,10 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
   const hermesSdkStaged = existsSync(
     resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../../.local/hermes-aot/sdk-manifest.json'),
   )
-  it.skipIf(!hermesSdkStaged)('runs compiled QuaScript from a P-384 v2-signed .hbc runtime QPK through real Static Hermes AOT and Rust rendering', async () => {
+  it.skipIf(!hermesSdkStaged)('runs compiled QuaScript from a P-384 v2-signed .hbc runtime QPK through real Hermes AOT and Rust rendering', async () => {
     const bridge = await createRealNativeJscBridge({ cargoFeature: 'hermes-aot' })
     expect(bridge.startupHostInfo.runtime.executionMode).toBe('aot')
-    expect(bridge.startupHostInfo.runtime.jscVersion).toMatch(/^hermes-static-.*;hermes-aot-c-api-1;hbc-100$/u)
+    expect(bridge.startupHostInfo.runtime.jscVersion).toMatch(/^hermes-static-.*;hermes-aot-c-api-2;hbc-100$/u)
 
     const keys = generateP384KeyPair()
     const { createPublicKey, verify: nodeVerify } = await import('node:crypto')
@@ -989,7 +989,7 @@ import { formatRuntimeLabel } from './qs-shared'
 
 <script setup lang="ts">
 const displayName = scope.playerName || 'Player'
-const runtimeLabel = formatRuntimeLabel(scope.runtimeLabel || 'Static Hermes AOT')
+const runtimeLabel = formatRuntimeLabel(scope.runtimeLabel || 'Hermes AOT')
 </script>
 
 @SetBackground('bg/native-aot-route.png', {
@@ -1001,14 +1001,14 @@ const runtimeLabel = formatRuntimeLabel(scope.runtimeLabel || 'Static Hermes AOT
 })
 The AOT route greets \${displayName}.
 Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.native.aot.translation', { fallback: 'translated text' })}.
-- Stay with Static Hermes AOT if scope.allowStay
+- Stay with Hermes AOT if scope.allowStay
 - Leave if false
 `
     const qsSharedTs = `export function formatRuntimeLabel(value: string): string {
   return value + ' via hbc-shared'
 }\n`
 
-    // 1. Fail-closed QPK without .hbc variants must be rejected by Static Hermes AOT loader
+    // 1. Fail-closed QPK without .hbc variants must be rejected by Hermes AOT loader
     const plainJsPkg = await buildRuntimePackageBuffer({
       packageId: 'runtime.native.plain.js',
       version: '1.0.0',
@@ -1076,13 +1076,13 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
       engine.use(nativeHostPlugin)
       await engine.init()
 
-      // Running a JS-only QPK script on Static Hermes AOT fails closed before executing plain-text JS
+      // Running a JS-only QPK script on Hermes AOT fails closed before executing plain-text JS
       await engine.loadRuntimePackage('plain-js-only.qpk')
       await expect(engine.runScriptModule('runtime.native.plain.js', {})).rejects.toThrow(/hermes-hbc-100/u)
       await engine.unloadRuntimePackage('runtime.native.plain.js', { force: true })
 
       engine.registerStoryTargetResolver((target) => {
-        if (target.kind !== 'node' || target.id !== 'stay-with-static-hermes-aot') {
+        if (target.kind !== 'node' || target.id !== 'stay-with-hermes-aot') {
           return undefined
         }
         return {
@@ -1113,18 +1113,18 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
       const running = engine.runScriptModule('runtime.native.aot.story', {
         allowStay: true,
         playerName: 'Mira',
-        runtimeLabel: 'Static Hermes AOT',
+        runtimeLabel: 'Hermes AOT',
       })
       const runningState = trackRunningScript(running)
       await advancePastDialogue(engine, 'The AOT route greets Mira.', runningState)
       await advancePastDialogue(
         engine,
-        'Compiled QuaScript is running inside Static Hermes AOT via hbc-shared with translated text.',
+        'Compiled QuaScript is running inside Hermes AOT via hbc-shared with translated text.',
         runningState,
       )
-      const choices = await waitForChoiceProjection(engine, 'stay-with-static-hermes-aot', runningState)
+      const choices = await waitForChoiceProjection(engine, 'stay-with-hermes-aot', runningState)
       expect(choices).toEqual([
-        expect.objectContaining({ id: 'stay-with-static-hermes-aot', text: 'Stay with Static Hermes AOT', enabled: true }),
+        expect.objectContaining({ id: 'stay-with-hermes-aot', text: 'Stay with Hermes AOT', enabled: true }),
         expect.objectContaining({ id: 'leave', text: 'Leave', enabled: false }),
       ])
 
@@ -1148,11 +1148,11 @@ Mira: Compiled QuaScript is running inside \${runtimeLabel} with \${$t('runtime.
       expect(rendererSummary.missingResourceCount).toBe(0)
 
       await emitRenderToLogic(engine.getPipeline(), RenderToLogicEvents.USER_CHOICE_SELECT, {
-        choiceId: 'stay-with-static-hermes-aot',
+        choiceId: 'stay-with-hermes-aot',
       })
       await running
       expect(engine.getStoryPoint()).toEqual(expect.objectContaining({
-        nodeId: 'stay-with-static-hermes-aot',
+        nodeId: 'stay-with-hermes-aot',
         contentPackageId: 'runtime.native.aot.story',
       }))
 

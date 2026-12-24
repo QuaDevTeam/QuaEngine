@@ -129,7 +129,7 @@ export function checkNativeRuntimeManifestCompatibility(
   }
   if (manifestRuntime.executionMode === 'aot' && !isHermesAotRuntimeVersion(hostInfo.runtime.jscVersion)) {
     diagnostics.push(
-      `Native target bundle manifest executionMode "aot" requires a Static Hermes AOT host runtime, not "${hostInfo.runtime.jscVersion}".`,
+      `Native target bundle manifest executionMode "aot" requires a Hermes AOT host runtime, not "${hostInfo.runtime.jscVersion}".`,
     )
   }
   if (manifestRuntime.nativeRuntimeVersion !== hostInfo.runtime.nativeRuntimeVersion) {
