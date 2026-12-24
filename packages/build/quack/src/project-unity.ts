@@ -136,7 +136,7 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
       }
     }
     const entry = createSceneTargetEntry('unity', resolve(root, target.build.entry), bundles, { name: project.name, bundleId: project.bundleId, version: project.version }, target.layout, target.build.profile === 'debug', options.embedded)
-    const dependencies = await buildSceneScriptBundle({ root, artifactDir: stage, outputDir: join(stage, 'qua'), target: 'unity', entry, viteConfig: target.build.viteConfig ? resolve(root, target.build.viteConfig) : undefined })
+    const dependencies = await buildSceneScriptBundle({ root, artifactDir: stage, outputDir: join(stage, 'qua'), target: 'unity', entry, viteConfig: target.build.viteConfig ? resolve(root, target.build.viteConfig) : undefined, sourceMap: vm.engine === 'hermes' && target.build.profile === 'debug' })
     await compileSceneProgram(vm, { root, directory: join(stage, 'qua'), signal: options.signal, onLog: options.onLog })
     const manifest: TargetBundleManifest = { schemaVersion: 1, profile: target.build.profile, platform: 'unity', app: { bundleId: project.bundleId, version: project.version, buildNumber }, ...createTargetCoreSelection('unity'), dependencies, projectGraphs: [{ id: 'unity.workspace.post-bundle', kind: 'post-bundle', references: dependencies }] }
     await emitQuaTargetBundleManifest({ artifactDir: stage, expectedTarget: 'unity', manifest })

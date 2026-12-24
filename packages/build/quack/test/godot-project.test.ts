@@ -10,11 +10,11 @@ import { assertQuackPluginReferencesTargetIsolation } from '../src/target-plugin
 describe('godot project packaging', () => {
   it('normalizes a portable desktop target and rejects incompatible configuration', () => {
     const issues: string[] = []
-    expect(normalizeGodotTarget({ build: { entry: 'src/targets/godot/main.ts' } }, issues)).toEqual({ enabled: true, projectDir: 'dist/godot/workspace', layout: 'landscape', assetTarget: undefined, build: { entry: 'src/targets/godot/main.ts', viteConfig: undefined, profile: 'debug', jsEngine: 'auto' } })
+    expect(normalizeGodotTarget({ build: { entry: 'src/targets/godot/main.ts' } }, issues)).toEqual({ enabled: true, projectDir: 'dist/godot/workspace', layout: 'landscape', assetTarget: undefined, build: { entry: 'src/targets/godot/main.ts', viteConfig: undefined, profile: 'debug', jsEngine: 'hermes' } })
     expect(issues).toEqual([])
     normalizeGodotTarget({ enabled: 'yes', layout: 'fill', build: { profile: 'web', jsEngine: 'v8' }, assetTarget: { platform: 'cocos', cocos: { hybrid: { enabled: true } } } }, issues)
     expect(issues).toHaveLength(7)
-    expect(issues).toContain('targets.godot.build.jsEngine must be auto, hermes or quickjs.')
+    expect(issues).toContain('targets.godot.build.jsEngine must be hermes or quickjs.')
   })
 
   it('protects source aliases and authored projects before running asset or native builds', async () => {

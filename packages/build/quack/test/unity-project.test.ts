@@ -21,8 +21,8 @@ describe('unity target', () => {
     const base = { schemaVersion: 1, name: 'Fixture', bundleId: 'dev.quajs.fixture', version: '0.1.0', icons: { source: 'icon.png' } }
     const config = normalizeQuaProjectConfig({ ...base, targets: { unity: { build: { entry: 'game.ts' } } } })
     expect(config.targets.unity?.editorVersion).toBe('6000.3.28f1')
-    expect(config.targets.unity?.build?.jsEngine).toBe('auto')
-    expect(() => normalizeQuaProjectConfig({ ...base, targets: { unity: { build: { entry: 'game.ts', jsEngine: 'v8' as 'auto' } } } })).toThrow('targets.unity.build.jsEngine must be auto, hermes or quickjs.')
+    expect(config.targets.unity?.build?.jsEngine).toBe('hermes')
+    expect(() => normalizeQuaProjectConfig({ ...base, targets: { unity: { build: { entry: 'game.ts', jsEngine: 'v8' as 'hermes' } } } })).toThrow('targets.unity.build.jsEngine must be hermes or quickjs.')
     for (const editorVersion of ['2022.3.40f1', '6000.4.0f1', '6000.3.0b1', '../6000.3.28f1'])
       expect(() => normalizeQuaProjectConfig({ ...base, targets: { unity: { editorVersion, build: { entry: 'game.ts' } } } })).toThrow('stable Unity 6.3 LTS')
     const cores = { web: ['@quajs/assets-web', '@quajs/renderer-web'], cocos: ['@quajs/cocos-host', '@quajs/assets-cocos', '@quajs/renderer-cocos'], godot: ['@quajs/godot-host', '@quajs/renderer-godot'], unity: ['@quajs/unity-host', '@quajs/renderer-unity'], native: ['@quajs/engine-native', '@quajs/assets-native', '@quajs/store-native', '@quajs/native-contracts'] } as const
@@ -99,11 +99,14 @@ export async function bootstrap(services) {
       expect(session.runtimeHash).toMatch(/^[a-f0-9]{64}$/)
       const program = join(content, jsEngine === 'hermes' ? 'qua/runtime.hbc.bytes' : 'qua/runtime.js.txt')
       expect(session.runtime).toBe(jsEngine === 'hermes' ? 'qua/runtime.hbc' : 'qua/runtime.js')
-      expect((await readdir(join(content, 'qua'))).filter(name => /^runtime\.(?:hbc|js)\.\w+$/.test(name))).toHaveLength(1)
+      expect((await readdir(join(content, 'qua'))).filter(name => name.startsWith('runtime.'))).toHaveLength(1)
       const script = await readFile(program, 'latin1')
       expect(script).toContain('QUA_UNITY_READY')
       expect(script).not.toContain(root)
       expect(script).not.toContain('@quajs/godot-host')
+      // Errors in a debug build name the game's own files.
+      if (jsEngine === 'hermes')
+        expect(script).toMatch(/\.\.\/entry\.js/)
       const native = await promisify(execFile)('cargo', ['run', '--locked', '--manifest-path', join(repoRoot, 'packages/platform/unity-host/runtime/Cargo.toml'), '--no-default-features', '--features', jsEngine, '--example', 'protocol-smoke', '--', program, content], { timeout: 90_000, maxBuffer: 1024 * 1024 })
       expect(native.stdout).toContain('QUA_UNITY_PROTOCOL_SMOKE_OK')
       // Every path in the bundled crate must stay inside the package, or it cannot be rebuilt.

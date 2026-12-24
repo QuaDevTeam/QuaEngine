@@ -109,7 +109,7 @@ export async function buildQuaProjectGodotWorkspace(options: QuaGodotWorkspaceBu
         throw new Error(`Invalid Godot QPK: ${definition.name}`)
       bundles.push({ path: `qua/${file}`, identity: { name: summary.manifest.name, version: summary.manifest.bundleVersion, buildNumber: summary.manifest.buildNumber, target: summary.manifest.assetTarget?.name, hash: createHash('sha256').update(await readFile(path)).digest('hex') } })
     }
-    const dependencies = await compileGodotRuntime(root, stage, project, bundles, options.embedded)
+    const dependencies = await compileGodotRuntime(root, stage, project, bundles, vm, options.embedded)
     await compileSceneProgram(vm, { root, directory: join(stage, 'qua'), signal: options.signal, onLog: options.onLog })
     const manifest: TargetBundleManifest = {
       schemaVersion: 1,
@@ -151,10 +151,10 @@ export async function buildQuaProjectGodotWorkspace(options: QuaGodotWorkspaceBu
   }
 }
 
-async function compileGodotRuntime(root: string, stage: string, project: NormalizedQuaProjectConfig, bundles: GodotBundle[], embedded = false): Promise<string[]> {
+async function compileGodotRuntime(root: string, stage: string, project: NormalizedQuaProjectConfig, bundles: GodotBundle[], vm: SceneVm, embedded = false): Promise<string[]> {
   const target = project.targets.godot!
   const entry = createSceneTargetEntry('godot', resolve(root, target.build.entry), bundles, { name: project.name, bundleId: project.bundleId, version: project.version }, target.layout, target.build.profile === 'debug', embedded)
-  return buildSceneScriptBundle({ root, artifactDir: stage, outputDir: join(stage, 'qua'), target: 'godot', entry, viteConfig: target.build.viteConfig ? resolve(root, target.build.viteConfig) : undefined })
+  return buildSceneScriptBundle({ root, artifactDir: stage, outputDir: join(stage, 'qua'), target: 'godot', entry, viteConfig: target.build.viteConfig ? resolve(root, target.build.viteConfig) : undefined, sourceMap: vm.engine === 'hermes' && target.build.profile === 'debug' })
 }
 
 async function generateGodotShell(stage: string, hostPackage: string, project: NormalizedQuaProjectConfig, manifest: TargetBundleManifest, vm: SceneVm, options: QuaGodotWorkspaceBuildOptions, icon?: string): Promise<void> {

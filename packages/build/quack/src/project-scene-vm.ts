@@ -1,19 +1,18 @@
 import type { HermesAotSdk } from './production/hermes-bytecode'
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { compileHermesBytecode, hostRustTarget, verifyHermesAotSdk } from './production/hermes-bytecode'
 import { buildRunner } from './production/process'
 
 /**
- * JavaScript engine of a Godot or Unity project. `hermes` compiles the game to bytecode and runs
- * faster, but needs the Hermes SDK. `quickjs` ships readable JavaScript and builds everywhere.
- * `auto` selects `hermes` on macOS, where it is tested, and `quickjs` on other systems.
+ * JavaScript engine of a Godot or Unity project. `hermes` is the default on every system, so games
+ * behave as they do on Native. `quickjs` needs no SDK, but sorts and formats some text differently.
  */
-export type QuaSceneJsEngine = 'auto' | 'hermes' | 'quickjs'
+export type QuaSceneJsEngine = 'hermes' | 'quickjs'
 
 export interface SceneVm {
-  engine: 'hermes' | 'quickjs'
+  engine: QuaSceneJsEngine
   /** Name shown in generated documents. */
   label: string
   /** The game program inside the `qua` folder. */
@@ -24,15 +23,14 @@ export interface SceneVm {
 }
 
 export function normalizeSceneJsEngine(value: unknown, field: string, issues: string[]): QuaSceneJsEngine {
-  if (value === undefined || value === 'auto' || value === 'hermes' || value === 'quickjs')
-    return value ?? 'auto'
-  issues.push(`${field} must be auto, hermes or quickjs.`)
-  return 'auto'
+  if (value === undefined || value === 'hermes' || value === 'quickjs')
+    return value ?? 'hermes'
+  issues.push(`${field} must be hermes or quickjs.`)
+  return 'hermes'
 }
 
 /** Resolves the engine and checks the Hermes SDK before any slow build step. */
-export async function resolveSceneVm(root: string, jsEngine: QuaSceneJsEngine): Promise<SceneVm> {
-  const engine = jsEngine === 'auto' ? (process.platform === 'darwin' ? 'hermes' : 'quickjs') : jsEngine
+export async function resolveSceneVm(root: string, engine: QuaSceneJsEngine): Promise<SceneVm> {
   if (engine === 'quickjs')
     return { engine, label: 'QuickJS (rquickjs 0.12.1)', program: 'runtime.js', cargo: { features: ['quickjs'], env: {} } }
   const sdk = await verifyHermesAotSdk(root, [hostRustTarget()], process.env).catch((error) => {
@@ -47,21 +45,25 @@ export async function resolveSceneVm(root: string, jsEngine: QuaSceneJsEngine): 
   }
 }
 
-/** Replaces `runtime.js` with bytecode when the project uses Hermes. */
+/** Replaces `runtime.js`, and its source map if it has one, with bytecode when the project uses Hermes. */
 export async function compileSceneProgram(vm: SceneVm, options: { root: string, directory: string, signal?: AbortSignal, onLog?: (text: string) => void }): Promise<void> {
   if (vm.engine !== 'hermes')
     return
   const source = join(options.directory, 'runtime.js')
+  const sourceMap = `${source}.map`
+  const mapped = await stat(sourceMap).then(() => true, () => false)
   await compileHermesBytecode({
     root: options.root,
     jsSourcePath: source,
     hbcOutputPath: join(options.directory, vm.program),
     // The hosts never interrupt JavaScript, so it can do without the checks for that.
     breakChecks: false,
+    sourceMapPath: mapped ? sourceMap : undefined,
     env: { ...process.env, ...vm.cargo.env },
     run: buildRunner(options.directory, process.env, options.signal, options.onLog),
   })
   await rm(source)
+  await rm(sourceMap, { force: true })
 }
 
 /**
