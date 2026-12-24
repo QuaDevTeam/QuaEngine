@@ -264,6 +264,23 @@ fn materialize_empty_pass(
     Ok(())
 }
 
+pub(in super::super) fn clear_frame(
+    target: &RealWgpuNativeRenderRuntimeTarget,
+    frame_target: &mut RealRuntimeFrameTarget,
+) {
+    let label = "qua-native-empty-frame";
+    let mut encoder = target
+        .device()
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+    drop(begin_real_render_pass(
+        &mut encoder,
+        label,
+        &frame_color_attachments(frame_target),
+    ));
+    target.queue().submit([encoder.finish()]);
+    frame_target.finish_pass();
+}
+
 fn frame_color_attachments(
     frame_target: &RealRuntimeFrameTarget,
 ) -> [Option<wgpu::RenderPassColorAttachment<'_>>; 1] {

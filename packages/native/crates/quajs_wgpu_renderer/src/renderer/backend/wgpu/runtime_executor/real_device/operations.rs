@@ -1,5 +1,6 @@
 mod dispatch;
 
+use super::pass::clear_frame;
 use super::{invalid_order, RealWgpuNativeRenderRuntimeDevice};
 use crate::renderer::backend::wgpu::runtime_executor::{
     WgpuNativeRenderRuntimeDevice, WgpuNativeRenderRuntimeError,
@@ -82,7 +83,13 @@ impl WgpuNativeRenderRuntimeDevice for RealWgpuNativeRenderRuntimeDevice {
             if let Some(compositor) = &mut self.compositor {
                 compositor.begin_frame();
             }
-            self.frame_target.begin_frame(&self.target);
+        }
+        self.frame_target.begin_frame(&self.target);
+        // The first render pass clears the target. A view with nothing to draw
+        // has none, so without this the previous frame would stay on screen.
+        if plan.render_pass_count == 0 {
+            clear_frame(&self.target, &mut self.frame_target);
+            self.submitted_command_buffer_count += 1;
         }
         Ok(())
     }

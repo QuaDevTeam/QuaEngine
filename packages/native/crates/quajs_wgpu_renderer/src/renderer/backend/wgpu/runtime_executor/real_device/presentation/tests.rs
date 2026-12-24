@@ -37,6 +37,44 @@ fn changed_drawable_extent_requests_reconfiguration_before_copy_or_blit() {
 
 #[test]
 #[ignore = "requires a native GPU adapter"]
+fn a_frame_without_passes_erases_the_previous_picture() {
+    use crate::renderer::backend::wgpu::runtime_executor::WgpuNativeRenderRuntimeDevice;
+
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let descriptor = wgpu::DeviceDescriptor {
+        required_limits: super::super::native_renderer_required_limits(adapter.limits()),
+        ..Default::default()
+    };
+    let (device, queue) = pollster::block_on(adapter.request_device(&descriptor)).unwrap();
+    let size = wgpu::Extent3d {
+        width: 1,
+        height: 1,
+        depth_or_array_layers: 1,
+    };
+    for sample_count in [1, 4] {
+        let target = RealWgpuNativeRenderRuntimeTarget::new(
+            device.clone(),
+            queue.clone(),
+            Rgba8UnormSrgb,
+            size,
+        )
+        .with_msaa_samples(sample_count);
+        assert_eq!(target.sample_count(), sample_count);
+        let mut runtime = RealWgpuNativeRenderRuntimeDevice::new(target);
+        paint_frame(&mut runtime, [30, 200, 60, 255]);
+        assert_eq!(
+            runtime.capture_frame_rgba8().unwrap().rgba8,
+            [30, 200, 60, 255]
+        );
+
+        runtime.begin_runtime_plan(&Default::default()).unwrap();
+        assert_eq!(runtime.capture_frame_rgba8().unwrap().rgba8, [0; 4]);
+    }
+}
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
 fn presents_srgb_midtone_in_linear_fp16_at_display_reference_white() {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
@@ -164,25 +202,11 @@ fn assert_fp16(pixels: &[u8], expected: [u16; 4]) {
     }
 }
 
-fn render_pixel(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    format: wgpu::TextureFormat,
-    alpha_mode: wgpu::CompositeAlphaMode,
-    rgba: [u8; 4],
-) -> Vec<u8> {
-    let size = wgpu::Extent3d {
-        width: 1,
-        height: 1,
-        depth_or_array_layers: 1,
-    };
-    let mut target =
-        RealWgpuNativeRenderRuntimeTarget::new(device.clone(), queue.clone(), format, size);
-    target.alpha_mode = alpha_mode;
-    target.sdr_white_scale = 2.0;
-    let mut runtime = RealWgpuNativeRenderRuntimeDevice::new(target);
-
-    let mut encoder = device.create_command_encoder(&Default::default());
+fn paint_frame(runtime: &mut RealWgpuNativeRenderRuntimeDevice, rgba: [u8; 4]) {
+    let mut encoder = runtime
+        .target
+        .device()
+        .create_command_encoder(&Default::default());
     {
         let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -204,6 +228,27 @@ fn render_pixel(
     }
     runtime.target.queue().submit([encoder.finish()]);
     runtime.frame_target.finish_pass();
+}
+
+fn render_pixel(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    format: wgpu::TextureFormat,
+    alpha_mode: wgpu::CompositeAlphaMode,
+    rgba: [u8; 4],
+) -> Vec<u8> {
+    let size = wgpu::Extent3d {
+        width: 1,
+        height: 1,
+        depth_or_array_layers: 1,
+    };
+    let mut target =
+        RealWgpuNativeRenderRuntimeTarget::new(device.clone(), queue.clone(), format, size);
+    target.alpha_mode = alpha_mode;
+    target.sdr_white_scale = 2.0;
+    let mut runtime = RealWgpuNativeRenderRuntimeDevice::new(target);
+
+    paint_frame(&mut runtime, rgba);
     let dst = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size,

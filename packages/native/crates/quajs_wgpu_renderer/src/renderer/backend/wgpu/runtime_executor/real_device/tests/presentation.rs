@@ -139,6 +139,22 @@ fn resize_target_rebuilds_frame_target_and_preserves_renderability() {
 }
 
 #[test]
+fn a_frame_without_passes_still_counts_as_a_completed_blank_frame() {
+    let target = RealWgpuNativeRenderRuntimeTarget::noop(64, 64);
+    let device = RealWgpuNativeRenderRuntimeDevice::new(target);
+    let mut executor = InMemoryWgpuNativeRenderRuntimeExecutor::with_device(device);
+    let empty = WgpuNativeRenderRuntimePlan::default();
+
+    for plan in [&empty, &empty_pass_plan(64, 64), &empty] {
+        executor.apply_runtime_plan(plan).unwrap();
+        let device = executor.device_mut();
+        assert_eq!(device.frame_target_snapshot().completed_pass_count, 1);
+        let destination = create_copy_destination(device.target(), 64, 64);
+        device.copy_frame_to_texture(&destination).unwrap();
+    }
+}
+
+#[test]
 fn output_only_reconfiguration_preserves_the_composited_frame() {
     use crate::renderer::backend::wgpu::{
         plan_wgpu_surface_configuration, WgpuNativeSurfaceConfigRequest,
