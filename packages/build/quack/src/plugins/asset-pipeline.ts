@@ -14,16 +14,16 @@ import type {
   VideoPipelineFormat,
   VideoPipelineOptions,
 } from '../core/types'
-import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, extname, join } from 'node:path'
+import { extname, join } from 'node:path'
 import { createLogger } from '@quajs/logger'
 import { QAA_MIME_TYPE, transcodeAudioBufferToQaa } from '@quajs/quaaudio/quack'
 import { QLX_MIME_TYPE, transcodeVideoBufferToQlx } from '@quajs/qualix/quack'
 import { MediaMetadataExtractor } from '../assets/media-extractor'
 import { QuackPlugin } from '../core/types'
+import { runCommand } from '../utils/command'
 import { ImageOptimizationPlugin } from './image-optimization'
 
 const logger = createLogger('quack:plugins:asset-pipeline')
@@ -761,43 +761,6 @@ function replaceExtension(path: string, extension: string): string {
 
 function calculateHash(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex')
-}
-
-function runCommand(command: string, args: string[], timeoutMs: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      stdio: ['ignore', 'ignore', 'pipe'],
-    })
-
-    let stderr = ''
-    let timedOut = false
-    const timeout = setTimeout(() => {
-      timedOut = true
-      child.kill('SIGKILL')
-    }, timeoutMs)
-
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8')
-    })
-
-    child.once('error', (error) => {
-      clearTimeout(timeout)
-      reject(error)
-    })
-
-    child.once('close', (code) => {
-      clearTimeout(timeout)
-      if (timedOut) {
-        reject(new Error(`${basename(command)} timed out after ${timeoutMs}ms`))
-        return
-      }
-      if (code === 0) {
-        resolve()
-        return
-      }
-      reject(new Error(`${basename(command)} exited with code ${code}${stderr ? `: ${stderr.trim()}` : ''}`))
-    })
-  })
 }
 
 function getErrorMessage(error: unknown): string {

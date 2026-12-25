@@ -22,6 +22,8 @@ const externalPackages = [
   '@babel/types',
   // QuaJS packages
   '@quajs/assets',
+  '@quajs/audio-effects',
+  '@quajs/audio-effects/processor',
   '@quajs/logger',
   '@quajs/native-contracts',
   '@quajs/quaaudio',

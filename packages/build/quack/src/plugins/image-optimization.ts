@@ -1,5 +1,4 @@
 import type { AssetContext, QuackConfig } from '../core/types'
-import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,6 +6,7 @@ import { extname, join } from 'node:path'
 import { deflateSync, inflateSync } from 'node:zlib'
 import { createLogger } from '@quajs/logger'
 import { QuackPlugin } from '../core/types'
+import { runCommand } from '../utils/command'
 
 const logger = createLogger('quack:plugins:image-optimization')
 
@@ -556,46 +556,6 @@ function getCrcTable(): number[] {
   })
 
   return crcTable
-}
-
-function runCommand(command: string, args: string[], timeoutMs: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      stdio: ['ignore', 'ignore', 'pipe'],
-    })
-
-    let stderr = ''
-    let timedOut = false
-    const timeout = setTimeout(() => {
-      timedOut = true
-      child.kill('SIGKILL')
-    }, timeoutMs)
-
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8')
-    })
-
-    child.once('error', (error) => {
-      clearTimeout(timeout)
-      reject(error)
-    })
-
-    child.once('close', (code) => {
-      clearTimeout(timeout)
-
-      if (timedOut) {
-        reject(new Error(`${command} timed out after ${timeoutMs}ms`))
-        return
-      }
-
-      if (code === 0) {
-        resolve()
-        return
-      }
-
-      reject(new Error(`${command} exited with code ${code}${stderr ? `: ${stderr.trim()}` : ''}`))
-    })
-  })
 }
 
 function isCommandMissing(error: unknown): boolean {

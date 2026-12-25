@@ -711,6 +711,9 @@ importers:
       '@quajs/assets':
         specifier: workspace:*
         version: link:../../core/assets
+      '@quajs/audio-effects':
+        specifier: workspace:*
+        version: link:../../utils/audio-effects
       '@quajs/godot-host':
         specifier: workspace:*
         version: link:../../platform/godot-host

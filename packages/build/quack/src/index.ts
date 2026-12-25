@@ -5,6 +5,17 @@ export { MediaMetadataExtractor } from './assets/media-extractor'
 
 export { MetadataGenerator } from './assets/metadata'
 
+export {
+  AUDIO_EFFECTS_CONFIG_FILE,
+  type AudioEffectsConfig,
+  processAudioEffects,
+  type ProcessAudioEffectsOptions,
+  type ProcessAudioEffectsResult,
+  processAudioFile,
+  type ProcessAudioFileOptions,
+} from './audio/process'
+export { defineAudioProcessor } from './audio/processor'
+
 export { QPKBundler } from './bundlers/qpk-bundler'
 // Bundler implementations
 export { ZipBundler } from './bundlers/zip-bundler'

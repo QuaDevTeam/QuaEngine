@@ -316,6 +316,7 @@ quack bundle ./assets --output ./dist/game.qpk --format qpk
 quack bundle ./runtime/chapter-2 --config ./quack.runtime.config.js -o ./dist/runtime.chapter-2.qpk -f qpk --sign-key ./keys/runtime-private.pem --sign-key-id release-2026-01
 quack sign ./dist/runtime.chapter-2.qpk --key ./keys/runtime-private.pem --key-id release-2026-01
 quack verify ./dist/runtime.chapter-2.qpk --public-key ./keys/runtime-public.pem --require-signature --key-id release-2026-01
+quack audio process
 quack workspace:bundle --all
 quack workspace:bundle --bundle core
 quack patch --from 1 --to 2
@@ -389,6 +390,10 @@ Vite 8.3/Rolldown emits source-path comments in simple debug mode; disable exper
 `targets.native.distribution.desktopTextures` applies the same encoder options specifically to desktop release artifact plans. `assetTarget.nativeTextures` opts native QPKs into GPU-ready variants. Standalone targets select `astc` or `bc7`. Project targets can select `auto`, resolved from the artifact platform. `paths` selects source-relative files/directories and `ktx` selects the KTX-Software executable on the builder. Keep fallback images and generate private data entries before hashing and signing. See `packages/build/quack/docs/production-build.md` for defaults and package-size implications.
 
 For native production, `targets.native.build.startupAssets` lists exact assets/ member paths. An empty array builds an app-script-only startup QPK. Omit it to use the regular eager bundle path. Keep all content in versioned QPKs. Check both modes using the relocatable desktop production fixture.
+
+### Effects on raw sound files
+
+`quack audio process` (`src/audio/`) renders `audio.effects.yaml` into asset files before bundling, so the dev VFS and all five targets play the same bytes. `@quajs/audio-effects` owns steps, limits, presets and the processor that renders them, which live effects use as well; ffmpeg only decodes, encodes and runs the `pitch` and `ffmpeg` steps. `pcm.ts` moves samples, `loudness.ts` the BS.1770 level match, `process.ts` the configuration, state file and encoding, and `processor.ts` the steps that developers write themselves: `custom` (a module that exports a function, see `defineAudioProcessor`) and `command` (any program from WAV to WAV). Everything such a step reads must reach its fingerprint or `track`, or a change leaves stale results. Keep built-in presets generic; an effect of one game belongs in its own `audio.effects.yaml`. Raw recordings stay outside the asset folder and are only read. Never replace an asset without a matching entry in `audio.effects.state.json` unless `--force` is given. Raise `RENDER_VERSION` when the same input would sound different. `createAudioEffectsSchema()` of `@quajs/audio-effects` reads the same limits as the checks. Give a new step its limits in that package; the schema and the editor follow. Both commands write JSON for tools with `--result-file`. Validate with `test/audio-effects.test.ts` and `test/audio-effects-reference.test.ts` (rendering cases need ffmpeg) and let someone listen.
 
 ### Voice authoring assets
 

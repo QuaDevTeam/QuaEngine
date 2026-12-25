@@ -5,8 +5,11 @@ import { existsSync, writeSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { AUDIO_EFFECT_PRESETS } from '@quajs/audio-effects'
 import { createQuaScriptLocaleSkeleton, syncQuaScriptLocale } from '@quajs/script-compiler'
 import { Command } from 'commander'
+import { stringify as stringifyYaml } from 'yaml'
+import { AUDIO_EFFECTS_CONFIG_FILE, loadAudioEffectsConfig, processAudioEffects, processAudioFile, resolveAudioEffect } from '../audio/process'
 import { QPKBundler } from '../bundlers/qpk-bundler'
 import { ZipBundler } from '../bundlers/zip-bundler'
 import { QuackBundler } from '../core/bundler'
@@ -718,6 +721,83 @@ i18n
       process.exit(1)
     }
   })
+
+const audio = program
+  .command('audio')
+  .description('Render effects into raw sound files before they become assets')
+
+audio
+  .command('process')
+  .description(`Process the files listed in ${AUDIO_EFFECTS_CONFIG_FILE}, or one file with --effect`)
+  .argument('[input]', 'One raw file')
+  .argument('[output]', 'Result for that file')
+  .option('-e, --effect <name>', 'Effect for a single file: a built-in one or one from the configuration')
+  .option('-c, --config <path>', 'Audio effects configuration', AUDIO_EFFECTS_CONFIG_FILE)
+  .option('-f, --force', 'Replace asset files that this command did not write')
+  .option('--ffmpeg <path>', 'ffmpeg binary', 'ffmpeg')
+  .option('--result-file <path>', 'Write the processed, unchanged and stale files as JSON')
+  .option('-v, --verbose', 'Verbose output')
+  .action(async (input, output, options) => {
+    try {
+      if (input) {
+        if (!output || !options.effect)
+          throw new Error('A single file needs an output path and --effect <name>.')
+        const effect = resolveAudioEffect(options.effect, (await loadGameAudioEffects(options.config))?.effects)
+        await processAudioFile(input, output, effect, { ffmpegBinary: options.ffmpeg, baseDir: dirname(resolve(options.config)) })
+        console.log(`✅ ${output}`)
+        return
+      }
+      const result = await processAudioEffects({ config: options.config, force: options.force, ffmpegBinary: options.ffmpeg })
+      if (options.resultFile)
+        await writeFile(options.resultFile, `${JSON.stringify(result)}\n`)
+      console.log(`✅ ${result.written.length} files processed, ${result.unchanged.length} unchanged`)
+      if (options.verbose)
+        result.written.forEach(file => console.log(`  ${file}`))
+      if (result.stale.length)
+        console.warn(`⚠️ No rule produces these earlier results any more: ${result.stale.join(', ')}`)
+    }
+    catch (error) {
+      console.error('❌ Audio processing failed:', getErrorMessage(error))
+      if (options.verbose) {
+        console.error(getErrorStack(error))
+      }
+      process.exit(1)
+    }
+  })
+
+audio
+  .command('effects')
+  .description('List the effects, or print one as YAML to adapt it')
+  .argument('[name]', 'Effect to print')
+  .option('-c, --config <path>', 'Audio effects configuration', AUDIO_EFFECTS_CONFIG_FILE)
+  .option('--result-file <path>', 'Write all effects and the file rules as JSON')
+  .action(async (name, options) => {
+    try {
+      const config = await loadGameAudioEffects(options.config)
+      const custom = config?.effects ?? {}
+      if (options.resultFile) {
+        const effects = Object.entries({ ...AUDIO_EFFECT_PRESETS, ...custom })
+          .map(([id, effect]) => ({ name: id, builtIn: !Object.hasOwn(custom, id), steps: effect.steps.map(step => step.type) }))
+        await writeFile(options.resultFile, `${JSON.stringify({ effects, config: config && { source: config.source, output: config.output, format: config.format, files: config.files } })}\n`)
+        return
+      }
+      if (name) {
+        console.log(stringifyYaml({ effects: { [name]: resolveAudioEffect(name, custom) } }).trimEnd())
+        return
+      }
+      for (const [id, effect] of Object.entries({ ...AUDIO_EFFECT_PRESETS, ...custom }))
+        console.log(`${id.padEnd(14)} ${effect.steps.map(step => step.type).join(' → ')}`)
+    }
+    catch (error) {
+      console.error('❌ Cannot read audio effects:', getErrorMessage(error))
+      process.exit(1)
+    }
+  })
+
+/** The built-in effects work without a configuration; a new, still empty file counts as none. */
+async function loadGameAudioEffects(config: string) {
+  return existsSync(config) && (await readFile(config, 'utf8')).trim() ? await loadAudioEffectsConfig(config) : undefined
+}
 
 // ==== WORKSPACE COMMANDS ====
 

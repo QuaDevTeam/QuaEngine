@@ -320,6 +320,100 @@ quack workspace:bundle --bundle core
 
 `-c` 表示 `--config`，而非压缩算法。忽略规则、压缩算法以及是否开启加密均属于配置字段，不提供 `--ignore` 或 `--encrypt` 命令行参数。补丁版本号为数字形式的归档版本。签名要求具备 `runtimePackage` 元数据及对应资源，普通静态资源包无法签名。
 
+### 为原始录音添加音效
+
+`quack audio process` 把效果直接渲染进录音文件。各个平台播放同一份处理后的文件，游戏运行时无需额外计算。请把原始录音放在资源目录之外，并列出需要处理的文件：
+
+```yaml
+# audio.effects.yaml
+source: sound/raw
+output: assets/audio
+format: mp3
+effects:
+  old-intercom:
+    levelDb: -1
+    steps:
+      - {type: noise, levelDb: -38, color: pink}
+      - {type: highpass, frequency: 260, order: 4}
+      - {type: lowpass, frequency: 3300, order: 4}
+      - {type: drive, gainDb: 5}
+files:
+  voice/ja/call-*.wav: phone
+  voice/ja/door-*.wav: old-intercom
+```
+
+```bash
+quack audio process
+quack audio process take.wav /tmp/listen.wav --effect phone
+quack audio effects        # 列出全部效果
+quack audio effects phone  # 以 YAML 输出某个效果，便于修改
+```
+
+原始文件只读不写。处理结果按相同的相对路径写入 `output`，剧本照常引用。同一文件匹配多条规则时以第一条为准，没有规则的文件不会处理。第二条命令只处理一个文件，便于试听。
+
+内置效果有 `phone`（电话）、`radio`（收音机）、`walkie-talkie`（对讲机）、`tape`（磁带）、`behind-door`（隔门）和 `loudspeaker`（扩音喇叭）。在 `effects` 中使用同名效果即可替换内置版本。各步骤按顺序执行：
+
+| 步骤                               | 参数                                                          |
+| ---------------------------------- | ------------------------------------------------------------- |
+| `highpass`、`lowpass`              | `frequency`、`order`（2 或 4）                                |
+| `bandpass`、`notch`                | `frequency`、`q`                                              |
+| `peaking`、`lowshelf`、`highshelf` | `frequency`、`gainDb`、`q`                                    |
+| `compress`                         | `thresholdDb`、`ratio`、`attackMs`、`releaseMs`               |
+| `drive`                            | `gainDb`                                                      |
+| `crush`                            | `bits`、`sampleRate`                                          |
+| `wow`                              | `rateHz`、`depth`（0–1）                                      |
+| `echo`                             | `delayMs`、`levelDb`、`repeats`                               |
+| `noise`                            | `levelDb`（相对人声）、`color`（`white`、`pink`、`brown`）    |
+| `dropout`                          | `amount`（丢失时间的占比，0–1）、`lengthMs`                   |
+| `pitch`                            | `semitones`                                                   |
+| `ffmpeg`                           | `filter`：任意单输入、单输出的 ffmpeg 音频滤镜                |
+| `custom`                           | `processor`：自己编写的模块，`options`                        |
+| `command`                          | `binary`、包含 `{input}` 和 `{output}` 的 `args`、`timeoutMs` |
+
+每个文件以 −20 LUFS 进入效果链，输出时恢复原来的响度，再加上 `levelDb`。因此无论录音轻重，阈值和噪声的效果都一致。`echo` 会让文件变长。
+
+除 `pitch`、`ffmpeg`、`custom` 和 `command` 外，游戏也可以在播放时运行这些步骤，并由剧本改变参数。两者使用同一个处理器，音色一致。见[实时音效](../../plugins/audio/README.zh-CN.md#实时音效)。
+
+再次运行时，只处理录音或效果有变化的文件。结果记录在 `audio.effects.state.json` 中，请与配置一起提交。如果目标资源不是由该命令生成，命令会停止，传入 `--force` 才会替换。运行需要 `ffmpeg`（可用 `--ffmpeg <path>` 指定），可读取 WAV、FLAC、MP3、Ogg、Opus、M4A、AAC 和 QAA。建议使用无损录音，因为 MP3 会被再次压缩。在 Node 中可调用 `processAudioEffects()` 和 `processAudioFile()`。
+
+工具可以为这两个命令传入 `--result-file <path>`，以 JSON 读取结果。[`@quajs/audio-effects`](../../utils/audio-effects/README.zh-CN.md) 导出内置音效和 `createAudioEffectsSchema()`，后者生成此文件的 JSON Schema，也能在浏览器中运行。QuaEngine Editor 使用这两项能力：编辑 `audio.effects.yaml` 时提供补全与检查，并在「配音导演台」中先试听音效，再指定给录音。
+
+#### 自定义处理
+
+可以在内置步骤之间加入自己的处理，既可以写代码，也可以调用其他程序：
+
+```ts
+// audio/ring-modulator.ts
+import { defineAudioProcessor } from '@quajs/quack'
+
+export default defineAudioProcessor<{ frequency: number }>(({ channels, sampleRate, options }) => {
+  for (const samples of channels) {
+    for (let i = 0; i < samples.length; i++)
+      samples[i] *= Math.sin(2 * Math.PI * options.frequency * i / sampleRate)
+  }
+})
+```
+
+```yaml
+effects:
+  robot:
+    steps:
+      - {type: highpass, frequency: 120}
+      - {type: custom, processor: ./audio/ring-modulator.ts, options: {frequency: 45}}
+      - {type: command, binary: sox, args: ['{input}', '{output}', phaser, 0.8, 0.74, 3, 0.4, 0.5]}
+```
+
+`custom` 步骤会调用 JavaScript 或 TypeScript 模块的默认导出函数。函数可以直接修改 `channels` 中的 48 kHz 采样数组；如果长度或声道数有变化，则返回新的数组。函数可以是异步的，此外还会收到：
+
+- `options`：步骤中填写的参数。
+- `random()`：对同一文件每次都给出相同序列的随机数，保证重复运行时结果一致。
+- `loadSound(path)`：读取另一段声音的采样，例如脉冲响应。
+- `file`：原始文件名。
+
+`command` 步骤把 WAV 文件交给任意程序（如 SoX、Python 脚本或插件宿主），再读取程序写出的 WAV 文件。
+
+路径和工作目录都以 `audio.effects.yaml` 所在目录为准。模块本身、它导入的本地文件、依赖包版本、读取的声音或 `args` 中的脚本发生变化时，相关文件会重新渲染。其他依赖（例如程序升级）变化时，请删除处理结果或修改任一参数。在 Node 中，`processor` 也可以直接传入函数。
+
 ### Cocos Creator 工作区
 
 在 `qua.project.yaml` 中配置 `targets.cocos`：启用该目标，设置 `creatorVersion: 3.8.8`、生成目录 `projectDir`、`platforms: [web-desktop, mac]`，以及指向导出 `bootstrap(services)` 的业务模块的 `build.entry`。配置 `build.viteConfig` 以处理 QuaScript 和共享 QUI 编译，并在 `assetTarget.cocos.hybrid` 下配置混合导入的媒体域；结构化内容仍保留在 QPK 资源包中。完整配置示例见 [demo 项目清单](../../../demo/qua.project.yaml)。

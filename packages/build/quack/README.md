@@ -321,6 +321,100 @@ algorithm and encryption enablement are configuration fields, not `--ignore` /
 `--encrypt` flags. Patch versions are numeric archive versions. Signing requires
 `runtimePackage` metadata and matching assets; a plain static bundle is insufficient.
 
+### Sound Effects on Raw Files
+
+`quack audio process` renders effects into recordings, so every target plays the same treated file and no effect runs in the game. Keep the raw recordings outside the asset folder and list the ones that need an effect:
+
+```yaml
+# audio.effects.yaml
+source: sound/raw
+output: assets/audio
+format: mp3
+effects:
+  old-intercom:
+    levelDb: -1
+    steps:
+      - {type: noise, levelDb: -38, color: pink}
+      - {type: highpass, frequency: 260, order: 4}
+      - {type: lowpass, frequency: 3300, order: 4}
+      - {type: drive, gainDb: 5}
+files:
+  voice/ja/call-*.wav: phone
+  voice/ja/door-*.wav: old-intercom
+```
+
+```bash
+quack audio process
+quack audio process take.wav /tmp/listen.wav --effect phone
+quack audio effects        # list all effects
+quack audio effects phone  # print one as YAML to adapt it
+```
+
+Raw files are only read. Results keep their relative path under `output`, so scripts play them like any other asset. The first matching pattern wins, and files without a rule are left alone. The second command renders a single file to try an effect.
+
+Built-in effects are `phone`, `radio`, `walkie-talkie`, `tape`, `behind-door` and `loudspeaker`. An effect of the same name in `effects` replaces the built-in one. Steps run in order:
+
+| Step                               | Fields                                                              |
+| ---------------------------------- | ------------------------------------------------------------------- |
+| `highpass`, `lowpass`              | `frequency`, `order` (2 or 4)                                       |
+| `bandpass`, `notch`                | `frequency`, `q`                                                    |
+| `peaking`, `lowshelf`, `highshelf` | `frequency`, `gainDb`, `q`                                          |
+| `compress`                         | `thresholdDb`, `ratio`, `attackMs`, `releaseMs`                     |
+| `drive`                            | `gainDb`                                                            |
+| `crush`                            | `bits`, `sampleRate`                                                |
+| `wow`                              | `rateHz`, `depth` (0–1)                                             |
+| `echo`                             | `delayMs`, `levelDb`, `repeats`                                     |
+| `noise`                            | `levelDb` relative to the voice, `color` (`white`, `pink`, `brown`) |
+| `dropout`                          | `amount` (share of the time that is lost, 0–1), `lengthMs`          |
+| `pitch`                            | `semitones`                                                         |
+| `ffmpeg`                           | `filter`: any ffmpeg audio filter with one input and one output     |
+| `custom`                           | `processor`: a module of your own, `options`                        |
+| `command`                          | `binary`, `args` with `{input}` and `{output}`, `timeoutMs`         |
+
+Each file enters the chain at −20 LUFS and leaves as loud as it was, plus `levelDb`. Thresholds and noise therefore act the same on quiet and loud takes. `echo` makes the file longer.
+
+The game can also run these steps, except `pitch`, `ffmpeg`, `custom` and `command`, while it plays, and change their values from a script. Both use the same processor, so they sound alike. See [live effects](../../plugins/audio/README.md#live-effects).
+
+A second run renders only files whose recording or effect changed. `audio.effects.state.json` records the results; commit it with the configuration. The command stops before it replaces an asset that it did not write, unless you pass `--force`. It needs `ffmpeg` (`--ffmpeg <path>`) and reads WAV, FLAC, MP3, Ogg, Opus, M4A, AAC and QAA. Prefer lossless recordings, because an MP3 is encoded a second time. `processAudioEffects()` and `processAudioFile()` do the same from Node.
+
+Tools can pass `--result-file <path>` to either command and read the result as JSON. [`@quajs/audio-effects`](../../utils/audio-effects/README.md) exports the built-in effects and `createAudioEffectsSchema()`, a JSON Schema for this file that also runs in browsers. QuaEngine Editor uses both: it completes and checks `audio.effects.yaml`, and Voice Studio plays recordings with an effect before you assign it.
+
+#### Your Own Processing
+
+Add any processing between the built-in steps, either as code or as another program:
+
+```ts
+// audio/ring-modulator.ts
+import { defineAudioProcessor } from '@quajs/quack'
+
+export default defineAudioProcessor<{ frequency: number }>(({ channels, sampleRate, options }) => {
+  for (const samples of channels) {
+    for (let i = 0; i < samples.length; i++)
+      samples[i] *= Math.sin(2 * Math.PI * options.frequency * i / sampleRate)
+  }
+})
+```
+
+```yaml
+effects:
+  robot:
+    steps:
+      - {type: highpass, frequency: 120}
+      - {type: custom, processor: ./audio/ring-modulator.ts, options: {frequency: 45}}
+      - {type: command, binary: sox, args: ['{input}', '{output}', phaser, 0.8, 0.74, 3, 0.4, 0.5]}
+```
+
+A `custom` step calls the default export of a JavaScript or TypeScript module. The function changes the 48 kHz sample arrays in `channels`, or returns new ones when the length or the number of channels changes. It may be asynchronous. It also receives:
+
+- `options`: the values from the step.
+- `random()`: random numbers that repeat for each file, so a second run gives the same sound.
+- `loadSound(path)`: the samples of another sound, such as an impulse response.
+- `file`: the name of the raw file.
+
+A `command` step passes a WAV file to any program, such as SoX, a Python script or a plug-in host, and reads the WAV file that the program writes.
+
+Paths and the working directory are relative to `audio.effects.yaml`. Files are rendered again when the module, a local file it imports, a package version, a loaded sound or a script named in `args` changes. For other dependencies, such as a new version of the program, delete the results or change an option. From Node, `processor` can also be a function.
+
 ### Cocos Creator Workspace
 
 Configure `targets.cocos` in `qua.project.yaml`: enable the target, set
