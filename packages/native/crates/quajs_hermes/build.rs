@@ -162,6 +162,7 @@ fn main() {
         "macos" | "ios" => &["c++", "framework=CoreFoundation", "framework=Foundation"],
         "linux" => &["stdc++", "m", "dl", "pthread"],
         "android" => &["c++_shared", "log", "dl", "m"],
+        "windows" => &["winmm"],
         _ => &[],
     };
     for library in libraries {
