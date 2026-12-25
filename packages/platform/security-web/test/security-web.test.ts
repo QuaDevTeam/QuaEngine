@@ -168,6 +168,12 @@ describe('@quajs/security-web', () => {
     expect(sandboxMod.sandboxedCodeLength).toBeGreaterThan(0)
   })
 
+  it('allows WebAssembly only on request, and never JavaScript eval', () => {
+    const script = (options?: Parameters<typeof createQuaCspPolicy>[0]) => createQuaCspPolicy(options)['script-src']
+    expect(script()).toEqual(['\'self\''])
+    expect(script({ allowWebAssembly: true })).toEqual(['\'self\'', '\'wasm-unsafe-eval\''])
+  })
+
   it('keeps blob runtime modules opt-in in CSP and loader behavior', async () => {
     expect(serializeCspPolicy(createQuaCspPolicy()).includes('script-src \'self\' blob:')).toBe(false)
     expect(serializeCspPolicy(createQuaCspPolicy({ allowRuntimeBlobModules: true }))).toContain('script-src \'self\' blob:')

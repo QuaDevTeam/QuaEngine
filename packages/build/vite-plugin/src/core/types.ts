@@ -72,6 +72,8 @@ export interface QuaEngineVitePluginOptions {
     csp?: {
       mode?: 'hash' | 'nonce' | 'both'
       allowRuntimeBlobModules?: boolean
+      /** Add `'wasm-unsafe-eval'` to `script-src`. Live audio effects need it. */
+      allowWebAssembly?: boolean
       trustedTypes?: boolean
       connectSrc?: string[]
       reportUri?: string

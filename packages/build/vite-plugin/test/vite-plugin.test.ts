@@ -270,6 +270,19 @@ describe('@quajs/vite-plugin', () => {
       expect(csp).toContain('script-src')
       expect(csp).toContain('sha384-')
       expect(csp.match(/script-src[^;]+/)?.[0]).not.toContain('blob:')
+      expect(csp).not.toContain('wasm-unsafe-eval')
+    })
+
+    it('should allow WebAssembly in every emitted policy when a game asks for it', () => {
+      const plugin = webSecurityPlugin({ enabled: true, csp: { mode: 'both', allowWebAssembly: true } })
+      const emitted: any[] = []
+      ;(plugin.generateBundle as any).handler.call({ emitFile: (file: any) => emitted.push(file) }, {}, {})
+
+      const source = (fileName: string) => emitted.find(file => file.fileName === `qua-security/${fileName}`)?.source as string
+      for (const fileName of ['csp.txt', 'headers.json', 'nonce-node-middleware.js'])
+        expect(source(fileName)).toMatch(/script-src[^;]* 'wasm-unsafe-eval'/)
+      expect(source('csp.txt')).not.toContain('\'unsafe-eval\'')
+      expect(JSON.parse(source('security-manifest.json')).csp.allowWebAssembly).toBe(true)
     })
 
     it('should include blob script source only when runtime blob modules are allowed', () => {

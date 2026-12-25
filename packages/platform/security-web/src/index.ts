@@ -80,6 +80,8 @@ export interface RuntimePackageSignatureVerifyOptions {
 
 export interface QuaCspPolicyOptions {
   allowRuntimeBlobModules?: boolean
+  /** Let the page compile WebAssembly, for example for live audio effects. Adds `'wasm-unsafe-eval'`, but not `'unsafe-eval'`. */
+  allowWebAssembly?: boolean
   connectSrc?: readonly string[]
   hashes?: {
     scripts?: readonly string[]
@@ -386,6 +388,9 @@ export function createQuaCspPolicy(options: QuaCspPolicyOptions = {}): QuaCspPol
   }
   if (options.allowRuntimeBlobModules) {
     scriptSrc.add('blob:')
+  }
+  if (options.allowWebAssembly) {
+    scriptSrc.add('\'wasm-unsafe-eval\'')
   }
 
   const policy: QuaCspPolicy = {

@@ -49,6 +49,12 @@ const runtimeModuleLoader = createWebRuntimeModuleLoader({
 
 Blob 回退策略在设计上要求显式开启。如果运行时 JS 模块没有同源 URL、必须从已校验的字节中导入，需将 `allowBlobFallback` 设为 `true`，同时在 Vite 配置中开启 `webSecurity.csp.allowRuntimeBlobModules: true`；这会将 `blob:` 加入 `script-src`。
 
+## 实时音效
+
+[实时音效](../../packages/plugins/audio/README.zh-CN.md#实时音效)在音频 worklet 中运行一个小型 WebAssembly 模块。使用实时音效的游戏需要在 `script-src` 中加入 `'wasm-unsafe-eval'`：在 Vite 中设置 `webSecurity.csp.allowWebAssembly: true`，或向 `createQuaCspPolicy()` 传入 `allowWebAssembly: true`。该选项默认关闭。它只允许编译 WebAssembly，不允许 `eval()` 或其他由字符串生成的 JavaScript。
+
+worklet 是游戏自身构建产物中的文件，`'self'` 已允许加载它的地址。浏览器只在 HTTPS 和 localhost 下提供 worklet。任一条件不满足时，音轨按原声播放，控制台提示一次。
+
 ## Vite Web 安全配置
 
 在 `@quajs/vite-plugin` 中启用静态 CSP/SRI 生成：
@@ -60,6 +66,7 @@ quaEngine({
     csp: {
       mode: 'hash',
       allowRuntimeBlobModules: false,
+      allowWebAssembly: false,
       trustedTypes: false,
     },
     sri: {

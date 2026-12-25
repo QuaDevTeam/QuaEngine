@@ -7,6 +7,15 @@ type WebSecurityOptions = NonNullable<QuaEngineVitePluginOptions['webSecurity']>
 type CspMode = NonNullable<NonNullable<WebSecurityOptions['csp']>['mode']>
 type SriAlgorithm = NonNullable<NonNullable<WebSecurityOptions['sri']>['algorithm']>
 
+interface CspOptions {
+  allowRuntimeBlobModules: boolean
+  allowWebAssembly: boolean
+  connectSrc: readonly string[]
+  mode: CspMode
+  reportUri?: string
+  trustedTypes: boolean
+}
+
 interface SecurityAssetHash {
   directive: 'script-src' | 'style-src'
   fileName: string
@@ -45,6 +54,14 @@ export function webSecurityPlugin(options: WebSecurityOptions = {}): Plugin {
   }
 
   const cspMode: CspMode = csp.mode || 'hash'
+  const cspOptions: CspOptions = {
+    allowRuntimeBlobModules: csp.allowRuntimeBlobModules === true,
+    allowWebAssembly: csp.allowWebAssembly === true,
+    connectSrc: csp.connectSrc || [],
+    mode: cspMode,
+    reportUri: csp.reportUri,
+    trustedTypes: csp.trustedTypes === true,
+  }
   const sriEnabled = sri.enabled !== false
   const sriAlgorithm: SriAlgorithm = sri.algorithm || 'sha384'
   const assetHashes = new Map<string, SecurityAssetHash>()
@@ -73,22 +90,14 @@ export function webSecurityPlugin(options: WebSecurityOptions = {}): Plugin {
           }
         }
 
-        generatedCsp = createCspHeader(assetHashes, {
-          allowRuntimeBlobModules: csp.allowRuntimeBlobModules === true,
-          connectSrc: csp.connectSrc || [],
-          mode: cspMode,
-          reportUri: csp.reportUri,
-          trustedTypes: csp.trustedTypes === true,
-        })
+        generatedCsp = createCspHeader(assetHashes, cspOptions)
 
         const manifest = createSecurityManifest(assetHashes, {
-          allowRuntimeBlobModules: csp.allowRuntimeBlobModules === true,
+          ...cspOptions,
           csp: generatedCsp,
-          mode: cspMode,
           noncePlaceholder: NONCE_PLACEHOLDER,
           sriAlgorithm,
           sriEnabled,
-          trustedTypes: csp.trustedTypes === true,
         })
 
         this.emitFile({
@@ -109,13 +118,7 @@ export function webSecurityPlugin(options: WebSecurityOptions = {}): Plugin {
         this.emitFile({
           type: 'asset',
           fileName: 'qua-security/nonce-node-middleware.js',
-          source: createNonceMiddlewareTemplate(createCspHeader(assetHashes, {
-            allowRuntimeBlobModules: csp.allowRuntimeBlobModules === true,
-            connectSrc: csp.connectSrc || [],
-            mode: cspMode,
-            reportUri: csp.reportUri,
-            trustedTypes: csp.trustedTypes === true,
-          })),
+          source: createNonceMiddlewareTemplate(generatedCsp),
         })
         this.emitFile({
           type: 'asset',
@@ -167,13 +170,7 @@ function createSecurityAssetHash(
 
 function createCspHeader(
   hashes: Map<string, SecurityAssetHash>,
-  options: {
-    allowRuntimeBlobModules: boolean
-    connectSrc: readonly string[]
-    mode: CspMode
-    reportUri?: string
-    trustedTypes: boolean
-  },
+  options: CspOptions,
 ): string {
   const scriptSrc = new Set<string>(['\'self\''])
   const styleSrc = new Set<string>(['\'self\''])
@@ -198,6 +195,9 @@ function createCspHeader(
 
   if (options.allowRuntimeBlobModules) {
     scriptSrc.add('blob:')
+  }
+  if (options.allowWebAssembly) {
+    scriptSrc.add('\'wasm-unsafe-eval\'')
   }
 
   const directives: Array<[string, string[]]> = [
@@ -226,19 +226,17 @@ function createCspHeader(
 
 function createSecurityManifest(
   hashes: Map<string, SecurityAssetHash>,
-  options: {
-    allowRuntimeBlobModules: boolean
+  options: CspOptions & {
     csp: string
-    mode: CspMode
     noncePlaceholder: string
     sriAlgorithm: SriAlgorithm
     sriEnabled: boolean
-    trustedTypes: boolean
   },
 ) {
   return {
     csp: {
       allowRuntimeBlobModules: options.allowRuntimeBlobModules,
+      allowWebAssembly: options.allowWebAssembly,
       header: options.csp,
       mode: options.mode,
       noncePlaceholder: options.noncePlaceholder,

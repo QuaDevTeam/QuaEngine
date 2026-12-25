@@ -50,6 +50,12 @@ const runtimeModuleLoader = createWebRuntimeModuleLoader({
 
 Blob fallback is intentionally explicit. If runtime JS modules do not have same-origin URLs and must be imported from verified bytes, set `allowBlobFallback: true` and also set Vite `webSecurity.csp.allowRuntimeBlobModules: true`. This adds `blob:` to `script-src`.
 
+## Live Audio Effects
+
+[Live audio effects](../../packages/plugins/audio/README.md#live-effects) run a small WebAssembly module in an audio worklet. Games that use them need `'wasm-unsafe-eval'` in `script-src`. Set `webSecurity.csp.allowWebAssembly: true` in Vite, or `allowWebAssembly: true` in `createQuaCspPolicy()`. The setting is off by default. It allows WebAssembly to compile, but not `eval()` or other JavaScript from strings.
+
+The worklet is a file of the game's own build, so `'self'` covers its URL. Browsers offer worklets only on HTTPS and localhost. When either condition is missing, tracks play without their effect and the console shows one warning.
+
 ## Vite Web Security
 
 Enable static CSP/SRI generation in `@quajs/vite-plugin`:
@@ -61,6 +67,7 @@ quaEngine({
     csp: {
       mode: 'hash',
       allowRuntimeBlobModules: false,
+      allowWebAssembly: false,
       trustedTypes: false,
     },
     sri: {
