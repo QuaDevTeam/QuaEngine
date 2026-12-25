@@ -1,0 +1,23 @@
+[package]
+name = "custom_effect_modules"
+description = "Sample effects as a game developer could write them, built as Rust and as WASM"
+
+edition.workspace = true
+
+license.workspace = true
+
+publish.workspace = true
+
+version.workspace = true
+
+[[example]]
+name = "ring"
+crate-type = [ "cdylib" ]
+
+[[example]]
+name = "vocoder"
+crate-type = [ "cdylib" ]
+
+[[example]]
+name = "spectral"
+crate-type = [ "cdylib" ]

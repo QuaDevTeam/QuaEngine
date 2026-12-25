@@ -1,0 +1,29 @@
+# A workspace of its own: the WASM runtimes are candidates, not dependencies of the engine.
+[workspace]
+resolver = "2"
+members = [
+  "modules",
+  "runner",
+  "weak-signal"
+]
+
+[workspace.package]
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+version = "0.0.0"
+
+[workspace.dependencies]
+custom_effect_modules = { path = "modules" }
+weak_signal = { path = "weak-signal" }
+wasmi = { version = "=2.0.6", default-features = false, features = [
+  "std",
+  "stable",
+  "validate",
+  "auto-dispatch"
+] }
+wasmtime = { version = "=52.0.1", default-features = false }
+
+# The default release profile, as Quack builds games. An unwinding panic would not fit in WASM.
+[profile.release]
+strip = true

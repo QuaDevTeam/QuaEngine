@@ -1,0 +1,36 @@
+[package]
+name = "custom_effects_runner"
+description = "Measures custom effects as Rust and as WASM, on a thread like an audio callback"
+
+edition.workspace = true
+
+license.workspace = true
+
+publish.workspace = true
+
+version.workspace = true
+
+[lib]
+crate-type = [
+  "rlib",
+  "staticlib"
+]
+
+[features]
+# Machine code at runtime: allowed on Android and computers, not on iOS.
+jit = [ "dep:wasmtime" ]
+
+[dependencies]
+custom_effect_modules.workspace = true
+
+libc = "0.2"
+
+wasmi.workspace = true
+
+wasmtime = { workspace = true, features = [
+  "cranelift",
+  "runtime",
+  "std"
+], optional = true }
+
+weak_signal.workspace = true

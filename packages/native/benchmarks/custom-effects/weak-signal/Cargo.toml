@@ -1,0 +1,22 @@
+[package]
+name = "weak_signal"
+description = "The built-in weak-signal effect with the contract of a custom module"
+
+edition.workspace = true
+
+license.workspace = true
+
+publish.workspace = true
+
+version.workspace = true
+
+[lib]
+crate-type = [
+  "cdylib",
+  "rlib"
+]
+
+[dependencies]
+custom_effect_modules.workspace = true
+
+quajs_audio_effects = { path = "../../../crates/quajs_audio_effects" }

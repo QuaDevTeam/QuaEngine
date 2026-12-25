@@ -23,6 +23,8 @@ blob-report/
 .codex-tmp/
 *.tgz
 packages/native/target/
+packages/native/benchmarks/custom-effects/results/
+packages/native/benchmarks/custom-effects/target/
 packages/native/crates/quajs_hermes/target/
 packages/platform/godot-host/runtime/target/
 packages/platform/scene-runtime/native/target/

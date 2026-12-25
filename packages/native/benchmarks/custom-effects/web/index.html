@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Custom effect speed test</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 16px system-ui;
+    }
+    body {
+      margin: 1rem;
+    }
+    button {
+      font: inherit;
+      padding: 0.6rem 1.2rem;
+    }
+    pre {
+      font:
+        13px ui-monospace,
+        monospace;
+      white-space: pre-wrap;
+    }
+  </style>
+  <button id="start">Start (about 15 seconds)</button>
+  <pre id="report"></pre>
+  <script>
+    const SAMPLES = /* samples */ {}
+    const WORKER = /* worker */ ''
+    const start = document.querySelector('#start')
+    const report = document.querySelector('#report')
+
+    start.onclick = () => {
+      start.disabled = true
+      report.textContent = `Browser, 4 voices, percent of one core\n${navigator.userAgent}\n\n${' '.repeat(12)}full   mean load\n`
+      const decode = (text) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0))
+      const worker = new Worker(URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' })))
+      const finish = () => {
+        worker.terminate()
+        start.disabled = false
+        window.webkit?.messageHandlers?.result?.postMessage(report.textContent)
+        if (location.protocol === 'https:')
+          fetch('/result', { method: 'POST', body: report.textContent }).catch(() => {})
+      }
+      worker.onerror = (event) => {
+        report.textContent += `failed: ${event.message}\n`
+        finish()
+      }
+      worker.onmessage = ({ data }) => {
+        if (data === null) return finish()
+        report.textContent += `${data}\n`
+      }
+      worker.postMessage(Object.fromEntries(Object.entries(SAMPLES).map(([name, text]) => [name, decode(text)])))
+    }
+    if (location.hash === '#auto') start.click()
+  </script>
+</html>
