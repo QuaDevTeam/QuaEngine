@@ -42,6 +42,10 @@ QuaEngine strictly separates **narrative logic and authoritative state**, **even
 - [Native text layout and Web parity](/docs/en/design/native-text-layout)
 - [Cocos integration audit](/docs/en/design/cocos-integration-audit)
 
+## Audio
+
+- [Live audio effects](/docs/en/design/live-audio-effects)
+
 ## Editor extensions
 
 - [Editor plugin contributions](/docs/en/design/editor-plugins)

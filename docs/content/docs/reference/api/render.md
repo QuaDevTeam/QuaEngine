@@ -111,7 +111,7 @@ renderer.mount(document.getElementById('app')!)
 
 | 子路径 | 主要导出 | 用途 |
 | --- | --- | --- |
-| `@quajs/renderer-web/audio` | `WebAudioRendererController`、`WebAudioAudioRuntime`、`getWebAudioPlaybackEntries` | WebAudio 多总线、淡入淡出、EQ 与自动播放解锁处理 |
+| `@quajs/renderer-web/audio` | `WebAudioRendererController`、`WebAudioAudioRuntime`、`getWebAudioPlaybackEntries`、`createSpatialNodes`、`updateSpatialNodes`、`createRoomImpulse` | WebAudio 多总线、淡入淡出、EQ、HRTF 方位、房间混响、实时音效与自动播放解锁处理。如果构建工具没有把音效 worklet 作为资源复制，可用选项 `effectsWorkletUrl` 指定其地址。工具可用其中的节点函数试听与游戏一致的声音 |
 | `@quajs/renderer-web/qui` | `createQuiWebOverlayHost`、`createQuiWebSurface` | 在 Web 舞台中投影 QuaUI（TSX/QSS）界面表面，支持 `embeds`、`resolveEmbed` 与运行时 `setEmbed` / `clearEmbeds` 动态槽位切换 |
 | `@quajs/renderer-web/save-preview` | `WebSaveSlotPreviewCache` | 存档槽缩略图的对象 URL 缓存与生命周期回收 |
 | `@quajs/renderer-web/save-preview-capture` | `createWebSavePreviewCapturePlugin` | 响应引擎 `SAVE_PREVIEW_CAPTURE_REQUEST` 截取当前舞台画面 |

@@ -21,6 +21,22 @@ assets/
 
 These directory names are project conventions rather than hardcoded paths. Scripts reference asset IDs, and Quack configuration controls which files enter each bundle. Do not bundle unreviewed drafts under `.generated` or local credentials.
 
+## Effects on raw recordings
+
+Keep raw recordings outside `assets/`, for example in `sound/raw/`, and let Quack render phone, radio, tape, or your own effects into the files that the game plays:
+
+```yaml
+# audio.effects.yaml
+source: sound/raw
+output: assets/audio
+files:
+  voice/call-*.wav: phone
+```
+
+Run `quack audio process` before bundling. Raw files are only read, every target plays the same result, and a second run renders only what changed. Besides the built-in steps, an effect can run your own JavaScript or TypeScript function or any external program. The command needs `ffmpeg`.
+
+See the [Quack reference](/docs/en/reference/quack#sound-effects-on-raw-files) for all steps, or compare effects by ear in [Voice Studio](/docs/en/editor/authoring#try-effects-on-raw-recordings). When a sound has to change during play, use a [live effect](/docs/en/plugins/audio#live-effects) instead.
+
 ## Platform split
 
 Core asset APIs operate on raw bytes. Browser `fetch`, IndexedDB, `Blob`, and object URLs live in `@quajs/assets-web`. Node filesystem I/O and compression live in `@quajs/assets-node`. Unit tests can use `@quajs/assets-memory`. Cocos, Native, and shared scene targets (Godot and Unity) use `@quajs/assets-cocos`, `@quajs/assets-native`, and `@quajs/scene-runtime/assets`.

@@ -34,7 +34,7 @@ Popout (**独立窗口**), fullscreen, and redocking preserve the active session
 
 Inspector shows the live Web DOM or Native QUI hierarchy along with properties, bounds, and computed styles. You can filter, collapse nodes, navigate by keyboard, or refresh manually. It is a read-only structural inspector, not a full Chrome DevTools or style editor. Node attribute summaries prioritize QuaUI provenance attributes (`data-qua-surface-key`, `data-qua-package-id`, `data-qua-slot`, `data-qua-action`) so you can trace which runtime package owns a dynamic surface or slot item.
 
-Web Scene Debugging logs executed dialogue and `voice`, `BGM`, `SFX`, and `ambient` intent intervals. You can single-step, toggle auto or manual reading, or replay a selected line. Intent intervals represent scripted durations rather than decoded audio waveforms, and pausing auto-read does not freeze already-dispatched actions. See [edit from the running scene](/docs/en/editor/authoring#edit-from-the-running-scene) for source property picking.
+Web Scene Debugging logs executed dialogue and `voice`, `BGM`, `SFX`, and `ambient` intent intervals. You can single-step, toggle auto or manual reading, or replay a selected line. For playing tracks it also shows the placement and the room, for example `房间 5m/0.4s` for the size and the echo time, and the live effects with the current values of their parameters, for example `音效 weak-signal signal 0.40`. Intent intervals represent scripted durations rather than decoded audio waveforms, and pausing auto-read does not freeze already-dispatched actions. See [edit from the running scene](/docs/en/editor/authoring#edit-from-the-running-scene) for source property picking.
 
 ## Storage and resources
 

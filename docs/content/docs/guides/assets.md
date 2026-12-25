@@ -21,6 +21,22 @@ assets/
 
 目录名称只是项目约定，不是硬编码路径。剧本使用资源 ID，Quack 配置决定打包范围。不要把 `.generated` 中未审核的候选文件或本地凭据一起打包。
 
+## 原始录音音效
+
+将原始录音放在 `assets/` 之外，例如 `sound/raw/`，由 Quack 把电话、收音机、磁带或自定义音效写入游戏播放的文件：
+
+```yaml
+# audio.effects.yaml
+source: sound/raw
+output: assets/audio
+files:
+  voice/call-*.wav: phone
+```
+
+打包前运行 `quack audio process`。原始录音只读取、不修改，各平台播放同一份结果，再次运行时只处理有变化的文件。除内置步骤外，音效还可以调用你自己的 JavaScript / TypeScript 函数或任意外部程序。该命令需要 `ffmpeg`。
+
+全部步骤见 [Quack 参考](/docs/reference/quack#为原始录音添加音效)，也可以在[配音导演台](/docs/editor/authoring#试听并应用录音音效)中边听边选。声音需要在播放过程中变化时，请改用[实时音效](/docs/plugins/audio#实时音效)。
+
 ## 平台分工
 
 通用资源数据在核心层以字节形式流转。浏览器相关的 `fetch`、IndexedDB、`Blob` 和对象 URL 集中在 `@quajs/assets-web`；Node 文件读写与压缩工具在 `@quajs/assets-node`；单元测试可使用 `@quajs/assets-memory`；Cocos、Native 以及共享场景目标（Godot / Unity）则分别由 `@quajs/assets-cocos`、`@quajs/assets-native` 和 `@quajs/scene-runtime/assets` 提供实现。

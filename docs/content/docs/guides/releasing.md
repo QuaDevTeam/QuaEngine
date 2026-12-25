@@ -20,7 +20,7 @@ pnpm build
 
 Vue 模板默认生成 hash CSP 与 SRI 信息。把 `dist/qua-security/csp.txt` 的内容配置为实际站点的 `Content-Security-Policy` 响应头，保留构建生成的完整性属性。生产 Runtime QPK 注册公钥并签名，私钥留在安全构建环境。
 
-不启用 Blob 模块回退时不要额外授予 `script-src blob:`。细节见[Web 安全](/docs/security/web-security)。
+不启用 Blob 模块回退时不要额外授予 `script-src blob:`。只有使用[实时音效](/docs/plugins/audio#实时音效)的游戏才需要设置 `webSecurity.csp.allowWebAssembly: true`；未设置时，这些音轨按原声播放。细节见[Web 安全](/docs/security/web-security)。
 
 ## Cocos、Godot、Unity 与 Native
 

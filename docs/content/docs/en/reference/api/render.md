@@ -111,7 +111,7 @@ renderer.mount(document.getElementById('app')!)
 
 | Subpath | Main exports | Purpose |
 | --- | --- | --- |
-| `@quajs/renderer-web/audio` | `WebAudioRendererController`, `WebAudioAudioRuntime`, `getWebAudioPlaybackEntries` | WebAudio multi-bus playback, fades, EQ, and autoplay unlock handling |
+| `@quajs/renderer-web/audio` | `WebAudioRendererController`, `WebAudioAudioRuntime`, `getWebAudioPlaybackEntries`, `createSpatialNodes`, `updateSpatialNodes`, `createRoomImpulse` | WebAudio multi-bus playback, fades, EQ, HRTF placement, rooms, live effects, and autoplay unlock handling. The option `effectsWorkletUrl` replaces the URL of the effects worklet, for a build that does not copy it as an asset. The node helpers let tools preview the same sound as the game |
 | `@quajs/renderer-web/qui` | `createQuiWebOverlayHost`, `createQuiWebSurface` | Projects QuaUI (TSX/QSS) surfaces onto the Web stage with `embeds`, `resolveEmbed`, and runtime `setEmbed` / `clearEmbeds` slot updates |
 | `@quajs/renderer-web/save-preview` | `WebSaveSlotPreviewCache` | Object URL caching and cleanup for save-slot thumbnails |
 | `@quajs/renderer-web/save-preview-capture` | `createWebSavePreviewCapturePlugin` | Handles `SAVE_PREVIEW_CAPTURE_REQUEST` by capturing the current stage frame |

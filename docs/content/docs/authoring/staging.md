@@ -28,6 +28,38 @@ BGM、语音、音效与环境声通过统一的音频意图和总线来组织�
 
 在浏览器里，WebAudio 可能会因为自动播放策略而暂停，等玩家点击页面解锁后再开始播放属于正常现象；只有当 `AudioContext` 真正进入 `running` 状态后，渲染器才会上报已解锁。Cocos、Godot 与 Unity 则按宿主实际声明的能力播放或回退，不会套用 Web 浏览器的解锁策略。例如 Godot 目前不支持参数化 EQ，具体的编码与效果差异见 [Godot 独立项目](/docs/platforms/godot)。
 
+## 为场景设置空间感
+
+剧情换到新地点时设置一次房间。带方位的配音会像在那里说出来一样，直到下一次 `@SetAudioRoom`：
+
+```qs
+@SetBackground('backgrounds/corridor.png')
+@SetAudioRoom('corridor')
+@PlayVoice('voice/arrival-012.ogg')
+凛: 灯怎么还亮着。
+
+@PlayVoice('voice/call-003.ogg', { spatial: { enabled: false } })
+春香（电话）: 听得见吗？
+
+@SetAudioRoom()
+```
+
+在插件选项中用 `defaultSpatial` 让所有配音跟随说话人，用 `rooms` 为游戏中的地点命名。听者通过电话或耳机听到的台词，用 `spatial: { enabled: false }` 保持干声。预设混响较轻，以保证台词清晰。参数与各平台支持情况见[声源位置与房间](/docs/plugins/audio#声源位置与房间)。
+
+电话、收音机或隔门这类从头到尾不变的音色属于录音本身，应在构建前写入文件，见[原始录音音效](/docs/guides/assets#原始录音音效)。
+
+## 在说话过程中改变声音
+
+声音要跟随剧情变化时，使用实时音效。下面的通话会在两秒内变得断断续续：
+
+```qs
+@PlayVoice('voice/call-021.ogg', { effect: { name: 'weak-signal', params: { signal: 0.9 } } })
+@SetAudioEffect('voice', 'weak-signal', { signal: 0.15 }, { durationMs: 2000 })
+春香: 暴风雨越来越近了。
+```
+
+`weak-signal` 是游戏自己定义的音效，带有自己的参数。`phone`、`behind-door` 等内置音效无需定义即可使用，`amount` 可让任一音效在原声（0）与完整效果（1）之间过渡。音效随音轨一起结束。Web、Native、Godot 与 Unity 支持实时音效，Cocos 播放原声。详见[实时音效](/docs/plugins/audio#实时音效)。
+
 ## 动画属于可读的演出数据
 
 动画轨道在逻辑舞台坐标中完成插值，再由渲染器换算并投影到实际屏幕上。不要把从 DOM 测出来的 CSS 像素直接存成剧情坐标。可复用的动画、着色器时间轴和关键帧类型见 [动画插件](/docs/plugins/animation)。

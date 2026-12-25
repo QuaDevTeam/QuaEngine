@@ -61,7 +61,7 @@ order: 0
 | `@quajs/plugin-achievement` | `achievement` | 2 个（`@UnlockAchievement`、`@OpenAchievementBoard`） | [插件 API](/docs/reference/api/plugins#quajsplugin-achievement) · [功能文档](/docs/plugins/achievement) |
 | `@quajs/plugin-animation` | `animation` | 4 个（`@DefineAnimation`、`@AnimationTimeline`、`@Key`、`@PlayAnimation`） | [插件 API](/docs/reference/api/plugins#quajsplugin-animation) · [功能文档](/docs/plugins/animation) |
 | `@quajs/plugin-asset-loading` | `asset-loading` | 无（通过 `defineBootstrap` / 实例方法驱动） | [插件 API](/docs/reference/api/plugins#quajsplugin-asset-loading) · [功能文档](/docs/plugins/asset-loading) |
-| `@quajs/plugin-audio` | `audio` | 18 个（`@AudioChapter`、`@PlayBGM`、`@PlayVoice` 等） | [插件 API](/docs/reference/api/plugins#quajsplugin-audio) · [功能文档](/docs/plugins/audio) |
+| `@quajs/plugin-audio` | `audio` | 23 个（`@AudioChapter`、`@PlayVoice`、`@SetAudioRoom`、`@SetAudioEffect` 等） | [插件 API](/docs/reference/api/plugins#quajsplugin-audio) · [功能文档](/docs/plugins/audio) |
 | `@quajs/plugin-background` | `background` | 11 个（`@SetBackground`、`@VideoBackground`、`@ShowCgOverlay` 等） | [插件 API](/docs/reference/api/plugins#quajsplugin-background) · [功能文档](/docs/plugins/background) |
 | `@quajs/plugin-backlog` | `backlog` | 2 个（`@Backlog`、`@NoBacklog`） | [插件 API](/docs/reference/api/plugins#quajsplugin-backlog) · [功能文档](/docs/plugins/backlog) |
 | `@quajs/plugin-embedded` | `@quajs/plugin-embedded` | 无（面向宿主嵌入会话协议） | [插件 API](/docs/reference/api/plugins#quajsplugin-embedded) · [包 README](/docs/reference/embedded) |

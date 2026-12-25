@@ -135,7 +135,7 @@ module.stop_module()
 | 图片与文字           | PNG/WebP/JPEG、TTF/OTF 字体、CJK 行框修正、对白打字机效果                                                                                                                                                                                                                                                            |
 | 共享界面             | QUI/TSX、QSS、`<Embed>` 自定义槽位、主菜单、设置、回看记录、章节选择、存读档与存档预览                                                                                                                                                                                                                               |
 | 自定义内容与动态立绘 | `QuaEngineHost`（`host.gd`）通过 `register_embed(key, target)` / `unregister_embed(key)`（按 `src -> nodeId -> type` 匹配 `Callable` 工厂或现有 `Node`，支持原地重新挂载切换内容，交互事件通过 `emit_embed_event` / `RenderToLogicEvents.EMBED_EVENT` 回传）接入 `<Embed>` 上屏内容；内置 `GDCubismUserModel` 与 `SpineSprite` 探测及 QPK 资源字节解析，也可挂载自定义工厂接入外部 Live2D / Spine 扩展 |
-| 音频                 | WAV/MP3/Ogg Vorbis、多总线、增益、淡入淡出、循环、变速、暂停与 seek                                                                                                                                                                                                                                                  |
+| 音频                 | WAV/MP3/Ogg Vorbis、多总线、增益、淡入淡出、循环、变速、暂停与 seek、带房间的空间定位与实时音效                                                                                                                                                                                                                                    |
 | 视频                 | 读取 QPK 中的 Theora/Ogg；临时解码文件会在释放和退出时自动清理                                                                                                                                                                                                                                                       |
 | 图像效果             | 模糊、背景模糊、UI 节点及其子节点的 QSS `filter`、透明度/亮度遮罩、九宫格纹理与画面捕获                                                                                                                                                                                                                                                                |
 | 持久化与信任         | 按项目隔离的用户目录文件、带类型存档、事务回滚、静态 QPK 精确字节哈希校验                                                                                                                                                                                                                                            |
@@ -152,11 +152,12 @@ module.stop_module()
 
 ```sh
 pnpm --dir demo test:godot:native
+pnpm --dir demo test:godot:audio
 pnpm --dir demo test:godot:package
 pnpm --dir demo test:godot:dynamic2d
 ```
 
-`test:godot:native` 会拉起真实的 Godot 渲染器，运行 QPK 里的确定性媒体夹具，检查音频 PCM 输出、视频推进/暂停/seek、字体度量、截图捕获和资源释放，报告写入 `demo/.generated/godot-native-smoke`。`test:godot:package` 则会把生成的工作区复制到仓库外部（不带编辑器缓存），检查目标隔离、无缓存启动以及篡改 QPK 后的拦截能力，使用独立临时存档目录并把结果记在 `demo/.generated/godot-package-smoke`。`test:godot:dynamic2d` 会在真实 Godot 4.7 窗口中验证 QPK 打包的 Live2D / Spine 模型资源解析、QUI / stage / 角色 `<Embed>` 挂载与在线 `src` 重绑定，以及 `wait: true` 动作结束与自定义 `embed/event` 回调，报告写入 `demo/.generated/godot-dynamic2d-smoke`。
+`test:godot:native` 会拉起真实的 Godot 渲染器，运行 QPK 里的确定性媒体夹具，检查音频 PCM 输出、视频推进/暂停/seek、字体度量、截图捕获和资源释放，报告写入 `demo/.generated/godot-native-smoke`。`test:godot:audio` 在无窗口的引擎中检查房间与实时音效：MP3 的空间定位、音轨结束后的回声、循环、变速与暂停。`test:godot:package` 则会把生成的工作区复制到仓库外部（不带编辑器缓存），检查目标隔离、无缓存启动以及篡改 QPK 后的拦截能力，使用独立临时存档目录并把结果记在 `demo/.generated/godot-package-smoke`。`test:godot:dynamic2d` 会在真实 Godot 4.7 窗口中验证 QPK 打包的 Live2D / Spine 模型资源解析、QUI / stage / 角色 `<Embed>` 挂载与在线 `src` 重绑定，以及 `wait: true` 动作结束与自定义 `embed/event` 回调，报告写入 `demo/.generated/godot-dynamic2d-smoke`。
 
 准备交付作品前，建议仍在真实游戏窗口里完整走一遍：开始或继续阅读、分支选择、存档、退出重启后读档、修改设置、打开回看以及隐藏或恢复 UI。如果要和 Web 端对比画面表现，请确保两边跑的是同一份剧情、资源与窗口尺寸。
 

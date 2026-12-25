@@ -42,6 +42,10 @@ QuaEngine 将 **逻辑与权威状态**、**事件管线**、**共享生态组�
 - [Native 文字排版](/docs/design/native-text-layout)
 - [Cocos 集成审查](/docs/design/cocos-integration-audit)
 
+## 音频
+
+- [实时音频效果](/docs/design/live-audio-effects)
+
 ## 编辑器扩展
 
 - [编辑器插件契约](/docs/design/editor-plugins)

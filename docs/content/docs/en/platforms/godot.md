@@ -135,7 +135,7 @@ Running `pnpm --dir demo test:godot:embedding` launches a real window with two i
 | Images and text | PNG/WebP/JPEG, TTF/OTF fonts, CJK line-box adjustment, typewriter dialogue |
 | Shared UI | QUI/TSX, QSS, `<Embed>` custom slots, main menu, settings, backlog, chapter select, save/load, and save previews |
 | Custom content and dynamic 2D | `QuaEngineHost` (`host.gd`) registers `<Embed>` content via `register_embed(key, target)` / `unregister_embed(key)` (matching `Callable` factories or existing `Node`s by `src -> nodeId -> type`, supporting in-place remounting and returning events via `emit_embed_event` / `RenderToLogicEvents.EMBED_EVENT`); includes `GDCubismUserModel` and `SpineSprite` detection with QPK byte resolution, or custom factories for external Live2D / Spine extensions |
-| Audio | WAV/MP3/Ogg Vorbis, multiple buses, gain, fades, looping, playback rate, pause, and seek |
+| Audio | WAV/MP3/Ogg Vorbis, multiple buses, gain, fades, looping, playback rate, pause, seek, 3D placement with rooms, and live effects |
 | Video | Theora/Ogg decoded from QPK; temporary decoded files are cleaned up on release and exit |
 | Visual effects | Blur, backdrop blur, QSS `filter` on UI nodes and their children, alpha/luma masks, nine-slice textures, and frame capture |
 | Persistence and trust | Project-scoped user-directory files, typed saves, transaction rollback, and exact static QPK byte-hash checks |
@@ -152,11 +152,12 @@ After generating the Godot project, run these repository checks sequentially:
 
 ```sh
 pnpm --dir demo test:godot:native
+pnpm --dir demo test:godot:audio
 pnpm --dir demo test:godot:package
 pnpm --dir demo test:godot:dynamic2d
 ```
 
-`test:godot:native` launches the real Godot renderer against deterministic QPK media fixtures to verify audio PCM output, video advance/pause/seek, font metrics, frame capture, and cleanup, writing reports to `demo/.generated/godot-native-smoke`. `test:godot:package` copies the generated workspace outside the repository without editor cache to test target isolation, cold startup, and tampered-QPK rejection using a temporary save directory, logging results to `demo/.generated/godot-package-smoke`. `test:godot:dynamic2d` opens a real Godot 4.7 window to test QPK-bundled Live2D/Spine asset resolution, QUI/stage/character `<Embed>` mounting and live `src` rebinding, `wait: true` motion completion, and custom `embed/event` callbacks, writing reports to `demo/.generated/godot-dynamic2d-smoke`.
+`test:godot:native` launches the real Godot renderer against deterministic QPK media fixtures to verify audio PCM output, video advance/pause/seek, font metrics, frame capture, and cleanup, writing reports to `demo/.generated/godot-native-smoke`. `test:godot:audio` checks rooms and live effects in the headless engine: placement of an MP3, echoes after the end of a track, looping, speed, and pause. `test:godot:package` copies the generated workspace outside the repository without editor cache to test target isolation, cold startup, and tampered-QPK rejection using a temporary save directory, logging results to `demo/.generated/godot-package-smoke`. `test:godot:dynamic2d` opens a real Godot 4.7 window to test QPK-bundled Live2D/Spine asset resolution, QUI/stage/character `<Embed>` mounting and live `src` rebinding, `wait: true` motion completion, and custom `embed/event` callbacks, writing reports to `demo/.generated/godot-dynamic2d-smoke`.
 
 Before shipping a game, walk through a full session in a real game window: start or resume reading, pick branches, save, quit and relaunch to load, change settings, open the backlog, and toggle UI visibility. When comparing visuals against Web, run the same story, assets, and window dimensions on both sides.
 

@@ -20,7 +20,7 @@ Serve and inspect the production output rather than testing only against the Vit
 
 The Vue template generates hash-based CSP and SRI metadata by default. Configure your host's `Content-Security-Policy` response header from `dist/qua-security/csp.txt` and keep the generated integrity attributes intact. Sign production Runtime QPK packages, register the verification public key, and keep private keys inside your build environment.
 
-Do not grant `script-src blob:` unless you explicitly enable the Blob module fallback. See the [Web security guide](/docs/en/security/web-security) for details.
+Do not grant `script-src blob:` unless you explicitly enable the Blob module fallback. Set `webSecurity.csp.allowWebAssembly: true` only when the game uses [live audio effects](/docs/en/plugins/audio#live-effects); without it, they play as clean sound. See the [Web security guide](/docs/en/security/web-security) for details.
 
 ## Cocos, Godot, Unity, and Native
 

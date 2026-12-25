@@ -56,6 +56,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 | `QuackBundler` | `bundle(manifestName?)`、`bundleWorkspace()`、`bundleWorkspaceBundle(def, wsConfig)`、`getConfig()`、`addPlugin(plugin)`、`removePlugin(name)` |
 | `QPKBundler` / `ZipBundler` / `WorkspaceManager` / `PatchGenerator` / `VersionManager` | QPK 二进制封包、ZIP 封包、多包工作区管理、增量差分补丁生成与版本对比 |
 | `buildLocalePack(options)` | 构建独立语言包 Runtime QPK |
+| 原始录音音效 | `processAudioEffects`、`processAudioFile`、`defineAudioProcessor`、`AUDIO_EFFECT_PRESETS`；CLI `quack audio process` 与 `quack audio effects`（[使用说明](/docs/reference/quack#为原始录音添加音效)） |
 | 媒体与分析工具 | `AssetDetector`、`MediaMetadataExtractor`、`MetadataGenerator`、`EncryptionManager`、`PluginManager` |
 | QPK 签名、内存构建与 Host SDK | `readQpkBundle`、`readQpkSummary`、`readQpkBuffer`、`readQpkBufferSummary`、`buildRuntimePackageBuffer`、`validateRuntimePackage`、`buildHostSdkArtifact`、`generateP384KeyPair`、`signQpkFile`、`verifyQpkFile`、`verifyQpkBuffer`、`signRuntimePackageManifest`、`verifyRuntimePackageSignature`、`QUA_RUNTIME_SIGNATURE_ALGORITHM`（`ecdsa-p384-sha384`）、`createRuntimePackageSignaturePayload`、`stripRuntimePackageSignature`、`canonicalJson`、`base64UrlEncode` / `base64UrlDecode`、`readKeyFile` |
 
@@ -69,6 +70,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 
 - **`@quajs/quack/plugins`**：`QuackPlugin`、`EncryptionPlugin`、`AssetPipelinePlugin`、`BundleAnalyzerPlugin`、`ImageOptimizationPlugin`、`AESEncryptionPlugin`、`MultiLayerEncryptionPlugin`、`SimpleRotationPlugin`。
 - **`@quajs/quack/qpk-reader`**：`readQpkSummary`、`readQpkBundle`、`readQpkEntries`、`readQpkBuffer`、`readQpkBufferSummary`（供构建验证、检查器与内存管线无副作用读取 QPK 内容与头信息）。
+- **`@quajs/audio-effects`**：`AUDIO_EFFECT_PRESETS`、`AUDIO_LIVE_EFFECT_PRESETS`、`AUDIO_EFFECT_STEP_RANGES`、`normalizeAudioEffect()`、`normalizeAudioLiveEffect()` 与 `createAudioEffectsSchema()`（`audio.effects.yaml` 的 JSON Schema）。可在浏览器中运行，供编辑器实现补全与检查。子路径 `./processor` 导出 `createAudioEffectChain()`，即文件渲染与实时音轨共用的处理器。
 
 ---
 

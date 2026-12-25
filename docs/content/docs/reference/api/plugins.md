@@ -26,6 +26,8 @@ QuaEngine 将非内核叙事功能拆分为独立的官方插件。基于 `BaseE
 | `@quajs/plugin-audio`       | `@AudioChapter` / `@LineId`                                                                                                                 | `(chapterId, options?)` / `(lineId)`                                                                       | 配置章节默认音轨/配音映射并绑定台词配音 ID                   |
 | `@quajs/plugin-audio`       | `@PlayVoice` / `@PlayBGM` / `@PlaySFX` / `@PlayAmbient`                                                                                     | `(assetKey?, options?)`                                                                                    | 在对应音频总线播放配音、BGM、音效或环境音                    |
 | `@quajs/plugin-audio`       | `@SetAudioGain` / `@SetAudioPlaybackRate` / `@SetAudioEq` / `@SetAudioAutomation`                                                           | `(target, value, options?)`                                                                                | 调整总线/音轨增益、倍速（`0.25..4`）、均衡器与自动化曲线     |
+| `@quajs/plugin-audio`       | `@SetAudioSpatial` / `@SetAudioListener` / `@SetAudioRoom`                                                                                  | `(target, spatial?, options?)` / `(listener?, options?)` / `(room?)`                                       | 设置音轨方位、听者位置与当前场所的房间混响                   |
+| `@quajs/plugin-audio`       | `@SetAudioEffect` / `@ClearAudioEffect`                                                                                                     | `(target, effect, params?, { durationMs }?)` / `(target, effect?)`                                         | 为正在播放的音轨运行实时音效、改变其参数或将其移除           |
 | `@quajs/plugin-audio`       | `@StopAudio` / `@PauseAudio` / `@ResumeAudio` / `@SeekAudio` / `@StopVoice` / `@StopBGM` / `@StopSFX` / `@StopAmbient`                      | `(target?, options?)` / `(target, positionMs, options?)`                                                   | 停止、暂停、恢复与定位音频播放                               |
 | `@quajs/plugin-background`  | `@SetBackground` / `@ClearBackground` / `@VideoBackground`                                                                                  | `(asset, options?)` / `()` / `(asset, options?)`                                                           | 设置静图/视频背景或清空背景                                  |
 | `@quajs/plugin-background`  | `@SetLayeredBackground` / `@BackgroundLayer` / `@RemoveBackgroundLayer` / `@ClearBackgroundLayers`                                          | `(options?)` / `(layerId, asset, options?)` / `(layerId)` / `()`                                           | 管理多层合成背景                                             |
@@ -106,8 +108,15 @@ QuaEngine 将非内核叙事功能拆分为独立的官方插件。基于 `BaseE
 
 - **子路径导出**：`.`、`./contracts`、`./animation`、`./script-compiler`
 - **插件标识**：`AudioPlugin`，`id = 'audio'`（`AUDIO_PLUGIN_ID`）。
-- **配置项 `AudioPluginOptions`**：`defaultProjection?: Partial<AudioViewProjection>`（默认初始化 `master`、`bgm`、`voice`、`sfx`、`ambient` 五条总线，`gainDb = 0`）。
-- **核心方法（及 `*WithEngine` 助手）**：`getProjection`、`configureChapter`、`playVoice`、`playBGM`、`playSFX`、`playAmbient`、`setGain`、`setPlaybackRate`（限制在 `0.25..4`）、`setEq`、`setAutomation`、`stop`、`pause`、`resume`、`seek`、`stopVoice`、`stopBGM`、`stopSFX`、`stopAmbient`、`stopRuntimePackage`、`clearRuntimePackage`；辅助导出 `dbToGain`、`createInitialAudioProjection`、`cloneAudioProjection`。
+- **配置项 `AudioPluginOptions`**：
+  - `defaultProjection?: Partial<AudioViewProjection>`（默认初始化 `master`、`bgm`、`voice`、`sfx`、`ambient` 五条总线，`gainDb = 0`）
+  - `defaultSpatial?: Partial<Record<AudioChannel, AudioSpatialProjection>>`：为未指定方位的同类音轨提供默认方位，例如让配音跟随说话人
+  - `rooms?: Record<string, AudioRoomProjection>`：按名称定义游戏自己的房间，供 `setRoom` 与 `@SetAudioRoom` 使用
+  - `effects?: Record<string, AudioLiveEffect>`：按名称定义游戏自己的实时音效，供 `effect`、`setEffect` 与 `@SetAudioEffect` 使用
+  - `maxConcurrentSfx?: number`（默认 `16`）与 `maxConcurrentSfxPerAsset?: number`（默认 `4`）
+- **核心方法（及 `*WithEngine` 助手）**：`getProjection`、`configureChapter`、`playVoice`、`playBGM`、`playSFX`、`playAmbient`、`setGain`、`setPlaybackRate`（限制在 `0.25..4`）、`setEq`、`setSpatial`、`setListener`、`setRoom`、`setEffect`、`clearEffect`、`setAutomation`、`stop`、`pause`、`resume`、`seek`、`stopVoice`、`stopBGM`、`stopSFX`、`stopAmbient`、`stopRuntimePackage`、`clearRuntimePackage`；辅助导出 `dbToGain`、`createInitialAudioProjection`、`cloneAudioProjection`。
+- **房间**：`small-room`、`studio`、`corridor`、`hall`、`tunnel`、`outdoors`，`rooms` 中的名称，或 `{ sizeMeters, decayMs, damping, level }`。房间会保持到下一次 `setRoom` 并随存档保存，只作用于带方位的音轨。Web、Native、Godot 与 Unity 支持房间；Cocos 提示一次后按无房间播放。详见[声源位置与房间](/docs/plugins/audio#声源位置与房间)。
+- **实时音效**：`phone`、`radio`、`walkie-talkie`、`tape`、`behind-door`、`loudspeaker`，或 `effects` 中的名称。播放选项接受 `effect: name | { name, params }`；`setAutomation` 接受路径 `effects.<name>.<parameter>`。运行时内容包使用 `defineAudioEffectsWithEngine(engine, packageId, effects)`。Web、Native、Godot 与 Unity 支持；Cocos 提示一次后播放原声。详见[实时音效](/docs/plugins/audio#实时音效)。
 - **动画联动（`./animation`）**：`audioBusTarget`、`audioTrackTarget`、`bgmAudioTrackTarget`、`createAudioGainTimeline`、`playAudioGainTimelineWithEngine`、`fadeAudioGain`、`fadeBgmIn`、`fadeBgmOut`。
 - **设置作用域**：`AUDIO_SETTINGS_SCOPE = '@quajs/plugin-audio'`（自动向 `@quajs/plugin-settings` 暴露 5 条总线音量滑块 `-80..12 dB`）。
 - **管线事件（监听 `AudioRenderToLogicEvents`）**：`audio/ended`、`audio/interrupted`、`audio/unlocked`、`audio/error`。

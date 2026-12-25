@@ -56,6 +56,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 | `QuackBundler` | `bundle(manifestName?)`, `bundleWorkspace()`, `bundleWorkspaceBundle(def, wsConfig)`, `getConfig()`, `addPlugin(plugin)`, `removePlugin(name)` |
 | `QPKBundler` / `ZipBundler` / `WorkspaceManager` / `PatchGenerator` / `VersionManager` | Binary QPK packaging, ZIP packaging, multi-bundle workspaces, incremental diff patches, and version comparisons |
 | `buildLocalePack(options)` | Builds standalone locale pack Runtime QPKs |
+| Effects on raw recordings | `processAudioEffects`, `processAudioFile`, `defineAudioProcessor`, `AUDIO_EFFECT_PRESETS`; CLI `quack audio process` and `quack audio effects` ([guide](/docs/en/reference/quack#sound-effects-on-raw-files)) |
 | Media and analysis helpers | `AssetDetector`, `MediaMetadataExtractor`, `MetadataGenerator`, `EncryptionManager`, `PluginManager` |
 | QPK signing, in-memory builder, and Host SDK | `readQpkBundle`, `readQpkSummary`, `readQpkBuffer`, `readQpkBufferSummary`, `buildRuntimePackageBuffer`, `validateRuntimePackage`, `buildHostSdkArtifact`, `generateP384KeyPair`, `signQpkFile`, `verifyQpkFile`, `verifyQpkBuffer`, `signRuntimePackageManifest`, `verifyRuntimePackageSignature`, `QUA_RUNTIME_SIGNATURE_ALGORITHM` (`ecdsa-p384-sha384`), `createRuntimePackageSignaturePayload`, `stripRuntimePackageSignature`, `canonicalJson`, `base64UrlEncode` / `base64UrlDecode`, `readKeyFile` |
 
@@ -69,6 +70,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 
 - **`@quajs/quack/plugins`**: `QuackPlugin`, `EncryptionPlugin`, `AssetPipelinePlugin`, `BundleAnalyzerPlugin`, `ImageOptimizationPlugin`, `AESEncryptionPlugin`, `MultiLayerEncryptionPlugin`, `SimpleRotationPlugin`.
 - **`@quajs/quack/qpk-reader`**: `readQpkSummary`, `readQpkBundle`, `readQpkEntries`, `readQpkBuffer`, `readQpkBufferSummary` (side-effect-free QPK header and entry inspection for build checks, inspectors, and in-memory pipelines).
+- **`@quajs/audio-effects`**: `AUDIO_EFFECT_PRESETS`, `AUDIO_LIVE_EFFECT_PRESETS`, `AUDIO_EFFECT_STEP_RANGES`, `normalizeAudioEffect()`, `normalizeAudioLiveEffect()`, and `createAudioEffectsSchema()` (JSON Schema for `audio.effects.yaml`). Runs in browsers, so editors can use it for completion and checks. The subpath `./processor` exports `createAudioEffectChain()`, the processor that renders steps for files and live tracks.
 
 ---
 

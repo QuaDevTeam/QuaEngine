@@ -61,3 +61,24 @@ Voice Studio matches QuaTTS recordings against the saved script. Give each spoke
 3. Run the project's export workflow. When your exporter writes a `voice-takes.json` receipt at the project root, keep it together with the exported audio in private storage. Voice Studio can then audition the files and check later edits even without the original take database. A matching filename alone cannot establish which script revision was recorded.
 
 For a two-way `scope.pick` expression, append `-opt0` and `-opt1` to the base ID from `@LineId`. Use the same condition and option order for the dialogue, audio paths and playback `lineId` values.
+
+## Try effects on raw recordings
+
+Open **配音导演台** and choose **录音音效** to give a recording the sound of a phone, a radio, a tape, or your own effect. This needs the desktop editor and `ffmpeg`.
+
+1. If the project has no `audio.effects.yaml`, enter the folder of the raw recordings and the output folder, create the file, and save it.
+2. Choose a recording and an effect. Play **试听原声** and **试听音效**; switching between them keeps the position, so you compare the same moment. A preview writes nothing into the project.
+3. Click **将音效用于所选录音**. This adds a rule to the draft of `audio.effects.yaml`, which you can undo. Save it.
+4. Click **处理全部录音**. The results go to the output folder, and the raw recordings stay as they were.
+
+The cards list the built-in effects and the effects of your game. **复制为 YAML 以便修改** copies a built-in effect as a starting point for your own. While you edit `audio.effects.yaml`, the editor completes and checks step names and value ranges. An effect with a `custom` or `command` step runs code from the project when you preview or process it.
+
+## Choose a room for a scene
+
+The **空间声场 / HRTF** tab of **配音导演台** also has a list of rooms: the built-in ones and those from the `rooms` option of your `AudioPlugin`. The preview uses the same audio code as the Web game. **从当前台词起使用** writes `@SetAudioRoom` in front of the selected line; the room then lasts until the next one. Statement Properties (**语句属性**) offers the same rooms. If a room is computed while the game runs, you can insert it but not preview it.
+
+## Change a voice during a line
+
+Statement Properties adds and edits [live effects](/docs/en/plugins/audio#live-effects). Choose **添加指令… → 实时音效**, then the effect, its strength, and the time in which it is reached. The list has the built-in effects and those from the `effects` option of your `AudioPlugin`, with the names of their parameters. The command goes after the other commands of the statement, so that it changes the voice they start. **清除实时音效** removes an effect.
+
+Set the parameters of your own effects in the code, for example `{ signal: 0.2 }`. Statement Properties then shows a field for each. Play the scene in the Web preview to hear the result.

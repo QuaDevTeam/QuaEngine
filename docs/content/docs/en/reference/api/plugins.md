@@ -26,6 +26,8 @@ QuaEngine splits non-core narrative features into standalone official plugins. E
 | `@quajs/plugin-audio` | `@AudioChapter` / `@LineId` | `(chapterId, options?)` / `(lineId)` | Configure default chapter tracks/voice maps and bind dialogue line voice IDs |
 | `@quajs/plugin-audio` | `@PlayVoice` / `@PlayBGM` / `@PlaySFX` / `@PlayAmbient` | `(assetKey?, options?)` | Play voice, BGM, SFX, or ambient audio on the matching bus |
 | `@quajs/plugin-audio` | `@SetAudioGain` / `@SetAudioPlaybackRate` / `@SetAudioEq` / `@SetAudioAutomation` | `(target, value, options?)` | Set bus/track gain, playback rate (`0.25..4`), EQ, and automation curves |
+| `@quajs/plugin-audio` | `@SetAudioSpatial` / `@SetAudioListener` / `@SetAudioRoom` | `(target, spatial?, options?)` / `(listener?, options?)` / `(room?)` | Place a track around the listener, move the listener, and set the acoustics of the current place |
+| `@quajs/plugin-audio` | `@SetAudioEffect` / `@ClearAudioEffect` | `(target, effect, params?, { durationMs }?)` / `(target, effect?)` | Run a live effect on playing tracks, move its parameters, and remove it |
 | `@quajs/plugin-audio` | `@StopAudio` / `@PauseAudio` / `@ResumeAudio` / `@SeekAudio` / `@StopVoice` / `@StopBGM` / `@StopSFX` / `@StopAmbient` | `(target?, options?)` / `(target, positionMs, options?)` | Stop, pause, resume, and seek audio playback |
 | `@quajs/plugin-background` | `@SetBackground` / `@ClearBackground` / `@VideoBackground` | `(asset, options?)` / `()` / `(asset, options?)` | Set an image or video background, or clear the background |
 | `@quajs/plugin-background` | `@SetLayeredBackground` / `@BackgroundLayer` / `@RemoveBackgroundLayer` / `@ClearBackgroundLayers` | `(options?)` / `(layerId, asset, options?)` / `(layerId)` / `()` | Manage multi-layer composite backgrounds |
@@ -106,8 +108,15 @@ QuaEngine splits non-core narrative features into standalone official plugins. E
 
 - **Subpath exports**: `.`, `./contracts`, `./animation`, `./script-compiler`
 - **Plugin identifier**: `AudioPlugin`, `id = 'audio'` (`AUDIO_PLUGIN_ID`).
-- **Options (`AudioPluginOptions`)**: `defaultProjection?: Partial<AudioViewProjection>` (initializes five buses by default: `master`, `bgm`, `voice`, `sfx`, and `ambient`, with `gainDb = 0`).
-- **Core methods (and `*WithEngine` helpers)**: `getProjection`, `configureChapter`, `playVoice`, `playBGM`, `playSFX`, `playAmbient`, `setGain`, `setPlaybackRate` (clamped to `0.25..4`), `setEq`, `setAutomation`, `stop`, `pause`, `resume`, `seek`, `stopVoice`, `stopBGM`, `stopSFX`, `stopAmbient`, `stopRuntimePackage`, `clearRuntimePackage`; helper exports `dbToGain`, `createInitialAudioProjection`, `cloneAudioProjection`.
+- **Options (`AudioPluginOptions`)**:
+  - `defaultProjection?: Partial<AudioViewProjection>` (initializes five buses by default: `master`, `bgm`, `voice`, `sfx`, and `ambient`, with `gainDb = 0`)
+  - `defaultSpatial?: Partial<Record<AudioChannel, AudioSpatialProjection>>`: placement for tracks of a kind that name none themselves, such as voices that follow their speaker
+  - `rooms?: Record<string, AudioRoomProjection>`: rooms of your game by name, for `setRoom` and `@SetAudioRoom`
+  - `effects?: Record<string, AudioLiveEffect>`: live effects of your game by name, for `effect`, `setEffect`, and `@SetAudioEffect`
+  - `maxConcurrentSfx?: number` (default `16`) and `maxConcurrentSfxPerAsset?: number` (default `4`)
+- **Core methods (and `*WithEngine` helpers)**: `getProjection`, `configureChapter`, `playVoice`, `playBGM`, `playSFX`, `playAmbient`, `setGain`, `setPlaybackRate` (clamped to `0.25..4`), `setEq`, `setSpatial`, `setListener`, `setRoom`, `setEffect`, `clearEffect`, `setAutomation`, `stop`, `pause`, `resume`, `seek`, `stopVoice`, `stopBGM`, `stopSFX`, `stopAmbient`, `stopRuntimePackage`, `clearRuntimePackage`; helper exports `dbToGain`, `createInitialAudioProjection`, `cloneAudioProjection`.
+- **Rooms**: `small-room`, `studio`, `corridor`, `hall`, `tunnel`, `outdoors`, a name from `rooms`, or `{ sizeMeters, decayMs, damping, level }`. A room lasts until the next `setRoom`, is saved with the game, and is heard only by tracks with a placement. Web, Native, Godot, and Unity render rooms; Cocos warns once and plays without them. See [Space and rooms](/docs/en/plugins/audio#space-and-rooms).
+- **Live effects**: `phone`, `radio`, `walkie-talkie`, `tape`, `behind-door`, `loudspeaker`, or a name from `effects`. Play options take `effect: name | { name, params }`; `setAutomation` accepts the path `effects.<name>.<parameter>`. Runtime packages use `defineAudioEffectsWithEngine(engine, packageId, effects)`. Web, Native, Godot, and Unity run them; Cocos warns once and play the clean sound. See [Live effects](/docs/en/plugins/audio#live-effects).
 - **Animation helpers (`./animation`)**: `audioBusTarget`, `audioTrackTarget`, `bgmAudioTrackTarget`, `createAudioGainTimeline`, `playAudioGainTimelineWithEngine`, `fadeAudioGain`, `fadeBgmIn`, `fadeBgmOut`.
 - **Settings scope**: `AUDIO_SETTINGS_SCOPE = '@quajs/plugin-audio'` (automatically registers five bus volume sliders from `-80..12 dB` with `@quajs/plugin-settings`).
 - **Pipeline events (listens to `AudioRenderToLogicEvents`)**: `audio/ended`, `audio/interrupted`, `audio/unlocked`, `audio/error`.

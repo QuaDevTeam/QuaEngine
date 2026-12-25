@@ -60,6 +60,7 @@ const packages = [
   ['plugins/embedded', 'embedded', '嵌入会话插件', 'Embedded session plugin', '宿主应用启动、取消与回收视觉小说模块的会话参数与结果协议。', 'Session inputs, cancellation, persistence-before-result, and result callbacks for embedded modules.'],
   ['platform/unity-host', 'unity-host', 'Unity 宿主与嵌入包', 'Unity host and UPM package', 'Unity 6.3 LTS 宿主桥接、UPM 包结构与当前验收范围。', 'Unity 6.3 LTS host bridge, UPM package layout, and current verification scope.'],
   ['render/unity', 'renderer-unity', 'Unity 渲染适配器', 'Unity renderer adapter', '面向 Unity 6.3 LTS 的共享场景渲染适配层与子入口说明。', 'Unity 6.3 LTS renderer adapter and sub-entries built on @quajs/renderer-scene.'],
+  ['utils/audio-effects', 'audio-effects', '音效步骤与处理器', 'Audio effect steps and processor', '文件音效与实时音效共用的步骤、取值范围、内置音效和 WASM 处理器。', 'Steps, limits, presets and the WASM processor shared by file effects and live effects.'],
   ['native', 'native-stack', 'Native 架构与移动端指南', 'Native runtime and mobile stack', 'Rust + wgpu + Hermes 原生运行时的架构、依赖与移动端接入说明。', 'Rust + wgpu + Hermes native stack architecture, dependencies, and mobile host notes.'],
   ['native/sdk', 'native-sdk', 'Native C ABI 1 开发套件', 'Native C ABI 1 SDK', '将 QuaEngine 原生运行时作为共享库嵌入外部宿主应用的 C ABI 1 接口。', 'C ABI 1 shared-library interface for embedding the native QuaEngine runtime in host apps.'],
   ['native/vscode', 'native-vscode', 'Native UI 编辑扩展', 'Native UI VS Code extension', '在 VS Code 中编辑 QuaUI TSX/QSS 文件的语法支持与调试工具。', 'VS Code extension for authoring QuaUI TSX and QSS files.'],
@@ -131,6 +132,11 @@ const translatedDocsMeta = {
     '编辑器插件契约', 'Editor plugin contributions',
     'QuaEngine Editor 的插件扩展点、沙箱边界、视图注册与清单格式说明。',
     'Extension points, sandbox boundaries, panel registration, and manifest contracts for Editor plugins.'
+  ],
+  'design/live-audio-effects': [
+    '实时音频效果', 'Live audio effects',
+    '游戏运行时的可定制音频效果链：参数、存档与各平台处理方式，以及自定义 WASM 步骤的后续计划。',
+    'Customizable effect chains during play: parameters, saves, processing per target, and the plan for custom WASM steps.'
   ],
   'design/mobile-rendering-adaptation': [
     '逻辑舞台与屏幕适配', 'Logical stage and screen adaptation',
