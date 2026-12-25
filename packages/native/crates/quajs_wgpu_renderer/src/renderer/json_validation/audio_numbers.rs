@@ -34,6 +34,13 @@ pub(super) fn invalid_native_json_audio_timing_reason(
             "audio EQ/automation exceeds supported property or numeric limits".into(),
         ));
     }
+    if !crate::projection::audio_effects::valid_audio_effects(&track.effects) {
+        return Some((
+            "effects",
+            "invalid".into(),
+            "live audio effects exceed supported steps, parameters or numeric limits".into(),
+        ));
+    }
     if let Some(spatial) = track.spatial.as_ref() {
         if !crate::projection::audio_processing::valid_audio_spatial(spatial) {
             return Some((

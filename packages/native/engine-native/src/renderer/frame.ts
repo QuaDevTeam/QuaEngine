@@ -365,7 +365,7 @@ function createNativeAudioListener(listener: unknown): JsonRecord | undefined {
   }
 }
 
-function createNativeAudioSpatial(spatial: unknown, outputProfile: unknown): JsonRecord | undefined {
+function createNativeAudioSpatial(spatial: unknown, outputProfile: unknown, sceneRoom: unknown): JsonRecord | undefined {
   const record = asRecord(spatial)
   if (!record)
     return undefined
@@ -410,6 +410,7 @@ function createNativeAudioSpatial(spatial: unknown, outputProfile: unknown): Jso
   const cone = asRecord(record.cone)
   const refDistance = Math.max(0.01, finiteNumber(record.refDistance) ?? 1)
   const maxDistance = Math.max(refDistance, finiteNumber(record.maxDistance) ?? 10000)
+  const room = enabled ? createNativeAudioRoom(sceneRoom, record.roomSend) : undefined
   return {
     enabled,
     panningModel,
@@ -427,7 +428,18 @@ function createNativeAudioSpatial(spatial: unknown, outputProfile: unknown): Jso
     coneOuterAngle: Math.min(360, Math.max(0, finiteNumber(cone?.outerAngle) ?? 360)),
     coneOuterGain: Math.min(1, Math.max(0, finiteNumber(cone?.outerGain) ?? 0)),
     bakedBinaural,
+    ...(room ? { room } : {}),
   }
+}
+
+function createNativeAudioRoom(room: unknown, send: unknown): JsonRecord | undefined {
+  const record = asRecord(room)
+  const read = (key: string, fallback: number, min: number, max: number) =>
+    Math.min(max, Math.max(min, finiteNumber(record?.[key]) ?? fallback))
+  const level = record ? read('level', 0.16, 0, 1) * Math.min(1, Math.max(0, finiteNumber(send) ?? 1)) : 0
+  return level > 0
+    ? { sizeMeters: read('sizeMeters', 5, 1, 60), decayMs: read('decayMs', 400, 50, 8000), damping: read('damping', 0.5, 0, 1), level }
+    : undefined
 }
 
 function nativeAudioTrackList(value: unknown, kind: string, audio: JsonRecord): JsonRecord[] {
@@ -474,7 +486,8 @@ function createNativeAudioTrack(track: unknown, kind: string, audio: JsonRecord)
     seekMs: finiteNumber(record.seekMs),
     offsetMs: finiteNumber(record.offsetMs),
     processing: stages,
-    spatial: createNativeAudioSpatial(record.spatial, audio.spatialOutputProfile),
+    effects: createNativeAudioEffects(record),
+    spatial: createNativeAudioSpatial(record.spatial, audio.spatialOutputProfile, audio.room),
     provenance,
   })
 }
@@ -485,9 +498,29 @@ function createNativeAudioProcessingStage(id: string, record: JsonRecord | undef
     gainDb: finiteNumber(record?.gainDb) ?? 0,
     eq: Array.isArray(record?.eq) ? record.eq.map(createNativeAudioEqBand).filter(isJsonRecord) : [],
     automation: Array.isArray(record?.automation)
-      ? record.automation.map(createNativeAudioAutomation).filter(isJsonRecord)
+      ? record.automation.map(createNativeAudioAutomation).filter(isJsonRecord).filter(isStageAutomation)
       : [],
   }
+}
+
+/** Curves of effects are passed with the effect, and one unknown path would reject the whole track. */
+function isStageAutomation({ propertyPath }: JsonRecord): boolean {
+  return propertyPath === 'gainDb' || String(propertyPath).startsWith('eq[')
+}
+
+/** The state of a live effect is complete, so it only takes its curves along. */
+function createNativeAudioEffects(track: JsonRecord): JsonRecord[] | undefined {
+  const effects = Array.isArray(track.effects) ? track.effects.filter(isJsonRecord) : []
+  if (!effects.length)
+    return undefined
+  const automation = Array.isArray(track.automation) ? track.automation.map(createNativeAudioAutomation).filter(isJsonRecord) : []
+  return effects.map((effect) => {
+    const prefix = `effects.${effect.name}.`
+    const curves = automation
+      .filter(item => String(item.propertyPath).startsWith(prefix))
+      .map(item => ({ ...item, propertyPath: String(item.propertyPath).slice(prefix.length) }))
+    return curves.length ? { ...effect, automation: curves } : effect
+  })
 }
 
 function createNativeAudioEqBand(band: unknown): JsonRecord | undefined {

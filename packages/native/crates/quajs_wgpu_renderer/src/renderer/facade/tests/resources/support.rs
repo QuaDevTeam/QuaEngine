@@ -22,6 +22,7 @@ pub(super) fn audio_track_state(package_id: &str) -> AudioBackendTrackState {
         seek_ms: None,
         offset_ms: None,
         processing: Vec::new(),
+        effects: Vec::new(),
         spatial: None,
         listener: None,
         package_candidates: [package_id.to_string()].into_iter().collect(),

@@ -1,6 +1,6 @@
 import type { AssetData, AssetType, QuaAssets } from '@quajs/assets'
 import type { Pipeline } from '@quajs/pipeline'
-import type { AudioTrackEventPayload } from '@quajs/plugin-audio/contracts'
+import type { AudioLiveEffectState, AudioTrackEventPayload } from '@quajs/plugin-audio/contracts'
 import type {
   RendererActions,
   RendererPlugin,
@@ -66,6 +66,7 @@ export interface SceneRendererHostContext {
     seekMs?: number
     offsetMs?: number
     eq?: readonly unknown[]
+    effects?: readonly AudioLiveEffectState[]
     spatial?: SceneHostAudioSpatial
     automation?: readonly Record<string, unknown>[]
     interruptible?: boolean

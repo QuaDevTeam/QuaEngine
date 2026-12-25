@@ -1,3 +1,5 @@
+import type { AudioLiveEffectState } from '@quajs/audio-effects'
+
 export type SceneHostResourceKind = 'texture' | 'spriteFrame' | 'audio' | 'video' | 'font' | 'renderTexture' | 'custom'
 export type SceneHostPlane = 'root' | 'frame' | 'viewport' | 'stage' | 'scene' | 'subject' | 'safe' | 'screen'
 export type SceneHostInputKind = 'pointer' | 'keyboard' | 'gamepad' | 'focus'
@@ -240,6 +242,13 @@ export interface SceneHostAudioSpatial {
   coneOuterAngle: number
   coneOuterGain: number
   bakedBinaural: boolean
+  /** Acoustics of the scene's place at this track's level; absent when the track stays dry. */
+  room?: {
+    sizeMeters: number
+    decayMs: number
+    damping: number
+    level: number
+  }
 }
 
 export interface SceneHostAudioListener {
@@ -264,6 +273,8 @@ export interface SceneHostAudioHandle {
   setPlaybackRate?: (rate: number) => void
   setEq?: (bands: readonly unknown[]) => void
   setSpatial?: (spatial: SceneHostAudioSpatial | undefined) => void
+  /** All live effects of the track, in their order. `trackId` starts their noise and gaps. */
+  setEffects?: (effects: readonly AudioLiveEffectState[], trackId: string) => void
   seek?: (positionMs: number) => Promise<void> | void
   getPosition?: () => number | undefined
   onEnded?: (listener: () => void) => SceneHostDisposer
@@ -583,6 +594,8 @@ export interface SceneHostCapabilities {
   audioEq?: boolean
   audioSpatial?: boolean
   audioHrtf?: boolean
+  audioRoom?: boolean
+  audioEffects?: boolean
   audioGainAboveUnity?: boolean
   audioPlaybackRate?: boolean
   video?: boolean

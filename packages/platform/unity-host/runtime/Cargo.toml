@@ -17,6 +17,7 @@ quickjs = [ "quajs_scene_vm/quickjs" ]
 hermes = [ "quajs_scene_vm/hermes" ]
 
 [dependencies]
+quajs_audio_effects = { path = "../../../native/crates/quajs_audio_effects" }
 quajs_audio_hrtf = { path = "../../../native/crates/quajs_audio_hrtf" }
 qualix = { path = "../../../qualix/crates/qualix", default-features = false }
 quajs_scene_vm = { path = "../../scene-runtime/native", default-features = false }
@@ -27,6 +28,13 @@ serde_json = "1"
 sha2 = "0.10"
 
 [profile.dev.package.rquickjs-sys]
+opt-level = 3
+
+# Without optimization, processing the sound of a few tracks can overrun the audio thread.
+[profile.dev.package.quajs_audio_effects]
+opt-level = 3
+
+[profile.dev.package.quajs_audio_hrtf]
 opt-level = 3
 
 [workspace]

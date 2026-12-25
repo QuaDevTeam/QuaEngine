@@ -450,6 +450,7 @@ fn track<const N: usize>(
         seek_ms: None,
         offset_ms: None,
         processing: Vec::new(),
+        effects: Vec::new(),
         spatial: None,
         listener: None,
         package_candidates: set(package_candidates),

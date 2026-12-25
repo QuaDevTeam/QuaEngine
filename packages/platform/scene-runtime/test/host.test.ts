@@ -1,4 +1,5 @@
 import type { SceneScriptBridge } from '../src/bridge'
+import { hashAudioName } from '@quajs/audio-effects'
 import { describe, expect, it, vi } from 'vitest'
 import { createSceneScriptHost } from '../src'
 import { resolveSceneResourcePath } from '../src/bridge'
@@ -69,6 +70,21 @@ describe('scene native host', () => {
     await handle.dispose()
     expect(calls.filter(call => call.method === 'resource_release')).toHaveLength(1)
     expect(() => host.assets.retainResource!(resource)).toThrow('already released')
+    host.destroy()
+  })
+
+  it('sends live effects as the numbers of the shared processor', async () => {
+    const { host, calls } = fixture()
+    const resource = await host.assets.createResource('audio', new Uint8Array([1]), { id: 'sound' })
+    const handle = await host.audio.createAudioHandle(resource, { id: 'voice:line-1' })
+    const effect = { name: 'muffled', steps: [{ type: 'lowpass' as const, frequency: 800, order: 2 as const }], ranges: {}, params: { amount: 1 }, inputDb: 0, levelDb: 0, durationMs: 500 }
+    handle.setEffects!([effect], 'line-1')
+    handle.setEffects!([], 'line-1')
+    const sent = calls.filter(call => call.method === 'audio_effects').map(call => call.args)
+    expect(sent).toEqual([
+      { id: 'voice:line-1', value: [hashAudioName('line-1'), 1, hashAudioName('muffled'), 0.5, 0, 0, 1, 0, 1, 1, -1, 800, 800, -1, 2, 2] },
+      { id: 'voice:line-1', value: [hashAudioName('line-1'), 0] },
+    ])
     host.destroy()
   })
 

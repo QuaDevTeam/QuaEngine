@@ -1,4 +1,5 @@
 import type { AssetData, AssetType, QuaAssets } from '@quajs/assets'
+import type { AudioLiveEffectState } from '@quajs/plugin-audio/contracts'
 import type { NativeUiSurfaceNodeProjection as UiNode } from '@quajs/quaui/runtime'
 import { createFakeCocosHost } from '@quajs/cocos-host/testing'
 import { Pipeline } from '@quajs/pipeline'
@@ -120,6 +121,74 @@ describe('scene projection lifecycle regressions', () => {
     renderer.setView(emptySceneView())
     await flush()
     expect(host.resourcesById.size).toBe(0)
+    await renderer.destroy()
+  })
+
+  it('sends live effects before a track plays and moves only their curves by frame', async () => {
+    const host = createFakeCocosHost()
+    let time = 1000
+    const frames: ((time: number) => void)[] = []
+    host.runtime.now = () => time
+    host.scheduler.requestFrame = callback => frames.push(callback)
+    host.scheduler.cancelFrame = id => delete frames[id - 1]
+    const runFrame = async () => {
+      time += 100
+      frames.splice(0).forEach(callback => callback?.(time))
+      await flush()
+    }
+    const calls: string[] = []
+    const setEffects = vi.fn((_effects: readonly AudioLiveEffectState[], _trackId: string) => void calls.push('effects'))
+    const create = host.audio.createAudioHandle
+    host.audio.createAudioHandle = async (...args) => {
+      const handle = await create(...args)
+      const play = handle.play
+      return Object.assign(handle, {
+        setEffects,
+        play() {
+          calls.push('play')
+          return play()
+        },
+      })
+    }
+    const effect = (signal: number, durationMs?: number) => ({
+      name: 'weak-signal',
+      steps: [{ type: 'lowpass' as const, frequency: { param: 'signal', from: 1500, to: 3400 }, order: 2 as const }],
+      ranges: { signal: [0, 1] as const },
+      params: { signal, amount: 1 },
+      inputDb: 0,
+      levelDb: 0,
+      ...(durationMs ? { durationMs } : {}),
+    })
+    const view = (effects: readonly AudioLiveEffectState[], automation: unknown[] = []) => {
+      const next = emptySceneView()
+      next.plugins.audio = { voices: [{ id: 'line-1', kind: 'voice', assetKey: 'line.ogg', state: 'playing', effects, automation }] }
+      return next
+    }
+    const sent = () => setEffects.mock.calls.splice(0).map(([[state]]) => state && [state.params.signal, state.params.amount, state.durationMs ?? 0])
+
+    const renderer = new QuaSceneRendererController({ host, pipeline: new Pipeline(), assets: assets('audio'), initialView: view([effect(0.8)]), plugins: [createAudioSceneRendererPlugin()] })
+    await renderer.start()
+    await flush()
+    expect(calls).toEqual(['effects', 'play'])
+    expect(setEffects).toHaveBeenCalledWith([effect(0.8)], 'line-1')
+    expect(sent()).toEqual([[0.8, 1, 0]])
+    renderer.setView(view([effect(0.8)]))
+    await flush()
+    expect(sent()).toEqual([])
+
+    // The signal takes its time, and the curve of the amount does not wait for it.
+    const amount = [{ target: 'line-1', propertyPath: 'effects.weak-signal.amount', curve: { points: [{ at: 0, value: 0 }, { at: 200, value: 1 }] } }]
+    renderer.setView(view([effect(0.2, 2000)], amount))
+    await flush()
+    expect(sent()).toEqual([[0.2, 1, 2000], [0.2, 0, 0]])
+    await runFrame()
+    await runFrame()
+    await runFrame()
+    expect(sent()).toEqual([[0.2, 0.5, 0], [0.2, 1, 0]])
+
+    renderer.setView(view([]))
+    await flush()
+    expect(sent()).toEqual([undefined])
     await renderer.destroy()
   })
 

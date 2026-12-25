@@ -1,5 +1,5 @@
 import type { AssetType } from '@quajs/assets'
-import type { AudioSpatialListenerProjection, AudioSpatialOutputProfile, AudioSpatialProjection } from '@quajs/plugin-audio/contracts'
+import type { AudioLiveEffectState, AudioRoomProjection, AudioSpatialListenerProjection, AudioSpatialOutputProfile, AudioSpatialProjection } from '@quajs/plugin-audio/contracts'
 import type { SpriteManifest, SpriteResolvedLayer } from '@quajs/plugin-sprite/contracts'
 import type {
   ActiveAnimationProjection,
@@ -654,6 +654,7 @@ export async function renderSceneAudio(context: SceneRendererHostContext, option
       ? resolveAudioSpatial(rawSpatial, {
           fallbackCharacterId: typeof track.characterId === 'string' ? track.characterId : undefined,
           outputProfile,
+          room: projection && isRecord(projection.room) ? projection.room as AudioRoomProjection : undefined,
         })
       : undefined
     await context.syncAudioHandle('audio', key, resource, {
@@ -670,6 +671,7 @@ export async function renderSceneAudio(context: SceneRendererHostContext, option
       seekMs: numberValue(track.seekMs, undefined),
       offsetMs: numberValue(track.offsetMs, undefined),
       eq: arrayRecords(track.eq),
+      effects: arrayRecords(track.effects) as unknown as readonly AudioLiveEffectState[],
       spatial: resolvedSpatial,
       automation: arrayRecords(track.automation),
       interruptible: booleanValue(track.interruptible, kind === 'voice' || kind === 'sfx'),

@@ -1,3 +1,4 @@
+use crate::projection::audio_effects::AudioEffectProjection;
 use crate::projection::common::PackageProvenance;
 
 use serde::{Deserialize, Serialize};
@@ -134,6 +135,18 @@ pub struct AudioSpatialProjection {
     pub cone_outer_gain: f64,
     #[serde(default)]
     pub baked_binaural: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<AudioRoomProjection>,
+}
+
+/// Acoustics of the scene's place, at the level of one track.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioRoomProjection {
+    pub size_meters: f64,
+    pub decay_ms: f64,
+    pub damping: f64,
+    pub level: f64,
 }
 
 impl Default for AudioSpatialProjection {
@@ -155,6 +168,7 @@ impl Default for AudioSpatialProjection {
             cone_outer_angle: 360.0,
             cone_outer_gain: 0.0,
             baked_binaural: false,
+            room: None,
         }
     }
 }
@@ -257,6 +271,8 @@ pub struct AudioTrackProjection {
     pub offset_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub processing: Vec<AudioProcessingStageProjection>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<AudioEffectProjection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spatial: Option<AudioSpatialProjection>,
     #[serde(default)]
@@ -286,6 +302,7 @@ impl AudioTrackProjection {
             seek_ms: None,
             offset_ms: None,
             processing: Vec::new(),
+            effects: Vec::new(),
             spatial: None,
             memory: AudioTrackMemoryEstimate::default(),
             provenance: PackageProvenance::default(),

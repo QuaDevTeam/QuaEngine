@@ -1,10 +1,19 @@
 //! Cleanroom structural binaural HRTF DSP engine for QuaEngine.
 //!
-//! Implements a zero-dependency, real-time, allocation-free structural HRTF model
-//! (Brown & Duda spherical-head diffraction + Woodworth-Schlosberg fractional-sample
-//! ITD + elevation/front-back pinna spectral cues + Web Audio compatible distance
-//! attenuation and directional source cones).
+//! Implements a zero-dependency, real-time structural HRTF model (Brown & Duda
+//! spherical-head diffraction + Woodworth-Schlosberg fractional-sample ITD +
+//! elevation/front-back pinna spectral cues + Web Audio compatible distance
+//! attenuation and directional source cones), air absorption, and an optional room.
+//!
+//! The ear filters are equalized to a source straight ahead, so a centered voice
+//! keeps its level and tone and only its direction adds color. Processing does not
+//! allocate, except once when a track first enters a room.
 
+mod room;
+
+pub use room::RoomParams;
+
+use room::RoomDsp;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 const HEAD_RADIUS_M: f64 = 0.0875;
@@ -58,6 +67,7 @@ pub struct SpatialParams {
     pub cone_outer_angle: f64,
     pub cone_outer_gain: f64,
     pub baked_binaural: bool,
+    pub room: Option<RoomParams>,
 }
 
 impl Default for SpatialParams {
@@ -75,11 +85,61 @@ impl Default for SpatialParams {
             cone_outer_angle: 360.0,
             cone_outer_gain: 0.0,
             baked_binaural: false,
+            room: None,
         }
     }
 }
 
+impl ListenerParams {
+    /// Read `[position, forward, up]` as nine values.
+    pub fn from_packed(values: &[f64]) -> Option<Self> {
+        let v: &[f64; 9] = values.try_into().ok()?;
+        v.iter().all(|value| value.is_finite()).then_some(Self {
+            position: [v[0], v[1], v[2]],
+            forward: [v[3], v[4], v[5]],
+            up: [v[6], v[7], v[8]],
+        })
+    }
+}
+
 impl SpatialParams {
+    /// Read the flat form in which the Godot and Unity hosts pass a source:
+    /// `[enabled, equal power, distance model (0 linear, 1 inverse, 2 exponential),
+    /// x, y, z, orientation x, y, z, reference distance, maximum distance, rolloff,
+    /// inner angle, outer angle, outer gain, baked binaural,
+    /// room size in m, room decay in ms, room damping, room level]`.
+    /// A room level of 0 stands for no room.
+    pub fn from_packed(values: &[f64]) -> Option<Self> {
+        let v: &[f64; 20] = values.try_into().ok()?;
+        if !v.iter().all(|value| value.is_finite()) {
+            return None;
+        }
+        let ref_distance = v[9].max(0.001);
+        Some(Self {
+            enabled: v[0] > 0.5,
+            panning_model: if v[1] > 0.5 {
+                PanningModel::EqualPower
+            } else {
+                PanningModel::Hrtf
+            },
+            distance_model: match v[2] as i32 {
+                0 => DistanceModel::Linear,
+                2 => DistanceModel::Exponential,
+                _ => DistanceModel::Inverse,
+            },
+            position: [v[3], v[4], v[5]],
+            orientation: [v[6], v[7], v[8]],
+            ref_distance,
+            max_distance: v[10].max(ref_distance),
+            rolloff_factor: v[11].max(0.0),
+            cone_inner_angle: v[12].clamp(0.0, 360.0),
+            cone_outer_angle: v[13].clamp(0.0, 360.0),
+            cone_outer_gain: v[14].clamp(0.0, 1.0),
+            baked_binaural: v[15] > 0.5,
+            room: (v[19] > 0.0).then(|| RoomParams::new(v[16], v[17] / 1000.0, v[18], v[19])),
+        })
+    }
+
     /// Helper for polar coordinates matching Web Audio right-handed space
     /// (`azimuth_deg`: 0 front, -90 left, +90 right, +/-180 back).
     pub fn from_polar(azimuth_deg: f64, elevation_deg: f64, distance: f64) -> Self {
@@ -270,12 +330,16 @@ impl EarDsp {
     fn write_and_read_delayed(&mut self, x: f64, smooth: f64) -> f64 {
         self.delay_buf[self.write_idx] = x;
         self.current_delay += (self.target_delay - self.current_delay) * smooth;
-        let delay = self.current_delay.clamp(0.0, (DELAY_BUF_LEN - 4) as f64);
+        let delay = self.current_delay.clamp(1.0, (DELAY_BUF_LEN - 4) as f64);
         let d_int = delay.floor() as usize;
         let frac = delay - d_int as f64;
-        let i0 = self.write_idx.wrapping_sub(d_int) & DELAY_BUF_MASK;
-        let i1 = self.write_idx.wrapping_sub(d_int + 1) & DELAY_BUF_MASK;
-        let delayed = self.delay_buf[i0] * (1.0 - frac) + self.delay_buf[i1] * frac;
+        // Cubic interpolation; a linear one would dull the far ear between samples.
+        let at = |back: usize| self.delay_buf[self.write_idx.wrapping_sub(back) & DELAY_BUF_MASK];
+        let (y0, y1, y2, y3) = (at(d_int - 1), at(d_int), at(d_int + 1), at(d_int + 2));
+        let c1 = 0.5 * (y2 - y0);
+        let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+        let c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+        let delayed = y1 + frac * (c1 + frac * (c2 + frac * c3));
         self.write_idx = (self.write_idx + 1) & DELAY_BUF_MASK;
         delayed
     }
@@ -301,6 +365,8 @@ pub struct HrtfProcessor {
     listener: ListenerParams,
     left: EarDsp,
     right: EarDsp,
+    air: BiquadFilter,
+    room: Option<Box<RoomDsp>>,
     eq_left_gain: f64,
     eq_right_gain: f64,
     target_eq_left_gain: f64,
@@ -320,6 +386,8 @@ impl HrtfProcessor {
             listener: ListenerParams::default(),
             left: EarDsp::new(),
             right: EarDsp::new(),
+            air: BiquadFilter::identity(),
+            room: None,
             eq_left_gain: 1.0,
             eq_right_gain: 1.0,
             target_eq_left_gain: 1.0,
@@ -335,6 +403,10 @@ impl HrtfProcessor {
     pub fn reset(&mut self) {
         self.left.reset();
         self.right.reset();
+        self.air.reset();
+        if let Some(room) = &mut self.room {
+            room.reset();
+        }
         self.initialized = false;
     }
 
@@ -349,12 +421,28 @@ impl HrtfProcessor {
             self.right.current_gain = self.right.target_gain;
             self.eq_left_gain = self.target_eq_left_gain;
             self.eq_right_gain = self.target_eq_right_gain;
+            if let Some(room) = &mut self.room {
+                room.settle();
+            }
             self.initialized = true;
         }
     }
 
     pub fn is_active(&self) -> bool {
         self.spatial.enabled && !self.spatial.baked_binaural
+    }
+
+    /// Frames of silence to feed after the source ends so that the room can ring out.
+    pub fn tail_frames(&self) -> usize {
+        match &self.room {
+            Some(room) if self.is_active() => room.tail_frames(),
+            _ => 0,
+        }
+    }
+
+    /// True once nothing of the room is left to hear.
+    pub fn tail_is_silent(&self) -> bool {
+        self.room.as_ref().is_none_or(|room| room.is_silent())
     }
 
     /// Process a single input stereo (or duplicated mono) frame into binaural `[L, R]`.
@@ -364,23 +452,26 @@ impl HrtfProcessor {
             return [in_left, in_right];
         }
         let mono = 0.5 * (f64::from(in_left) + f64::from(in_right));
-        match self.spatial.panning_model {
+        let wet = match &mut self.room {
+            Some(room) => room.process(mono, self.smooth_coeff),
+            None => [0.0; 2],
+        };
+        let mono = self.air.process(mono);
+        let dry = match self.spatial.panning_model {
             PanningModel::EqualPower => {
                 self.eq_left_gain +=
                     (self.target_eq_left_gain - self.eq_left_gain) * self.smooth_coeff;
                 self.eq_right_gain +=
                     (self.target_eq_right_gain - self.eq_right_gain) * self.smooth_coeff;
-                [
-                    (mono * self.eq_left_gain) as f32,
-                    (mono * self.eq_right_gain) as f32,
-                ]
+                [mono * self.eq_left_gain, mono * self.eq_right_gain]
             }
             PanningModel::Hrtf => {
                 let l = self.left.process_hrtf(mono, self.smooth_coeff);
                 let r = self.right.process_hrtf(mono, self.smooth_coeff);
-                [l as f32, r as f32]
+                [l, r]
             }
-        }
+        };
+        [(dry[0] + wet[0]) as f32, (dry[1] + wet[1]) as f32]
     }
 
     /// Process interleaved stereo `[L0, R0, L1, R1, ...]` in place.
@@ -403,6 +494,9 @@ impl HrtfProcessor {
             self.right.target_gain = 1.0;
             self.target_eq_left_gain = 1.0;
             self.target_eq_right_gain = 1.0;
+            if let Some(room) = &mut self.room {
+                room.update(None, 0.0);
+            }
             return;
         }
 
@@ -443,6 +537,23 @@ impl HrtfProcessor {
         );
         let total_gain = (dist_gain * cone_gain).clamp(0.0, 4.0);
 
+        // A room answers with nearly the same strength wherever the source stands, so
+        // a distant voice is mostly room. A short reference distance marks a quiet
+        // source held close, such as a whisper, which hardly reaches the walls.
+        let room_send = self.spatial.ref_distance.clamp(0.0, 1.0)
+            * dist_gain.min(1.0).sqrt()
+            * (0.5 + 0.5 * cone_gain);
+        if self.room.is_none() {
+            if let Some(params) = self.spatial.room {
+                self.room = Some(Box::new(RoomDsp::new(self.sample_rate, params)));
+            }
+        }
+        if let Some(room) = &mut self.room {
+            room.update(self.spatial.room, room_send);
+        }
+        self.air
+            .set_high_shelf(5_000.0, air_absorption_db(safe_dist), self.sample_rate);
+
         // EqualPower pan target: pan in [-1, 1] from sin(azimuth)
         let sin_az = (x_local / safe_dist).clamp(-1.0, 1.0);
         let pan_norm = 0.5 * (sin_az + 1.0); // 0 = hard left, 0.5 = center, 1 = hard right
@@ -458,8 +569,9 @@ impl HrtfProcessor {
         let delay_l_s = woodworth_delay_seconds(alpha_l);
         let delay_r_s = woodworth_delay_seconds(alpha_r);
         let min_delay = delay_l_s.min(delay_r_s);
-        self.left.target_delay = ((delay_l_s - min_delay) * self.sample_rate).max(0.0);
-        self.right.target_delay = ((delay_r_s - min_delay) * self.sample_rate).max(0.0);
+        // One extra sample on both sides gives the interpolation its newer neighbor.
+        self.left.target_delay = 1.0 + ((delay_l_s - min_delay) * self.sample_rate).max(0.0);
+        self.right.target_delay = 1.0 + ((delay_r_s - min_delay) * self.sample_rate).max(0.0);
 
         // Near-field proximity ILD boost (Brungart / Duda-Martens spherical parallax):
         // At r <= 1.0m, ipsilateral ear is noticeably closer to the source than contralateral ear.
@@ -479,11 +591,13 @@ impl HrtfProcessor {
         let near_gain_l = 1.0 + near_factor * ((safe_dist / ear_l_dist).clamp(0.4, 1.85) - 1.0);
         let near_gain_r = 1.0 + near_factor * ((safe_dist / ear_r_dist).clamp(0.4, 1.85) - 1.0);
 
+        // Long waves bend around the head: a distant source is only slightly louder at
+        // the near ear in the bass. The head shadow adds the difference higher up.
         // Broadband ILD + Brown-Duda frequency-dependent head shadow:
         let shadow_alpha_l = head_shadow_alpha(alpha_l);
         let shadow_alpha_r = head_shadow_alpha(alpha_r);
-        let ild_l = (0.72 + 0.34 * alpha_l.cos()).clamp(0.32, 1.15) * near_gain_l;
-        let ild_r = (0.72 + 0.34 * alpha_r.cos()).clamp(0.32, 1.15) * near_gain_r;
+        let ild_l = (1.0 + 0.1 * alpha_l.cos()) * near_gain_l;
+        let ild_r = (1.0 + 0.1 * alpha_r.cos()) * near_gain_r;
 
         self.left.target_gain = total_gain * ild_l;
         self.right.target_gain = total_gain * ild_r;
@@ -499,14 +613,17 @@ impl HrtfProcessor {
         let front_back = azimuth.cos();
         let sin_el = elevation.sin();
 
-        // Front sources retain clear high-frequency pinna capture; rear sources roll off ~ -6.5 dB above 3 kHz.
-        let fb_shelf_db = 1.5 * front_back - 2.5 * (1.0 - front_back) + 1.5 * sin_el;
-        // Primary pinna notch N1 shifts upward with elevation (6.2 kHz below -> 8.2 kHz ear level -> 11.2 kHz overhead).
-        let notch_freq = 8_200.0 + 2_600.0 * sin_el - 600.0 * (1.0 - front_back) * 0.5;
-        let notch_depth_db = -8.5 + 3.0 * sin_el.max(0.0);
-        // Concha resonance around 4.2 kHz is boosted slightly in front and softened behind/below.
+        // 0 straight ahead, 1 straight behind. The front shelf cancels the head shadow
+        // that both ears share there; behind, the outer ears hide about 5 dB of treble.
+        let behind = 0.5 * (1.0 - front_back);
+        let fb_shelf_db = 2.0 - 5.0 * behind + 1.5 * sin_el;
+        // Primary pinna notch N1 shifts upward with elevation (5.6 kHz below, 8.2 kHz at
+        // ear level, 10.8 kHz overhead) and stays shallow in front, where it would lisp.
+        let notch_freq = 8_200.0 + 2_600.0 * sin_el - 600.0 * behind;
+        let notch_depth_db = -3.0 - 5.0 * behind + 1.5 * sin_el.max(0.0);
+        // Concha resonance around 4.2 kHz: a little presence in front and above.
         let concha_freq = 4_200.0 + 450.0 * sin_el;
-        let concha_db = 2.4 * front_back + 1.0 * sin_el;
+        let concha_db = front_back + sin_el;
 
         let sr = self.sample_rate;
         self.left
@@ -602,12 +719,17 @@ fn woodworth_delay_seconds(alpha_rad: f64) -> f64 {
 }
 
 fn head_shadow_alpha(alpha_rad: f64) -> f64 {
-    // Brown-Duda alpha(theta): ~1.05 facing ear, ~0.14 contralateral ear.
+    // Brown-Duda alpha(theta): 2 facing the ear, 0.78 for a source straight ahead and
+    // 0.14 in the deepest shadow. The boost at the near ear is capped to stay smooth.
     let theta_min = 150.0_f64.to_radians();
     let alpha_min = 0.14;
-    let clamped = alpha_rad.clamp(0.0, PI);
-    let scaled = (clamped / theta_min).min(1.0) * PI;
-    (1.0 + alpha_min * 0.5) * 0.5 + (1.0 - alpha_min * 0.5) * 0.5 * scaled.cos()
+    let scaled = (alpha_rad.clamp(0.0, PI) / theta_min).min(1.0) * PI;
+    ((1.0 + alpha_min * 0.5) + (1.0 - alpha_min * 0.5) * scaled.cos()).min(1.7)
+}
+
+/// Treble lost on the way, stronger than in real air so that a few meters are heard.
+fn air_absorption_db(distance: f64) -> f64 {
+    -(0.55 * (distance - 1.0).max(0.0)).min(10.0)
 }
 
 fn compute_distance_gain(

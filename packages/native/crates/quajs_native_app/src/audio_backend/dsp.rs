@@ -1,5 +1,8 @@
 //! Transient DSP only: controls are engine projections, history belongs to the decoder.
-use quajs_audio_hrtf::{DistanceModel, HrtfProcessor, ListenerParams, PanningModel, SpatialParams};
+use super::effects::{EffectControls, EffectRack};
+use quajs_audio_hrtf::{
+    DistanceModel, HrtfProcessor, ListenerParams, PanningModel, RoomParams, SpatialParams,
+};
 use quajs_wgpu_renderer::projection::audio::{
     AudioAutomationCurveProjection, AudioEqBandProjection, AudioListenerProjection,
     AudioProcessingStageProjection, AudioSpatialProjection,
@@ -8,6 +11,7 @@ use quajs_wgpu_renderer::projection::audio_processing::eq_property;
 use quajs_wgpu_renderer::projection_runtime::ease_progress;
 use rodio::{ChannelCount, SampleRate, Source};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -100,6 +104,14 @@ fn to_hrtf_spatial(spatial: Option<&AudioSpatialProjection>) -> SpatialParams {
         cone_outer_angle: s.cone_outer_angle,
         cone_outer_gain: s.cone_outer_gain,
         baked_binaural: s.baked_binaural,
+        room: s.room.as_ref().map(|room| {
+            RoomParams::new(
+                room.size_meters,
+                room.decay_ms / 1000.0,
+                room.damping,
+                room.level,
+            )
+        }),
     }
 }
 
@@ -232,12 +244,47 @@ struct StageDsp {
     history: Vec<Vec<[f64; 2]>>,
 }
 
+impl StageDsp {
+    fn filter(&mut self, mut sample: f64, channel: usize) -> f64 {
+        for (filter, history) in self.filters.iter().zip(&mut self.history) {
+            sample = filter.sample(sample, &mut history[channel]);
+        }
+        sample
+    }
+}
+
+/// Shared with the backend, so that a track ends for the engine with its last sample
+/// while its echoes and its room still ring.
+#[derive(Clone, Default)]
+pub(super) struct TrackTail {
+    cut: Arc<AtomicBool>,
+    ringing: Arc<AtomicBool>,
+}
+
+impl TrackTail {
+    /// Drop the rest of the source and only let the echoes ring out.
+    pub fn cut(&self) {
+        self.cut.store(true, Ordering::Relaxed);
+    }
+
+    /// The source has played to its end or was cut.
+    pub fn is_ringing(&self) -> bool {
+        self.ringing.load(Ordering::Relaxed)
+    }
+}
+
 pub(super) struct ProcessedSource<S> {
     source: S,
     controls: ProcessingControls,
     spatial_track_id: Option<String>,
     hrtf: HrtfProcessor,
+    tail: TrackTail,
+    /// Frames that effects and then the room may still ring, once the source is over.
+    tail_frames: Option<(usize, usize)>,
+    /// The track, its bus and the master. Effects run between the EQ and the gain of the
+    /// track, so that a fade also takes their noise along.
     stages: Vec<StageDsp>,
+    effects: EffectRack,
     channel: usize,
     frames: usize,
     input_channels: usize,
@@ -259,6 +306,9 @@ impl<S: Source> ProcessedSource<S> {
             controls,
             spatial_track_id: None,
             hrtf: HrtfProcessor::new(sample_rate.round() as u32),
+            tail: TrackTail::default(),
+            tail_frames: None,
+            effects: EffectRack::new(EffectControls::default()),
             stages: stages
                 .iter()
                 .map(|s| StageDsp {
@@ -282,6 +332,8 @@ impl<S: Source> ProcessedSource<S> {
         track_id: &str,
         stages: &[AudioProcessingStageProjection],
         controls: ProcessingControls,
+        tail: TrackTail,
+        effects: EffectControls,
     ) -> Self {
         let input_channels = source.channels().get() as usize;
         // Mono and stereo tracks always emit stereo when tracked so HRTF can engage/move live without restarting.
@@ -291,11 +343,17 @@ impl<S: Source> ProcessedSource<S> {
             input_channels
         };
         let sample_rate = source.sample_rate().get() as f64;
+        if input_channels <= 2 {
+            effects.set_format(sample_rate, input_channels);
+        }
         let mut instance = Self {
             source,
             controls,
             spatial_track_id: Some(track_id.to_string()),
             hrtf: HrtfProcessor::new(sample_rate.round() as u32),
+            tail,
+            tail_frames: None,
+            effects: EffectRack::new(effects),
             stages: stages
                 .iter()
                 .map(|s| StageDsp {
@@ -314,6 +372,25 @@ impl<S: Source> ProcessedSource<S> {
         };
         instance.refresh();
         instance
+    }
+
+    /// Next stereo frame after the source, until nothing is left to hear.
+    fn next_tail_frame(&mut self) -> Option<[f32; 2]> {
+        let (effects, room) = self.tail_frames.unwrap_or_else(|| {
+            self.tail.ringing.store(true, Ordering::Relaxed);
+            (self.effects.tail_frames(), self.hrtf.tail_frames())
+        });
+        if effects > 0 {
+            self.tail_frames = Some((effects - 1, room));
+            let [left, right] = self.process_track_frame([0.0; 2], false);
+            return Some(self.hrtf.process_frame(left, right));
+        }
+        if room == 0 || self.hrtf.tail_is_silent() {
+            self.tail_frames = Some((0, 0));
+            return None;
+        }
+        self.tail_frames = Some((0, room - 1));
+        Some(self.hrtf.process_frame(0.0, 0.0))
     }
 
     fn refresh(&mut self) {
@@ -371,16 +448,45 @@ impl<S: Source> ProcessedSource<S> {
     #[inline]
     fn process_eq_sample(&mut self, mut sample: f64, channel_idx: usize) -> f64 {
         for stage in &mut self.stages {
-            sample *= stage.gain;
-            for (filter, history) in stage.filters.iter().zip(&mut stage.history) {
-                sample = filter.sample(sample, &mut history[channel_idx]);
+            sample = stage.filter(sample * stage.gain, channel_idx);
+        }
+        finite(sample)
+    }
+
+    /// One frame of a mono or stereo track before its placement.
+    fn process_track_frame(&mut self, mut frame: [f64; 2], active: bool) -> [f32; 2] {
+        let channels = self.input_channels.min(2);
+        let first = self.stages.len().min(1);
+        let (track, buses) = self.stages.split_at_mut(first);
+        for stage in track.iter_mut() {
+            for (channel, sample) in frame[..channels].iter_mut().enumerate() {
+                *sample = stage.filter(*sample, channel);
             }
         }
-        if sample.is_finite() {
-            sample
-        } else {
-            0.0
+        let gain = track.first().map_or(1.0, |stage| stage.gain);
+        if !self.effects.is_empty() {
+            let mut treated = frame.map(|sample| sample as f32);
+            self.effects.process(&mut treated[..channels], active);
+            frame = treated.map(f64::from);
         }
+        for (channel, sample) in frame[..channels].iter_mut().enumerate() {
+            *sample *= gain;
+            for stage in buses.iter_mut() {
+                *sample = stage.filter(*sample * stage.gain, channel);
+            }
+        }
+        if channels == 1 {
+            frame[1] = frame[0];
+        }
+        frame.map(|sample| finite(sample) as f32)
+    }
+}
+
+fn finite(sample: f64) -> f64 {
+    if sample.is_finite() {
+        sample
+    } else {
+        0.0
     }
 }
 impl<S: Source> Iterator for ProcessedSource<S> {
@@ -392,22 +498,28 @@ impl<S: Source> Iterator for ProcessedSource<S> {
                 self.frames += 1;
                 return Some(right);
             }
-            if self.frames % 64 == 0 {
-                self.refresh();
-            }
-            let raw_l = self.source.next()? as f64;
+            let raw_l = if self.tail_frames.is_some() || self.tail.cut.load(Ordering::Relaxed) {
+                None
+            } else {
+                if self.frames % 64 == 0 {
+                    self.refresh();
+                    self.effects.refresh();
+                }
+                self.source.next()
+            };
+            let Some(raw_l) = raw_l else {
+                let [out_l, out_r] = self.next_tail_frame()?;
+                self.pending_right = Some(out_r);
+                return Some(out_l);
+            };
+            let raw_l = f64::from(raw_l);
             let raw_r = if self.input_channels == 2 {
                 self.source.next().unwrap_or(0.0) as f64
             } else {
                 raw_l
             };
-            let eq_l = self.process_eq_sample(raw_l, 0) as f32;
-            let eq_r = if self.input_channels == 2 {
-                self.process_eq_sample(raw_r, 1) as f32
-            } else {
-                eq_l
-            };
-            let [out_l, out_r] = self.hrtf.process_frame(eq_l, eq_r);
+            let [left, right] = self.process_track_frame([raw_l, raw_r], true);
+            let [out_l, out_r] = self.hrtf.process_frame(left, right);
             self.pending_right = Some(out_r);
             return Some(out_l);
         }
@@ -425,21 +537,23 @@ impl<S: Source> Iterator for ProcessedSource<S> {
         Some(sample as rodio::Sample)
     }
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let (lo, hi) = self.source.size_hint();
-        if self.output_channels == 2 && self.input_channels == 1 {
-            let extra = usize::from(self.pending_right.is_some());
-            (
-                lo.saturating_mul(2).saturating_add(extra),
-                hi.map(|h| h.saturating_mul(2).saturating_add(extra)),
-            )
+        // A track may be cut at any moment, and its room may outlast the source.
+        if self.spatial_track_id.is_some() {
+            (0, None)
         } else {
-            (lo, hi)
+            self.source.size_hint()
         }
     }
 }
 impl<S: Source> Source for ProcessedSource<S> {
     fn current_span_len(&self) -> Option<usize> {
-        self.source.current_span_len()
+        // The output format of a track never changes, and an exhausted source would
+        // report an empty span here and cut the room off.
+        if self.spatial_track_id.is_some() {
+            None
+        } else {
+            self.source.current_span_len()
+        }
     }
     fn channels(&self) -> ChannelCount {
         ChannelCount::new(self.output_channels as u16).unwrap_or_else(|| self.source.channels())
@@ -454,7 +568,10 @@ impl<S: Source> Source for ProcessedSource<S> {
         self.source.try_seek(pos)?;
         self.pending_right = None;
         self.channel = 0;
+        self.tail_frames = None;
+        self.tail.ringing.store(false, Ordering::Relaxed);
         self.hrtf.reset();
+        self.effects.reset();
         for stage in &mut self.stages {
             for channel in stage.history.iter_mut().flatten() {
                 *channel = [0.0; 2];

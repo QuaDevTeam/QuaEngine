@@ -1,17 +1,20 @@
 //! Main-thread C ABI for Unity. Each handle owns an independent JS realm.
 //! Callbacks borrow their output only until the next callback; it is copied here.
+use quajs_audio_effects::{EffectControls, EffectRack, TrackEffect};
+use quajs_audio_hrtf::{HrtfProcessor, ListenerParams, SpatialParams};
 use quajs_scene_vm::{HostFunction, Reply, SceneVm};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, RwLock};
 
 const MAX_BYTES: usize = 512 * 1024 * 1024;
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
-static HRTF_PROCESSORS: LazyLock<Mutex<HashMap<u64, Arc<Mutex<quajs_audio_hrtf::HrtfProcessor>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+/// The main thread only adds and removes tracks under this lock.
+static AUDIO_TRACKS: LazyLock<RwLock<HashMap<u64, Arc<AudioTrack>>>> =
+    LazyLock::new(RwLock::default);
 thread_local! {
     static VMS: RefCell<HashMap<u64, SceneVm>> = RefCell::new(HashMap::new());
     static QLX_CLIPS: RefCell<HashMap<u64, QlxClip>> = RefCell::new(HashMap::new());
@@ -414,162 +417,223 @@ pub extern "C" fn qua_unity_qlx_close(handle: u64) -> i32 {
     })
 }
 
-/// Thread-safe HRTF processor handle usable from Unity's audio thread (`OnAudioFilterRead`).
+/// What a track with effects or a placement goes through between its Unity source and the
+/// mixer: effects, volume, placement and room.
+struct AudioTrack {
+    effects: EffectControls,
+    /// Written by the main thread. The audio thread does not wait for it.
+    settings: Mutex<TrackSettings>,
+    /// Only the audio thread works with it.
+    output: Mutex<TrackOutput>,
+}
+
+struct TrackSettings {
+    spatial: SpatialParams,
+    listener: ListenerParams,
+    gain: f32,
+    reset: bool,
+}
+
+struct TrackOutput {
+    effects: EffectRack,
+    room: HrtfProcessor,
+    /// Follows the setting without clicks. Nothing before the first block.
+    gain: Option<f32>,
+    gain_step: f32,
+}
+
+impl AudioTrack {
+    fn new(sample_rate: u32) -> Self {
+        let effects = EffectControls::default();
+        effects.set_format(f64::from(sample_rate), 2);
+        Self {
+            settings: Mutex::new(TrackSettings {
+                spatial: SpatialParams::default(),
+                listener: ListenerParams::default(),
+                gain: 1.0,
+                reset: false,
+            }),
+            output: Mutex::new(TrackOutput {
+                effects: EffectRack::new(effects.clone()),
+                room: HrtfProcessor::new(sample_rate),
+                gain: None,
+                gain_step: 1.0 - (-1.0 / (sample_rate as f32 * 0.01)).exp(),
+            }),
+            effects,
+        }
+    }
+
+    fn settings(&self) -> MutexGuard<'_, TrackSettings> {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn process(&self, samples: &mut [f32], channels: usize) {
+        let mut output = self.output.lock().unwrap_or_else(|e| e.into_inner());
+        let TrackOutput {
+            effects,
+            room,
+            gain,
+            gain_step,
+        } = &mut *output;
+        let mut target = gain.unwrap_or(1.0);
+        if let Ok(mut settings) = self.settings.try_lock() {
+            target = settings.gain;
+            if std::mem::take(&mut settings.reset) {
+                effects.reset();
+                room.reset();
+                *gain = None;
+            }
+            room.update(settings.spatial, settings.listener);
+        }
+        effects.refresh();
+        let gain = gain.get_or_insert(target);
+        let changed = room.is_active() || !effects.is_empty();
+        for frame in samples.chunks_exact_mut(channels) {
+            *gain += (target - *gain) * *gain_step;
+            let mut pair = [frame[0], *frame.get(1).unwrap_or(&frame[0])];
+            effects.process(&mut pair, true);
+            let [left, right] = room.process_frame(pair[0] * *gain, pair[1] * *gain);
+            if let [first, second, others @ ..] = frame {
+                (*first, *second) = (left, right);
+                // The other speakers would still have the sound of the source.
+                let share = if changed { 0.0 } else { *gain };
+                others.iter_mut().for_each(|sample| *sample *= share);
+            } else {
+                frame[0] = (left + right) * 0.5;
+            }
+        }
+    }
+}
+
+fn audio_track(handle: u64) -> Option<Arc<AudioTrack>> {
+    let tracks = AUDIO_TRACKS.read().unwrap_or_else(|e| e.into_inner());
+    tracks.get(&handle).cloned()
+}
+
+fn with_audio_track(handle: u64, action: impl FnOnce(&AudioTrack) -> bool) -> i32 {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        audio_track(handle).is_some_and(|track| action(&track))
+    }));
+    result.unwrap_or(false).into()
+}
+
 #[no_mangle]
-pub extern "C" fn qua_unity_hrtf_create(sample_rate: u32) -> u64 {
+pub extern "C" fn qua_unity_audio_create(sample_rate: u32) -> u64 {
     let result = catch_unwind(AssertUnwindSafe(|| {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let proc = Arc::new(Mutex::new(quajs_audio_hrtf::HrtfProcessor::new(
-            sample_rate.max(8_000),
-        )));
-        let mut map = HRTF_PROCESSORS.lock().unwrap_or_else(|e| e.into_inner());
-        map.insert(id, proc);
+        let track = Arc::new(AudioTrack::new(sample_rate.max(8_000)));
+        let mut tracks = AUDIO_TRACKS.write().unwrap_or_else(|e| e.into_inner());
+        tracks.insert(id, track);
         id
     }));
     result.unwrap_or(0)
 }
 
-/// Update HRTF spatial (`16` f64 values) and listener (`9` f64 values) parameters from the main thread.
+/// Place the source and the listener, in the layouts of `SpatialParams::from_packed` and
+/// `ListenerParams::from_packed`.
 ///
 /// # Safety
-/// `spatial_ptr` must be valid for reads of `spatial_len` (`>= 16`) `f64` elements and
-/// `listener_ptr` must be valid for reads of `listener_len` (`>= 9`) `f64` elements.
+/// `spatial` and `listener` must be valid for reads of as many `f64` elements as their lengths.
 #[no_mangle]
-pub unsafe extern "C" fn qua_unity_hrtf_update(
+pub unsafe extern "C" fn qua_unity_audio_place(
     handle: u64,
-    spatial_ptr: *const f64,
+    spatial: *const f64,
     spatial_len: usize,
-    listener_ptr: *const f64,
+    listener: *const f64,
     listener_len: usize,
 ) -> i32 {
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        if handle == 0
-            || spatial_ptr.is_null()
-            || spatial_len < 16
-            || listener_ptr.is_null()
-            || listener_len < 9
-        {
-            return 0;
-        }
-        let sp = unsafe { std::slice::from_raw_parts(spatial_ptr, 16) };
-        let ls = unsafe { std::slice::from_raw_parts(listener_ptr, 9) };
-        if !sp.iter().all(|v| v.is_finite()) || !ls.iter().all(|v| v.is_finite()) {
-            return 0;
-        }
-        let entry = {
-            let map = HRTF_PROCESSORS.lock().unwrap_or_else(|e| e.into_inner());
-            map.get(&handle).cloned()
+    if spatial.is_null() || listener.is_null() {
+        return 0;
+    }
+    let spatial = unsafe { std::slice::from_raw_parts(spatial, spatial_len) };
+    let listener = unsafe { std::slice::from_raw_parts(listener, listener_len) };
+    with_audio_track(handle, |track| {
+        let (Some(spatial), Some(listener)) = (
+            SpatialParams::from_packed(spatial),
+            ListenerParams::from_packed(listener),
+        ) else {
+            return false;
         };
-        let Some(proc_arc) = entry else {
-            return 0;
-        };
-        let spatial = quajs_audio_hrtf::SpatialParams {
-            enabled: sp[0] > 0.5,
-            panning_model: if sp[1] > 0.5 {
-                quajs_audio_hrtf::PanningModel::EqualPower
-            } else {
-                quajs_audio_hrtf::PanningModel::Hrtf
-            },
-            distance_model: match sp[2] as i32 {
-                0 => quajs_audio_hrtf::DistanceModel::Linear,
-                2 => quajs_audio_hrtf::DistanceModel::Exponential,
-                _ => quajs_audio_hrtf::DistanceModel::Inverse,
-            },
-            position: [sp[3], sp[4], sp[5]],
-            orientation: [sp[6], sp[7], sp[8]],
-            ref_distance: sp[9].max(0.001),
-            max_distance: sp[10].max(sp[9].max(0.001)),
-            rolloff_factor: sp[11].max(0.0),
-            cone_inner_angle: sp[12].clamp(0.0, 360.0),
-            cone_outer_angle: sp[13].clamp(0.0, 360.0),
-            cone_outer_gain: sp[14].clamp(0.0, 1.0),
-            baked_binaural: sp[15] > 0.5,
-        };
-        let listener = quajs_audio_hrtf::ListenerParams {
-            position: [ls[0], ls[1], ls[2]],
-            forward: [ls[3], ls[4], ls[5]],
-            up: [ls[6], ls[7], ls[8]],
-        };
-        let mut proc = proc_arc.lock().unwrap_or_else(|e| e.into_inner());
-        proc.update(spatial, listener);
-        1
-    }));
-    result.unwrap_or(0)
+        let mut settings = track.settings();
+        (settings.spatial, settings.listener) = (spatial, listener);
+        true
+    })
 }
 
-/// Process interleaved audio in-place (Unity `OnAudioFilterRead`, stereo output on channels 0 & 1).
+/// Set all effects, in the layout of `TrackEffect::from_packed`.
+///
+/// # Safety
+/// `effects` must be valid for reads of `len` `f64` elements.
+#[no_mangle]
+pub unsafe extern "C" fn qua_unity_audio_effects(
+    handle: u64,
+    effects: *const f64,
+    len: usize,
+) -> i32 {
+    if effects.is_null() {
+        return 0;
+    }
+    let effects = unsafe { std::slice::from_raw_parts(effects, len) };
+    with_audio_track(handle, |track| {
+        let Some((seed, effects)) = TrackEffect::from_packed(effects) else {
+            return false;
+        };
+        track.effects.sync(seed, effects, 1.0);
+        true
+    })
+}
+
+/// The volume behind the effects.
+#[no_mangle]
+pub extern "C" fn qua_unity_audio_gain(handle: u64, gain: f32) -> i32 {
+    with_audio_track(handle, |track| {
+        if !gain.is_finite() {
+            return false;
+        }
+        track.settings().gain = gain.max(0.0);
+        true
+    })
+}
+
+/// Process interleaved samples in place, from the audio thread (`OnAudioFilterRead`).
 ///
 /// # Safety
 /// `data` must be valid for reads and writes of `sample_count` contiguous `f32` elements.
 #[no_mangle]
-pub unsafe extern "C" fn qua_unity_hrtf_process_interleaved(
+pub unsafe extern "C" fn qua_unity_audio_process(
     handle: u64,
     data: *mut f32,
     sample_count: usize,
     channels: u32,
 ) -> i32 {
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        if handle == 0 || data.is_null() || sample_count == 0 || channels < 2 {
-            return 0;
-        }
-        let entry = {
-            let Ok(map) = HRTF_PROCESSORS.try_lock() else {
-                return 0;
-            };
-            map.get(&handle).cloned()
-        };
-        let Some(proc_arc) = entry else {
-            return 0;
-        };
-        let Ok(mut proc) = proc_arc.try_lock() else {
-            return 0;
-        };
-        if !proc.is_active() {
-            return 1;
-        }
-        let samples = unsafe { std::slice::from_raw_parts_mut(data, sample_count) };
-        let ch = channels as usize;
-        if ch == 2 {
-            proc.process_interleaved_stereo(samples);
-        } else {
-            for frame in samples.chunks_exact_mut(ch) {
-                let [l, r] = proc.process_frame(frame[0], frame[1]);
-                frame[0] = l;
-                frame[1] = r;
-                for extra in &mut frame[2..] {
-                    *extra = 0.0;
-                }
-            }
-        }
-        1
-    }));
-    result.unwrap_or(0)
+    if data.is_null() || channels == 0 {
+        return 0;
+    }
+    let samples = unsafe { std::slice::from_raw_parts_mut(data, sample_count) };
+    with_audio_track(handle, |track| {
+        track.process(samples, channels as usize);
+        true
+    })
+}
+
+/// Forget the sound so far, after a seek or a stop.
+#[no_mangle]
+pub extern "C" fn qua_unity_audio_reset(handle: u64) -> i32 {
+    with_audio_track(handle, |track| {
+        track.settings().reset = true;
+        true
+    })
 }
 
 #[no_mangle]
-pub extern "C" fn qua_unity_hrtf_reset(handle: u64) -> i32 {
+pub extern "C" fn qua_unity_audio_destroy(handle: u64) -> i32 {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let entry = {
-            let map = HRTF_PROCESSORS.lock().unwrap_or_else(|e| e.into_inner());
-            map.get(&handle).cloned()
-        };
-        let Some(proc_arc) = entry else {
-            return 0;
-        };
-        let mut proc = proc_arc.lock().unwrap_or_else(|e| e.into_inner());
-        proc.reset();
-        1
+        let mut tracks = AUDIO_TRACKS.write().unwrap_or_else(|e| e.into_inner());
+        let track = tracks.remove(&handle);
+        drop(tracks);
+        track.is_some()
     }));
-    result.unwrap_or(0)
-}
-
-#[no_mangle]
-pub extern "C" fn qua_unity_hrtf_destroy(handle: u64) -> i32 {
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        let mut map = HRTF_PROCESSORS.lock().unwrap_or_else(|e| e.into_inner());
-        i32::from(map.remove(&handle).is_some())
-    }));
-    result.unwrap_or(0)
+    result.unwrap_or(false).into()
 }
 
 #[cfg(test)]
@@ -700,68 +764,106 @@ mod tests {
         );
     }
 
-    #[test]
-    fn hrtf_c_abi_renders_binaural_ild_across_threads() {
-        let handle = qua_unity_hrtf_create(48_000);
-        assert_ne!(handle, 0);
-        let spatial = [
-            1.0, 0.0, 1.0, // enabled, hrtf, inverse
-            -1.0, 0.0, 0.0, // hard left
-            0.0, 0.0, 1.0, // orientation
-            1.0, 10_000.0, 1.0, // ref/max/rolloff
-            360.0, 360.0, 0.0, // cone
-            0.0, // not baked
-        ];
-        let listener = [0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0];
-        assert_eq!(
-            unsafe {
-                qua_unity_hrtf_update(
-                    handle,
-                    spatial.as_ptr(),
-                    spatial.len(),
-                    listener.as_ptr(),
-                    listener.len(),
-                )
-            },
-            1
-        );
-        let mut stereo: Vec<f32> = (0..4096)
+    const LISTENER: [f64; 9] = [0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0];
+
+    fn process(track: u64, samples: &mut [f32], channels: u32) {
+        let done = unsafe {
+            qua_unity_audio_process(track, samples.as_mut_ptr(), samples.len(), channels)
+        };
+        assert_eq!(done, 1);
+    }
+
+    /// A tone of 3.2 kHz on the first two of `channels` speakers.
+    fn tone(frames: usize, channels: usize) -> Vec<f32> {
+        (0..frames)
             .flat_map(|i| {
-                let s = (std::f32::consts::TAU * 3200.0 * (i as f32 / 48_000.0)).sin() * 0.5;
-                [s, s]
+                let sample = (std::f32::consts::TAU * 3200.0 * i as f32 / 48_000.0).sin() * 0.5;
+                (0..channels).map(move |channel| if channel < 2 { sample } else { 0.1 })
             })
-            .collect();
-        let ok = std::thread::spawn(move || {
-            let res = unsafe {
-                qua_unity_hrtf_process_interleaved(handle, stereo.as_mut_ptr(), stereo.len(), 2)
-            };
-            let el: f64 = stereo
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .skip(256)
-                .map(|f| f64::from(f[0]).powi(2))
-                .sum();
-            let er: f64 = stereo
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .skip(256)
-                .map(|f| f64::from(f[1]).powi(2))
-                .sum();
-            (res, el, er)
+            .collect()
+    }
+
+    /// Loudest sample of one channel, after the first 0.1 s.
+    fn level(samples: &[f32], channels: usize, channel: usize) -> f32 {
+        samples
+            .chunks_exact(channels)
+            .skip(4800)
+            .fold(0.0, |level, frame| level.max(frame[channel].abs()))
+    }
+
+    #[test]
+    fn tracks_are_placed_on_the_audio_thread() {
+        let track = qua_unity_audio_create(48_000);
+        assert_ne!(track, 0);
+        let mut spatial = [0.0; 20];
+        spatial[..3].copy_from_slice(&[1.0, 0.0, 1.0]); // enabled, hrtf, inverse
+        spatial[3] = -1.0; // hard left
+        spatial[8] = 1.0; // orientation
+        spatial[9..14].copy_from_slice(&[1.0, 10_000.0, 1.0, 360.0, 360.0]); // distance, cone
+        spatial[16..].copy_from_slice(&[26.0, 1_900.0, 0.35, 0.6]); // hall
+        let place = |len| unsafe {
+            qua_unity_audio_place(track, spatial.as_ptr(), len, LISTENER.as_ptr(), 9)
+        };
+        assert_eq!(place(20), 1);
+        assert_eq!(place(16), 0, "a caller with an older layout is refused");
+        let (left, right) = std::thread::spawn(move || {
+            let mut samples = tone(9600, 2);
+            process(track, &mut samples, 2);
+            (level(&samples, 2, 0), level(&samples, 2, 1))
         })
         .join()
         .unwrap();
-        assert_eq!(ok.0, 1);
+        assert!(left > right * 1.4, "{left} {right}");
+        let mut silence = vec![0.0; 9_600];
+        process(track, &mut silence, 2);
         assert!(
-            ok.1 > ok.2 * 2.0,
-            "Unity HRTF C ABI must steer left energy: L={} R={}",
-            ok.1,
-            ok.2
+            silence.iter().any(|sample| sample.abs() > 1e-3),
+            "the hall rings on"
         );
-        assert_eq!(qua_unity_hrtf_reset(handle), 1);
-        assert_eq!(qua_unity_hrtf_destroy(handle), 1);
-        assert_eq!(qua_unity_hrtf_destroy(handle), 0);
+        assert_eq!(qua_unity_audio_reset(track), 1);
+        silence.fill(0.0);
+        process(track, &mut silence, 2);
+        assert!(silence.iter().all(|sample| *sample == 0.0));
+        assert_eq!(qua_unity_audio_destroy(track), 1);
+        assert_eq!(qua_unity_audio_destroy(track), 0);
+    }
+
+    #[test]
+    fn effects_run_before_the_volume_on_any_number_of_speakers() {
+        // One effect with one step, a drive (8) of 24 dB, in the layout of `TrackEffect::from_packed`.
+        let drive: [f64; 12] = [7.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 8.0, -1.0, 24.0];
+        let drive = [&drive[..], &[24.0]].concat();
+        for channels in [1, 2, 6] {
+            let track = qua_unity_audio_create(48_000);
+            let play = |samples: &mut [f32]| process(track, samples, channels as u32);
+            let mut clean = tone(9600, channels);
+            play(&mut clean);
+            assert_eq!(clean, tone(9600, channels), "nothing is set yet");
+
+            let set = |numbers: &[f64]| unsafe {
+                qua_unity_audio_effects(track, numbers.as_ptr(), numbers.len())
+            };
+            assert_eq!(set(&drive), 1);
+            assert_eq!(set(&drive[..12]), 0);
+            let mut loud = tone(9600, channels);
+            play(&mut loud);
+            assert_eq!(qua_unity_audio_gain(track, 0.1), 1);
+            assert_eq!(qua_unity_audio_gain(track, f32::NAN), 0);
+            let mut quiet = tone(9600, channels);
+            play(&mut quiet);
+            // Before the effect, a tenth of the volume would leave the drive almost clean.
+            let (loud, quiet) = (level(&loud, channels, 0), level(&quiet, channels, 0));
+            assert!((0.05..0.1).contains(&loud), "the drive limits it: {loud}");
+            assert!((quiet * 10.0 - loud).abs() < 0.01, "{quiet} {loud}");
+
+            assert_eq!(set(&[7.0, 0.0]), 1);
+            assert_eq!(qua_unity_audio_gain(track, 1.0), 1);
+            play(&mut tone(9600, channels));
+            let mut after = tone(9600, channels);
+            play(&mut after);
+            let source = level(&tone(9600, channels), channels, 0);
+            assert!((level(&after, channels, 0) - source).abs() < 0.001);
+            assert_eq!(qua_unity_audio_destroy(track), 1);
+        }
     }
 }

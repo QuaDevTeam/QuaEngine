@@ -14,6 +14,7 @@ pnpm --dir demo build:godot
 pnpm --dir demo run:godot
 pnpm --dir demo edit:godot
 pnpm --dir demo test:godot:native
+pnpm --dir demo test:godot:audio
 pnpm --dir demo test:godot:package
 ```
 
@@ -59,7 +60,7 @@ QUI 下拉选择器会打开带主题样式的选项列表，支持指针点选�
 | 布局       | 共享逻辑舞台、固定宽高比适配、黑边留白（letterboxing）、逻辑坐标命中测试                                                                                                                                                                          |
 | 图像与字体 | PNG/WebP/JPEG 字节流、TTF/OTF 字体、CJK 行高修正                                                                                                                                                                                                  |
 | 视频       | 来自 QPK 资源包的 Theora/Ogg；临时解码文件；支持循环、静音、倍速与跳转                                                                                                                                                                            |
-| 音频       | WAV/MP3/Ogg Vorbis；总线、增益、淡入淡出、自动化控制、原生循环、倍速、暂停/跳转                                                                                                                                                                   |
+| 音频       | WAV/MP3/Ogg Vorbis；总线、增益、淡入淡出、自动化控制、原生循环、倍速、暂停/跳转；所有格式都支持带房间的空间定位与实时音效                                                                                                                         |
 | UI         | 共享 QUI/QSS、`<Embed>` 宿主插槽（在 `host.gd` 中通过 `register_embed(key, target)` / `unregister_embed(key)` 注册，`Callable` 工厂或 `Node`，按 `src -> nodeId -> type` 查找，支持运行时原地重挂载）、打字机对话、选项、菜单/设置/回看/画廊/成就 |
 | 动态 2D    | 可选的 Live2D（`presentLive2D`）与 Spine（`presentSpine`）场景宿主能力，由对应的 GDExtension/宿主适配器提供支持                                                                                                                                   |
 | 截图捕获   | PNG/JPEG/WebP、裁剪与降采样输出、存档预览管线                                                                                                                                                                                                     |
@@ -72,7 +73,7 @@ QUI 下拉选择器会打开带主题样式的选项列表，支持指针点选�
 
 ## 验证与测试证据
 
-`test:godot:native` 会拉起真实的 Godot 渲染器，并验证从生成的 QPK 字节流中提取的媒体测试样本。JSON/PNG 验证产物保存在 `demo/.generated/godot-native-smoke`，它独立于 TypeScript 契约测试与操作系统级产品交互验证。
+`test:godot:native` 会拉起真实的 Godot 渲染器，并验证从生成的 QPK 字节流中提取的媒体测试样本。JSON/PNG 验证产物保存在 `demo/.generated/godot-native-smoke`，它独立于 TypeScript 契约测试与操作系统级产品交互验证。`test:godot:audio` 在无窗口的引擎中检查房间与实时音效。
 
 同一套测试样本还会校验 CJK 字体度量、Promise 链的让出与完成行为，以及仅在测试时关闭垂直同步（VSync）下 30/60/120 FPS 的实际绘制帧数。正常游玩仍受显示器刷新率与 VSync 上限约束。调试快照会包含当前 VSync 模式与屏幕刷新率。实际剧情的性能应与这套小型测试样本分开测量。
 

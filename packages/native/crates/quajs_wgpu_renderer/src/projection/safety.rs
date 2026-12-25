@@ -229,6 +229,7 @@ fn is_safe_native_ui_gradient(
 
 pub(crate) fn is_safe_native_audio_track_numbers(track: &AudioTrackProjection) -> bool {
     crate::projection::audio_processing::valid_audio_processing(&track.processing)
+        && crate::projection::audio_effects::valid_audio_effects(&track.effects)
         && track
             .spatial
             .as_ref()

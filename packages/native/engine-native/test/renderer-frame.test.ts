@@ -409,6 +409,46 @@ describe('native renderer frame serialization', () => {
     expect(view.ui.overlays.settings.zIndex).toBe(10)
   })
 
+  it('gives each spatial track its share of the scene room', () => {
+    const track = (id: string, spatial?: Record<string, unknown>) => ({ id, assetKey: `${id}.ogg`, state: 'playing', spatial })
+    const near = { mode: 'polar', azimuthDeg: 30, distance: 2 }
+    const rooms = (audio: Record<string, unknown>) => {
+      const frame = createNativeRendererJsonFrameInput({ plugins: { audio: {
+        room: { sizeMeters: 26, decayMs: 1900, damping: 0.35, level: 0.6 },
+        sfx: [track('flat'), track('near', near), track('half', { ...near, roomSend: 0.5 }), track('dry', { ...near, roomSend: 0 })],
+        ...audio,
+      } } })
+      return (frame.view.audio as any).tracks.map((item: any) => item.spatial?.room)
+    }
+    const hall = { sizeMeters: 26, decayMs: 1900, damping: 0.35, level: 0.6 }
+    expect(rooms({})).toEqual([undefined, hall, { ...hall, level: 0.3 }, undefined])
+    expect(rooms({ room: undefined })).toEqual([undefined, undefined, undefined, undefined])
+    expect(rooms({ spatialOutputProfile: 'off' })).toEqual([undefined, undefined, undefined, undefined])
+  })
+
+  it('gives each live effect its own curves and leaves unknown curves out of the stages', () => {
+    const curve = { points: [{ at: 0, value: 0 }, { at: 800, value: 1 }] }
+    const signal = { name: 'signal', steps: [{ type: 'dropout', amount: '$weak' }], ranges: { weak: [0, 1] }, params: { amount: 1, weak: 0.2 }, inputDb: 0, levelDb: 3 }
+    const phone = { name: 'phone', steps: [{ type: 'lowpass', frequency: 3400 }], ranges: {}, params: { amount: 1 }, inputDb: 0, levelDb: 0 }
+    const automate = (propertyPath: string) => ({ target: 'line', propertyPath, curve })
+    const frame = createNativeRendererJsonFrameInput({ plugins: { audio: {
+      voices: [{
+        id: 'line',
+        assetKey: 'line.ogg',
+        state: 'playing',
+        effects: [signal, phone],
+        automation: [automate('gainDb'), automate('effects.signal.weak'), automate('spatial.azimuthDeg')],
+      }, { id: 'plain', assetKey: 'plain.ogg', state: 'playing', effects: [] }],
+    } } })
+    const [line, plain] = (frame.view.audio as any).tracks
+    expect(line.processing[0].automation.map((item: any) => item.propertyPath)).toEqual(['gainDb'])
+    expect(line.effects).toEqual([
+      { ...signal, automation: [{ target: 'line', propertyPath: 'weak', curve }] },
+      phone,
+    ])
+    expect(plain).not.toHaveProperty('effects')
+  })
+
   it('passes engine-owned audio plugin projections to native JSON', () => {
     const frame = createNativeRendererJsonFrameInput({
       plugins: {

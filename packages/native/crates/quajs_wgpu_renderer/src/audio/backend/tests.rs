@@ -113,6 +113,7 @@ fn track(id: &str, asset_name: &str) -> AudioBackendTrackState {
         seek_ms: None,
         offset_ms: None,
         processing: Vec::new(),
+        effects: Vec::new(),
         spatial: None,
         listener: None,
         package_candidates: ["runtime.audio"].into_iter().map(String::from).collect(),

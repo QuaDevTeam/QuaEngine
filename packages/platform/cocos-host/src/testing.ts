@@ -612,6 +612,7 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
       audioEq: true,
       audioSpatial: true,
       audioHrtf: true,
+      audioRoom: true,
       audioPlaybackRate: true,
       audioGainAboveUnity: true,
       capture: true,

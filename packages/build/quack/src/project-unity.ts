@@ -152,14 +152,17 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
     await writeSceneVmNotices(vm, hostPackage, join(packageDir, 'THIRD-PARTY-NOTICES.md'))
     await mkdir(join(packageDir, 'Native~'), { recursive: true })
     await vendorStandaloneQualixCrate(resolve(hostPackage, '../../qualix/crates/qualix'), join(packageDir, 'Native~/vendor/qualix'))
-    await mkdir(join(packageDir, 'Native~/vendor/quajs_audio_hrtf'), { recursive: true })
-    for (const file of ['Cargo.toml', 'src']) await cp(resolve(hostPackage, '../../native/crates/quajs_audio_hrtf', file), join(packageDir, 'Native~/vendor/quajs_audio_hrtf', file), { recursive: true })
+    for (const crate of ['quajs_audio_effects', 'quajs_audio_hrtf']) {
+      await mkdir(join(packageDir, 'Native~/vendor', crate), { recursive: true })
+      for (const file of ['Cargo.toml', 'src'])
+        await cp(resolve(hostPackage, '../../native/crates', crate, file), join(packageDir, 'Native~/vendor', crate, file), { recursive: true })
+    }
     for (const file of ['Cargo.toml', 'Cargo.lock', 'src']) await cp(join(hostPackage, 'runtime', file), join(packageDir, 'Native~', file), { recursive: true })
     const unityCargoToml = await readFile(join(packageDir, 'Native~/Cargo.toml'), 'utf8')
     await writeFile(
       join(packageDir, 'Native~/Cargo.toml'),
       unityCargoToml
-        .replace('../../../native/crates/quajs_audio_hrtf', 'vendor/quajs_audio_hrtf')
+        .replaceAll('../../../native/crates/', 'vendor/')
         .replaceAll('../../../qualix/crates/qualix', 'vendor/qualix'),
     )
     await vendorSceneVm(vm, hostPackage, join(packageDir, 'Native~'))

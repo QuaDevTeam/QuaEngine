@@ -1716,6 +1716,71 @@ describe('@quajs/renderer-cocos', () => {
     await renderer.destroy()
   })
 
+  it('hands the scene room to spatial tracks and warns once when the host has none', async () => {
+    for (const audioRoom of [true, undefined]) {
+      const host = createFakeCocosHost()
+      host.capabilities = { ...host.capabilities, audioRoom }
+      const warn = host.runtime.warn = vi.fn()
+      const track = (id: string, spatial?: Record<string, unknown>) => ({ id, kind: 'sfx', assetKey: `${id}.ogg`, state: 'playing', spatial })
+      const renderer = new QuaCocosRendererController({
+        host,
+        pipeline: new Pipeline(),
+        assets: createFakeAssets(),
+        initialView: createView({
+          plugins: {
+            audio: {
+              revision: 1,
+              unlocked: true,
+              buses: { master: {}, bgm: {}, voice: {}, sfx: {}, ambient: {} },
+              room: { sizeMeters: 14, decayMs: 950, damping: 0.25, level: 0.5 },
+              voices: [],
+              sfx: [track('flat'), track('left', { mode: 'polar', azimuthDeg: -40 }), track('right', { mode: 'polar', azimuthDeg: 40, roomSend: 0.5 })],
+              ambients: [],
+            },
+          },
+        }),
+        plugins: createVisualNovelCocosRendererPlugins({ input: false }),
+      })
+      await renderer.start()
+      await waitForEventually(() => host.audioHandlesById.size === 3)
+      expect([...host.audioHandlesById.values()].map(handle => handle.spatial?.room?.level)).toEqual([undefined, 0.5, 0.25])
+      const roomWarnings = warn.mock.calls.filter(([message]) => message.includes('room acoustics'))
+      expect(roomWarnings).toHaveLength(audioRoom ? 0 : 1)
+      await renderer.destroy()
+    }
+  })
+
+  it('plays tracks with live effects clean and warns once', async () => {
+    const host = createFakeCocosHost()
+    const warn = host.runtime.warn = vi.fn()
+    const effects = [{ name: 'phone', steps: [{ type: 'lowpass', frequency: 3400 }], ranges: {}, params: { amount: 1 }, inputDb: 0, levelDb: 0 }]
+    const automation = [{ target: 'left', propertyPath: 'effects.phone.amount', curve: { points: [{ at: 0, value: 0 }, { at: 500, value: 1 }] } }]
+    const track = (id: string) => ({ id, kind: 'voice', assetKey: `${id}.ogg`, state: 'playing', effects, automation })
+    const renderer = new QuaCocosRendererController({
+      host,
+      pipeline: new Pipeline(),
+      assets: createFakeAssets(),
+      initialView: createView({
+        plugins: {
+          audio: {
+            revision: 1,
+            unlocked: true,
+            buses: { master: {}, bgm: {}, voice: {}, sfx: {}, ambient: {} },
+            voices: [track('left'), track('right')],
+            sfx: [],
+            ambients: [],
+          },
+        },
+      }),
+      plugins: createVisualNovelCocosRendererPlugins({ input: false }),
+    })
+    await renderer.start()
+    await waitForEventually(() => host.audioHandlesById.size === 2)
+    expect([...host.audioHandlesById.values()].map(handle => handle.volume)).toEqual([1, 1])
+    expect(warn.mock.calls.filter(([message]) => message.includes('live audio effects'))).toHaveLength(1)
+    await renderer.destroy()
+  })
+
   it('warns when Cocos audio seek is projected without host support', async () => {
     const host = createFakeCocosHost()
     const warnings: unknown[] = []

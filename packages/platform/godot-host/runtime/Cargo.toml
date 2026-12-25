@@ -15,6 +15,7 @@ hermes = [ "quajs_scene_vm/hermes" ]
 
 [dependencies]
 godot = { version = "=0.5.5", default-features = false, features = [ "api-4-7" ] }
+quajs_audio_effects = { path = "../../../native/crates/quajs_audio_effects" }
 quajs_audio_hrtf = { path = "../../../native/crates/quajs_audio_hrtf" }
 quaaudio = { path = "../../../quaaudio/native" }
 qualix = { path = "../../../qualix/crates/qualix", default-features = false }
@@ -23,6 +24,13 @@ quajs_scene_vm = { path = "../../scene-runtime/native", default-features = false
 # The C interpreter is runtime infrastructure, not application debug code.
 # Keep symbols/assertions while avoiding an -O0 VM in editor/debug projects.
 [profile.dev.package.rquickjs-sys]
+opt-level = 3
+
+# Without optimization, processing the sound of a few tracks takes most of a frame.
+[profile.dev.package.quajs_audio_effects]
+opt-level = 3
+
+[profile.dev.package.quajs_audio_hrtf]
 opt-level = 3
 
 [workspace]

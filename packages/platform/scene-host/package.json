@@ -38,6 +38,8 @@
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@quajs/audio-effects": "workspace:*"
+  },
   "devDependencies": {}
 }

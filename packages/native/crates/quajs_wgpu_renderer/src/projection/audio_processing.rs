@@ -1,5 +1,6 @@
 use super::audio::{
-    AudioListenerProjection, AudioProcessingStageProjection, AudioSpatialProjection,
+    AudioAutomationCurveProjection, AudioListenerProjection, AudioProcessingStageProjection,
+    AudioSpatialProjection,
 };
 
 pub fn valid_audio_spatial(spatial: &AudioSpatialProjection) -> bool {
@@ -20,6 +21,12 @@ pub fn valid_audio_spatial(spatial: &AudioSpatialProjection) -> bool {
         && range(spatial.cone_inner_angle, 0.0, 360.0)
         && range(spatial.cone_outer_angle, 0.0, 360.0)
         && range(spatial.cone_outer_gain, 0.0, 1.0)
+        && spatial.room.as_ref().is_none_or(|room| {
+            range(room.size_meters, 1.0, 60.0)
+                && range(room.decay_ms, 50.0, 8_000.0)
+                && range(room.damping, 0.0, 1.0)
+                && range(room.level, 0.0, 1.0)
+        })
 }
 
 pub fn valid_audio_listener(listener: &AudioListenerProjection) -> bool {
@@ -79,21 +86,29 @@ pub fn valid_audio_processing(stages: &[AudioProcessingStageProjection]) -> bool
                     let Some((min, max)) = limits else {
                         return false;
                     };
-                    let points = &item.curve.points;
-                    !points.is_empty()
-                        && points.len() <= 1024
-                        && points.iter().all(|p| {
-                            range(p.at, 0.0, 86_400_000.0)
-                                && range(p.value, min, max)
-                                && p.easing.as_ref().is_none_or(|s| s.len() <= 128)
-                        })
-                        && points.windows(2).all(|p| p[0].at < p[1].at)
-                        && item
-                            .curve
-                            .duration
-                            .is_none_or(|v| range(v, points.last().unwrap().at, 86_400_000.0))
+                    valid_audio_curve(&item.curve, min, max)
                 })
         })
+}
+
+pub(super) fn valid_audio_curve(
+    curve: &AudioAutomationCurveProjection,
+    min: f64,
+    max: f64,
+) -> bool {
+    let points = &curve.points;
+    points.last().is_some_and(|last| {
+        points.len() <= 1024
+            && points.iter().all(|p| {
+                range(p.at, 0.0, 86_400_000.0)
+                    && range(p.value, min, max)
+                    && p.easing.as_ref().is_none_or(|s| s.len() <= 128)
+            })
+            && points.windows(2).all(|p| p[0].at < p[1].at)
+            && curve
+                .duration
+                .is_none_or(|v| range(v, last.at, 86_400_000.0))
+    })
 }
 
 pub fn eq_property(path: &str) -> Option<(usize, &str)> {

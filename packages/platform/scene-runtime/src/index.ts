@@ -8,6 +8,7 @@ import type {
 } from '@quajs/scene-host'
 import type { SceneScriptBridge } from './bridge'
 import type { SceneTickListener } from './globals'
+import { packAudioLiveEffects } from '@quajs/audio-effects'
 import { callSceneHost } from './bridge'
 
 export type { SceneScriptBridge } from './bridge'
@@ -296,6 +297,7 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
           setLoop: value => action('audio_loop', value),
           setPlaybackRate: value => action('audio_rate', value),
           setSpatial: value => action('audio_spatial', value ?? null),
+          setEffects: (effects, trackId) => action('audio_effects', packAudioLiveEffects(trackId, effects)),
           seek: value => action('audio_seek', value),
           getPosition: () => disposed ? undefined : call<number>('audio_position', { id }),
           onEnded(listener) {

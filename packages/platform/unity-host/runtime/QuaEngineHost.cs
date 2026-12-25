@@ -47,27 +47,33 @@ namespace QuaEngine.Unity
         sealed class AudioHandle
         {
             internal AudioSource source;
-            internal QuaSpatialAudioFilter hrtfFilter;
+            internal QuaAudioFilter filter;
             internal double[] spatialParams;
             internal string bus;
             internal float volume;
             internal bool playing, paused;
             internal double endsAt;
         }
-        sealed class QuaSpatialAudioFilter : MonoBehaviour
+        /// Runs the effects, the volume and the placement of a track behind its source.
+        sealed class QuaAudioFilter : MonoBehaviour
         {
-            internal ulong hrtfHandle;
+            internal ulong track;
+            volatile bool released;
             void OnAudioFilterRead(float[] data, int channels)
             {
-                ulong h = hrtfHandle;
-                if (h != 0) NativeVm.ProcessHrtf(h, data, channels);
+                ulong current = track;
+                // The source itself is at full volume.
+                if (released) Array.Clear(data, 0, data.Length);
+                else if (current != 0) NativeVm.ProcessAudio(current, data, channels);
             }
-            void OnDestroy()
+            internal void Release()
             {
-                ulong h = hrtfHandle;
-                hrtfHandle = 0;
-                if (h != 0) NativeVm.DestroyHrtf(h);
+                ulong current = track;
+                released = true;
+                track = 0;
+                if (current != 0) NativeVm.DestroyAudioTrack(current);
             }
+            void OnDestroy() => Release();
         }
         sealed class MountedEmbed
         {
@@ -422,7 +428,7 @@ namespace QuaEngine.Unity
                     var directory = StoragePath(args.Value<string>("path")); var list = new JArray();
                     if (Directory.Exists(directory)) foreach (var file in Directory.GetFiles(directory)) { var info = new FileInfo(file); list.Add(new JObject { ["path"] = file.Substring(storageRoot.Length + 1).Replace('\\', '/'), ["size"] = info.Length, ["mtime"] = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds() }); }
                     return list;
-                case "audio_create": case "audio_play": case "audio_pause": case "audio_stop": case "audio_volume": case "audio_loop": case "audio_rate": case "audio_seek": case "audio_position": case "audio_dispose": case "audio_bus_volume": case "audio_spatial": case "audio_listener": return AudioCall(method, args);
+                case "audio_create": case "audio_play": case "audio_pause": case "audio_stop": case "audio_volume": case "audio_loop": case "audio_rate": case "audio_seek": case "audio_position": case "audio_dispose": case "audio_bus_volume": case "audio_spatial": case "audio_effects": case "audio_listener": return AudioCall(method, args);
                 case "live2d_mount": case "live2d_update": case "live2d_motion": case "live2d_dispose":
                 case "spine_mount": case "spine_update": case "spine_dispose":
                 case "embed_mount": case "embed_update": case "embed_dispose":
@@ -547,8 +553,8 @@ namespace QuaEngine.Unity
                 audioListener[8] = l != null ? ProjectionNode.Number(l, "upZ", 0) : 0;
                 foreach (var item in audio.Values)
                 {
-                    if (item.hrtfFilter && item.hrtfFilter.hrtfHandle != 0 && item.spatialParams != null)
-                        NativeVm.UpdateHrtf(item.hrtfFilter.hrtfHandle, item.spatialParams, audioListener);
+                    if (item.filter && item.spatialParams != null)
+                        NativeVm.PlaceAudioTrack(item.filter.track, item.spatialParams, audioListener);
                 }
                 return null;
             }
@@ -572,16 +578,22 @@ namespace QuaEngine.Unity
             {
                 case "audio_play": if (handle.paused) itemSource.UnPause(); else if (!handle.playing) itemSource.Play(); handle.paused = false; handle.playing = true; break;
                 case "audio_pause": itemSource.Pause(); handle.playing = false; handle.paused = true; break;
-                case "audio_stop": itemSource.Stop(); handle.playing = false; handle.paused = false; if (handle.hrtfFilter) NativeVm.ResetHrtf(handle.hrtfFilter.hrtfHandle); break;
+                case "audio_stop": itemSource.Stop(); handle.playing = false; handle.paused = false; if (handle.filter) NativeVm.ResetAudioTrack(handle.filter.track); break;
                 case "audio_volume": handle.volume = args.Value<float>("value"); ApplyVolume(handle); break;
                 case "audio_loop": itemSource.loop = args.Value<bool>("value"); break;
                 case "audio_rate": itemSource.pitch = Math.Clamp(args.Value<float>("value"), .25f, 4); break;
-                case "audio_seek": itemSource.time = Math.Clamp(args.Value<float>("value") / 1000, 0, Math.Max(0, itemSource.clip.length - .001f)); if (handle.hrtfFilter) NativeVm.ResetHrtf(handle.hrtfFilter.hrtfHandle); break;
+                case "audio_seek": itemSource.time = Math.Clamp(args.Value<float>("value") / 1000, 0, Math.Max(0, itemSource.clip.length - .001f)); if (handle.filter) NativeVm.ResetAudioTrack(handle.filter.track); break;
                 case "audio_position": return itemSource.time * 1000;
                 case "audio_spatial": ApplyAudioSpatial(handle, args["value"] as JObject); return null;
+                case "audio_effects":
+                    // The layout of TrackEffect::from_packed in quajs_audio_effects.
+                    var effects = ((JArray)args["value"]).Select(number => (double)number).ToArray();
+                    if ((effects[1] > 0 || handle.filter) && !NativeVm.SetAudioEffects(FilterAudio(handle).track, effects))
+                        WarnOnce("audio-effects:" + id, "Unity cannot run the live effects of audio track " + id);
+                    return null;
                 case "audio_dispose":
                     itemSource.Stop();
-                    if (handle.hrtfFilter && handle.hrtfFilter.hrtfHandle != 0) { var h = handle.hrtfFilter.hrtfHandle; handle.hrtfFilter.hrtfHandle = 0; NativeVm.DestroyHrtf(h); }
+                    if (handle.filter) handle.filter.Release();
                     Destroy(itemSource.gameObject); audio.Remove(id); return null;
             }
             handle.endsAt = AudioSettings.dspTime + (itemSource.clip.length - itemSource.time) / itemSource.pitch;
@@ -593,7 +605,10 @@ namespace QuaEngine.Unity
             if (useUnitySpatializerPlugin)
             {
                 handle.source.spatialBlend = enabled ? 1f : 0f;
+                if (enabled && spatial["room"] is JObject) WarnOnce("audio-room", "The Unity spatializer plugin plays QuaEngine tracks without their room.");
                 handle.source.spatialize = enabled && (spatial.Value<string>("panningModel") ?? "hrtf") == "hrtf";
+                // Effects belong to the sound, not to the place.
+                handle.source.spatializePostEffects = true;
                 if (enabled)
                 {
                     handle.source.transform.localPosition = new Vector3(
@@ -607,7 +622,8 @@ namespace QuaEngine.Unity
             }
             handle.source.spatialBlend = 0f;
             handle.source.spatialize = false;
-            var packed = new double[16];
+            // The layout of SpatialParams::from_packed in quajs_audio_hrtf.
+            var packed = new double[20];
             if (enabled)
             {
                 string dm = spatial.Value<string>("distanceModel") ?? "inverse";
@@ -627,17 +643,35 @@ namespace QuaEngine.Unity
                 packed[13] = ProjectionNode.Number(spatial, "coneOuterAngle", 360);
                 packed[14] = ProjectionNode.Number(spatial, "coneOuterGain", 0);
                 packed[15] = 0.0;
-                if (!handle.hrtfFilter)
+                if (spatial["room"] is JObject room)
                 {
-                    handle.hrtfFilter = handle.source.gameObject.AddComponent<QuaSpatialAudioFilter>();
-                    handle.hrtfFilter.hrtfHandle = NativeVm.CreateHrtf(AudioSettings.outputSampleRate);
+                    packed[16] = ProjectionNode.Number(room, "sizeMeters", 5);
+                    packed[17] = ProjectionNode.Number(room, "decayMs", 400);
+                    packed[18] = ProjectionNode.Number(room, "damping", .5f);
+                    packed[19] = ProjectionNode.Number(room, "level", 0);
                 }
+                FilterAudio(handle);
             }
             handle.spatialParams = packed;
-            if (handle.hrtfFilter && handle.hrtfFilter.hrtfHandle != 0)
-                NativeVm.UpdateHrtf(handle.hrtfFilter.hrtfHandle, packed, audioListener);
+            if (handle.filter) NativeVm.PlaceAudioTrack(handle.filter.track, packed, audioListener);
         }
-        void ApplyVolume(AudioHandle handle) { float master = buses.TryGetValue("master", out var m) ? m : 1; float bus = handle.bus == "master" ? 1 : buses.TryGetValue(handle.bus, out var v) ? v : 1; handle.source.volume = Mathf.Clamp01(handle.volume * master * bus); }
+        QuaAudioFilter FilterAudio(AudioHandle handle)
+        {
+            if (handle.filter) return handle.filter;
+            handle.filter = handle.source.gameObject.AddComponent<QuaAudioFilter>();
+            handle.filter.track = NativeVm.CreateAudioTrack(AudioSettings.outputSampleRate);
+            ApplyVolume(handle);
+            return handle.filter;
+        }
+        void ApplyVolume(AudioHandle handle)
+        {
+            float master = buses.TryGetValue("master", out var m) ? m : 1;
+            float bus = handle.bus == "master" ? 1 : buses.TryGetValue(handle.bus, out var v) ? v : 1;
+            float volume = Mathf.Clamp01(handle.volume * master * bus);
+            // Effects come before the volume, so the filter that runs them has to set it.
+            handle.source.volume = handle.filter ? 1 : volume;
+            if (handle.filter) NativeVm.SetAudioGain(handle.filter.track, volume);
+        }
 
         JToken Hit(ProjectionNode node, Vector3 point, JObject options)
         {
@@ -717,7 +751,7 @@ namespace QuaEngine.Unity
         {
             foreach (var mountId in mountedEmbeds.Keys.ToArray()) DisposeEmbedMount(mountId);
             mountedEmbeds.Clear();
-            foreach (var item in audio.Values) { if (item.hrtfFilter && item.hrtfFilter.hrtfHandle != 0) { var h = item.hrtfFilter.hrtfHandle; item.hrtfFilter.hrtfHandle = 0; NativeVm.DestroyHrtf(h); } if (item.source) { item.source.Stop(); Destroy(item.source.gameObject); } } audio.Clear();
+            foreach (var item in audio.Values) { if (item.filter) item.filter.Release(); if (item.source) { item.source.Stop(); Destroy(item.source.gameObject); } } audio.Clear();
             foreach (var node in nodes.Values.Where(n => n && n != root).ToArray()) if (node) { node.DropGroup(true); Destroy(node.gameObject); }
             var nonOwnedClips = new HashSet<AudioClip>();
             foreach (var resource in resources.Values)

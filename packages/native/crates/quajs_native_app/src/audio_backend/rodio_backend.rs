@@ -14,7 +14,8 @@ use rodio::{
 };
 use std::sync::Arc;
 
-use super::dsp::{ProcessedSource, ProcessingControls};
+use super::dsp::{ProcessedSource, ProcessingControls, TrackTail};
+use super::effects::{sync_effects, EffectControls};
 use super::output::OutputSource;
 use super::playback::{NativeAudioPlaybackBackend, NativeAudioPlaybackDriver};
 
@@ -46,6 +47,8 @@ pub(crate) struct RodioAudioPlaybackDriver {
     sink: MixerDeviceSink,
     processing: ProcessingControls,
     players: BTreeMap<String, RodioAudioTrackRuntime>,
+    /// Tracks that are over for the engine while their echoes or room still ring.
+    ringing: Vec<Player>,
     sfx_pcm_cache: VecDeque<(SharedSfxCacheKey, SharedSfxPcmEntry)>,
 }
 
@@ -59,6 +62,27 @@ impl Debug for RodioAudioPlaybackDriver {
 }
 
 impl RodioAudioPlaybackDriver {
+    fn append_track<S: Source + Send + 'static>(
+        &self,
+        player: &Player,
+        source: S,
+        track: &AudioBackendTrackState,
+        tail: &TrackTail,
+        effects: &EffectControls,
+    ) {
+        let source = ProcessedSource::new_for_track(
+            source,
+            &track.id,
+            &track.processing,
+            self.processing.clone(),
+            tail.clone(),
+            effects.clone(),
+        );
+        // The source has told its format, and the player is still paused.
+        sync_effects(effects, &track.id, &track.effects, track.playback_rate);
+        player.append(OutputSource::new(source));
+    }
+
     fn open_default() -> Result<Self, NativeAudioBackendError> {
         let mut sink = DeviceSinkBuilder::open_default_sink().map_err(|error| {
             NativeAudioBackendError::backend_rejected(format!(
@@ -70,6 +94,7 @@ impl RodioAudioPlaybackDriver {
             sink,
             processing: ProcessingControls::default(),
             players: BTreeMap::new(),
+            ringing: Vec::new(),
             sfx_pcm_cache: VecDeque::new(),
         })
     }
@@ -115,35 +140,22 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
         self.processing
             .update_spatial(&track.id, track.spatial.as_ref(), track.listener.as_ref());
         player.pause();
-        if let Some(qaa_source) = self.try_decode_or_reuse_quaaudio_source(track, &load.bytes)? {
-            player.append(OutputSource::new(ProcessedSource::new_for_track(
-                qaa_source,
-                &track.id,
-                &track.processing,
-                self.processing.clone(),
-            )));
+        let tail = TrackTail::default();
+        let effects = EffectControls::default();
+        if let Some(source) = self.try_decode_or_reuse_quaaudio_source(track, &load.bytes)? {
+            self.append_track(&player, source, track, &tail, &effects);
         } else if track.looped {
             let source = Decoder::new_looped(Cursor::new(load.bytes.clone()))
                 .map_err(|error| format!("failed to decode looped native audio asset: {error}"))?;
-            player.append(OutputSource::new(ProcessedSource::new_for_track(
-                source,
-                &track.id,
-                &track.processing,
-                self.processing.clone(),
-            )));
+            self.append_track(&player, source, track, &tail, &effects);
         } else {
             let source = Decoder::try_from(Cursor::new(load.bytes.clone()))
                 .map_err(|error| format!("failed to decode native audio asset: {error}"))?;
-            player.append(OutputSource::new(ProcessedSource::new_for_track(
-                source,
-                &track.id,
-                &track.processing,
-                self.processing.clone(),
-            )));
+            self.append_track(&player, source, track, &tail, &effects);
         }
         Self::apply_track_seek(&player, track, true)?;
         let now_ms = current_native_audio_timestamp_ms();
-        let mut runtime = RodioAudioTrackRuntime::new(player, track, now_ms);
+        let mut runtime = RodioAudioTrackRuntime::new(player, tail, effects, track, now_ms);
         runtime.apply_player_controls(now_ms);
         self.players.insert(track.id.clone(), runtime);
         Ok(())
@@ -162,6 +174,12 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
         self.processing.update(&track.processing);
         self.processing
             .update_spatial(&track.id, track.spatial.as_ref(), track.listener.as_ref());
+        sync_effects(
+            &runtime.effects,
+            &track.id,
+            &track.effects,
+            track.playback_rate,
+        );
         let now_ms = current_native_audio_timestamp_ms();
         runtime.update_track(track, now_ms);
         runtime.apply_player_controls(now_ms);
@@ -170,14 +188,15 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
 
     fn stop_track(&mut self, track: &AudioBackendTrackState) -> Result<(), String> {
         if let Some(runtime) = self.players.get(&track.id) {
-            runtime.player.stop();
+            runtime.stop();
         }
         Ok(())
     }
 
     fn release_track(&mut self, track: &AudioBackendTrackState) -> Result<(), String> {
         if let Some(runtime) = self.players.remove(&track.id) {
-            runtime.player.stop();
+            runtime.stop();
+            self.ringing.push(runtime.player);
         }
         let ids: Vec<String> = self
             .players
@@ -198,6 +217,7 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
         for runtime in self.players.values_mut() {
             runtime.apply_player_controls(now_ms);
         }
+        self.ringing.retain(|player| !player.empty());
         let natural_finished_ids: Vec<String> = active_tracks
             .values()
             .filter(|track| {
@@ -206,7 +226,7 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
                     && self
                         .players
                         .get(&track.id)
-                        .map(|runtime| runtime.player.empty())
+                        .map(|runtime| runtime.tail.is_ringing() || runtime.player.empty())
                         .unwrap_or(false)
             })
             .map(|track| track.id.clone())
@@ -222,7 +242,9 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
         let mut events =
             Vec::with_capacity(natural_finished_ids.len() + stopped_finished_ids.len());
         for track_id in natural_finished_ids {
-            self.players.remove(&track_id);
+            if let Some(runtime) = self.players.remove(&track_id) {
+                self.ringing.push(runtime.player);
+            }
             if let Some(track) = active_tracks.get(&track_id) {
                 events.push(NativeAudioBackendEvent::TrackEnded {
                     track: track.clone(),
@@ -246,13 +268,23 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
 
 struct RodioAudioTrackRuntime {
     player: Player,
+    tail: TrackTail,
+    effects: EffectControls,
     schedule: RodioAudioTrackSchedule,
 }
 
 impl RodioAudioTrackRuntime {
-    fn new(player: Player, track: &AudioBackendTrackState, now_ms: f64) -> Self {
+    fn new(
+        player: Player,
+        tail: TrackTail,
+        effects: EffectControls,
+        track: &AudioBackendTrackState,
+        now_ms: f64,
+    ) -> Self {
         Self {
             player,
+            tail,
+            effects,
             schedule: RodioAudioTrackSchedule::new(track, now_ms),
         }
     }
@@ -263,6 +295,16 @@ impl RodioAudioTrackRuntime {
 
     fn apply_player_controls(&mut self, now_ms: f64) {
         self.schedule.apply_player_controls(&self.player, now_ms);
+    }
+
+    /// End the source. Its echoes ring out, unless the track
+    /// was paused or faded to silence before.
+    fn stop(&self) {
+        if self.player.is_paused() || self.schedule.stopped_after_fade {
+            self.player.stop();
+        } else {
+            self.tail.cut();
+        }
     }
 
     fn is_stopped_after_fade(&self) -> bool {
@@ -852,6 +894,7 @@ mod tests {
             seek_ms: None,
             offset_ms: None,
             processing: Vec::new(),
+            effects: Vec::new(),
             spatial: None,
             listener: None,
             package_candidates: ["runtime.audio"].into_iter().map(String::from).collect(),

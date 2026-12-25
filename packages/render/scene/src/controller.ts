@@ -8,7 +8,7 @@ import type {
   QuaAssets,
 } from '@quajs/assets'
 import type { Pipeline } from '@quajs/pipeline'
-import type { AudioTrackEventPayload } from '@quajs/plugin-audio/contracts'
+import type { AudioLiveEffectState, AudioTrackEventPayload } from '@quajs/plugin-audio/contracts'
 import type {
   LogicToRenderPayload,
   QuaViewProjection,
@@ -865,6 +865,7 @@ export class QuaSceneRendererController {
       seekMs?: number
       offsetMs?: number
       eq?: readonly unknown[]
+      effects?: readonly AudioLiveEffectState[]
       spatial?: SceneHostAudioSpatial
       automation?: readonly Record<string, unknown>[]
       interruptible?: boolean
@@ -911,6 +912,7 @@ export class QuaSceneRendererController {
       existing.handle.setLoop(loop)
       this.applyAudioPlaybackRate(existing.handle, options.playbackRate ?? 1, key)
       this.applyAudioTrackEq(existing, key)
+      this.applyAudioTrackEffects(existing, key)
       this.applyAudioTrackSpatial(existing, key)
       existing.endedPayload = options.endedPayload
       await this.applyAudioSeek(existing, key)
@@ -977,6 +979,7 @@ export class QuaSceneRendererController {
     try {
       this.applyAudioPlaybackRate(handle, options.playbackRate ?? 1, key)
       this.applyAudioTrackEq(record, key)
+      this.applyAudioTrackEffects(record, key)
       this.applyAudioTrackSpatial(record, key)
       await this.applyAudioSeek(record, key)
       if (!record.disposed) {
@@ -1123,6 +1126,58 @@ export class QuaSceneRendererController {
     })
   }
 
+  private applyAudioTrackEffects(record: SceneAudioRuntimeHandle, key: string): void {
+    const effects = record.options.effects ?? []
+    if (!record.handle.setEffects) {
+      if (effects.length > 0 && !this.warnedAudioCapabilities.has('effects')) {
+        this.warnedAudioCapabilities.add('effects')
+        this.host.runtime.warn?.('Scene host does not support live audio effects; their tracks play clean.', { key })
+      }
+      return
+    }
+    const applied = new Map(record.appliedEffects?.map(effect => [effect.name, effect.params]))
+    // `durationMs` is not for values on a curve. They stay where they are until the second call.
+    this.sendAudioEffects(record, key, effects.map((effect) => {
+      const curves = Object.entries(this.projectAudioEffectCurves(record, effect))
+        .map(([param, value]) => [param, applied.get(effect.name)?.[param] ?? value])
+      return { ...effect, params: { ...effect.params, ...Object.fromEntries(curves) } }
+    }))
+    this.applyAudioEffectCurves(record, key)
+  }
+
+  private applyAudioEffectCurves(record: SceneAudioRuntimeHandle, key: string): void {
+    const { effects, automation } = record.options
+    if (!effects?.length || !hasEffectAutomation(automation))
+      return
+    this.sendAudioEffects(record, key, effects.map(effect => ({
+      ...effect,
+      params: { ...effect.params, ...this.projectAudioEffectCurves(record, effect) },
+      durationMs: 0,
+    })))
+  }
+
+  private projectAudioEffectCurves(record: SceneAudioRuntimeHandle, effect: AudioLiveEffectState): Record<string, number> {
+    const now = this.host.runtime.now()
+    const startedAt = record.automationStartedAt ?? record.createdAt
+    const values: Record<string, number> = {}
+    for (const param of Object.keys(effect.params)) {
+      const value = projectAutomationProperty(record.options.automation, `effects.${effect.name}.${param}`, now, startedAt)
+      if (value !== undefined)
+        values[param] = value
+    }
+    return values
+  }
+
+  private sendAudioEffects(record: SceneAudioRuntimeHandle, key: string, effects: readonly AudioLiveEffectState[]): void {
+    const signature = JSON.stringify(effects)
+    if (signature === (record.effectsSignature ?? '[]'))
+      return
+    record.effectsSignature = signature
+    record.appliedEffects = effects
+    // The track has the same noise and gaps as on other targets.
+    record.handle.setEffects?.(effects, record.options.endedPayload?.id ?? key)
+  }
+
   private applyAudioTrackSpatial(record: SceneAudioRuntimeHandle, key: string): void {
     const spatial = record.options.spatial
     if (!spatial || !spatial.enabled) {
@@ -1139,6 +1194,10 @@ export class QuaSceneRendererController {
             panningModel: spatial.panningModel,
           })
         }
+      }
+      if (spatial.room && !this.host.capabilities?.audioRoom && !this.warnedAudioCapabilities.has('room')) {
+        this.warnedAudioCapabilities.add('room')
+        this.host.runtime.warn?.('Scene host does not support room acoustics; spatial tracks stay dry.', { key })
       }
       record.handle.setSpatial(spatial)
       return
@@ -1338,6 +1397,7 @@ export class QuaSceneRendererController {
         for (const [key, record] of handles) {
           this.applyAudioRuntimeVolume(record)
           this.applyAudioTrackEq(record, key)
+          this.applyAudioEffectCurves(record, key)
         }
       }
       this.scheduleAudioFrameLoop()
@@ -1358,6 +1418,8 @@ export class QuaSceneRendererController {
         if (hasGainAutomation(record.options.automation))
           return true
         if (hasEqAutomation(record.options.automation))
+          return true
+        if (record.handle.setEffects && hasEffectAutomation(record.options.automation))
           return true
         if ((record.options.fadeInMs ?? 0) > 0 && record.fadeInStartedAt !== undefined && now - record.fadeInStartedAt < record.options.fadeInMs!)
           return true
@@ -1556,6 +1618,10 @@ function hasEqAutomation(automation: readonly Record<string, unknown>[] | undefi
   return Boolean(automation?.some(item => typeof item.propertyPath === 'string' && /^eq\[\d+\]\.(?:gainDb|frequency|q|detune)$/.test(item.propertyPath)))
 }
 
+function hasEffectAutomation(automation: readonly Record<string, unknown>[] | undefined): boolean {
+  return Boolean(automation?.some(item => typeof item.propertyPath === 'string' && item.propertyPath.startsWith('effects.')))
+}
+
 function projectGainAutomation(
   automation: readonly Record<string, unknown>[] | undefined,
   now: number,
@@ -1660,6 +1726,7 @@ interface SceneAudioRuntimeHandle {
     offsetMs?: number
     automation?: readonly Record<string, unknown>[]
     eq?: readonly unknown[]
+    effects?: readonly AudioLiveEffectState[]
     spatial?: SceneHostAudioSpatial
     interruptible?: boolean
     endedPayload?: AudioTrackEventPayload
@@ -1677,6 +1744,8 @@ interface SceneAudioRuntimeHandle {
   fadeOutStopped?: boolean
   automationSignature?: string
   automationStartedAt?: number
+  appliedEffects?: readonly AudioLiveEffectState[]
+  effectsSignature?: string
   interrupted?: boolean
   releasing?: boolean
 }

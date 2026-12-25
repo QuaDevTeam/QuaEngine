@@ -26,11 +26,13 @@ namespace QuaEngine.Unity
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern ulong qua_unity_qlx_open(byte[] bytes, UIntPtr length, out QlxVideoInfo info);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_qlx_decode_rgba8(ulong handle, uint frameIndex, [Out] byte[] outRgba, UIntPtr capacity);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_qlx_close(ulong handle);
-        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern ulong qua_unity_hrtf_create(uint sampleRate);
-        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_hrtf_update(ulong handle, double[] spatial, UIntPtr spatialLen, double[] listener, UIntPtr listenerLen);
-        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_hrtf_process_interleaved(ulong handle, [In, Out] float[] data, UIntPtr sampleCount, uint channels);
-        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_hrtf_reset(ulong handle);
-        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_hrtf_destroy(ulong handle);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern ulong qua_unity_audio_create(uint sampleRate);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_audio_place(ulong track, double[] spatial, UIntPtr spatialLen, double[] listener, UIntPtr listenerLen);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_audio_effects(ulong track, double[] effects, UIntPtr len);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_audio_gain(ulong track, float gain);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_audio_process(ulong track, [In, Out] float[] data, UIntPtr sampleCount, uint channels);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_audio_reset(ulong track);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] static extern int qua_unity_audio_destroy(ulong track);
 
         internal static ulong OpenQlx(byte[] bytes, out QlxVideoInfo info)
         {
@@ -47,25 +49,13 @@ namespace QuaEngine.Unity
         {
             if (handle != 0) qua_unity_qlx_close(handle);
         }
-        internal static ulong CreateHrtf(int sampleRate) => qua_unity_hrtf_create((uint)Math.Max(8000, sampleRate));
-        internal static void UpdateHrtf(ulong handle, double[] spatial, double[] listener)
-        {
-            if (handle != 0 && spatial != null && listener != null)
-                qua_unity_hrtf_update(handle, spatial, (UIntPtr)spatial.Length, listener, (UIntPtr)listener.Length);
-        }
-        internal static void ProcessHrtf(ulong handle, float[] data, int channels)
-        {
-            if (handle != 0 && data != null && data.Length > 0 && channels >= 2)
-                qua_unity_hrtf_process_interleaved(handle, data, (UIntPtr)data.Length, (uint)channels);
-        }
-        internal static void ResetHrtf(ulong handle)
-        {
-            if (handle != 0) qua_unity_hrtf_reset(handle);
-        }
-        internal static void DestroyHrtf(ulong handle)
-        {
-            if (handle != 0) qua_unity_hrtf_destroy(handle);
-        }
+        internal static ulong CreateAudioTrack(int sampleRate) => qua_unity_audio_create((uint)Math.Max(8000, sampleRate));
+        internal static void PlaceAudioTrack(ulong track, double[] spatial, double[] listener) => qua_unity_audio_place(track, spatial, (UIntPtr)spatial.Length, listener, (UIntPtr)listener.Length);
+        internal static bool SetAudioEffects(ulong track, double[] effects) => qua_unity_audio_effects(track, effects, (UIntPtr)effects.Length) != 0;
+        internal static void SetAudioGain(ulong track, float gain) => qua_unity_audio_gain(track, gain);
+        internal static void ProcessAudio(ulong track, float[] data, int channels) => qua_unity_audio_process(track, data, (UIntPtr)data.Length, (uint)channels);
+        internal static void ResetAudioTrack(ulong track) => qua_unity_audio_reset(track);
+        internal static void DestroyAudioTrack(ulong track) => qua_unity_audio_destroy(track);
 
         static readonly Callback callback = Dispatch;
         readonly Func<string, string, byte[], byte[]> bridge;

@@ -1554,13 +1554,20 @@ importers:
         specifier: workspace:*
         version: link:../../core/store
 
-  packages/platform/scene-host: {}
+  packages/platform/scene-host:
+    dependencies:
+      '@quajs/audio-effects':
+        specifier: workspace:*
+        version: link:../../utils/audio-effects
 
   packages/platform/scene-runtime:
     dependencies:
       '@quajs/assets':
         specifier: workspace:*
         version: link:../../core/assets
+      '@quajs/audio-effects':
+        specifier: workspace:*
+        version: link:../../utils/audio-effects
       '@quajs/scene-host':
         specifier: workspace:*
         version: link:../scene-host

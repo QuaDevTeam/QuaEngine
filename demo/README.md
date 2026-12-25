@@ -118,6 +118,7 @@ pnpm --dir demo build:godot
 pnpm --dir demo run:godot
 pnpm --dir demo edit:godot
 pnpm --dir demo test:godot:native
+pnpm --dir demo test:godot:audio
 pnpm --dir demo test:godot:package
 ```
 

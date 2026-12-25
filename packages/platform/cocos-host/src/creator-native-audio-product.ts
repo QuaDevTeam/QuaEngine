@@ -20,7 +20,15 @@ constexpr size_t maxShortSfxCacheBytes = 8 * 1024 * 1024;
 constexpr double headRadius = 0.0875;
 constexpr double soundSpeed = 343.0;
 constexpr double piVal = 3.14159265358979323846;
-struct Filter { std::array<double,5> c{}; double z1[2]{}, z2[2]{}; };
+struct Filter {
+  std::array<double,5> c{}; double z1[2]{}, z2[2]{};
+  double processMono(double v) {
+    double o = c[0] * v + z1[0];
+    z1[0] = c[1] * v - c[3] * o + z2[0];
+    z2[0] = c[2] * v - c[4] * o;
+    return std::isfinite(o) ? o : 0.0;
+  }
+};
 struct EarHrtf {
   std::array<double,256> delay{};
   size_t writeIdx = 0;
@@ -32,20 +40,17 @@ struct EarHrtf {
     delay[writeIdx] = x;
     curDelay += (targetDelay - curDelay) * smooth;
     curGain += (targetGain - curGain) * smooth;
-    double d = std::clamp(curDelay, 0.0, 250.0);
+    double d = std::clamp(curDelay, 1.0, 250.0);
     size_t di = static_cast<size_t>(std::floor(d));
     double frac = d - di;
-    double delayed = delay[(writeIdx - di) & 255] * (1.0 - frac) + delay[(writeIdx - di - 1) & 255] * frac;
+    double y0 = delay[(writeIdx - di + 1) & 255], y1 = delay[(writeIdx - di) & 255];
+    double y2 = delay[(writeIdx - di - 1) & 255], y3 = delay[(writeIdx - di - 2) & 255];
+    double c1 = 0.5 * (y2 - y0), c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3, c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+    double delayed = y1 + frac * (c1 + frac * (c2 + frac * c3));
     writeIdx = (writeIdx + 1) & 255;
     double y = hsB0 * delayed + hsB1 * hsX1 - hsA1 * hsY1;
     hsX1 = delayed; hsY1 = std::isfinite(y) ? y : 0.0;
-    auto bq = [](Filter &f, double v) {
-      double o = f.c[0] * v + f.z1[0];
-      f.z1[0] = f.c[1] * v - f.c[3] * o + f.z2[0];
-      f.z2[0] = f.c[2] * v - f.c[4] * o;
-      return std::isfinite(o) ? o : 0.0;
-    };
-    return bq(concha, bq(notch, bq(fb, hsY1))) * curGain;
+    return concha.processMono(notch.processMono(fb.processMono(hsY1))) * curGain;
   }
 };
 struct SpatialState {
@@ -56,6 +61,7 @@ struct SpatialState {
   double eqL = 1, eqR = 1, tgtEqL = 1, tgtEqR = 1;
   bool initialized = false;
   EarHrtf left{}, right{};
+  Filter air{};
 };
 struct ListenerState { double pos[3]{0,0,0}, fwd[3]{0,0,-1}, up[3]{0,1,0}; };
 struct PcmClip {
@@ -102,6 +108,7 @@ void setPeaking(Filter &f, double freq, double q, double gainDb) {
   double a0 = 1.0 + alpha / A;
   f.c = { (1.0 + alpha * A)/a0, (-2.0 * c)/a0, (1.0 - alpha * A)/a0, (-2.0 * c)/a0, (1.0 - alpha / A)/a0 };
 }
+// The ear model of quajs_audio_hrtf (packages/native), without its room. Change both together.
 void recomputeSpatial(SpatialState &sp) {
   if (!sp.enabled) { sp.initialized = false; return; }
   auto norm = [](double x, double y, double z, double fx, double fy, double fz) -> std::array<double,3> {
@@ -138,19 +145,21 @@ void recomputeSpatial(SpatialState &sp) {
   double alphaR = std::acos(sinAz), alphaL = piVal - alphaR;
   auto woodworth = [](double a) { double p = a <= piVal*0.5 ? headRadius*(1.0-std::cos(a)) : headRadius*(1.0+a-piVal*0.5); return p / soundSpeed; };
   double dL = woodworth(alphaL), dR = woodworth(alphaR), dMin = std::min(dL, dR);
-  sp.left.targetDelay = (dL - dMin) * outputRate; sp.right.targetDelay = (dR - dMin) * outputRate;
+  sp.left.targetDelay = 1.0 + (dL - dMin) * outputRate; sp.right.targetDelay = 1.0 + (dR - dMin) * outputRate;
+  setHighShelf(sp.air, 5000.0, -std::min(10.0, 0.55 * std::max(0.0, dist - 1.0)));
   double nearF = dist < 1.0 ? std::clamp((1.0 - dist) / 0.85, 0.0, 1.0) : 0.0;
   double earL = std::max(0.04, std::hypot(std::hypot(xl + headRadius, yl), zl));
   double earR = std::max(0.04, std::hypot(std::hypot(xl - headRadius, yl), zl));
   double nearL = 1.0 + nearF * (std::clamp(dist / earL, 0.4, 1.85) - 1.0);
   double nearR = 1.0 + nearF * (std::clamp(dist / earR, 0.4, 1.85) - 1.0);
-  sp.left.targetGain = totalGain * std::clamp(0.72 + 0.34 * std::cos(alphaL), 0.32, 1.15) * nearL;
-  sp.right.targetGain = totalGain * std::clamp(0.72 + 0.34 * std::cos(alphaR), 0.32, 1.15) * nearR;
-  auto hsAlpha = [](double a) { double sc = std::min(1.0, a / (150.0 * piVal / 180.0)) * piVal; return (1.0 + 0.07)*0.5 + (1.0 - 0.07)*0.5*std::cos(sc); };
+  sp.left.targetGain = totalGain * (1.0 + 0.1 * std::cos(alphaL)) * nearL;
+  sp.right.targetGain = totalGain * (1.0 + 0.1 * std::cos(alphaR)) * nearR;
+  auto hsAlpha = [](double a) { double sc = std::min(1.0, a / (150.0 * piVal / 180.0)) * piVal; return std::min(1.7, 1.07 + 0.93 * std::cos(sc)); };
   setHeadShadow(sp.left, hsAlpha(alphaL)); setHeadShadow(sp.right, hsAlpha(alphaR));
   double fb = std::cos(az), sEl = std::sin(el);
-  double fbDb = 1.5*fb - 2.5*(1.0-fb) + 1.5*sEl, nF = 8200.0 + 2600.0*sEl - 300.0*(1.0-fb), nDb = -8.5 + 3.0*std::max(0.0, sEl);
-  double cF = 4200.0 + 450.0*sEl, cDb = 2.4*fb + sEl;
+  double behind = 0.5 * (1.0 - fb);
+  double fbDb = 2.0 - 5.0*behind + 1.5*sEl, nF = 8200.0 + 2600.0*sEl - 600.0*behind, nDb = -3.0 - 5.0*behind + 1.5*std::max(0.0, sEl);
+  double cF = 4200.0 + 450.0*sEl, cDb = fb + sEl;
   setHighShelf(sp.left.fb, 3100.0, fbDb); setHighShelf(sp.right.fb, 3100.0, fbDb);
   setPeaking(sp.left.notch, nF*(1.0+0.02*sinAz), 3.2, nDb); setPeaking(sp.right.notch, nF*(1.0-0.02*sinAz), 3.2, nDb);
   setPeaking(sp.left.concha, cF, 1.6, cDb); setPeaking(sp.right.concha, cF, 1.6, cDb);
@@ -193,7 +202,7 @@ bool startEngine() {
           }
           if (t.spatial.enabled) {
             constexpr double smooth = 1.0 - 0.998112; // ~12 ms @ 44.1 kHz
-            double mono = 0.5 * (chOut[0] + chOut[1]);
+            double mono = t.spatial.air.processMono(0.5 * (chOut[0] + chOut[1]));
             if (t.spatial.panningModel == 1) {
               t.spatial.eqL += (t.spatial.tgtEqL - t.spatial.eqL) * smooth;
               t.spatial.eqR += (t.spatial.tgtEqR - t.spatial.eqR) * smooth;
@@ -337,7 +346,7 @@ bool control(se::State &s) {
     t->position=std::min(static_cast<double>(t->frames),ms*t->sampleRate/1000); t->ended=false;
     if(command==3) t->playing=false;
     for (auto &f:t->filters) { f.z1[0]=f.z1[1]=f.z2[0]=f.z2[1]=0; }
-    t->spatial.left.reset(); t->spatial.right.reset(); t->spatial.initialized = false; recomputeSpatial(t->spatial);
+    t->spatial.left.reset(); t->spatial.right.reset(); t->spatial.air = Filter{}; t->spatial.initialized = false; recomputeSpatial(t->spatial);
     t->outputCount=0;
   } else return false;
   s.rval().setBoolean(true); return true;

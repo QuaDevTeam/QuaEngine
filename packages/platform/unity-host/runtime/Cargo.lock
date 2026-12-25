@@ -135,6 +135,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "quajs_audio_effects"
+version = "0.1.0"
+
+[[package]]
 name = "quajs_audio_hrtf"
 version = "0.1.0"
 
@@ -160,6 +164,7 @@ dependencies = [
 name = "quajs_unity_runtime"
 version = "0.1.0"
 dependencies = [
+ "quajs_audio_effects",
  "quajs_audio_hrtf",
  "quajs_scene_vm",
  "qualix",

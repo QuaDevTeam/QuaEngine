@@ -5,6 +5,7 @@ use crate::projection::audio::{
     AudioSpatialProjection, AudioTrackKind, AudioTrackLoadMode, AudioTrackPlaybackState,
     AudioTrackProjection,
 };
+use crate::projection::audio_effects::AudioEffectProjection;
 use crate::projection::common::{
     insert_unique_safe_native_dispatch_identifier, is_safe_native_asset_ref,
     is_safe_native_dispatch_identifier,
@@ -63,6 +64,7 @@ pub struct AudioBackendTrackState {
     pub seek_ms: Option<f64>,
     pub offset_ms: Option<f64>,
     pub processing: Vec<AudioProcessingStageProjection>,
+    pub effects: Vec<AudioEffectProjection>,
     pub spatial: Option<AudioSpatialProjection>,
     pub listener: Option<AudioListenerProjection>,
     pub package_candidates: BTreeSet<String>,
@@ -151,9 +153,10 @@ fn audio_backend_track_states(
         return BTreeMap::new();
     };
 
-    let listener = audio.listener.as_ref().filter(|l| {
-        crate::projection::audio_processing::valid_audio_listener(l)
-    });
+    let listener = audio
+        .listener
+        .as_ref()
+        .filter(|l| crate::projection::audio_processing::valid_audio_listener(l));
     let mut seen_track_ids = BTreeSet::new();
     let mut states = BTreeMap::new();
     for track in &audio.tracks {
@@ -202,6 +205,7 @@ fn audio_backend_track_state(
         seek_ms: track.seek_ms,
         offset_ms: track.offset_ms,
         processing: track.processing.clone(),
+        effects: track.effects.clone(),
         spatial: track.spatial.clone(),
         listener: listener.cloned(),
         package_candidates,
@@ -277,6 +281,7 @@ fn track_playback_changed(
         || previous.seek_ms != next.seek_ms
         || previous.offset_ms != next.offset_ms
         || previous.processing != next.processing
+        || previous.effects != next.effects
         || previous.spatial != next.spatial
         || previous.listener != next.listener
         || previous.package_candidates != next.package_candidates
