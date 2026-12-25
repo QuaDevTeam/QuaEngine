@@ -8,6 +8,7 @@ import { MemoryBackend } from '@quajs/store'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   AudioPlugin,
+  defineAudioEffectsWithEngine,
   emitAudioRenderToLogic,
   getAudioProjection,
   playAmbientWithEngine,
@@ -41,7 +42,8 @@ describe('audio and settings of a runtime package that stops running', () => {
             init: async (ctx: EngineContext) => {
               if (options.settings !== false)
                 registerHarborSettings(ctx.engine)
-              await playBGMWithEngine(ctx.engine, `harbor-${record.version}.ogg`, { id: 'harbor' })
+              defineAudioEffectsWithEngine(ctx.engine, PACKAGE_ID, { foghorn: { steps: [{ type: 'lowpass', frequency: 400 }] } })
+              await playBGMWithEngine(ctx.engine, `harbor-${record.version}.ogg`, { id: 'harbor', effect: 'foghorn' })
               if (record.version === failingVersion)
                 throw new Error('activation failed')
             },
@@ -97,6 +99,19 @@ describe('audio and settings of a runtime package that stops running', () => {
     await playSFXWithEngine(engine.getRuntimePackageEngine(PACKAGE_ID), 'gull.ogg', { id: 'gull-2' })
 
     expect(getAudioProjection(engine).sfx).toMatchObject([{ id: 'gull-2', contentPackageId: PACKAGE_ID }])
+  })
+
+  it('offers a package\'s live effects to its own content, and only while it runs', async () => {
+    const engine = await createEngine({ settings: false })
+    await engine.loadRuntimePackageFromBytes(createPackage('1.0.0'), 'harbor.qpk')
+    expect(getAudioProjection(engine).bgm?.effects?.[0].name).toBe('foghorn')
+    const facade = engine.getRuntimePackageEngine(PACKAGE_ID)
+    await playSFXWithEngine(facade, 'gull.ogg', { id: 'gull', effect: 'foghorn' })
+    await expect(playSFXWithEngine(engine, 'bell.ogg', { effect: 'foghorn' })).rejects.toThrow('Unknown live audio effect "foghorn"')
+
+    await engine.quarantineRuntimePackage(PACKAGE_ID, 'test', new Error('crashed'))
+    expect(getAudioProjection(engine).ambients[0]?.effects).toBeUndefined()
+    await expect(playSFXWithEngine(facade, 'gull.ogg', { effect: 'foghorn' })).rejects.toThrow()
   })
 
   it('upgrades a package with settings and keeps the player\'s values', async () => {

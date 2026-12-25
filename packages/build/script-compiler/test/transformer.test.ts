@@ -805,6 +805,24 @@ Jack: Hello world!
     })).toThrow('Unknown QuaScript decorator @SetBackground')
   })
 
+  it('compiles live audio effects with their values and options', () => {
+    const transformer = new QuaScriptTransformer(audioDecoratorMappings, { decoratorCompilers: audioScriptCompiler.compilers })
+    const result = transformer.transformSource(`
+      function scene1() {
+        dialogue(qs\`
+          @PlayVoice('hello.mp3', { effect: { name: 'weak-signal', params: { signal: 0.9 } } })
+          @SetAudioEffect('voice', 'weak-signal', { signal: 0.05 }, { durationMs: 2500 })
+          @ClearAudioEffect('voice')
+          Jack: Hello world!
+        \`)
+      }
+    `).replace(/\s+/g, ' ')
+
+    expect(result).toMatch(/playVoiceWithEngine\(ctx\.engine, ['"]hello\.mp3['"].*effect: \{ name: ['"]weak-signal['"], params: \{ signal: 0\.9 \} \}/)
+    expect(result).toMatch(/setAudioEffectWithEngine\(ctx\.engine, ['"]voice['"], ['"]weak-signal['"], \{ signal: 0\.05 \}, \{ durationMs: 2500 \}\)/)
+    expect(result).toMatch(/clearAudioEffectWithEngine\(ctx\.engine, ['"]voice['"]\)/)
+  })
+
   it('should add required imports', async () => {
     const transformer = await createTestPluginAwareTransformer()
     const source = `

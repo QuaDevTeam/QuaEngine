@@ -7,16 +7,21 @@ import type {
   AudioBusProjection,
   AudioChapterDirectiveOptions,
   AudioDefaultsProjection,
+  AudioEffectOptions,
   AudioEqBand,
   AudioEqOptions,
   AudioGainOptions,
   AudioListenerOptions,
+  AudioLiveEffectName,
+  AudioLiveEffectState,
   AudioPauseOptions,
   AudioPlayAmbientOptions,
   AudioPlayBgmOptions,
   AudioPlaySfxOptions,
   AudioPlayVoiceOptions,
   AudioResumeOptions,
+  AudioRoomName,
+  AudioRoomProjection,
   AudioSeekOptions,
   AudioSpatialListenerProjection,
   AudioSpatialOptions,
@@ -27,6 +32,8 @@ import type {
   AudioTrackProjection,
   AudioViewProjection,
 } from './contracts'
+import type { AudioEffectDefinitions } from './effects'
+import { normalizeAudioLiveEffects, parseAudioLiveEffectPath } from '@quajs/audio-effects'
 import { BaseEnginePlugin } from '@quajs/engine'
 import {
   AUDIO_PLUGIN_ID,
@@ -37,10 +44,12 @@ import {
   cloneAudioSpatialProjection,
   createInitialAudioProjection,
   normalizeAudioListenerProjection,
+  normalizeAudioRoom,
   normalizeAudioSpatialProjection,
   onAudioRenderToLogic,
 } from './contracts'
 import { audioDecoratorMappings } from './decorators'
+import { AudioEffectRegistry, automateTrackEffect, clearTrackEffect, setTrackEffect } from './effects'
 
 const AUDIO_SETTINGS_SCOPE = '@quajs/plugin-audio' as const
 const DEFAULT_AUDIO_GAIN_DB = 0
@@ -51,15 +60,20 @@ const DEFAULT_MAX_CONCURRENT_SFX_PER_ASSET = 4
 
 // Keyed by the store: steps of a runtime package get their own engine facade, which shares only the store with the host.
 const audioOptions = new WeakMap<object, AudioPluginOptions>()
+const audioEffects = new WeakMap<object, AudioEffectRegistry>()
 
 export {
   AUDIO_COCOS_RENDERER_ENTRY,
   AUDIO_PLUGIN_ID,
   AUDIO_RENDERER_ENTRY,
+  AUDIO_ROOM_PRESETS,
   AUDIO_SPATIAL_PRESETS,
   AUDIO_VUE_RENDERER_ENTRY,
   AUDIO_WEB_RENDERER_ENTRY,
+  audioAirAbsorptionDb,
+  audioDistanceGain,
   AudioRenderToLogicEvents,
+  audioRoomGain,
   cartesianToPolar,
   cloneAudioListenerProjection,
   cloneAudioProjection,
@@ -69,10 +83,13 @@ export {
   dbToGain,
   emitAudioRenderToLogic,
   normalizeAudioListenerProjection,
+  normalizeAudioRoom,
   normalizeAudioSpatialProjection,
   onAudioRenderToLogic,
   polarToCartesian,
+  renderAudioRoomImpulse,
   resolveAudioListener,
+  resolveAudioRoom,
   resolveAudioSpatial,
   stagePointToPolar,
 } from './contracts'
@@ -84,16 +101,24 @@ export type {
   AudioAutomationProjection,
   AudioBusId,
   AudioChapterDirectiveOptions,
+  AudioEffectOptions,
   AudioEqBand,
   AudioEqOptions,
   AudioGainOptions,
   AudioListenerOptions,
+  AudioLiveEffect,
+  AudioLiveEffectName,
+  AudioLiveEffectState,
+  AudioLiveStep,
   AudioPauseOptions,
   AudioPlayAmbientOptions,
   AudioPlayBgmOptions,
   AudioPlaySfxOptions,
   AudioPlayVoiceOptions,
   AudioResumeOptions,
+  AudioRoomName,
+  AudioRoomPresetId,
+  AudioRoomProjection,
   AudioSeekOptions,
   AudioSpatialCharacterAnchor,
   AudioSpatialCone,
@@ -107,19 +132,38 @@ export type {
   AudioSpatialProjection,
   AudioSpatialResolveContext,
   AudioStopOptions,
+  AudioTrackEffectOptions,
   AudioTrackEventPayload,
   AudioTrackProjection,
   AudioTrackState,
   AudioVec3,
   AudioViewProjection,
+  ResolvedAudioRoomState,
   ResolvedAudioSpatialListener,
   ResolvedAudioSpatialState,
 } from './contracts'
 
 export { audioDecoratorMappings, decorators } from './decorators'
+export type { AudioEffectDefinitions } from './effects'
 
 export interface AudioPluginOptions {
   defaultProjection?: Partial<AudioViewProjection>
+  /**
+   * Placement for tracks of a kind that name none themselves, such as
+   * `{ voice: AUDIO_SPATIAL_PRESETS['follow-speaker'] }`. One line opts out with
+   * `spatial: { enabled: false }`.
+   */
+  defaultSpatial?: Partial<Record<AudioChannel, AudioSpatialProjection>>
+  /**
+   * Rooms of this game by name, for `setRoom` and `@SetAudioRoom`. A room with the
+   * name of a preset replaces that preset.
+   */
+  rooms?: Readonly<Record<string, AudioRoomProjection>>
+  /**
+   * Live effects of this game by name, for `effect`, `setEffect` and `@SetAudioEffect`.
+   * An effect with the name of a preset replaces that preset.
+   */
+  effects?: AudioEffectDefinitions
   /** Maximum active SFX tracks kept in projection concurrently (defaults to 16). */
   maxConcurrentSfx?: number
   /** Maximum concurrent SFX instances sharing the same `assetKey` (defaults to 4). */
@@ -151,6 +195,12 @@ export class AudioPlugin extends BaseEnginePlugin {
   readonly description = 'Audio playback, gain, EQ, automation, SFX, ambient, and chapter-aware voice playback'
   private disposers: Array<() => void> = []
   private projectionBeforeJump?: AudioViewProjection
+
+  constructor(options: AudioPluginOptions = {}) {
+    super({ ...options })
+    // The engine only logs a failed setup. A wrong definition must stop the game at startup.
+    normalizeAudioLiveEffects(options.effects)
+  }
 
   getProjection(): AudioViewProjection {
     return getAudioProjection(this.getEngine())
@@ -207,6 +257,29 @@ export class AudioPlugin extends BaseEnginePlugin {
     return setAudioListenerWithEngine(this.getEngine(), listener, options)
   }
 
+  /** Set the acoustics of the current place, or leave it with `undefined`. */
+  setRoom(room: AudioRoomProjection | AudioRoomName | undefined): Promise<void> {
+    return setAudioRoomWithEngine(this.getEngine(), room)
+  }
+
+  /**
+   * Run a live effect on the tracks of a target, or move its parameters. Parameters that
+   * are left out keep their value.
+   */
+  setEffect(
+    target: AudioBusId | string,
+    name: AudioLiveEffectName,
+    params?: Readonly<Record<string, number>>,
+    options?: AudioEffectOptions,
+  ): Promise<void> {
+    return setAudioEffectWithEngine(this.getEngine(), target, name, params, options)
+  }
+
+  /** Remove a live effect, or all of them, from the tracks of a target. */
+  clearEffect(target: AudioBusId | string, name?: AudioLiveEffectName): Promise<void> {
+    return clearAudioEffectWithEngine(this.getEngine(), target, name)
+  }
+
   setAutomation(
     target: AudioBusId | string,
     propertyPath: string,
@@ -261,8 +334,10 @@ export class AudioPlugin extends BaseEnginePlugin {
     const pipeline = ctx.pipeline
     const options = this.getOptions()
     audioOptions.set(engine.getStore(), options)
+    audioEffects.set(engine.getStore(), new AudioEffectRegistry(options.effects))
     this.disposers.push(() => {
       audioOptions.delete(engine.getStore())
+      audioEffects.delete(engine.getStore())
     })
     ensureAudioProjection(engine, options)
     this.disposers.push(
@@ -333,6 +408,7 @@ export class AudioPlugin extends BaseEnginePlugin {
   override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
     const packageId = ctx.runtimePackage?.package.id
     if (packageId) {
+      audioEffects.get(ctx.engine.getStore())?.removePackage(packageId)
       await clearRuntimePackageAudioWithEngine(ctx.engine, packageId)
     }
   }
@@ -352,6 +428,9 @@ export class AudioPlugin extends BaseEnginePlugin {
         { name: 'setEq', fn: this.setEq.bind(this), module: this.name },
         { name: 'setSpatial', fn: this.setSpatial.bind(this), module: this.name },
         { name: 'setListener', fn: this.setListener.bind(this), module: this.name },
+        { name: 'setRoom', fn: this.setRoom.bind(this), module: this.name },
+        { name: 'setEffect', fn: this.setEffect.bind(this), module: this.name },
+        { name: 'clearEffect', fn: this.clearEffect.bind(this), module: this.name },
         { name: 'setAutomation', fn: this.setAutomation.bind(this), module: this.name },
         { name: 'stop', fn: this.stop.bind(this), module: this.name },
         { name: 'pause', fn: this.pause.bind(this), module: this.name },
@@ -424,13 +503,14 @@ export async function playVoiceWithEngine(
   assetKey: string,
   options: AudioPlayVoiceOptions = {},
 ): Promise<void> {
-  const voiceOptions = withCurrentRuntimeAudioPackage(engine, mergeVoiceOptions(getAudioProjection(engine), options))
+  const effects = resolvePlayEffect(engine, options)
+  const voiceOptions = withCurrentRuntimeAudioPackage(engine, mergeVoiceOptions(getAudioProjection(engine), withDefaultSpatial(engine, 'voice', options)))
   await startTrack(engine, 'voice', assetKey, voiceOptions, (resolved, projection) => ({
     ...projection,
     revision: projection.revision + 1,
     chapter: mergeChapterProjection(projection.chapter, options.chapterId),
     currentLineId: options.lineId || projection.currentLineId,
-    voices: updateVoiceTrackList(projection.voices, createVoiceProjection(assetKey, resolved, projection)),
+    voices: updateVoiceTrackList(projection.voices, { ...createVoiceProjection(assetKey, resolved, projection), effects }),
   }))
 }
 
@@ -440,14 +520,15 @@ export async function playBGMWithEngine(
   options: AudioPlayBgmOptions = {},
 ): Promise<void> {
   const current = getAudioProjection(engine)
-  const bgmOptions = withCurrentRuntimeAudioPackage(engine, mergeBgmOptions(current.chapter?.defaults?.bgm, options, current))
+  const effects = resolvePlayEffect(engine, options)
+  const bgmOptions = withCurrentRuntimeAudioPackage(engine, mergeBgmOptions(current.chapter?.defaults?.bgm, withDefaultSpatial(engine, 'bgm', options), current))
   await startTrack(engine, 'bgm', assetKey, bgmOptions, (resolved, projection) => {
     const outgoing = createOutgoingBgmTracks(projection, resolved.crossfadeMs)
     return {
       ...projection,
       revision: projection.revision + 1,
       chapter: mergeChapterProjection(projection.chapter, options.chapterId),
-      bgm: ensureUniqueBgmTrackId(createBgmProjection(assetKey, resolved, projection), outgoing),
+      bgm: ensureUniqueBgmTrackId({ ...createBgmProjection(assetKey, resolved, projection), effects }, outgoing),
       bgmOutgoing: outgoing,
     }
   })
@@ -458,13 +539,14 @@ export async function playSFXWithEngine(
   assetKey: string,
   options: AudioPlaySfxOptions = {},
 ): Promise<void> {
-  const sfxOptions = withCurrentRuntimeAudioPackage(engine, mergeSfxOptions(getAudioProjection(engine), options))
+  const effects = resolvePlayEffect(engine, options)
+  const sfxOptions = withCurrentRuntimeAudioPackage(engine, mergeSfxOptions(getAudioProjection(engine), withDefaultSpatial(engine, 'sfx', options)))
   await startTrack(engine, 'sfx', assetKey, sfxOptions, (resolved, projection) => ({
     ...projection,
     revision: projection.revision + 1,
     chapter: mergeChapterProjection(projection.chapter, options.chapterId),
     sfx: capSfxTrackList(
-      updateTrackList(projection.sfx, createSfxProjection(assetKey, resolved, projection)),
+      updateTrackList(projection.sfx, { ...createSfxProjection(assetKey, resolved, projection), effects }),
       assetKey,
       audioOptions.get(engine.getStore()),
     ),
@@ -476,12 +558,13 @@ export async function playAmbientWithEngine(
   assetKey: string,
   options: AudioPlayAmbientOptions = {},
 ): Promise<void> {
-  const ambientOptions = withCurrentRuntimeAudioPackage(engine, mergeAmbientOptions(getAudioProjection(engine), options))
+  const effects = resolvePlayEffect(engine, options)
+  const ambientOptions = withCurrentRuntimeAudioPackage(engine, mergeAmbientOptions(getAudioProjection(engine), withDefaultSpatial(engine, 'ambient', options)))
   await startTrack(engine, 'ambient', assetKey, ambientOptions, (resolved, projection) => ({
     ...projection,
     revision: projection.revision + 1,
     chapter: mergeChapterProjection(projection.chapter, options.chapterId),
-    ambients: updateTrackList(projection.ambients, createAmbientProjection(assetKey, resolved, projection)),
+    ambients: updateTrackList(projection.ambients, { ...createAmbientProjection(assetKey, resolved, projection), effects }),
   }))
 }
 
@@ -621,6 +704,70 @@ export async function setAudioListenerWithEngine(
   next.listener = normalized ? cloneAudioListenerProjection(normalized) : undefined
   next.revision += 1
   await setAudioProjection(engine, next)
+}
+
+export async function setAudioRoomWithEngine(
+  engine: QuaEngineInterface,
+  room: AudioRoomProjection | AudioRoomName | undefined,
+): Promise<void> {
+  const normalized = room === undefined
+    ? undefined
+    : normalizeAudioRoom(room, audioOptions.get(engine.getStore())?.rooms)
+  const next = cloneAudioProjection(getAudioProjection(engine))
+  next.room = normalized
+  next.revision += 1
+  await setAudioProjection(engine, next)
+}
+
+export async function setAudioEffectWithEngine(
+  engine: QuaEngineInterface,
+  target: AudioBusId | string,
+  name: AudioLiveEffectName,
+  params?: Readonly<Record<string, number>>,
+  options: AudioEffectOptions = {},
+): Promise<void> {
+  const registry = getAudioEffects(engine)
+  const packageId = currentRuntimePackageId(engine)
+  // A wrong name or parameter is reported even when no track is there to show it.
+  registry.resolve(name, params, { packageId, durationMs: options.durationMs })
+  const next = cloneAudioProjection(getAudioProjection(engine))
+  mutateTracks(next, target, track => setTrackEffect(track, registry.resolve(name, params, {
+    packageId,
+    durationMs: options.durationMs,
+    previous: track.effects?.find(effect => effect.name === name),
+  }), Object.keys(params ?? {})))
+  next.revision += 1
+  await setAudioProjection(engine, next)
+}
+
+export async function clearAudioEffectWithEngine(
+  engine: QuaEngineInterface,
+  target: AudioBusId | string,
+  name?: AudioLiveEffectName,
+): Promise<void> {
+  const next = cloneAudioProjection(getAudioProjection(engine))
+  mutateTracks(next, target, track => clearTrackEffect(track, name))
+  next.revision += 1
+  await setAudioProjection(engine, next)
+}
+
+/** Add the live effects of the runtime package that is being activated. They leave with it. */
+export function defineAudioEffectsWithEngine(engine: QuaEngineInterface, packageId: string, effects: AudioEffectDefinitions): void {
+  getAudioEffects(engine).define(packageId, effects)
+}
+
+function getAudioEffects(engine: QuaEngineInterface): AudioEffectRegistry {
+  const store = engine.getStore()
+  const registry = audioEffects.get(store) ?? new AudioEffectRegistry()
+  audioEffects.set(store, registry)
+  return registry
+}
+
+function resolvePlayEffect(engine: QuaEngineInterface, { effect }: Pick<AudioPlayVoiceOptions, 'effect'>): AudioLiveEffectState[] | undefined {
+  if (effect === undefined)
+    return undefined
+  const { name, params } = typeof effect === 'string' ? { name: effect, params: undefined } : effect
+  return [getAudioEffects(engine).resolve(name, params, { packageId: currentRuntimePackageId(engine) })]
 }
 
 export async function setAudioAutomationWithEngine(
@@ -1104,6 +1251,18 @@ function cloneAudioDefaultsProjection(
     sfx: defaults.sfx ? cloneAudioBusProjection(defaults.sfx) : undefined,
     ambient: defaults.ambient ? cloneAudioBusProjection(defaults.ambient) : undefined,
   }
+}
+
+/** Chapter defaults come before the game's, and the call itself before both. */
+function withDefaultSpatial<TOptions extends { spatial?: AudioSpatialProjection }>(
+  engine: QuaEngineInterface,
+  channel: AudioChannel,
+  options: TOptions,
+): TOptions {
+  const spatial = options.spatial
+    ?? getAudioProjection(engine).chapter?.defaults?.[channel]?.spatial
+    ?? audioOptions.get(engine.getStore())?.defaultSpatial?.[channel]
+  return spatial === options.spatial ? options : { ...options, spatial }
 }
 
 function mergeVoiceOptions(
@@ -1700,6 +1859,11 @@ function applyAutomation(
     propertyPath,
     curve,
     options: options.metadata ? { metadata: options.metadata } : undefined,
+  }
+  // Effects run on tracks, so a channel stands for its tracks here, as in `setEffect`.
+  if (parseAudioLiveEffectPath(propertyPath)) {
+    mutateTracks(projection, target, track => automateTrackEffect(track, automation))
+    return
   }
   if (isAudioBusTarget(target)) {
     const bus = projection.buses[target]

@@ -1,5 +1,12 @@
+import type { AudioLiveEffectName, AudioLiveEffectState } from '@quajs/audio-effects'
 import type { Pipeline, PipelineContext } from '@quajs/pipeline'
 import type { AnimationTimingFunction } from '@quajs/render-core'
+import type { AudioRoomProjection, ResolvedAudioRoomState } from './room'
+import { resolveAudioRoom } from './room'
+
+export * from './room'
+export { parseAudioLiveEffectPath } from '@quajs/audio-effects'
+export type { AudioLiveEffect, AudioLiveEffectName, AudioLiveEffectState, AudioLiveStep } from '@quajs/audio-effects'
 
 export const AUDIO_PLUGIN_ID = 'audio' as const
 
@@ -104,6 +111,8 @@ export interface AudioSpatialProjection {
   cone?: AudioSpatialCone
   /** Pre-baked binaural audio asset; live HRTF convolution is bypassed to prevent double processing. */
   bakedBinaural?: boolean
+  /** Share of this source that reaches the scene's room, 0–1 (default 1). Use 0 for sound inside headphones. */
+  roomSend?: number
 }
 
 export interface ResolvedAudioSpatialListener {
@@ -138,6 +147,8 @@ export interface ResolvedAudioSpatialState {
   coneOuterAngle: number
   coneOuterGain: number
   bakedBinaural: boolean
+  /** The scene's room at this track's level; absent when the track stays dry. */
+  room?: ResolvedAudioRoomState
 }
 
 export interface AudioSpatialCharacterAnchor {
@@ -154,6 +165,7 @@ export interface AudioSpatialResolveContext {
   characters?: readonly AudioSpatialCharacterAnchor[]
   fallbackCharacterId?: string
   outputProfile?: AudioSpatialOutputProfile
+  room?: AudioRoomProjection
 }
 
 export type AudioSpatialPresetId
@@ -193,6 +205,8 @@ export interface AudioTrackProjection {
   /** Content-clock multiplier; positive, finite, between 0.25 and 4. */
   playbackRate?: number
   eq?: readonly AudioEqBand[]
+  /** Live effects in order. Each one is complete, so a renderer or a save needs no definition. */
+  effects?: readonly AudioLiveEffectState[]
   spatial?: AudioSpatialProjection
   automation?: readonly AudioAutomationProjection[]
   fadeInMs?: number
@@ -228,6 +242,8 @@ export interface AudioViewProjection {
   chapter?: AudioChapterProjection
   currentLineId?: string
   listener?: AudioSpatialListenerProjection
+  /** Acoustics of the place the scene is in, heard on every spatial track. */
+  room?: AudioRoomProjection
   spatialOutputProfile?: AudioSpatialOutputProfile
   buses: {
     master: AudioBusProjection
@@ -250,6 +266,12 @@ export interface AudioChapterDirectiveOptions {
   metadata?: Readonly<Record<string, unknown>>
 }
 
+export interface AudioTrackEffectOptions {
+  name: AudioLiveEffectName
+  /** Values of the effect's parameters, and `amount` from 0 (clean) to 1 (treated). */
+  params?: Readonly<Record<string, number>>
+}
+
 export interface AudioPlayVoiceOptions {
   id?: string
   contentPackageId?: string
@@ -270,6 +292,8 @@ export interface AudioPlayVoiceOptions {
   seekMs?: number
   eq?: readonly AudioEqBand[]
   spatial?: AudioSpatialProjection
+  /** A live effect of the game or a preset such as `phone`. */
+  effect?: AudioLiveEffectName | AudioTrackEffectOptions
   automation?: readonly AudioAutomationProjection[]
   metadata?: Readonly<Record<string, unknown>>
 }
@@ -291,6 +315,8 @@ export interface AudioPlayBgmOptions {
   seekMs?: number
   eq?: readonly AudioEqBand[]
   spatial?: AudioSpatialProjection
+  /** A live effect of the game or a preset such as `phone`. */
+  effect?: AudioLiveEffectName | AudioTrackEffectOptions
   automation?: readonly AudioAutomationProjection[]
   metadata?: Readonly<Record<string, unknown>>
 }
@@ -315,6 +341,8 @@ export interface AudioPlaySfxOptions {
   seekMs?: number
   eq?: readonly AudioEqBand[]
   spatial?: AudioSpatialProjection
+  /** A live effect of the game or a preset such as `phone`. */
+  effect?: AudioLiveEffectName | AudioTrackEffectOptions
   automation?: readonly AudioAutomationProjection[]
   metadata?: Readonly<Record<string, unknown>>
 }
@@ -339,6 +367,8 @@ export interface AudioPlayAmbientOptions {
   seekMs?: number
   eq?: readonly AudioEqBand[]
   spatial?: AudioSpatialProjection
+  /** A live effect of the game or a preset such as `phone`. */
+  effect?: AudioLiveEffectName | AudioTrackEffectOptions
   automation?: readonly AudioAutomationProjection[]
   metadata?: Readonly<Record<string, unknown>>
 }
@@ -362,6 +392,11 @@ export interface AudioGainOptions {
 export interface AudioEqOptions {
   automation?: readonly AudioAutomationProjection[]
   metadata?: Readonly<Record<string, unknown>>
+}
+
+export interface AudioEffectOptions {
+  /** Time in which a playing track reaches the values. A new effect fades in over it. */
+  durationMs?: number
 }
 
 export interface AudioAutomationOptions {
@@ -464,6 +499,7 @@ export function cloneAudioProjection(projection: AudioViewProjection): AudioView
       : undefined,
     currentLineId: projection.currentLineId,
     listener: projection.listener ? cloneAudioListenerProjection(projection.listener) : undefined,
+    room: projection.room ? { ...projection.room } : undefined,
     spatialOutputProfile: projection.spatialOutputProfile,
     buses: {
       master: cloneAudioBusProjection(projection.buses.master),
@@ -603,6 +639,11 @@ export function normalizeAudioSpatialProjection(spatial: AudioSpatialProjection)
   assertOptionalFinite(spatial.refDistance, 'spatial.refDistance')
   assertOptionalFinite(spatial.maxDistance, 'spatial.maxDistance')
   assertOptionalFinite(spatial.rolloffFactor, 'spatial.rolloffFactor')
+  assertOptionalFinite(spatial.roomSend, 'spatial.roomSend')
+
+  if (spatial.roomSend !== undefined && (spatial.roomSend < 0 || spatial.roomSend > 1)) {
+    throw new RangeError('Audio spatial.roomSend must be between 0 and 1.')
+  }
 
   if (spatial.distance !== undefined && (spatial.distance <= 0 || spatial.distance > 1000)) {
     throw new RangeError('Audio spatial.distance must be between 0 and 1000 meters.')
@@ -731,6 +772,7 @@ export function resolveAudioSpatial(
   const refDistance = Math.max(0.01, finiteOr(spatial.refDistance, 1))
   const maxDistance = Math.max(refDistance, finiteOr(spatial.maxDistance, 10000))
   const rolloffFactor = Math.max(0, finiteOr(spatial.rolloffFactor, 1))
+  const room = enabled ? resolveAudioRoom(context.room, spatial.roomSend) : undefined
 
   return {
     enabled,
@@ -752,7 +794,76 @@ export function resolveAudioSpatial(
     coneOuterAngle: clampNumber(finiteOr(spatial.cone?.outerAngle, 360), 0, 360),
     coneOuterGain: clampNumber(finiteOr(spatial.cone?.outerGain, 0), 0, 1),
     bakedBinaural,
+    ...(room ? { room } : {}),
   }
+}
+
+/** Loudness left at the listener after the distance model, as Web Audio computes it. */
+export function audioDistanceGain(
+  spatial: Readonly<ResolvedAudioSpatialState>,
+  listener: Readonly<ResolvedAudioSpatialListener> = createDefaultAudioListener(),
+): number {
+  const { refDistance, maxDistance, rolloffFactor } = spatial
+  const distance = Math.max(refDistance, audioListenerDistance(spatial, listener))
+  if (spatial.distanceModel === 'linear') {
+    const span = Math.max(1e-6, maxDistance - refDistance)
+    return clampNumber(1 - rolloffFactor * (Math.min(distance, maxDistance) - refDistance) / span, 0, 1)
+  }
+  return spatial.distanceModel === 'exponential'
+    ? (distance / refDistance) ** -rolloffFactor
+    : refDistance / (refDistance + rolloffFactor * (distance - refDistance))
+}
+
+/**
+ * Amplitude at which a track feeds its room, as `quajs_audio_hrtf` computes it. The
+ * room fades more slowly with distance than the voice itself, and a short reference
+ * distance marks a quiet source held close, which hardly reaches the walls.
+ */
+export function audioRoomGain(
+  spatial: Readonly<ResolvedAudioSpatialState>,
+  listener: Readonly<ResolvedAudioSpatialListener> = createDefaultAudioListener(),
+): number {
+  return (spatial.room?.level ?? 0)
+    * clampNumber(spatial.refDistance, 0, 1)
+    * Math.sqrt(Math.min(1, audioDistanceGain(spatial, listener)))
+    * (0.5 + 0.5 * audioConeGain(spatial, listener))
+}
+
+/** Treble the air takes above 5 kHz on the way to the listener, in dB. */
+export function audioAirAbsorptionDb(
+  spatial: Readonly<ResolvedAudioSpatialState>,
+  listener: Readonly<ResolvedAudioSpatialListener> = createDefaultAudioListener(),
+): number {
+  return -clampNumber(0.55 * (audioListenerDistance(spatial, listener) - 1), 0, 10)
+}
+
+function audioListenerDistance(
+  spatial: Readonly<ResolvedAudioSpatialState>,
+  listener: Readonly<ResolvedAudioSpatialListener>,
+): number {
+  return Math.hypot(spatial.x - listener.positionX, spatial.y - listener.positionY, spatial.z - listener.positionZ)
+}
+
+function audioConeGain(
+  spatial: Readonly<ResolvedAudioSpatialState>,
+  listener: Readonly<ResolvedAudioSpatialListener>,
+): number {
+  const { orientationX, orientationY, orientationZ, coneInnerAngle, coneOuterAngle, coneOuterGain } = spatial
+  const distance = audioListenerDistance(spatial, listener)
+  const facing = Math.hypot(orientationX, orientationY, orientationZ)
+  if ((coneInnerAngle >= 360 && coneOuterAngle >= 360) || distance < 1e-6 || facing < 1e-6)
+    return 1
+  const cosine = (
+    (listener.positionX - spatial.x) * orientationX
+    + (listener.positionY - spatial.y) * orientationY
+    + (listener.positionZ - spatial.z) * orientationZ
+  ) / (distance * facing)
+  const angle = Math.acos(clampNumber(cosine, -1, 1)) * 180 / Math.PI
+  const inner = coneInnerAngle / 2
+  const outer = Math.max(inner, coneOuterAngle / 2)
+  if (angle <= inner)
+    return 1
+  return angle >= outer ? coneOuterGain : 1 + (coneOuterGain - 1) * (angle - inner) / (outer - inner)
 }
 
 function inferSpatialMode(spatial: AudioSpatialProjection): AudioSpatialCoordinateMode {

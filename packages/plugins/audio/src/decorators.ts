@@ -43,6 +43,18 @@ export const audioDecoratorMappings = {
     function: 'setAudioListenerWithEngine',
     module: '@quajs/plugin-audio',
   },
+  SetAudioRoom: {
+    function: 'setAudioRoomWithEngine',
+    module: '@quajs/plugin-audio',
+  },
+  SetAudioEffect: {
+    function: 'setAudioEffectWithEngine',
+    module: '@quajs/plugin-audio',
+  },
+  ClearAudioEffect: {
+    function: 'clearAudioEffectWithEngine',
+    module: '@quajs/plugin-audio',
+  },
   SetAudioAutomation: {
     function: 'setAudioAutomationWithEngine',
     module: '@quajs/plugin-audio',

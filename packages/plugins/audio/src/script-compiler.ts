@@ -16,6 +16,9 @@ export function createAudioDecoratorCompiler() {
       setAudioEqWithEngine: '@quajs/plugin-audio',
       setAudioSpatialWithEngine: '@quajs/plugin-audio',
       setAudioListenerWithEngine: '@quajs/plugin-audio',
+      setAudioRoomWithEngine: '@quajs/plugin-audio',
+      setAudioEffectWithEngine: '@quajs/plugin-audio',
+      clearAudioEffectWithEngine: '@quajs/plugin-audio',
       setAudioPlaybackRateWithEngine: '@quajs/plugin-audio',
       setAudioAutomationWithEngine: '@quajs/plugin-audio',
       stopAudioWithEngine: '@quajs/plugin-audio',
@@ -70,6 +73,8 @@ export function createAudioDecoratorCompiler() {
           return compileSetSpatial(input)
         case 'SetAudioListener':
           return compileSetListener(input)
+        case 'SetAudioRoom':
+          return { call: t.callExpression(t.identifier('setAudioRoomWithEngine'), [engineArg(), toExpression(input.decorator.args[0])]), runtimeHelpers: ['setAudioRoomWithEngine'] }
         case 'SetAudioAutomation':
           return compileSetAutomation(input)
         case 'StopAudio':

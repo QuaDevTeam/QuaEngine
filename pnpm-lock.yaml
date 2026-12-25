@@ -1712,6 +1712,9 @@ importers:
       '@babel/types':
         specifier: 'catalog:'
         version: 7.29.14
+      '@quajs/audio-effects':
+        specifier: workspace:*
+        version: link:../../utils/audio-effects
     devDependencies:
       '@quajs/assets':
         specifier: workspace:*

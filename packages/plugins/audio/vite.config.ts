@@ -25,7 +25,7 @@ export default defineConfig({
       formats: ['es'],
     },
     rollupOptions: {
-      external: ['@babel/types', '@quajs/engine', '@quajs/pipeline', '@quajs/plugin-animation', '@quajs/render-core'],
+      external: ['@babel/types', '@quajs/audio-effects', '@quajs/engine', '@quajs/pipeline', '@quajs/plugin-animation', '@quajs/render-core'],
       output: {
         globals: {},
       },

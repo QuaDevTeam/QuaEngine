@@ -104,6 +104,97 @@ await audio.setAutomation('master', 'gainDb', {
 })
 ```
 
+## 声源位置与房间
+
+带有 `spatial` 选项的音轨会放置在听者周围。`defaultSpatial` 为某一类音轨提供默认位置，仅作用于自身没有指定位置的音轨。这样无需逐行修改脚本，语音就能跟随角色：
+
+```ts
+import { AUDIO_SPATIAL_PRESETS, AudioPlugin } from '@quajs/plugin-audio'
+
+const audio = new AudioPlugin({
+  defaultSpatial: { voice: { ...AUDIO_SPATIAL_PRESETS['follow-speaker'], refDistance: 1.5 } },
+})
+
+await audio.playVoice('voice/phone.ogg', { spatial: { enabled: false } }) // 居中，无混响
+await audio.setRoom('corridor')
+await audio.setRoom({ sizeMeters: 9, decayMs: 700, damping: 0.3, level: 0.2 })
+await audio.setRoom(undefined)
+```
+
+房间随音频投影一起存档，并一直保持到下一次 `setRoom`。只有带位置的音轨会产生房间混响。预设包括 `small-room`、`studio`、`corridor`、`hall`、`tunnel` 和 `outdoors`。`spatial.roomSend`（0–1）决定单条音轨有多少声音进入房间。远处的声源以房间声为主，高频也会减弱；`refDistance` 较短的耳语几乎没有混响。
+
+预设的混响比 1.5 米外的人声低 13 dB（`tunnel`）至 24 dB（`outdoors`），以保证台词清晰。如需统一减弱所有语音的混响，可在 `defaultSpatial.voice` 中设置 `roomSend`。
+
+游戏自己的房间只需命名一次，代码和剧本中都可以使用。与预设同名的房间会替换该预设：
+
+```ts
+const audio = new AudioPlugin({
+  rooms: { attic: { sizeMeters: 6, decayMs: 500, damping: 0.7, level: 0.18 } },
+})
+
+await audio.setRoom('attic') // 剧本中写作 @SetAudioRoom('attic')
+```
+
+音轨在 `refDistance` 处保持原始音量。该预设距离听者 1.5 米，参考距离为 1 米，因此会轻 3.5 dB；像上例那样调大参考距离即可避免。
+
+Web、Native、Godot 和 Unity 支持房间混响。Unity 中的回声会随音频片段一起结束。Cocos 会忽略房间并提示一次。
+
+## 实时音效
+
+从头到尾音色不变的人声（例如电话里的台词）应当写进文件：用 [`quack audio process`](../../build/quack/README.zh-CN.md#为原始录音添加音效) 渲染，所有平台都能播放，还可以运行[自己的代码或工具](../../build/quack/README.zh-CN.md#自定义处理)。如果声音要随游戏进程变化，例如信号减弱时通话断断续续，就使用实时音效。
+
+音效由一组步骤组成。字段除了固定数值，还可以跟随一个命名参数：参数取最小值时字段为 `from`，取最大值时为 `to`。
+
+```ts
+const audio = new AudioPlugin({
+  effects: {
+    'weak-signal': {
+      params: { signal: { default: 1 } }, // 默认范围为 0 到 1，可用 min 和 max 修改
+      steps: [
+        { type: 'highpass', frequency: { param: 'signal', from: 900, to: 260 } },
+        { type: 'lowpass', frequency: { param: 'signal', from: 1500, to: 3400 } },
+        { type: 'drive', gainDb: { param: 'signal', from: 14, to: 3 } },
+        { type: 'noise', levelDb: { param: 'signal', from: -12, to: -38 }, color: 'pink' },
+        { type: 'dropout', amount: { param: 'signal', from: 0.6, to: 0 }, lengthMs: 60 },
+      ],
+    },
+  },
+})
+```
+
+播放音轨时指定音效，之后在播放过程中改变参数：
+
+```qs
+@PlayVoice('voice/call-021.ogg', { id: 'call', effect: { name: 'weak-signal', params: { signal: 0.9 } } })
+@SetAudioEffect('call', 'weak-signal', { signal: 0.15 }, { durationMs: 2000 })
+春香: 暴风雨越来越近了。
+
+@ClearAudioEffect('call')
+春香: 现在听得见吗？
+```
+
+在代码中：
+
+```ts
+await audio.playSFX('sfx/announcement.ogg', { effect: 'loudspeaker' })
+await audio.setEffect('voice', 'weak-signal', { signal: 0.5 }, { durationMs: 800 })
+await audio.setAutomation('voice', 'effects.weak-signal.signal', {
+  points: [{ at: 0, value: 1 }, { at: 600, value: 0.2 }, { at: 1500, value: 0.8 }],
+})
+await audio.clearEffect('voice', 'weak-signal')
+```
+
+- **目标**：音轨 ID，或 `voice` 等声道（作用于该声道当前的全部音轨）。音效属于音轨，随音轨一起结束，后面的台词需要各自指定 `effect`。`@SetAudioEffect` 要写在它所改变的 `@PlayVoice` 之后。
+- **内置音效**：`phone`（电话）、`radio`（收音机）、`walkie-talkie`（对讲机）、`tape`（磁带）、`behind-door`（隔门）和 `loudspeaker`（扩音喇叭）。使用同名音效即可替换内置版本。
+- **`amount`**：每个音效都有此参数，0 为原声，1 为完整效果。`setEffect('voice', 'behind-door', { amount: 0 }, { durationMs: 1500 })` 相当于把门打开。
+- **步骤**：与 [`quack audio process`](../../build/quack/README.zh-CN.md#为原始录音添加音效) 相同，但不包括 `pitch`、`ffmpeg`、`custom` 和 `command`。`order`、`delayMs`、`repeats` 和 `color` 不能跟随参数。
+- **响度**：各步骤按 −20 LUFS 的人声调校。录音偏响或偏轻时，在音效上用 `inputDb` 设置负或正的增益，处理后会自动还原。`levelDb` 调整输出音量。
+- **上限**：每个音效 16 个步骤、8 个参数，每条音轨 4 个音效。名称或参数不存在时会抛出错误，超出范围的数值会被限制在范围内。
+
+音效位于音轨 EQ 之后，音量、方位和房间之前。存档会保存步骤和参数值，读档后继续生效。运行时内容包通过 `defineAudioEffectsWithEngine(engine, packageId, effects)` 添加音效，仅供该包自己的内容使用，并随包一起移除。
+
+Web、Native、Godot 和 Unity 支持实时音效，Cocos 播放原声并提示一次。Godot 会缓冲声音，因此变化最多晚 0.2 秒听到。Unity 中的回声会随音频片段一起结束。Web 端需要 HTTPS（或 localhost），并在内容安全策略中开启 [`allowWebAssembly`](../../../docs/security/web-security.zh-CN.md#实时音效)；条件不满足时播放原声并提示一次。
+
 ## 章节音频配置
 
 章节配置可提供语音映射表与默认音频设置：
@@ -131,7 +222,7 @@ Narrator: Rain folds over the station roof.
 Unit-7: Signal integrity restored.
 ```
 
-包含 `@PlayVoice`、`@PlayBGM`、`@PlaySFX`、`@PlayAmbient`，以及增益/均衡器/自动化和停止/暂停/恢复/跳转（seek）相关装饰器。
+包含 `@PlayVoice`、`@PlayBGM`、`@PlaySFX`、`@PlayAmbient`，`@SetAudioRoom('hall')`（不带参数时离开房间）、`@SetAudioEffect`、`@ClearAudioEffect`，以及增益/均衡器/自动化和停止/暂停/恢复/跳转（seek）相关装饰器。
 
 ## 设置与自动播放策略
 

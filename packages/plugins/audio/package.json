@@ -68,7 +68,8 @@
     }
   },
   "dependencies": {
-    "@babel/types": "catalog:"
+    "@babel/types": "catalog:",
+    "@quajs/audio-effects": "workspace:*"
   },
   "devDependencies": {
     "@quajs/assets": "workspace:*",
@@ -137,6 +138,18 @@
       },
       "SetAudioListener": {
         "function": "setAudioListenerWithEngine",
+        "module": "@quajs/plugin-audio"
+      },
+      "SetAudioRoom": {
+        "function": "setAudioRoomWithEngine",
+        "module": "@quajs/plugin-audio"
+      },
+      "SetAudioEffect": {
+        "function": "setAudioEffectWithEngine",
+        "module": "@quajs/plugin-audio"
+      },
+      "ClearAudioEffect": {
+        "function": "clearAudioEffectWithEngine",
         "module": "@quajs/plugin-audio"
       },
       "SetAudioPlaybackRate": {
@@ -277,6 +290,54 @@
         "SetAudioListener": {
           "description": "Set 3D HRTF audio listener position and orientation",
           "args": []
+        },
+        "SetAudioRoom": {
+          "description": "Set the acoustics of the current place. Call without a value to leave the room",
+          "args": [
+            {
+              "name": "room",
+              "values": ["small-room", "studio", "corridor", "hall", "tunnel", "outdoors"],
+              "detail": "Built-in room, a room from the rooms option of AudioPlugin, or an object with sizeMeters, decayMs, damping and level"
+            }
+          ]
+        },
+        "SetAudioEffect": {
+          "description": "Run a live effect on a playing track, or move its parameters",
+          "args": [
+            {
+              "name": "target",
+              "values": ["voice", "sfx", "ambient", "bgm"],
+              "detail": "Audio track id or channel"
+            },
+            {
+              "name": "effect",
+              "values": ["phone", "radio", "walkie-talkie", "tape", "behind-door", "loudspeaker"],
+              "detail": "Built-in effect, or an effect from the effects option of AudioPlugin"
+            },
+            {
+              "name": "params",
+              "detail": "Values of the effect's parameters, and amount from 0 (clean) to 1 (treated)"
+            },
+            {
+              "name": "options",
+              "detail": "durationMs: time in which the values are reached"
+            }
+          ]
+        },
+        "ClearAudioEffect": {
+          "description": "Remove a live effect, or all of them, from a playing track",
+          "args": [
+            {
+              "name": "target",
+              "values": ["voice", "sfx", "ambient", "bgm"],
+              "detail": "Audio track id or channel"
+            },
+            {
+              "name": "effect",
+              "values": ["phone", "radio", "walkie-talkie", "tape", "behind-door", "loudspeaker"],
+              "detail": "Name of the effect; leave it out to remove all"
+            }
+          ]
         },
         "SetAudioPlaybackRate": {
           "description": "Set playback rate (0.25–4) for an audio target",
