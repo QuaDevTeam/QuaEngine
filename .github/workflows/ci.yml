@@ -82,7 +82,7 @@ jobs:
   native-library:
     # Headless ABI/storage acceptance only; visible Cocoa/Metal runs locally with
     # QUA_NATIVE_VISUAL_SMOKE=1 and must not be inferred from this job.
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6.0.2
