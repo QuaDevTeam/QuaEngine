@@ -177,7 +177,7 @@ impl NativeFocusState {
     }
 }
 
-fn renderer_hit(NodeIntent { id, intent }: NodeIntent) -> Option<RendererIntentHit> {
+pub(super) fn renderer_hit(NodeIntent { id, intent }: NodeIntent) -> Option<RendererIntentHit> {
     let element_id = id.strip_prefix("ui:")?.to_owned();
     Some(RendererIntentHit {
         intent: surface_renderer_intent(element_id, &intent)?,

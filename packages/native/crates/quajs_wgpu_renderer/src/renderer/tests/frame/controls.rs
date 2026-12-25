@@ -53,7 +53,7 @@ impl Form {
                 "volume",
                 0.0,
             ))
-            .child(at(panel(), "volume-progress", 0.0))
+            .child(at(div(), "volume-progress", 0.0))
             .child(at(slider(self.speed, speeds), "speed", 100.0))
             .child(at(
                 switch(self.music, [("Off", "music-off"), ("On", "music-on")]),

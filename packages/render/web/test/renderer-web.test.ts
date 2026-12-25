@@ -2305,6 +2305,46 @@ describe('@quajs/renderer-web', () => {
     await renderer.unmount()
   })
 
+  it('leaves the wheel and releases that a QuaUI node used', async () => {
+    const pipeline = new Pipeline()
+    const commands: string[] = []
+    onRenderToLogic(pipeline, RenderToLogicEvents.USER_INPUT_COMMAND, payload => commands.push(payload.command))
+    const root = document.createElement('div')
+    document.body.append(root)
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(rect(1600, 1000))
+    const renderer = createQuaWebDomRenderer({
+      container: root,
+      pipeline,
+      plugins: createVisualNovelWebRendererPlugins({
+        input: { keyboard: false, gamepad: false, bindings: [
+          { source: 'wheel', direction: 'up', command: 'ui:menu', throttleMs: 0 },
+        ] },
+      }),
+      initialView: view(),
+    })
+    await renderer.mount()
+    const stage = root.querySelector('.qua-stage')!
+    const send = async (event: Event) => {
+      stage.dispatchEvent(event)
+      await flushDom()
+      return commands.splice(0)
+    }
+    const wheel = () => new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -10 })
+    const mouse = (type: string) => new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 })
+    // `preventDefault` counts only while the event is on its way.
+    const use = (event: Event) => event.preventDefault()
+    window.addEventListener('wheel', use, true)
+    window.addEventListener('pointerup', use, true)
+    expect(await send(wheel())).toEqual([])
+    expect(await send(mouse('pointerup'))).toEqual([])
+    expect(await send(mouse('click'))).toEqual([])
+    window.removeEventListener('wheel', use, true)
+    window.removeEventListener('pointerup', use, true)
+    expect(await send(wheel())).toEqual(['ui:menu'])
+    expect(await send(mouse('pointerup'))).toEqual(['advance'])
+    await renderer.unmount()
+  })
+
   it.each(['release', 'disconnect', 'blur', 'hidden UI'])('releases a held fast-forward on %s and stops polling after dispose', async (ending) => {
     vi.useFakeTimers()
     try {

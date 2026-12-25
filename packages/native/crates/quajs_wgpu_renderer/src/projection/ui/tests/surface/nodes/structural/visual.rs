@@ -1,4 +1,5 @@
 use super::*;
+use crate::input::renderer_intent_from_command;
 
 #[test]
 fn expands_divider_surface_nodes_to_visual_separators() {
@@ -27,7 +28,7 @@ fn expands_divider_surface_nodes_to_visual_separators() {
 
     assert_eq!(command.id, "ui:settings:rule");
     assert_eq!(command.kind, DrawCommandKind::RoundedRect);
-    assert!(!command.interactive);
+    assert!(renderer_intent_from_command(command).is_none());
     match &command.params {
         DrawCommandParams::Panel(params) => {
             assert_eq!(params.role, "ui-divider");

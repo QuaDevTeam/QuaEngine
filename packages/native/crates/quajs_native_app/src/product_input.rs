@@ -339,6 +339,15 @@ impl NativeProductInputController {
         renderer.cancel_pointer_interaction(self.pointer_id)
     }
 
+    /// Whether the mouse drags something or could start to.
+    pub(crate) fn holds_pointer<B, A, V, F>(&self, renderer: &NativeRenderer<B, A, V, F>) -> bool
+    where
+        B: NativeRenderBackend,
+    {
+        let interaction = renderer.state().pointer_interaction();
+        interaction.holds_pointer(self.pointer_id)
+    }
+
     pub(crate) fn dispatch_pointer_event<B, A, V, F, H>(
         &mut self,
         renderer: &mut NativeRenderer<B, A, V, F>,
@@ -359,8 +368,8 @@ impl NativeProductInputController {
             .map_err(NativeProductInputError::from_host_error)?;
 
         let on_stage_background = dispatch.as_ref().is_some_and(|dispatch| {
-            let hit = &dispatch.resolution.pointer;
-            hit.point.inside_stage && hit.point.inside_viewport && hit.intent.is_none()
+            let point = &dispatch.resolution.pointer.point;
+            point.inside_stage && point.inside_viewport && !dispatch.resolution.used_by_ui
         });
         if button == NativePointerButton::Primary {
             match phase {
@@ -470,8 +479,8 @@ pub(crate) fn pointer_button_from_winit(button: MouseButton) -> NativePointerBut
         MouseButton::Left => NativePointerButton::Primary,
         MouseButton::Right => NativePointerButton::Secondary,
         MouseButton::Middle => NativePointerButton::Auxiliary,
-        MouseButton::Back => NativePointerButton::Other(4),
-        MouseButton::Forward => NativePointerButton::Other(5),
+        MouseButton::Back => NativePointerButton::Other(3),
+        MouseButton::Forward => NativePointerButton::Other(4),
         MouseButton::Other(value) => NativePointerButton::Other(value),
     }
 }
@@ -1152,9 +1161,7 @@ mod tests {
 
     #[test]
     fn touch_drags_sliders_and_scrolls_an_open_list() {
-        use quajs_wgpu_renderer::stage_layout::{
-            stage_logical_to_client_point, StageLogicalPoint,
-        };
+        use quajs_wgpu_renderer::stage_layout::{stage_logical_to_client_point, StageLogicalPoint};
         use winit::event::TouchPhase::*;
         let mut renderer =
             NativeRenderer::new(quajs_wgpu_renderer::renderer::NullNativeRenderBackend::new());
@@ -1203,6 +1210,119 @@ mod tests {
         // With no list open, the same swipe scrolls the surface.
         touch(&mut renderer, Started, select);
         assert!(touch(&mut renderer, Moved, up).0);
+    }
+
+    /// A page with one node that has these properties, in client pixels.
+    fn page_with(
+        node: Value,
+    ) -> NativeRenderer<quajs_wgpu_renderer::renderer::NullNativeRenderBackend> {
+        let mut frame: Value = serde_json::from_str(include_str!(
+            "../../../test-fixtures/renderer/qui-qss-surface-frame.json"
+        ))
+        .unwrap();
+        frame["container"] = json!({"width": 1920, "height": 1080, "devicePixelRatio": 1});
+        let mut child = json!({
+            "id": "node", "kind": "Box", "visible": true, "children": [], "style": {},
+            "bounds": {"x": 0, "y": 0, "width": 100, "height": 100},
+        });
+        let given = node.as_object().unwrap().clone();
+        child.as_object_mut().unwrap().extend(given);
+        let overlay = &mut frame["view"]["ui"]["overlays"][0];
+        overlay["surface"]["root"] = json!({
+            "id": "root", "kind": "Stack", "visible": true, "children": [child], "style": {},
+            "bounds": {"x": 0, "y": 0, "width": 1920, "height": 1080},
+        });
+        let mut renderer =
+            NativeRenderer::new(quajs_wgpu_renderer::renderer::NullNativeRenderBackend::new());
+        renderer
+            .prepare_and_render_json_str(&frame.to_string())
+            .unwrap();
+        renderer
+    }
+
+    fn sent(host: &mut InMemoryNativeHostApi) -> Vec<String> {
+        let intents = host.drain_renderer_intents().unwrap().into_iter();
+        intents
+            .map(|intent| {
+                let payload: Value = serde_json::from_str(&intent.payload_json.unwrap()).unwrap();
+                let name = payload.get("action").or(payload.get("command"));
+                name.unwrap().as_str().unwrap().to_owned()
+            })
+            .collect()
+    }
+
+    fn at(client_x: f64, client_y: f64) -> StageClientPoint {
+        StageClientPoint { client_x, client_y }
+    }
+
+    #[test]
+    fn a_finger_drags_along_the_axis_of_a_node_and_scrolls_along_the_other() {
+        use winit::event::TouchPhase::*;
+        let drag = json!({"event": "ui/intent", "action": "drag"});
+        let end = json!({"event": "ui/intent", "action": "end"});
+        let mut renderer = page_with(json!({
+            "drag": {"axis": "x"}, "events": {"drag": drag, "dragEnd": end},
+        }));
+        let mut input = NativeProductInputController::new();
+        let mut host = product_input_host();
+        let mut touch = |phase, x, y| {
+            let scroll = input.dispatch_touch(&mut renderer, &mut host, 0, phase, at(x, y));
+            (scroll.unwrap().is_some(), sent(&mut host))
+        };
+        touch(Started, 50.0, 50.0);
+        assert_eq!(touch(Moved, 90.0, 52.0), (false, vec!["drag".into()]));
+        assert_eq!(touch(Moved, 400.0, 400.0), (false, vec!["drag".into()]));
+        assert_eq!(touch(Ended, 400.0, 400.0), (false, vec!["end".into()]));
+        touch(Started, 50.0, 50.0);
+        assert_eq!(touch(Moved, 52.0, 90.0), (true, vec![]));
+        assert_eq!(touch(Ended, 52.0, 90.0), (true, vec![]));
+    }
+
+    #[test]
+    fn a_resting_finger_opens_a_menu_and_then_neither_clicks_nor_advances() {
+        use winit::event::TouchPhase::*;
+        let mut renderer = page_with(json!({
+            "intent": {"event": "ui/intent", "action": "open"},
+            "events": {"contextMenu": {"event": "ui/intent", "action": "menu"}},
+        }));
+        let mut input = NativeProductInputController::new();
+        let mut host = product_input_host();
+        input
+            .dispatch_touch(&mut renderer, &mut host, 0, Started, at(50.0, 50.0))
+            .unwrap();
+        assert!(!renderer.state_mut().tick_pointer());
+        std::thread::sleep(renderer.state().pointer_deadline().unwrap());
+        assert!(renderer.state_mut().tick_pointer());
+        assert_eq!(renderer.state().pointer_deadline(), None);
+        renderer.emit_pending_intents(&mut host).unwrap();
+        let moved = input.dispatch_touch(&mut renderer, &mut host, 0, Moved, at(50.0, 90.0));
+        assert!(moved.unwrap().is_none(), "it does not scroll");
+        input
+            .dispatch_touch(&mut renderer, &mut host, 0, Ended, at(50.0, 90.0))
+            .unwrap();
+        assert_eq!(sent(&mut host), ["menu"]);
+    }
+
+    #[test]
+    fn only_a_primary_click_outside_the_ui_advances() {
+        use NativePointerButton::{Primary, Secondary};
+        use NativePointerEventPhase::{Press, Release};
+        let mut renderer = page_with(json!({
+            "events": {"pointerDown": {"event": "ui/intent", "action": "down"}},
+        }));
+        let mut input = NativeProductInputController::new();
+        let mut host = product_input_host();
+        let mut click = |x, button| {
+            for phase in [Press, Release] {
+                input
+                    .dispatch_pointer_event(&mut renderer, &mut host, phase, at(x, 50.0), button)
+                    .unwrap();
+            }
+            sent(&mut host)
+        };
+        assert_eq!(click(50.0, Primary), ["down"]);
+        assert!(click(500.0, Secondary).is_empty());
+        assert_eq!(click(500.0, Primary), ["advance"]);
     }
 
     #[test]

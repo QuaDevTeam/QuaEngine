@@ -23,7 +23,7 @@ import { resolveSceneUiOverlayPlacement, resolveSceneUiOverlayZIndex } from '../
 import { applySceneUiControlSkin } from '../ui-skin'
 import { defineSceneRendererPlugin } from './core'
 import { createSceneProjectionTask } from './projection-task'
-import { resolveInputMetadataAny } from './projection-utils'
+import { isPrimaryPress, resolveInputMetadataAny } from './projection-utils'
 
 const DEFAULT_SETTINGS_ELEMENT_ID = 'settings'
 
@@ -41,7 +41,7 @@ export function createSettingsSceneRendererPlugin(options: SettingsSceneRenderer
         void project()
       }
       context.addDisposer(context.scene.host.input.onInput(async (event) => {
-        if (event.kind !== 'pointer' || event.phase !== 'down')
+        if (!isPrimaryPress(event))
           return
         const metadata = resolveInputMetadataAny(context, event, ['settingsAction'])
         if (!metadata)

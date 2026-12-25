@@ -3,6 +3,7 @@ import type { Pipeline } from '@quajs/pipeline'
 import type { NativeUiSurfaceEmbedProjection, NativeUiSurfaceNodeProjection } from '@quajs/quaui/runtime'
 import type { DomEmbedBinding, DomEmbedMountContext } from '@quajs/quaui/web'
 import type { QuaViewProjection, UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
+import { createDomPointer } from '@quajs/quaui/web'
 import { createUiFeatureSurfaceOverlays, matchesQuiSurfaceKey, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { registerQuiGamepadHost } from './gamepad'
 import { createQuiWebSurface } from './surface'
@@ -27,6 +28,7 @@ export interface QuiWebOverlayHostOptions {
 export function createQuiWebOverlayHost(options: QuiWebOverlayHostOptions) {
   const unregisterGamepadHost = registerQuiGamepadHost(options.pipeline, options.container)
   const surfaces = new Map<string, { host: HTMLElement, renderer: ReturnType<typeof createQuiWebSurface> }>()
+  const pointer = createDomPointer()
   const embedOverrides = new Map<string, DomEmbedBinding | undefined>()
   const dynamicSurfaceKeys = new Set<string>(options.surfaceKeys || [])
   let clearedAllEmbeds = false
@@ -80,6 +82,7 @@ export function createQuiWebOverlayHost(options: QuiWebOverlayHostOptions) {
           options.container.append(container)
           const renderer = createQuiWebSurface({
             ...options,
+            pointer,
             embeds: clearedAllEmbeds ? undefined : options.embeds,
             container,
             elementId: overlay.elementId,

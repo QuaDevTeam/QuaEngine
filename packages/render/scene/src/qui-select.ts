@@ -108,6 +108,9 @@ export function createSceneSelectPopup(context: SceneRendererPluginContext, opti
   }))
 
   return {
+    get open() {
+      return open !== undefined
+    },
     toggle: (id: string) => update(() => popup.toggle(id, options.find(id)?.node.control)),
     close: () => update(() => popup.close()),
     /** Paint the open list over a new projection, or close it when its select is gone. */

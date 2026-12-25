@@ -176,6 +176,7 @@ fn dispatches_text_field_toggle_and_node_events_without_activation_intent() {
             point: to_client(150.0, 120.0),
             container_rect: StageClientRectOrigin::default(),
             button: Some(NativePointerButton::Primary),
+            touch: false,
         })
         .unwrap();
     assert!(press_tf.visual_state_changed);
@@ -210,6 +211,7 @@ fn dispatches_text_field_toggle_and_node_events_without_activation_intent() {
         point: to_client(116.0, 196.0),
         container_rect: StageClientRectOrigin::default(),
         button: Some(NativePointerButton::Primary),
+        touch: false,
     });
     let rel_cb = state
         .pointer_event(NativePointerEvent {
@@ -218,6 +220,7 @@ fn dispatches_text_field_toggle_and_node_events_without_activation_intent() {
             point: to_client(116.0, 196.0),
             container_rect: StageClientRectOrigin::default(),
             button: Some(NativePointerButton::Primary),
+            touch: false,
         })
         .unwrap();
     let cb_hit = rel_cb.intent_to_dispatch.expect("checkbox toggle intent");
@@ -238,6 +241,7 @@ fn dispatches_text_field_toggle_and_node_events_without_activation_intent() {
         point: to_client(176.0, 196.0),
         container_rect: StageClientRectOrigin::default(),
         button: Some(NativePointerButton::Primary),
+        touch: false,
     });
     let rel_radio = state
         .pointer_event(NativePointerEvent {
@@ -246,6 +250,7 @@ fn dispatches_text_field_toggle_and_node_events_without_activation_intent() {
             point: to_client(176.0, 196.0),
             container_rect: StageClientRectOrigin::default(),
             button: Some(NativePointerButton::Primary),
+            touch: false,
         })
         .unwrap();
     let radio_hit = rel_radio.intent_to_dispatch.expect("radio toggle intent");
@@ -267,6 +272,7 @@ fn dispatches_text_field_toggle_and_node_events_without_activation_intent() {
             point: to_client(450.0, 130.0),
             container_rect: StageClientRectOrigin::default(),
             button: None,
+            touch: false,
         })
         .unwrap()
         .intent_to_dispatch
@@ -282,6 +288,7 @@ fn dispatches_text_field_toggle_and_node_events_without_activation_intent() {
             point: to_client(460.0, 140.0),
             container_rect: StageClientRectOrigin::default(),
             button: None,
+            touch: false,
         })
         .unwrap()
         .intent_to_dispatch
@@ -295,6 +302,7 @@ fn dispatches_text_field_toggle_and_node_events_without_activation_intent() {
             point: to_client(460.0, 140.0),
             container_rect: StageClientRectOrigin::default(),
             button: Some(NativePointerButton::Primary),
+            touch: false,
         })
         .unwrap()
         .intent_to_dispatch
@@ -308,6 +316,7 @@ fn dispatches_text_field_toggle_and_node_events_without_activation_intent() {
             point: to_client(460.0, 140.0),
             container_rect: StageClientRectOrigin::default(),
             button: Some(NativePointerButton::Primary),
+            touch: false,
         })
         .unwrap()
         .intent_to_dispatch
@@ -321,6 +330,7 @@ fn dispatches_text_field_toggle_and_node_events_without_activation_intent() {
             point: to_client(20.0, 20.0),
             container_rect: StageClientRectOrigin::default(),
             button: None,
+            touch: false,
         })
         .unwrap()
         .intent_to_dispatch

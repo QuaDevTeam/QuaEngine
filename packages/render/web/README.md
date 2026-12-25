@@ -61,7 +61,7 @@ Default keyboard bindings:
 - `ArrowUp` / `ArrowDown`: transient choice navigation command
 - `Escape`: UI cancel command
 
-Default pointer binding maps primary clicks inside `.qua-stage` to `advance`. Clicks on buttons, form controls, links, choices, overlays, settings, backlog, and elements marked with `data-qua-input-ignore` are ignored so UI controls do not accidentally advance the story. Pointer metadata uses `clientPointToStageLogical()` and carries logical `x/y` coordinates.
+Default pointer binding maps primary clicks inside `.qua-stage` to `advance`. Clicks on buttons, form controls, links, choices, overlays, settings, backlog, and elements marked with `data-qua-input-ignore` are ignored so UI controls do not accidentally advance the story. A wheel turn or release that a QuaUI node used, for example with `onWheel` or a drag, reaches no binding either. Pointer metadata uses `clientPointToStageLogical()` and carries logical `x/y` coordinates.
 
 Default gamepad bindings map `A/Cross` to choice confirm or advance, `B/Circle` to UI cancel, D-pad up/down to choice navigation commands, right bumper hold to fast-forward, right trigger hold to skip, and Start/Menu to UI menu. Gamepad polling is renderer-local and stops when the input controller is disposed.
 

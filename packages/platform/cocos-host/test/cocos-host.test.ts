@@ -371,6 +371,23 @@ describe('createCocosCreatorHost', () => {
     expect(host.nodes.hitTest?.(stage, { x: 211, y: 271 }, { metadataKey: 'action' })).toBeUndefined()
   })
 
+  it('finds what is below the nodes that a hit test leaves out', () => {
+    for (const host of [createFakeCocosHost(), createCocosCreatorHost({ rootNode: createNativeNode('root') })]) {
+      const root = host.nodes.getRootNode()
+      const boxes = ['low', 'high', 'top'].map((name, zIndex) => {
+        const box = host.nodes.createNode('box', { parent: root, name })
+        host.nodes.setNodeTransform(box, { x: 0, y: 0, width: 100, height: 100, zIndex })
+        host.nodes.setNodeMetadata?.(box, { name })
+        return box
+      })
+      const inner = host.nodes.createNode('box', { parent: boxes[2]!, name: 'inner' })
+      host.nodes.setNodeTransform(inner, { x: 0, y: 0, width: 100, height: 100 })
+      host.nodes.setNodeMetadata?.(inner, { name: 'inner' })
+      const hit = (...exclude: number[]) => host.nodes.hitTest?.(root, { x: 10, y: 10 }, { metadataKey: 'name', exclude: exclude.map(index => boxes[index]!.id) })?.metadata?.name
+      expect([hit(), hit(2), hit(2, 1), hit(2, 1, 0)]).toEqual(['inner', 'high', 'low', undefined])
+    }
+  })
+
   it('hit-tests transformed Creator child nodes with scale and rotation', () => {
     const host = createCocosCreatorHost({ rootNode: createNativeNode('root') })
     const stage = host.nodes.createNode('stage', { parent: host.nodes.getRootNode(), name: 'stage' })

@@ -403,6 +403,16 @@ mod scroll {
     }
 
     #[test]
+    fn a_viewport_scrolls_by_the_id_of_its_command() {
+        let mut rt = runtime_with_scroll_overlay(400.0, 300.0, 800.0);
+        let id = "ui:panel:scroll-root";
+        assert!(rt.scroll_viewport(id, [0.0, 10_000.0]));
+        assert!(!rt.scroll_viewport(id, [0.0, 1.0]), "it is at the end");
+        assert!(rt.scroll_viewport(id, [0.0, -10_000.0]));
+        assert!(!rt.scroll_viewport("ui:panel:other", [0.0, 10.0]));
+    }
+
+    #[test]
     fn scroll_is_clamped_to_zero_at_top() {
         let mut rt = runtime_with_scroll_overlay(400.0, 300.0, 800.0);
         // Scroll up when already at the top — should return false (no change).

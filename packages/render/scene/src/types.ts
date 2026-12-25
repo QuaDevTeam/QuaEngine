@@ -38,6 +38,7 @@ export interface SceneRendererHostContext {
   getActions: () => RendererActions
   registerAdvanceInterceptor: (interceptor: (source?: string) => boolean | Promise<boolean>) => () => void
   /** Transient keyboard and controller handling before dispatching game intents. */
+  /** Takes keys, controller buttons and turns of the wheel before the input bindings do. */
   registerKeyInterceptor: (interceptor: (event: SceneHostInputEvent) => boolean | Promise<boolean>) => () => void
   interceptKey: (event: SceneHostInputEvent) => Promise<boolean>
   registerAnimationSync: (sync: SceneRendererAnimationSync) => () => void

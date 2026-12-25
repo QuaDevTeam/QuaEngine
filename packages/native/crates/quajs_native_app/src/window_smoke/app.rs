@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs, path::Path};
 
 use crate::product_window::NativeWindowOutput;
-use quajs_wgpu_renderer::input::{KeyModifiers, NativeKeyInput};
+use quajs_wgpu_renderer::input::{KeyModifiers, NativeKeyInput, UiSurfaceCursor};
 use quajs_wgpu_renderer::renderer::backend::wgpu::WgpuPresentMode;
 use quaui_display::{DisplayRefresh, WindowRefresh};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -11,7 +11,7 @@ use winit::dpi::LogicalSize;
 use winit::dpi::PhysicalSize;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::monitor::MonitorHandle;
-use winit::window::Window;
+use winit::window::{CursorIcon, Window};
 
 use super::config::{
     load_window_capture_size, load_window_smoke_target_frame_count,
@@ -45,12 +45,35 @@ use crate::product_window_loop::NativeProductWindowInMemoryLoop;
 #[cfg(feature = "hermes-aot")]
 use quajs_wgpu_renderer::projection_runtime::NativeRendererProjectionRuntime;
 use quajs_wgpu_renderer::projection_runtime::ScrollInput;
-use quajs_wgpu_renderer::renderer::RealWgpuEncodedFrameCapture;
+use quajs_wgpu_renderer::renderer::{NativeWheelResolution, RealWgpuEncodedFrameCapture};
 
 mod controllers;
 mod events;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod icon;
+
+fn modifiers_of(state: winit::keyboard::ModifiersState) -> KeyModifiers {
+    KeyModifiers {
+        shift: state.shift_key(),
+        ctrl: state.control_key(),
+        alt: state.alt_key(),
+        meta: state.super_key(),
+    }
+}
+
+fn cursor_icon(cursor: UiSurfaceCursor) -> CursorIcon {
+    match cursor {
+        UiSurfaceCursor::Default => CursorIcon::Default,
+        UiSurfaceCursor::Pointer => CursorIcon::Pointer,
+        UiSurfaceCursor::Text => CursorIcon::Text,
+        UiSurfaceCursor::Grab => CursorIcon::Grab,
+        UiSurfaceCursor::Grabbing => CursorIcon::Grabbing,
+        UiSurfaceCursor::Move => CursorIcon::Move,
+        UiSurfaceCursor::ColResize => CursorIcon::ColResize,
+        UiSurfaceCursor::RowResize => CursorIcon::RowResize,
+        UiSurfaceCursor::NotAllowed => CursorIcon::NotAllowed,
+    }
+}
 
 fn window_present_mode(refresh: DisplayRefresh) -> WgpuPresentMode {
     if cfg!(any(windows, target_os = "linux", target_os = "macos"))
@@ -72,6 +95,7 @@ pub(super) struct NativeWindowSmokeApp {
     product_shell: Option<NativeProductAppShell<NativeProductWindowInMemoryLoop>>,
     input: NativeWindowSmokeInputState,
     modifiers: winit::keyboard::ModifiersState,
+    cursor: CursorIcon,
     gamepads: super::gamepads::WindowGamepads,
     texture_metrics: NativeWindowSmokeTextureMetrics,
     performance_hud: NativeWindowPerformanceHud,
@@ -135,6 +159,7 @@ impl NativeWindowSmokeApp {
             product_shell: None,
             input: NativeWindowSmokeInputState::default(),
             modifiers: Default::default(),
+            cursor: Default::default(),
             gamepads: Default::default(),
             texture_metrics: NativeWindowSmokeTextureMetrics::default(),
             performance_hud: NativeWindowPerformanceHud::default(),
@@ -841,19 +866,99 @@ impl NativeWindowSmokeApp {
         result
     }
 
-    /// Scrolls the innermost scroll container under the current cursor position.
-    /// Returns true when a scroll node was found and the offsets changed.
-    fn dispatch_window_scroll(&mut self, delta_x: f64, delta_y: f64) -> bool {
+    /// Turns the wheel under the cursor: the innermost node with a wheel
+    /// binding or viewport that can still move takes it. Returns whether there
+    /// is something to draw.
+    fn dispatch_window_wheel(
+        &mut self,
+        delta_x: f64,
+        delta_y: f64,
+    ) -> Result<bool, NativeWindowSmokeError> {
         let Some(point) = self.input.cursor_client_point() else {
-            return false;
+            return Ok(false);
         };
-        if let Some(shell) = self.product_shell.as_mut() {
-            let renderer = shell.window_loop_mut().runtime_mut().renderer_mut();
-            if renderer.state_mut().scroll_select(delta_y) {
-                return true;
+        let modifiers = modifiers_of(self.modifiers);
+        let Some(shell) = self.product_shell.as_mut() else {
+            return Ok(false);
+        };
+        let (renderer, host) = shell
+            .window_loop_mut()
+            .runtime_mut()
+            .renderer_and_host_mut();
+        let resolution = renderer
+            .wheel_and_emit_intents(host, point, [delta_x, delta_y], modifiers)
+            .map_err(|error| NativeWindowSmokeError::new(error.message().to_owned()))?;
+        self.flush_dev_renderer_intents()?;
+        Ok(match resolution {
+            NativeWheelResolution::Unused => false,
+            NativeWheelResolution::Used(_) => true,
+            NativeWheelResolution::Scroll(viewport, delta) => {
+                self.scroll_window_viewport(&viewport, delta)
             }
+        })
+    }
+
+    #[cfg_attr(not(feature = "hermes-aot"), allow(unused_variables))]
+    fn scroll_window_viewport(&self, viewport: &str, delta: [f64; 2]) -> bool {
+        #[cfg(feature = "hermes-aot")]
+        if let Some(worker) = self.projection_worker.as_ref() {
+            return worker.scroll_viewport(viewport, delta);
         }
-        self.scroll_window_at(point, delta_x, delta_y, ScrollInput::Wheel)
+        false
+    }
+
+    fn pointer_is_held(&self) -> bool {
+        self.product_shell.as_ref().is_some_and(|shell| {
+            let renderer = shell.window_loop().runtime().renderer();
+            self.input.product_input.holds_pointer(renderer)
+        })
+    }
+
+    /// Show the CSS cursor of what is under the pointer.
+    fn update_window_cursor(&mut self) {
+        let (Some(window), Some(shell), Some(point)) = (
+            self.window.as_ref(),
+            self.product_shell.as_ref(),
+            self.input.cursor_client_point(),
+        ) else {
+            return;
+        };
+        let state = shell.window_loop().runtime().renderer().state();
+        let cursor = cursor_icon(state.cursor(point));
+        if self.cursor != cursor {
+            self.cursor = cursor;
+            window.set_cursor(cursor);
+        }
+    }
+
+    /// Open the context menu of a finger that rested long enough.
+    fn tick_window_pointer(&mut self) -> Result<(), NativeWindowSmokeError> {
+        let Some(shell) = self.product_shell.as_mut() else {
+            return Ok(());
+        };
+        let (renderer, host) = shell
+            .window_loop_mut()
+            .runtime_mut()
+            .renderer_and_host_mut();
+        if !renderer.state_mut().tick_pointer() {
+            return Ok(());
+        }
+        renderer
+            .emit_pending_intents(host)
+            .map_err(|error| NativeWindowSmokeError::new(error.message().to_owned()))?;
+        self.flush_dev_renderer_intents()?;
+        self.request_redraw();
+        Ok(())
+    }
+
+    fn pointer_deadline(&self) -> Option<Instant> {
+        let renderer = self
+            .product_shell
+            .as_ref()?
+            .window_loop()
+            .runtime()
+            .renderer();
+        Some(Instant::now() + renderer.state().pointer_deadline()?)
     }
 
     fn scroll_window_at(
@@ -890,6 +995,8 @@ impl NativeWindowSmokeApp {
                 input,
             );
         }
+        #[cfg(not(feature = "hermes-aot"))]
+        let _ = (point, delta_x, delta_y, input);
         false
     }
 
@@ -938,6 +1045,7 @@ impl NativeWindowSmokeApp {
             self.input.record_keyboard_event(event);
             return Ok(());
         };
+        let modifiers = modifiers_of(self.modifiers);
 
         let (renderer, host) = product_shell
             .window_loop_mut()
@@ -959,12 +1067,7 @@ impl NativeWindowSmokeApp {
         let input = NativeKeyInput {
             key: &key,
             code: &code,
-            modifiers: KeyModifiers {
-                shift: self.modifiers.shift_key(),
-                ctrl: self.modifiers.control_key(),
-                alt: self.modifiers.alt_key(),
-                meta: self.modifiers.super_key(),
-            },
+            modifiers,
             repeat: event.repeat,
         };
         let projected = renderer

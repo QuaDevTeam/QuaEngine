@@ -299,9 +299,9 @@ describe('@quajs/plugin-ui-surface', () => {
       render: () => (
         <Scroll width={300} height={100}>
           <Table id="saves" columns="auto 1fr">
-            <TableRow id="head" style={{ position: 'sticky', top: 0, backgroundColor: '#1b2030' }}>
-              <TableCell header>Slot</TableCell>
-              <TableCell header>Scene</TableCell>
+            <TableRow id="head" header style={{ position: 'sticky', top: 0, backgroundColor: '#1b2030' }}>
+              <TableCell id="slot-head" onResize={({ metadata }) => loaded.push(Number(metadata?.size))}>Slot</TableCell>
+              <TableCell>Scene</TableCell>
             </TableRow>
             {[1, 2].map(slot => (
               <TableRow id={`save-${slot}`} onClick={() => loaded.push(slot)}>
@@ -323,7 +323,11 @@ describe('@quajs/plugin-ui-surface', () => {
       type: RenderToLogicEvents.UI_INTENT,
       payload: { surfaceKey: surface.key, action: rows[2].intent.action },
     })
-    expect(loaded).toEqual([2])
+    await engine.getPipeline().receive({
+      type: RenderToLogicEvents.UI_INTENT,
+      payload: { surfaceKey: surface.key, action: rows[0].children[1].events.drag.action, column: 0, size: 120 },
+    })
+    expect(loaded).toEqual([2, 120])
   })
 
   it('re-projects on locale change, unpacks flat metadata on ui/intent, and quarantines ONLY the slot contributor when its callback throws', async () => {

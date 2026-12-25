@@ -3,7 +3,7 @@ use quajs_native_runtime::{NativeHostApi, NativeHostApiResult};
 use crate::audio::NullNativeAudioBackend;
 use crate::fonts::NullNativeFontBackend;
 use crate::input::{
-    native_renderer_intent_from_hit, NativeKeyInput, NativePointerEvent,
+    native_renderer_intent_from_hit, KeyModifiers, NativeKeyInput, NativePointerEvent,
     NativePointerEventResolution, PointerIntentResolution, RendererIntentHit,
 };
 use crate::projection::ui::pose::has_text_runs;
@@ -22,7 +22,7 @@ use super::super::backend::{
 use super::super::resource_update::{
     NativeRendererFrameUpdate, NativeRendererHostCleanupRecord, NativeRendererPackageRelease,
 };
-use super::super::state::NativeRendererState;
+use super::super::state::{NativeRendererState, NativeWheelResolution};
 use super::{NativeRenderer, NativeRendererFrameResult, NativeRendererPointerEventDispatch};
 
 impl<B> NativeRenderer<B, ()>
@@ -521,6 +521,12 @@ where
         // Releases pass through, so a binding held since before the list opened
         // still ends.
         if pressed && !input.key.is_empty() {
+            if let Some(sent) = self.state.dispatch_pointer_key(input) {
+                for hit in sent {
+                    host.emit_renderer_intent(native_renderer_intent_from_hit(&hit))?;
+                }
+                return Ok(true);
+            }
             if let Some(chosen) = self.state.dispatch_select_key(input.key) {
                 if let Some(hit) = chosen {
                     host.emit_renderer_intent(native_renderer_intent_from_hit(&hit))?;
@@ -589,6 +595,24 @@ where
             resolution,
             emitted_intent,
         }))
+    }
+
+    /// Turn the wheel by a distance in the window and emit what nodes send for
+    /// it. The host moves the viewport that this returns.
+    pub fn wheel_and_emit_intents<H: NativeHostApi>(
+        &mut self,
+        host: &mut H,
+        point: StageClientPoint,
+        client_delta: [f64; 2],
+        modifiers: KeyModifiers,
+    ) -> NativeHostApiResult<NativeWheelResolution> {
+        let resolution = self.state.wheel(point, client_delta, modifiers);
+        if let NativeWheelResolution::Used(intents) = &resolution {
+            for hit in intents {
+                host.emit_renderer_intent(native_renderer_intent_from_hit(hit))?;
+            }
+        }
+        Ok(resolution)
     }
 
     pub fn clear(&mut self) -> Vec<NativeResourceRecord> {

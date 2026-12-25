@@ -4,7 +4,7 @@ import { clientPointToStageLogical, projectChoices, RenderToLogicEvents, viewAll
 import { renderSceneChoices, syncSceneChoicesMotion } from '../projection'
 import { defineSceneRendererPlugin } from './core'
 import { projectMovingLayer } from './moving-projection'
-import { INTERACTIVE_CONTROL_METADATA_KEYS } from './projection-utils'
+import { INTERACTIVE_CONTROL_METADATA_KEYS, isPrimaryPress } from './projection-utils'
 
 export function createChoicesSceneRendererPlugin(options: { render?: typeof renderSceneChoices } = {}) {
   return defineSceneRendererPlugin({
@@ -51,7 +51,7 @@ export function createChoicesSceneRendererPlugin(options: { render?: typeof rend
           if (next)
             paint(next, true)
         }
-        if (event.phase !== 'down')
+        if (!isPrimaryPress(event))
           return
         const choiceId = typeof event.metadata?.choiceId === 'string'
           ? event.metadata.choiceId

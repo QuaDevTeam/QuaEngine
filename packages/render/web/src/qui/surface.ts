@@ -1,7 +1,7 @@
 import type { AssetType, QuaAssets } from '@quajs/assets'
 import type { Pipeline } from '@quajs/pipeline'
 import type { NativeUiSurfaceEmbedProjection } from '@quajs/quaui/runtime'
-import type { DomEmbedBinding, DomEmbedMountContext } from '@quajs/quaui/web'
+import type { DomEmbedBinding, DomEmbedMountContext, DomPointer } from '@quajs/quaui/web'
 import { createDomSurface } from '@quajs/quaui/web'
 import { RenderToLogicEvents } from '@quajs/render-core'
 import { bindWebVideoElementSource, detachWebVideoElementSource, isQuaLixAssetUrl, runtimePackageCandidatesFromMetadata, subscribeWebAssetChanges, WebAssetUrlHandle } from '../assets'
@@ -14,18 +14,21 @@ export interface QuiWebSurfaceOptions {
   surfaceKey?: string
   /** Host-owned address when several windows share one pipeline. */
   windowId?: string
+  /** Shared by surfaces that nodes can be dragged between. */
+  pointer?: DomPointer
   embeds?: Readonly<Record<string, DomEmbedBinding>>
   resolveEmbed?: (embed: Readonly<NativeUiSurfaceEmbedProjection>, context: DomEmbedMountContext) => DomEmbedBinding | undefined
 }
 
 /** Bind a QuaUI DOM surface to the engine's pipeline and package-aware assets. */
 export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
-  const { assets, container, embeds, elementId, pipeline, resolveEmbed, surfaceKey, windowId } = options
+  const { assets, container, embeds, elementId, pipeline, pointer, resolveEmbed, surfaceKey, windowId } = options
   const report = (error: unknown) => {
     void pipeline.emit('render/error', { message: String(error), source: 'qui', error })
   }
   const surface = createDomSurface({
     container,
+    pointer,
     embeds,
     resolveEmbed,
     onError: report,

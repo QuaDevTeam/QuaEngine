@@ -41,6 +41,7 @@ impl NativeProductInputController {
             NativePointerEvent::new(phase, point, Default::default())
                 .with_pointer_id(TOUCH_POINTER_ID)
                 .with_button(NativePointerButton::Primary)
+                .with_touch()
         };
         if phase == TouchPhase::Started {
             if self.touch.is_none() {
@@ -48,8 +49,8 @@ impl NativeProductInputController {
                     .pointer_event_and_emit_intent(event(NativePointerEventPhase::Press), host)
                     .map_err(NativeProductInputError::from_host_error)?;
                 let stage_tap = press.is_some_and(|r| {
-                    let p = r.resolution.pointer;
-                    p.point.inside_stage && p.point.inside_viewport && p.intent.is_none()
+                    let point = r.resolution.pointer.point;
+                    point.inside_stage && point.inside_viewport && !r.resolution.used_by_ui
                 });
                 self.touch = Some(TouchContact {
                     id,
@@ -72,17 +73,20 @@ impl NativeProductInputController {
             return Ok(None);
         }
 
-        let distance = (point.client_x - contact.start.client_x)
-            .hypot(point.client_y - contact.start.client_y);
+        let dx = point.client_x - contact.start.client_x;
+        let dy = point.client_y - contact.start.client_y;
+        let interaction = renderer.state().pointer_interaction();
+        // A finger that opened a context menu does nothing more until it lifts.
         if !contact.scrolling
-            && distance > TAP_SLOP_POINTS
-            && !renderer
-                .state()
-                .pointer_interaction()
-                .is_dragging_range(TOUCH_POINTER_ID)
+            && dx.hypot(dy) > TAP_SLOP_POINTS
+            && !interaction.captures(TOUCH_POINTER_ID, dx, dy)
+            && !interaction.is_claimed(TOUCH_POINTER_ID)
         {
             contact.scrolling = true;
             renderer.cancel_pointer_interaction(TOUCH_POINTER_ID);
+            renderer
+                .emit_pending_intents(host)
+                .map_err(NativeProductInputError::from_host_error)?;
         }
         if contact.scrolling {
             let delta = TouchScroll {
@@ -110,8 +114,8 @@ impl NativeProductInputController {
             .map_err(NativeProductInputError::from_host_error)?;
         if stage_tap
             && release.is_some_and(|r| {
-                let p = r.resolution.pointer;
-                p.point.inside_viewport && p.point.inside_stage && p.intent.is_none()
+                let point = r.resolution.pointer.point;
+                point.inside_viewport && point.inside_stage && !r.resolution.used_by_ui
             })
         {
             let mut payload = build_pointer_advance_payload();

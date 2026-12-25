@@ -615,13 +615,43 @@ impl NativeRendererProjectionRuntime {
             });
             best = Some((key, position, scroll_limits(node), dragged));
         }
-        let Some((key, mut position, (max_x, max_y), dragged)) = best else {
+        let Some((key, position, limits, dragged)) = best else {
             return false;
         };
         let [delta_x, delta_y] = match input {
             ScrollInput::Wheel => [delta_x, delta_y],
             ScrollInput::Touch => dragged,
         };
+        self.move_viewport(key, position, limits, [delta_x, delta_y])
+    }
+
+    /// Scroll the viewport of a draw command by a distance in logical pixels.
+    /// Returns whether that moved it.
+    pub fn scroll_viewport(&mut self, command_id: &str, delta: [f64; 2]) -> bool {
+        let found = shown_surfaces(&self.base_frame).find_map(|(_, element, surface)| {
+            let id = command_id.strip_prefix("ui:")?.strip_prefix(element)?;
+            let node = surface.node(id.strip_prefix(':')?)?;
+            let key = format!("{element}/{}", node.id);
+            Some((key, requested_scroll(node), scroll_limits(node)))
+        });
+        let Some((key, requested, limits)) = found else {
+            return false;
+        };
+        let position = self.scroll_offsets.get(&key).copied();
+        let position = position.unwrap_or(ScrollPosition {
+            requested,
+            offset: requested,
+        });
+        self.move_viewport(key, position, limits, delta)
+    }
+
+    fn move_viewport(
+        &mut self,
+        key: String,
+        mut position: ScrollPosition,
+        (max_x, max_y): (f64, f64),
+        [delta_x, delta_y]: [f64; 2],
+    ) -> bool {
         let (x, y) = position.offset;
         let next = (
             (x + delta_x).clamp(0.0, max_x),

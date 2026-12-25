@@ -42,6 +42,7 @@ impl Screen {
             },
             container_rect: StageClientRectOrigin::default(),
             button: Some(NativePointerButton::Primary),
+            touch: false,
         };
         self.0.pointer_event(event).unwrap().intent_to_dispatch
     }

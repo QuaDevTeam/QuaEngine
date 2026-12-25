@@ -355,17 +355,6 @@ impl UiControlDrawParam {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct UiNodeEventsDrawParam {
-    pub key_down: Option<RendererIntent>,
-    pub pointer_down: Option<RendererIntent>,
-    pub pointer_up: Option<RendererIntent>,
-    pub pointer_move: Option<RendererIntent>,
-    pub pointer_enter: Option<RendererIntent>,
-    pub pointer_leave: Option<RendererIntent>,
-    pub scroll: Option<RendererIntent>,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct UiButtonDrawParams {
     pub label: String,

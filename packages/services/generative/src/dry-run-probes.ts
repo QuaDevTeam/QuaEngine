@@ -8,17 +8,38 @@ import { nativeUiRangeAt } from '@quajs/quaui/runtime'
 type EventName = keyof NativeUiSurfaceEventsProjection
 type EventData = Readonly<Record<string, boolean | number | string>>
 
+const POINTER = { x: 1, y: 1, stageX: 1, stageY: 1, button: 0 }
+
 /** Input data a host adds to the intent of each event. */
 const EVENT_DATA: Record<EventName, EventData> = {
   keyDown: { key: 'Enter', code: 'Enter', shift: false, ctrl: false, alt: false, meta: false, repeat: false },
-  pointerDown: { x: 1, y: 1, button: 0 },
-  pointerUp: { x: 1, y: 1, button: 0 },
-  pointerMove: { x: 1, y: 1, button: 0 },
-  pointerEnter: { x: 1, y: 1, button: 0 },
-  pointerLeave: { x: 0, y: 0, button: 0 },
+  pointerDown: POINTER,
+  pointerUp: POINTER,
+  pointerMove: POINTER,
+  pointerEnter: POINTER,
+  pointerLeave: { ...POINTER, x: 0, y: 0 },
+  wheel: { ...POINTER, deltaX: 0, deltaY: 40, shift: false, ctrl: false, alt: false, meta: false },
+  contextMenu: { ...POINTER, button: 2 },
+  doubleClick: POINTER,
+  dragStart: { ...POINTER, dx: 5, dy: 0 },
+  drag: { ...POINTER, dx: 5, dy: 0 },
+  dragEnd: { ...POINTER, dx: 5, dy: 0, cancelled: false },
+  dragEnter: { ...POINTER, source: 'item', data: 'item' },
+  dragLeave: { ...POINTER, source: 'item', data: 'item' },
+  drop: { ...POINTER, source: 'item', data: 'item' },
   scroll: { scrollX: 0, scrollY: 1 },
   focus: { focusVisible: true },
   blur: {},
+}
+
+function eventData(node: NativeUiSurfaceNodeProjection, name: EventName): EventData {
+  const base = EVENT_DATA[name]
+  const size = node.drag?.size
+  if (!size || (name !== 'dragStart' && name !== 'drag' && name !== 'dragEnd'))
+    return base
+  const vertical = node.drag?.axis === 'y'
+  const next = Math.max(size.min ?? 0, Math.min(size.max ?? Infinity, size.value + 5))
+  return { ...base, dx: vertical ? 0 : 5, dy: vertical ? 5 : 0, size: next }
 }
 
 /**
@@ -69,7 +90,7 @@ export function createCallbackProbes(root: NativeUiSurfaceNodeProjection | undef
       }
       add(node.intent)
       for (const name of Object.keys(events ?? {}) as EventName[])
-        add(events![name], EVENT_DATA[name])
+        add(events![name], eventData(node, name))
     }
     for (const { accessibility, intent } of node.runs ?? []) {
       if (!accessibility?.disabled)

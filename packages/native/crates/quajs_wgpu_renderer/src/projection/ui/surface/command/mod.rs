@@ -10,9 +10,7 @@ use crate::render_graph::{
 
 use super::super::style::{resolve_border_color, resolve_border_edges, resolve_border_width};
 use super::super::types::{UiOverlayProjection, UiSurfaceNodeKind, UiSurfaceResolvedStyle};
-use super::helpers::{
-    apply_provenance, renderer_control, renderer_intent, renderer_node_events, StageNode,
-};
+use super::helpers::{apply_provenance, renderer_control, renderer_intent, StageNode};
 use crate::projection::safety::is_transparent_native_color_literal;
 pub(super) use nodes::text_draw_params;
 use nodes::{
@@ -319,11 +317,8 @@ pub(super) fn surface_node_command(
     if let Some(control) = renderer_control(overlay, node) {
         command = command.interactive(true).control(control);
     }
-    if let Some(node_events) = renderer_node_events(overlay, node) {
-        command = command.interactive(true).node_events(node_events);
-    }
-    // A sticky header covers the rows that scroll under it, for the pointer too.
-    if node.sticky.is_some() {
+    // Whatever takes the pointer covers what is below it.
+    if node.takes_pointer() {
         command = command.interactive(true);
     }
 
@@ -358,6 +353,7 @@ pub(super) fn text_has_box(node: &StageNode<'_>) -> bool {
         UiSurfaceNodeKind::Text | UiSurfaceNodeKind::RichText
     ) && ((node.intent.is_some() && node.kind == UiSurfaceNodeKind::Text)
         || node.sticky.is_some()
+        || node.drag.is_some()
         || !node.events.is_empty()
         || node.style.box_shadow.is_some()
         || node.style.background_gradient.is_some()
@@ -428,6 +424,7 @@ pub(super) fn surface_scroll_panel_command(
         "rgba(0,0,0,0.0)",
         None,
     )
+    .interactive(true)
     .z_index(z_base)
     .opacity(effective_opacity)
     .clip_bounds(clip_bounds.iter().copied());

@@ -293,8 +293,11 @@ impl ApplicationHandler for NativeWindowSmokeApp {
                         Ok(false) => {}
                         Err(error) => self.fail_and_exit(event_loop, error),
                     }
+                    self.update_window_cursor();
                 }
             }
+            // A drag goes on outside the window, whose moves still arrive.
+            WindowEvent::CursorLeft { .. } if self.pointer_is_held() => {}
             WindowEvent::CursorLeft { .. } => {
                 let visual_state_changed = self.cancel_window_pointer_interaction();
                 self.input.clear_cursor_position();
@@ -345,6 +348,7 @@ impl ApplicationHandler for NativeWindowSmokeApp {
                     Ok(false) => {}
                     Err(error) => self.fail_and_exit(event_loop, error),
                 }
+                self.update_window_cursor();
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let (delta_x, delta_y) = match delta {
@@ -375,8 +379,10 @@ impl ApplicationHandler for NativeWindowSmokeApp {
                 // Wheel y is positive when scrolling up, but scroll offsets grow
                 // downward, so the sign flips.
                 self.last_input_at = Some(std::time::Instant::now());
-                if self.dispatch_window_scroll(-delta_x, -delta_y) {
-                    self.request_redraw();
+                match self.dispatch_window_wheel(-delta_x, -delta_y) {
+                    Ok(true) => self.request_redraw(),
+                    Ok(false) => {}
+                    Err(error) => self.fail_and_exit(event_loop, error),
                 }
             }
             WindowEvent::RedrawRequested if !self.can_draw() => {}
@@ -421,6 +427,10 @@ impl ApplicationHandler for NativeWindowSmokeApp {
         if event_loop.exiting() {
             return;
         }
+        if let Err(error) = self.tick_window_pointer() {
+            self.fail_and_exit(event_loop, error);
+            return;
+        }
         // Continuous windows sleep until the next frame deadline so the cadence
         // matches the configured target frame rate instead of running as fast as
         // the display refresh rate allows. Windows that owe no frame — hidden,
@@ -436,7 +446,11 @@ impl ApplicationHandler for NativeWindowSmokeApp {
                 return;
             }
         };
-        let deadline = frame_deadline.into_iter().chain(gamepad_deadline).min();
+        let deadline = frame_deadline
+            .into_iter()
+            .chain(gamepad_deadline)
+            .chain(self.pointer_deadline())
+            .min();
         event_loop.set_control_flow(deadline.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
         let action = match self.product_shell.as_mut() {
             Some(product_shell) => product_shell.about_to_wait(),

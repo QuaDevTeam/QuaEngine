@@ -61,7 +61,7 @@ QuaEngine 的框架无关 Web 渲染器运行时。
 - `ArrowUp` / `ArrowDown`：瞬态选项导航命令
 - `Escape`：UI 取消命令
 
-默认指针绑定会将 `.qua-stage` 内的主按键点击映射为 `advance`。点击按钮、表单控件、链接、选项、浮层、设置、回看以及标记了 `data-qua-input-ignore` 的元素会被忽略，避免操作 UI 控件时误触剧情推进。指针元数据通过 `clientPointToStageLogical()` 计算，携带逻辑 `x/y` 坐标。
+默认指针绑定会将 `.qua-stage` 内的主按键点击映射为 `advance`。点击按钮、表单控件、链接、选项、浮层、设置、回看以及标记了 `data-qua-input-ignore` 的元素会被忽略，避免操作 UI 控件时误触剧情推进。QuaUI 节点已使用的滚轮或松开操作（例如 `onWheel` 或拖动）也不会触发绑定。指针元数据通过 `clientPointToStageLogical()` 计算，携带逻辑 `x/y` 坐标。
 
 默认手柄绑定将 `A/Cross` 映射为确认选项或推进，`B/Circle` 映射为 UI 取消，方向键上/下映射为选项导航命令，按住右肩键映射为快进，按住右扳机键映射为跳过，Start/Menu 键映射为打开 UI 菜单。手柄轮询仅在渲染器本地运行，并在输入控制器销毁时停止。
 

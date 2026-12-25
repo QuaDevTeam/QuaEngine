@@ -210,6 +210,7 @@ fn is_plain_group(node: &UiSurfaceNodeProjection) -> bool {
     ) && node.style == Default::default()
         && node.state_styles.is_empty()
         && node.events.is_empty()
+        && node.drag.is_none()
         && node.sticky.is_none()
 }
 

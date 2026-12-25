@@ -131,7 +131,7 @@ Running `pnpm --dir demo test:godot:embedding` launches a real window with two i
 
 | Area | Current support |
 | --- | --- |
-| Stage and input | Fixed-aspect logical stage, letterbox bars, logical hit testing, keyboard and pointer input |
+| Stage and input | Fixed-aspect logical stage, letterbox bars, logical hit testing, keyboard, mouse (all three buttons and the wheel) and touch input |
 | Images and text | PNG/WebP/JPEG, TTF/OTF fonts, CJK line-box adjustment, typewriter dialogue |
 | Shared UI | QUI/TSX, QSS, `<Embed>` custom slots, main menu, settings, backlog, chapter select, save/load, and save previews |
 | Custom content and dynamic 2D | `QuaEngineHost` (`host.gd`) registers `<Embed>` content via `register_embed(key, target)` / `unregister_embed(key)` (matching `Callable` factories or existing `Node`s by `src -> nodeId -> type`, supporting in-place remounting and returning events via `emit_embed_event` / `RenderToLogicEvents.EMBED_EVENT`); includes `GDCubismUserModel` and `SpineSprite` detection with QPK byte resolution, or custom factories for external Live2D / Spine extensions |

@@ -210,6 +210,18 @@ impl NativeProjectionWorker {
         scrolled
     }
 
+    /// Scrolls the viewport of a draw command by a distance in logical pixels.
+    pub(super) fn scroll_viewport(&self, command_id: &str, delta: [f64; 2]) -> bool {
+        let scrolled = self
+            .runtime
+            .lock()
+            .is_ok_and(|mut runtime| runtime.scroll_viewport(command_id, delta));
+        if scrolled {
+            self.request_tick();
+        }
+        scrolled
+    }
+
     /// Reveals the rest of a typewriter line. This has to resolve synchronously
     /// because the caller decides from the result whether the advance input is
     /// consumed locally or forwarded to the JS product.

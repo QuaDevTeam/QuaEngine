@@ -1,9 +1,9 @@
 import type { AssetType } from '@quajs/assets'
-import type { NativeUiSurfaceIntentProjection as Intent, NativeQssResolvedStyle, NativeUiInteraction, NativeUiSurfaceNodeProjection as Node, NativeUiSurfaceRangeControlProjection as RangeControl, NativeUiSurfaceRect as Rect, SurfaceNodeIntent, NativeUiSurfaceTextFieldControlProjection as TextControl, NativeUiSurfaceTextRunProjection as TextRun } from '@quajs/quaui/runtime'
+import type { NativeUiSurfaceIntentProjection as Intent, NativeQssResolvedStyle, NativeUiInteraction, NativeUiSurfaceNodeProjection as Node, NativeUiSurfaceRangeControlProjection as RangeControl, NativeUiSurfaceRect as Rect, SurfaceKeyModifiers, SurfaceNodeIntent, SurfacePointerHost, NativeUiSurfaceTextFieldControlProjection as TextControl, NativeUiSurfaceTextRunProjection as TextRun } from '@quajs/quaui/runtime'
 import type { NativeUiColorMatrix, SceneText } from '@quajs/quaui/scene'
 import type { UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
-import type { SceneHostNode } from '@quajs/scene-host'
-import { nativeUiDeleteText, nativeUiInsertText, nativeUiInteractionState, nativeUiRangeKeyIntents, nativeUiScrolledView, nativeUiStepNumber, nativeUiStickyShift, nativeUiTextIntent, nativeUiToggleIntent, RangeDrag, SurfaceFocus, SurfaceMotion } from '@quajs/quaui/runtime'
+import type { SceneHostInputEvent, SceneHostNode } from '@quajs/scene-host'
+import { nativeUiDeleteText, nativeUiInsertText, nativeUiInteractionState, nativeUiRangeKeyIntents, nativeUiScrolledView, nativeUiStepNumber, nativeUiStickyShift, nativeUiTakesPointer, nativeUiTextIntent, nativeUiToggleIntent, RangeDrag, SurfaceFocus, SurfaceMotion, SurfacePointer } from '@quajs/quaui/runtime'
 import { paintSceneNode, renderSceneSurface, sceneColorFilter, sceneNodePlacement } from '@quajs/quaui/scene'
 import { clientPointToStageLogical, createUiFeatureSurfaceOverlays, matchesQuiSurfaceKey, resolveUiOverlayStackPlacement, viewAllowsHudChrome } from '@quajs/render-core'
 import { defineSceneRendererPlugin } from './plugins/core'
@@ -72,6 +72,18 @@ function isOperable({ control, intent, kind }: Node): boolean {
   return kind !== 'Backdrop' && (control ? control.kind !== 'progress' : !!intent)
 }
 
+/** Whether a click ends at this node. Others in a control pass it on. */
+function takesClick({ control, intent, kind, sticky }: Node): boolean {
+  return !!intent || !!control || !!sticky || ['Panel', 'Backdrop', 'Scroll'].includes(kind)
+}
+
+/** Keys whose `code` is their DOM name. Hosts name them differently in `key`. */
+const CODE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape', 'ContextMenu', 'F10'])
+
+function keyModifiers({ metadata }: SceneHostInputEvent): Required<SurfaceKeyModifiers> {
+  return { shift: metadata?.shift === true, ctrl: metadata?.ctrl === true, alt: metadata?.alt === true, meta: metadata?.meta === true }
+}
+
 /** What a key or committed text sends from a text field, with the caret at its end. */
 function fieldIntent(control: TextControl, key: string, text?: string): Intent | undefined {
   const { value } = control
@@ -99,13 +111,20 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       const backdropDisposers = new Set<() => void>()
       const scrollPositions = new Map<string, { x: ScrollAxis, y: ScrollAxis }>()
       let topSurface: { elementId: string, modal: boolean } | undefined
-      /** The nodes under the pointer, by {@link nodeKey}. */
+      /** The nodes that look hovered and pressed, by {@link nodeKey}. */
       const targets: { hovered?: string, pressed?: string } = {}
+      /** The innermost node under the pointer, which can be inside of the hovered one. */
+      let pointed: string | undefined
+      /** The finger or mouse that is down. Others are ignored until it is up. */
+      let finger: number | undefined
       /** Keyboard focus across every visible surface. Its ids are {@link nodeKey}s. */
       const focus = new SurfaceFocus()
       const surfaces = new Map<string, { elementId: string, surfaceKey: string }>()
-      /** Focus and slider intents on their way to the pipeline, in order. */
-      const outbox: SurfaceNodeIntent[] = []
+      /** Double-clicks, context menus, the wheel and drags. Its ids are {@link nodeKey}s too. */
+      const pointer = new SurfacePointer()
+      let longPress: number | undefined
+      /** Intents on their way to the pipeline, in order. */
+      const outbox: { intent: Intent, elementId: string, surfaceKey: string }[] = []
       const entryAt = (key: string | undefined) => key === undefined ? undefined : [...entries.values()].find(entry => entryKey(entry) === key)
       const ringed = () => focus.focusVisible ? focus.current : undefined
       const motions = new Map<string, { surfaceKey: string, root: Node, motion: SurfaceMotion }>()
@@ -117,7 +136,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       const setMetadata = (entry: QuiSceneEntry, style: NativeQssResolvedStyle) => {
         context.scene.host.nodes.setNodeMetadata?.(entry.hostNode, {
           quiId: entry.node.id,
-          ...(entry.node.intent || entry.node.control || entry.node.sticky || ['Panel', 'Backdrop', 'Scroll'].includes(entry.node.kind) ? { elementId: entry.elementId } : {}),
+          ...(entry.node.kind === 'Backdrop' || nativeUiTakesPointer(entry.node) ? { elementId: entry.elementId } : {}),
           quiIntent: entry.node.intent,
           quiControl: entry.node.control,
           quiStyle: style,
@@ -214,7 +233,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         const before = states()
         Object.assign(targets, next)
         if (moveFocus)
-          outbox.push(...moveFocus())
+          queue(moveFocus())
         const after = states()
         const changed = new Set(before.flatMap((key, index) => key === after[index] ? [] : [key, after[index]]))
         if (!changed.size)
@@ -245,15 +264,26 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           })
         }
       }
-      const send = async ({ id, intent }: SurfaceNodeIntent, extraMetadata?: Record<string, boolean | string>) => {
+      const surfaceOf = (id: string) => {
         const [prefix = ''] = [...surfaces.keys()].filter(prefix => id.startsWith(prefix)).sort((a, b) => b.length - a.length)
-        const surface = surfaces.get(prefix)
+        return surfaces.get(prefix)
+      }
+      const send = async ({ id, intent }: SurfaceNodeIntent, extraMetadata?: Record<string, boolean | string>) => {
+        const surface = surfaceOf(id)
         if (surface)
           await dispatch(intent, surface.elementId, surface.surfaceKey, extraMetadata)
       }
+      /** A handler can replace the surface, so what to send and where to is settled here. */
+      function queue(intents: readonly SurfaceNodeIntent[]) {
+        for (const { id, intent } of intents) {
+          const surface = surfaceOf(id)
+          if (surface)
+            outbox.push({ ...surface, intent })
+        }
+      }
       const sendQueued = async () => {
         for (let next = outbox.shift(); next; next = outbox.shift())
-          await send(next)
+          await dispatch(next.intent, next.elementId, next.surfaceKey)
       }
       /**
        * A node's size before CSS transforms and where it is on the stage as
@@ -318,14 +348,111 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           return
         const { control, key, placement, range } = dragged
         if (placement.width > 0)
-          outbox.push(...range.move(control, localPoint(placement, point).x / placement.width).map(intent => ({ id: key, intent })))
+          queue(range.move(control, localPoint(placement, point).x / placement.width).map(intent => ({ id: key, intent })))
       }
       const endDrag = () => {
         const dragged = currentDrag()
         drag = undefined
         if (dragged)
-          outbox.push(...dragged.range.end(dragged.control).map(intent => ({ id: dragged.key, intent })))
+          queue(dragged.range.end(dragged.control).map(intent => ({ id: dragged.key, intent })))
       }
+      const pointerHost: SurfacePointerHost = {
+        hit(x, y, skip) {
+          const { nodes } = context.scene.host
+          const exclude: string[] = []
+          for (;;) {
+            const hit = nodes.hitTest?.(context.scene.getRootNode(), { x, y }, { metadataKeys: ['elementId', 'choiceId'], ...(exclude.length ? { exclude } : {}) })
+            const entry = hit && entries.get(hit.node.id)
+            const key = entry && entryKey(entry)
+            if (key === undefined || !skip?.(key))
+              return key
+            // A host that does not know the option finds the same node again.
+            if (exclude.includes(hit!.node.id))
+              return undefined
+            exclude.push(hit!.node.id)
+          }
+        },
+        local(id, x, y) {
+          const entry = entryAt(id)
+          const point = entry && localPoint(placementOf(entry), { x, y })
+          return point && [point.x, point.y]
+        },
+        canScroll(id, deltaX, deltaY) {
+          const state = scrollPositions.get(id)
+          const room = (delta: number, { max, offset }: ScrollAxis) => delta < 0 ? offset > 0 : delta > 0 && offset < max
+          return !!state && (room(deltaX, state.x) || room(deltaY, state.y))
+        },
+      }
+      const reportIntent = (error: unknown) => context.reportError(error, {
+        message: 'A UI intent failed.',
+        phase: 'renderer-scene:qui',
+        pluginName: '@quajs/renderer-scene/qui',
+      })
+      /** Show the dragged node as pressed, and wait for a long press. */
+      const followPointer = () => {
+        const pressed = pointer.dragging ?? (finger !== undefined && pointer.claimed(finger) ? undefined : targets.pressed)
+        if (pressed !== targets.pressed)
+          interact({ pressed })
+        const { runtime, scheduler } = context.scene.host
+        if (longPress !== undefined)
+          scheduler.clearTimeout(longPress)
+        longPress = pointer.deadline === undefined
+          ? undefined
+          : scheduler.setTimeout(() => {
+              longPress = undefined
+              queue(pointer.tick(pointerHost, runtime.now()))
+              followPointer()
+              void sendQueued().catch(reportIntent)
+            }, Math.max(0, pointer.deadline - runtime.now()))
+      }
+      /** A node and everything around it, from the inside out. */
+      const chainOf = (entry: QuiSceneEntry | undefined) => {
+        const chain: QuiSceneEntry[] = []
+        for (let at = entry; at; at = entries.get(at.parentId))
+          chain.push(at)
+        return chain
+      }
+      type PointerEventName = 'pointerDown' | 'pointerUp' | 'pointerMove' | 'pointerEnter' | 'pointerLeave'
+      const queuePointer = (entry: QuiSceneEntry | undefined, name: PointerEventName, point: { x: number, y: number }, button: number) => {
+        const intent = entry?.node.events?.[name]
+        if (entry && intent && !entry.node.accessibility?.disabled)
+          queue([{ id: entryKey(entry), intent: { ...intent, metadata: { ...intent.metadata, ...localPoint(placementOf(entry), point), stageX: point.x, stageY: point.y, button } } }])
+      }
+      /** The innermost enabled node with this binding gets the event. */
+      const queueInnermost = (entry: QuiSceneEntry | undefined, name: PointerEventName, point: { x: number, y: number }, button: number) =>
+        queuePointer(chainOf(entry).find(({ node }) => node.events?.[name] && !node.accessibility?.disabled), name, point, button)
+      /** Report which nodes the pointer left and entered. Returns the one that looks hovered. */
+      const pointAt = (key: string | undefined, at: { x: number, y: number }, button: number) => {
+        const entry = entryAt(key)
+        const before = chainOf(entryAt(pointed))
+        const after = chainOf(entry)
+        pointed = key
+        for (const left of before) {
+          if (!after.includes(left))
+            queuePointer(left, 'pointerLeave', at, button)
+        }
+        for (const entered of [...after].reverse()) {
+          if (!before.includes(entered))
+            queuePointer(entered, 'pointerEnter', at, button)
+        }
+        return after.find(({ node }) => takesClick(node) || node.stateStyles)
+      }
+      /** Whether the pointer session used an event. Several listeners ask, in any order. */
+      const answers = new WeakMap<SceneHostInputEvent, boolean>()
+      const answer = (event: SceneHostInputEvent, decide: () => boolean) => {
+        const used = answers.get(event) ?? decide()
+        answers.set(event, used)
+        return used
+      }
+      const takesKey = (event: SceneHostInputEvent) => answer(event, () => {
+        const { code, key = code ?? '' } = event
+        const intents = pointer.key(pointerHost, focus.current, code && CODE_KEYS.has(code) ? code : key, keyModifiers(event))
+        if (!intents)
+          return false
+        queue(intents)
+        followPointer()
+        return true
+      })
       const render = createSceneProjectionTask(context, 'qui', async (scene) => {
         media.begin()
         embed.begin()
@@ -344,7 +471,9 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           drag = undefined
           scrollPositions.clear()
           motions.clear()
-          targets.hovered = targets.pressed = undefined
+          targets.hovered = targets.pressed = pointed = undefined
+          pointer.commitAll([])
+          followPointer()
           media.finish()
           await embed.finish()
           return
@@ -375,7 +504,9 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         for (const { overlay } of shown)
           surfaces.set(nodeKey(overlay.elementId, ''), { elementId: overlay.elementId, surfaceKey: overlay.surface.key })
         // Before painting, so the first paint already shows where focus went.
-        outbox.push(...focus.commitAll(shown.map(({ overlay, root }) => ({ prefix: nodeKey(overlay.elementId, ''), root }))))
+        const roots = shown.map(({ overlay, root }) => ({ prefix: nodeKey(overlay.elementId, ''), root }))
+        queue(focus.commitAll(roots))
+        pointer.commitAll(roots)
         for (const { overlay, root, order } of shown) {
           const id = `qui:${overlay.elementId}`
           layers.add(id)
@@ -474,6 +605,8 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           if (!entryAt(targets[role]))
             targets[role] = undefined
         }
+        if (!entryAt(pointed))
+          pointed = undefined
         for (const key of scrollPositions.keys()) {
           if (!visibleScrollKeys.has(key))
             scrollPositions.delete(key)
@@ -484,11 +617,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }
         animate()
         // Not awaited: a handler can wait for the next render.
-        void sendQueued().catch(error => context.reportError(error, {
-          message: 'A UI intent failed.',
-          phase: 'renderer-scene:qui',
-          pluginName: '@quajs/renderer-scene/qui',
-        }))
+        void sendQueued().catch(reportIntent)
       })
       context.addDisposer(onSceneFontsChanged(context.scene.host, () => void render()))
       /** Move the sticky boxes of a viewport from where they stuck `before` to where they stick now. */
@@ -532,6 +661,29 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }
         restick(entry, nativeUiScrolledView(entry.node, nextX, nextY), nativeUiScrolledView(entry.node, nextX - dx, nextY - dy), move)
       }
+      /** Turn the wheel. Returns whether a node took it from the application, rather than a viewport. */
+      const turnWheel = (event: SceneHostInputEvent) => answer(event, () => {
+        const layout = context.scene.getStageLayout()
+        const at = clientPointToStageLogical(layout, { clientX: event.x ?? 0, clientY: event.y ?? 0 })
+        let [deltaX, deltaY] = [event.metadata?.deltaX, event.metadata?.deltaY].map(delta => Number(delta || 0) / layout.scale) as [number, number]
+        if (!at.insideStage || !Number.isFinite(deltaX) || !Number.isFinite(deltaY))
+          return false
+        const modifiers = keyModifiers(event)
+        // As in browsers, Shift turns a wheel sideways.
+        if (modifiers.shift && deltaX === 0)
+          [deltaX, deltaY] = [deltaY, 0]
+        const { intents, scroll } = pointer.wheel(pointerHost, { x: at.x, y: at.y, deltaX, deltaY, ...modifiers })
+        queue(intents)
+        const entry = entryAt(scroll)
+        const state = scroll === undefined ? undefined : scrollPositions.get(scroll)
+        if (entry && state) {
+          scrollTo(entry, state.x.offset + deltaX, state.y.offset + deltaY)
+          const intent = entry.node.events?.scroll
+          if (intent)
+            queue([{ id: entryKey(entry), intent: { ...intent, metadata: { ...intent.metadata, scrollX: state.x.offset, scrollY: state.y.offset } } }])
+        }
+        return intents.length > 0
+      })
       const scrollRequest = (event: { event: { payload: unknown } }) => {
         const payload = (event.event.payload ?? {}) as { elementId?: string, nodeId?: string, edge?: string }
         const entry = [...entries.values()].find(entry => entry.elementId === payload.elementId && entry.node.id === payload.nodeId && entry.node.kind === 'Scroll')
@@ -555,6 +707,13 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         context.getPipeline().off('native-ui/scroll', scrollRequest)
         context.getPipeline().off('native-ui/focus', focusRequest)
       })
+      context.addDisposer(context.scene.registerKeyInterceptor(async (event) => {
+        if (select.open || context.getViewState().ui.visible === false)
+          return false
+        const used = event.kind === 'keyboard' && event.phase === 'down' ? takesKey(event) : event.phase === 'wheel' && turnWheel(event)
+        await sendQueued()
+        return used
+      }))
       context.addDisposer(context.scene.registerKeyInterceptor(async (event) => {
         const command = event.metadata?.command
         if (event.kind !== 'gamepad' || !topSurface || !context.getViewState().ui.visible || !['choice:previous', 'choice:next', 'choice:confirm'].includes(String(command)))
@@ -621,10 +780,17 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           return
         if (event.kind === 'focus' && event.phase === 'blur') {
           endDrag()
+          queue(pointer.cancel(pointerHost))
+          finger = pointed = undefined
           interact({ hovered: undefined, pressed: undefined })
+          followPointer()
           await sendQueued()
         }
         if (event.kind === 'keyboard' && event.phase === 'down' && context.getViewState().ui.visible !== false) {
+          if (takesKey(event)) {
+            await sendQueued()
+            return
+          }
           const key = typeof event.key === 'string' ? event.key : String(event.metadata?.key ?? '')
           const code = typeof event.code === 'string' ? event.code : String(event.metadata?.code ?? key)
           const focusedEntry = entryAt(focus.current)
@@ -642,97 +808,75 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         }
         if (event.kind !== 'pointer' || event.x === undefined || event.y === undefined || context.getViewState().ui.visible === false)
           return
-        const point = clientPointToStageLogical(context.scene.getStageLayout(), { clientX: event.x, clientY: event.y })
-        if (drag && event.phase === 'move') {
-          moveDrag(point)
-          const events = entryAt(drag.key)?.node.events
-          if (events?.pointerMove)
-            outbox.push({ id: drag.key, intent: { ...events.pointerMove, metadata: { ...events.pointerMove.metadata, ...localPoint(drag.placement, point), button: 0 } } })
-          await sendQueued()
-          return
-        }
-        if (event.phase === 'up') {
-          moveDrag(point)
-          endDrag()
-        }
-        const left = entryAt(targets.hovered)
-        const leftPlacement = left && placementOf(left)
-        if (!point.insideStage) {
-          interact({ hovered: undefined, ...(event.phase === 'up' ? { pressed: undefined } : {}) })
-          if (left && leftPlacement && left.node.events?.pointerLeave)
-            await dispatch(left.node.events.pointerLeave, left.elementId, left.surfaceKey, localPoint(leftPlacement, point))
-          await sendQueued()
-          return
-        }
-        const hit = context.scene.host.nodes.hitTest?.(context.scene.getRootNode(), point, { metadataKeys: ['elementId', 'choiceId'] })
-        const entry = hit && entries.get(hit.node.id)
         if (event.phase === 'wheel') {
-          let scroll = entry
-          while (scroll && scroll.node.kind !== 'Scroll')
-            scroll = entries.get(scroll.parentId)
-          if (!scroll)
-            return
-          const state = scrollPositions.get(nodeKey(scroll.elementId, scroll.node.id))
-          if (!state)
-            return
-          const scale = context.scene.getStageLayout().scale
-          const dx = Number(event.metadata?.deltaX || 0) / scale
-          const dy = Number(event.metadata?.deltaY || 0) / scale
-          if (Number.isFinite(dx) && Number.isFinite(dy)) {
-            scrollTo(scroll, state.x.offset + dx, state.y.offset + dy)
-            if (scroll.node.events?.scroll) {
-              await dispatch(scroll.node.events.scroll, scroll.elementId, scroll.surfaceKey, {
-                scrollX: state.x.offset,
-                scrollY: state.y.offset,
-              })
-            }
-          }
-          return
-        }
-        // Paint and measure before an intent can replace the surface.
-        const placement = entry && placementOf(entry)
-        const clicked = event.phase === 'up' && !!entry && targets.pressed === entryKey(entry)
-        const key = entry && entryKey(entry)
-        interact({
-          hovered: key,
-          ...(event.phase === 'down' ? { pressed: key } : {}),
-          ...(event.phase === 'up' ? { pressed: undefined } : {}),
-        }, event.phase === 'down' ? () => focus.press(key) : undefined)
-        const pressedControl = entry?.node.control
-        if (event.phase === 'down' && !drag && key && placement && pressedControl?.kind === 'range' && !entry.node.accessibility?.disabled && !Number(event.metadata?.button)) {
-          drag = { key, range: new RangeDrag(pressedControl), control: pressedControl, placement }
-          moveDrag(point)
-        }
-        if (left && leftPlacement && left !== entry && left.node.events?.pointerLeave && !left.node.accessibility?.disabled)
-          await dispatch(left.node.events.pointerLeave, left.elementId, left.surfaceKey, localPoint(leftPlacement, point))
-        if (!entry || !placement || entry.node.accessibility?.disabled) {
+          turnWheel(event)
           await sendQueued()
           return
         }
-        if (left !== entry && entry.node.events?.pointerEnter)
-          await dispatch(entry.node.events.pointerEnter, entry.elementId, entry.surfaceKey, localPoint(placement, point))
-        const pointerMeta = { ...localPoint(placement, point), button: Number(event.metadata?.button ?? 0) }
-        if (event.phase === 'move' && entry.node.events?.pointerMove) {
-          await dispatch(entry.node.events.pointerMove, entry.elementId, entry.surfaceKey, pointerMeta)
+        const [id, button] = [Number(event.metadata?.pointerId ?? 0), Number(event.metadata?.button ?? 0)]
+        if (finger !== undefined && finger !== id)
+          return
+        const { insideStage, x, y } = clientPointToStageLogical(context.scene.getStageLayout(), { clientX: event.x, clientY: event.y })
+        const at = { x, y }
+        const [down, up] = [event.phase === 'down', event.phase === 'up']
+        const primary = button === 0
+        const input = { x, y, button, pointer: id, touch: event.metadata?.pointerType === 'touch', time: context.scene.host.runtime.now() }
+        if (down)
+          finger = id
+        if (drag && !down && primary) {
+          moveDrag(at)
+          if (up)
+            endDrag()
         }
-        if (event.phase === 'down' && entry.node.events?.pointerDown) {
-          await dispatch(entry.node.events.pointerDown, entry.elementId, entry.surfaceKey, pointerMeta)
+        // What the pointer drags gets all of its events, wherever it is.
+        const held = pointer.dragging ?? drag?.key
+        const key = held ?? (insideStage ? pointerHost.hit(x, y) : undefined)
+        const entry = entryAt(key)
+        const target = held === undefined ? pointAt(key, at, button) : undefined
+        const clicked = up && primary && held === undefined && !pointer.claimed(id) && !!target && targets.pressed === entryKey(target)
+        if (down || up || event.phase === 'move')
+          queueInnermost(entry, down ? 'pointerDown' : up ? 'pointerUp' : 'pointerMove', at, button)
+        interact({
+          ...(held === undefined ? { hovered: target && entryKey(target) } : {}),
+          ...(primary && down ? { pressed: target && entryKey(target) } : {}),
+          ...(primary && up ? { pressed: undefined } : {}),
+        }, down && insideStage ? () => focus.press(key) : undefined)
+        const control = entry?.node.control
+        if (down && primary && !drag && entry && control?.kind === 'range' && !entry.node.accessibility?.disabled) {
+          drag = { key: key!, range: new RangeDrag(control), control, placement: placementOf(entry) }
+          moveDrag(at)
+        }
+        const active = clicked ? chainOf(target).find(({ node }) => takesClick(node)) : undefined
+        const activated = active?.node.accessibility?.disabled ? undefined : active
+        const opens = activated?.node.control?.kind === 'select'
+        const intent = activated && !opens ? activated.node.control ? nativeUiToggleIntent(activated.node.control) : activated.node.intent : undefined
+        if (activated && intent)
+          queue([{ id: entryKey(activated), intent }])
+        const known: SurfacePointerHost = { ...pointerHost, hit: (x, y, skip) => skip ? pointerHost.hit(x, y, skip) : key }
+        queue(down ? pointer.press(known, input) : up ? pointer.release(known, input) : pointer.move(known, input))
+        if (held === undefined && pointer.dragging !== undefined) {
+          // The drag starts here. Whatever the pointer reached with it is no longer hovered.
+          const within = chainOf(entryAt(pointed)).some(node => entryKey(node) === pointer.dragging)
+          const next = pointAt(within ? pointed : pointer.dragging, at, button)
+          interact({ hovered: next && entryKey(next) })
+        }
+        // Another button can still be down.
+        if (up && (primary || pointer.pointer === undefined))
+          finger = undefined
+        followPointer()
+        if (up && held !== undefined) {
+          const next = pointAt(insideStage ? pointerHost.hit(x, y) : undefined, at, button)
+          interact({ hovered: next && entryKey(next) })
         }
         await sendQueued()
-        if (event.phase === 'up' && entry.node.events?.pointerUp) {
-          await dispatch(entry.node.events.pointerUp, entry.elementId, entry.surfaceKey, pointerMeta)
-        }
-        if (!clicked)
-          return
-        const control = entry.node.control
-        if (control?.kind === 'select')
-          select.toggle(entryKey(entry))
-        else
-          await dispatch(control ? nativeUiToggleIntent(control) : entry.node.intent, entry.elementId, entry.surfaceKey)
+        if (activated && opens)
+          select.toggle(entryKey(activated))
       }))
       context.addDisposer(() => {
         if (frame !== undefined)
           context.scene.host.scheduler.cancelFrame(frame)
+        if (longPress !== undefined)
+          context.scene.host.scheduler.clearTimeout(longPress)
         motions.clear()
         moving.clear()
         select.close()

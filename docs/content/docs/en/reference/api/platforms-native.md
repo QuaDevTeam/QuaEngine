@@ -69,7 +69,7 @@ A TypeScript-only contract package with zero runtime dependencies. The top-level
 | `audio` | `SceneAudioHost` | `createAudioHandle` (play, pause, stop, fade, playback rate, seek), `setBusVolume?`, `setBusEq?` |
 | `fonts?` | `SceneFontHost` | `registerFontFace`, `unregisterFontFace` (optional) |
 | `storage` | `SceneStorageHost` | Text and binary file read/write, delete, directory creation, and atomic move (`move?`) |
-| `input` | `SceneInputHost` | `onInput(listener)` for pointer, keyboard, and control events |
+| `input` | `SceneInputHost` | `onInput(listener)` for pointer, wheel, touch, keyboard, and control events |
 | `capture?` | `SceneCaptureHost` | `captureBackdrop?`, `captureNode` (optional, for save thumbnails) |
 | `scheduler` | `SceneSchedulerHost` | `requestFrame`, `cancelFrame`, `setTimeout`, `clearTimeout` |
 | `capabilities?` | `SceneHostCapabilities` | Declares optional host capabilities; missing ones fall back or warn and no-op in the renderer |
@@ -121,4 +121,4 @@ The Native target runs on Rust + Hermes + wgpu + QuaUI (the `packages/quaui` sub
 ### `@quajs/vite-plugin-native-ui` and Native C ABI 1
 
 - **`@quajs/vite-plugin-native-ui`**: Exports `qssScssPlugin(options?: QssScssPluginOptions)` to wire QSS/SCSS stylesheets into the Native UI asset pipeline at build time.
-- **Native C ABI 1 (`qua_native.h`)**: Shared/static C library interface for embedding QuaEngine in host apps (on macOS, a parent `CAMetalLayer` drives `tick` and `poll` with pointer, primary touch, standard gamepad buttons, advance, and focus input). See the [Native C ABI 1 SDK reference](/docs/en/reference/native-sdk) and [Native runtime and mobile stack](/docs/en/reference/native-stack) for the full header and host integration details.
+- **Native C ABI 1 (`qua_native.h`)**: Shared/static C library interface for embedding QuaEngine in host apps (on macOS, a parent `CAMetalLayer` drives `tick` and `poll` with pointer, wheel, primary touch, keyboard, text, standard gamepad buttons, advance, and focus input). See the [Native C ABI 1 SDK reference](/docs/en/reference/native-sdk) and [Native runtime and mobile stack](/docs/en/reference/native-stack) for the full header and host integration details.

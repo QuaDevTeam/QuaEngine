@@ -96,7 +96,8 @@ fn expands_panel_surface_nodes_to_semantic_panels() {
 
     assert_eq!(command.id, "ui:dialog:panel");
     assert_eq!(command.kind, DrawCommandKind::RoundedRect);
-    assert!(!command.interactive);
+    // It covers what is below it, also for the pointer.
+    assert!(command.interactive);
     match &command.params {
         DrawCommandParams::Panel(params) => {
             assert_eq!(params.role, "ui-panel");

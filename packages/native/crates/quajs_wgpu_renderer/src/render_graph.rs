@@ -25,8 +25,7 @@ pub use style::{
     InlineTextStyle, MediaFit, MediaOrigin, NineSliceDrawParams, PanelDrawParams, RendererIntent,
     ShadowDrawParams, ShadowDrawStyle, TextAlign, TextDecorationDrawParam, TextDrawParams,
     TextOverflowDrawParam, TextTransformDrawParam, UiButtonDrawParams, UiControlDrawParam,
-    UiControlPartsDrawParam, UiNodeEventsDrawParam, UiSurfaceDrawParams, VideoDrawParams,
-    WhiteSpaceDrawParam,
+    UiControlPartsDrawParam, UiSurfaceDrawParams, VideoDrawParams, WhiteSpaceDrawParam,
 };
 pub use summary::{
     RenderGraphPackageSummary, RenderGraphResourceSummary, RenderGraphSummary, RenderPlaneSummary,

@@ -24,6 +24,8 @@ export interface SceneRendererInputPointerBinding {
   command: RendererInputCommand
   phase?: SceneRendererInputBindingPhase
   target?: string
+  /** The DOM's button number. Defaults to `0`, the primary button and fingers. */
+  button?: number
 }
 
 export interface SceneRendererInputWheelBinding {
@@ -160,11 +162,12 @@ class SceneInputController {
     if (!point.insideStage && !event.targetNode)
       return
     const phase = inputPhase(event.phase)
+    const button = numberValue(event.metadata?.button, 0)
     const target = typeof event.metadata?.target === 'string' ? event.metadata.target : undefined
     // Capture the hit before awaiting pipeline work. Another listener can
     // hide or replace this control while USER_CLICK is being dispatched.
     const interactive = this.options.filterInteractiveTargets !== false && isInteractiveControlPointer(this.context, event, point)
-    if (phase === 'press') {
+    if (phase === 'press' && button === 0) {
       await this.context.emitRenderToLogic(RenderToLogicEvents.USER_CLICK, {
         x: point.x,
         y: point.y,
@@ -177,7 +180,7 @@ class SceneInputController {
     }
 
     for (const binding of this.bindings) {
-      if (binding.source !== 'pointer' || (binding.phase || 'press') !== phase)
+      if (binding.source !== 'pointer' || (binding.phase || 'press') !== phase || (binding.button ?? 0) !== button)
         continue
       if (binding.target && binding.target !== target)
         continue
@@ -238,7 +241,7 @@ class SceneInputController {
   }
 
   private async handleWheel(event: SceneHostInputEvent): Promise<void> {
-    if (this.options.wheel === false)
+    if (await this.context.scene.interceptKey(event) || this.options.wheel === false)
       return
 
     const direction = wheelDirection(event)

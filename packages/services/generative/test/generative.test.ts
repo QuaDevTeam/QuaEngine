@@ -539,6 +539,22 @@ describe('@quajs/generative ACP + MCP pipeline', () => {
     expect(createCallbackProbes(root, 'runtime/game/hud').map(probe => probe.action)).toEqual(['cb.open-map'])
   })
 
+  it('probes the callbacks of drags, menus and the wheel with what a renderer sends', () => {
+    const intent = (action: string, metadata?: Record<string, number>) => ({ event: 'ui/intent', action: `cb.${action}`, ...(metadata ? { metadata } : {}) })
+    const events = { wheel: intent('zoom'), contextMenu: intent('menu'), drag: intent('move'), dragEnd: intent('end'), drop: intent('drop') }
+    const handle = { id: 'col:resize', kind: 'Box' as const, visible: true, bounds: { x: 0, y: 0, width: 8, height: 10 }, drag: { axis: 'x' as const, size: { value: 120, min: 80, max: 160 } }, events: { drag: intent('resize', { column: 0 }) } }
+    const root = { id: 'card', kind: 'Box' as const, visible: true, bounds: { x: 0, y: 0, width: 10, height: 10 }, events, children: [handle] }
+    const probes = Object.fromEntries(createCallbackProbes(root, 'runtime/game/hud').map(({ action, metadata }) => [action, metadata]))
+    expect(probes).toMatchObject({
+      'cb.zoom': { deltaX: 0, deltaY: 40, stageX: 1, shift: false },
+      'cb.menu': { button: 2 },
+      'cb.move': { dx: 5, dy: 0 },
+      'cb.end': { cancelled: false },
+      'cb.drop': { source: 'item', data: 'item' },
+      'cb.resize': { column: 0, dx: 5, dy: 0, size: 125 },
+    })
+  })
+
   it('runs Dry-Run alongside an active singleton QuaEngine and preserves binary assets generated via MCP', async () => {
     const liveSingleton = new QuaEngine({
       assets: { adapter: createMemoryAssetsAdapter() },

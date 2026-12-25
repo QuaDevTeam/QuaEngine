@@ -105,12 +105,17 @@ export function stringValue(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
+/** Only the primary button and a finger activate what they press. */
+export function isPrimaryPress({ kind, metadata, phase }: SceneHostInputEvent): boolean {
+  return kind === 'pointer' && phase === 'down' && !Number(metadata?.button)
+}
+
 export function resolveInputMetadata(
   context: SceneRendererPluginContext,
   event: SceneHostInputEvent,
   metadataKey: string,
 ): Record<string, unknown> | undefined {
-  if (event.kind !== 'pointer' || event.phase !== 'down')
+  if (!isPrimaryPress(event))
     return undefined
   if (event.targetNode) {
     const metadata = context.scene.host.nodes.getNodeMetadata?.(event.targetNode)
@@ -132,7 +137,7 @@ export function resolveInputMetadataAny(
   event: SceneHostInputEvent,
   metadataKeys: readonly string[],
 ): Record<string, unknown> | undefined {
-  if (event.kind !== 'pointer' || event.phase !== 'down')
+  if (!isPrimaryPress(event))
     return undefined
   if (hasAnyMetadataKey(event.metadata, metadataKeys))
     return event.metadata

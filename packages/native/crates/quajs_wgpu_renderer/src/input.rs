@@ -2,6 +2,7 @@ pub(crate) mod control;
 pub mod event;
 pub mod focus;
 pub mod intent;
+pub(crate) mod nodes;
 pub mod pointer;
 
 pub use event::{
@@ -15,6 +16,7 @@ pub use intent::{
     renderer_intent_from_command, resolve_renderer_intent_at, RendererIntentHit,
 };
 pub use pointer::{resolve_pointer_intent_at, PointerIntentResolution};
+pub use quaui::UiSurfaceCursor;
 
 #[cfg(test)]
 mod tests;

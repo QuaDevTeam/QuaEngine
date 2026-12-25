@@ -12,6 +12,7 @@ mod frame;
 mod navigation;
 pub use navigation::{FocusAction, FocusResult};
 mod input;
+pub use input::NativeWheelResolution;
 mod interaction;
 mod lifecycle;
 

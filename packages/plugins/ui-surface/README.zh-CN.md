@@ -92,6 +92,26 @@ await uiSurfaces.openSurface('status-panel')
 
 在所有渲染器上，表格行都支持背景、边框和点击。各行会从粘性表头下方滚过，因此请为表头设置不透明背景。粘性元素也会接收指针，点击表头不会触发下方的行。
 
+### 滚轮、菜单与拖动
+
+`onWheel`、`onContextMenu`、`onDoubleClick` 和拖放在所有渲染器上都可用：
+
+```tsx
+<Box id="map" onWheel={zoom} onContextMenu={openMenu}>
+  {items.map(item => (
+    <Row id={`item-${item.id}`} drag={{ data: item.id }} onDrag={carry} onDragEnd={putDown}>
+      <Text>{item.name}</Text>
+    </Row>
+  ))}
+</Box>
+<Box id="weapon-slot" onDrop={({ metadata }) => equip(metadata.data)} />
+```
+
+- 可以拖放到另一个覆盖层，例如从背包拖到角色界面。`metadata.source` 是被拖动节点的 ID，`metadata.data` 是它的 `drag.data`。
+- 指针事件带有 `metadata.stageX` 和 `metadata.stageY`，菜单可以据此在指针处打开。
+- 界面先于游戏的输入绑定处理输入。节点已使用的滚轮、右键或按下操作不会再触发绑定；拖动过程中，Escape 先结束拖动，不会触发 `ui:cancel`。
+- 在 Web 以外的渲染器上，点击可拖动或绑定了任何指针事件的节点时，也不会推进剧情。
+
 ### 键盘与手柄焦点
 
 在对话框的根元素上设置 QuaUI 的 `modal`，并在初始控件上设置 `autoFocus`。这样在所有渲染器上焦点都会留在对话框内，关闭后回到原先的控件，即使该控件位于另一个覆盖层：

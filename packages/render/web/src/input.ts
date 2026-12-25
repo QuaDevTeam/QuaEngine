@@ -489,6 +489,11 @@ class RendererInputControllerImpl implements RendererInputController {
     if (event.type === 'click' && this.isDuplicatePointerClick(event)) {
       return
     }
+    // A QuaUI node was dragged or can be, so its release and click are its own.
+    if (event.type === 'pointerup' && event.defaultPrevented) {
+      this.lastPointerDispatch = { target: event.target, button: event.button, time: Date.now() }
+      return
+    }
     const target = isElement(event.target) ? event.target : undefined
     if (target?.closest('[data-qua-input-stage="false"]')) {
       return
@@ -528,7 +533,8 @@ class RendererInputControllerImpl implements RendererInputController {
   }
 
   private handleWheel(event: WheelEvent): void {
-    if (!this.isEnabled()) {
+    // Taken by a QuaUI node with `onWheel`.
+    if (event.defaultPrevented || !this.isEnabled()) {
       return
     }
     const target = isElement(event.target) ? event.target : undefined

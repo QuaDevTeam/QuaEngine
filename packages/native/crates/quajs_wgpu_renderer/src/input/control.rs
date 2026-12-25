@@ -81,7 +81,13 @@ impl NativeUiControlInteractionState {
     }
 
     pub(crate) fn is_dragging_range(&self, pointer_id: u64) -> bool {
-        self.drags.contains_key(&pointer_id)
+        self.dragged_range(pointer_id).is_some()
+    }
+
+    /// The slider a pointer drags.
+    pub(crate) fn dragged_range(&self, pointer_id: u64) -> Option<&str> {
+        let drag = self.drags.get(&pointer_id)?;
+        Some(&drag.command_id)
     }
 
     pub(crate) fn has_feedback(&self) -> bool {

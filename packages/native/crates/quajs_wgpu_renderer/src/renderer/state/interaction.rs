@@ -30,7 +30,7 @@ impl Default for UiClock {
 }
 
 impl UiClock {
-    fn now(&self) -> f64 {
+    pub(super) fn now(&self) -> f64 {
         #[cfg(test)]
         if let Some(now) = self.fixed {
             return now;

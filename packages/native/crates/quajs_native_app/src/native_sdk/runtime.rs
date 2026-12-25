@@ -11,6 +11,7 @@ use quajs_native_runtime::{
 use quajs_wgpu_renderer::{
     input::{KeyModifiers, NativeKeyInput, NativePointerButton, NativePointerEventPhase},
     projection_runtime::{NativeRendererProjectionRuntime, ScrollInput},
+    renderer::NativeWheelResolution,
     stage_layout::StageClientPoint,
 };
 use serde::Deserialize;
@@ -26,6 +27,16 @@ use std::{
 
 /// Hermes bytecode of the story. Its hash is checked first, because Hermes trusts bytecode.
 const RUNTIME_FILE: &str = "runtime.hbc";
+
+fn key_modifiers(input: &Value) -> KeyModifiers {
+    let held = |name: &str| input[name].as_bool().unwrap_or(false);
+    KeyModifiers {
+        shift: held("shift"),
+        ctrl: held("ctrl"),
+        alt: held("alt"),
+        meta: held("meta"),
+    }
+}
 
 fn err(error: impl std::fmt::Debug) -> String {
     format!("{error:?}")
@@ -569,6 +580,12 @@ impl Session {
         Ok(())
     }
     fn render(&mut self) -> Result<(), String> {
+        if let Some(window) = self.window.as_mut() {
+            let (renderer, host) = window.renderer_and_host_mut();
+            if renderer.state_mut().tick_pointer() {
+                renderer.emit_pending_intents(host).map_err(err)?;
+            }
+        }
         let frame = self.projection.project_now().map_err(err)?;
         for intent in self.projection.drain_intents() {
             self.dispatch_intent(&intent)?;
@@ -671,6 +688,14 @@ impl Session {
                             .map_err(err)?;
                     }
                     Some(phase @ ("press" | "release")) => {
+                        let button = match input["button"].as_u64().unwrap_or(0) {
+                            0 => NativePointerButton::Primary,
+                            1 => NativePointerButton::Auxiliary,
+                            2 => NativePointerButton::Secondary,
+                            other => NativePointerButton::Other(
+                                other.try_into().map_err(|_| "Invalid pointer button")?,
+                            ),
+                        };
                         self.input
                             .dispatch_pointer_event(
                                 renderer,
@@ -681,11 +706,34 @@ impl Session {
                                     NativePointerEventPhase::Release
                                 },
                                 point,
-                                NativePointerButton::Primary,
+                                button,
                             )
                             .map_err(err)?;
                     }
                     _ => return Err("Invalid pointer phase".into()),
+                }
+            }
+            Some("wheel") => {
+                let number = |name: &str| {
+                    let value = input[name].as_f64().filter(|value| value.is_finite());
+                    value.ok_or_else(|| format!("Invalid wheel {name}"))
+                };
+                let point = StageClientPoint {
+                    client_x: number("x")?,
+                    client_y: number("y")?,
+                };
+                let delta = [number("deltaX")?, number("deltaY")?];
+                let modifiers = key_modifiers(&input);
+                let window = self
+                    .window
+                    .as_mut()
+                    .ok_or("Wheel input requires a surface")?;
+                let (renderer, host) = window.renderer_and_host_mut();
+                let resolution = renderer
+                    .wheel_and_emit_intents(host, point, delta, modifiers)
+                    .map_err(err)?;
+                if let NativeWheelResolution::Scroll(viewport, delta) = resolution {
+                    self.projection.scroll_viewport(&viewport, delta);
                 }
             }
             Some("gamepad") => {
@@ -736,17 +784,11 @@ impl Session {
                     let key = input["key"].as_str().ok_or("Invalid logical key")?;
                     let code = input["code"].as_str().unwrap_or("");
                     let pressed = input["pressed"].as_bool().ok_or("Invalid pressed flag")?;
-                    let held = |name: &str| input[name].as_bool().unwrap_or(false);
                     let key = NativeKeyInput {
                         key,
                         code,
-                        modifiers: KeyModifiers {
-                            shift: held("shift"),
-                            ctrl: held("ctrl"),
-                            alt: held("alt"),
-                            meta: held("meta"),
-                        },
-                        repeat: held("repeat"),
+                        modifiers: key_modifiers(&input),
+                        repeat: input["repeat"].as_bool().unwrap_or(false),
                     };
                     renderer
                         .emit_focused_input(host, key, None, pressed)

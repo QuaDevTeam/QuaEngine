@@ -69,7 +69,7 @@ Cocos、Godot 与 Unity 共用一套平台中立宿主契约（`@quajs/scene-hos
 | `audio` | `SceneAudioHost` | `createAudioHandle`（播放/暂停/停止/淡入淡出/倍速/seek）、`setBusVolume?`、`setBusEq?` |
 | `fonts?` | `SceneFontHost` | `registerFontFace`、`unregisterFontFace`（可选） |
 | `storage` | `SceneStorageHost` | 文本与二进制文件读写、删除、目录创建与原子移动（`move?`） |
-| `input` | `SceneInputHost` | `onInput(listener)` 订阅指针、键盘与控制输入 |
+| `input` | `SceneInputHost` | `onInput(listener)` 订阅指针、滚轮、触摸、键盘与控制输入 |
 | `capture?` | `SceneCaptureHost` | `captureBackdrop?`、`captureNode`（可选，用于存档缩略图） |
 | `scheduler` | `SceneSchedulerHost` | `requestFrame`、`cancelFrame`、`setTimeout`、`clearTimeout` |
 | `capabilities?` | `SceneHostCapabilities` | 声明宿主支持的可选能力，缺失时由渲染器自动回退或告警并忽略 |
@@ -121,4 +121,4 @@ Native 目标基于 Rust + Hermes + wgpu + QuaUI（`packages/quaui` 子模块）
 ### `@quajs/vite-plugin-native-ui` 与 Native C ABI 1
 
 - **`@quajs/vite-plugin-native-ui`**：导出 `qssScssPlugin(options?: QssScssPluginOptions)`，用于在构建期将 QSS/SCSS 样式接入 Native UI 资源管线。
-- **Native C ABI 1（`qua_native.h`）**：面向父应用嵌入的 C 动态库 / 静态库接口（macOS 通过父级 `CAMetalLayer` 驱动 `tick` / `poll`，支持指针、主触控、标准手柄按钮、推进与焦点输入）。完整 C 头文件与集成方式见[Native C ABI 1 SDK 参考](/docs/reference/native-sdk)与[Native 架构与移动端说明](/docs/reference/native-stack)。
+- **Native C ABI 1（`qua_native.h`）**：面向父应用嵌入的 C 动态库 / 静态库接口（macOS 通过父级 `CAMetalLayer` 驱动 `tick` / `poll`，支持指针、滚轮、主触控、键盘、文本、标准手柄按钮、推进与焦点输入）。完整 C 头文件与集成方式见[Native C ABI 1 SDK 参考](/docs/reference/native-sdk)与[Native 架构与移动端说明](/docs/reference/native-stack)。

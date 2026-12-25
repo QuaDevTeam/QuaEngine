@@ -40,15 +40,18 @@ int32_t qua_native_abort(uint64_t handle);
  * pixels + backing scale; input x/y are view-local points, top-left origin. */
 int32_t qua_native_attach_metal_layer(uint64_t handle, void *layer, uint32_t width, uint32_t height, double scale);
 int32_t qua_native_resize(uint64_t handle, uint32_t width, uint32_t height, double scale);
-/* Input: {type:"pointer",phase:"press"|"release"|"move",x,y},
+/* Input: {type:"pointer",phase:"press"|"release"|"move",x,y,button?:uint16},
+ * {type:"wheel",x,y,deltaX,deltaY,shift?:boolean,ctrl?:boolean,alt?:boolean,meta?:boolean},
  * {type:"touch",id:uint64,phase:"press"|"release"|"move"|"cancel",x,y},
  * {type:"gamepad",gamepad:uint32,button:uint8,pressed:boolean},
  * {type:"gamepadDisconnect",gamepad:uint32}, {type:"advance"},
  * {type:"key",key:string,code?:string,pressed:boolean,repeat?:boolean,
  *  shift?:boolean,ctrl?:boolean,alt?:boolean,meta?:boolean}, {type:"text",text:string},
  * {type:"focus",focused:boolean}. Route focused view input and send blur on
- * deactivation. Buttons use standard Gamepad indices. Forward IME commits as text. The host handles shortcuts,
- * IME composition and wheel events. */
+ * deactivation. Gamepad buttons use standard Gamepad indices. Pointer buttons are
+ * numbered as in the DOM: 0 primary, 1 middle, 2 right. Wheel deltas are points to
+ * the right and down. Forward IME commits as text. The host handles shortcuts and
+ * IME composition. */
 int32_t qua_native_input(uint64_t handle, const uint8_t *input, size_t length);
 #ifdef __cplusplus
 }

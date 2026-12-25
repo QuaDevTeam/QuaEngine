@@ -87,6 +87,8 @@ namespace QuaEngine.Unity
         readonly Dictionary<string, MountedEmbed> mountedEmbeds = new Dictionary<string, MountedEmbed>();
         readonly HashSet<string> warnings = new HashSet<string>();
         readonly HashSet<string> keys = new HashSet<string>();
+        // Mouse buttons that went down inside.
+        readonly HashSet<int> pressedButtons = new HashSet<int>();
         readonly List<JObject> pendingInput = new List<JObject>();
         readonly List<JObject> pendingStoryMessages = new List<JObject>();
         JObject embeddedRequest;
@@ -297,26 +299,36 @@ namespace QuaEngine.Unity
             {
                 if (focused != inside) { focused = inside; keys.Clear(); pendingInput.Add(new JObject { ["kind"] = "focus", ["phase"] = inside ? "focus" : "blur" }); }
             }
-            if (inside && (current.type == EventType.MouseDown || current.type == EventType.MouseUp || current.type == EventType.MouseMove || current.type == EventType.MouseDrag || current.type == EventType.ScrollWheel))
+            // A drag goes on outside, where a release has only the raw type.
+            var type = current.rawType == EventType.MouseUp ? EventType.MouseUp : current.type;
+            bool pressed = pressedButtons.Count > 0;
+            if (type == EventType.MouseDown && inside) pressedButtons.Add(current.button);
+            else if (type == EventType.MouseUp) pressedButtons.Remove(current.button);
+            if ((inside && (type == EventType.MouseDown || type == EventType.MouseMove || type == EventType.ScrollWheel)) || ((inside || pressed) && (type == EventType.MouseUp || type == EventType.MouseDrag)))
             {
-                if (current.button != 0 && current.type != EventType.ScrollWheel) return;
-                pendingInput.Add(new JObject { ["kind"] = "pointer", ["phase"] = current.type == EventType.MouseDown ? "down" : current.type == EventType.MouseUp ? "up" : current.type == EventType.ScrollWheel ? "wheel" : "move", ["x"] = point.x, ["y"] = point.y,
-                    ["metadata"] = new JObject { ["deltaY"] = current.delta.y * 24 } });
-                if (current.type != EventType.MouseMove) current.Use();
+                var metadata = Modifiers(current);
+                if (type == EventType.ScrollWheel) { metadata["deltaX"] = current.delta.x * 24; metadata["deltaY"] = current.delta.y * 24; }
+                // Unity counts left, right, middle. The DOM counts left, middle, right.
+                else if (type != EventType.MouseMove) metadata["button"] = current.button == 1 ? 2 : current.button == 2 ? 1 : current.button;
+                if (current.pointerType == PointerType.Touch) metadata["pointerType"] = "touch";
+                pendingInput.Add(new JObject { ["kind"] = "pointer", ["phase"] = type == EventType.MouseDown ? "down" : type == EventType.MouseUp ? "up" : type == EventType.ScrollWheel ? "wheel" : "move", ["x"] = point.x, ["y"] = point.y, ["metadata"] = metadata });
+                if (type != EventType.MouseMove) current.Use();
             }
             else if (focused && (current.type == EventType.KeyDown || current.type == EventType.KeyUp))
             {
                 string code = KeyCodeName(current.keyCode); if (code == null) return;
                 bool repeat = current.type == EventType.KeyDown && !keys.Add(code);
                 if (current.type == EventType.KeyUp) keys.Remove(code);
-                pendingInput.Add(new JObject { ["kind"] = "keyboard", ["phase"] = current.type == EventType.KeyDown ? "down" : "up", ["code"] = code, ["key"] = current.character == 0 ? current.keyCode.ToString() : current.character.ToString(), ["repeat"] = repeat });
+                pendingInput.Add(new JObject { ["kind"] = "keyboard", ["phase"] = current.type == EventType.KeyDown ? "down" : "up", ["code"] = code, ["key"] = current.character == 0 ? current.keyCode.ToString() : current.character.ToString(), ["repeat"] = repeat, ["metadata"] = Modifiers(current) });
                 current.Use();
             }
         }
 
+        static JObject Modifiers(Event current) => new JObject { ["shift"] = current.shift, ["ctrl"] = current.control, ["alt"] = current.alt, ["meta"] = current.command };
+
         void OnApplicationFocus(bool active)
         {
-            if (!active && vm != null) { focused = false; keys.Clear(); pendingInput.Add(new JObject { ["kind"] = "focus", ["phase"] = "blur" }); }
+            if (!active && vm != null) { focused = false; keys.Clear(); pressedButtons.Clear(); pendingInput.Add(new JObject { ["kind"] = "focus", ["phase"] = "blur" }); }
         }
 
         static string KeyCodeName(KeyCode code)
@@ -330,6 +342,8 @@ namespace QuaEngine.Unity
                 case KeyCode.LeftShift: return "ShiftLeft"; case KeyCode.RightShift: return "ShiftRight";
                 case KeyCode.LeftArrow: return "ArrowLeft"; case KeyCode.RightArrow: return "ArrowRight";
                 case KeyCode.UpArrow: return "ArrowUp"; case KeyCode.DownArrow: return "ArrowDown";
+                case KeyCode.Menu: return "ContextMenu";
+                case KeyCode.Home: case KeyCode.End: case KeyCode.F10:
                 case KeyCode.Space: case KeyCode.Escape: case KeyCode.PageDown: case KeyCode.PageUp: return code.ToString();
                 default: return null;
             }
@@ -628,6 +642,7 @@ namespace QuaEngine.Unity
         JToken Hit(ProjectionNode node, Vector3 point, JObject options)
         {
             if (!node || !node.gameObject.activeInHierarchy || !node.Place.gameObject.activeInHierarchy) return null;
+            if (options["exclude"] is JArray left && left.Any(id => id.Value<string>() == node.Id)) return null;
             point = node.Enter(point);
             Vector2 local = node.Rect.InverseTransformPoint(point);
             bool contains = node.Rect.rect.Contains(local);

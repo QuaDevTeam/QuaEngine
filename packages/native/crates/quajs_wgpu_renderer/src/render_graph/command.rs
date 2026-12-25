@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::resources::ResourceId;
 use crate::stage_layout::StageSafeArea;
 
-use super::style::{DrawCommandParams, RendererIntent, UiControlDrawParam, UiNodeEventsDrawParam};
+use super::style::{DrawCommandParams, RendererIntent, UiControlDrawParam};
 use super::DrawCompositeGroup;
 
 #[derive(
@@ -328,7 +328,6 @@ pub struct DrawCommand {
     pub required_package_ids: BTreeSet<String>,
     pub interactive: bool,
     pub control: Option<UiControlDrawParam>,
-    pub node_events: Option<UiNodeEventsDrawParam>,
     pub label: Option<String>,
     /// The surface declares how this command looks while hovered, focused or
     /// pressed, so the renderer adds no feedback of its own.
@@ -365,7 +364,6 @@ impl DrawCommand {
             required_package_ids: BTreeSet::new(),
             interactive: false,
             control: None,
-            node_events: None,
             label: None,
             state_styled: false,
             magnification: [1.0; 2],
@@ -490,11 +488,6 @@ impl DrawCommand {
 
     pub fn control(mut self, control: UiControlDrawParam) -> Self {
         self.control = Some(control);
-        self
-    }
-
-    pub fn node_events(mut self, events: UiNodeEventsDrawParam) -> Self {
-        self.node_events = Some(events);
         self
     }
 

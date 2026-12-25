@@ -1,17 +1,36 @@
+use crate::input::nodes::NodePointerInput;
 use crate::input::{
-    resolve_pointer_event_with_interaction, NativeKeyInput, NativePointerButton,
-    NativePointerEvent, NativePointerEventPhase, NativePointerEventResolution,
-    PointerIntentResolution, RendererIntentHit,
+    renderer_intent_from_command, resolve_pointer_event_with_interaction, KeyModifiers,
+    NativeKeyInput, NativePointerButton, NativePointerEvent, NativePointerEventPhase,
+    NativePointerEventResolution, PointerIntentResolution, RendererIntentHit,
 };
 use crate::projection::ui::UiSurfaceControlProjection as Control;
 use crate::render_graph::{RendererIntent, UiControlDrawParam};
-use crate::stage_layout::{StageClientPoint, StageClientRectOrigin};
-use serde_json::Value;
+use crate::stage_layout::{client_point_to_stage_logical, StageClientPoint, StageClientRectOrigin};
+use quaui::pointer::WheelInput;
+use quaui::{UiSurfaceCursor, UiSurfaceEvent};
+use std::collections::BTreeMap;
+use std::time::Duration;
 
 use super::NativeRendererState;
 
-fn is_primary_pointer_button(event: &NativePointerEvent) -> bool {
-    matches!(event.button, None | Some(NativePointerButton::Primary))
+/// What a turn of the wheel does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NativeWheelResolution {
+    /// Nothing in the UI uses it.
+    Unused,
+    /// The UI used it, and may send something.
+    Used(Vec<RendererIntentHit>),
+    /// The host moves this viewport, named by its command, by a distance in
+    /// logical pixels.
+    Scroll(String, [f64; 2]),
+}
+
+fn set_or_remove(map: &mut BTreeMap<u64, String>, pointer_id: u64, id: Option<&str>) {
+    match id {
+        Some(id) => map.insert(pointer_id, id.to_owned()),
+        None => map.remove(&pointer_id),
+    };
 }
 
 impl NativeRendererState {
@@ -44,139 +63,153 @@ impl NativeRendererState {
         &mut self,
         event: NativePointerEvent,
     ) -> Option<NativePointerEventResolution> {
-        let frame = self.frame.as_ref()?;
+        use NativePointerEventPhase::{Cancel, Move, Press, Release};
         // Interaction geometry is authoritative from the projected frame. A
         // pseudo-state may translate/resize paint, but must never move the hit
         // target underneath a stationary pointer (which causes hover flicker).
-        let pointer = frame.pointer_intent(event.point, event.container_rect);
+        let graph = &self.frame.as_ref()?.graph;
+        let interaction = &mut self.pointer_interaction;
+        let point = client_point_to_stage_logical(&graph.layout, event.point, event.container_rect);
+        let pointer_id = event.pointer_id;
+        let input = NodePointerInput {
+            pointer_id,
+            x: point.x,
+            y: point.y,
+            button: event.button.map_or(0, NativePointerButton::number),
+            touch: event.touch,
+            time: self.clock.now(),
+        };
+        let hit_test = || {
+            let command = (point.inside_viewport && point.inside_stage)
+                .then(|| graph.hit_test(point.x, point.y))??;
+            Some(command.target_id().to_owned())
+        };
+
         // An open list takes the whole press, also when the press closes it.
-        let covered = self.pointer_interaction.controls.open_select().is_some();
-        let pointer = self
-            .pointer_interaction
-            .controls
-            .resolve_pointer(&frame.graph, pointer);
-        let mut resolution =
-            resolve_pointer_event_with_interaction(&mut self.pointer_interaction, event, pointer);
-        self.pointer_interaction
-            .controls
-            .apply_event(&frame.graph, &mut resolution);
+        let covered = interaction.controls.open_select().is_some();
+        // A release can be the first to report how far the pointer went.
+        let mut gestures = Vec::new();
+        if event.phase == Release && event.is_primary() && !covered {
+            gestures = interaction.nodes.move_to(graph, input);
+            if interaction.nodes.claimed(pointer_id) {
+                interaction.drop_press(pointer_id);
+                self.active_interactive_presses.remove(&pointer_id);
+            }
+        }
+        // What the pointer drags gets all of its events, wherever it is.
+        let held = interaction
+            .nodes
+            .dragging(pointer_id)
+            .or_else(|| interaction.controls.dragged_range(pointer_id))
+            .map(str::to_owned);
+        let hit = if covered || event.phase == Cancel {
+            None
+        } else {
+            held.clone().or_else(hit_test)
+        };
 
-        // Hit-test directly against interactive draw commands so TextField, Checkbox,
-        // Radio, and node.events-only nodes participate in focus, press/click, hover,
-        // and event dispatch even when they carry no activation `cmd.intent`.
-        let hit_command = (!covered
-            && resolution.pointer.point.inside_viewport
-            && resolution.pointer.point.inside_stage)
-            .then(|| {
-                frame
-                    .graph
-                    .hit_test(resolution.pointer.point.x, resolution.pointer.point.y)
+        let target = hit
+            .as_deref()
+            .and_then(|id| interaction.nodes.click_target(graph, id));
+        let intent = target.and_then(|command| {
+            Some(RendererIntentHit {
+                command_id: command.target_id().to_owned(),
+                intent: renderer_intent_from_command(command)?,
             })
-            .flatten();
+        });
+        let pointer = interaction
+            .controls
+            .resolve_pointer(graph, PointerIntentResolution { point, intent });
+        let mut resolution = resolve_pointer_event_with_interaction(interaction, event, pointer);
+        interaction.controls.apply_event(graph, &mut resolution);
+        resolution.used_by_ui = resolution.pointer.intent.is_some()
+            || hit
+                .as_deref()
+                .is_some_and(|id| interaction.nodes.takes_press(id));
 
-        let previous_hovered_id = self.hovered_interactive_commands.remove(&event.pointer_id);
-        let next_hovered_id = match event.phase {
-            NativePointerEventPhase::Cancel => None,
-            _ => hit_command.map(|cmd| cmd.target_id().to_owned()),
+        // As in browsers, a node hears of the pointer before the click, and of
+        // a double-click, a menu or a drag after it.
+        let mut sent = Vec::new();
+        if held.is_none() || event.phase == Cancel {
+            sent = interaction.nodes.point_at(graph, hit.as_deref(), input);
+            let look = hit
+                .as_deref()
+                .and_then(|id| interaction.nodes.look_target(id));
+            set_or_remove(&mut self.hovered_interactive_commands, pointer_id, look);
+        }
+        let plain = match event.phase {
+            Press => Some(UiSurfaceEvent::PointerDown),
+            Release => Some(UiSurfaceEvent::PointerUp),
+            Move => Some(UiSurfaceEvent::PointerMove),
+            Cancel => None,
         };
-        if let Some(id) = &next_hovered_id {
-            self.hovered_interactive_commands
-                .insert(event.pointer_id, id.clone());
+        if let (Some(id), Some(plain)) = (hit.as_deref(), plain) {
+            sent.extend(interaction.nodes.innermost(graph, id, plain, input));
         }
 
-        if covered {
-            self.active_interactive_presses.remove(&event.pointer_id);
-        } else if event.phase == NativePointerEventPhase::Press && is_primary_pointer_button(&event)
-        {
-            let pressed = resolution.pointer.intent.as_ref();
-            let pressed = pressed
-                .map(|hit| hit.command_id.as_str())
-                .or_else(|| hit_command.map(|command| command.target_id()));
-            resolution.visual_state_changed |= self.pointer_interaction.focus.press(pressed);
-            if let Some(cmd) = hit_command {
+        let mut clicks = resolution.take_intents();
+        if event.is_primary() {
+            if event.phase == Press && !covered {
+                let look = hit
+                    .as_deref()
+                    .and_then(|id| interaction.nodes.look_target(id));
+                set_or_remove(&mut self.active_interactive_presses, pointer_id, look);
+            } else if event.phase != Move {
+                let pressed = self.active_interactive_presses.remove(&pointer_id);
+                // Checkboxes and radios have no activation intent of their own.
+                let toggled = target
+                    .filter(|command| pressed.as_deref() == Some(command.target_id()))
+                    .and_then(|command| Some((command, command.control.as_ref()?)))
+                    .filter(|(_, control)| event.phase == Release && control.parts.is_none());
+                if let Some((command, control)) = toggled {
+                    clicks.extend(interaction.controls.toggle(&command.id, control));
+                }
+            }
+        }
+        if event.phase == Press && !covered {
+            resolution.visual_state_changed |= interaction.focus.press(hit.as_deref());
+        }
+
+        gestures.extend(match event.phase {
+            _ if covered => Vec::new(),
+            Press => interaction.nodes.press(graph, input),
+            Move => interaction.nodes.move_to(graph, input),
+            Release => interaction.nodes.release(graph, input),
+            Cancel => {
+                interaction.nodes.cancel(Some(graph), pointer_id);
+                interaction.nodes.take_pending()
+            }
+        });
+        sent.extend(clicks);
+        sent.extend(gestures);
+        resolution.used_by_ui |= interaction.nodes.claimed(pointer_id);
+
+        // The dragged node stays the hovered and pressed one until it is let go.
+        let dragged = interaction.nodes.dragging(pointer_id).map(str::to_owned);
+        let next = match (&held, &dragged) {
+            (None, Some(dragged)) => {
+                interaction.drop_press(pointer_id);
                 self.active_interactive_presses
-                    .insert(event.pointer_id, cmd.target_id().to_owned());
-            } else {
-                self.active_interactive_presses.remove(&event.pointer_id);
+                    .insert(pointer_id, dragged.clone());
+                let hit = hit.filter(|id| interaction.nodes.is_within(id, dragged));
+                Some(hit.or_else(|| Some(dragged.clone())))
             }
-        } else if event.phase == NativePointerEventPhase::Cancel {
-            self.active_interactive_presses.remove(&event.pointer_id);
-        }
-
-        // Dispatch Checkbox / Radio toggle intents on primary release when clicked.
-        if event.phase == NativePointerEventPhase::Release {
-            let pressed_id = self.active_interactive_presses.remove(&event.pointer_id);
-            if is_primary_pointer_button(&event) {
-                if let Some(cmd) = hit_command {
-                    let clicked_same_cmd = pressed_id.as_deref() == Some(cmd.id.as_str());
-                    let control = cmd.control.as_ref();
-                    if let Some(control) = control.filter(|c| clicked_same_cmd && c.parts.is_none())
-                    {
-                        let controls = &mut self.pointer_interaction.controls;
-                        if let Some(hit) = controls.toggle(&cmd.id, control) {
-                            resolution.push_intent(hit);
-                        }
-                    }
-                }
-            }
-        }
-
-        let point = resolution.pointer.point;
-        let mut emit = |cmd: &crate::render_graph::DrawCommand, base: &RendererIntent| {
-            let mut intent = base.clone();
-            // Handlers receive the node's own pixels, before any `rotate` or `scale`.
-            let [scale_x, scale_y] = cmd.magnification;
-            let local = cmd.local_point(point.x, point.y).map(|[x, y]| {
-                [
-                    ("x", (x - cmd.bounds.x) / scale_x),
-                    ("y", (y - cmd.bounds.y) / scale_y),
-                ]
-            });
-            for (axis, value) in local.into_iter().flatten() {
-                if let Some(n) = serde_json::Number::from_f64(value) {
-                    intent.metadata.insert(axis.to_owned(), Value::Number(n));
-                }
-            }
-            resolution.push_intent(RendererIntentHit {
-                command_id: cmd.id.clone(),
-                intent,
-            });
+            (Some(_), None) if event.phase == Release => Some(hit_test()),
+            _ => None,
         };
-        if previous_hovered_id != next_hovered_id {
-            if let Some(old) = previous_hovered_id
-                .as_ref()
-                .and_then(|id| frame.graph.commands().iter().find(|cmd| cmd.id == *id))
-            {
-                if let Some(leave) = old
-                    .node_events
-                    .as_ref()
-                    .and_then(|e| e.pointer_leave.as_ref())
-                {
-                    emit(old, leave);
-                }
-            }
-            if let Some(cmd) = hit_command {
-                if let Some(enter) = cmd
-                    .node_events
-                    .as_ref()
-                    .and_then(|e| e.pointer_enter.as_ref())
-                {
-                    emit(cmd, enter);
-                }
-            }
+        if let Some(next) = next {
+            let next = next.as_deref();
+            sent.extend(interaction.nodes.point_at(graph, next, input));
+            let look = dragged
+                .as_deref()
+                .or_else(|| next.and_then(|id| interaction.nodes.look_target(id)));
+            set_or_remove(&mut self.hovered_interactive_commands, pointer_id, look);
+            let target = look.and_then(|id| interaction.nodes.click_target(graph, id));
+            interaction
+                .hover(target.filter(|command| renderer_intent_from_command(command).is_some()));
         }
-        if let Some(cmd) = hit_command {
-            if let Some(events) = &cmd.node_events {
-                let event_intent = match event.phase {
-                    NativePointerEventPhase::Press => events.pointer_down.as_ref(),
-                    NativePointerEventPhase::Release => events.pointer_up.as_ref(),
-                    NativePointerEventPhase::Move => events.pointer_move.as_ref(),
-                    NativePointerEventPhase::Cancel => None,
-                };
-                if let Some(intent) = event_intent {
-                    emit(cmd, intent);
-                }
-            }
+        for hit in sent {
+            resolution.push_intent(hit);
         }
         Some(resolution)
     }
@@ -216,7 +249,111 @@ impl NativeRendererState {
     pub fn take_pending_intents(&mut self) -> Vec<RendererIntentHit> {
         let mut intents = self.pointer_interaction.focus.take_intents();
         intents.extend(self.pointer_interaction.controls.take_pending());
+        intents.extend(self.pointer_interaction.nodes.take_pending());
         intents
+    }
+
+    /// Turn the wheel by a distance in the window, to the right and down.
+    pub fn wheel(
+        &mut self,
+        point: StageClientPoint,
+        [client_x, client_y]: [f64; 2],
+        modifiers: KeyModifiers,
+    ) -> NativeWheelResolution {
+        if self.scroll_select(client_y) {
+            return NativeWheelResolution::Used(Vec::new());
+        }
+        let Some(graph) = self.frame.as_ref().map(|frame| &frame.graph) else {
+            return NativeWheelResolution::Unused;
+        };
+        let at = client_point_to_stage_logical(&graph.layout, point, Default::default());
+        if !at.inside_stage || !at.inside_viewport {
+            return NativeWheelResolution::Unused;
+        }
+        let scale = graph.layout.scale;
+        let [mut delta_x, mut delta_y] = [client_x / scale, client_y / scale];
+        // As in browsers, Shift turns a wheel sideways.
+        if modifiers.shift && delta_x == 0.0 {
+            (delta_x, delta_y) = (delta_y, 0.0);
+        }
+        let input = WheelInput {
+            x: at.x,
+            y: at.y,
+            delta_x,
+            delta_y,
+            modifiers,
+        };
+        match self.pointer_interaction.nodes.wheel(graph, input) {
+            (Some(viewport), _) => NativeWheelResolution::Scroll(viewport, [delta_x, delta_y]),
+            (None, intents) if intents.is_empty() => NativeWheelResolution::Unused,
+            (None, intents) => NativeWheelResolution::Used(intents),
+        }
+    }
+
+    /// Give a drag, a context menu or a resized node a key. `None` when none of
+    /// them uses it.
+    pub fn dispatch_pointer_key(
+        &mut self,
+        input: NativeKeyInput<'_>,
+    ) -> Option<Vec<RendererIntentHit>> {
+        let graph = &self.frame.as_ref()?.graph;
+        let interaction = &mut self.pointer_interaction;
+        let focused = interaction.focus.current().map(str::to_owned);
+        let sent = interaction
+            .nodes
+            .key(graph, focused.as_deref(), input.key, input.modifiers)?;
+        self.release_claimed();
+        Some(sent)
+    }
+
+    /// How long until [`tick_pointer`](Self::tick_pointer) has to be called for
+    /// a resting finger to open a context menu.
+    pub fn pointer_deadline(&self) -> Option<Duration> {
+        let deadline = self.pointer_interaction.nodes.deadline()?;
+        let left = (deadline - self.clock.now()).max(0.0);
+        Some(Duration::from_secs_f64(left / 1000.0))
+    }
+
+    /// Open the context menu of a finger that rested long enough. Returns
+    /// whether it did, and leaves what that sends to
+    /// [`take_pending_intents`](Self::take_pending_intents).
+    pub fn tick_pointer(&mut self) -> bool {
+        let Some(frame) = &self.frame else {
+            return false;
+        };
+        if self.pointer_deadline() != Some(Duration::ZERO) {
+            return false;
+        }
+        let now = self.clock.now();
+        self.pointer_interaction.nodes.tick(&frame.graph, now);
+        self.release_claimed();
+        true
+    }
+
+    /// Pointers that opened a menu or stopped dragging press nothing any more.
+    fn release_claimed(&mut self) {
+        let nodes = &self.pointer_interaction.nodes;
+        let mut dropped = Vec::new();
+        self.active_interactive_presses.retain(|pointer_id, _| {
+            let keep = !nodes.claimed(*pointer_id) || nodes.dragging(*pointer_id).is_some();
+            if !keep {
+                dropped.push(*pointer_id);
+            }
+            keep
+        });
+        for pointer_id in dropped {
+            self.pointer_interaction.drop_press(pointer_id);
+        }
+        self.refresh_interaction();
+    }
+
+    /// The CSS cursor at a point in the window.
+    pub fn cursor(&self, point: StageClientPoint) -> UiSurfaceCursor {
+        let Some(graph) = self.frame.as_ref().map(|frame| &frame.graph) else {
+            return UiSurfaceCursor::Default;
+        };
+        let at = client_point_to_stage_logical(&graph.layout, point, Default::default());
+        self.pointer_interaction.nodes.cursor(graph, at.x, at.y)
     }
 
     /// Close the open list of a select. Returns whether there was one.
@@ -277,7 +414,12 @@ impl NativeRendererState {
             .remove(&pointer_id)
             .is_some();
         self.hovered_interactive_commands.remove(&pointer_id);
+        let graph = self.frame.as_ref().map(|frame| &frame.graph);
+        self.pointer_interaction.nodes.cancel(graph, pointer_id);
         let cancelled = self.pointer_interaction.cancel_pointer(pointer_id);
         self.refresh_interaction() || cancelled || removed_interactive
     }
 }
+
+#[cfg(test)]
+mod tests;

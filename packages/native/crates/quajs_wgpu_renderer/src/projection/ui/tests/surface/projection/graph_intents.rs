@@ -318,7 +318,7 @@ fn surface_choice_intent_payload_preserves_canonical_dispatch_fields() {
 }
 
 #[test]
-fn disabled_shared_controls_paint_without_hit_or_focus_targets() {
+fn disabled_shared_controls_cover_what_is_below_and_send_nothing() {
     let button: UiSurfaceNodeProjection = serde_json::from_value(serde_json::json!({
         "id": "continue", "kind": "Button", "visible": true, "text": "Continue",
         "bounds": {"x": 0, "y": 0, "width": 120, "height": 60},
@@ -340,6 +340,6 @@ fn disabled_shared_controls_paint_without_hit_or_focus_targets() {
         .iter()
         .find(|c| c.id == "ui:menu:continue")
         .unwrap();
-    assert!(!button.interactive);
+    assert!(button.interactive);
     assert!(resolve_renderer_intent_at(&graph, 50.0, 20.0).is_none());
 }

@@ -279,24 +279,40 @@ func _gui_input(event: InputEvent) -> void:
 
 func _handle_input(event: InputEvent) -> void:
 	if not running: return
+	# Godot can also report a finger as a mouse, or a mouse as a finger. The original says more.
+	if event.device == InputEvent.DEVICE_ID_EMULATION: return
 	if event is InputEventMouseButton:
 		var point: Vector2 = get_global_transform().affine_inverse() * event.position if standalone else event.position
-		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		var metadata := _modifiers(event)
+		if WHEEL_TURNS.has(event.button_index):
 			if event.pressed:
-				events.append({"kind": "pointer", "phase": "wheel", "x": point.x, "y": point.y, "metadata": {"deltaY": -72 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 72}})
-		elif event.button_index == MOUSE_BUTTON_LEFT:
-			events.append({"kind": "pointer", "phase": "down" if event.pressed else "up", "x": point.x, "y": point.y})
+				metadata.merge(WHEEL_TURNS[event.button_index])
+				events.append({"kind": "pointer", "phase": "wheel", "x": point.x, "y": point.y, "metadata": metadata})
+		elif MOUSE_BUTTONS.has(event.button_index):
+			metadata.button = MOUSE_BUTTONS[event.button_index]
+			events.append({"kind": "pointer", "phase": "down" if event.pressed else "up", "x": point.x, "y": point.y, "metadata": metadata})
 	elif event is InputEventMouseMotion:
 		var point: Vector2 = get_global_transform().affine_inverse() * event.position if standalone else event.position
 		events.append({"kind": "pointer", "phase": "move", "x": point.x, "y": point.y})
 	elif event is InputEventKey:
 		var code := OS.get_keycode_string(event.physical_keycode)
 		var key := OS.get_keycode_string(event.keycode)
-		var codes := {"Space": "Space", "Enter": "Enter", "Escape": "Escape", "PageDown": "PageDown", "PageUp": "PageUp", "Left": "ArrowLeft", "Right": "ArrowRight", "Up": "ArrowUp", "Down": "ArrowDown", "Shift": "ShiftLeft", "Ctrl": "ControlLeft"}
+		var codes := {"Space": "Space", "Enter": "Enter", "Escape": "Escape", "PageDown": "PageDown", "PageUp": "PageUp", "Left": "ArrowLeft", "Right": "ArrowRight", "Up": "ArrowUp", "Down": "ArrowDown", "Shift": "ShiftLeft", "Ctrl": "ControlLeft", "Menu": "ContextMenu"}
 		code = codes.get(code, "Key" + code.to_upper() if code.length() == 1 else code)
-		events.append({"kind": "keyboard", "phase": "down" if event.pressed else "up", "key": " " if key == "Space" else key, "code": code, "repeat": event.echo})
-	elif event is InputEventScreenTouch:
-		events.append({"kind": "pointer", "phase": "down" if event.pressed else "up", "x": event.position.x, "y": event.position.y})
+		events.append({"kind": "keyboard", "phase": "down" if event.pressed else "up", "key": " " if key == "Space" else key, "code": code, "repeat": event.echo, "metadata": _modifiers(event)})
+	elif event is InputEventScreenTouch and event.canceled:
+		events.append({"kind": "focus", "phase": "blur"})
+	elif event is InputEventScreenTouch or event is InputEventScreenDrag:
+		var point: Vector2 = get_global_transform().affine_inverse() * event.position if standalone else event.position
+		var phase := "move" if event is InputEventScreenDrag else "down" if event.pressed else "up"
+		events.append({"kind": "pointer", "phase": phase, "x": point.x, "y": point.y, "metadata": {"pointerType": "touch", "pointerId": event.index}})
+
+# Buttons as in the DOM, and the wheel in pixels.
+const MOUSE_BUTTONS := {MOUSE_BUTTON_LEFT: 0, MOUSE_BUTTON_MIDDLE: 1, MOUSE_BUTTON_RIGHT: 2}
+const WHEEL_TURNS := {MOUSE_BUTTON_WHEEL_UP: {"deltaY": -72}, MOUSE_BUTTON_WHEEL_DOWN: {"deltaY": 72}, MOUSE_BUTTON_WHEEL_LEFT: {"deltaX": -72}, MOUSE_BUTTON_WHEEL_RIGHT: {"deltaX": 72}}
+
+func _modifiers(event: InputEventWithModifiers) -> Dictionary:
+	return {"shift": event.shift_pressed, "ctrl": event.ctrl_pressed, "alt": event.alt_pressed, "meta": event.meta_pressed}
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -481,6 +497,7 @@ func _remove_node(node: Control) -> void:
 
 func _hit(node: Node, point: Vector2, options: Dictionary) -> Variant:
 	if not is_instance_valid(node) or (node is CanvasItem and not node.is_visible_in_tree()): return null
+	if node.get_script() == ProjectionNode and node.projection_id in options.get("exclude", []): return null
 	if node is Control and node.clip_contents:
 		if not Rect2(Vector2.ZERO, node.size).has_point(node.get_global_transform().affine_inverse() * point): return null
 	var children := node.get_children()

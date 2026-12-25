@@ -286,6 +286,13 @@ export interface SceneHostInputEvent {
   code?: string
   repeat?: boolean
   targetNode?: SceneHostNode
+  /**
+   * Pointer input has the DOM's `button` (0 primary, 1 middle, 2 right),
+   * `pointerType` and a `pointerId` that tells fingers apart. The wheel has
+   * `deltaX` and `deltaY`. Pointer and keyboard input have the modifier keys
+   * `shift`, `ctrl`, `alt` and `meta`. What a host leaves out is the primary
+   * button of a mouse without modifiers.
+   */
   metadata?: Record<string, unknown>
 }
 
@@ -329,6 +336,8 @@ export interface SceneNodeHost {
     metadataKey?: string
     metadataKeys?: readonly string[]
     includeInvisible?: boolean
+    /** Ids of nodes to leave out, with everything inside of them. */
+    exclude?: readonly string[]
   }) => SceneHostHitTestResult | undefined
   getContainerSize: () => SceneHostSize
   getDevicePixelRatio?: () => number

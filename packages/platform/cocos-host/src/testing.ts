@@ -217,7 +217,7 @@ export function createFakeCocosHost(options: FakeCocosHostOptions = {}): FakeCoc
     getNodeMetadata(node: CocosHostNode) {
       return { ...asFakeNode(node).metadata }
     },
-    hitTest(rootNode: CocosHostNode, point: { x: number, y: number }, hitOptions: { metadataKey?: string, metadataKeys?: readonly string[], includeInvisible?: boolean } = {}) {
+    hitTest(rootNode: CocosHostNode, point: { x: number, y: number }, hitOptions: { metadataKey?: string, metadataKeys?: readonly string[], includeInvisible?: boolean, exclude?: readonly string[] } = {}) {
       return hitTestNode(asFakeNode(rootNode), point, hitOptions, identityMatrix())
     },
     onLayoutChange(listener: () => void) {
@@ -646,9 +646,11 @@ function asFakeNode(node: CocosHostNode): FakeCocosNode {
 function hitTestNode(
   root: FakeCocosNode,
   point: { x: number, y: number },
-  options: { metadataKey?: string, metadataKeys?: readonly string[], includeInvisible?: boolean },
+  options: { metadataKey?: string, metadataKeys?: readonly string[], includeInvisible?: boolean, exclude?: readonly string[] },
   parentMatrix: HitTestMatrix,
 ): { node: FakeCocosNode, metadata?: Record<string, unknown> } | undefined {
+  if (options.exclude?.includes(root.id))
+    return undefined
   if (root.destroyed || (!options.includeInvisible && root.visible === false))
     return undefined
   const nodeMatrix = root.kind === 'stage' ? parentMatrix : multiplyMatrix(parentMatrix, fakeNodeMatrix(root))

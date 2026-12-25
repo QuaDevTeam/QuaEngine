@@ -330,6 +330,37 @@ describe('creator native boundaries', () => {
     expect(events).toHaveLength(3)
   })
 
+  it('tells mouse buttons and fingers apart', async () => {
+    const input = new Node()
+    const EventType = { TOUCH_START: 'touch-start', TOUCH_MOVE: 'touch-move', TOUCH_END: 'touch-end', MOUSE_DOWN: 'mouse-down', MOUSE_UP: 'mouse-up' }
+    const host = createCocosCreatorHost({ rootNode: new Node(), cc: { Node, UITransform, input, Input: { EventType } } })
+    const events: CocosHostInputEvent[] = []
+    const dispose = host.input.onInput((event) => {
+      events.push(event)
+    })
+    const at = { getUILocation: () => ({ x: 100, y: 600 }) }
+    // Creator simulates a touch for every button and then reports the mouse.
+    const mouse = (phase: 'start' | 'end', button: number) => {
+      input.emit(`touch-${phase}`, { ...at, getID: () => 0 })
+      input.emit(phase === 'start' ? 'mouse-down' : 'mouse-up', { ...at, getButton: () => button })
+    }
+    mouse('start', 2)
+    await Promise.resolve()
+    mouse('end', 2)
+    await Promise.resolve()
+    input.emit('touch-start', { ...at, getID: () => 3 })
+    await Promise.resolve()
+    // This button belongs to no touch that is still on its way.
+    input.emit('mouse-down', { ...at, getButton: () => 2 })
+    await Promise.resolve()
+    expect(events.map(({ phase, metadata: { nativeEvent, ...metadata } = {} }) => [phase, metadata])).toEqual([
+      ['down', { pointerType: 'mouse', pointerId: 0, button: 2 }],
+      ['up', { pointerType: 'mouse', pointerId: 0, button: 2 }],
+      ['down', { pointerType: 'touch', pointerId: 3 }],
+    ])
+    dispose()
+  })
+
   it('maps a fixed-height native Canvas view point without a camera-center offset', async () => {
     class Canvas { cameraComponent = { node: { worldPosition: { x: 960, y: 540 } } } }
     class NativeUITransform extends UITransform {

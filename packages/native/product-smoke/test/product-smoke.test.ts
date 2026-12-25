@@ -365,7 +365,7 @@ describe.skipIf(!hermesSdkStaged)('@quajs/engine-native runtime product smoke', 
       const settledCharacter = (settled.view.characters as Record<string, unknown>[])[0]
       delete settledCharacter.spriteLayerAnimationValues
       const baseline = await runNativeRendererSmokeFrame(settled)
-      expect(baseline.commandGraphSignature).toBe('fnv1a64:1ac07f674de2590d')
+      expect(baseline.commandGraphSignature).toBe('fnv1a64:1fd6893a6d7ab7ef')
       settledCharacter.spriteBase = { asset: 'mira/focus.png', offsetX: 50 }
       const expected = await runNativeRendererSmokeFrame(settled)
       expect(rendererSummary.commandGraphSignature).toBe(expected.commandGraphSignature)

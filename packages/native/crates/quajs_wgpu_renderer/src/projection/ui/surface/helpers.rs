@@ -7,7 +7,6 @@ use quaui::renderer::PaintNode;
 use crate::projection::common::{is_safe_native_dispatch_identifier, PackageProvenance};
 use crate::render_graph::{
     DrawCommand, LogicalRect, RendererIntent, UiControlDrawParam, UiControlPartsDrawParam,
-    UiNodeEventsDrawParam,
 };
 
 use super::super::types::{
@@ -204,57 +203,6 @@ pub(super) fn renderer_control(
         element_id: format!("{}:{}", overlay.element_id, node.id),
         parts,
     })
-}
-
-pub(super) fn renderer_node_events(
-    overlay: &UiOverlayProjection,
-    node: &UiSurfaceNodeProjection,
-) -> Option<UiNodeEventsDrawParam> {
-    if node.events.is_empty() {
-        return None;
-    }
-    let events = &node.events;
-    let mapped = UiNodeEventsDrawParam {
-        key_down: events
-            .key_down
-            .as_ref()
-            .and_then(|intent| renderer_intent(overlay, node, intent)),
-        pointer_down: events
-            .pointer_down
-            .as_ref()
-            .and_then(|intent| renderer_intent(overlay, node, intent)),
-        pointer_up: events
-            .pointer_up
-            .as_ref()
-            .and_then(|intent| renderer_intent(overlay, node, intent)),
-        pointer_move: events
-            .pointer_move
-            .as_ref()
-            .and_then(|intent| renderer_intent(overlay, node, intent)),
-        pointer_enter: events
-            .pointer_enter
-            .as_ref()
-            .and_then(|intent| renderer_intent(overlay, node, intent)),
-        pointer_leave: events
-            .pointer_leave
-            .as_ref()
-            .and_then(|intent| renderer_intent(overlay, node, intent)),
-        scroll: events
-            .scroll
-            .as_ref()
-            .and_then(|intent| renderer_intent(overlay, node, intent)),
-    };
-    if mapped.key_down.is_none()
-        && mapped.pointer_down.is_none()
-        && mapped.pointer_up.is_none()
-        && mapped.pointer_move.is_none()
-        && mapped.pointer_enter.is_none()
-        && mapped.pointer_leave.is_none()
-        && mapped.scroll.is_none()
-    {
-        return None;
-    }
-    Some(mapped)
 }
 
 fn is_projectable_native_ui_intent_event(event: &str) -> bool {

@@ -4,7 +4,7 @@ import { clientPointToStageLogical } from '@quajs/render-core'
 import { renderSceneUi, syncSceneUiMotion } from '../projection'
 import { defineSceneRendererPlugin } from './core'
 import { projectMovingLayer } from './moving-projection'
-import { INTERACTIVE_CONTROL_METADATA_KEYS } from './projection-utils'
+import { INTERACTIVE_CONTROL_METADATA_KEYS, isPrimaryPress } from './projection-utils'
 
 export interface UiSceneRendererPluginOptions extends RenderSceneUiOptions {}
 
@@ -17,7 +17,7 @@ export function createUiSceneRendererPlugin(options: UiSceneRendererPluginOption
         move: scene => syncSceneUiMotion(scene, options),
       })
       context.addDisposer(context.scene.host.input.onInput(async (event) => {
-        if (event.kind !== 'pointer' || event.phase !== 'down')
+        if (!isPrimaryPress(event))
           return
         const metadata = resolveUiActionMetadata(context, event)
         if (!metadata)

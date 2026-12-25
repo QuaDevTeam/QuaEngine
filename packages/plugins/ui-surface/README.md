@@ -92,6 +92,26 @@ Every renderer breaks these lines with the same rules. The native renderer and t
 
 Rows take backgrounds, borders and clicks on every renderer. Give a sticky header an opaque background, because the rows scroll underneath it. A sticky box also takes the pointer, so a click on the header never reaches the row below.
 
+### Wheel, menus and dragging
+
+`onWheel`, `onContextMenu`, `onDoubleClick` and drag and drop work on every renderer:
+
+```tsx
+<Box id="map" onWheel={zoom} onContextMenu={openMenu}>
+  {items.map(item => (
+    <Row id={`item-${item.id}`} drag={{ data: item.id }} onDrag={carry} onDragEnd={putDown}>
+      <Text>{item.name}</Text>
+    </Row>
+  ))}
+</Box>
+<Box id="weapon-slot" onDrop={({ metadata }) => equip(metadata.data)} />
+```
+
+- An item can be dropped on another overlay, for example from a bag onto a character sheet. `metadata.source` is the dragged node's ID and `metadata.data` its `drag.data`.
+- Pointer events carry `metadata.stageX` and `metadata.stageY`, so a menu can open under the pointer.
+- The UI comes before the game's input bindings. A wheel turn, right click or press that a node used does not reach them, and Escape ends a drag before it means `ui:cancel`.
+- Outside the Web, a node with any pointer event, or one that can be dragged, also keeps a click on it from advancing the story.
+
 ### Keyboard and controller focus
 
 Put QuaUI's `modal` on the root element of a dialog, and `autoFocus` on the control to start from. Focus then stays inside the dialog on every renderer and returns to the previous control when it closes, even when that control is in another overlay:

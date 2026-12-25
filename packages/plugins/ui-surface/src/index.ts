@@ -9,7 +9,7 @@ import type {
   RuntimeLoadedUiSurfaceModule,
 } from '@quajs/engine'
 import type { EventListener, PipelineContext } from '@quajs/pipeline'
-import type { BackdropProps, ButtonProps, QuiChildren, QuiNode, ScrollProps, SliderProps, TextFieldProps } from '@quajs/quaui'
+import type { BackdropProps, ButtonProps, QuiChildren, QuiNode, ScrollProps, SliderProps, TableCellProps, TextFieldProps } from '@quajs/quaui'
 import type { NativeQssDocument, NativeUiSurfaceProjection, QuiActionsBinder } from '@quajs/quaui/runtime'
 import { createRuntimeSurfaceKey, isValidRuntimeSurfaceKey } from '@quajs/assets'
 import { BaseEnginePlugin, RenderToLogicEvents } from '@quajs/engine'
@@ -119,7 +119,7 @@ interface ActiveSurfaceRuntime {
 const ACTION_OWNER_PACKAGE_SYMBOL = Symbol.for('qua.ui-surface.action-owner-package')
 type CallbackKey<Props> = Props extends unknown ? Extract<keyof Props, `on${string}`> : never
 // Every callback prop of QuaUI. The type rejects a list that misses one.
-const QUI_ACTION_PROPS: Record<CallbackKey<BackdropProps | ButtonProps | ScrollProps | SliderProps | TextFieldProps>, true> = {
+const QUI_ACTION_PROPS: Record<CallbackKey<BackdropProps | ButtonProps | ScrollProps | SliderProps | TableCellProps | TextFieldProps>, true> = {
   onClick: true,
   onDismiss: true,
   onChange: true,
@@ -131,6 +131,16 @@ const QUI_ACTION_PROPS: Record<CallbackKey<BackdropProps | ButtonProps | ScrollP
   onPointerMove: true,
   onPointerEnter: true,
   onPointerLeave: true,
+  onWheel: true,
+  onContextMenu: true,
+  onDoubleClick: true,
+  onDragStart: true,
+  onDrag: true,
+  onDragEnd: true,
+  onDragEnter: true,
+  onDragLeave: true,
+  onDrop: true,
+  onResize: true,
   onScroll: true,
   onFocus: true,
   onBlur: true,

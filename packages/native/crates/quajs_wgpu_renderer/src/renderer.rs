@@ -73,7 +73,7 @@ pub use resource_update::{
     NativeRendererHostCleanupRecord, NativeRendererPackageRelease,
     NativeRendererPackageReleaseSummary,
 };
-pub use state::NativeRendererState;
+pub use state::{NativeRendererState, NativeWheelResolution};
 
 #[cfg(test)]
 mod tests;

@@ -871,7 +871,7 @@ export function createCocosCreatorHost(options: CocosCreatorHostOptions): CocosC
       const metadata = metadataByNode.get(asCreatorNode(node).id)
       return metadata ? { ...metadata } : undefined
     },
-    hitTest(rootNode: CocosHostNode, point: { x: number, y: number }, hitOptions: { metadataKey?: string, metadataKeys?: readonly string[], includeInvisible?: boolean } = {}) {
+    hitTest(rootNode: CocosHostNode, point: { x: number, y: number }, hitOptions: { metadataKey?: string, metadataKeys?: readonly string[], includeInvisible?: boolean, exclude?: readonly string[] } = {}) {
       return hitTestNode(asCreatorNode(rootNode), point, childNodes, metadataByNode, hitOptions, identityMatrix())
     },
     onLayoutChange(listener: () => void) {
@@ -1780,9 +1780,11 @@ function hitTestNode(
   point: { x: number, y: number },
   childNodes: Map<string, Set<CocosCreatorNode>>,
   metadataByNode: Map<string, Record<string, unknown>>,
-  options: { metadataKey?: string, metadataKeys?: readonly string[], includeInvisible?: boolean },
+  options: { metadataKey?: string, metadataKeys?: readonly string[], includeInvisible?: boolean, exclude?: readonly string[] },
   parentMatrix: HitTestMatrix,
 ): { node: CocosHostNode, metadata?: Record<string, unknown> } | undefined {
+  if (options.exclude?.includes(root.id))
+    return undefined
   if (!options.includeInvisible && (root.native as any)?.active === false)
     return undefined
   const nodeMatrix = root.kind === 'stage' ? parentMatrix : multiplyMatrix(parentMatrix, creatorNodeMatrix(root))
@@ -1928,17 +1930,34 @@ function bindCreatorInput(
     else {
       input.y = size.height - (input.y ?? 0)
     }
-    if (metadata)
-      input.metadata = metadata
+    input.metadata = metadata ?? input.metadata
     dispatch(input)
+    return input
   }
   if (cc?.input?.on && cc.input.off) {
-    bindInputEvent(cc.input, eventType.TOUCH_START || 'touch-start', pointer('down'), disposers)
-    bindInputEvent(cc.input, eventType.TOUCH_MOVE || 'touch-move', pointer('move'), disposers)
-    bindInputEvent(cc.input, eventType.TOUCH_END || 'touch-end', pointer('up'), disposers)
+    // Creator turns every mouse button into a touch, and reports the mouse
+    // right after it. The listener runs later, so the button can still be added.
+    let latest: CocosHostInputEvent | undefined
+    const touch = (phase: CocosHostInputEvent['phase']) => (event: unknown) => {
+      const input = latest = pointer(phase)(event)
+      input.metadata = { ...input.metadata, pointerType: 'touch', pointerId: Number((event as any)?.getID?.() || 0) }
+      void Promise.resolve().then(() => {
+        if (latest === input)
+          latest = undefined
+      })
+    }
+    const mouseButton = (event: unknown) => {
+      if (latest)
+        latest.metadata = { ...latest.metadata, pointerType: 'mouse', button: Number((event as any)?.getButton?.() || 0) }
+      latest = undefined
+    }
+    bindInputEvent(cc.input, eventType.TOUCH_START || 'touch-start', touch('down'), disposers)
+    bindInputEvent(cc.input, eventType.TOUCH_MOVE || 'touch-move', touch('move'), disposers)
+    bindInputEvent(cc.input, eventType.TOUCH_END || 'touch-end', touch('up'), disposers)
+    bindInputEvent(cc.input, eventType.MOUSE_DOWN, mouseButton, disposers)
+    bindInputEvent(cc.input, eventType.MOUSE_UP, mouseButton, disposers)
     bindInputEvent(cc.input, eventType.TOUCH_CANCEL || 'touch-cancel', () => dispatch({ kind: 'focus', phase: 'blur' }), disposers)
-    // Creator synthesizes touch down/up from a mouse. Bind mouse only for
-    // unpressed hover and wheel, so clicks still enter the pipeline once.
+    // Presses come as touches, so that clicks enter the pipeline once.
     if (eventType.MOUSE_MOVE)
       bindInputEvent(cc.input, eventType.MOUSE_MOVE, pointer('move'), disposers)
     if (eventType.MOUSE_WHEEL) {

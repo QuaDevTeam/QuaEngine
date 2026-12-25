@@ -181,22 +181,9 @@ impl JsonProjectionValidator {
         if let Some(intent) = &node.intent {
             self.validate_ui_intent(&format!("{path}.intent"), intent);
         }
-        if !node.events.is_empty() {
-            let events = &node.events;
-            for (field, intent) in [
-                ("keyDown", events.key_down.as_ref()),
-                ("pointerDown", events.pointer_down.as_ref()),
-                ("pointerUp", events.pointer_up.as_ref()),
-                ("pointerMove", events.pointer_move.as_ref()),
-                ("pointerEnter", events.pointer_enter.as_ref()),
-                ("pointerLeave", events.pointer_leave.as_ref()),
-                ("scroll", events.scroll.as_ref()),
-                ("focus", events.focus.as_ref()),
-                ("blur", events.blur.as_ref()),
-            ] {
-                if let Some(intent) = intent {
-                    self.validate_ui_intent(&format!("{path}.events.{field}"), intent);
-                }
+        for event in quaui::UiSurfaceEvent::ALL {
+            if let Some(intent) = node.events.get(event) {
+                self.validate_ui_intent(&format!("{path}.events.{}", event.name()), intent);
             }
         }
         for (index, run) in node.runs.iter().enumerate() {

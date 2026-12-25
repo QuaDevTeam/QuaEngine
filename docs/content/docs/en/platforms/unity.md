@@ -61,7 +61,7 @@ Call all lifecycle methods on the Unity main thread. `Ready`, `Closed`, and `Fai
 
 Closing a module releases its media handles, while Unity imported-asset cache eviction stays owned by the parent project (the module never calls `Resources.UnloadUnusedAssets` globally). Shutdown promise draining enforces bounded time and iteration limits, so plugins should not rely on long delays during teardown; timeouts or errors report failures and release the native VM.
 
-Clicking inside the module grants keyboard focus; clicking outside or backgrounding the app releases focus. Pointer positions convert to container-local coordinates before the shared renderer maps them to logical stage coordinates. Multiple `QuaEngineHost` components stay isolated with separate VMs and separate `storageNamespace` keys. Setting a component inactive or invisible does not pause story progression or media playback—define background pause/resume policy in the parent game.
+Clicking inside the module grants keyboard focus; clicking outside or backgrounding the app releases focus. A drag that starts inside keeps reporting outside the module until the button is released. Pointer positions convert to container-local coordinates before the shared renderer maps them to logical stage coordinates. Multiple `QuaEngineHost` components stay isolated with separate VMs and separate `storageNamespace` keys. Setting a component inactive or invisible does not pause story progression or media playback—define background pause/resume policy in the parent game.
 
 ## Assets and capability boundaries
 
