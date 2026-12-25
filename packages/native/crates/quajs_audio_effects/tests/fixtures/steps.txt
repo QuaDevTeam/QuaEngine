@@ -1,0 +1,14 @@
+highpass: frequency 10 20000, order 2 4 fixed
+lowpass: frequency 10 20000, order 2 4 fixed
+bandpass: frequency 10 20000, q 0.1 20
+notch: frequency 10 20000, q 0.1 20
+peaking: frequency 10 20000, gainDb -40 40, q 0.1 20
+lowshelf: frequency 10 20000, gainDb -40 40, q 0.1 20
+highshelf: frequency 10 20000, gainDb -40 40, q 0.1 20
+compress: thresholdDb -60 0, ratio 1 20, attackMs 0.01 2000, releaseMs 0.01 9000
+drive: gainDb 0 40
+crush: bits 1 24, sampleRate 500 48000
+wow: rateHz 0.1 20, depth 0 1
+echo: delayMs 1 5000 fixed, levelDb -60 0, repeats 1 8 fixed
+noise: levelDb -80 0, color 0 2 fixed
+dropout: amount 0 1, lengthMs 5 2000

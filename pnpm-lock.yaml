@@ -2495,6 +2495,8 @@ importers:
 
   packages/utils: {}
 
+  packages/utils/audio-effects: {}
+
   packages/utils/common:
     dependencies:
       '@quajs/quaui':

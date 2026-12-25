@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+  "crates/quajs_audio_effects",
   "crates/quajs_audio_hrtf",
   "crates/quajs_native_runtime",
   "crates/quajs_wgpu_renderer",
@@ -20,6 +21,13 @@ version = "0.1.0"
 # wgpu, serde_json, SWC, and friends run at near-release speed. This
 # keeps dev fps close to 60 without requiring a full --release build.
 [profile.dev.package."*"]
+opt-level = 3
+
+# These run on the audio thread, where an unoptimized build is slow enough to stutter.
+[profile.dev.package.quajs_audio_effects]
+opt-level = 3
+
+[profile.dev.package.quajs_audio_hrtf]
 opt-level = 3
 
 [workspace.dependencies]

@@ -1,0 +1,13 @@
+[package]
+name = "quajs_audio_effects"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/QuaDevTeam/QuaEngine"
+description = "Live audio effects of QuaEngine: one implementation for Native, Godot, Unity and, compiled to WASM, for Web"
+
+[lib]
+name = "quajs_audio_effects"
+path = "src/lib.rs"
+
+[dependencies]
