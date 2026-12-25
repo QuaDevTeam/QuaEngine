@@ -11,6 +11,16 @@ export default defineConfig({
       insertTypesEntry: true,
       rollupTypes: true,
     }),
+    {
+      name: 'qua-worklet-url',
+      generateBundle(_options, bundle) {
+        for (const output of Object.values(bundle)) {
+          // This build ignores the URL of the worklet. That of a game has to see it and copy the file.
+          if (output.type === 'chunk')
+            output.code = output.code.replace(/\/\* @vite-ignore \*\/\s*(?=["'`]\.\/audio-effects-worklet\.js)/, '')
+        }
+      },
+    },
   ],
   build: {
     lib: {

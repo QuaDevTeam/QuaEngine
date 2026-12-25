@@ -2397,6 +2397,9 @@ importers:
       '@quajs/assets-web':
         specifier: workspace:*
         version: link:../../platform/assets-web
+      '@quajs/audio-effects':
+        specifier: workspace:*
+        version: link:../../utils/audio-effects
       '@quajs/pipeline':
         specifier: workspace:*
         version: link:../../core/pipeline

@@ -163,6 +163,12 @@ See `docs/design/mobile-rendering-adaptation.md` and `docs/design/background-com
 
 Browser autoplay policy blocks are handled as normal Web runtime behavior, not engine audio errors. When autoplay is blocked, sources remain pending and start after the next configured user activation event. The default unlock events are `pointerdown`, `keydown`, `touchstart`, and `mousedown`; pass `autoUnlock: false` or a custom `unlockEvents` list to `createAudioWebRendererPlugin` or `WebAudioRendererController` when needed.
 
+## Live Audio Effects
+
+[Live effects](../../plugins/audio/README.md#live-effects) of a track run in an audio worklet, which loads when the first track needs it. The worklet is `dist/audio-effects-worklet.js`, a file without imports. Vite finds its URL and copies the file into the game; if your build tool does not, host the file yourself and pass `effectsWorkletUrl` to `createAudioWebRendererPlugin`, `WebAudioRendererController`, or `WebAudioAudioRuntime`.
+
+Worklets need HTTPS or localhost, and the processor needs [`'wasm-unsafe-eval'`](../../../docs/security/web-security.md#live-audio-effects) in the content security policy. When the worklet cannot run, tracks play clean and the console shows one warning. `getWebAudioPlaybackEntries()` reports the effects of each track with their current values.
+
 ## Image resource memory
 
 `WebAssetUrlHandle` shares in-flight reads and object URLs per QuaAssets resource and revision. At most four byte reads run concurrently; obsolete queued work is skipped. Idle URLs expire within 250 ms and are limited to 16 entries and 32 MiB of estimated encoded bytes plus RGBA image bytes. Visible references stay pinned. `revoke()` invalidates pending results; failed replacements release the previous URL. DOM unmount drops node references as well as resource handles.

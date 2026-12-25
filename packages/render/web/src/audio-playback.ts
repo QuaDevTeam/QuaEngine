@@ -1,4 +1,5 @@
 import type { Pipeline } from '@quajs/pipeline'
+import type { ResolvedAudioRoomState } from '@quajs/plugin-audio/contracts'
 import type { WebAudioAudioRuntime } from './audio-runtime'
 
 export interface WebAudioPlaybackSpatialEntry {
@@ -12,6 +13,8 @@ export interface WebAudioPlaybackSpatialEntry {
   elevationDeg: number
   distance: number
   bakedBinaural: boolean
+  /** The room at this track's level; absent when the track is dry. */
+  room?: ResolvedAudioRoomState
 }
 
 export interface WebAudioPlaybackEntry {
@@ -23,6 +26,8 @@ export interface WebAudioPlaybackEntry {
   playbackRate: number
   gain: number
   eq: Array<{ type: BiquadFilterType, frequency: number, q: number, gainDb: number }>
+  /** Live effects with the values they have reached. */
+  effects?: Array<{ name: string, params: Record<string, number> }>
   spatial?: WebAudioPlaybackSpatialEntry
   state: 'playing' | 'scheduled' | 'paused' | 'pending' | 'suspended' | 'stopped'
 }

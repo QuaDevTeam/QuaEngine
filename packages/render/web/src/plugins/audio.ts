@@ -7,6 +7,8 @@ export interface AudioWebRendererPluginOptions {
   autoUnlock?: boolean
   document?: Document
   unlockEvents?: readonly (keyof DocumentEventMap)[]
+  /** Where the host serves `audio-effects-worklet.js`, if not next to the renderer. */
+  effectsWorkletUrl?: string | URL
 }
 
 export function createAudioWebRendererPlugin(options: AudioWebRendererPluginOptions = {}): RendererPlugin {
@@ -24,6 +26,7 @@ export function createAudioWebRendererPlugin(options: AudioWebRendererPluginOpti
         autoUnlock: options.autoUnlock,
         document: options.document,
         unlockEvents: options.unlockEvents,
+        effectsWorkletUrl: options.effectsWorkletUrl,
         reportError: context.reportError,
       })
       controller.start()

@@ -168,7 +168,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.worklet.config.ts",
     "dev": "vite build --watch",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -236,6 +236,7 @@
   "devDependencies": {
     "@quajs/assets": "workspace:*",
     "@quajs/assets-web": "workspace:*",
+    "@quajs/audio-effects": "workspace:*",
     "@quajs/pipeline": "workspace:*",
     "@quajs/plugin-achievement": "workspace:*",
     "@quajs/plugin-asset-loading": "workspace:*",

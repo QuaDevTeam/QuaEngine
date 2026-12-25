@@ -20,6 +20,8 @@ export interface WebAudioRendererControllerOptions {
   autoUnlock?: boolean
   document?: Document
   unlockEvents?: readonly (keyof DocumentEventMap)[]
+  /** Where the host serves `audio-effects-worklet.js`, if not next to the renderer. */
+  effectsWorkletUrl?: string | URL
 }
 
 export class WebAudioRendererController {
@@ -63,6 +65,7 @@ export class WebAudioRendererController {
           }
         },
       },
+      { effectsWorkletUrl: options.effectsWorkletUrl },
     )
   }
 

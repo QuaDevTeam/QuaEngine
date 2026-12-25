@@ -163,6 +163,12 @@ await engine.showUI('rainScene', {
 
 浏览器自动播放策略拦截会被视为正常的 Web 运行时行为，而不会上报为引擎音频错误。被拦截时，音源会保持挂起，并在下一次触发已配置的用户交互事件后开始播放。默认解锁事件为 `pointerdown`、`keydown`、`touchstart` 和 `mousedown`；如有需要，可向 `createAudioWebRendererPlugin` 或 `WebAudioRendererController` 传入 `autoUnlock: false` 或自定义 `unlockEvents` 列表。
 
+## 实时音效
+
+音轨的[实时音效](../../plugins/audio/README.zh-CN.md#实时音效)在音频 worklet 中运行，首次有音轨需要时才加载。worklet 是不含任何导入的单个文件 `dist/audio-effects-worklet.js`。Vite 会识别其地址并把文件复制到游戏中；如果构建工具不支持，请自行托管该文件，并向 `createAudioWebRendererPlugin`、`WebAudioRendererController` 或 `WebAudioAudioRuntime` 传入 `effectsWorkletUrl`。
+
+worklet 需要 HTTPS 或 localhost，处理器还需要在内容安全策略中加入 [`'wasm-unsafe-eval'`](../../../docs/security/web-security.zh-CN.md#实时音效)。无法运行时，音轨按原声播放，控制台提示一次。`getWebAudioPlaybackEntries()` 会返回每条音轨的音效及其当前参数值。
+
 ## 图片资源内存
 
 `WebAssetUrlHandle` 会按 QuaAssets 资源及其修订版本共享进行中的读取请求与 Object URL。同时最多执行 4 个字节读取任务，已过期的排队任务会被直接跳过。空闲 URL 在 250 ms 内过期，上限为 16 条且估算体积（编码字节数加 RGBA 图像字节数）不超过 32 MiB；当前可见的引用会保持固定。调用 `revoke()` 会使挂起中的结果失效；资源替换失败时会释放先前的 URL。DOM 卸载时既会断开节点引用，也会释放资源句柄。

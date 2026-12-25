@@ -1,11 +1,12 @@
 import type { QuaAssets } from '@quajs/assets'
-import type { AudioViewProjection } from '@quajs/plugin-audio/contracts'
+import type { AudioSpatialProjection, AudioViewProjection } from '@quajs/plugin-audio/contracts'
 import type { QuaViewProjection } from '@quajs/render-core'
 import { Pipeline } from '@quajs/pipeline'
-import { AUDIO_PLUGIN_ID, AUDIO_SPATIAL_PRESETS, createInitialAudioProjection } from '@quajs/plugin-audio/contracts'
+import { AUDIO_PLUGIN_ID, AUDIO_ROOM_PRESETS, AUDIO_SPATIAL_PRESETS, createInitialAudioProjection } from '@quajs/plugin-audio/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebAudioRendererController } from '../src/audio-controller'
 import { getWebAudioPlaybackEntries } from '../src/audio-playback'
+import { WebAudioAudioRuntime } from '../src/audio-runtime'
 
 class FakeAudioParam {
   value = 0
@@ -61,6 +62,21 @@ class FakeBiquadFilterNode extends FakeAudioNode {
   detune = new FakeAudioParam()
 }
 
+class FakeConvolverNode extends FakeAudioNode {
+  normalize = true
+  /** The browser scales a buffer that arrives while `normalize` is still set. */
+  scaled = false
+  private response: AudioBuffer | null = null
+  get buffer() {
+    return this.response
+  }
+
+  set buffer(value: AudioBuffer | null) {
+    this.scaled = this.normalize
+    this.response = value
+  }
+}
+
 class FakeAnalyserNode extends FakeAudioNode {
   fftSize = 4096
   getFloatTimeDomainData = vi.fn((buf: Float32Array) => buf.fill(0))
@@ -93,6 +109,16 @@ class FakeAudioContext {
   }
 
   panners: FakePannerNode[] = []
+  convolvers: FakeConvolverNode[] = []
+  createConvolver = vi.fn(() => {
+    const convolver = new FakeConvolverNode()
+    this.convolvers.push(convolver)
+    return convolver
+  })
+
+  createBuffer = vi.fn((_channels: number, length: number, sampleRate: number) =>
+    ({ length, sampleRate, duration: length / sampleRate, copyToChannel: vi.fn() }))
+
   createGain = vi.fn(() => new FakeGainNode())
   createBiquadFilter = vi.fn(() => new FakeBiquadFilterNode())
   createAnalyser = vi.fn(() => new FakeAnalyserNode())
@@ -213,5 +239,58 @@ describe('@quajs/renderer-web HRTF spatial audio', () => {
     expect(panner.panningModel).toBe('equalpower')
 
     await controller.destroy()
+  })
+
+  it('feeds the room from spatial tracks and lets the old room ring out', async () => {
+    let context!: FakeAudioContext
+    globalThis.AudioContext = class extends FakeAudioContext {
+      constructor() {
+        super()
+        // eslint-disable-next-line ts/no-this-alias
+        context = this
+      }
+    } as unknown as typeof AudioContext
+    const runtime = new WebAudioAudioRuntime(() => ({
+      getAsset: async (_type: string, name: string) => ({ id: name, type: 'audio', name, data: new Uint8Array(4) }),
+    }) as unknown as QuaAssets, { emit: () => {} })
+    const track = (id: string, spatial?: AudioSpatialProjection) =>
+      ({ id, kind: 'sfx' as const, assetKey: `${id}.wav`, state: 'playing' as const, spatial })
+    const near: AudioSpatialProjection = { mode: 'polar', azimuthDeg: 30, distance: 1 }
+    let projection: AudioViewProjection = {
+      ...createInitialAudioProjection(),
+      room: AUDIO_ROOM_PRESETS.hall,
+      sfx: [track('flat'), track('near', near), track('far', { ...near, distance: 4 }), track('phones', { ...near, roomSend: 0 })],
+    }
+    await runtime.sync(projection)
+
+    const [hall] = context.convolvers
+    expect(context.convolvers).toHaveLength(1)
+    expect(hall.scaled).toBe(false)
+    expect(context.createBuffer).toHaveBeenCalledWith(2, expect.any(Number), 48000)
+    const gains = context.createGain.mock.results.map(result => result.value as FakeGainNode)
+    const sends = () => gains.filter(node => node.connected.includes(context.convolvers.at(-1)!)).map(node => node.gain.value)
+    expect(sends()).toEqual([expect.closeTo(AUDIO_ROOM_PRESETS.hall.level), expect.closeTo(AUDIO_ROOM_PRESETS.hall.level / 2)])
+    // The room returns into the bus, where the volume settings of the player apply.
+    expect(gains).toContain(hall.connected[0])
+
+    // Air takes treble from the distant source only.
+    const shelves = context.createBiquadFilter.mock.results
+      .map(result => result.value as FakeBiquadFilterNode)
+      .filter(node => node.type === 'highshelf')
+    expect(shelves.map(node => node.gain.value)).toEqual([expect.closeTo(0), expect.closeTo(-1.65), expect.closeTo(0)])
+
+    projection = { ...projection, revision: 2, room: AUDIO_ROOM_PRESETS.corridor }
+    await runtime.sync(projection)
+    expect(context.convolvers).toHaveLength(2)
+    expect(sends()).toEqual([expect.closeTo(AUDIO_ROOM_PRESETS.corridor.level), expect.closeTo(AUDIO_ROOM_PRESETS.corridor.level / 2)])
+    expect(hall.connected).toHaveLength(1)
+
+    projection = { ...projection, revision: 3, room: undefined }
+    await runtime.sync(projection)
+    expect(sends()).toEqual([])
+    projection = { ...projection, revision: 4, room: AUDIO_ROOM_PRESETS.tunnel }
+    await runtime.sync(projection)
+    expect(hall.connected).toEqual([])
+    await runtime.destroy()
   })
 })

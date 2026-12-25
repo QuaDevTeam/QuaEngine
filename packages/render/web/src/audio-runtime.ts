@@ -9,11 +9,14 @@ import type {
   AudioTrackEventPayload,
   AudioTrackProjection,
   AudioViewProjection,
+  ResolvedAudioRoomState,
   ResolvedAudioSpatialState,
 } from '@quajs/plugin-audio/contracts'
 import type { QuaAudioWebStream } from '@quajs/quaaudio/web-audio'
 import type { WebAssetTargetPackageId } from './assets'
+import type { RoomReturn, SpatialNodes } from './audio-spatial'
 import { isAssetAffectedByChange } from '@quajs/assets'
+import { hashAudioName } from '@quajs/audio-effects'
 import {
   AudioRenderToLogicEvents,
   cloneAudioProjection,
@@ -31,6 +34,8 @@ import {
   openQuaAudioWebStream,
 } from '@quajs/quaaudio/web-audio'
 import { assetContentIdentity, getAssetWithTargetPackages, runtimePackageCandidatesFromMetadata } from './assets'
+import { AudioEffectLoader, TrackEffects } from './audio-effects'
+import { createRoomImpulse, createSpatialNodes, roomSpace, updateSpatialNodes } from './audio-spatial'
 
 const MAX_SFX_BUFFER_CACHE_BYTES = 16 * 1024 * 1024
 const MAX_VOICE_IDLE_BUFFERS = 2
@@ -60,19 +65,31 @@ interface AudioRuntimeCallbacks {
   ) => Promise<void> | void
 }
 
+export interface AudioRuntimeOptions {
+  /** Where a host serves `audio-effects-worklet.js`, if not next to this module. */
+  effectsWorkletUrl?: string | URL
+}
+
 interface SlotRuntime {
   durationSeconds?: number
   kind: AudioTrackProjection['kind']
   source?: AudioBufferSourceNode
   streamSession?: StreamPlaybackSession
-  gainNode: GainNode
+  /** Source, EQ, live effects, gain, placement: a fade also takes the noise of an effect along. */
+  input: GainNode
   eqNodes: BiquadFilterNode[]
+  /** Live effects of the current playback. */
+  effects?: TrackEffects
+  gainNode: GainNode
   pannerNode?: PannerNode
+  spatialNodes?: SpatialNodes
   resolvedSpatial?: ResolvedAudioSpatialState
   controlSignature?: string
   fxSignatures: Partial<Record<TrackFxPart, string>>
   /** An authored fade in progress; a level change retargets it instead of cutting it short. */
   fade?: GainFade
+  /** Known once the media is loaded. */
+  channels?: number
   offsetSeconds: number
   playbackRate: number
   startedAt?: number
@@ -103,11 +120,15 @@ interface GainFade {
 
 interface BusRuntime {
   input: GainNode
+  /** Returns into `input`, so that the levels of the bus apply to the room as well. */
+  room?: RoomReturn
+  /** The previous room, kept connected so that its tail can ring out. */
+  leavingRoom?: RoomReturn
   eqNodes: BiquadFilterNode[]
   gainNode: GainNode
 }
 
-type TrackFxPart = 'gain' | 'rate' | 'eq' | 'spatial'
+type TrackFxPart = 'gain' | 'rate' | 'eq' | 'effects' | 'spatial'
 
 type TrackMedia
   = | { mode: 'buffer', buffer: AudioBuffer, identity?: string }
@@ -149,6 +170,8 @@ export class WebAudioAudioRuntime {
   private readonly solidBankCache = new Map<string, Promise<Uint8Array>>()
   private readonly solidBankResolved = new Map<string, Uint8Array>()
   private readonly busSignatures = new Map<AudioBusId, string>()
+  private effectLoader?: AudioEffectLoader
+  private roomImpulse?: { space: string, buffer: AudioBuffer }
   private projection = createInitialAudioProjection()
   private assetEpoch = 0
   private destroyed = false
@@ -158,6 +181,7 @@ export class WebAudioAudioRuntime {
   constructor(
     private readonly assets: () => QuaAssets | undefined,
     private readonly callbacks: AudioRuntimeCallbacks,
+    private readonly options: AudioRuntimeOptions = {},
   ) {}
 
   get isUnlocked(): boolean {
@@ -175,6 +199,7 @@ export class WebAudioAudioRuntime {
       const state = track.state === 'paused' ? 'paused' : slot.pendingStart ? 'pending' : (!slot.source && !slot.streamSession) ? 'stopped' : this.context?.state !== 'running' ? 'suspended' : slot.startedAt !== undefined && clock < slot.startedAt ? 'scheduled' : 'playing'
       const bus = this.buses[track.kind]
       const spatial = slot.resolvedSpatial
+      const effects = slot.effects?.getStates() ?? []
       return [{
         id: track.id,
         state,
@@ -184,6 +209,7 @@ export class WebAudioAudioRuntime {
         playbackRate: slot.playbackRate,
         gain: slot.gainNode.gain.value * (bus?.gainNode.gain.value ?? 1) * (this.masterGain?.gain.value ?? 1),
         eq: [...slot.eqNodes, ...bus?.eqNodes || [], ...this.masterEqNodes].map(node => ({ type: node.type, frequency: node.frequency.value, q: node.Q.value, gainDb: node.gain.value })),
+        ...(effects.length ? { effects } : {}),
         ...(spatial
           ? {
               spatial: {
@@ -197,6 +223,7 @@ export class WebAudioAudioRuntime {
                 elevationDeg: spatial.elevationDeg,
                 distance: spatial.distance,
                 bakedBinaural: spatial.bakedBinaural,
+                ...(spatial.room ? { room: { ...spatial.room } } : {}),
               },
             }
           : {}),
@@ -461,6 +488,8 @@ export class WebAudioAudioRuntime {
         this.pauseSlot(slot, projection)
       else
         this.cancelLoad(slot)
+      if (previousTrack?.id !== projection.id)
+        this.releaseEffects(slot)
       if (previousTrack?.id !== projection.id || previousTrack.assetKey !== projection.assetKey || previousTrack.seekMs !== projection.seekMs)
         slot.offsetSeconds = initialOffsetSeconds(projection)
       slot.currentTrack = projection
@@ -478,6 +507,7 @@ export class WebAudioAudioRuntime {
         slot.pendingStart = false
         slot.stopReason = 'stopped'
         slot.currentTrack = undefined
+        this.releaseEffects(slot)
         if (shouldEmitEnded) {
           void this.callbacks.emit(AudioRenderToLogicEvents.ENDED, this.createTrackPayload(projection, 'stopped'))
         }
@@ -508,7 +538,12 @@ export class WebAudioAudioRuntime {
       const replacedTrack = slot.kind === 'voice' && previousTrack && previousTrack.id !== projection.id && previousTrack.state !== 'stopped'
         ? previousTrack
         : undefined
+      // A resumed track goes on with the effects it had.
+      const pausedEffects = resumingPausedTrack ? slot.effects : undefined
+      if (pausedEffects)
+        slot.effects = undefined
       this.stopSlot(slot, 0, 'replaced', true)
+      slot.effects = pausedEffects
       if (replacedTrack && this.projection.voices.some(track => track.id === replacedTrack.id)) {
         const replacedReason = replacedTrack.state === 'stopping' ? 'stopped' : 'interrupted'
         void this.callbacks.emit(
@@ -589,6 +624,9 @@ export class WebAudioAudioRuntime {
     slot.staleMedia = false
     slot.fade = undefined
     slot.fxSignatures = {}
+    slot.channels = undefined
+    if (projection.effects?.length)
+      void this.getEffectLoader().load()
 
     const isCurrent = () => !this.destroyed && generation === slot.generation
     const loading = this.loadTrackSource(projection, slot, generation, isCurrent)
@@ -633,6 +671,16 @@ export class WebAudioAudioRuntime {
       return
     }
 
+    slot.channels = Math.min(2, stream?.channels ?? (media as { buffer: AudioBuffer }).buffer.numberOfChannels)
+    if (slot.effects || slot.currentTrack?.effects?.length) {
+      this.syncEffects(slot, slot.currentTrack ?? projection)
+      await slot.effects?.prepared()
+      if (!isCurrent()) {
+        stream?.close()
+        return
+      }
+    }
+
     const context = this.ensureContext()
     const bus = this.getOrCreateBus(slot.kind, context)
     // Effects may have changed while loading; what decides the playback itself has not.
@@ -657,7 +705,8 @@ export class WebAudioAudioRuntime {
       source.playbackRate.setValueAtTime(track.playbackRate ?? 1, context.currentTime)
       source.onended = () => this.handleSourceEnded(slot, generation)
       this.applyTrackFx(slot, track)
-      this.connectSlotNodes(slot, bus, source)
+      this.connectSlotOutputChain(slot, bus)
+      source.connect(slot.input)
       slot.source = source
     }
 
@@ -680,6 +729,7 @@ export class WebAudioAudioRuntime {
     const reason = slot.stopReason || 'natural'
     if (!track || reason === 'paused')
       return
+    this.releaseEffects(slot)
     slot.currentTrack = undefined
     slot.finishedSignature = slot.controlSignature
     void this.callbacks.emit(
@@ -730,7 +780,7 @@ export class WebAudioAudioRuntime {
           node.loop = false
           const rate = Math.max(0.25, slot.playbackRate || 1)
           node.playbackRate.setValueAtTime(rate, context.currentTime)
-          node.connect(slot.gainNode)
+          node.connect(slot.input)
 
           const startWhen = Math.max(context.currentTime, session.nextContextTime)
           node.onended = () => {
@@ -870,6 +920,7 @@ export class WebAudioAudioRuntime {
         slot.startedAt = startAt
         slot.resumeStart = false
         slot.awaitingFirstStart = false
+        slot.effects?.play(startAt, this.playbackEnd(slot))
       }
       catch {
         // Ignore races with rapid restarts.
@@ -883,6 +934,7 @@ export class WebAudioAudioRuntime {
       slot.startedAt = startAt
       slot.resumeStart = false
       slot.awaitingFirstStart = false
+      slot.effects?.play(startAt, this.playbackEnd(slot))
     }
     catch {
       // Ignore races with rapid restarts.
@@ -891,6 +943,13 @@ export class WebAudioAudioRuntime {
 
   private positionSeconds(slot: SlotRuntime, now: number): number {
     return slot.offsetSeconds + (slot.startedAt === undefined ? 0 : Math.max(0, now - slot.startedAt) * slot.playbackRate)
+  }
+
+  /** Time of the audio clock at which the source runs out. A loop has none. */
+  private playbackEnd(slot: SlotRuntime): number | undefined {
+    if (slot.startedAt === undefined || !slot.durationSeconds || slot.currentTrack?.loop)
+      return undefined
+    return slot.startedAt + Math.max(0, slot.durationSeconds - slot.offsetSeconds) / slot.playbackRate
   }
 
   private pauseSlot(slot: SlotRuntime, projection: AudioTrackProjection): void {
@@ -904,6 +963,7 @@ export class WebAudioAudioRuntime {
     slot.stopReason = 'paused'
     slot.pendingStart = false
     slot.generation += 1
+    slot.effects?.stop(context.currentTime)
 
     if (slot.streamSession) {
       slot.streamSession.close()
@@ -942,6 +1002,7 @@ export class WebAudioAudioRuntime {
         const from = gainAt(slot, now)
         slot.gainNode.gain.cancelScheduledValues(now)
         this.rampSlotGain(slot, { from, to: 0, startAt: now, endAt })
+        slot.effects?.stop(endAt)
         // Schedule against the same audio clock as the envelope. A JS timer
         // reading slot.source later can stop a replacement after a fast jump.
         if (slot.streamSession)
@@ -951,9 +1012,12 @@ export class WebAudioAudioRuntime {
         return
       }
 
+      // The source stops anyway. The echo of an effect still has to get through the gain.
+      const level = slot.effects?.nodes.length ? gainAt(slot, now) : 0
       slot.fade = undefined
       slot.gainNode.gain.cancelScheduledValues(now)
-      slot.gainNode.gain.setValueAtTime(0, now)
+      slot.gainNode.gain.setValueAtTime(level, now)
+      slot.effects?.stop(now)
       if (slot.streamSession) {
         slot.streamSession.close()
         slot.streamSession = undefined
@@ -971,6 +1035,7 @@ export class WebAudioAudioRuntime {
     }
 
     if (clearTrack) {
+      this.releaseEffects(slot)
       slot.currentTrack = undefined
       this.evictBuffersIfNeeded()
     }
@@ -1021,18 +1086,94 @@ export class WebAudioAudioRuntime {
     }
   }
 
-  private connectSlotOutputChain(slot: SlotRuntime, bus: BusRuntime): void {
-    slot.gainNode.disconnect()
-    slot.eqNodes.forEach(node => node.disconnect())
-    slot.pannerNode?.disconnect()
-    const tail: AudioNode[] = slot.resolvedSpatial?.enabled && slot.pannerNode ? [slot.pannerNode, bus.input] : [bus.input]
-    connectChain([slot.gainNode, ...slot.eqNodes, ...tail])
+  private getEffectLoader(): AudioEffectLoader {
+    this.effectLoader ??= new AudioEffectLoader(this.ensureContext(), this.options.effectsWorkletUrl)
+    return this.effectLoader
   }
 
-  private connectSlotNodes(slot: SlotRuntime, bus: BusRuntime, source: AudioBufferSourceNode): void {
-    source.disconnect()
-    this.connectSlotOutputChain(slot, bus)
-    source.connect(slot.gainNode)
+  private syncEffects(slot: SlotRuntime, track: AudioTrackProjection): void {
+    const states = track.effects ?? []
+    if (!slot.effects) {
+      const loader = this.getEffectLoader()
+      if (!states.length || loader.isUnavailable)
+        return
+      const effects: TrackEffects = new TrackEffects(
+        this.ensureContext(),
+        loader,
+        { channels: slot.channels ?? 2, seed: hashAudioName(track.id) },
+        () => {
+          if (slot.effects === effects)
+            this.connectSlotOutputChain(slot, this.getOrCreateBus(slot.kind, this.ensureContext()))
+        },
+      )
+      slot.effects = effects
+      if (slot.startedAt !== undefined)
+        effects.play(slot.startedAt, this.playbackEnd(slot))
+    }
+    slot.effects.sync(states, track.automation ?? [])
+  }
+
+  /** Leave the nodes of a finished playback to its echoes, and give the slot new ones. */
+  private releaseEffects(slot: SlotRuntime): void {
+    const { effects, input, eqNodes, gainNode, pannerNode, spatialNodes } = slot
+    if (!effects)
+      return
+    slot.effects = undefined
+    const effectNodes = effects.nodes
+    if (!effectNodes.length || this.destroyed) {
+      effects.release(() => {})
+      return
+    }
+    const context = this.ensureContext()
+    slot.input = context.createGain()
+    slot.eqNodes = []
+    slot.gainNode = context.createGain()
+    slot.pannerNode = undefined
+    slot.spatialNodes = undefined
+    slot.resolvedSpatial = undefined
+    slot.fade = undefined
+    slot.fxSignatures = {}
+    effects.release(() => {
+      const nodes = [input, ...eqNodes, ...effectNodes, gainNode, pannerNode, ...spatialNodes?.tone ?? [], spatialNodes?.roomSend]
+      nodes.forEach(node => node?.disconnect())
+    })
+  }
+
+  private connectSlotOutputChain(slot: SlotRuntime, bus: BusRuntime): void {
+    const track = [slot.input, ...slot.eqNodes, ...slot.effects?.nodes ?? [], slot.gainNode]
+    track.forEach(node => node.disconnect())
+    slot.pannerNode?.disconnect()
+    slot.spatialNodes?.tone.forEach(node => node.disconnect())
+    slot.spatialNodes?.roomSend.disconnect()
+    const { pannerNode, resolvedSpatial, spatialNodes } = slot
+    if (!resolvedSpatial?.enabled || !pannerNode || !spatialNodes) {
+      connectChain([...track, bus.input])
+      return
+    }
+    connectChain([...track, ...spatialNodes.tone, pannerNode, bus.input])
+    const room = resolvedSpatial.room && this.enterRoom(bus, resolvedSpatial.room)
+    if (room)
+      connectChain([slot.gainNode, spatialNodes.roomSend, room])
+  }
+
+  private enterRoom(bus: BusRuntime, room: ResolvedAudioRoomState): ConvolverNode | undefined {
+    const space = roomSpace(room)
+    if (bus.room?.space === space)
+      return bus.room.convolver
+    const context = this.ensureContext()
+    if (typeof context.createConvolver !== 'function')
+      return undefined
+    if (this.roomImpulse?.space !== space)
+      this.roomImpulse = { space, buffer: createRoomImpulse(context, room) }
+    const convolver = context.createConvolver()
+    // The response already has its level; this must be set before the buffer.
+    convolver.normalize = false
+    convolver.buffer = this.roomImpulse.buffer
+    convolver.connect(bus.input)
+    bus.leavingRoom?.convolver.disconnect()
+    bus.leavingRoom = bus.room
+    bus.room = { space, convolver }
+    return convolver
   }
 
   /**
@@ -1042,7 +1183,7 @@ export class WebAudioAudioRuntime {
   private applyTrackFx(slot: SlotRuntime, projection: AudioTrackProjection): void {
     const next = this.createFxSignatures(projection)
     const changed = (part: TrackFxPart) => slot.fxSignatures[part] !== next[part]
-    if (!changed('gain') && !changed('rate') && !changed('eq') && !changed('spatial'))
+    if (!changed('gain') && !changed('rate') && !changed('eq') && !changed('effects') && !changed('spatial'))
       return
     const context = this.ensureContext()
     const now = context.currentTime
@@ -1063,12 +1204,14 @@ export class WebAudioAudioRuntime {
       if (slot.pannerNode && slot.resolvedSpatial?.enabled)
         this.scheduleSpatialAutomation(slot.pannerNode, automation)
     }
-    if (changed('eq') || changed('spatial')) {
-      const bus = this.getOrCreateBus(projection.kind, context)
-      if (slot.streamSession)
-        this.connectSlotOutputChain(slot, bus)
-      else if (slot.source)
-        this.connectSlotNodes(slot, bus, slot.source)
+    if ((changed('eq') || changed('spatial')) && (slot.streamSession || slot.source))
+      this.connectSlotOutputChain(slot, this.getOrCreateBus(projection.kind, context))
+    if (changed('effects')) {
+      // While the media loads, its channels are unknown; the end of loading comes back here.
+      if (slot.channels === undefined)
+        next.effects = slot.fxSignatures.effects
+      else
+        this.syncEffects(slot, projection)
     }
     slot.fxSignatures = next
   }
@@ -1098,6 +1241,8 @@ export class WebAudioAudioRuntime {
       if (slot.startedAt !== undefined)
         slot.startedAt = Math.max(now, slot.startedAt)
       slot.playbackRate = rate
+      if (slot.startedAt !== undefined && slot.stopReason !== 'stopped')
+        slot.effects?.play(slot.startedAt, this.playbackEnd(slot))
     }
     if (slot.streamSession) {
       if (rateChanged && slot.streamSession.started && slot.startedAt !== undefined && now >= slot.startedAt) {
@@ -1113,6 +1258,7 @@ export class WebAudioAudioRuntime {
     const resolved = resolveAudioSpatial(projection.spatial, {
       fallbackCharacterId: projection.characterId,
       outputProfile: this.projection.spatialOutputProfile,
+      room: this.projection.room,
     })
     slot.resolvedSpatial = resolved
     if (!resolved?.enabled) {
@@ -1127,6 +1273,8 @@ export class WebAudioAudioRuntime {
       return
     }
     const now = context.currentTime
+    slot.spatialNodes ??= createSpatialNodes(context)
+    updateSpatialNodes(slot.spatialNodes, resolved, resolveAudioListener(this.projection.listener), now)
     panner.panningModel = resolved.panningModel === 'hrtf' ? 'HRTF' : 'equalpower'
     panner.distanceModel = resolved.distanceModel
     panner.refDistance = resolved.refDistance
@@ -1499,18 +1647,17 @@ export class WebAudioAudioRuntime {
   }
 
   private createSlot(kind: AudioTrackProjection['kind'], context: AudioContext, bus: BusRuntime): SlotRuntime {
-    const gainNode = context.createGain()
-    const eqNodes: BiquadFilterNode[] = []
     const slot: SlotRuntime = {
       kind,
-      gainNode,
-      eqNodes,
+      input: context.createGain(),
+      eqNodes: [],
+      gainNode: context.createGain(),
       fxSignatures: {},
       offsetSeconds: 0,
       playbackRate: 1,
       generation: 0,
     }
-    gainNode.connect(bus.input)
+    this.connectSlotOutputChain(slot, bus)
     return slot
   }
 
@@ -1546,16 +1693,18 @@ export class WebAudioAudioRuntime {
     })
   }
 
-  private createFxSignatures(track: AudioTrackProjection): Record<TrackFxPart, string> {
+  private createFxSignatures(track: AudioTrackProjection): Partial<Record<TrackFxPart, string>> {
     const automation = (matches: (path: string) => boolean) => (track.automation || []).filter(item => matches(item.propertyPath))
     return {
       gain: JSON.stringify([track.gainDb ?? 0, automation(path => path === 'gainDb')]),
       rate: String(track.playbackRate ?? 1),
       eq: JSON.stringify([track.eq || [], automation(path => path.startsWith('eq['))]),
+      effects: JSON.stringify([track.effects || [], automation(path => path.startsWith('effects.'))]),
       spatial: JSON.stringify([
         track.spatial || null,
         track.characterId,
         this.projection.spatialOutputProfile ?? 'headphones',
+        track.spatial ? [this.projection.room, this.projection.listener] : null,
         automation(path => path.startsWith('spatial.')),
       ]),
     }
