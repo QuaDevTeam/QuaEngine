@@ -46,6 +46,17 @@ describe('ordinary source languages', () => {
     expect((await service.analyze('app.ts', text)).diagnostics.some(item => item.code === 'TS_2307')).toBe(true)
   })
 
+  it('checks and completes audio.effects.yaml with the limits of Quack', async () => {
+    const text = 'source: raw\noutput: assets\neffects:\n  line:\n    steps:\n      - { type: lowpass, frequency: 3000 }\nfiles:\n  one.wav: line\n'
+    const { service } = await fixture({ 'audio.effects.yaml': text, 'other.yaml': 'files: 3\n' })
+    expect((await service.analyze('audio.effects.yaml', text)).diagnostics).toEqual([])
+    expect((await service.analyze('audio.effects.yaml', text.replace('3000', '90000'))).diagnostics).not.toEqual([])
+    expect((await service.analyze('audio.effects.yaml', text.replace('files:', 'file:'))).diagnostics).not.toEqual([])
+    expect((await service.analyze('other.yaml', 'files: 3\n')).diagnostics).toEqual([])
+    const draft = `${text}for`
+    expect((await service.complete(request('audio.effects.yaml', draft, 'for'))).some(item => item.label === 'format')).toBe(true)
+  })
+
   it('validates JSON/YAML and supplies schema completions, hover, precise edits and YAML anchors', async () => {
     const schema = { type: 'object', properties: { title: { type: 'string', description: 'Project title' }, theme: { enum: ['dark', 'light'] } } }
     const { service } = await fixture({ 'schema.json': JSON.stringify(schema), 'data.json': '{}', 'data.yaml': 'title: Rain\n', 'tsconfig.extra.json': '{}' })

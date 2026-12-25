@@ -208,6 +208,25 @@ export interface PackQaabResponse {
   attribution: string
 }
 
+/** A room from the `rooms` option of the game's AudioPlugin. */
+export interface VoiceStudioRoom {
+  name: string
+  /** Missing when the source does not spell out plain numbers. */
+  acoustics?: { sizeMeters?: number, decayMs?: number, damping?: number, level?: number }
+}
+
+/** A live effect from the `effects` option of the game's AudioPlugin. */
+export interface VoiceStudioLiveEffect {
+  name: string
+  params: string[]
+}
+
+/** Project index, available as `project.plugins['qua.voice-studio'].data`. */
+export interface VoiceStudioProjectData {
+  rooms: VoiceStudioRoom[]
+  effects: VoiceStudioLiveEffect[]
+}
+
 export interface VoiceStudioConnectionInfo {
   baseUrl: string
   token?: string

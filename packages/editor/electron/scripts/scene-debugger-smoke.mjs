@@ -26,7 +26,8 @@ for (const path of ['plugins/background', 'plugins/audio', 'game/character']) {
 }
 await writeFile(join(fixture, 'qua.plugins.json'), JSON.stringify({ plugins }))
 await writeFile(join(fixture, 'vite.config.ts'), `import { quaScriptPlugin } from '@quajs/script-compiler'
-export default { server: { hmr: false }, plugins: [quaScriptPlugin(), {
+// The packages are linked from this repository, which is outside the project.
+export default { server: { hmr: false, fs: { allow: ['.', ${JSON.stringify(root)}] } }, plugins: [quaScriptPlugin(), {
   name: 'unfinished-poster',
   configureServer(server) {
     server.middlewares.use('/slow-poster.svg', (_request, response) => {
@@ -66,7 +67,7 @@ const source = `@SetBackground("room.svg")
 @PlayBGM("bgm.wav")
 @PlayAmbient("ambient.wav")
 @PlaySFX("sfx.wav")
-@PlayVoice("voice.wav")
+@PlayVoice("voice.wav", { effect: { name: "weak-signal", params: { signal: 0.4 } } })
 Hero: 第一句 🌧
 Other: 第二句
 Hero: 第三句
@@ -86,7 +87,8 @@ import '@quajs/renderer-vue/styles/default.scss'
 import scene from './scene.qs'
 const entries = ['room.svg','hero.svg','voice.wav','bgm.wav','sfx.wav','ambient.wav'].map(name => ({ id: 'fixture:'+name, bundleName:'fixture', name:name==='hero.svg'?'hero/hero.svg':name, type:name.endsWith('.wav')?'audio':name==='hero.svg'?'characters':'images', locale:'default', path:name, mimeType:name.endsWith('.wav')?'audio/wav':'image/svg+xml' }))
 const engine = new QuaEngine({ assets: { adapter:createWebAssetsAdapter({storage:new MemoryAssetStorage()}), provider:{mode:'memory', getManifest:async()=>({version:'1',assets:entries}),getAsset:async(_id,record)=>new Uint8Array(await(await fetch('/'+record.path)).arrayBuffer())} }, dialogue:{typewriter:{enabled:false}} })
-engine.use(new AudioPlugin()).use(new BackgroundPlugin())
+const effects = { 'weak-signal': { params: { signal: { default: 0.9 } }, steps: [{ type: 'lowpass', frequency: { param: 'signal', from: 1500, to: 3400 } }] } }
+engine.use(new AudioPlugin({ effects })).use(new BackgroundPlugin())
 registerCharacter({ id:'hero', name:'Hero', aliases:['Hero'], sprite:'hero.svg' })
 await engine.init()
 const renderer = createQuaWebDomRenderer({container:document.getElementById('app')!,pipeline:engine.getPipeline(), assets:engine.getAssets(), initialView:engine.getViewState(), plugins:createVisualNovelWebRendererPlugins()})
@@ -226,6 +228,8 @@ try {
     return tracks.length === 4 && tracks.every(clip => clip.playback?.durationMs > 29000 && clip.playback?.state === 'playing')
   }, 'all decoded audio lanes')
   await page.locator('#tab-scene-debugger').click()
+  // The worklet and its WebAssembly run in the preview, which reports the values it reached.
+  await page.locator('.scene-audio-row output').filter({ hasText: '音效 weak-signal signal 0.40' }).waitFor()
   await page.getByRole('button', { name: '暂停全部音频', exact: true }).click()
   await until(async () => (await debug()).clips.filter(clip => clip.track).every(clip => clip.playback?.state === 'paused'), 'pause all audio')
   const bgm = (await debug()).clips.find(clip => clip.kind === 'bgm')

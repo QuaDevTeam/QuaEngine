@@ -4,11 +4,13 @@ import { VOICE_STUDIO_ID } from './contracts.js'
 export { VoiceStudioClient } from './client.js'
 export { defaultVoiceSliders, FISH_AUDIO_ATTRIBUTION, VOICE_STUDIO_ID } from './contracts.js'
 export type * from './contracts.js'
+export { buildEffectRuleEdit, createEffectsConfigText, formatEffectYaml, recordingPath } from './editor/effects-config.js'
 export {
   bakeBinauralWav,
   buildInsertSpatialDecoratorEdit,
   defaultSpatialDraftConfig,
   encodeStereoWavPcm16,
+  formatRoomDecoratorSnippet,
   formatSpatialDecoratorSnippet,
   formatSpatialOptionsObject,
   getSpatialTargetCompatibility,
@@ -17,6 +19,7 @@ export {
   SPATIAL_PRESET_ITEMS,
   spatialPolarToCartesian,
   SpatialPreviewEngine,
+  spatialRoomItems,
 } from './editor/spatial-engine.js'
 export type {
   SpatialDistanceModel,

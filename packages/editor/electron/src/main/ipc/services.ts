@@ -15,6 +15,7 @@ import type { ProjectClient } from '../../project-service/client.js'
 import type { ProjectGit } from '../../project-service/git.js'
 import type { ProjectSearch } from '../../project-service/search.js'
 import type { EditorReleaseManager } from '../../release/updater.js'
+import type { AudioEffects } from '../../runtime/audio-effects.js'
 import type { ProjectBuild } from '../../runtime/project-build.js'
 import type { ProjectRuntime } from '../../runtime/project-runtime.js'
 import type { TerminalClient } from '../../terminal/client.js'
@@ -24,6 +25,7 @@ import type { WindowChrome } from '../window-chrome.js'
 
 /** Host-owned services. IPC handlers retain sender validation and project/session guards. */
 export interface MainServices {
+  audioEffects: AudioEffects
   build: ProjectBuild
   assetPreviewWindows: Map<number, BrowserWindow>
   assets: AssetProtocol

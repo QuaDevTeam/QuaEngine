@@ -136,5 +136,9 @@ export interface EditorBridge {
     identity: PreviewIdentity
     message: string
   }) => void) => () => void
+  audioEffects?: (root: string) => Promise<import('./audio.js').EditorAudioEffects>
+  /** WAV bytes of one recording with an effect. */
+  previewAudioEffect?: (root: string, path: string, effect: string) => Promise<ArrayBuffer>
+  processAudioEffects?: (root: string) => Promise<import('./audio.js').EditorAudioEffectsResult>
   voiceStudioRequest?: (path: string, body?: string) => Promise<{ status: number, contentType: string, bytes: ArrayBuffer }>
 }

@@ -296,10 +296,12 @@ export class SceneDebugger {
         const spatialTag = sp?.bakedBinaural
           ? ' · 已烘焙双耳'
           : sp?.enabled
-            ? ` · ${sp.panningModel === 'hrtf' ? 'HRTF' : 'EqualPower'} ${sp.azimuthDeg > 0 ? `+${Math.round(sp.azimuthDeg)}` : Math.round(sp.azimuthDeg)}° ${sp.distance.toFixed(1)}m`
+            ? ` · ${sp.panningModel === 'hrtf' ? 'HRTF' : 'EqualPower'} ${sp.azimuthDeg > 0 ? `+${Math.round(sp.azimuthDeg)}` : Math.round(sp.azimuthDeg)}° ${sp.distance.toFixed(1)}m${sp.room ? ` · 房间 ${Math.round(sp.room.sizeMeters)}m/${(sp.room.decayMs / 1000).toFixed(1)}s` : ''}`
             : ''
+        const effects = (clip.playback?.effects ?? []).map(({ name, params }) =>
+          ` · 音效 ${[name, ...Object.entries(params).filter(([param, value]) => param !== 'amount' || value !== 1).map(([param, value]) => `${param === 'amount' ? '强度' : param} ${value.toFixed(2)}`)].join(' ')}`).join('')
         output.textContent = clip.playback
-          ? `${states[clip.playback.state]}，${seconds(clip.playback.positionMs)} / ${seconds(clip.playback.durationMs)}${clip.track!.loop ? ' ↻' : ''}${spatialTag}`
+          ? `${states[clip.playback.state]}，${seconds(clip.playback.positionMs)} / ${seconds(clip.playback.durationMs)}${clip.track!.loop ? ' ↻' : ''}${spatialTag}${effects}`
           : `意图：${clip.track!.state}，等待设备采样`
         const seek = output.parentElement!.querySelector('input')!
         if (document.activeElement !== seek) {

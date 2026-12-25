@@ -14,6 +14,10 @@
       "types": "./dist/host/supervisor.d.ts",
       "import": "./dist/host/supervisor.js"
     },
+    "./indexer": {
+      "types": "./dist/indexing/audio-plugin.d.ts",
+      "import": "./dist/indexing/audio-plugin.js"
+    },
     "./styles.scss": "./src/editor/styles.scss"
   },
   "scripts": {
@@ -22,13 +26,16 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@quajs/audio-effects": "workspace:*",
     "@quajs/editor-controls": "workspace:*",
-    "@quajs/editor-core": "workspace:*"
+    "@quajs/editor-core": "workspace:*",
+    "@quajs/plugin-audio": "workspace:*",
+    "@quajs/renderer-web": "workspace:*",
+    "typescript": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "sass-embedded": "catalog:",
-    "typescript": "catalog:",
     "vitest": "catalog:"
   },
   "quajs": {
@@ -40,6 +47,8 @@
         "apiVersion": 1,
         "entry": "./dist/index.js",
         "export": "voiceStudioEditorPlugin",
+        "indexer": "./dist/indexing/audio-plugin.js",
+        "indexerExport": "voiceStudioEditorIndexer",
         "style": "./dist/styles.css"
       }
     }

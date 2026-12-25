@@ -1,4 +1,9 @@
 import type { EditorDocument, EditorProject, EditorSourceEdit } from '@quajs/editor-core'
+import type { AudioRoomPresetId, AudioRoomProjection, ResolvedAudioSpatialState } from '@quajs/plugin-audio/contracts'
+import type { SpatialNodes } from '@quajs/renderer-web/audio'
+import type { VoiceStudioRoom } from '../contracts.js'
+import { AUDIO_ROOM_PRESETS, resolveAudioListener, resolveAudioSpatial } from '@quajs/plugin-audio/contracts'
+import { createRoomImpulse, createSpatialNodes, updateSpatialNodes } from '@quajs/renderer-web/audio'
 
 export type SpatialMonitorMode = 'hrtf' | 'equalpower' | 'dry'
 export type SpatialPanningModel = 'hrtf' | 'equalpower'
@@ -19,6 +24,8 @@ export interface SpatialDraftConfig {
   rolloffFactor: number
   bakedBinaural: boolean
   trackId: string
+  /** Room of the scene. It belongs to `@SetAudioRoom`, not to the track. */
+  room?: AudioRoomProjection
 }
 
 export interface SpatialPresetItem {
@@ -86,6 +93,36 @@ export const SPATIAL_PRESET_ITEMS: readonly SpatialPresetItem[] = [
     patch: { mode: 'character', panningModel: 'hrtf', azimuthDeg: 0, elevationDeg: 0, distance: 1.5, refDistance: 1, rolloffFactor: 1 },
   },
 ] as const
+
+const ROOM_LABELS: Record<AudioRoomPresetId, string> = {
+  'small-room': '小房间',
+  'studio': '录音室',
+  'corridor': '走廊',
+  'hall': '大厅',
+  'tunnel': '隧道',
+  'outdoors': '室外',
+}
+
+export interface SpatialRoomItem {
+  name: string
+  label: string
+  /** Missing when the numbers are only known while the game runs. */
+  acoustics?: AudioRoomProjection
+}
+
+/** Built-in rooms, then the rooms of the game. One with a built-in name replaces it. */
+export function spatialRoomItems(rooms: readonly VoiceStudioRoom[] = []): SpatialRoomItem[] {
+  const items = new Map<string, SpatialRoomItem>(Object.entries(AUDIO_ROOM_PRESETS).map(([name, acoustics]) =>
+    [name, { name, label: ROOM_LABELS[name as AudioRoomPresetId], acoustics }]))
+  for (const { name, acoustics } of rooms)
+    items.set(name, { name, label: `${name}（本游戏）`, acoustics })
+  return [...items.values()]
+}
+
+/** An empty name leaves the room. */
+export function formatRoomDecoratorSnippet(name: string): string {
+  return name ? `@SetAudioRoom('${name.replace(/[\\']/g, '\\$&')}')` : '@SetAudioRoom()'
+}
 
 export function defaultSpatialDraftConfig(): SpatialDraftConfig {
   return {
@@ -210,6 +247,7 @@ export function buildInsertSpatialDecoratorEdit(
   lineNumber: number,
   decoratorLine: string,
 ): EditorSourceEdit {
+  const name = /^@(\w+)/.exec(decoratorLine)![1]
   const text = document.text
   const lines = text.split('\n')
   const clampedIdx = Math.max(0, Math.min(lines.length - 1, lineNumber - 1))
@@ -223,22 +261,25 @@ export function buildInsertSpatialDecoratorEdit(
   const indentMatch = targetLine.match(/^[\t ]*/)
   const indent = indentMatch ? indentMatch[0] : ''
 
-  // If the immediately preceding line is already @SetAudioSpatial(...), replace it in-place
-  if (clampedIdx > 0) {
-    const prevLine = lines[clampedIdx - 1] ?? ''
-    if (/^[\t ]*@SetAudioSpatial\s*\(/.test(prevLine)) {
-      const prevStartOffset = lineStartOffset - prevLine.length - 1
-      const prevIndent = prevLine.match(/^[\t ]*/)?.[0] ?? indent
+  // Replace the same decorator when the statement already has one.
+  for (let index = clampedIdx - 1, end = lineStartOffset - 1; index >= 0; index--) {
+    const line = lines[index]!
+    const decorator = /^[\t ]*@(\w+)/.exec(line)
+    if (!decorator)
+      break
+    const start = end - line.length
+    if (decorator[1] === name) {
       return {
         root,
         path: document.path,
         revision: document.revision,
-        start: prevStartOffset,
-        end: prevStartOffset + prevLine.length,
-        expectedText: prevLine,
-        newText: `${prevIndent}${decoratorLine}`,
+        start,
+        end,
+        expectedText: line,
+        newText: `${/^[\t ]*/.exec(line)![0]}${decoratorLine}`,
       }
     }
+    end = start - 1
   }
 
   return {
@@ -357,34 +398,65 @@ function getOfflineAudioContextCtor(): typeof OfflineAudioContext | undefined {
   return g.OfflineAudioContext ?? g.webkitOfflineAudioContext
 }
 
-function applyPannerParams(
-  panner: PannerNode,
+interface SpatialGraph extends SpatialNodes {
+  input: GainNode
+  panner: PannerNode
+  convolver: ConvolverNode
+  room?: string
+}
+
+/** The same chain as the Web renderer: tone and air before the panner, and the room beside it. */
+function createSpatialGraph(ctx: BaseAudioContext, output: AudioNode): SpatialGraph {
+  const nodes = createSpatialNodes(ctx)
+  const input = ctx.createGain()
+  const panner = ctx.createPanner()
+  const convolver = ctx.createConvolver()
+  convolver.normalize = false
+  let last: AudioNode = input
+  for (const node of [...nodes.tone, panner, output]) {
+    last.connect(node)
+    last = node
+  }
+  input.connect(nodes.roomSend)
+  nodes.roomSend.connect(convolver)
+  convolver.connect(output)
+  return { ...nodes, input, panner, convolver }
+}
+
+export function resolveDraftSpatial(config: SpatialDraftConfig, panningModel: SpatialPanningModel): ResolvedAudioSpatialState {
+  const { distanceModel, azimuthDeg, elevationDeg, distance, refDistance, maxDistance, rolloffFactor } = config
+  return resolveAudioSpatial(
+    { enabled: true, mode: 'polar', panningModel, distanceModel, azimuthDeg, elevationDeg, distance, refDistance, maxDistance, rolloffFactor },
+    { room: config.room },
+  )!
+}
+
+function updateSpatialGraph(
+  ctx: BaseAudioContext,
+  graph: SpatialGraph,
   config: SpatialDraftConfig,
-  effectivePanning: SpatialPanningModel,
-  now: number,
+  panningModel: SpatialPanningModel,
   immediate: boolean,
 ): void {
-  panner.panningModel = effectivePanning === 'hrtf' ? 'HRTF' : 'equalpower'
-  panner.distanceModel = config.distanceModel
-  panner.refDistance = Math.max(0.05, config.refDistance)
-  panner.maxDistance = Math.max(panner.refDistance + 0.1, config.maxDistance)
-  panner.rolloffFactor = Math.max(0, config.rolloffFactor)
-
-  const pos = spatialPolarToCartesian(config.azimuthDeg, config.elevationDeg, config.distance)
-  if ('positionX' in panner && panner.positionX) {
-    if (immediate) {
-      panner.positionX.setValueAtTime(pos.x, now)
-      panner.positionY.setValueAtTime(pos.y, now)
-      panner.positionZ.setValueAtTime(pos.z, now)
-    }
-    else {
-      panner.positionX.setTargetAtTime(pos.x, now, 0.015)
-      panner.positionY.setTargetAtTime(pos.y, now, 0.015)
-      panner.positionZ.setTargetAtTime(pos.z, now, 0.015)
-    }
+  const now = ctx.currentTime
+  const { panner } = graph
+  const spatial = resolveDraftSpatial(config, panningModel)
+  panner.panningModel = spatial.panningModel === 'hrtf' ? 'HRTF' : 'equalpower'
+  panner.distanceModel = spatial.distanceModel
+  panner.refDistance = spatial.refDistance
+  panner.maxDistance = spatial.maxDistance
+  panner.rolloffFactor = spatial.rolloffFactor
+  for (const [param, value] of [[panner.positionX, spatial.x], [panner.positionY, spatial.y], [panner.positionZ, spatial.z]] as const) {
+    if (immediate)
+      param.setValueAtTime(value, now)
+    else
+      param.setTargetAtTime(value, now, 0.015)
   }
-  else {
-    panner.setPosition(pos.x, pos.y, pos.z)
+  updateSpatialNodes(graph, spatial, resolveAudioListener(), now)
+  const room = spatial.room && [spatial.room.sizeMeters, spatial.room.decayMs, spatial.room.damping].join(':')
+  if (room !== graph.room) {
+    graph.room = room
+    graph.convolver.buffer = spatial.room ? createRoomImpulse(ctx, spatial.room) : null
   }
 }
 
@@ -445,17 +517,16 @@ export async function bakeBinauralWav(
     await decoderCtx.close().catch(() => {})
   }
 
-  const tailFrames = Math.round(decoded.sampleRate * 0.04)
+  // Let the echo of the room ring out.
+  const tailFrames = Math.round(decoded.sampleRate * (0.04 + (resolveDraftSpatial(config, 'hrtf').room?.decayMs ?? 0) / 1000))
   const totalFrames = decoded.length + tailFrames
   const offline = new OfflineCtx(2, totalFrames, decoded.sampleRate)
   const source = offline.createBufferSource()
   source.buffer = decoded
 
-  const panner = offline.createPanner()
-  applyPannerParams(panner, config, 'hrtf', 0, true)
-
-  source.connect(panner)
-  panner.connect(offline.destination)
+  const graph = createSpatialGraph(offline, offline.destination)
+  updateSpatialGraph(offline, graph, config, 'hrtf', true)
+  source.connect(graph.input)
   source.start(0)
 
   const rendered = await offline.startRendering()
@@ -471,7 +542,7 @@ export async function bakeBinauralWav(
 
 export class SpatialPreviewEngine {
   private ctx?: AudioContext
-  private panner?: PannerNode
+  private graph?: SpatialGraph
   private wetGain?: GainNode
   private dryGain?: GainNode
   private activeSource?: AudioBufferSourceNode
@@ -493,7 +564,6 @@ export class SpatialPreviewEngine {
     if (!Ctor)
       throw new Error('当前环境不支持 WebAudio 实时空间试听。')
     const ctx = new Ctor()
-    const panner = ctx.createPanner()
     const wetGain = ctx.createGain()
     const dryGain = ctx.createGain()
     const masterGain = ctx.createGain()
@@ -513,27 +583,26 @@ export class SpatialPreviewEngine {
       listener.upZ.value = 0
     }
 
-    panner.connect(wetGain)
     wetGain.connect(masterGain)
     dryGain.connect(masterGain)
     masterGain.connect(ctx.destination)
 
     this.ctx = ctx
-    this.panner = panner
+    this.graph = createSpatialGraph(ctx, wetGain)
     this.wetGain = wetGain
     this.dryGain = dryGain
     return ctx
   }
 
   updateSpatial(config: SpatialDraftConfig, monitorMode: SpatialMonitorMode): void {
-    if (!this.ctx || !this.panner || !this.wetGain || !this.dryGain)
+    if (!this.ctx || !this.graph || !this.wetGain || !this.dryGain)
       return
     const now = this.ctx.currentTime
     const useDry = monitorMode === 'dry' || !config.enabled || config.bakedBinaural
     const effectivePanning: SpatialPanningModel = monitorMode === 'equalpower'
       ? 'equalpower'
       : config.panningModel
-    applyPannerParams(this.panner, config, effectivePanning, now, false)
+    updateSpatialGraph(this.ctx, this.graph, config, effectivePanning, false)
     this.wetGain.gain.setTargetAtTime(useDry ? 0 : 1, now, 0.012)
     this.dryGain.gain.setTargetAtTime(useDry ? 1 : 0, now, 0.012)
   }
@@ -555,8 +624,8 @@ export class SpatialPreviewEngine {
     const effectivePanning: SpatialPanningModel = monitorMode === 'equalpower'
       ? 'equalpower'
       : config.panningModel
-    if (this.panner)
-      applyPannerParams(this.panner, config, effectivePanning, now, true)
+    if (this.graph)
+      updateSpatialGraph(ctx, this.graph, config, effectivePanning, true)
     if (this.wetGain)
       this.wetGain.gain.setValueAtTime(useDry ? 0 : 1, now)
     if (this.dryGain)
@@ -565,8 +634,8 @@ export class SpatialPreviewEngine {
     const source = ctx.createBufferSource()
     source.buffer = buffer
     source.loop = loop
-    if (this.panner)
-      source.connect(this.panner)
+    if (this.graph)
+      source.connect(this.graph.input)
     if (this.dryGain)
       source.connect(this.dryGain)
 
@@ -662,7 +731,7 @@ export class SpatialPreviewEngine {
     if (this.ctx) {
       void this.ctx.close().catch(() => {})
       this.ctx = undefined
-      this.panner = undefined
+      this.graph = undefined
       this.wetGain = undefined
       this.dryGain = undefined
     }

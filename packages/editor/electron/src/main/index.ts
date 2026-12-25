@@ -34,11 +34,13 @@ import { ProjectGit } from '../project-service/git.js'
 import { ProjectSearch } from '../project-service/search.js'
 import { prepareEditorInstall } from '../release/install.js'
 import { EditorReleaseManager } from '../release/updater.js'
+import { AudioEffects } from '../runtime/audio-effects.js'
 import { ProjectBuild } from '../runtime/project-build.js'
 import { ProjectRuntime } from '../runtime/project-runtime.js'
 import { TerminalClient } from '../terminal/client.js'
 import { AssetProtocol } from './assets.js'
 import { registerAssetsIpc } from './ipc/assets.js'
+import { registerAudioIpc } from './ipc/audio.js'
 import { registerBuildIpc } from './ipc/build.js'
 import { registerDocumentsIpc } from './ipc/documents.js'
 import { registerGitIpc } from './ipc/git.js'
@@ -144,6 +146,7 @@ async function main(): Promise<void> {
       }
       : undefined,
   })
+  const audioEffects = new AudioEffects()
   const build = new ProjectBuild(state => send('editor:build-changed', state))
   let pluginOperation = false
   const plugins = new PluginManager(
@@ -259,6 +262,7 @@ async function main(): Promise<void> {
   }
   window.webContents.on('render-process-gone', () => {
     void build.cancel()
+    void audioEffects.cancel()
     void runtime.cancel()
     void plugins.cancel().catch(() => {})
     void publisher.cancel().catch(() => {})
@@ -383,6 +387,7 @@ async function main(): Promise<void> {
 
   async function openRoot(root: string): Promise<EditorProject> {
     await build.cancel()
+    await audioEffects.cancel()
     await runtime.cancel()
     search.cancel()
     await previews.stop()
@@ -414,6 +419,7 @@ async function main(): Promise<void> {
   let storageSession: string | undefined
 
   const ipcContext: MainServices = {
+    audioEffects,
     build,
     get assetPreviewWindows() { return assetPreviewWindows },
     get assets() { return assets },
@@ -467,6 +473,7 @@ async function main(): Promise<void> {
   registerWriterIpc(ipcContext)
   registerTerminalIpc(ipcContext)
   registerWindowIpc(ipcContext)
+  registerAudioIpc(ipcContext)
   registerBuildIpc(ipcContext)
   registerProjectIpc(ipcContext)
   registerPluginsIpc(ipcContext)
@@ -582,6 +589,7 @@ async function main(): Promise<void> {
       await publisher.cancel()
       await publisher.release()
       await build.cancel()
+      await audioEffects.cancel()
       await runtime.cancel()
       await previews.stop()
       await hostPlugins.dispose()

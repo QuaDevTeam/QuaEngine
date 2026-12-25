@@ -7,12 +7,13 @@ import { Worker } from 'node:worker_threads'
 import { animationEditorIndexer } from '@quajs/editor-animation/indexer'
 import { characterEditorIndexer } from '@quajs/editor-character/indexer'
 import { indexEditorPlugins } from '@quajs/editor-core'
+import { voiceStudioEditorIndexer } from '@quajs/editor-voice-studio/indexer'
 
 export async function inspectEditorPlugins(
   context: EditorPluginIndexContext,
   descriptors: EditorPluginIndexerDescriptor[] = [],
 ) {
-  const result = await indexEditorPlugins([characterEditorIndexer, animationEditorIndexer], context)
+  const result = await indexEditorPlugins([characterEditorIndexer, animationEditorIndexer, voiceStudioEditorIndexer], context)
   for (const descriptor of descriptors) {
     if (Object.hasOwn(result, descriptor.id))
       continue

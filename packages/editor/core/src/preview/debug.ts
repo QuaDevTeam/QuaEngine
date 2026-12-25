@@ -35,12 +35,16 @@ export interface PreviewAudioSpatialTelemetry {
   elevationDeg: number
   distance: number
   bakedBinaural: boolean
+  /** The room that this track is heard in. */
+  room?: { sizeMeters: number, decayMs: number, damping: number, level: number }
 }
 export interface PreviewAudioPlayback {
   id: string
   positionMs: number
   durationMs: number
   spatial?: PreviewAudioSpatialTelemetry
+  /** Live effects that run on the track, with the current values of their parameters. */
+  effects?: { name: string, params: Record<string, number> }[]
   state: 'playing' | 'scheduled' | 'paused' | 'pending' | 'suspended' | 'stopped'
 }
 export interface PreviewDebugClip {

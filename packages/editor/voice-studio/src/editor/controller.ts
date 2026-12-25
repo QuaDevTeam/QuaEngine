@@ -13,32 +13,36 @@ import type {
   VoiceArchetype,
   VoiceCardMeta,
   VoiceSliders,
+  VoiceStudioProjectData,
 } from '../contracts.js'
 import type { SpatialDistanceModel, SpatialDraftConfig, SpatialMonitorMode, SpatialPanningModel } from './spatial-engine.js'
 import { buttonView, emptyState, html, nothing, render, svg } from '@quajs/editor-controls'
 import { VoiceStudioClient } from '../client.js'
-import { defaultVoiceSliders, FISH_AUDIO_ATTRIBUTION } from '../contracts.js'
+import { defaultVoiceSliders, FISH_AUDIO_ATTRIBUTION, VOICE_STUDIO_ID } from '../contracts.js'
+import { EffectsTab } from './effects-tab.js'
+import { glyph } from './glyph.js'
 import { duplicateIds, exportOutdated, matchesTake, needsUpdate, preferredTake, publishedAudio } from './matching.js'
 import {
   bakeBinauralWav,
   buildInsertSpatialDecoratorEdit,
   clampNumber,
   defaultSpatialDraftConfig,
+  formatRoomDecoratorSnippet,
   formatSpatialDecoratorSnippet,
   getSpatialTargetCompatibility,
   normalizeAzimuthDeg,
   polarToRadarPoint,
   radarPointToPolar,
   SPATIAL_PRESET_ITEMS,
-
   SpatialPreviewEngine,
+  spatialRoomItems,
 } from './spatial-engine.js'
 
 // Ensure <qua-empty-state> custom element is registered once.
 if (typeof document !== 'undefined' && !customElements.get('qua-empty-state'))
   void emptyState('')
 
-type StudioTab = 'director' | 'sculptor' | 'spatial'
+type StudioTab = 'director' | 'sculptor' | 'spatial' | 'effects'
 type LineFilter = 'all' | 'unvoiced' | 'alerts' | 'pinned' | 'stale'
 
 const ACTING_MODES = [
@@ -64,31 +68,6 @@ const SPEAKER_TOKENS = [
   'var(--editor-orange)',
   'var(--editor-danger)',
 ]
-
-function glyph(name: 'play' | 'stop' | 'refresh' | 'pin' | 'sliders' | 'package' | 'sparkles' | 'wave' | 'headphones' | 'copy' | 'download') {
-  const path = name === 'play'
-    ? svg`<path d="m7 4 13 8-13 8z"/>`
-    : name === 'stop'
-      ? svg`<rect x="5" y="5" width="14" height="14" rx="1"/>`
-      : name === 'refresh'
-        ? svg`<path d="M20 8a8 8 0 1 0 0 8M20 3v6h-6"/>`
-        : name === 'pin'
-          ? svg`<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>`
-          : name === 'sliders'
-            ? svg`<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/>`
-            : name === 'package'
-              ? svg`<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>`
-              : name === 'sparkles'
-                ? svg`<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>`
-                : name === 'headphones'
-                  ? svg`<path d="M3 14v3a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1H3zm18 0v3a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3zM3 14a9 9 0 0 1 18 0"/>`
-                  : name === 'copy'
-                    ? svg`<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>`
-                    : name === 'download'
-                      ? svg`<path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/>`
-                      : svg`<path d="M2 12h3l2-6 3 12 3-9 2 6 2-3h5"/>`
-  return html`<svg class="vs-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`
-}
 
 function speakerColor(name: string): string {
   let h = 0
@@ -121,10 +100,12 @@ export class VoiceStudioPanel implements EditorPluginPanel {
   private seedTranscript = ''
   private readonly audio = new Audio()
   private readonly spatialEngine: SpatialPreviewEngine
+  private readonly effects: EffectsTab
 
   // Spatial / HRTF workbench state
   private spatialConfig: SpatialDraftConfig = defaultSpatialDraftConfig()
   private spatialMonitorMode: SpatialMonitorMode = 'hrtf'
+  private spatialRoom = ''
   private directorSpatialMonitor: SpatialMonitorMode = 'dry'
   private spatialAuditionSource: 'test-pulse' | 'selected-take' | string = 'test-pulse'
   private spatialLoop = true
@@ -243,6 +224,8 @@ export class VoiceStudioPanel implements EditorPluginPanel {
       this.renderView()
     })
 
+    this.effects = new EffectsTab({ context, render: () => this.renderView(), setStatus: text => this.setStatus(text) })
+
     this.audio.addEventListener('ended', () => {
       this.playingTakeId = ''
       this.renderView()
@@ -268,7 +251,10 @@ export class VoiceStudioPanel implements EditorPluginPanel {
     }
     this.sourceRevision = revision
     this.project = project
+    this.effects.update(project, this.visible && this.tab === 'effects')
     if (changed) {
+      this.spatialRoom = ''
+      this.spatialConfig = { ...this.spatialConfig, room: undefined }
       this.generation++
       this.dirty = false
       this.conflicts.clear()
@@ -313,6 +299,8 @@ export class VoiceStudioPanel implements EditorPluginPanel {
     this.visible = visible
     if (!visible)
       this.stopAudio()
+    if (visible && this.tab === 'effects')
+      this.effects.show()
     if (visible && !this.busy && (this.dirty || this.lines.length === 0 || !wasVisible) && this.project?.root)
       void this.refreshProject()
     this.renderView()
@@ -325,6 +313,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
     clearTimeout(this.scanTimer)
     this.stopAudio()
     this.spatialEngine.dispose()
+    this.effects.dispose()
     if (this.bakedWavUrl) {
       URL.revokeObjectURL(this.bakedWavUrl)
       this.bakedWavUrl = undefined
@@ -339,6 +328,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
     this.audio.removeAttribute('src')
     this.spatialEngine.stop()
     this.spatialPlaying = false
+    this.effects.stop()
     if (this.activeBlobUrl)
       URL.revokeObjectURL(this.activeBlobUrl)
     this.activeBlobUrl = undefined
@@ -829,6 +819,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
             class="vs-tab"
             aria-selected=${this.tab === 'director' ? 'true' : 'false'}
             @click=${() => {
+              this.effects.stop()
               this.tab = 'director'
               this.renderView()
             }}
@@ -839,6 +830,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
             class="vs-tab"
             aria-selected=${this.tab === 'sculptor' ? 'true' : 'false'}
             @click=${() => {
+              this.effects.stop()
               this.tab = 'sculptor'
               this.renderView()
             }}
@@ -849,6 +841,7 @@ export class VoiceStudioPanel implements EditorPluginPanel {
             class="vs-tab"
             aria-selected=${this.tab === 'spatial' ? 'true' : 'false'}
             @click=${() => {
+              this.effects.stop()
               this.tab = 'spatial'
               const line = this.selectedLine()
               if (line && !this.spatialConfig.characterId)
@@ -856,6 +849,18 @@ export class VoiceStudioPanel implements EditorPluginPanel {
               this.renderView()
             }}
           >空间声场 / HRTF</button>
+          <button
+            type="button"
+            role="tab"
+            class="vs-tab"
+            aria-selected=${this.tab === 'effects' ? 'true' : 'false'}
+            @click=${() => {
+              this.tab = 'effects'
+              this.stopAudio()
+              this.effects.show()
+              this.renderView()
+            }}
+          >录音音效</button>
         </div>
 
         <div class="vs-header-right">
@@ -871,7 +876,9 @@ export class VoiceStudioPanel implements EditorPluginPanel {
         ? this.renderDirectorTab(visibleLines, currentLine, currentTake)
         : this.tab === 'sculptor'
           ? this.renderSculptorTab()
-          : this.renderSpatialTab(currentLine, currentTake)}
+          : this.tab === 'effects'
+            ? this.effects.render()
+            : this.renderSpatialTab(currentLine, currentTake)}
     `
     render(tpl, this.root)
   }
@@ -1512,11 +1519,10 @@ export class VoiceStudioPanel implements EditorPluginPanel {
     }
   }
 
-  private async applySpatialDecoratorToLine(currentLine: DirectorLineItem | undefined): Promise<void> {
-    const snippet = formatSpatialDecoratorSnippet(this.spatialConfig)
+  private async applyDecoratorToLine(currentLine: DirectorLineItem | undefined, snippet: string): Promise<void> {
     const bridge = (globalThis as { quaEditor?: EditorBridge }).quaEditor
     if (!this.project?.root || !currentLine || !bridge?.readDocument) {
-      await this.copySpatialSnippet()
+      await this.copySnippet(snippet)
       return
     }
     const docPath = this.sourcePath(currentLine)
@@ -1533,19 +1539,18 @@ export class VoiceStudioPanel implements EditorPluginPanel {
     this.renderView()
   }
 
-  private async copySpatialSnippet(): Promise<void> {
-    const snippet = formatSpatialDecoratorSnippet(this.spatialConfig)
+  private async copySnippet(snippet: string): Promise<void> {
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(snippet)
-        this.setStatus(`已复制空间装饰器：${snippet}`)
+        this.setStatus(`已复制装饰器：${snippet}`)
       }
       else {
-        this.setStatus(`空间装饰器：${snippet}`)
+        this.setStatus(`装饰器：${snippet}`)
       }
     }
     catch {
-      this.setStatus(`空间装饰器：${snippet}`)
+      this.setStatus(`装饰器：${snippet}`)
     }
     this.renderView()
   }
@@ -1561,6 +1566,9 @@ export class VoiceStudioPanel implements EditorPluginPanel {
     const dotCy = 120 + radarPos.y * 96
     const snippet = formatSpatialDecoratorSnippet(cfg)
     const targets = getSpatialTargetCompatibility(this.project, cfg.bakedBinaural)
+    const rooms = spatialRoomItems((this.project?.plugins?.[VOICE_STUDIO_ID]?.data as VoiceStudioProjectData | undefined)?.rooms)
+    const room = rooms.find(item => item.name === this.spatialRoom)
+    const roomSnippet = formatRoomDecoratorSnippet(room?.name ?? '')
     const effectiveAzimuth = Math.round(cfg.azimuthDeg * 10) / 10
 
     return html`
@@ -1899,15 +1907,39 @@ export class VoiceStudioPanel implements EditorPluginPanel {
           <div class="vs-shortcut-bar">
             ${buttonView(
               currentLine ? `写入 ${currentLine.source_file} L${currentLine.line_number}` : '写入当前台词 (.qs)',
-              () => void this.applySpatialDecoratorToLine(currentLine),
+              () => void this.applyDecoratorToLine(currentLine, snippet),
               { variant: 'primary', disabled: !currentLine },
             )}
-            ${buttonView('复制装饰器', () => void this.copySpatialSnippet(), { icon: glyph('copy') })}
+            ${buttonView('复制装饰器', () => void this.copySnippet(snippet), { icon: glyph('copy') })}
+          </div>
+
+          <h4 class="vs-section-title">场景房间</h4>
+          <label class="vs-full-label">房间
+            <select
+              aria-label="房间"
+              @change=${(e: Event) => {
+                this.spatialRoom = (e.target as HTMLSelectElement).value
+                this.updateSpatialConfig({ room: rooms.find(item => item.name === this.spatialRoom)?.acoustics }, cfg.presetId)
+              }}
+            >
+              <option value="" ?selected=${!room}>无混响</option>
+              ${rooms.map(item => html`<option value=${item.name} ?selected=${item === room}>${item.label}</option>`)}
+            </select>
+          </label>
+          <p class="vs-spatial-note">
+            ${room && !room.acoustics
+              ? '此房间的参数在运行时计算，无法在这里试听，但可以写入剧本。'
+              : '房间属于场景，会一直保持到下一次切换。Cocos 不支持房间。'}
+          </p>
+          <pre class="vs-code-preview">${roomSnippet}</pre>
+          <div class="vs-shortcut-bar">
+            ${buttonView('从当前台词起使用', () => void this.applyDecoratorToLine(currentLine, roomSnippet), { disabled: !currentLine })}
+            ${buttonView('复制房间装饰器', () => void this.copySnippet(roomSnippet), { icon: glyph('copy') })}
           </div>
 
           <h4 class="vs-section-title">离线双耳烘焙（小游戏 / 移动端保底）</h4>
           <p class="vs-spatial-note">
-            通过 WebAudio OfflineAudioContext 以当前方位/距离渲染双耳立体声 WAV，可直接交给 QuaAudio 打包并在微信/抖音小游戏等无实时 HRTF 平台无损回放。
+            通过 WebAudio OfflineAudioContext 以当前方位、距离和房间渲染双耳立体声 WAV，可直接交给 QuaAudio 打包并在微信/抖音小游戏等无实时 HRTF 平台无损回放。
           </p>
           <div class="vs-shortcut-bar">
             ${buttonView('离线烘焙双耳 WAV', () => void this.bakeActiveSpatialWav(currentTake), { disabled: this.busy, icon: glyph('package') })}

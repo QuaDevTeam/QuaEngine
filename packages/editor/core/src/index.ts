@@ -1,4 +1,5 @@
 export { createEditorBuildSteps } from './build/steps.js'
+export type * from './contracts/audio.js'
 export type * from './contracts/authoring.js'
 export type * from './contracts/bridge.js'
 export type * from './contracts/git.js'

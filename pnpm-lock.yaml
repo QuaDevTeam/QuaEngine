@@ -1030,6 +1030,9 @@ importers:
 
   packages/editor/electron:
     dependencies:
+      '@quajs/audio-effects':
+        specifier: workspace:*
+        version: link:../../utils/audio-effects
       '@quajs/character':
         specifier: workspace:*
         version: link:../../game/character
@@ -1309,12 +1312,24 @@ importers:
 
   packages/editor/voice-studio:
     dependencies:
+      '@quajs/audio-effects':
+        specifier: workspace:*
+        version: link:../../utils/audio-effects
       '@quajs/editor-controls':
         specifier: workspace:*
         version: link:../controls
       '@quajs/editor-core':
         specifier: workspace:*
         version: link:../core
+      '@quajs/plugin-audio':
+        specifier: workspace:*
+        version: link:../../plugins/audio
+      '@quajs/renderer-web':
+        specifier: workspace:*
+        version: link:../../render/web
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -1322,9 +1337,6 @@ importers:
       sass-embedded:
         specifier: 'catalog:'
         version: 1.100.0
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.3
       vitest:
         specifier: 'catalog:'
         version: 4.1.8(@types/node@25.6.2)(@vitest/coverage-v8@4.1.8)(@vitest/ui@4.1.8)(happy-dom@21.0.4)(vite@8.3.8(@types/node@25.6.2)(jiti@2.7.0)(sass-embedded@1.100.0)(sass@1.100.0)(yaml@2.8.4))

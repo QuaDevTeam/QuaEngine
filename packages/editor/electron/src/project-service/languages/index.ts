@@ -1,6 +1,7 @@
 import type { EditorCompletion, EditorDefinition, EditorDiagnostic, EditorFormatOptions, EditorHover, EditorLanguageRequest, EditorProject, EditorRange, EditorTextEdit } from '@quajs/editor-core'
 import type { CompletionItem, Diagnostic, Hover, Range } from 'vscode-languageserver-types'
 import { extname } from 'node:path'
+import { createAudioEffectsSchema } from '@quajs/audio-effects'
 import { getLanguageService as jsonLanguage } from 'vscode-json-languageservice'
 import { TextDocument } from 'vscode-languageserver-textdocument'
 import { CompletionItemKind, InsertTextFormat } from 'vscode-languageserver-types'
@@ -28,7 +29,7 @@ export class SourceLanguages {
   private readonly yaml = yamlLanguage({ schemaRequestService: uri => this.schema(uri), workspaceContext: { resolveRelativePath: (path, base) => new URL(path, base).href } })
   constructor(private project: EditorProject) {
     this.json.configure({ validate: true, allowComments: false })
-    this.yaml.configure({ validate: true, completion: true, hover: true, format: true, hoverAnchor: true })
+    this.yaml.configure({ validate: true, completion: true, hover: true, format: true, hoverAnchor: true, schemas: [{ uri: 'qua-schema:audio-effects', fileMatch: ['audio.effects.yaml'], schema: createAudioEffectsSchema() }] })
   }
 
   configure(project: EditorProject): void {

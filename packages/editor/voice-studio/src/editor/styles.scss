@@ -823,6 +823,71 @@
   color: var(--editor-muted);
 }
 
+.vs-effects-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.vs-effect-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border: 1px solid var(--editor-divider);
+  border-radius: var(--editor-radius);
+  background: var(--editor-surface);
+  color: var(--editor-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.vs-effect-card[aria-checked='true'] {
+  border-color: var(--editor-accent);
+}
+
+.vs-effect-card:focus-visible {
+  outline: 1.5px solid var(--editor-accent);
+  outline-offset: 1px;
+}
+
+.vs-effect-card small {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--editor-muted);
+}
+
+.vs-effects-rules {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  margin: 0 0 10px;
+  font-size: 11px;
+}
+
+.vs-effects-rules dt {
+  overflow-wrap: anywhere;
+}
+
+.vs-effects-rules dd {
+  margin: 0;
+  color: var(--editor-muted);
+}
+
+.vs-effects-error {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--editor-divider);
+  color: var(--editor-danger);
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vs-effects-empty {
+  padding: 10px 12px;
+}
+
 .vs-download-link {
   display: inline-flex;
   align-items: center;

@@ -283,6 +283,12 @@ export class VisualScriptEditor {
     return this.project()?.plugins?.['qua.character']?.data as CharacterCatalog | undefined
   }
 
+  /** Rooms or live effects that the game names in the options of its AudioPlugin. */
+  private audioNames(kind: 'rooms' | 'effects'): { value: string, title: string }[] {
+    const data = this.project()?.plugins?.['qua.voice-studio']?.data as Partial<Record<typeof kind, { name: string, params?: string[] }[]>> | undefined
+    return (data?.[kind] ?? []).map(({ name, params }) => ({ value: name, title: params?.length ? `${name}（${params.join('、')}）` : name }))
+  }
+
   private choices(field: Pick<EditorAuthoringField, 'choices' | 'characterNames' | 'assetRoots' | 'assetExtensions' | 'label'>): string[] {
     const values = [...field.choices || []]
     if (field.label === 'sceneId')
@@ -291,6 +297,10 @@ export class VisualScriptEditor {
       values.push(...this.snapshot?.characters || [])
       for (const character of this.catalog()?.characters || []) values.push(character.id.value, character.displayName.value, ...character.aliases)
     }
+    if (field.label === 'room')
+      values.push(...this.audioNames('rooms').map(item => item.value))
+    if (/(?:^|\.)effect(?:\.name)?$/u.test(field.label))
+      values.push(...this.audioNames('effects').map(item => item.value))
     if (field.label === 'expression') {
       for (const character of this.catalog()?.characters || []) values.push(...character.expressions.map(item => item.name))
     }
@@ -325,7 +335,10 @@ export class VisualScriptEditor {
         renderView(nothing, fields)
         return
       }
-      const inputs = preset.fields.map(field => field.choices ? editorSelect(field.choices, field.value) : editorInput(field.value, undefined, { type: field.kind === 'number' ? 'number' : 'text' }))
+      const options = (field: typeof preset.fields[number]) => field.source === 'room' || field.source === 'effect'
+        ? [...field.choices!, ...this.audioNames(field.source === 'room' ? 'rooms' : 'effects').filter(item => field.choices!.every(choice => choice.value !== item.value))]
+        : field.choices!
+      const inputs = preset.fields.map(field => field.choices ? editorSelect(options(field), field.value) : editorInput(field.value, undefined, { type: field.kind === 'number' ? 'number' : 'text' }))
       const rows = preset.fields.map((field, index) => {
         const input = inputs[index]
         input.setAttribute('aria-label', `新增${field.label}`)
@@ -335,7 +348,9 @@ export class VisualScriptEditor {
         row.classList.add('visual-field')
         return html`${row}${suggestions}`
       })
-      const lineStart = step ? this.editor.getModel()!.getOffsetAt({ lineNumber: step.line, column: 1 }) : this.snapshotText.length
+      const last = preset.last ? step?.decorators.at(-1) : undefined
+      const line = last ? this.editor.getModel()!.getPositionAt(last.end).lineNumber + 1 : step?.line
+      const lineStart = line ? this.editor.getModel()!.getOffsetAt({ lineNumber: line, column: 1 }) : this.snapshotText.length
       const insert = this.target(lineStart, lineStart)
       renderView(html`${rows}${button(preset.standalone ? '插入独立步骤' : '添加到当前语句', () => {
         for (const [index, input] of inputs.entries()) {

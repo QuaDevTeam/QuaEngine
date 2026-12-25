@@ -5,14 +5,30 @@ export interface VisualPreset {
   label: string
   module: string
   binding: string
-  fields: { label: string, value: string, kind: 'string' | 'number', optional?: boolean, source?: 'image' | 'audio' | 'video' | 'scene' | 'character' | 'expression', choices?: { value: string, title: string }[] }[]
+  fields: { label: string, value: string, kind: 'string' | 'number', optional?: boolean, source?: 'image' | 'audio' | 'video' | 'scene' | 'character' | 'expression' | 'room' | 'effect', choices?: { value: string, title: string }[] }[]
   standalone?: boolean
+  /** Add it after the other calls of the statement, because it changes what they started. */
+  last?: boolean
   args: (values: string[]) => string
 }
 const quoted = (value: string) => JSON.stringify(value)
 const asset = (source: 'image' | 'audio' | 'video') => ({ label: '资源', value: '', kind: 'string' as const, source })
 const character = { label: '角色', value: '', kind: 'string' as const, source: 'character' as const }
 const number = (label: string, value: string) => ({ label, value, kind: 'number' as const })
+const effect = {
+  label: '音效',
+  value: 'phone',
+  kind: 'string' as const,
+  source: 'effect' as const,
+  choices: [
+    { value: 'phone', title: '电话' },
+    { value: 'radio', title: '收音机' },
+    { value: 'walkie-talkie', title: '对讲机' },
+    { value: 'tape', title: '磁带' },
+    { value: 'behind-door', title: '隔门' },
+    { value: 'loudspeaker', title: '扩音喇叭' },
+  ],
+}
 const sceneId = { label: '目标场景', value: '', kind: 'string' as const, source: 'scene' as const }
 const presets: VisualPreset[] = [
   { name: 'GotoScene', label: '切换场景', module: '@quajs/engine', binding: 'gotoScene', standalone: true, fields: [sceneId], args: ([id]) => `scene(${quoted(id)})` },
@@ -30,6 +46,7 @@ const presets: VisualPreset[] = [
     label: '空间音频 (HRTF)',
     module: '@quajs/plugin-audio',
     binding: 'setAudioSpatialWithEngine',
+    last: true,
     fields: [
       { label: '目标音轨 ID', value: 'voice:main', kind: 'string' },
       { label: '声像模式', value: 'hrtf', kind: 'string', choices: [{ value: 'hrtf', title: 'HRTF 双耳' }, { value: 'equalpower', title: 'EqualPower 立体声' }] },
@@ -38,6 +55,55 @@ const presets: VisualPreset[] = [
       number('距离 (m)', '0.3'),
     ],
     args: ([trackId, panningModel, az, el, dist]) => `${quoted(trackId || 'voice:main')}, { enabled: true, mode: 'polar', panningModel: ${quoted(panningModel || 'hrtf')}, azimuthDeg: ${az || '0'}, elevationDeg: ${el || '0'}, distance: ${dist || '1.5'} }`,
+  },
+  {
+    name: 'SetAudioRoom',
+    label: '房间混响',
+    module: '@quajs/plugin-audio',
+    binding: 'setAudioRoomWithEngine',
+    fields: [
+      { label: '房间', value: 'small-room', kind: 'string', optional: true, source: 'room', choices: [
+        { value: 'small-room', title: '小房间' },
+        { value: 'studio', title: '录音室' },
+        { value: 'corridor', title: '走廊' },
+        { value: 'hall', title: '大厅' },
+        { value: 'tunnel', title: '隧道' },
+        { value: 'outdoors', title: '室外' },
+        { value: '', title: '无混响' },
+      ] },
+    ],
+    args: ([room]) => room ? quoted(room) : '',
+  },
+  {
+    name: 'SetAudioEffect',
+    label: '实时音效',
+    module: '@quajs/plugin-audio',
+    binding: 'setAudioEffectWithEngine',
+    last: true,
+    fields: [
+      { label: '声道或音轨 ID', value: 'voice', kind: 'string' },
+      effect,
+      number('强度（0–1）', '1'),
+      number('过渡时长 (ms)', '0'),
+    ],
+    args: ([target, name, amount, durationMs]) => [
+      quoted(target || 'voice'),
+      quoted(name),
+      ...(amount !== '1' || durationMs !== '0' ? [`{ amount: ${amount} }`] : []),
+      ...(durationMs !== '0' ? [`{ durationMs: ${durationMs} }`] : []),
+    ].join(', '),
+  },
+  {
+    name: 'ClearAudioEffect',
+    label: '清除实时音效',
+    module: '@quajs/plugin-audio',
+    binding: 'clearAudioEffectWithEngine',
+    last: true,
+    fields: [
+      { label: '声道或音轨 ID', value: 'voice', kind: 'string' },
+      { ...effect, value: '', optional: true, choices: [{ value: '', title: '全部音效' }, ...effect.choices] },
+    ],
+    args: ([target, name]) => [target || 'voice', ...(name ? [name] : [])].map(quoted).join(', '),
   },
   {
     name: 'SetAudioListener',
@@ -99,7 +165,19 @@ export function visualFieldLabel(label: string): string {
     maxDistance: '最大距离（m）',
     rolloffFactor: '衰减斜率',
     bakedBinaural: '已离线烘焙双耳',
+    roomSend: '房间混响量',
+    room: '房间',
+    sizeMeters: '房间大小（m）',
+    decayMs: '余响时长（ms）',
+    damping: '高频吸收',
+    level: '混响电平',
     trackId: '音轨 ID',
+    target: '目标',
+    effect: '实时音效',
+    name: '名称',
+    params: '参数',
+    amount: '强度（0–1）',
+    durationMs: '时长（ms）',
     forward: '听者朝向',
     up: '听者上方向',
     x: 'X（逻辑坐标）',

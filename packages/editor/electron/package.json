@@ -16,6 +16,7 @@
     "build:release": "node ../release/build.mjs"
   },
   "dependencies": {
+    "@quajs/audio-effects": "workspace:*",
     "@quajs/character": "workspace:*",
     "@quajs/editor-animation": "workspace:*",
     "@quajs/editor-character": "workspace:*",

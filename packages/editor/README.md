@@ -431,9 +431,17 @@ QS 文档工具栏可打开底部「语句属性」，表单直接编辑同一�
 
 运行已接入开发预览的 Web 项目后，打开底部「场景调试」并启用「拾取属性」。点击背景或角色定位设置它的 QS 语句；点击对白可直接改写单行文本。修改进入源码草稿，保存后通过现有预览重载更新场景。遇到源码变化或插值/富文本时会提示转到源码编辑。
 
-时间轴按角色拆开对白，同时显示配音、BGM、音效和环境音。可以单步、自动阅读、从对白重新运行，或暂停、恢复、停止、重播与拖动单条音频。它记录实际执行轨迹；停止自动阅读不会冻结脚本动作与动画，时间轴也不把分支剧情当作固定时长视频。
+时间轴按角色拆开对白，同时显示配音、BGM、音效和环境音。可以单步、自动阅读、从对白重新运行，或暂停、恢复、停止、重播与拖动单条音频。它记录实际执行轨迹；停止自动阅读不会冻结脚本动作与动画，时间轴也不把分支剧情当作固定时长视频。正在播放的音轨显示方位与房间（`房间 5m/0.4s` 为大小与余响时长）。
 
 项目通过 `createEditorPreviewRuntime` 的 `getAudio` / `controlAudio` 接入音频插件，并在 `import.meta.env.DEV && import.meta.env.VITE_QUA_EDITOR_PREVIEW === '1'` 分支内动态加载 `@quajs/renderer-web/devtools`。使用 `getWebAudioPlaybackEntries` 提供真实播放位置与时长。Demo 已接入；生产构建不包含开发工具和源码标记。完整接入示例见 `demo/src/game/story/editor-preview.ts` 与 `demo/src/targets/web/main.ts`。
+
+### 录音音效与房间
+
+「配音导演台」的「录音音效」用 `quack audio process` 为原始录音添加音效。`packages/editor/electron/src/runtime/audio-effects.ts` 在独立进程中运行编辑器自带的 Quack CLI，因为 `custom` 与 `command` 步骤会执行工程代码；列出音效只读取配置。试听写入临时目录，再以字节返回；处理全部录音要求文档已保存，且从不传入 `--force`，因此不会覆盖其他来源的资源。规则通过 `applyEdit` 写入 `audio.effects.yaml` 草稿，可以撤销。该文件的补全与检查使用 `@quajs/audio-effects` 的 JSON Schema，取值范围与 Quack 一致。
+
+`packages/editor/voice-studio/src/indexing/audio-plugin.ts` 只按语法读取 `new AudioPlugin({ rooms, effects })`，不执行工程代码；运行时计算的房间只列出名称，不能试听。「空间声场 / HRTF」的试听与离线烘焙使用 `@quajs/renderer-web/audio` 的节点函数，声音与 Web 游戏一致。实时音效连同参数名列在「语句属性」中；在 Web 预览里可以听到效果，「场景调试」显示参数的当前值。
+
+验证：`node packages/editor/electron/scripts/voice-effects-smoke.mjs`（需要 `ffmpeg`）在真实窗口中创建配置、试听、指定规则、处理录音，并检查游戏自定义的房间与实时音效；截图在 `.codex-tmp/editor-voice-effects/`。
 
 ## 统一表单与开发规范
 
