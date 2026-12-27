@@ -1,7 +1,7 @@
-import type { AssetBundleTarget } from './core/types'
-import type { QuaProjectLayoutInput } from './project'
-import type { QuaSceneJsEngine } from './project-scene-vm'
-import { normalizeSceneJsEngine } from './project-scene-vm'
+import type { AssetBundleTarget } from '../core/types'
+import type { QuaProjectLayoutInput } from './config'
+import type { QuaSceneJsEngine } from './scene-vm'
+import { normalizeSceneJsEngine } from './scene-vm'
 
 export interface QuaProjectGodotTargetConfig {
   enabled?: boolean

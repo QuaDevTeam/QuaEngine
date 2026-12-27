@@ -137,15 +137,17 @@ function createStoryDeclaration(
         source: option.source,
         point: createPoint(stepId, options, { sceneId: currentSceneId, entryId: currentEntryId, nodeId: currentNodeId, labelId: currentLabelId }),
       })
-      const to = declarationTargetId(target) || id
-      edges.push({
-        id: `choice:${from}:${to}:${optionIndex + 1}`,
-        from,
-        to,
-        kind: 'choice',
-        condition: option.condition,
-        metadata: { choiceId: id },
-      })
+      if (target) {
+        const to = declarationTargetId(target) || id
+        edges.push({
+          id: `choice:${from}:${to}:${optionIndex + 1}`,
+          from,
+          to,
+          kind: 'choice',
+          condition: option.condition,
+          metadata: { choiceId: id },
+        })
+      }
     })
   })
 
@@ -176,6 +178,9 @@ function createPoint(
 }
 
 function normalizeTargetForDeclaration(value: QuaScriptDecoratorValue | undefined): Record<string, unknown> | undefined {
+  if (value == null || (isIdentifierNode(value) && value.name === 'undefined')) {
+    return undefined
+  }
   if (typeof value === 'string') {
     if (value.startsWith('#')) {
       return { kind: 'label', id: value.slice(1) }
@@ -187,6 +192,10 @@ function normalizeTargetForDeclaration(value: QuaScriptDecoratorValue | undefine
     const packageMatch = /^package:([^#\s]+)#(\S+)$/.exec(value)
     if (packageMatch) {
       return { kind: 'package-node', packageId: packageMatch[1], nodeId: packageMatch[2] }
+    }
+    const scriptMatch = /^script:([^#\s]+)(?:#(\S+))?$/.exec(value)
+    if (scriptMatch) {
+      return { kind: 'script', moduleId: scriptMatch[1], ...(scriptMatch[2] ? { nodeId: scriptMatch[2] } : {}) }
     }
     return { kind: 'node', id: value }
   }

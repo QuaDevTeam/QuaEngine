@@ -1,6 +1,5 @@
 import type { QuaScriptTransformerOptions } from './core/transformer'
 import type { DecoratorMapping } from './core/types'
-import process from 'node:process'
 import { resolveQuaScriptDecoratorCompileOptions } from './core/config'
 import { getHotReloadManager } from './core/hot-reload'
 import { createHotReloadAwareTransformer } from './integrations/hot-reload-transformer'
@@ -81,7 +80,7 @@ export type { QuaScriptOutlineSymbol } from './core/outline'
 export { QuaScriptParser } from './core/parser'
 export { extractQuaScriptStoryDeclaration } from './core/story-declaration'
 export { QuaScriptTransformer } from './core/transformer'
-export type { QuaScriptTransformerOptions } from './core/transformer'
+export type { QuaScriptTransformerOptions, QuaScriptTransformResult } from './core/transformer'
 
 // Core types
 export type {
@@ -113,11 +112,21 @@ export type {
 
 export { DEFAULT_DECORATOR_MAPPINGS, mergeDecoratorMappings } from './core/types'
 export {
+  createDefaultDecoratorCompilerRegistry,
+  DecoratorCompilerRegistry,
   loadPackageDecoratorMappingsSync,
   loadProjectDecoratorCompilers,
   loadProjectDecoratorCompilersSync,
   loadProjectDecoratorMappings,
   loadProjectDecoratorMappingsSync,
+} from './decorators'
+export type {
+  DecoratorCompilationResult,
+  DecoratorCompileContext,
+  DecoratorCompileInput,
+  DecoratorCompiler,
+  DecoratorCompilerContribution,
+  ImplicitDecoratorCompileInput,
 } from './decorators'
 // Hot-reload transformers
 export {
@@ -149,7 +158,7 @@ export function compileQuaScript(
     moduleId?: QuaScriptTransformerOptions['moduleId']
   },
 ): string {
-  const { hotReload = process.env.NODE_ENV !== 'production', ...restOptions } = options || {}
+  const { hotReload = false, ...restOptions } = options || {}
   const resolvedDecoratorOptions = resolveQuaScriptDecoratorCompileOptions({
     autoCollectDecorators: restOptions.autoCollectDecorators,
     decoratorMappings: restOptions.decoratorMappings,
@@ -253,7 +262,7 @@ export function compileQuaScriptModuleToTs(
     moduleId?: QuaScriptTransformerOptions['moduleId']
   },
 ): string {
-  const { hotReload = process.env.NODE_ENV !== 'production', ...restOptions } = options || {}
+  const { hotReload = false, ...restOptions } = options || {}
   const resolvedDecoratorOptions = resolveQuaScriptDecoratorCompileOptions({
     autoCollectDecorators: restOptions.autoCollectDecorators,
     decoratorMappings: restOptions.decoratorMappings,

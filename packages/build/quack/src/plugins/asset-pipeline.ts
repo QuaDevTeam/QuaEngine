@@ -19,6 +19,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { createLogger } from '@quajs/logger'
+import { inspectQuaAudio, isQuaAudio, isQuaAudioPointer, parseQuaAudioPointer } from '@quajs/quaaudio/header'
 import { QAA_MIME_TYPE, transcodeAudioBufferToQaa } from '@quajs/quaaudio/quack'
 import { QLX_MIME_TYPE, transcodeVideoBufferToQlx } from '@quajs/qualix/quack'
 import { MediaMetadataExtractor } from '../assets/media-extractor'
@@ -220,6 +221,8 @@ export class AssetPipelinePlugin extends QuackPlugin {
         quality: options.quality,
         compressionLevel: options.compressionLevel,
         solid: options.solid !== false,
+        sampleRate: options.sampleRate,
+        channels: options.channels,
         extensionHint: extname(context.asset.name) || '.audio',
         ffmpegBinary: (options.externalTool ?? this.options.tools?.audio)?.binary,
       })
@@ -242,7 +245,8 @@ export class AssetPipelinePlugin extends QuackPlugin {
     const extension = audioExtension(format)
     const toolOptions = options.externalTool ?? this.options.tools?.audio
     const tool = normalizeTool(toolOptions, 'ffmpeg')
-    const args = toolOptions?.args ?? defaultAudioArgs(format, options)
+    const sourceSampleRate = resolveContextAudioSampleRate(context)
+    const args = toolOptions?.args ?? defaultAudioArgs(format, options, sourceSampleRate)
     const converted = await this.runExternalTransform({
       buffer: context.buffer,
       inputExtension: extname(context.asset.name) || '.audio',
@@ -607,7 +611,123 @@ function defaultJxlArgs(options: ImagePipelineOptions): string[] {
   ]
 }
 
-function defaultAudioArgs(format: Exclude<AudioPipelineFormat, 'source'>, options: AudioPipelineOptions): string[] {
+const FFMPEG_HIGH_QUALITY_RESAMPLE_ARGS = [
+  '-resampler',
+  'swr',
+  '-filter_size',
+  '64',
+  '-phase_shift',
+  '10',
+  '-cutoff',
+  '0.96',
+] as const
+
+const OPUS_SAMPLE_RATES = [8000, 12000, 16000, 24000, 48000] as const
+const MP3_SAMPLE_RATES = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000] as const
+
+function normalizeCodecOutputSampleRate(
+  format: Exclude<AudioPipelineFormat, 'source'>,
+  rate: number,
+): number {
+  if (format === 'opus') {
+    if (rate >= 44100) {
+      return 48000
+    }
+    let best: number = 48000
+    for (const candidate of OPUS_SAMPLE_RATES) {
+      if (candidate >= rate) {
+        best = candidate
+        break
+      }
+    }
+    return best
+  }
+  if (format === 'mp3') {
+    if (MP3_SAMPLE_RATES.includes(rate as typeof MP3_SAMPLE_RATES[number])) {
+      return rate
+    }
+    return rate > 48000 ? 48000 : 44100
+  }
+  return rate
+}
+
+function resolveContextAudioSampleRate(context: AssetContext): number | undefined {
+  const meta = context.asset.mediaMetadata
+  if (meta && 'sampleRate' in meta && typeof meta.sampleRate === 'number' && Number.isFinite(meta.sampleRate) && meta.sampleRate > 0) {
+    return Math.round(meta.sampleRate)
+  }
+  return probeAudioSampleRateFromBuffer(context.buffer)
+}
+
+function probeAudioSampleRateFromBuffer(buffer: Uint8Array): number | undefined {
+  if (buffer.byteLength < 12) {
+    return undefined
+  }
+  if (isQuaAudio(buffer) && buffer.byteLength >= 48) {
+    return inspectQuaAudio(buffer).sampleRate
+  }
+  if (isQuaAudioPointer(buffer)) {
+    return parseQuaAudioPointer(buffer).sampleRate
+  }
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+  // RIFF/WAVE
+  if (
+    buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46
+    && buffer[8] === 0x57 && buffer[9] === 0x41 && buffer[10] === 0x56 && buffer[11] === 0x45
+  ) {
+    let pos = 12
+    while (pos + 8 <= buffer.byteLength) {
+      const id = view.getUint32(pos, false)
+      const size = view.getUint32(pos + 4, true)
+      if (id === 0x666D7420 && pos + 16 <= buffer.byteLength) {
+        const sr = view.getUint32(pos + 12, true)
+        return sr > 0 ? sr : undefined
+      }
+      pos += 8 + size + (size & 1)
+    }
+  }
+  // FLAC ('fLaC' + STREAMINFO block)
+  if (
+    buffer.byteLength >= 22
+    && buffer[0] === 0x66 && buffer[1] === 0x4C && buffer[2] === 0x61 && buffer[3] === 0x43
+    && (buffer[4]! & 0x7F) === 0
+  ) {
+    const sr = (buffer[18]! << 12) | (buffer[19]! << 4) | (buffer[20]! >> 4)
+    return sr > 0 ? sr : undefined
+  }
+  // Ogg Vorbis / Opus ('OggS')
+  if (
+    buffer.byteLength >= 48
+    && buffer[0] === 0x4F && buffer[1] === 0x67 && buffer[2] === 0x67 && buffer[3] === 0x53
+  ) {
+    const segCount = buffer[26]!
+    const payloadPos = 27 + segCount
+    if (payloadPos + 16 <= buffer.byteLength) {
+      if (
+        buffer[payloadPos] === 0x01
+        && buffer[payloadPos + 1] === 0x76 && buffer[payloadPos + 2] === 0x6F
+        && buffer[payloadPos + 3] === 0x72 && buffer[payloadPos + 4] === 0x62
+        && buffer[payloadPos + 5] === 0x69 && buffer[payloadPos + 6] === 0x73
+      ) {
+        const sr = view.getUint32(payloadPos + 12, true)
+        return sr > 0 ? sr : undefined
+      }
+      if (
+        buffer[payloadPos] === 0x4F && buffer[payloadPos + 1] === 0x70
+        && buffer[payloadPos + 2] === 0x75 && buffer[payloadPos + 3] === 0x73
+      ) {
+        return 48000
+      }
+    }
+  }
+  return undefined
+}
+
+function defaultAudioArgs(
+  format: Exclude<AudioPipelineFormat, 'source'>,
+  options: AudioPipelineOptions,
+  sourceSampleRate?: number,
+): string[] {
   const args = ['-y', '-i', '{input}']
   const codec = options.codec ?? defaultAudioCodec(format)
   if (codec) {
@@ -616,8 +736,14 @@ function defaultAudioArgs(format: Exclude<AudioPipelineFormat, 'source'>, option
   if (options.channels) {
     args.push('-ac', String(options.channels))
   }
-  if (options.sampleRate) {
-    args.push('-ar', String(options.sampleRate))
+  // FFmpeg's `loudnorm` filter internally upsamples to 192 kHz for true-peak measurement and
+  // leaves the output stream at 192 kHz unless an output sample rate is specified.
+  const targetSampleRate = options.sampleRate
+    ?? (options.loudnessNormalization && sourceSampleRate
+      ? normalizeCodecOutputSampleRate(format, sourceSampleRate)
+      : undefined)
+  if (targetSampleRate) {
+    args.push(...FFMPEG_HIGH_QUALITY_RESAMPLE_ARGS, '-ar', String(targetSampleRate))
   }
   if (options.bitrate) {
     args.push('-b:a', options.bitrate)

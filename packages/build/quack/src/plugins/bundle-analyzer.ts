@@ -10,7 +10,8 @@ export class BundleAnalyzerPlugin extends QuackPlugin {
   name = 'bundle-analyzer'
   version = '1.0.0'
 
-  private outputPath?: string
+  private readonly configuredOutputPath?: string
+  private resolvedOutputPath?: string
   private assets: AssetContext[] = []
   private startTime = 0
 
@@ -18,19 +19,18 @@ export class BundleAnalyzerPlugin extends QuackPlugin {
     outputPath?: string
   } = {}) {
     super()
-    this.outputPath = options.outputPath
+    this.configuredOutputPath = options.outputPath
+    this.resolvedOutputPath = options.outputPath
   }
 
   async initialize(config: QuackConfig): Promise<void> {
     this.assets = []
     this.startTime = Date.now()
 
-    if (!this.outputPath && config.output) {
-      // Default to bundle directory
-      this.outputPath = join(dirname(config.output), 'bundle-analysis.json')
-    }
+    this.resolvedOutputPath = this.configuredOutputPath
+      || (config.output ? join(dirname(config.output), 'bundle-analysis.json') : undefined)
 
-    logger.info(`Bundle analyzer plugin initialized${this.outputPath ? ` (output: ${this.outputPath})` : ''}`)
+    logger.info(`Bundle analyzer plugin initialized${this.resolvedOutputPath ? ` (output: ${this.resolvedOutputPath})` : ''}`)
   }
 
   async processAsset(context: AssetContext): Promise<void> {
@@ -48,9 +48,9 @@ export class BundleAnalyzerPlugin extends QuackPlugin {
 
     const analysis = this.generateAnalysis(bundlePath, manifest, processingTime)
 
-    if (this.outputPath) {
-      await writeFile(this.outputPath, JSON.stringify(analysis, null, 2), 'utf8')
-      logger.info(`Bundle analysis saved to: ${this.outputPath}`)
+    if (this.resolvedOutputPath) {
+      await writeFile(this.resolvedOutputPath, JSON.stringify(analysis, null, 2), 'utf8')
+      logger.info(`Bundle analysis saved to: ${this.resolvedOutputPath}`)
     }
 
     // Log summary

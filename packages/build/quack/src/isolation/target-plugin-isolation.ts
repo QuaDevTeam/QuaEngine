@@ -4,7 +4,7 @@ import type {
   TargetPluginManifest,
   ValidateOrdinaryPluginListTargetIsolationOptions,
 } from '@quajs/native-contracts'
-import type { QuackPlugin } from './core/types'
+import type { QuackPlugin } from '../core/types'
 import { validateOrdinaryPluginListTargetIsolation, validateTargetPluginManifest } from '@quajs/native-contracts'
 
 export type AssertQuackPluginTargetIsolationOptions = ValidateOrdinaryPluginListTargetIsolationOptions

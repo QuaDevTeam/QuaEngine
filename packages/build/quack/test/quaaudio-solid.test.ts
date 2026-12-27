@@ -261,4 +261,80 @@ describe('quack QuaAudio solid bundling', () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+
+  it('resamples mixed-rate audio assets cleanly into a target sampleRate via pipeline.audio format=qaa', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'quack-quaaudio-resample-'))
+    try {
+      const source = join(root, 'assets')
+      await mkdir(join(source, 'audio', 'voice'), { recursive: true })
+
+      const clip44 = new Int16Array(22_050) // 0.5s @ 44.1 kHz
+      for (let i = 0; i < clip44.length; i++) {
+        clip44[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / 44_100) * 14_000)
+      }
+      const clip48 = new Int16Array(24_000) // 0.5s @ 48 kHz with 18 kHz component above 12 kHz Nyquist
+      for (let i = 0; i < clip48.length; i++) {
+        clip48[i] = Math.round(
+          Math.sin((2 * Math.PI * 440 * i) / 48_000) * 12_000
+          + Math.sin((2 * Math.PI * 18_000 * i) / 48_000) * 8_000,
+        )
+      }
+      await writeFile(join(source, 'audio', 'voice', 'take44.wav'), makeTestWav(clip44, 44_100))
+      await writeFile(join(source, 'audio', 'voice', 'take48.wav'), makeTestWav(clip48, 48_000))
+
+      await new QuackBundler({
+        source,
+        output: join(root, 'resampled.qpk'),
+        format: 'qpk',
+        compression: { algorithm: 'none' },
+        assetTarget: {
+          name: 'web',
+          platform: 'web',
+          pipeline: {
+            audio: {
+              format: 'qaa',
+              mode: 'lossless',
+              sampleRate: 24_000,
+            },
+          },
+        },
+        versioning: { incrementVersion: false, versionFile: join(root, 'version.json'), bundleVersion: 1, buildNumber: '1' },
+      }).bundle('resampled')
+
+      const qpkFile = (await readdir(root)).find(p => p.endsWith('.qpk'))!
+      const { manifest, assets } = await new QPKBundler().readBundle(join(root, qpkFile))
+      expect(manifest.assets.audio['voice/take44.wav'].mediaMetadata).toMatchObject({ sampleRate: 24_000 })
+      expect(manifest.assets.audio['voice/take48.wav'].mediaMetadata).toMatchObject({ sampleRate: 24_000 })
+
+      const bank = assets.get('assets/data/__quaaudio__/solid.qaab')!
+      const ptr44 = parseQuaAudioPointer(assets.get('assets/audio/voice/take44.wav')!)
+      const ptr48 = parseQuaAudioPointer(assets.get('assets/audio/voice/take48.wav')!)
+      expect(ptr44.sampleRate).toBe(24_000)
+      expect(ptr44.totalSamples).toBe(12_000)
+      expect(ptr48.sampleRate).toBe(24_000)
+      expect(ptr48.totalSamples).toBe(12_000)
+
+      // Verify 18 kHz out-of-band component did not alias to 6 kHz in 24 kHz output
+      const dec48 = await decodeSolidBankTrack(bank, ptr48.trackKey)
+      let re440 = 0
+      let im440 = 0
+      let re6000 = 0
+      let im6000 = 0
+      const interior = dec48.interleavedF32.subarray(200, dec48.interleavedF32.length - 200)
+      for (let i = 0; i < interior.length; i++) {
+        const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / interior.length)
+        const s = interior[i]! * w
+        re440 += s * Math.cos((2 * Math.PI * 440 * i) / 24_000)
+        im440 -= s * Math.sin((2 * Math.PI * 440 * i) / 24_000)
+        re6000 += s * Math.cos((2 * Math.PI * 6000 * i) / 24_000)
+        im6000 -= s * Math.sin((2 * Math.PI * 6000 * i) / 24_000)
+      }
+      const db440 = 20 * Math.log10(Math.hypot(re440, im440) / interior.length + 1e-12)
+      const db6000 = 20 * Math.log10(Math.hypot(re6000, im6000) / interior.length + 1e-12)
+      expect(db440 - db6000).toBeGreaterThan(80)
+    }
+    finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })

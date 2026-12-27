@@ -1,9 +1,21 @@
 import { spawn } from 'node:child_process'
 import { extname } from 'node:path'
-import { decodeSourceAudioToWavBytes } from '@quajs/quaaudio/quack'
+import { decodeSourceAudioToWavBytes, decodeWavBytesToFloat32Pcm } from '@quajs/quaaudio/quack'
 
 /** Every effect runs at this rate, whatever the raw file has. */
 export const AUDIO_EFFECT_SAMPLE_RATE = 48_000
+
+/** High-precision linear-phase `libswresample` arguments when FFmpeg performs rate conversion. */
+export const FFMPEG_RESAMPLE_ARGS = [
+  '-resampler',
+  'swr',
+  '-filter_size',
+  '64',
+  '-phase_shift',
+  '10',
+  '-cutoff',
+  '0.96',
+] as const
 
 export interface Sound {
   /** Interleaved samples at {@link AUDIO_EFFECT_SAMPLE_RATE}. */
@@ -18,9 +30,23 @@ export function pcmFormat(channels: number): string[] {
 
 export async function decodeSound(bytes: Uint8Array, source: string, ffmpegBinary: string): Promise<Sound> {
   const wav = await decodeSourceAudioToWavBytes(bytes, extname(source), ffmpegBinary)
+  const cleanroom = await decodeWavBytesToFloat32Pcm(wav, { targetSampleRate: AUDIO_EFFECT_SAMPLE_RATE })
+  if (cleanroom) {
+    return {
+      samples: cleanroom.samples,
+      channels: cleanroom.channels,
+    }
+  }
   const channels = wavChannels(wav, source)
   return {
-    samples: toSamples(await runFfmpeg(ffmpegBinary, ['-i', 'pipe:0', '-vn', ...pcmFormat(channels), 'pipe:1'], wav, source)),
+    samples: toSamples(
+      await runFfmpeg(
+        ffmpegBinary,
+        ['-i', 'pipe:0', '-vn', ...FFMPEG_RESAMPLE_ARGS, ...pcmFormat(channels), 'pipe:1'],
+        wav,
+        source,
+      ),
+    ),
     channels,
   }
 }

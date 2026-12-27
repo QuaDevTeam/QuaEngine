@@ -30,8 +30,13 @@ export function quaEngine(options: QuaEngineVitePluginOptions = {}): PluginOptio
     assetBundling = { enabled: true },
     vitePlugins = [],
     webSecurity = { enabled: false },
-    devServer = { hotReloadScripts: true, watchAssets: true },
+    devServer,
   } = options
+  const resolvedDevServer = {
+    hotReloadScripts: true,
+    watchAssets: true,
+    ...devServer,
+  }
 
   logPluginMessage('Initializing QuaEngine build pipeline', 'info')
 
@@ -61,8 +66,8 @@ export function quaEngine(options: QuaEngineVitePluginOptions = {}): PluginOptio
   }
 
   // Development server enhancements
-  if (devServer.hotReloadScripts || devServer.watchAssets) {
-    plugins.push(createDevServerPlugin(devServer))
+  if (resolvedDevServer.hotReloadScripts || resolvedDevServer.watchAssets) {
+    plugins.push(createDevServerPlugin(resolvedDevServer))
   }
 
   const composedPlugins = flattenPluginOptions([...plugins, ...vitePlugins])

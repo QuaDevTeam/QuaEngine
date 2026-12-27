@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -21,7 +21,7 @@ export async function importProjectModule(path: string, version = ''): Promise<R
     fileName: path,
   }).outputText
   const hash = createHash('sha1').update(source).update(version).digest('hex').slice(0, 8)
-  const tempFile = resolve(dirname(path), `.${basename(path, extname(path))}.${hash}.${process.pid}.mjs`)
+  const tempFile = resolve(dirname(path), `.${basename(path, extname(path))}.${hash}.${process.pid}.${randomUUID()}.mjs`)
   await writeFile(tempFile, output, 'utf8')
   try {
     return await import(/* @vite-ignore */ pathToFileURL(tempFile).href)

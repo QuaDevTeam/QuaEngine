@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { assertStandaloneRuntimeCode } from './standalone-runtime-validation'
+import { assertStandaloneRuntimeCode } from '../isolation/standalone-runtime-validation'
 
 /** Bundles only the supplied active-target entry. It never constructs an all-target preset. */
 export async function buildSceneScriptBundle(options: {
@@ -24,9 +24,10 @@ export async function buildSceneScriptBundle(options: {
   const retained: { specifier: string, packageName?: string, renderedLength: number }[] = []
   const packageNames = new Map<string, string | undefined>()
   async function packageName(id: string): Promise<string | undefined> {
-    let dir = dirname(id.split('?')[0])
-    if (!isAbsolute(dir))
+    const cleanId = id.replace(/^\0+/, '').split(/[?#]/, 1)[0]
+    if (!isAbsolute(cleanId))
       return undefined
+    let dir = dirname(cleanId)
     const visited: string[] = []
     let name: string | undefined
     while (dir !== dirname(dir)) {

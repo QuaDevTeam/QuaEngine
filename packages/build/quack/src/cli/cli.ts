@@ -14,14 +14,15 @@ import { QPKBundler } from '../bundlers/qpk-bundler'
 import { ZipBundler } from '../bundlers/zip-bundler'
 import { QuackBundler } from '../core/bundler'
 import { buildLocalePack } from '../i18n/locale-pack'
+import { assertQuackPluginSpecifiersTargetIsolation } from '../isolation/target-plugin-isolation'
 import { buildQuaProjectProduction } from '../production/build'
 import { doctorQuaProjectConfig, findQuaProjectConfigFile, loadQuaProjectConfig, syncQuaProjectCocos } from '../project'
-import { buildQuaProjectCocosWorkspace } from '../project-cocos'
-import { buildQuaProjectGodotWorkspace } from '../project-godot'
-import { buildQuaProjectUnityWorkspace } from '../project-unity'
+import { buildQuaProjectCocosWorkspace } from '../project/cocos'
+import { buildQuaProjectGodotWorkspace } from '../project/godot'
+import { buildQuaProjectUnityWorkspace } from '../project/unity'
 import { readKeyFile, signQpkFile, verifyQpkFile } from '../security/signature'
-import { assertQuackPluginSpecifiersTargetIsolation } from '../target-plugin-isolation'
 import { getErrorMessage, getErrorStack } from '../utils/error'
+import { importProjectModule } from '../utils/module'
 import { PatchGenerator } from '../workspace/patch-generator'
 import { VersionManager } from '../workspace/versioning'
 import { WorkspaceManager } from '../workspace/workspace'
@@ -51,9 +52,9 @@ program
   .option('--sign-key-id <id>', 'Key identifier to write into runtime package signature metadata')
   .option('--plugin <specifier...>', 'Load Quack plugin modules by package name or file path')
   .option('-v, --verbose', 'Verbose output')
-  .action(async (source, options) => {
+  .action(async (source, options, command) => {
     try {
-      const config = await loadConfig(source, options)
+      const config = await loadConfig(source, options, command)
       const bundler = new QuackBundler(config)
 
       console.log(`🚀 Bundling assets from: ${config.source}`)
@@ -875,15 +876,24 @@ program
 
       console.log(`🚀 Building ${selectedBundles.length} bundles in workspace "${workspaceConfig.name}"`)
 
+      const outputDir = resolve(workspaceConfig.output || 'dist')
+      const versionManager = new VersionManager(outputDir, true)
+      await versionManager.initializeWorkspaceIndex(workspaceConfig.name, workspaceConfig.version || '1.0.0')
+
+      const bundler = new QuackBundler({
+        source: workspaceManager.getWorkspaceRoot(),
+        output: outputDir,
+        workspace: workspaceConfig,
+        projectConfig: options.projectConfig,
+        verbose: options.verbose,
+      })
+
       for (const bundle of selectedBundles) {
         console.log(`\n📦 Building bundle: ${bundle.displayName || bundle.name}`)
 
-        const bundleConfig = workspaceManager.createBundleConfig(bundle.name, {
+        const stats = await bundler.bundleWorkspaceBundle(bundle, workspaceConfig, {
           verbose: options.verbose,
         })
-
-        const bundler = new QuackBundler(bundleConfig)
-        const stats = await bundler.bundle()
 
         console.log(`✅ Bundle "${bundle.name}" created successfully!`)
         console.log(`📊 ${stats.totalFiles} files, ${formatBytes(stats.totalSize)}, ${stats.processingTime}ms`)
@@ -919,7 +929,7 @@ program
       }
 
       const workspaceManager = new WorkspaceManager()
-      await workspaceManager.loadConfig(options.config)
+      const workspaceConfig = await workspaceManager.loadConfig(options.config)
 
       const bundle = workspaceManager.getBundleDefinition(options.bundle)
       if (!bundle) {
@@ -927,7 +937,7 @@ program
         process.exit(1)
       }
 
-      const patchGenerator = new PatchGenerator(undefined, true) // workspace mode
+      const patchGenerator = new PatchGenerator(resolve(workspaceConfig.output || 'dist'), true) // workspace mode
       const { fromBuildLog, toBuildLog } = await patchGenerator.getWorkspaceBundleBuildLogs(
         options.bundle,
         options.from,
@@ -982,7 +992,7 @@ program
     try {
       const workspaceManager = new WorkspaceManager()
       const workspaceConfig = await workspaceManager.loadConfig(options.config)
-      const versionManager = new VersionManager(undefined, true)
+      const versionManager = new VersionManager(resolve(workspaceConfig.output || 'dist'), true)
       const workspaceIndex = await versionManager.getWorkspaceIndex()
 
       console.log(`📁 Workspace: ${workspaceConfig.name} (v${workspaceConfig.version})`)
@@ -1029,7 +1039,18 @@ program
   .option('-v, --verbose', 'Verbose output')
   .action(async (options) => {
     try {
-      const patchGenerator = new PatchGenerator(undefined, true)
+      let workspaceOutputDir: string | undefined
+      try {
+        const workspaceManager = new WorkspaceManager()
+        const workspaceConfig = await workspaceManager.loadConfig(options.config)
+        workspaceOutputDir = resolve(workspaceConfig.output || 'dist')
+      }
+      catch (error) {
+        if (options.config) {
+          throw error
+        }
+      }
+      const patchGenerator = new PatchGenerator(workspaceOutputDir, true)
       const patches = await patchGenerator.listWorkspacePatches()
 
       let filteredBundlePatches = patches.bundlePatches
@@ -1199,7 +1220,7 @@ project
       if (options.embedded) {
         if (options.bundle || options.platform || options.progressFd)
           throw new Error('Embedded export builds the complete active target for the current host; use --all.')
-        const { buildQuaProjectEmbeddedModule } = await import('../project-embedded')
+        const { buildQuaProjectEmbeddedModule } = await import('../project/embedded')
         const { projectRoot } = await loadProjectConfigForCli({ config: options.config })
         const controller = new AbortController()
         const abort = () => controller.abort()
@@ -1288,29 +1309,55 @@ project
     }
   })
 
+const QUACK_CONFIG_CANDIDATES = [
+  'quack.config.ts',
+  'quack.config.mjs',
+  'quack.config.js',
+  'quack.config.json',
+] as const
+
 /**
  * Load configuration from file and command line options
  */
-async function loadConfig(source: string, options: any): Promise<QuackConfig> {
+async function loadConfig(source: string, options: any, command?: Command): Promise<QuackConfig> {
+  const explicitSource = Boolean(command && command.args.length > 0)
   let config: QuackConfig = {
     source: resolve(source),
   }
 
   // Load config file
-  if (options.config || existsSync('quack.config.js')) {
-    const configPath = resolve(options.config || 'quack.config.js')
+  const defaultConfigCandidate = !options.config
+    ? QUACK_CONFIG_CANDIDATES.find(candidate => existsSync(candidate))
+    : undefined
+  if (options.config || defaultConfigCandidate) {
+    const configPath = resolve(options.config || defaultConfigCandidate!)
 
     try {
-      // Dynamic import for ES modules
-      const configModule = await import(`file://${configPath}`)
-      const fileConfig = configModule.default || configModule
-      config = { ...config, ...fileConfig }
+      let fileConfig: Partial<QuackConfig>
+      if (configPath.endsWith('.json')) {
+        fileConfig = JSON.parse(await readFile(configPath, 'utf8'))
+      }
+      else {
+        const configModule = await importProjectModule(configPath)
+        fileConfig = (configModule.default ?? configModule) as Partial<QuackConfig>
+      }
+      const configDir = dirname(configPath)
+      const resolvedFileSource = fileConfig.source
+        ? resolve(configDir, fileConfig.source)
+        : undefined
+      config = {
+        ...config,
+        ...fileConfig,
+        source: explicitSource
+          ? resolve(source)
+          : (resolvedFileSource || config.source),
+      }
     }
     catch {
       if (options.config) {
         throw new Error(`Failed to load config file: ${configPath}`)
       }
-      // Ignore if default config doesn't exist
+      // Ignore if default config cannot be loaded
     }
   }
 
@@ -1327,10 +1374,13 @@ async function loadConfig(source: string, options: any): Promise<QuackConfig> {
     config.compression = { ...config.compression, algorithm: 'none' }
   }
 
-  if (options.compressionLevel) {
+  const explicitCompressionLevel = command
+    ? command.getOptionValueSource('compressionLevel') === 'cli'
+    : options.compressionLevel !== undefined
+  if (options.compressionLevel && (explicitCompressionLevel || config.compression?.level === undefined)) {
     config.compression = {
       ...config.compression,
-      level: Number.parseInt(options.compressionLevel),
+      level: Number.parseInt(options.compressionLevel, 10),
     }
   }
 

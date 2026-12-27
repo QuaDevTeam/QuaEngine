@@ -154,6 +154,6 @@ export default defineConfig({
 | **Strings and dates** | `capitalize`, `camelCase`, `kebabCase`, `snakeCase`, `pascalCase`, `truncate`, `slugify`, `escapeHtml`, `unescapeHtml`, `padStart`, `padEnd`; `formatDate`, `parseDate`, `addDays`/`addMonths`/`addYears`, `startOf*`/`endOf*`, `diffInDays`/`diffInHours`/`diffInMinutes`, `isAfter`/`isBefore`/`isSameDay`, `isWeekend`, `isLeapYear`, `getDaysInMonth` |
 | **Types, validation, semver, and safety** | `assertType`, `coerce`, `getType`, `isArray`, `isEqual`, `isEmpty`, `isNil`, `isPromise`, etc.; `isEmail`, `isUrl`, `isUUID`, `isHexColor`, `isJSON`, `isBase64`, `validateRange`, `validateLength`; `isValidSemverVersion`, `parseSemverVersion`, `compareSemverVersions`, `isSemverAtLeast`; `DEFAULT_FORBIDDEN_CODE_ASSET_EXTENSIONS`, `isForbiddenCodeAsset`, `isUnsafePackageAssetReference` |
 
-### `@quajs/logger` (`packages/utils`)
+### `@quajs/logger` (`packages/utils/logger`)
 
 - **Key exports**: `createLogger`, `getPackageLogger`, `setGlobalLogLevel`, `clearLoggerCache`, `Logger`, `LogLevel` (plus types `LogEntry`, `LoggerConfig`, `LoggerInstance`).

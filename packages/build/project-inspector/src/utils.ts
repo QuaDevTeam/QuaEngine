@@ -52,9 +52,17 @@ export function listProjectFiles(root: string): string[] {
   })
 }
 
-export function moduleIdFromFilePath(filePath: string | undefined): string | undefined {
+export function moduleIdFromFilePath(filePath: string | undefined, projectRoot?: string): string | undefined {
   if (!filePath) {
     return undefined
+  }
+  if (projectRoot) {
+    const resolvedRoot = resolve(projectRoot)
+    const resolvedFile = resolve(projectRoot, filePath)
+    const rel = relative(resolvedRoot, resolvedFile).replace(/\\/g, '/')
+    if (rel && !rel.startsWith('..')) {
+      return rel
+    }
   }
   return relative(dirname(filePath), filePath).replace(/\\/g, '/')
 }

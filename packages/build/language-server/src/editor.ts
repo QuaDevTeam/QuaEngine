@@ -123,17 +123,21 @@ export const quascriptMonarchLanguage = {
       ['[{}()[\\]]', '@brackets'],
     ],
     choice: [
+      ['$', { token: '', next: '@popall' }],
       ['\\$\\{', { token: 'delimiter.bracket', next: '@typescriptInterpolation', nextEmbedded: 'typescript' }],
+      ['(\\s+)(->)(\\s*)(scene:\\S+|package:\\S+#\\S+|script:\\S+|#\\S+|\\S+)', ['white', 'operator', 'white', { token: 'type.identifier', next: '@choiceTarget' }]],
       ['(->)(\\s*)(scene:\\S+|package:\\S+#\\S+|script:\\S+|#\\S+|\\S+)', ['operator', 'white', { token: 'type.identifier', next: '@choiceTarget' }]],
+      ['\\s+(if)\\s+', { token: 'keyword', next: '@choiceCondition', nextEmbedded: 'typescript' }],
+      ['(?:(?!\\s+->|\\s+if\\s|\\$\\{).)+', 'string'],
       ['.+', 'string'],
     ],
     choiceTarget: [
       ['\\s+(if)\\s+', { token: 'keyword', next: '@choiceCondition', nextEmbedded: 'typescript' }],
-      ['$', { token: '', next: '@pop' }],
+      ['$', { token: '', next: '@popall' }],
       ['.+', ''],
     ],
     choiceCondition: [
-      ['$', { token: '', next: '@pop', nextEmbedded: '@pop' }],
+      ['$', { token: '', next: '@popall', nextEmbedded: '@pop' }],
       ['\\{', { token: 'delimiter.bracket', next: '@choiceConditionBrace' }],
       ['[^\\{]+', ''],
     ],

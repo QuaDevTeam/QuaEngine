@@ -107,6 +107,18 @@ export type { EncryptionPlugin } from './core/types'
 export { EncryptionManager } from './crypto/encryption'
 export { buildLocalePack } from './i18n/locale-pack'
 export type { LocalePackBuildOptions, LocalePackBuildResult } from './i18n/locale-pack'
+export {
+  assertLoadedQuackPluginTargetIsolation,
+  assertQuackPluginReferencesTargetIsolation,
+  assertQuackPluginSpecifiersTargetIsolation,
+  assertQuackTargetPluginManifestIsolation,
+  targetFromAssetPlatform,
+} from './isolation/target-plugin-isolation'
+export type {
+  AssertQuackPluginTargetIsolationOptions,
+  AssertQuackTargetPluginManifestIsolationOptions,
+  QuackPluginReference,
+} from './isolation/target-plugin-isolation'
 export { PluginManager } from './managers/plugin-manager'
 export {
   AssetPipelinePlugin,
@@ -231,18 +243,6 @@ export {
   verifyRuntimePackageSignature,
 } from './security/signature'
 export type { GeneratedP384KeyPair, QpkKeyInput, QpkSignatureOptions, QpkVerifyOptions, QpkVerifyResult, RuntimePackageSignaturePayload } from './security/signature'
-export {
-  assertLoadedQuackPluginTargetIsolation,
-  assertQuackPluginReferencesTargetIsolation,
-  assertQuackPluginSpecifiersTargetIsolation,
-  assertQuackTargetPluginManifestIsolation,
-  targetFromAssetPlatform,
-} from './target-plugin-isolation'
-export type {
-  AssertQuackPluginTargetIsolationOptions,
-  AssertQuackTargetPluginManifestIsolationOptions,
-  QuackPluginReference,
-} from './target-plugin-isolation'
 export { PatchGenerator } from './workspace/patch-generator'
 
 export { VersionManager } from './workspace/versioning'

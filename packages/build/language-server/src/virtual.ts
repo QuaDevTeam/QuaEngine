@@ -80,7 +80,9 @@ export function createQuaScriptVirtualDocument(
   append('declare function script(id: string, options?: Record<string, unknown>): unknown\n')
   append('declare function packageNode(packageId: string, nodeId: string, options?: Record<string, unknown>): unknown\n')
   append('declare function checkpoint(id: string): unknown\n')
-  append('declare function image(name: string, options?: Record<string, unknown>): unknown\n\n')
+  append('declare function image(name: string, options?: Record<string, unknown>): unknown\n')
+  append('declare function $t(key: string, options?: Record<string, unknown>): string\n')
+  append('declare const t: typeof $t\n\n')
 
   const moduleScript = document.moduleScript
   if (moduleScript) {
@@ -210,6 +212,20 @@ function collectTypeScriptRegions(source: string, dslBody: string, parsed: Parse
     else if (step.type === 'choice') {
       const choice = step.content as any
       choice.options.forEach((option: any) => {
+        if (option.argsRange) {
+          regions.push({
+            kind: 'decorator-args',
+            sourceEnd: option.argsRange.end.offset,
+            sourceStart: option.argsRange.start.offset,
+          })
+        }
+        ;(option.templateExpressionRanges || []).forEach((range: SourceRange) => {
+          regions.push({
+            kind: 'expression',
+            sourceEnd: range.end.offset,
+            sourceStart: range.start.offset,
+          })
+        })
         if (option.conditionRange) {
           regions.push({
             kind: 'expression',
@@ -233,36 +249,61 @@ function collectTypeScriptRegions(source: string, dslBody: string, parsed: Parse
     }
   }
 
-  regions.push(...collectTolerantTypeScriptRegions(source, dslBody))
+  const tolerantRegions = collectTolerantTypeScriptRegions(source, dslBody).filter(tolerant =>
+    !regions.some(ast => regionsOverlap(ast, tolerant)),
+  )
+  regions.push(...tolerantRegions)
   return dedupeRegions(regions)
+}
+
+function regionsOverlap(left: TypeScriptRegion, right: TypeScriptRegion): boolean {
+  if (left.sourceStart === left.sourceEnd) {
+    return left.sourceStart >= right.sourceStart && left.sourceStart <= right.sourceEnd
+  }
+  if (right.sourceStart === right.sourceEnd) {
+    return right.sourceStart >= left.sourceStart && right.sourceStart <= left.sourceEnd
+  }
+  return left.sourceStart < right.sourceEnd && right.sourceStart < left.sourceEnd
 }
 
 function collectTolerantTypeScriptRegions(source: string, dslBody: string): TypeScriptRegion[] {
   const regions: TypeScriptRegion[] = []
   const lineStarts = createLineStarts(dslBody)
   const lines = dslBody.split('\n')
+  let coveredUntil = 0
 
   lines.forEach((rawLine, lineIndex) => {
     const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
     const lineStart = lineStarts[lineIndex] ?? 0
+    if (lineStart < coveredUntil) {
+      return
+    }
     const leading = line.length - line.trimStart().length
     const trimmed = line.trim()
-
-    collectInterpolationRegions(line, lineStart, regions)
+    if (trimmed.startsWith('//')) {
+      return
+    }
 
     if (trimmed.startsWith('@')) {
       const localStart = leading
       const open = line.indexOf('(', localStart)
       if (open !== -1) {
-        const close = findBalancedClose(line, open, '(', ')')
-        const end = close === -1 ? line.length : close
+        const globalOpen = lineStart + open
+        const close = findBalancedClose(dslBody, globalOpen, '(', ')')
+        const end = close === -1 ? lineStart + line.length : close
         regions.push({
           kind: 'decorator-args',
-          sourceEnd: lineStart + end,
-          sourceStart: lineStart + open + 1,
+          sourceEnd: end,
+          sourceStart: globalOpen + 1,
         })
+        if (close !== -1) {
+          coveredUntil = close + 1
+        }
+        return
       }
     }
+
+    collectInterpolationRegions(line, lineStart, regions)
 
     if (trimmed.startsWith('- ')) {
       const arrowIndex = findTopLevelArrow(line)

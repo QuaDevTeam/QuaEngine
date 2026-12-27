@@ -6,6 +6,7 @@ import { getHotReloadManager } from '../core/hot-reload'
 import { QuaScriptTransformer } from '../core/transformer'
 import {
   loadProjectDecoratorCompilers,
+  loadProjectDecoratorCompilersSync,
   loadProjectDecoratorMappings,
   loadProjectDecoratorMappingsSync,
 } from '../decorators'
@@ -24,21 +25,27 @@ async function getPluginDecorators(projectRoot?: string): Promise<DecoratorMappi
 export class HotReloadAwareTransformer extends QuaScriptTransformer {
   private readonly bypassPreviewCache: boolean
   private projectRoot?: string
-  private hotReloadManager = getHotReloadManager()
+  private hotReloadManager: ReturnType<typeof getHotReloadManager>
+  private unsubscribeHotReload?: () => void
+  private updatingDecorators = false
+  private updateQueue: Promise<void> = Promise.resolve()
 
   constructor(
     decoratorMappings?: DecoratorMapping,
     options?: QuaScriptTransformerOptions & { projectRoot?: string },
   ) {
     const discoveredMappings = loadProjectDecoratorMappingsSync(options?.projectRoot)
+    const discoveredCompilers = loadProjectDecoratorCompilersSync(options?.projectRoot)
     super(decoratorMappings || {}, {
       ...options,
       availableDecoratorMappings: discoveredMappings,
       decoratorCompilers: [
+        ...discoveredCompilers,
         ...(options?.decoratorCompilers || []),
       ],
     })
     this.projectRoot = options?.projectRoot
+    this.hotReloadManager = getHotReloadManager(options?.projectRoot)
     this.bypassPreviewCache = options?.editorPreview === true
 
     // Enable hot-reload in development
@@ -58,12 +65,13 @@ export class HotReloadAwareTransformer extends QuaScriptTransformer {
   }
 
   transformSourceWithMap(source: string, filePath?: string): QuaScriptTransformResult {
-    if (this.bypassPreviewCache || !this.hotReloadManager.isHotReloadEnabled() || !filePath) {
+    const cacheKey = filePath ? stripFileQuery(filePath) : undefined
+    if (this.bypassPreviewCache || !this.hotReloadManager.isHotReloadEnabled() || !cacheKey) {
       return super.transformSourceWithMap(source, filePath)
     }
 
     // Check cache first
-    const cached = this.hotReloadManager.getCached(filePath, source)
+    const cached = this.hotReloadManager.getCached(cacheKey, source)
     if (cached) {
       return cached
     }
@@ -73,7 +81,7 @@ export class HotReloadAwareTransformer extends QuaScriptTransformer {
 
     // Extract dependencies (files that this QuaScript depends on)
     const dependencies = this.extractDependencies(source)
-    this.hotReloadManager.setCached(filePath, source, result, dependencies)
+    this.hotReloadManager.setCached(cacheKey, source, result, dependencies)
 
     return result
   }
@@ -86,18 +94,19 @@ export class HotReloadAwareTransformer extends QuaScriptTransformer {
   }
 
   transformModuleSourceWithMap(source: string, filePath?: string): QuaScriptTransformResult {
-    if (this.bypassPreviewCache || !this.hotReloadManager.isHotReloadEnabled() || !filePath) {
+    const cacheKey = filePath ? stripFileQuery(filePath) : undefined
+    if (this.bypassPreviewCache || !this.hotReloadManager.isHotReloadEnabled() || !cacheKey) {
       return super.transformModuleSourceWithMap(source, filePath)
     }
 
-    const cached = this.hotReloadManager.getCached(filePath, source)
+    const cached = this.hotReloadManager.getCached(cacheKey, source)
     if (cached) {
       return cached
     }
 
     const result = super.transformModuleSourceWithMap(source, filePath)
     const dependencies = this.extractDependencies(source)
-    this.hotReloadManager.setCached(filePath, source, result, dependencies)
+    this.hotReloadManager.setCached(cacheKey, source, result, dependencies)
 
     return result
   }
@@ -116,24 +125,34 @@ export class HotReloadAwareTransformer extends QuaScriptTransformer {
     autoCollectDecorators?: boolean
     decoratorMappings?: DecoratorMapping
   } = {}): Promise<void> {
-    const pluginDecorators = await getPluginDecorators(this.projectRoot)
-    const pluginCompilers = await loadProjectDecoratorCompilers(this.projectRoot)
-    this.configureDecoratorResolution({
-      autoCollectDecorators: options.autoCollectDecorators,
-      availableDecoratorMappings: pluginDecorators,
-      decoratorMappings: options.decoratorMappings,
-    })
-    this.registerDecoratorCompilers(pluginCompilers)
+    const task = this.updateQueue.catch(() => {}).then(async () => {
+      this.updatingDecorators = true
+      try {
+        const pluginDecorators = await getPluginDecorators(this.projectRoot)
+        const pluginCompilers = await loadProjectDecoratorCompilers(this.projectRoot)
+        this.configureDecoratorResolution({
+          autoCollectDecorators: options.autoCollectDecorators,
+          availableDecoratorMappings: pluginDecorators,
+          decoratorMappings: options.decoratorMappings,
+        })
+        this.registerDecoratorCompilers(pluginCompilers)
 
-    // Notify hot-reload manager
-    this.hotReloadManager.updateDecoratorMappings(this.getBaseDecoratorMappings())
+        // Notify hot-reload manager
+        this.hotReloadManager.updateDecoratorMappings(this.getBaseDecoratorMappings())
+      }
+      finally {
+        this.updatingDecorators = false
+      }
+    })
+    this.updateQueue = task.then(() => {}, () => {})
+    await task
   }
 
   /**
    * Invalidate cache for a specific file
    */
   invalidateFile(filePath: string): void {
-    this.hotReloadManager.invalidateFile(filePath)
+    this.hotReloadManager.invalidateFile(stripFileQuery(filePath))
   }
 
   /**
@@ -147,17 +166,21 @@ export class HotReloadAwareTransformer extends QuaScriptTransformer {
    * Dispose of resources
    */
   dispose(): void {
-    this.hotReloadManager.disable()
+    this.unsubscribeHotReload?.()
+    this.unsubscribeHotReload = undefined
   }
 
   /**
    * Set up hot-reload event handlers
    */
   private setupHotReload(): void {
-    this.hotReloadManager.onHotReload((event: HotReloadEvent) => {
+    this.unsubscribeHotReload = this.hotReloadManager.onHotReload((event: HotReloadEvent) => {
       switch (event.type) {
         case 'plugin-change':
         case 'config-change':
+          if (event.file === 'decorator-mappings' || this.updatingDecorators) {
+            break
+          }
           // Reload plugins and update decorator mappings
           void this.updateDecoratorMappings().catch((error) => {
             console.warn('Failed to update decorator mappings:', error)
@@ -205,12 +228,6 @@ export class HotReloadAwareTransformer extends QuaScriptTransformer {
 }
 
 /**
- * Plugin-aware QuaScript transformer with hot-reload.
- */
-export class PluginAwareQuaScriptTransformer extends HotReloadAwareTransformer {
-}
-
-/**
  * Create a hot-reload aware transformer instance
  */
 export function createHotReloadAwareTransformer(
@@ -220,26 +237,6 @@ export function createHotReloadAwareTransformer(
   return new HotReloadAwareTransformer(decoratorMappings, options)
 }
 
-/**
- * Create a plugin-aware transformer (with hot-reload support)
- */
-export function createPluginAwareTransformer(
-  decoratorMappings?: DecoratorMapping,
-  options?: QuaScriptTransformerOptions & { projectRoot?: string },
-): PluginAwareQuaScriptTransformer {
-  return new PluginAwareQuaScriptTransformer(decoratorMappings, options)
-}
-
-/**
- * Create a plugin-aware transformer with synchronous plugin loading
- */
-export async function createPluginAwareTransformerAsync(
-  decoratorMappings?: DecoratorMapping,
-  options?: QuaScriptTransformerOptions & { projectRoot?: string },
-): Promise<HotReloadAwareTransformer> {
-  const transformer = new HotReloadAwareTransformer(decoratorMappings, options)
-
-  await transformer.updateDecoratorMappings()
-
-  return transformer
+function stripFileQuery(filePath: string): string {
+  return filePath.split('?', 1)[0]
 }

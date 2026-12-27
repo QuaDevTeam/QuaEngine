@@ -7,10 +7,10 @@ import { promisify } from 'node:util'
 import { validateOrdinaryPluginListTargetIsolation, validateTargetBootstrap } from '@quajs/native-contracts'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
-import { generateProjectAtomically } from '../src/generated-project'
 import { normalizeQuaProjectConfig } from '../src/project'
-import { createQuaHostCompatibility } from '../src/project-host-compatibility'
-import { buildQuaProjectUnityWorkspace } from '../src/project-unity'
+import { generateProjectAtomically } from '../src/project/generated-project'
+import { createQuaHostCompatibility } from '../src/project/host-compatibility'
+import { buildQuaProjectUnityWorkspace } from '../src/project/unity'
 
 const repoRoot = resolve(import.meta.dirname, '../../../..')
 const hermesSdk = process.env.QUA_HERMES_AOT_SDK_DIR || join(repoRoot, '.local/hermes-aot')

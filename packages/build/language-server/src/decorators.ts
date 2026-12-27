@@ -158,15 +158,29 @@ export async function getQuaScriptSignatureHelp(source: string, position: QuaScr
   }
 }
 
+const ENGINE_INSTANCE_DECORATOR_METHODS = new Set([
+  'gotoScene',
+  'pushScene',
+  'popScene',
+  'setFlowControlPolicy',
+  'resetFlowControlPolicy',
+  'createRollbackAnchor',
+  'markRollbackBoundary',
+  'fixRollback',
+])
+
 /** Resolve the compiler's actual binding with TS module/exports/path resolution, never execute it. */
 export function decoratorBinding(source: string, mapping: DecoratorMapping[string], options: QuaScriptLanguageOptions) {
   const document = createQuaScriptVirtualDocument(source, options)
-  const name = '__quaDecoratorDefinition'
-  document.text += `\nimport { ${mapping.function} as ${name} } from ${JSON.stringify(mapping.module)};\n${name};\n`
-  let offset = document.text.lastIndexOf(name)
-  if (mapping.module === '@quajs/engine' && ['setFlowControlPolicy', 'resetFlowControlPolicy', 'createRollbackAnchor', 'markRollbackBoundary', 'fixRollback'].includes(mapping.function)) {
-    document.text += `(null as unknown as import('@quajs/engine').QuaEngine).${mapping.function};\n`
+  let offset: number
+  if (mapping.module === '@quajs/engine' && ENGINE_INSTANCE_DECORATOR_METHODS.has(mapping.function)) {
+    document.text += `\n(null as unknown as import('@quajs/engine').QuaEngine).${mapping.function};\n`
     offset = document.text.lastIndexOf(mapping.function)
+  }
+  else {
+    const name = '__quaDecoratorDefinition'
+    document.text += `\nimport { ${mapping.function} as ${name} } from ${JSON.stringify(mapping.module)};\n${name};\n`
+    offset = document.text.lastIndexOf(name)
   }
   const context = createQuaScriptTypeScriptContext(source, options, document)
   try {

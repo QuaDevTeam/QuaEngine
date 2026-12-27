@@ -409,6 +409,10 @@ export interface QuaAudioSolidOptions {
   rewriteExtension?: boolean
   /** Optional source-relative directory/file prefixes to include. */
   paths?: string[]
+  /** Optional target sample rate in Hz (`1..768000`), resampled via QuaAudio's cleanroom Kaiser-sinc resampler. */
+  sampleRate?: number
+  /** Optional target channel count (`1..8`), remixed alongside resampling. */
+  channels?: number
   /** Optional `ffmpeg` binary path when decoding non-WAV source files. */
   ffmpegBinary?: string
 }
@@ -431,6 +435,7 @@ export interface AudioPipelineOptions {
   streamThresholdSeconds?: number
   maxBankRawBytes?: number
   allowPassthroughOnDecodeError?: boolean
+  paths?: string[]
   codec?: string
   bitrate?: string
   sampleRate?: number
@@ -669,6 +674,8 @@ export interface WorkspaceConfig {
       key?: string
     }
     versioning?: VersionConfig
+    solidAudio?: boolean | QuaAudioSolidOptions
+    qualixVideo?: boolean | QuaLixVideoOptions
   }
   output?: string // Base output directory
 }

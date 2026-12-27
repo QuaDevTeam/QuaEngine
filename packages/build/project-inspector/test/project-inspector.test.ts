@@ -339,6 +339,31 @@ describe('@quajs/project-inspector', () => {
     expect(reportPkgA?.hasSourceSnapshot).toBe(true)
     expect(reportPkgA?.signatureAlgorithm).toBe('ecdsa-p384-sha384')
   })
+
+  it('resolves project-relative script module IDs, action-only @Scene context, and file-scoped asset diagnostics', () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'qua-inspector-rel-'))
+    mkdirSync(join(projectRoot, 'scenes'), { recursive: true })
+    mkdirSync(join(projectRoot, 'assets/images'), { recursive: true })
+    writeFileSync(join(projectRoot, 'assets/images/ok.png'), 'ok')
+    const chapter1Path = join(projectRoot, 'scenes/chapter-01.qs')
+    const chapter2Path = join(projectRoot, 'scenes/chapter-02.qs')
+    const chapter1Source = [
+      '@Scene("school")',
+      '',
+      '@Node("entry", { thumbnail: image("ok.png") })',
+      'Yuki: Start.',
+      '- Next script -> script:scenes/chapter-02.qs',
+    ].join('\n')
+    writeFileSync(chapter1Path, chapter1Source)
+    writeFileSync(chapter2Path, '@Scene("dorm")\n@Node("bed", { thumbnail: image("missing-in-ch2.png") })\nYuki: Dorm.\n')
+
+    const parsed = new QuaScriptParser().parse(parseQuaScriptDocument(chapter1Source).dslBody)
+    const diagnostics = collectQuaScriptStoryDiagnostics(chapter1Source, parsed, {
+      filePath: chapter1Path,
+      projectRoot,
+    })
+    expect(diagnostics).toEqual([])
+  })
 })
 
 function createAsset(tempDir: string, fileName: string, content: string): AssetInfo {

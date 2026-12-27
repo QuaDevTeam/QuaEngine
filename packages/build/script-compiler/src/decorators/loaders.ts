@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import process from 'node:process'
+import { pathToFileURL } from 'node:url'
 import {
   discoverPluginsSync,
   getDiscoveredDecoratorMappingsSync,
@@ -45,12 +46,13 @@ export function loadProjectDecoratorMappingsSync(projectRoot?: string): Decorato
 
 export async function loadProjectDecoratorCompilers(projectRoot?: string): Promise<DecoratorCompiler[]> {
   const root = projectRoot || process.cwd()
-  const modules = collectScriptCompilerModules(root)
+  const entries = collectScriptCompilerEntries(root)
   const compilers: DecoratorCompiler[] = []
 
-  for (const moduleName of modules) {
+  for (const entry of entries) {
     try {
-      const contribution = await import(moduleName) as DecoratorCompilerContribution
+      const target = entry.filePath ? pathToFileURL(entry.filePath).href : entry.specifier
+      const contribution = await import(target) as DecoratorCompilerContribution
       compilers.push(...readContributionCompilers(contribution))
     }
     catch {
@@ -64,12 +66,21 @@ export async function loadProjectDecoratorCompilers(projectRoot?: string): Promi
 
 export function loadProjectDecoratorCompilersSync(projectRoot?: string): DecoratorCompiler[] {
   const root = projectRoot || process.cwd()
-  const modules = collectScriptCompilerModules(root)
+  const entries = collectScriptCompilerEntries(root)
   const compilers: DecoratorCompiler[] = []
+  const projectPkgPath = resolve(root, 'package.json')
+  const requireFromProject = existsSync(projectPkgPath)
+    ? createRequire(projectPkgPath)
+    : undefined
 
-  for (const moduleName of modules) {
+  for (const entry of entries) {
     try {
-      const contribution = requireFromFile(moduleName) as DecoratorCompilerContribution
+      const target = entry.filePath || entry.specifier
+      const contribution = (
+        requireFromProject
+          ? loadWithFallback(requireFromProject, target)
+          : requireFromFile(target)
+      ) as DecoratorCompilerContribution
       compilers.push(...readContributionCompilers(contribution))
     }
     catch {
@@ -78,6 +89,15 @@ export function loadProjectDecoratorCompilersSync(projectRoot?: string): Decorat
   }
 
   return compilers
+}
+
+function loadWithFallback(primaryRequire: NodeRequire, specifier: string): unknown {
+  try {
+    return primaryRequire(specifier)
+  }
+  catch {
+    return requireFromFile(specifier)
+  }
 }
 
 function collectDependencies(packageJson: any): Record<string, string> {
@@ -105,16 +125,58 @@ function readPackageDecoratorMappings(packageName: string, projectRoot: string):
   }
 }
 
-function collectScriptCompilerModules(projectRoot: string): string[] {
-  const modules = new Set<string>()
+function collectScriptCompilerEntries(projectRoot: string): Array<{ filePath?: string, specifier: string }> {
+  const entries = new Map<string, { filePath?: string, specifier: string }>()
   const plugins = discoverPluginsSync(projectRoot)
   plugins.forEach((plugin) => {
     if (!plugin.name || !plugin.decorators || Object.keys(plugin.decorators).length === 0) {
       return
     }
-    modules.add(`${plugin.name}/script-compiler`)
+    const specifier = `${plugin.name}/script-compiler`
+    if (entries.has(specifier)) {
+      return
+    }
+    entries.set(specifier, {
+      specifier,
+      filePath: resolveScriptCompilerFilePath(plugin.name, projectRoot, plugin.packageJsonPath),
+    })
   })
-  return [...modules]
+  return [...entries.values()]
+}
+
+function resolveScriptCompilerFilePath(
+  packageName: string,
+  projectRoot: string,
+  discoveredPackageJsonPath?: string,
+): string | undefined {
+  const packageJsonPath = discoveredPackageJsonPath || resolvePackageJsonPath(packageName, projectRoot)
+  if (!packageJsonPath) {
+    return undefined
+  }
+  const packageJson = readJSONFile(packageJsonPath)
+  const exportEntry = packageJson?.exports?.['./script-compiler']
+  const relativeTarget = resolveExportTarget(exportEntry)
+  if (!relativeTarget) {
+    return undefined
+  }
+  const candidate = resolve(dirname(packageJsonPath), relativeTarget)
+  return existsSync(candidate) ? candidate : undefined
+}
+
+function resolveExportTarget(entry: unknown): string | undefined {
+  if (typeof entry === 'string') {
+    return entry
+  }
+  if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+    const record = entry as Record<string, unknown>
+    for (const key of ['require', 'default', 'node', 'import']) {
+      const resolved = resolveExportTarget(record[key])
+      if (resolved) {
+        return resolved
+      }
+    }
+  }
+  return undefined
 }
 
 function readContributionCompilers(contribution: DecoratorCompilerContribution): DecoratorCompiler[] {

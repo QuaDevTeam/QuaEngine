@@ -1,4 +1,4 @@
-import type { NativeTextureOptions } from './core/types'
+import type { NativeTextureOptions } from '../core/types'
 
 export type QuaNativeDistributionPlatform = 'macos' | 'windows' | 'linux' | 'ios' | 'ios-simulator' | 'android'
 

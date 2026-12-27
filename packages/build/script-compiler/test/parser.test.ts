@@ -248,4 +248,49 @@ describe('quaScriptParser', () => {
     expect(dialogue.character).toBe('雪乃')
     expect(dialogue.templateExpressions).toEqual(['format({ name: scope.playerName })'])
   })
+
+  it('preserves action decorators immediately preceding choice sugar and splits trailing if conditions cleanly', () => {
+    const parser = new QuaScriptParser()
+    const result = parser.parse([
+      '@Node(\'decision\')',
+      '@SetBackground(\'hall.png\')',
+      '- Stay here',
+      '- Stay if ready if scope.ready',
+      '- Enter -> library',
+    ].join('\n'))
+
+    expect(result.diagnostics).toEqual([])
+    expect(result.steps).toHaveLength(2)
+    expect(result.steps[0].type).toBe('action')
+    const action = result.steps[0].content as any
+    expect(action.decorators.map((d: any) => d.name)).toEqual(['Node', 'SetBackground'])
+    expect(result.steps[0].range?.start.line).toBe(0)
+    expect(result.steps[0].range?.end.line).toBe(1)
+
+    const choice = result.steps[1].content as any
+    expect(choice.options).toMatchObject([
+      { id: 'stay-here', text: 'Stay here', target: 'stay-here', condition: undefined, source: 'sugar' },
+      { id: 'stay-if-ready', text: 'Stay if ready', target: 'stay-if-ready', condition: 'scope.ready', source: 'sugar' },
+      { id: 'library', text: 'Enter', target: 'library', condition: undefined, source: 'sugar' },
+    ])
+  })
+
+  it('parses multiline decorator comments and nested backtick interpolations', () => {
+    const parser = new QuaScriptParser()
+    const open = '$' + '{'
+    const nestedExpr = `\`hello ${open}\`world ${open}scope.user}\`}\``
+    const nested = `${open}${nestedExpr}}`
+    const result = parser.parse([
+      '@Choice(',
+      '  \'Continue\', // closing ) inside comment must not break decorator',
+      '  node(\'next\')',
+      ')',
+      `Yuki: ${nested}`,
+    ].join('\n'))
+
+    expect(result.diagnostics).toEqual([])
+    expect(result.steps).toHaveLength(2)
+    expect(result.steps[0].type).toBe('choice')
+    expect((result.steps[1].content as any).templateExpressions).toEqual([nestedExpr])
+  })
 })

@@ -102,8 +102,8 @@ export class VersionManager {
       return { tree: emptyNode, root: emptyNode.hash }
     }
 
-    // Create leaf nodes from assets (sorted for consistency)
-    const sortedAssets = assets.sort((a, b) => a.relativePath.localeCompare(b.relativePath))
+    // Create leaf nodes from assets (sorted for consistency without mutating caller array)
+    const sortedAssets = [...assets].sort((a, b) => a.relativePath.localeCompare(b.relativePath))
     let nodes: MerkleNode[] = sortedAssets.map(asset => ({
       hash: asset.hash,
       path: asset.relativePath,

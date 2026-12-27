@@ -38,19 +38,8 @@ export default defineConfig({
     rollupOptions: {
       external: [
         'vite',
-        '@quajs/engine',
-        '@quajs/plugin-discovery',
-        '@quajs/quack',
-        '@quajs/quack/project',
-        '@quajs/script-compiler',
-        '@quajs/logger',
-        '@quajs/utils',
-        'node:fs',
-        'node:fs/promises',
-        'node:path',
-        'node:process',
-        'node:crypto',
-        'node:stream',
+        /^@quajs\//,
+        /^node:/,
       ],
       output: {
         globals: {},

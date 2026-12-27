@@ -78,19 +78,30 @@ export function webSecurityPlugin(options: WebSecurityOptions = {}): Plugin {
       order: 'post',
       handler(_, bundle) {
         collectSecurityAssetHashes(bundle, assetHashes, sriAlgorithm)
+        const inlineCspHashes: Array<{ cspHash: string, directive: 'script-src' | 'style-src' }> = []
+        const stampNonces = cspMode === 'nonce' || cspMode === 'both'
 
-        if (sriEnabled) {
-          for (const [fileName, output] of Object.entries(bundle)) {
-            if (output.type === 'asset' && fileName.endsWith('.html')) {
-              const html = typeof output.source === 'string'
-                ? output.source
-                : Buffer.from(output.source).toString('utf8')
-              output.source = injectSriAttributes(html, assetHashes)
+        for (const [fileName, output] of Object.entries(bundle)) {
+          if (output.type === 'asset' && fileName.endsWith('.html')) {
+            let html = typeof output.source === 'string'
+              ? output.source
+              : Buffer.from(output.source).toString('utf8')
+            if (sriEnabled) {
+              html = injectSriAttributes(html, assetHashes)
+            }
+            if (stampNonces) {
+              html = injectCspNonceAttributes(html, NONCE_PLACEHOLDER)
+            }
+            if (cspMode === 'hash' || cspMode === 'both') {
+              collectInlineHtmlHashes(html, inlineCspHashes, sriAlgorithm)
+            }
+            if (sriEnabled || stampNonces) {
+              output.source = html
             }
           }
         }
 
-        generatedCsp = createCspHeader(assetHashes, cspOptions)
+        generatedCsp = createCspHeader(assetHashes, inlineCspHashes, cspOptions)
 
         const manifest = createSecurityManifest(assetHashes, {
           ...cspOptions,
@@ -170,6 +181,7 @@ function createSecurityAssetHash(
 
 function createCspHeader(
   hashes: Map<string, SecurityAssetHash>,
+  inlineHashes: ReadonlyArray<{ cspHash: string, directive: 'script-src' | 'style-src' }>,
   options: CspOptions,
 ): string {
   const scriptSrc = new Set<string>(['\'self\''])
@@ -183,6 +195,14 @@ function createCspHeader(
       }
       else {
         styleSrc.add(hash.cspHash)
+      }
+    }
+    for (const inlineHash of inlineHashes) {
+      if (inlineHash.directive === 'script-src') {
+        scriptSrc.add(inlineHash.cspHash)
+      }
+      else {
+        styleSrc.add(inlineHash.cspHash)
       }
     }
   }
@@ -255,20 +275,143 @@ function createSecurityManifest(
   }
 }
 
-function injectSriAttributes(html: string, hashes: Map<string, SecurityAssetHash>): string {
-  let nextHtml = html
-  for (const hash of hashes.values()) {
-    const escapedFileName = escapeRegExp(hash.fileName)
-    nextHtml = nextHtml.replace(
-      new RegExp(`(<script\\b(?=[^>]*\\bsrc=["'][^"']*${escapedFileName}["'])(?![^>]*\\bintegrity=)[^>]*)(>)`, 'g'),
-      `$1 integrity="${hash.integrity}" crossorigin="anonymous"$2`,
-    )
-    nextHtml = nextHtml.replace(
-      new RegExp(`(<link\\b(?=[^>]*\\bhref=["'][^"']*${escapedFileName}["'])(?![^>]*\\bintegrity=)[^>]*)(>)`, 'g'),
-      `$1 integrity="${hash.integrity}" crossorigin="anonymous"$2`,
-    )
+interface SplitHtmlOpenTag {
+  attrsPrefix: string
+  close: string
+}
+
+function splitHtmlOpenTagAttrs(rawAttrs: string): SplitHtmlOpenTag {
+  const trimmed = rawAttrs.trimEnd()
+  const selfClosing = trimmed.endsWith('/')
+    && (trimmed.length === 1 || /[\s"']/.test(trimmed[trimmed.length - 2]))
+  if (selfClosing) {
+    const slashIndex = rawAttrs.lastIndexOf('/')
+    const beforeSlash = rawAttrs.slice(0, slashIndex)
+    const attrsPrefix = beforeSlash.trimEnd()
+    return {
+      attrsPrefix,
+      close: `${rawAttrs.slice(attrsPrefix.length)}>`,
+    }
   }
-  return nextHtml
+  return {
+    attrsPrefix: trimmed,
+    close: `${rawAttrs.slice(trimmed.length)}>`,
+  }
+}
+
+function getHtmlAttributeValue(attrs: string, attributeName: 'href' | 'rel' | 'src'): string | undefined {
+  const pattern = attributeName === 'src'
+    ? /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+    : attributeName === 'href'
+      ? /(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+      : /(?:^|\s)rel\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+  const match = pattern.exec(attrs)
+  if (!match) {
+    return undefined
+  }
+  return match[1] ?? match[2]
+}
+
+function hasHtmlAttribute(attrs: string, attributeName: 'integrity' | 'nonce' | 'src'): boolean {
+  const pattern = attributeName === 'integrity'
+    ? /(?:^|\s)integrity(?:\s|=|$)/i
+    : attributeName === 'nonce'
+      ? /(?:^|\s)nonce(?:\s|=|$)/i
+      : /(?:^|\s)src(?:\s|=|$)/i
+  return pattern.test(attrs)
+}
+
+function findMatchingSecurityHash(
+  attrValue: string | undefined,
+  hashes: Map<string, SecurityAssetHash>,
+  directive: SecurityAssetHash['directive'],
+): SecurityAssetHash | undefined {
+  if (!attrValue) {
+    return undefined
+  }
+  for (const hash of hashes.values()) {
+    if (hash.directive !== directive) {
+      continue
+    }
+    if (attrValue === hash.fileName || attrValue.endsWith(`/${hash.fileName}`)) {
+      return hash
+    }
+  }
+  return undefined
+}
+
+function injectSriAttributes(html: string, hashes: Map<string, SecurityAssetHash>): string {
+  return html.replace(/<(script|link)\b([^>]*)>/gi, (full, rawTag: string, rawAttrs: string) => {
+    if (hasHtmlAttribute(rawAttrs, 'integrity')) {
+      return full
+    }
+    const tag = rawTag.toLowerCase()
+    const hash = tag === 'script'
+      ? findMatchingSecurityHash(getHtmlAttributeValue(rawAttrs, 'src'), hashes, 'script-src')
+      : findMatchingSecurityHash(getHtmlAttributeValue(rawAttrs, 'href'), hashes, 'style-src')
+    if (!hash) {
+      return full
+    }
+    const { attrsPrefix, close } = splitHtmlOpenTagAttrs(rawAttrs)
+    return `<${rawTag}${ensureAnonymousCrossorigin(attrsPrefix)} integrity="${hash.integrity}"${close}`
+  })
+}
+
+function ensureAnonymousCrossorigin(tagPrefix: string): string {
+  if (/(?:^|\s)crossorigin\s*=/i.test(tagPrefix)) {
+    return tagPrefix
+  }
+  if (/(?:^|\s)crossorigin(?=\s|$)/i.test(tagPrefix)) {
+    return tagPrefix.replace(/(^|\s)crossorigin(?=\s|$)/i, '$1crossorigin="anonymous"')
+  }
+  return `${tagPrefix} crossorigin="anonymous"`
+}
+
+function injectCspNonceAttributes(html: string, noncePlaceholder: string): string {
+  return html.replace(/<(script|style|link)\b([^>]*)>/gi, (full, rawTag: string, rawAttrs: string) => {
+    if (hasHtmlAttribute(rawAttrs, 'nonce')) {
+      return full
+    }
+    const tag = rawTag.toLowerCase()
+    if (tag === 'link') {
+      const rel = getHtmlAttributeValue(rawAttrs, 'rel')
+      if (!rel || rel.toLowerCase() !== 'stylesheet') {
+        return full
+      }
+    }
+    const { attrsPrefix, close } = splitHtmlOpenTagAttrs(rawAttrs)
+    return `<${rawTag}${attrsPrefix} nonce="${noncePlaceholder}"${close}`
+  })
+}
+
+function collectInlineHtmlHashes(
+  html: string,
+  target: Array<{ cspHash: string, directive: 'script-src' | 'style-src' }>,
+  algorithm: SriAlgorithm,
+): void {
+  const inlineScriptPattern = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi
+  let scriptMatch = inlineScriptPattern.exec(html)
+  while (scriptMatch) {
+    if (!hasHtmlAttribute(scriptMatch[1], 'src') && scriptMatch[2].length > 0) {
+      target.push({
+        cspHash: createSecurityAssetHash('inline-script', scriptMatch[2], 'script-src', algorithm).cspHash,
+        directive: 'script-src',
+      })
+    }
+    scriptMatch = inlineScriptPattern.exec(html)
+  }
+
+  const inlineStylePattern = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+  let styleMatch = inlineStylePattern.exec(html)
+  while (styleMatch) {
+    if (styleMatch[1].length > 0) {
+      target.push({
+        cspHash: createSecurityAssetHash('inline-style', styleMatch[1], 'style-src', algorithm).cspHash,
+        directive: 'style-src',
+      })
+    }
+    styleMatch = inlineStylePattern.exec(html)
+  }
 }
 
 function createNonceMiddlewareTemplate(cspHeader: string): string {
@@ -289,10 +432,6 @@ export function quaCspNonceMiddleware(_request, response, next) {
 export const quaCspNoncePlaceholder = ${JSON.stringify(NONCE_PLACEHOLDER)}
 export const quaCspPreviewNonce = ${JSON.stringify(previewNonce)}
 `
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function escapeHtmlAttribute(value: string): string {

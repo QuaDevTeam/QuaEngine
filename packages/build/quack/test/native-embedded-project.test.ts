@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildQuaProjectEmbeddedModule } from '../src/project-embedded'
+import { buildQuaProjectEmbeddedModule } from '../src/project/embedded'
 
 const run = promisify(execFile)
 const hermesSdk = process.env.QUA_HERMES_AOT_SDK_DIR || resolve(import.meta.dirname, '../../../../.local/hermes-aot')

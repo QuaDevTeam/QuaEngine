@@ -1,4 +1,4 @@
-import type { AssetInfo, BundleManifest, RuntimePackageManifest } from '../core/types'
+import type { AssetInfo, AssetPipelineDomain, BundleManifest, RuntimePackageManifest } from '../core/types'
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign as nodeSign, verify as nodeVerify } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import {
@@ -7,7 +7,8 @@ import {
   QUA_RUNTIME_SIGNATURE_RAW_BYTES,
   QUA_RUNTIME_SIGNATURE_SCHEMA,
 } from '@quajs/assets'
-import { readQpkBuffer, readQpkBundle } from '../qpk-reader'
+import { compressQpkManifestLzma } from '../bundlers/qpk-bundler'
+import { readQpkBuffer, readQpkBundle, readQpkSummary } from '../qpk-reader'
 import { computeAssetMerkleRoot } from './merkle'
 
 export {
@@ -58,11 +59,12 @@ export interface QpkVerifyResult {
 }
 
 export async function signQpkFile(qpkPath: string, options: QpkSignatureOptions): Promise<BundleManifest> {
+  const summary = await readQpkSummary(qpkPath)
   const { assets, manifest } = await readQpkBundle(qpkPath)
   if (!manifest.runtimePackage) {
     throw new Error('QPK bundle does not contain runtimePackage metadata.')
   }
-  if (manifest.encryption?.enabled) {
+  if (summary.header.encrypted || manifest.encryption?.enabled) {
     throw new Error('Signing encrypted QPK files is not supported. Sign before encryption or disable manifest encryption for runtime packages.')
   }
 
@@ -71,7 +73,10 @@ export async function signQpkFile(qpkPath: string, options: QpkSignatureOptions)
     ...manifest,
     runtimePackage: signedRuntimePackage,
   }
-  await rewriteQpkFile(qpkPath, signedManifest, assets)
+  await rewriteQpkFile(qpkPath, signedManifest, assets, {
+    compress: summary.header.compressed || signedManifest.compression?.algorithm === 'lzma',
+    compressionLevel: signedManifest.compression?.level,
+  })
   return signedManifest
 }
 
@@ -284,6 +289,9 @@ function verifyQpkStructure(manifest: BundleManifest, assets: Map<string, Buffer
     }
   }
   for (const asset of listManifestAssets(manifest)) {
+    if (isCocosHybridExternalManifestAsset(manifest, asset)) {
+      continue
+    }
     const path = qpkPathForManifestAsset(asset)
     if (path && !matchedManifestPaths.has(path)) {
       errors.push(`Manifest asset is missing from QPK data: ${path}`)
@@ -338,7 +346,7 @@ function findManifestAssetForPath(manifest: BundleManifest, path: string): { has
   return undefined
 }
 
-function listManifestAssets(manifest: BundleManifest): AssetInfo[] {
+export function listManifestAssets(manifest: BundleManifest): AssetInfo[] {
   const assets: AssetInfo[] = []
   for (const records of Object.values(manifest.assets || {})) {
     for (const asset of Object.values(records || {})) {
@@ -347,7 +355,13 @@ function listManifestAssets(manifest: BundleManifest): AssetInfo[] {
         assets.push(asset)
         continue
       }
+      const seenVariants = new Set<string>()
       for (const variant of variants) {
+        const variantKey = `${variant.relativePath}:${variant.hash}`
+        if (seenVariants.has(variantKey)) {
+          continue
+        }
+        seenVariants.add(variantKey)
         assets.push({
           ...asset,
           hash: variant.hash,
@@ -365,6 +379,15 @@ function listManifestAssets(manifest: BundleManifest): AssetInfo[] {
     }
   }
   return assets
+}
+
+function isCocosHybridExternalManifestAsset(manifest: BundleManifest, asset: AssetInfo): boolean {
+  const hybrid = manifest.assetTarget?.cocos?.hybrid
+  if (!hybrid?.enabled) {
+    return false
+  }
+  const placement = hybrid.domains?.[asset.type as AssetPipelineDomain]
+  return placement === 'cocos-bundle'
 }
 
 function qpkPathForManifestAsset(asset: AssetInfo): string | undefined {
@@ -410,7 +433,12 @@ function isSafeQpkPath(path: string): boolean {
   return segments.every(segment => segment !== '..' && segment !== '')
 }
 
-async function rewriteQpkFile(qpkPath: string, manifest: BundleManifest, assets: Map<string, Buffer>): Promise<void> {
+async function rewriteQpkFile(
+  qpkPath: string,
+  manifest: BundleManifest,
+  assets: Map<string, Buffer>,
+  options: { compress?: boolean, compressionLevel?: number } = {},
+): Promise<void> {
   const assetChunks: Buffer[] = []
   for (const [path, data] of assets) {
     const pathBuffer = Buffer.from(path, 'utf8')
@@ -422,11 +450,15 @@ async function rewriteQpkFile(qpkPath: string, manifest: BundleManifest, assets:
   }
 
   const assetData = Buffer.concat(assetChunks)
-  const manifestData = Buffer.from(JSON.stringify(manifest, null, 2), 'utf8')
+  const rawManifest = Buffer.from(JSON.stringify(manifest, null, 2), 'utf8')
+  const compress = Boolean(options.compress)
+  const manifestData = compress
+    ? await compressQpkManifestLzma(rawManifest, options.compressionLevel)
+    : rawManifest
   const header = Buffer.alloc(32)
   Buffer.from('QPK\0', 'ascii').copy(header, 0)
   header.writeUInt32LE(1, 4)
-  header.writeUInt32LE(0, 8)
+  header.writeUInt32LE(compress ? 1 : 0, 8)
   header.writeUInt32LE(32, 12)
   header.writeBigUInt64LE(BigInt(header.length + assetData.length), 16)
   header.writeBigUInt64LE(BigInt(manifestData.length), 24)

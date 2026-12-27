@@ -8,28 +8,28 @@ import type {
   TargetBundleRendererEntryReference,
   TargetBundleRuntimePackageRecord,
 } from '@quajs/native-contracts'
-import type { AssetBundleTarget } from './core/types'
+import type { AssetBundleTarget } from '../core/types'
+import type { EmittedQuaTargetBundleManifest } from '../isolation/target-bundle'
 import type {
   NormalizedQuaProjectConfig,
   QuaProjectLayoutInput,
   QuaProjectNativePlatform,
   QuaProjectNativeProfile,
-} from './project'
-import type { QuaProjectNativeBuildConfig } from './project-native-build'
-import type { EmittedQuaTargetBundleManifest } from './project-target-bundle'
+} from './config'
+import type { QuaProjectNativeBuildConfig } from './native-build'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { createTargetCoreSelection } from '@quajs/native-contracts'
 import {
+  emitQuaTargetBundleManifest,
+  QUA_TARGET_BUNDLE_MANIFEST_FILE,
+} from '../isolation/target-bundle'
+import {
   hasQuaProjectNativeCargoFeature,
   nativeAssetTargetForPlatform,
   QUA_NATIVE_HERMES_AOT_CARGO_FEATURE,
-} from './project-native-build'
-import {
-  emitQuaTargetBundleManifest,
-  QUA_TARGET_BUNDLE_MANIFEST_FILE,
-} from './project-target-bundle'
+} from './native-build'
 
 export const QUA_NATIVE_TARGET_BUNDLE_MANIFEST_FILE = QUA_TARGET_BUNDLE_MANIFEST_FILE
 

@@ -43,6 +43,11 @@
     "@quajs/engine": "workspace:*",
     "vite": "catalog:"
   },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
   "dependencies": {
     "@babel/generator": "catalog:",
     "@babel/parser": "catalog:",

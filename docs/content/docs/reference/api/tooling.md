@@ -154,6 +154,6 @@ export default defineConfig({
 | **字符串与日期** | `capitalize`、`camelCase`、`kebabCase`、`snakeCase`、`pascalCase`、`truncate`、`slugify`、`escapeHtml`、`unescapeHtml`、`padStart`、`padEnd`；`formatDate`、`parseDate`、`addDays`/`addMonths`/`addYears`、`startOf*`/`endOf*`、`diffInDays`/`diffInHours`/`diffInMinutes`、`isAfter`/`isBefore`/`isSameDay`、`isWeekend`、`isLeapYear`、`getDaysInMonth` |
 | **类型、校验、版本与安全** | `assertType`、`coerce`、`getType`、`isArray`、`isEqual`、`isEmpty`、`isNil`、`isPromise` 等；`isEmail`、`isUrl`、`isUUID`、`isHexColor`、`isJSON`、`isBase64`、`validateRange`、`validateLength`；`isValidSemverVersion`、`parseSemverVersion`、`compareSemverVersions`、`isSemverAtLeast`；`DEFAULT_FORBIDDEN_CODE_ASSET_EXTENSIONS`、`isForbiddenCodeAsset`、`isUnsafePackageAssetReference` |
 
-### `@quajs/logger`（`packages/utils`）
+### `@quajs/logger`（`packages/utils/logger`）
 
 - **核心导出**：`createLogger`、`getPackageLogger`、`setGlobalLogLevel`、`clearLoggerCache`、`Logger`、`LogLevel`（及类型 `LogEntry`、`LoggerConfig`、`LoggerInstance`）。

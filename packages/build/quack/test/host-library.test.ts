@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildHostLibrary } from '../src/host-library'
+import { buildHostLibrary } from '../src/project/host-library'
 
 describe.skipIf(process.platform === 'win32')('buildHostLibrary', () => {
   const library = 'libhost_runtime.so'

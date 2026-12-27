@@ -1,7 +1,8 @@
 import type { QuaScriptTransformerOptions } from './transformer'
-import type { DecoratorMapping, ParsedQuaScript, QuaScriptChoice, QuaScriptDecorator, QuaScriptDialogue, QuaScriptStep, SourceRange } from './types'
+import type { DecoratorMapping, ParsedQuaScript, QuaScriptChoice, QuaScriptDecorator, QuaScriptDecoratorValue, QuaScriptDialogue, QuaScriptStep, SourceRange } from './types'
 import { parse } from '@babel/parser'
-import { loadProjectDecoratorMappingsSync } from '../decorators'
+import * as t from '@babel/types'
+import { loadProjectDecoratorCompilersSync, loadProjectDecoratorMappingsSync } from '../decorators'
 import { createPluginAwareTransformerAsync } from '../integrations/plugin-aware-transformer'
 import { resolveQuaScriptDecoratorCompileOptions } from './config'
 import { parseQuaScriptDocument } from './document'
@@ -16,6 +17,7 @@ export type QuaScriptLocaleSyncStatus = 'matched' | 'needs-review' | 'todo' | 'o
 export interface QuaScriptLocalizableUnit {
   id: string
   kind: QuaScriptLocalizableUnitKind
+  choiceSource?: 'decorator' | 'sugar'
   text: string
   textRange: SourceRange
   stepIndex: number
@@ -98,10 +100,15 @@ export function compileLocalizedQuaScriptModuleToTs(options: CompileLocalizedQua
   const parser = new QuaScriptParser()
   const parsed = parser.parse(document.dslBody)
   applyLocalizedTextToParsedQuaScript(parsed, localizedSource, { strict })
+  const discoveredCompilers = loadProjectDecoratorCompilersSync(projectRoot)
   return new QuaScriptTransformer(mergeDecoratorMappings(resolvedDecoratorOptions.decoratorMappings), {
     ...transformerOptions,
     autoCollectDecorators: resolvedDecoratorOptions.autoCollectDecorators,
     availableDecoratorMappings: loadProjectDecoratorMappingsSync(projectRoot),
+    decoratorCompilers: [
+      ...discoveredCompilers,
+      ...(transformerOptions.decoratorCompilers || []),
+    ],
   }).transformParsedModuleSource(document, parsed)
 }
 
@@ -145,9 +152,15 @@ export function applyQuaScriptLocaleOverlay(
       }
       continue
     }
+    const quote = match.base.choiceSource === 'decorator'
+      ? baseSource[match.base.textRange.start.offset - 1]
+      : undefined
+    const replacementText = quote === '\'' || quote === '"' || quote === '`'
+      ? escapeQuotedChoiceText(match.locale.text, quote)
+      : match.locale.text
     replacements.push({
       range: match.base.textRange,
-      text: match.locale.text,
+      text: replacementText,
     })
   }
 
@@ -241,11 +254,12 @@ function extractStepUnits(step: QuaScriptStep, stepIndex: number, sourceId: stri
     const choice = step.content as QuaScriptChoice
     return choice.options.map((option, optionIndex) => createUnit({
       kind: 'choice',
+      choiceSource: option.source,
       text: option.text,
       textRange: option.textRange,
       stepIndex,
       optionIndex,
-      target: typeof option.target === 'string' ? option.target : undefined,
+      target: getLocalizableChoiceTargetKey(option.target),
       condition: option.condition,
       decorators: [],
       sourceId,
@@ -354,6 +368,7 @@ function commentOutQuaScriptLocaleUnit(unit: QuaScriptLocalizableUnit): string {
 
 function createUnit(input: {
   kind: QuaScriptLocalizableUnitKind
+  choiceSource?: 'decorator' | 'sugar'
   text: string
   textRange: SourceRange
   stepIndex: number
@@ -386,6 +401,7 @@ function createUnit(input: {
   return {
     id: stableHash(idSeed),
     kind: input.kind,
+    ...(input.choiceSource ? { choiceSource: input.choiceSource } : {}),
     text: input.text,
     textRange: input.textRange,
     stepIndex: input.stepIndex,
@@ -717,4 +733,96 @@ function replaceSourceRanges(source: string, replacements: Array<{ range: Source
 
 function escapeSingleQuoted(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/'/g, '\\\'')
+}
+
+function escapeQuotedChoiceText(value: string, quote: '\'' | '"' | '`'): string {
+  const escaped = value
+    .replace(/\\/g, '\\\\')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+  if (quote === '\'') {
+    return escaped.replace(/'/g, '\\\'')
+  }
+  if (quote === '"') {
+    return escaped.replace(/"/g, '\\"')
+  }
+  return escaped.replace(/`/g, '\\`')
+}
+
+function getLocalizableChoiceTargetKey(target: QuaScriptDecoratorValue | undefined): string | undefined {
+  if (target == null) {
+    return undefined
+  }
+  if (typeof target === 'string') {
+    return target
+  }
+  if (typeof target === 'object' && !Array.isArray(target) && t.isNode(target as t.Node)) {
+    const node = target as t.Expression
+    if (t.isIdentifier(node, { name: 'undefined' })) {
+      return undefined
+    }
+    if (t.isCallExpression(node) && t.isIdentifier(node.callee)) {
+      const first = t.isStringLiteral(node.arguments[0]) ? node.arguments[0].value : undefined
+      const second = t.isStringLiteral(node.arguments[1]) ? node.arguments[1].value : undefined
+      const optionsArg = node.arguments[node.callee.name === 'packageNode' ? 2 : 1]
+      const readOption = (key: string): string | undefined => {
+        if (!t.isObjectExpression(optionsArg)) {
+          return undefined
+        }
+        for (const prop of optionsArg.properties) {
+          if (
+            t.isObjectProperty(prop)
+            && !prop.computed
+            && ((t.isIdentifier(prop.key) && prop.key.name === key) || (t.isStringLiteral(prop.key) && prop.key.value === key))
+            && t.isStringLiteral(prop.value)
+          ) {
+            return prop.value.value
+          }
+        }
+        return undefined
+      }
+      switch (node.callee.name) {
+        case 'node':
+          return first
+        case 'label':
+          return first ? `#${first}` : undefined
+        case 'scene': {
+          if (!first) {
+            return undefined
+          }
+          const entry = readOption('entry')
+          return entry ? `scene:${first}#${entry}` : `scene:${first}`
+        }
+        case 'script': {
+          if (!first) {
+            return undefined
+          }
+          const nodeId = readOption('nodeId')
+          return nodeId ? `script:${first}#${nodeId}` : `script:${first}`
+        }
+        case 'packageNode':
+          return first && second ? `package:${first}#${second}` : undefined
+      }
+    }
+    return undefined
+  }
+  if (typeof target === 'object' && !Array.isArray(target)) {
+    const record = target as Record<string, QuaScriptDecoratorValue>
+    if (record.kind === 'node' && typeof record.id === 'string') {
+      return record.id
+    }
+    if (record.kind === 'label' && typeof record.id === 'string') {
+      return `#${record.id}`
+    }
+    if (record.kind === 'scene' && typeof record.sceneId === 'string') {
+      return typeof record.entry === 'string' ? `scene:${record.sceneId}#${record.entry}` : `scene:${record.sceneId}`
+    }
+    if (record.kind === 'script' && typeof record.moduleId === 'string') {
+      return typeof record.nodeId === 'string' ? `script:${record.moduleId}#${record.nodeId}` : `script:${record.moduleId}`
+    }
+    if (record.kind === 'package-node' && typeof record.packageId === 'string' && typeof record.nodeId === 'string') {
+      return `package:${record.packageId}#${record.nodeId}`
+    }
+  }
+  return undefined
 }

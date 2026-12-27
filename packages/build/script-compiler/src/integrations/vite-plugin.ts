@@ -33,9 +33,34 @@ export function quaScriptPlugin(options: QuaScriptPluginOptions = {}): Plugin {
 
   let transformer: ReturnType<typeof createHotReloadAwareTransformer>
   let server: ViteDevServer | undefined
+  let unsubscribeHotReload: (() => void) | undefined
   const hotReloadManager = getHotReloadManager(projectRoot)
+  const inFlightWatchedChanges = new Map<string, Promise<void>>()
+  const recentWatchedChanges = new Map<string, number>()
   let resolvedProjectRoot = projectRoot || process.cwd()
   let editorPreview = false
+
+  async function processWatchedFileChange(filePath: string): Promise<void> {
+    const normalized = stripQuery(filePath).replace(/\\/g, '/')
+    const existing = inFlightWatchedChanges.get(normalized)
+    if (existing) {
+      await existing
+      return
+    }
+    const lastProcessedAt = recentWatchedChanges.get(normalized)
+    if (lastProcessedAt !== undefined && Date.now() - lastProcessedAt < 50) {
+      return
+    }
+    const task = (async () => {
+      await refreshTransformerConfig(resolvedProjectRoot)
+      hotReloadManager.handleFileChange(filePath)
+      recentWatchedChanges.set(normalized, Date.now())
+    })().finally(() => {
+      inFlightWatchedChanges.delete(normalized)
+    })
+    inFlightWatchedChanges.set(normalized, task)
+    await task
+  }
 
   async function refreshTransformerConfig(root: string): Promise<void> {
     const toolingConfig = loadQuaScriptToolingConfig(root)
@@ -88,7 +113,8 @@ export function quaScriptPlugin(options: QuaScriptPluginOptions = {}): Plugin {
         return
 
       // Set up hot-reload callbacks
-      hotReloadManager.onHotReload(async (event) => {
+      unsubscribeHotReload?.()
+      unsubscribeHotReload = hotReloadManager.onHotReload(async (event) => {
         if (!server)
           return
 
@@ -139,11 +165,7 @@ export function quaScriptPlugin(options: QuaScriptPluginOptions = {}): Plugin {
       // Handle file changes
       chokidar.on('change', (filePath) => {
         if (shouldWatchFile(filePath)) {
-          void refreshTransformerConfig(resolvedProjectRoot)
-            .then(() => {
-              hotReloadManager.handleFileChange(filePath)
-            })
-            .catch(console.error)
+          void processWatchedFileChange(filePath).catch(console.error)
         }
       })
     },
@@ -182,7 +204,7 @@ export function quaScriptPlugin(options: QuaScriptPluginOptions = {}): Plugin {
       }
 
       // Check if code contains qs template literals
-      if (!code.includes('qs`')) {
+      if (!/\bqs\s*`/.test(code)) {
         return null
       }
 
@@ -217,8 +239,7 @@ export function quaScriptPlugin(options: QuaScriptPluginOptions = {}): Plugin {
 
       // Handle plugin-related file changes before generic .ts/.js transforms.
       if (shouldWatchFile(file)) {
-        await refreshTransformerConfig(resolvedProjectRoot)
-        hotReloadManager.handleFileChange(file)
+        await processWatchedFileChange(file)
 
         // Return empty array to prevent default HMR
         return []
@@ -226,10 +247,13 @@ export function quaScriptPlugin(options: QuaScriptPluginOptions = {}): Plugin {
 
       // Handle QuaScript file changes
       if (shouldTransform(file, include, exclude)) {
-        // Read file content for hot-reload manager
-        Promise.resolve(read()).then((content: string) => {
+        try {
+          const content = await Promise.resolve(read())
           hotReloadManager.handleFileChange(file, content)
-        }).catch(console.error)
+        }
+        catch (error) {
+          console.error(error)
+        }
 
         // Return undefined to let Vite handle the update normally
         return undefined
@@ -237,9 +261,11 @@ export function quaScriptPlugin(options: QuaScriptPluginOptions = {}): Plugin {
     },
 
     buildEnd() {
+      unsubscribeHotReload?.()
+      unsubscribeHotReload = undefined
       // Cleanup in production builds
       if (!hotReload) {
-        transformer.dispose()
+        transformer?.dispose()
       }
     },
   }
@@ -310,35 +336,36 @@ function stripQuery(id: string): string {
  * Check if a file should be watched for plugin changes
  */
 function shouldWatchFile(filePath: string): boolean {
+  const normalized = stripQuery(filePath).replace(/\\/g, '/')
   return (
-    filePath.includes('qua.plugins.json')
-    || filePath.includes('quascript.config.json')
-    || filePath.includes('qua.config.json')
-    || filePath.includes('package.json')
-    || filePath.includes('plugin')
-    || filePath.endsWith('.plugin.js')
-    || filePath.endsWith('.plugin.ts')
+    normalized.endsWith('/qua.plugins.json')
+    || normalized === 'qua.plugins.json'
+    || normalized.endsWith('/quascript.config.json')
+    || normalized === 'quascript.config.json'
+    || normalized.endsWith('/qua.config.json')
+    || normalized === 'qua.config.json'
+    || normalized.endsWith('/package.json')
+    || normalized === 'package.json'
+    || /(?:^|\/)plugins\/.*\.[jt]s$/i.test(normalized)
+    || /(?:^|\/)[^/]*plugin[^/]*\.[jt]s$/i.test(normalized)
   )
 }
 
 /**
  * Generate HMR client code for QuaScript files
  */
-function generateHMRCode(id: string): string {
+function generateHMRCode(_id: string): string {
   return `
 // QuaScript HMR support
 if (import.meta.hot) {
   import.meta.hot.on('qua-script:reload', (data) => {
     if (data.type === 'plugin-change' || data.type === 'config-change') {
-      // Force reload for plugin changes
-      import.meta.hot.invalidate()
-    } else if (data.file === '${id}') {
-      // Hot reload this specific file
+      // Force reload when decorator/plugin configuration changes
       import.meta.hot.invalidate()
     }
   })
 
-  // Accept HMR updates
+  // Accept HMR updates for this module
   import.meta.hot.accept()
 }
 `

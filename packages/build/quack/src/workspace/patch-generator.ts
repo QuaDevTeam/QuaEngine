@@ -290,7 +290,12 @@ export class PatchGenerator {
       }
       else {
         const zipBundler = new ZipBundler()
-        patchManifest = this.toPatchManifest(await zipBundler.extractBundle(patchPath, '/tmp/patch-validation'))
+        const entries = await zipBundler.readEntries(patchPath, new Set(['manifest.json']))
+        const manifestBytes = entries.get('manifest.json')
+        if (!manifestBytes) {
+          throw new Error('Manifest not found in bundle')
+        }
+        patchManifest = this.toPatchManifest(JSON.parse(manifestBytes.toString('utf8')))
       }
 
       const errors: string[] = []
@@ -543,7 +548,12 @@ export class PatchGenerator {
       }
       else {
         const zipBundler = new ZipBundler()
-        patchManifest = this.toPatchManifest(await zipBundler.extractBundle(patchPath, '/tmp/patch-validation'))
+        const entries = await zipBundler.readEntries(patchPath, new Set(['manifest.json']))
+        const manifestBytes = entries.get('manifest.json')
+        if (!manifestBytes) {
+          throw new Error('Manifest not found in bundle')
+        }
+        patchManifest = this.toPatchManifest(JSON.parse(manifestBytes.toString('utf8')))
       }
 
       const errors: string[] = []

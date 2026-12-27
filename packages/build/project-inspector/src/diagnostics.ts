@@ -19,7 +19,7 @@ import {
   normalizeChoiceTarget,
   targetAtPosition,
 } from './targets'
-import { asRecord, isSameFile, storyAssetExists } from './utils'
+import { asRecord, isSameFile } from './utils'
 
 interface ChoiceContext {
   currentSceneId?: string
@@ -114,7 +114,9 @@ function collectCurrentChoiceDiagnostics(parsed: ParsedQuaScript, index: StoryIn
   for (const step of parsed.steps) {
     const decorators = step.type === 'dialogue'
       ? (step.content as QuaScriptDialogue).decorators
-      : []
+      : step.type === 'action'
+        ? ((step.content as { decorators?: QuaScriptDialogue['decorators'] }).decorators || [])
+        : []
 
     for (const decorator of decorators) {
       if (decorator.name === 'Scene' && typeof decorator.args[0] === 'string') {
@@ -304,6 +306,14 @@ function collectCurrentAssetDiagnostics(index: StoryIndex, options: QuaProjectIn
     return []
   }
   return index.assetLineage.flatMap((asset) => {
+    if (options.filePath) {
+      if (!isSameFile(asset.sourceLocation?.filePath, options.filePath)) {
+        return []
+      }
+    }
+    else if (asset.sourceLocation?.filePath) {
+      return []
+    }
     const diagnostics: QuaScriptDiagnostic[] = []
     if (asset.packageId && index.packageIds.size > 0 && !index.packageIds.has(asset.packageId)) {
       diagnostics.push({
@@ -314,7 +324,7 @@ function collectCurrentAssetDiagnostics(index: StoryIndex, options: QuaProjectIn
         source: 'quascript/project',
       })
     }
-    if (!storyAssetExists({ filePath: asset.sourceLocation?.filePath || options.filePath, projectRoot: options.projectRoot }, asset.type, asset.name)) {
+    if (asset.status === 'missing') {
       diagnostics.push({
         code: 'QS_PROJECT_MISSING_ASSET',
         message: `Story asset "${asset.name}" was not found under project assets.`,

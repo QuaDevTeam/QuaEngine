@@ -42,6 +42,7 @@ function renderFormattedLines(source: string, options: QuaScriptFormatOptions): 
   const rendered: string[] = []
   let blankCount = 0
   let decoratorPending = false
+  let decoratorParenDepth = 0
 
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]
@@ -49,6 +50,7 @@ function renderFormattedLines(source: string, options: QuaScriptFormatOptions): 
       rendered.push(`${line.text}${line.eol}`)
       blankCount = 0
       decoratorPending = false
+      decoratorParenDepth = 0
       continue
     }
 
@@ -56,7 +58,7 @@ function renderFormattedLines(source: string, options: QuaScriptFormatOptions): 
     const trimmed = text.trim()
     if (trimmed.length === 0) {
       const next = findNextNonBlankUnprotectedLine(lines, index + 1)
-      if (decoratorPending && next && isDecoratorAttachmentTarget(next.text.trim())) {
+      if (decoratorParenDepth === 0 && decoratorPending && next && isDecoratorAttachmentTarget(next.text.trim())) {
         continue
       }
       if (blankCount < maxBlankLines) {
@@ -69,10 +71,23 @@ function renderFormattedLines(source: string, options: QuaScriptFormatOptions): 
     rendered.push(`${text}${line.eol ? eol : ''}`)
     blankCount = 0
 
-    if (trimmed.startsWith('@')) {
-      decoratorPending = true
+    if (decoratorParenDepth > 0) {
+      decoratorParenDepth = Math.max(0, decoratorParenDepth + countUnquotedParenDelta(trimmed))
+      continue
     }
-    else if (decoratorPending && isDecoratorAttachmentTarget(trimmed)) {
+
+    if (trimmed.startsWith('//')) {
+      continue
+    }
+
+    if (trimmed.startsWith('@')) {
+      decoratorPending = !isStandaloneStepDecorator(trimmed)
+      const openIndex = trimmed.indexOf('(')
+      if (openIndex !== -1) {
+        decoratorParenDepth = Math.max(0, countUnquotedParenDelta(trimmed.slice(openIndex)))
+      }
+    }
+    else {
       decoratorPending = false
     }
   }
@@ -155,9 +170,55 @@ function findNextNonBlankUnprotectedLine(lines: readonly QuaScriptSourceLine[], 
   return undefined
 }
 
-function isDecoratorAttachmentTarget(trimmed: string): boolean {
-  if (trimmed.startsWith('@') || trimmed.startsWith('- ')) {
-    return true
+export function isStandaloneStepDecorator(trimmed: string): boolean {
+  return /^@(?:Choice|GotoScene|PushScene|PopScene)(?:\s*\(|\s*$)/u.test(trimmed)
+}
+
+export function isDecoratorAttachmentTarget(trimmed: string): boolean {
+  if (trimmed.startsWith('@')) {
+    return !isStandaloneStepDecorator(trimmed)
+  }
+  if (trimmed.startsWith('- ') || trimmed.startsWith('//')) {
+    return false
   }
   return /^[^:@-][^:]*:\s*/u.test(trimmed)
+}
+
+export function countUnquotedParenDelta(source: string): number {
+  let delta = 0
+  let quote: '"' | '\'' | '`' | null = null
+  let escaped = false
+
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index]
+    if (quote) {
+      if (escaped) {
+        escaped = false
+        continue
+      }
+      if (char === '\\') {
+        escaped = true
+        continue
+      }
+      if (char === quote) {
+        quote = null
+      }
+      continue
+    }
+    if (char === '/' && source[index + 1] === '/') {
+      break
+    }
+    if (char === '"' || char === '\'' || char === '`') {
+      quote = char
+      continue
+    }
+    if (char === '(') {
+      delta++
+    }
+    else if (char === ')') {
+      delta--
+    }
+  }
+
+  return delta
 }

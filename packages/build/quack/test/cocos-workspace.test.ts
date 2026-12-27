@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
-import { assertCocosRuntimeCode, buildQuaProjectCocosWorkspace, protectCocosIterableSpreads } from '../src/project-cocos'
+import { assertCocosRuntimeCode, buildQuaProjectCocosWorkspace, protectCocosIterableSpreads } from '../src/project/cocos'
 import { readQpkSummary } from '../src/qpk-reader'
 
 describe('creator artifact contracts', () => {

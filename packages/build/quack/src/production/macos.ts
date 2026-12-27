@@ -3,7 +3,7 @@ import type { BuildRunner } from './process'
 import type { QuaProductionProgressListener } from './progress'
 import { copyFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { writeMacIconSet } from '../project-icons'
+import { writeMacIconSet } from '../project/icons'
 import { productionProgress } from './progress'
 
 export const xml = (value: string): string => value.replace(/[<>&"']/gu, character => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', '\'': '&apos;' })[character]!)

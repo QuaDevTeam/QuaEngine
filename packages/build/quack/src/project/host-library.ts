@@ -1,7 +1,7 @@
 import { basename } from 'node:path'
 import process from 'node:process'
+import { buildRunner } from '../production/process'
 import { hideLocalPaths } from './cargo-local-paths'
-import { buildRunner } from './production/process'
 
 export interface HostLibraryBuildOptions {
   manifestPath: string

@@ -1,7 +1,7 @@
-import type { AssetBundleTarget } from './core/types'
-import type { QuaProjectLayoutInput } from './project'
-import type { QuaSceneJsEngine } from './project-scene-vm'
-import { normalizeSceneJsEngine } from './project-scene-vm'
+import type { AssetBundleTarget } from '../core/types'
+import type { QuaProjectLayoutInput } from './config'
+import type { QuaSceneJsEngine } from './scene-vm'
+import { normalizeSceneJsEngine } from './scene-vm'
 
 export const QUA_UNITY_EDITOR_VERSION = '6000.3.28f1'
 export interface QuaProjectUnityTargetConfig {

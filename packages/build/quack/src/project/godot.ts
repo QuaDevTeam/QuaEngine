@@ -1,25 +1,26 @@
 import type { TargetBundleManifest } from '@quajs/native-contracts'
-import type { NormalizedQuaProjectConfig } from './project'
-import type { SceneVm } from './project-scene-vm'
+import type { NormalizedQuaProjectConfig } from './config'
+import type { SceneVm } from './scene-vm'
 import { createHash, randomUUID } from 'node:crypto'
-import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { arch, platform } from 'node:process'
 import { assertTargetBundleManifest, createTargetCoreSelection } from '@quajs/native-contracts'
-import { QuackBundler } from './core/bundler'
+import { QuackBundler } from '../core/bundler'
+import { emitQuaTargetBundleManifest } from '../isolation/target-bundle'
+import { AssetPipelinePlugin } from '../plugins/asset-pipeline'
+import { readQpkSummary } from '../qpk-reader'
+import { WorkspaceManager } from '../workspace/workspace'
+import { createQuaProjectAssetTargets, loadQuaProjectConfig } from './config'
+import { assertGeneratedProjectPath } from './generated-project'
+import { createQuaHostCompatibility } from './host-compatibility'
 import { buildHostLibrary } from './host-library'
-import { AssetPipelinePlugin } from './plugins/asset-pipeline'
-import { createQuaProjectAssetTargets, loadQuaProjectConfig } from './project'
-import { createQuaHostCompatibility } from './project-host-compatibility'
-import { desktopIconPath, iconPng, writeWindowsIcon } from './project-icons'
-import { buildSceneScriptBundle } from './project-scene-bundle'
-import { createSceneTargetEntry } from './project-scene-entry'
-import { compileSceneProgram, resolveSceneVm, vendorSceneVm, writeSceneVmNotices } from './project-scene-vm'
-import { emitQuaTargetBundleManifest } from './project-target-bundle'
-import { readQpkSummary } from './qpk-reader'
+import { desktopIconPath, iconPng, writeWindowsIcon } from './icons'
+import { buildSceneScriptBundle } from './scene-bundle'
+import { createSceneTargetEntry } from './scene-entry'
+import { compileSceneProgram, resolveSceneVm, vendorSceneVm, writeSceneVmNotices } from './scene-vm'
 import { vendorStandaloneQualixCrate } from './vendor-qualix'
-import { WorkspaceManager } from './workspace/workspace'
 
 export interface QuaGodotWorkspaceBuildOptions {
   cwd: string
@@ -216,25 +217,5 @@ async function generateGodotShell(stage: string, hostPackage: string, project: N
 
 /** Resolve existing ancestors too, so a source alias cannot bypass output protection. */
 export async function assertGodotOutputPath(root: string, destination: string): Promise<void> {
-  root = await realpath(root)
-  let ancestor = destination
-  while (true) {
-    try {
-      const stat = await lstat(ancestor)
-      if (ancestor === destination && stat.isSymbolicLink())
-        throw new Error('Godot output must not be a symbolic link.')
-      const canonical = resolve(await realpath(ancestor), relative(ancestor, destination))
-      if (canonical === root || root.startsWith(canonical + sep))
-        throw new Error('Godot output must not replace source directories or their parents.')
-      return
-    }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
-        throw error
-      const parent = dirname(ancestor)
-      if (parent === ancestor)
-        throw error
-      ancestor = parent
-    }
-  }
+  await assertGeneratedProjectPath(root, destination, 'Godot')
 }

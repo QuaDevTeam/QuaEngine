@@ -229,4 +229,22 @@ describe('quaScript localization helpers', () => {
     expect(synced.source).toContain('// OBSOLETE: no matching base unit')
     expect(synced.source).toContain('// Yuki: 删除的旧译文')
   })
+
+  it('preserves @Choice arguments and quotes when applying locale overlays and matches targetless choices', () => {
+    const base = [
+      '@Choice(\'Go library\', node(\'library\'), { id: \'go-lib\' })',
+      '@Choice(\'Stay here\', undefined, { id: \'stay\' })',
+    ].join('\n')
+    const localized = [
+      '- Let\'s go to library -> library',
+      '@Choice(\'留在这里\', undefined, { id: \'stay\' })',
+    ].join('\n')
+
+    const overlay = applyQuaScriptLocaleOverlay(base, localized)
+    expect(overlay).toContain('@Choice(\'Let\\\'s go to library\', node(\'library\'), { id: \'go-lib\' })')
+    expect(overlay).toContain('@Choice(\'留在这里\', undefined, { id: \'stay\' })')
+
+    const synced = syncQuaScriptLocale(base, localized)
+    expect(synced.units.map(unit => unit.status)).toEqual(['matched', 'matched'])
+  })
 })

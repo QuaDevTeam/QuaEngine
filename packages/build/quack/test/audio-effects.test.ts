@@ -289,4 +289,45 @@ writeFileSync(output, bytes)
     await check(`{ type: command, binary: ${globalThis.process.execPath}, args: ['--version', '{input}', '{output}'] }`, 'wrote no {output} file')
     await expect(stat(join(root, 'assets/voice/one.wav'))).rejects.toThrow('ENOENT')
   })
+
+  it('cleanly resamples non-48kHz raw recordings and handles pitch boundary semitones (-12, 0, +12)', async () => {
+    // Write a 22,050 Hz WAV recording with a 1000 Hz tone
+    const sr = 22_050
+    const len = sr // 1.0s
+    const raw22k = Buffer.alloc(44 + len * 2)
+    raw22k.write('RIFF', 0)
+    raw22k.writeUInt32LE(36 + len * 2, 4)
+    raw22k.write('WAVEfmt ', 8)
+    raw22k.writeUInt32LE(16, 16)
+    raw22k.writeUInt16LE(1, 20)
+    raw22k.writeUInt16LE(1, 22)
+    raw22k.writeUInt32LE(sr, 24)
+    raw22k.writeUInt32LE(sr * 2, 28)
+    raw22k.writeUInt16LE(2, 32)
+    raw22k.writeUInt16LE(16, 34)
+    raw22k.write('data', 36)
+    raw22k.writeUInt32LE(len * 2, 40)
+    for (let i = 0; i < len; i++) {
+      raw22k.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 1000 * i) / sr) * 12_000), 44 + i * 2)
+    }
+    const rawPath = join(root, 'raw/voice/rate22k.wav')
+    await writeFile(rawPath, raw22k)
+
+    // 0 semitones preserves exact sample length (no WSOLA truncation), +12 shifts 1000 Hz -> 2000 Hz, -12 shifts 1000 Hz -> 500 Hz
+    const outZero = join(root, 'pitch0.wav')
+    const outUp = join(root, 'pitch12.wav')
+    const outDown = join(root, 'pitch-12.wav')
+    await processAudioFile(rawPath, outZero, { steps: [{ type: 'pitch', semitones: 0 }] })
+    await processAudioFile(rawPath, outUp, { steps: [{ type: 'pitch', semitones: 12 }] })
+    await processAudioFile(rawPath, outDown, { steps: [{ type: 'pitch', semitones: -12 }] })
+
+    const decZero = decode(outZero)
+    const decUp = decode(outUp)
+    const decDown = decode(outDown)
+
+    expect(decZero.length).toBe(RATE)
+    expect(toneDb(decZero, 1000) - toneDb(decZero, 6000)).toBeGreaterThan(75)
+    expect(toneDb(decUp, 2000)).toBeGreaterThan(toneDb(decUp, 1000) + 25)
+    expect(toneDb(decDown, 500)).toBeGreaterThan(toneDb(decDown, 1000) + 25)
+  })
 })

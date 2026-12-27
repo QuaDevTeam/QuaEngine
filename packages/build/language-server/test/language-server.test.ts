@@ -924,6 +924,28 @@ describe('@quajs/language-server editor integrations', () => {
       }),
     ]))
   })
+
+  it('supports $t/t helpers, multiline decorator typechecking, and targetless choice sugar expansion', async () => {
+    const source = [
+      '<script lang="ts">',
+      'export interface Scope { item: string; hasKey: boolean }',
+      '</script>',
+      '@Choice(',
+      '  \'Buy \' + \'now\',',
+      '  node(\'shop\'),',
+      '  { when: scope.hasKey }',
+      ')',
+      'Yuki: $' + '{$t(\'greeting\', { item: scope.item })} / $' + '{t(\'bye\')}',
+      '- Stay put',
+    ].join('\n')
+
+    const analysis = await analyzeQuaScript(source)
+    const tsErrors = analysis.diagnostics.filter(d => d.source === 'quascript/typescript' && d.severity === 'error')
+    expect(tsErrors).toEqual([])
+
+    const actions = getQuaScriptCodeActions(source, { line: 9, character: 3 })
+    expect(actions.find(a => a.title === 'Expand choice sugar to @Choice')?.edit.newText).toBe('@Choice(\'Stay put\', node(\'stay-put\'))')
+  })
 })
 
 function positionOf(source: string, needle: string) {

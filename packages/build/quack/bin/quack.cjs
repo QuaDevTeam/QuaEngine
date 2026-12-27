@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
-const { spawn } = require('node:child_process')
 const { existsSync } = require('node:fs')
 const { resolve } = require('node:path')
+const { pathToFileURL } = require('node:url')
 
 const entry = resolve(__dirname, '..', 'dist', 'cli', 'index.js')
 
@@ -11,20 +11,8 @@ if (!existsSync(entry)) {
   process.exitCode = 1
 }
 else {
-  const child = spawn(process.execPath, [entry, ...process.argv.slice(2)], {
-    stdio: 'inherit',
-  })
-
-  child.on('error', (error) => {
+  import(pathToFileURL(entry).href).catch((error) => {
     console.error(error)
     process.exitCode = 1
-  })
-
-  child.on('exit', (code, signal) => {
-    if (signal) {
-      process.kill(process.pid, signal)
-      return
-    }
-    process.exitCode = code ?? 1
   })
 }

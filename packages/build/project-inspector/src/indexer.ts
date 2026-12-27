@@ -34,7 +34,7 @@ export async function buildProjectIndex(options: QuaProjectInspectorOptions = {}
   const index = createEmptyIndex()
   const currentSource = options.source
   if (currentSource !== undefined) {
-    addQuaScriptSource(index, currentSource, options.filePath)
+    addQuaScriptSource(index, currentSource, options.filePath, options.projectRoot)
   }
 
   for (const [filePath, content] of Object.entries(options.extraFiles || {})) {
@@ -71,11 +71,11 @@ export async function buildProjectIndex(options: QuaProjectInspectorOptions = {}
 export function buildProjectIndexSync(options: QuaProjectInspectorOptions = {}): StoryIndex {
   const index = createEmptyIndex()
   if (options.source !== undefined) {
-    addQuaScriptSource(index, options.source, options.filePath)
+    addQuaScriptSource(index, options.source, options.filePath, options.projectRoot)
   }
   for (const [filePath, content] of Object.entries(options.extraFiles || {})) {
     if (filePath.endsWith('.qs')) {
-      addQuaScriptSource(index, content, filePath)
+      addQuaScriptSource(index, content, filePath, options.projectRoot)
     }
     else if (filePath.endsWith('.json')) {
       addManifestJson(index, safeParseJson(content), filePath)
@@ -93,7 +93,7 @@ export function buildProjectIndexSync(options: QuaProjectInspectorOptions = {}):
       }
       const content = readFileSync(filePath, 'utf8')
       if (extension === '.qs') {
-        addQuaScriptSource(index, content, filePath)
+        addQuaScriptSource(index, content, filePath, projectRoot)
       }
       else {
         addManifestJson(index, safeParseJson(content), filePath)
@@ -124,8 +124,8 @@ export function createEmptyIndex(): StoryIndex {
   }
 }
 
-function addQuaScriptSource(index: StoryIndex, source: string, filePath?: string): void {
-  const moduleId = moduleIdFromFilePath(filePath)
+function addQuaScriptSource(index: StoryIndex, source: string, filePath?: string, projectRoot?: string): void {
+  const moduleId = moduleIdFromFilePath(filePath, projectRoot)
   let declaration: StoryDeclarationWithEntries
   try {
     declaration = extractQuaScriptStoryDeclaration(source, { moduleId, includeOutline: true })
@@ -140,9 +140,9 @@ function addQuaScriptSource(index: StoryIndex, source: string, filePath?: string
   collectQuaScriptAssetLineage(index, source, filePath)
 }
 
-async function addFileContent(index: StoryIndex, filePath: string, content: string, _options: QuaProjectInspectorOptions): Promise<void> {
+async function addFileContent(index: StoryIndex, filePath: string, content: string, options: QuaProjectInspectorOptions): Promise<void> {
   if (filePath.endsWith('.qs')) {
-    addQuaScriptSource(index, content, filePath)
+    addQuaScriptSource(index, content, filePath, options.projectRoot)
   }
   else if (filePath.endsWith('.json')) {
     addManifestJson(index, safeParseJson(content), filePath)

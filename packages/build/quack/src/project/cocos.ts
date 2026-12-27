@@ -1,5 +1,5 @@
 import type { TargetBundleManifest } from '@quajs/native-contracts'
-import type { NormalizedQuaProjectConfig } from './project'
+import type { NormalizedQuaProjectConfig } from './config'
 import { createHash, randomUUID } from 'node:crypto'
 import { access, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -8,16 +8,16 @@ import { pathToFileURL } from 'node:url'
 import { parse } from '@babel/parser'
 import traverseImport from '@babel/traverse'
 import { assertTargetBundleManifest, createTargetCoreSelection } from '@quajs/native-contracts'
-import { QuackBundler } from './core/bundler'
+import { QuackBundler } from '../core/bundler'
+import { assertStandaloneRuntimeCode } from '../isolation/standalone-runtime-validation'
+import { emitQuaTargetBundleManifest } from '../isolation/target-bundle'
+import { AssetPipelinePlugin } from '../plugins/asset-pipeline'
+import { readQpkBundle, readQpkSummary } from '../qpk-reader'
+import { WorkspaceManager } from '../workspace/workspace'
+import { createQuaProjectAssetTargets, loadQuaProjectConfig, syncQuaProjectCocos } from './config'
 import { assertGeneratedProjectPath } from './generated-project'
-import { AssetPipelinePlugin } from './plugins/asset-pipeline'
-import { createQuaProjectAssetTargets, loadQuaProjectConfig, syncQuaProjectCocos } from './project'
-import { createQuaHostCompatibility } from './project-host-compatibility'
-import { creatorMacIconCommands, desktopIconPath, iconPng, isExternalAssetPath, writeWindowsIcon } from './project-icons'
-import { emitQuaTargetBundleManifest } from './project-target-bundle'
-import { readQpkBundle, readQpkSummary } from './qpk-reader'
-import { assertStandaloneRuntimeCode } from './standalone-runtime-validation'
-import { WorkspaceManager } from './workspace/workspace'
+import { createQuaHostCompatibility } from './host-compatibility'
+import { creatorMacIconCommands, desktopIconPath, iconPng, isExternalAssetPath, writeWindowsIcon } from './icons'
 
 export interface QuaCocosWorkspaceBuildOptions {
   cwd: string
@@ -191,9 +191,10 @@ async function compileRuntime(root: string, stage: string, project: NormalizedQu
   const packageNames = new Map<string, string | undefined>()
   const projectPackageName = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).name
   const packageName = async (id: string): Promise<string | undefined> => {
-    let dir = dirname(id.split('?')[0])
-    if (!isAbsolute(dir))
+    const cleanId = id.replace(/^\0+/, '').split(/[?#]/, 1)[0]
+    if (!isAbsolute(cleanId))
       return undefined
+    let dir = dirname(cleanId)
     const visited = []
     let name: string | undefined
     while (dir !== dirname(dir)) {

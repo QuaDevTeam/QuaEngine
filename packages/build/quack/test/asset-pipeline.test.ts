@@ -410,6 +410,100 @@ describe('assetPipelinePlugin', () => {
 
     await expect(requiredBundler.bundle()).rejects.toThrow('Asset processing failed: asset-pipeline')
   })
+
+  it('preserves source sample rate on loudnorm instead of upsampling to 192 kHz, uses high-precision swr flags, and resamples standalone qaa', async () => {
+    const logPath = join(tempDir, 'resample-ffmpeg-log.json')
+    const fakeFfmpeg = await createRecordingTool(join(tempDir, 'resample-ffmpeg.mjs'), logPath)
+
+    // 44.1 kHz WAV header
+    const wav44 = Buffer.alloc(44 + 4410 * 2)
+    wav44.write('RIFF', 0)
+    wav44.writeUInt32LE(wav44.length - 8, 4)
+    wav44.write('WAVEfmt ', 8)
+    wav44.writeUInt32LE(16, 16)
+    wav44.writeUInt16LE(1, 20)
+    wav44.writeUInt16LE(1, 22)
+    wav44.writeUInt32LE(44_100, 24)
+    wav44.writeUInt32LE(44_100 * 2, 28)
+    wav44.writeUInt16LE(2, 32)
+    wav44.writeUInt16LE(16, 34)
+    wav44.write('data', 36)
+    wav44.writeUInt32LE(4410 * 2, 40)
+
+    const loudnormPlugin = new AssetPipelinePlugin({
+      pipeline: {
+        audio: {
+          format: 'flac',
+          loudnessNormalization: true,
+        },
+      },
+      tools: { audio: { binary: fakeFfmpeg } },
+    })
+    await loudnormPlugin.initialize({})
+    await loudnormPlugin.processAsset(createContext('audio', 'audio/voice.wav', 'voice.wav', 'audio/wav', wav44))
+
+    const explicitResamplePlugin = new AssetPipelinePlugin({
+      pipeline: {
+        audio: {
+          format: 'ogg',
+          sampleRate: 24_000,
+          channels: 1,
+        },
+      },
+      tools: { audio: { binary: fakeFfmpeg } },
+    })
+    await explicitResamplePlugin.initialize({})
+    await explicitResamplePlugin.processAsset(createContext('audio', 'audio/voice.wav', 'voice.wav', 'audio/wav', wav44))
+
+    const calls = JSON.parse(await readFile(logPath, 'utf8')) as Array<{ args: string[] }>
+    expect(calls[0]!.args).toEqual(expect.arrayContaining([
+      '-resampler',
+      'swr',
+      '-filter_size',
+      '64',
+      '-phase_shift',
+      '10',
+      '-cutoff',
+      '0.96',
+      '-ar',
+      '44100',
+      '-af',
+      'loudnorm=I=-16:TP=-1.5:LRA=11',
+    ]))
+    expect(calls[1]!.args).toEqual(expect.arrayContaining([
+      '-ac',
+      '1',
+      '-resampler',
+      'swr',
+      '-filter_size',
+      '64',
+      '-phase_shift',
+      '10',
+      '-cutoff',
+      '0.96',
+      '-ar',
+      '24000',
+    ]))
+
+    // Standalone format: 'qaa' (ZIP / solidBank: false) forwards sampleRate & channels to cleanroom QuaAudio
+    const qaaPlugin = new AssetPipelinePlugin({
+      pipeline: {
+        audio: {
+          format: 'qaa',
+          solidBank: false,
+          sampleRate: 24_000,
+        },
+      },
+    })
+    await qaaPlugin.initialize({ format: 'zip' })
+    const qaaCtx = createContext('audio', 'audio/voice.wav', 'voice.wav', 'audio/wav', wav44)
+    await qaaPlugin.processAsset(qaaCtx)
+    expect(qaaCtx.asset.mediaMetadata).toMatchObject({
+      sampleRate: 24_000,
+      channels: 1,
+      format: 'QAA',
+    })
+  })
 })
 
 async function createCopyTool(path: string): Promise<string> {

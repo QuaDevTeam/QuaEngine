@@ -3,7 +3,7 @@ import type { TemplateName } from './templates'
 import { spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { detectPackageManager, getInstallCommand, getRunScriptCommand } from './package-manager'
 import { DEFAULT_TEMPLATE_NAME, getTemplate } from './templates'
 
@@ -257,8 +257,8 @@ function renderTemplate(content: string, variables: TemplateVariables): string {
 }
 
 function isTextFile(path: string): boolean {
-  const index = path.lastIndexOf('.')
-  return index === -1 || TEXT_EXTENSIONS.has(path.slice(index).toLowerCase())
+  const extension = extname(path).toLowerCase()
+  return extension === '' || TEXT_EXTENSIONS.has(extension)
 }
 
 function createProjectTitle(input: string): string {

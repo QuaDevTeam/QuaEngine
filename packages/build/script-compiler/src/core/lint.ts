@@ -8,7 +8,13 @@ import type {
 } from './types'
 import { applyQuaScriptLintRules, createQuaScriptLintResult } from './diagnostics'
 import { createLineStarts, parseQuaScriptDocument, rangeFromOffsets } from './document'
-import { detectLineEnding, splitQuaScriptSourceLines } from './format'
+import {
+  countUnquotedParenDelta,
+  detectLineEnding,
+  isDecoratorAttachmentTarget,
+  isStandaloneStepDecorator,
+  splitQuaScriptSourceLines,
+} from './format'
 import { QuaScriptParser } from './parser'
 
 export const QUASCRIPT_STYLE_RULES: QuaScriptLintRule[] = [
@@ -131,20 +137,31 @@ function collectDecoratorSpacingDiagnostics(source: string): QuaScriptDiagnostic
   const diagnostics: QuaScriptDiagnostic[] = []
   let pendingDecoratorIndex: number | undefined
   let firstBlankIndex: number | undefined
+  let decoratorParenDepth = 0
 
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]
     if (line.protected) {
       pendingDecoratorIndex = undefined
       firstBlankIndex = undefined
+      decoratorParenDepth = 0
       continue
     }
 
     const trimmed = line.text.trim()
     if (trimmed.length === 0) {
-      if (pendingDecoratorIndex !== undefined && firstBlankIndex === undefined) {
+      if (decoratorParenDepth === 0 && pendingDecoratorIndex !== undefined && firstBlankIndex === undefined) {
         firstBlankIndex = index
       }
+      continue
+    }
+
+    if (decoratorParenDepth > 0) {
+      decoratorParenDepth = Math.max(0, decoratorParenDepth + countUnquotedParenDelta(trimmed))
+      continue
+    }
+
+    if (trimmed.startsWith('//')) {
       continue
     }
 
@@ -165,9 +182,13 @@ function collectDecoratorSpacingDiagnostics(source: string): QuaScriptDiagnostic
     }
 
     if (trimmed.startsWith('@')) {
-      // @Choice is a complete choice step, not a decorator attached to dialogue.
-      pendingDecoratorIndex = /^@Choice(?:\s*\(|\s*$)/u.test(trimmed) ? undefined : index
+      // @Choice and scene navigation decorators are complete steps, not attached to dialogue.
+      pendingDecoratorIndex = isStandaloneStepDecorator(trimmed) ? undefined : index
       firstBlankIndex = undefined
+      const openIndex = trimmed.indexOf('(')
+      if (openIndex !== -1) {
+        decoratorParenDepth = Math.max(0, countUnquotedParenDelta(trimmed.slice(openIndex)))
+      }
       continue
     }
 
@@ -195,13 +216,6 @@ function collectFinalNewlineDiagnostics(source: string, options: QuaScriptFormat
     severity: 'warning',
     source: 'quascript/style',
   }]
-}
-
-function isDecoratorAttachmentTarget(trimmed: string): boolean {
-  if (trimmed.startsWith('@') || trimmed.startsWith('- ')) {
-    return true
-  }
-  return /^[^:@-][^:]*:\s*/u.test(trimmed)
 }
 
 function dedupeOverlappingTextEdits(edits: QuaScriptTextEdit[]): QuaScriptTextEdit[] {

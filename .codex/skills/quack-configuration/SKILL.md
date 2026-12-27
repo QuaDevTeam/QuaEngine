@@ -276,7 +276,7 @@ Target fields include `name`, `platform`, `displayName`, `suffix`, `description`
 Pipeline domains:
 
 - `images` / `characters`: `source`, `png`, `jpeg`, `webp`, `avif`, `jxl`.
-- `audio`: `source`, `mp3`, `ogg`, `opus`, `aac`, `m4a`, `flac`, `wav`, `qaa` (cleanroom QuaAudio: enabled by default for QPK bundles in spectral `lossless` mode with blank/silence elision, sharded cross-track `.qaab` solid banks, and standalone seekable `.qaa` streams for long `>= 15s` tracks; opt out via `solidAudio: false` or selecting another `pipeline.audio.format`; supports `mode: 'lossy'` VBR with `targetRatio`).
+- `audio`: `source`, `mp3`, `ogg`, `opus`, `aac`, `m4a`, `flac`, `wav`, `qaa` (cleanroom QuaAudio: enabled by default for QPK bundles in spectral `lossless` mode with blank/silence elision, sharded cross-track `.qaab` solid banks, and standalone seekable `.qaa` streams for long `>= 15s` tracks; opt out via `solidAudio: false` or selecting another `pipeline.audio.format`; supports `mode: 'lossy'` VBR with `targetRatio` or `quality`, plus cleanroom Kaiser-windowed sinc resampling via `sampleRate` and remixing via `channels`).
 - `video`: `source`, `mp4`, `webm`, `mov`, `mkv`, `ogv`, `qlx` (cleanroom QuaLix v9: enabled by default for QPK bundles in `vbr` mode with `profile: 'fast'`, preserving logical asset paths and passing through muxed A/V containers unless `stripAudio: true`; opt out via `qualixVideo: false` or selecting another `pipeline.video.format`).
 - `fonts`: `source`, `woff2`, `woff`, `ttf`, `otf`.
 

@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto'
 import { cp, lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { buildQuaProjectCocosWorkspace } from './cocos'
+import { loadQuaProjectConfig } from './config'
+import { buildEmbeddedNative } from './embedded-native'
+import { buildEmbeddedWeb } from './embedded-web'
 import { generateProjectAtomically } from './generated-project'
-import { loadQuaProjectConfig } from './project'
-import { buildQuaProjectCocosWorkspace } from './project-cocos'
-import { buildEmbeddedNative } from './project-embedded-native'
-import { buildEmbeddedWeb } from './project-embedded-web'
-import { buildQuaProjectGodotWorkspace } from './project-godot'
-import { buildQuaProjectUnityWorkspace } from './project-unity'
+import { buildQuaProjectGodotWorkspace } from './godot'
+import { buildQuaProjectUnityWorkspace } from './unity'
 
 export interface QuaEmbeddedModuleBuildOptions {
   cwd: string

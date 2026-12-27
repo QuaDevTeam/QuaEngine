@@ -4,7 +4,7 @@ import {
   assertQuackPluginReferencesTargetIsolation,
   assertQuackPluginSpecifiersTargetIsolation,
   assertQuackTargetPluginManifestIsolation,
-} from '../src/target-plugin-isolation'
+} from '../src/isolation/target-plugin-isolation'
 
 describe('quack target plugin isolation', () => {
   it('keeps the string specifier compatibility wrapper', () => {

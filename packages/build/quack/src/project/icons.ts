@@ -1,4 +1,4 @@
-import type { NormalizedQuaProjectConfig } from './project'
+import type { NormalizedQuaProjectConfig } from './config'
 import { copyFile, mkdir, symlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import sharp from 'sharp'

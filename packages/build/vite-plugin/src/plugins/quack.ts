@@ -32,6 +32,8 @@ export function quackPlugin(options: QuaEngineVitePluginOptions['assetBundling']
   let projectRoot: string
   let command: 'build' | 'serve' = 'build'
   let bundleManifest: AssetBundleManifest | null = null
+  let bundleBytes: Uint8Array | null = null
+  let bundleTask: Promise<void> | null = null
 
   return {
     name: 'quack',
@@ -42,71 +44,87 @@ export function quackPlugin(options: QuaEngineVitePluginOptions['assetBundling']
     },
 
     async buildStart() {
-      bundleManifest = null
       if (command === 'serve' && devVfs) {
+        bundleManifest = null
+        bundleBytes = null
         logPluginMessage('Development mode detected - using QuaAssets VFS instead of bundling', 'info')
         return
       }
 
-      const sourcePath = resolve(projectRoot, source)
-      const outputPath = resolve(projectRoot, output)
-      try {
-        await access(sourcePath)
-      }
-      catch {
-        logPluginMessage(`Asset source directory not found: ${sourcePath}`, 'warn')
-        return
+      if (!bundleTask) {
+        bundleManifest = null
+        bundleBytes = null
+        bundleTask = (async () => {
+          const sourcePath = resolve(projectRoot, source)
+          const outputPath = resolve(projectRoot, output)
+          try {
+            await access(sourcePath)
+          }
+          catch {
+            logPluginMessage(`Asset source directory not found: ${sourcePath}`, 'warn')
+            return
+          }
+
+          let bundleFile: string | undefined
+          let bundleIdentity: AssetBundleManifest['bundleIdentity']
+          const quackConfig = defineConfig({
+            source: sourcePath,
+            output: outputPath + (format === 'qpk' ? '.qpk' : '.zip'),
+            format,
+            compression,
+            encryption,
+            ignore: options.ignore,
+            solidAudio: options.solidAudio,
+            plugins: [...plugins, {
+              name: 'qua-vite-bundle-output',
+              version: '0.1.0',
+              async postBundle(bundlePath, manifest) {
+                // Rollup owns final output. Files written directly by Quack during
+                // buildStart would otherwise be deleted by Vite's emptyOutDir.
+                bundleFile = basename(bundlePath)
+                const bytes = await readFile(bundlePath)
+                bundleBytes = bytes
+                bundleIdentity = {
+                  name: manifest.name,
+                  version: manifest.bundleVersion || 1,
+                  buildNumber: manifest.buildNumber || 'unknown',
+                  ...(manifest.assetTarget ? { target: manifest.assetTarget.name } : {}),
+                  hash: createHash('sha256').update(bytes).digest('hex'),
+                }
+              },
+            }],
+            verbose: true,
+          })
+
+          const bundler = new QuackBundler(quackConfig)
+          const stats = await bundler.bundle()
+          bundleManifest = {
+            version: '1.0.0',
+            buildNumber: stats.buildNumber || Date.now(),
+            totalFiles: stats.totalFiles,
+            totalSize: stats.totalSize,
+            assets: stats.assetsByType,
+            locales: stats.locales?.map((locale: any) => locale.code) || [],
+            bundleFile,
+            bundleIdentity,
+          }
+
+          logPluginMessage(`Asset bundle created: ${stats.totalFiles} files, ${formatBytes(stats.totalSize)}`, 'info')
+        })()
       }
 
-      let bundleFile: string | undefined
-      let bundleIdentity: AssetBundleManifest['bundleIdentity']
-      const emitBundle = (fileName: string, bytes: Uint8Array) => {
-        if (command === 'build')
-          this.emitFile({ type: 'asset', fileName, source: bytes })
+      await bundleTask
+      if (command === 'build' && bundleManifest?.bundleFile && bundleBytes) {
+        this.emitFile({
+          type: 'asset',
+          fileName: bundleManifest.bundleFile,
+          source: bundleBytes,
+        })
       }
-      const quackConfig = defineConfig({
-        source: sourcePath,
-        output: outputPath + (format === 'qpk' ? '.qpk' : '.zip'),
-        format,
-        compression,
-        encryption,
-        ignore: options.ignore,
-        solidAudio: options.solidAudio,
-        plugins: [...plugins, {
-          name: 'qua-vite-bundle-output',
-          version: '0.1.0',
-          async postBundle(bundlePath, manifest) {
-            // Rollup owns final output. Files written directly by Quack during
-            // buildStart would otherwise be deleted by Vite's emptyOutDir.
-            bundleFile = basename(bundlePath)
-            const bytes = await readFile(bundlePath)
-            bundleIdentity = {
-              name: manifest.name,
-              version: manifest.bundleVersion || 1,
-              buildNumber: manifest.buildNumber || 'unknown',
-              ...(manifest.assetTarget ? { target: manifest.assetTarget.name } : {}),
-              hash: createHash('sha256').update(bytes).digest('hex'),
-            }
-            emitBundle(bundleFile, bytes)
-          },
-        }],
-        verbose: true,
-      })
+    },
 
-      const bundler = new QuackBundler(quackConfig)
-      const stats = await bundler.bundle()
-      bundleManifest = {
-        version: '1.0.0',
-        buildNumber: stats.buildNumber || Date.now(),
-        totalFiles: stats.totalFiles,
-        totalSize: stats.totalSize,
-        assets: stats.assetsByType,
-        locales: stats.locales?.map((locale: any) => locale.code) || [],
-        bundleFile,
-        bundleIdentity,
-      }
-
-      logPluginMessage(`Asset bundle created: ${stats.totalFiles} files, ${formatBytes(stats.totalSize)}`, 'info')
+    closeBundle() {
+      bundleTask = null
     },
 
     generateBundle() {
@@ -134,9 +152,9 @@ export function quackPlugin(options: QuaEngineVitePluginOptions['assetBundling']
         logPluginMessage(`QuaAssets development VFS mounted at ${vfsBase}`, 'info')
       }
 
-      server.watcher.on('change', async file => maybeSendDevAssetUpdate(server, sourcePath, file, 'changed'))
-      server.watcher.on('add', async file => maybeSendDevAssetUpdate(server, sourcePath, file, 'added'))
-      server.watcher.on('unlink', async file => maybeSendDevAssetUpdate(server, sourcePath, file, 'removed'))
+      server.watcher.on('change', async file => maybeSendDevAssetUpdate(server, sourcePath, vfsBase, file, 'changed'))
+      server.watcher.on('add', async file => maybeSendDevAssetUpdate(server, sourcePath, vfsBase, file, 'added'))
+      server.watcher.on('unlink', async file => maybeSendDevAssetUpdate(server, sourcePath, vfsBase, file, 'removed'))
     },
   }
 }
@@ -172,6 +190,7 @@ async function listFiles(directory: string): Promise<string[]> {
 async function maybeSendDevAssetUpdate(
   server: ViteDevServer,
   sourcePath: string,
+  vfsBase: string,
   file: string,
   type: 'added' | 'changed' | 'removed',
 ): Promise<void> {
@@ -181,7 +200,7 @@ async function maybeSendDevAssetUpdate(
 
   logPluginMessage(`Asset ${type}: ${relativePath}`, 'info')
   try {
-    const data = await createDevVfsUpdate(createDevVfsOptions(sourcePath), file, type)
+    const data = await createDevVfsUpdate(createDevVfsOptions(sourcePath, vfsBase), file, type)
     if (!data)
       return
     server.ws.send({

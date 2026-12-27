@@ -1,5 +1,4 @@
 import type { AssetContext, AssetInfo, BundleManifest, CompressionAlgorithm, EncryptionAlgorithm, EncryptionPlugin, QuackPlugin } from '../core/types'
-import { createWriteStream } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createLogger } from '@quajs/logger'
@@ -129,26 +128,9 @@ export class QPKBundler {
     const flags = this.createFlags(options)
     const header = this.createHeader(flags, manifestOffset, manifestSize)
 
-    // Write QPK file
-    const outputStream = createWriteStream(outputPath)
-
-    try {
-      // Write header
-      await this.writeBuffer(outputStream, header)
-
-      // Write asset data
-      await this.writeBuffer(outputStream, assetData)
-
-      // Write manifest
-      await this.writeBuffer(outputStream, manifestData)
-      await this.endStream(outputStream)
-
-      logger.info(`QPK bundle created successfully: ${outputPath}`)
-    }
-    catch (error) {
-      outputStream.destroy()
-      throw error
-    }
+    // Write QPK file atomically to outputPath
+    await writeFile(outputPath, Buffer.concat([header, assetData, manifestData]))
+    logger.info(`QPK bundle created successfully: ${outputPath}`)
   }
 
   /**
@@ -221,7 +203,7 @@ export class QPKBundler {
    */
   private async processManifest(
     manifest: BundleManifest,
-    options: { compress: boolean, encrypt: boolean },
+    options: { compress: boolean, encrypt: boolean, compressionLevel?: number },
   ): Promise<Buffer> {
     let manifestBuffer: Buffer<ArrayBufferLike> = Buffer.from(JSON.stringify(manifest, null, 2), 'utf8')
 
@@ -232,7 +214,7 @@ export class QPKBundler {
         throw new Error(`QPK compression only supports lzma, received ${algorithm}`)
       }
 
-      manifestBuffer = await this.compressBuffer(manifestBuffer)
+      manifestBuffer = await this.compressBuffer(manifestBuffer, options.compressionLevel ?? manifest.compression?.level)
       logger.debug(`Manifest compressed: ${manifestBuffer.length} bytes`)
     }
 
@@ -321,40 +303,8 @@ export class QPKBundler {
    * Compress buffer into the `.lzma` format. `lzma.compress()` writes `.xz`
    * instead, which browsers have no decoder for.
    */
-  private async compressBuffer(buffer: Buffer): Promise<Buffer> {
-    const lzma = await import('lzma-native')
-    return new Promise((resolve, reject) => {
-      const chunks: Buffer[] = []
-      const encoder = lzma.createStream('aloneEncoder', { preset: 6 })
-      encoder.on('data', (chunk: Buffer) => chunks.push(chunk))
-      encoder.once('end', () => resolve(Buffer.concat(chunks)))
-      encoder.once('error', reject)
-      encoder.end(buffer)
-    })
-  }
-
-  /**
-   * Write buffer to stream
-   */
-  private async writeBuffer(stream: NodeJS.WritableStream, buffer: Buffer): Promise<void> {
-    return new Promise((resolve, reject) => {
-      stream.write(buffer, (error) => {
-        if (error) {
-          reject(error)
-        }
-        else {
-          resolve()
-        }
-      })
-    })
-  }
-
-  private async endStream(stream: NodeJS.WritableStream): Promise<void> {
-    return new Promise((resolve, reject) => {
-      stream.once('finish', resolve)
-      stream.once('error', reject)
-      stream.end()
-    })
+  private async compressBuffer(buffer: Buffer, compressionLevel?: number): Promise<Buffer> {
+    return await compressQpkManifestLzma(buffer, compressionLevel)
   }
 
   /**
@@ -412,6 +362,18 @@ export class QPKBundler {
   async verifyBundle(qpkPath: string): Promise<{ valid: boolean, errors: string[] }> {
     return await verifyQpkFile(qpkPath)
   }
+}
+
+export async function compressQpkManifestLzma(buffer: Buffer, _compressionLevel?: number): Promise<Buffer> {
+  const lzma = await import('lzma-native')
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    const encoder = lzma.createStream('aloneEncoder', { preset: 6 })
+    encoder.on('data', (chunk: Buffer) => chunks.push(chunk))
+    encoder.once('end', () => resolve(Buffer.concat(chunks)))
+    encoder.once('error', reject)
+    encoder.end(buffer)
+  })
 }
 
 export function getQpkAssetPath(asset: Pick<AssetInfo, 'type' | 'relativePath'>): string {

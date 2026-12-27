@@ -1,9 +1,9 @@
-import type { HermesAotSdk } from './production/hermes-bytecode'
+import type { HermesAotSdk } from '../production/hermes-bytecode'
 import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
-import { compileHermesBytecode, hostRustTarget, verifyHermesAotSdk } from './production/hermes-bytecode'
-import { buildRunner } from './production/process'
+import { compileHermesBytecode, hostRustTarget, verifyHermesAotSdk } from '../production/hermes-bytecode'
+import { buildRunner } from '../production/process'
 
 /**
  * JavaScript engine of a Godot or Unity project. `hermes` is the default on every system, so games

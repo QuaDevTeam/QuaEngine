@@ -69,6 +69,22 @@ describe('quaScript formatter', () => {
     expect(applyQuaScriptTextEdits(source, edits)).toBe(once)
     expect(formatQuaScriptDocument(once).edits).toEqual([])
   })
+
+  it('preserves blank lines around standalone @Choice, choice sugar, and bare narration after decorators', () => {
+    const choiceThenDialogue = '@Choice("Stay")\n\nYuki: Hello\n'
+    expect(formatQuaScript(choiceThenDialogue)).toBe(choiceThenDialogue)
+
+    const actionThenChoice = '@SetBackground("hall.png")\n\n@Choice("Enter", node("enter"))\n'
+    expect(formatQuaScript(actionThenChoice)).toBe(actionThenChoice)
+    expect(lintQuaScriptSource(actionThenChoice).diagnostics).toEqual([])
+
+    const actionThenSugar = '@SaveToSlot("slot-1")\n\n- Enter -> enter\n'
+    expect(formatQuaScript(actionThenSugar)).toBe(actionThenSugar)
+    expect(lintQuaScriptSource(actionThenSugar).diagnostics).toEqual([])
+
+    const decoratedNarrationThenDialogue = '@SetBackground("station.png")\nRain folds over the station roof.\n\nYuki: Hello\n'
+    expect(formatQuaScript(decoratedNarrationThenDialogue)).toBe(decoratedNarrationThenDialogue)
+  })
 })
 
 describe('quaScript style lint', () => {

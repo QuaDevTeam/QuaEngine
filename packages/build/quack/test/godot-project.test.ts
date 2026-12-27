@@ -2,10 +2,10 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { assertGodotOutputPath, buildQuaProjectGodotWorkspace } from '../src/project-godot'
-import { normalizeGodotTarget } from '../src/project-godot-config'
-import { assertStandaloneRuntimeCode } from '../src/standalone-runtime-validation'
-import { assertQuackPluginReferencesTargetIsolation } from '../src/target-plugin-isolation'
+import { assertStandaloneRuntimeCode } from '../src/isolation/standalone-runtime-validation'
+import { assertQuackPluginReferencesTargetIsolation } from '../src/isolation/target-plugin-isolation'
+import { assertGodotOutputPath, buildQuaProjectGodotWorkspace } from '../src/project/godot'
+import { normalizeGodotTarget } from '../src/project/godot-config'
 
 describe('godot project packaging', () => {
   it('normalizes a portable desktop target and rejects incompatible configuration', () => {

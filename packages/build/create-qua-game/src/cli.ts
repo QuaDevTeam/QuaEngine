@@ -156,6 +156,10 @@ async function resolveInteractiveOptions(options: ParsedArgs): Promise<ResolvedO
     }
   }
 
+  if (!process.stdin.isTTY) {
+    throw new Error('Interactive prompts require a TTY. Re-run with --yes (-y) in non-interactive environments.')
+  }
+
   const rl = createInterface({
     input: process.stdin,
     output: process.stdout,

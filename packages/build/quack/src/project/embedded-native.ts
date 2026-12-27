@@ -1,20 +1,19 @@
-import type { NormalizedQuaProjectConfig } from './project'
-import { spawn } from 'node:child_process'
+import type { NormalizedQuaProjectConfig } from './config'
 import { randomUUID } from 'node:crypto'
 import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { createTargetCoreSelection } from '@quajs/native-contracts'
+import { QuackBundler } from '../core/bundler'
+import { emitQuaTargetBundleManifest } from '../isolation/target-bundle'
+import { AssetPipelinePlugin } from '../plugins/asset-pipeline'
+import { compileHermesBytecode, hostRustTarget, verifyHermesAotSdk } from '../production/hermes-bytecode'
+import { buildRunner } from '../production/process'
+import { readQpkSummary } from '../qpk-reader'
+import { WorkspaceManager } from '../workspace/workspace'
 import { hideLocalPaths } from './cargo-local-paths'
-import { QuackBundler } from './core/bundler'
-import { AssetPipelinePlugin } from './plugins/asset-pipeline'
-import { compileHermesBytecode, hostRustTarget, verifyHermesAotSdk } from './production/hermes-bytecode'
-import { buildRunner } from './production/process'
-import { createQuaProjectNativeAssetTarget } from './project'
-import { createNativeEmbeddedEntry } from './project-native-entry'
-import { buildSceneScriptBundle } from './project-scene-bundle'
-import { emitQuaTargetBundleManifest } from './project-target-bundle'
-import { readQpkSummary } from './qpk-reader'
-import { WorkspaceManager } from './workspace/workspace'
+import { createQuaProjectNativeAssetTarget } from './config'
+import { createNativeEmbeddedEntry } from './native-entry'
+import { buildSceneScriptBundle } from './scene-bundle'
 
 export async function buildEmbeddedNative(root: string, output: string, project: NormalizedQuaProjectConfig, options: {
   configPath?: string
@@ -37,18 +36,7 @@ export async function buildEmbeddedNative(root: string, output: string, project:
   await cp(resolve(root, icon), join(output, moduleIcon))
   const { sdkDir } = await verifyHermesAotSdk(root, [hostRustTarget()], process.env)
   const environment: NodeJS.ProcessEnv = { ...process.env, MACOSX_DEPLOYMENT_TARGET: '11.0', QUA_HERMES_AOT_SDK_DIR: sdkDir }
-  const run = (command: string, args: string[], env = environment) => new Promise<string>((resolvePromise, reject) => {
-    const child = spawn(command, args, { cwd: root, signal: options.signal, env, stdio: ['ignore', 'pipe', 'pipe'] })
-    let output = ''
-    child.stdout.on('data', (data) => {
-      output += data
-      if (output.length > 32 * 1024 * 1024)
-        child.kill()
-    })
-    child.stderr.on('data', data => options.onLog?.(String(data)))
-    child.on('error', reject)
-    child.on('close', code => code === 0 ? resolvePromise(output) : reject(new Error(`${command} exited ${code}: ${output.slice(-4000)}`)))
-  })
+  const run = buildRunner(root, environment, options.signal, options.onLog)
   const manifestPath = resolve(root, config.cargoManifest)
   const metadata = JSON.parse(await run('cargo', ['metadata', '--locked', '--no-deps', '--format-version', '1', '--manifest-path', manifestPath]))
   const sdk = join(metadata.workspace_root, 'sdk')
@@ -101,7 +89,7 @@ export async function buildEmbeddedNative(root: string, output: string, project:
   }
   const dependencies = await buildSceneScriptBundle({ root, artifactDir: output, outputDir: output, target: 'native', entry: createNativeEmbeddedEntry(resolve(root, config.embeddedEntry), bundles, { name: project.name, bundleId: project.bundleId, version: project.version }, native.layout), viteConfig: config.embeddedViteConfig ? resolve(root, config.embeddedViteConfig) : undefined })
   const script = join(output, 'runtime.js')
-  await compileHermesBytecode({ root, jsSourcePath: script, hbcOutputPath: join(output, 'runtime.hbc'), env: environment, run: buildRunner(root, environment, options.signal, options.onLog) })
+  await compileHermesBytecode({ root, jsSourcePath: script, hbcOutputPath: join(output, 'runtime.hbc'), env: environment, run })
   await rm(script)
   await emitQuaTargetBundleManifest({ artifactDir: output, expectedTarget: 'native', manifest: { schemaVersion: 1, platform: 'macos', profile: 'release', app: { bundleId: project.bundleId, version: project.version, buildNumber, icon: moduleIcon }, ...createTargetCoreSelection('native'), nativeRenderer: { ...host.renderer, capabilityIds: host.renderer.capabilities.map((value: { id: string }) => value.id) }, nativeRuntime: host.runtime, rendererEntries: [{ specifier: '@quajs/native-renderer/builtin', target: 'native' }], dependencies, projectGraphs: [{ id: 'native.embedded.post-bundle', kind: 'post-bundle', references: dependencies }] } })
   await writeFile(join(output, 'native-module.json'), `${JSON.stringify({ schemaVersion: 1, bundles, buildNumber })}\n`)

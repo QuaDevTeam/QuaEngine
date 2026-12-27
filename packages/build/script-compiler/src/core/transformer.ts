@@ -77,6 +77,7 @@ export class QuaScriptTransformer {
   private availableDecoratorMappings: DecoratorMapping
   private autoCollectDecorators: boolean
   private usedDecorators: Set<string> = new Set()
+  private fallbackDecorators: Set<string> = new Set()
   private usedRuntimeHelpers: Set<string> = new Set()
   private usedEngineHelpers: Set<string> = new Set()
   private handledDecoratorModules: Set<string> = new Set()
@@ -146,6 +147,7 @@ export class QuaScriptTransformer {
 
   transformSourceWithMap(source: string, filePath = 'input.ts'): QuaScriptTransformResult {
     this.usedDecorators.clear()
+    this.fallbackDecorators.clear()
     this.usedRuntimeHelpers.clear()
     this.usedEngineHelpers.clear()
     this.handledDecoratorModules.clear()
@@ -239,6 +241,7 @@ export class QuaScriptTransformer {
     filePath = 'input.qs',
   ): QuaScriptTransformResult {
     this.usedDecorators.clear()
+    this.fallbackDecorators.clear()
     this.usedRuntimeHelpers.clear()
     this.usedEngineHelpers.clear()
     this.handledDecoratorModules.clear()
@@ -806,18 +809,23 @@ export class QuaScriptTransformer {
     const unavailable = getObjectPropertyExpression(choiceOptions, 'unavailable')
     const presentation = getObjectPropertyExpression(choiceOptions, 'presentation')
     const optionMetadata = getObjectPropertyExpression(choiceOptions, 'metadata')
+    const hasTarget = !(t.isIdentifier(targetExpression) && targetExpression.name === 'undefined')
     const targetNodeId = this.createChoiceTargetNodeIdExpression(targetExpression, option)
     const metadataProperties: t.ObjectProperty[] = [
-      t.objectProperty(t.identifier('jumpTarget'), targetExpression),
-      t.objectProperty(t.identifier('storyGraph'), t.objectExpression([
-        t.objectProperty(t.identifier('edge'), t.objectExpression([
-          t.objectProperty(t.identifier('kind'), t.stringLiteral('choice')),
-          t.objectProperty(t.identifier('to'), targetNodeId),
-          ...(option.condition
-            ? [t.objectProperty(t.identifier('condition'), t.stringLiteral(option.condition))]
-            : []),
-        ])),
-      ])),
+      ...(hasTarget
+        ? [
+            t.objectProperty(t.identifier('jumpTarget'), targetExpression),
+            t.objectProperty(t.identifier('storyGraph'), t.objectExpression([
+              t.objectProperty(t.identifier('edge'), t.objectExpression([
+                t.objectProperty(t.identifier('kind'), t.stringLiteral('choice')),
+                t.objectProperty(t.identifier('to'), targetNodeId),
+                ...(option.condition
+                  ? [t.objectProperty(t.identifier('condition'), t.stringLiteral(option.condition))]
+                  : []),
+              ])),
+            ])),
+          ]
+        : []),
       ...(option.condition
         ? [t.objectProperty(t.identifier('condition'), t.stringLiteral(option.condition))]
         : []),
@@ -831,7 +839,7 @@ export class QuaScriptTransformer {
     return t.objectExpression([
       t.objectProperty(t.identifier('id'), idExpression),
       t.objectProperty(t.identifier('text'), textExpression),
-      t.objectProperty(t.identifier('target'), targetExpression),
+      ...(hasTarget ? [t.objectProperty(t.identifier('target'), targetExpression)] : []),
       t.objectProperty(t.identifier('enabled'), enabledExpression),
       ...(unavailable ? [t.objectProperty(t.identifier('unavailable'), unavailable)] : []),
       ...(presentation ? [t.objectProperty(t.identifier('presentation'), presentation)] : []),
@@ -860,10 +868,10 @@ export class QuaScriptTransformer {
   }
 
   private createChoiceTargetExpression(option: QuaScriptChoice['options'][number]): t.Expression {
+    if (option.target == null || (isBabelExpression(option.target) && t.isIdentifier(option.target, { name: 'undefined' }))) {
+      return t.identifier('undefined')
+    }
     if (option.source === 'decorator') {
-      if (!option.target) {
-        return t.objectExpression([t.objectProperty(t.identifier('kind'), t.stringLiteral('node')), t.objectProperty(t.identifier('id'), t.stringLiteral(option.id || this.createStaticChoiceId(option)))])
-      }
       return this.createLiteralExpression(option.target)
     }
     if (typeof option.target === 'string') {
@@ -988,6 +996,7 @@ export class QuaScriptTransformer {
         continue
       }
 
+      this.fallbackDecorators.add(decorator.name)
       const call = this.createDecoratorCall(decorator, mapping)
       statements.push(t.expressionStatement(t.awaitExpression(call)))
       if (isTerminatingEngineDecorator(decorator.name)) {
@@ -1085,7 +1094,7 @@ export class QuaScriptTransformer {
     if (typeof value === 'object') {
       return t.objectExpression(
         Object.entries(value as Record<string, unknown>).map(([key, item]) =>
-          t.objectProperty(t.identifier(key), this.createLiteralExpression(item)),
+          t.objectProperty(createObjectKey(key), this.createLiteralExpression(item)),
         ),
       )
     }
@@ -1261,7 +1270,7 @@ export class QuaScriptTransformer {
       if (!mapping || mapping.module === '@quajs/engine') {
         return
       }
-      if (this.handledDecoratorModules.has(mapping.module)) {
+      if (this.handledDecoratorModules.has(mapping.module) && !this.fallbackDecorators.has(decoratorName)) {
         return
       }
       if (this.isAlreadyImported(ast, mapping.module, mapping.function)) {

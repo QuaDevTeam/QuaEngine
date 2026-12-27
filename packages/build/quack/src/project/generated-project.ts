@@ -2,17 +2,17 @@ import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
-export async function assertGeneratedProjectPath(root: string, destination: string): Promise<void> {
+export async function assertGeneratedProjectPath(root: string, destination: string, label = 'Generated'): Promise<void> {
   root = await realpath(root)
   let ancestor = destination
   while (true) {
     try {
       const stat = await lstat(ancestor)
       if (ancestor === destination && stat.isSymbolicLink())
-        throw new Error('Generated output must not be a symbolic link.')
+        throw new Error(`${label} output must not be a symbolic link.`)
       const canonical = resolve(await realpath(ancestor), relative(ancestor, destination))
       if (canonical === root || root.startsWith(canonical + sep))
-        throw new Error('Generated output must not replace source directories or their parents.')
+        throw new Error(`${label} output must not replace source directories or their parents.`)
       return
     }
     catch (error) {

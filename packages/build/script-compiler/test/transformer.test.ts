@@ -1236,3 +1236,43 @@ A dynamic image.
   expect(code).toContain('expression: "smile"')
   expect(code).toContain('sceneId: "rain"')
 })
+
+it('compiles targetless choices, non-identifier object keys, and @SetAudioEffect synchronously with discovered compilers', () => {
+  const projectRoot = createTestProjectRootWithDependencies([
+    '@quajs/plugin-audio',
+    '@quajs/plugin-story-graph',
+  ])
+  const code = compileQuaScriptModuleToTs([
+    '@AudioChapter("ch01", { voiceMap: { "ch01:1": "voice/ch01-1.ogg" } })',
+    '@SetAudioEffect("bgm", { preset: "radio" })',
+    '@Node("intro", { "route-key": "alpha" })',
+    'Yuki: Hello!',
+    '@Choice("Stay")',
+    '- Wait quietly',
+  ].join('\n'), {
+    projectRoot,
+    moduleId: 'scenes/ch01.qs',
+  })
+
+  expect(code).toContain('"ch01:1": "voice/ch01-1.ogg"')
+  expect(code).toContain('"route-key": "alpha"')
+  expect(code).toContain('setAudioEffectWithEngine')
+  expect(code).toContain('playVoiceWithEngine(ctx.engine, "voice/ch01-1.ogg"')
+  expect(code).not.toContain('target: undefined')
+  expect(code).not.toContain('jumpTarget: undefined')
+  expect(code).not.toContain('target: {\n        kind: "node",\n        id: "stay"')
+
+  const declaration = extractQuaScriptStoryDeclaration([
+    '@Node("intro")',
+    'Yuki: Choose.',
+    '@Choice("Stay")',
+    '- Go -> script:scenes/ch02.qs#arrival',
+  ].join('\n'), { moduleId: 'scenes/ch01.qs' })
+  expect(declaration.choices[0]?.target).toBeUndefined()
+  expect(declaration.choices[1]?.target).toEqual({
+    kind: 'script',
+    moduleId: 'scenes/ch02.qs',
+    nodeId: 'arrival',
+  })
+  expect(declaration.edges).toHaveLength(1)
+})

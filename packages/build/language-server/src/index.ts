@@ -752,7 +752,7 @@ function isChoiceTargetContext(beforeCursor: string): boolean {
   }
 
   const target = trimmed.slice(arrowIndex + 2).trim()
-  return target.length === 0 || /^[#\w:.-]+$/.test(target)
+  return target.length === 0 || /^[#\w:./-]+$/.test(target)
 }
 
 function isImageAssetContext(beforeCursor: string): boolean {
@@ -799,10 +799,20 @@ function expandChoiceSugarLine(line: string): string | undefined {
   if (!text) {
     return undefined
   }
-  const target = targetSugarToHelper(rawTarget?.trim() || slugChoiceId(text))
+  const trimmedTarget = rawTarget?.trim()
   const condition = rawCondition?.trim()
+  const target = targetSugarToHelper(trimmedTarget || slugChoiceId(text))
   const options = condition ? `, { when: ${condition} }` : ''
   return `${indent}@Choice('${escapeSingleQuoted(text)}', ${target}${options})`
+}
+
+function slugChoiceId(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    || 'choice'
 }
 
 function targetSugarToHelper(target: string): string {
@@ -852,15 +862,6 @@ function splitHashTarget(
   }
 
   return { id, fragment }
-}
-
-function slugChoiceId(text: string): string {
-  return text
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    || 'choice'
 }
 
 function escapeSingleQuoted(value: string): string {

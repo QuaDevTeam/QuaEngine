@@ -83,13 +83,40 @@ function runSharedSteps(steps: readonly AudioSharedStep[], sound: Sound, seed: n
   }))
 }
 
+export function buildAtempoFilters(tempo: number): string[] {
+  if (!Number.isFinite(tempo) || tempo <= 0)
+    throw new RangeError(`Invalid tempo factor: ${tempo}`)
+  const stages: number[] = []
+  let remaining = tempo
+  while (remaining < 0.52) {
+    const stage = Math.max(0.55, Math.sqrt(remaining))
+    stages.push(stage)
+    remaining /= stage
+  }
+  while (remaining > 1.95) {
+    const stage = Math.min(1.85, Math.sqrt(remaining))
+    stages.push(stage)
+    remaining /= stage
+  }
+  stages.push(Math.min(2.0, Math.max(0.5, remaining)))
+  return stages.map(value => `atempo=${value.toFixed(8)}`)
+}
+
 async function runFfmpegSteps(steps: readonly FfmpegStep[], sound: Sound, { ffmpegBinary, file }: AudioStepEnvironment): Promise<Sound> {
   const pcm = pcmFormat(sound.channels)
   const filters = steps.flatMap((step) => {
     if (step.type === 'ffmpeg')
       return [step.filter]
+    if (Math.abs(step.semitones) < 1e-9)
+      return ['anull']
     const ratio = 2 ** (step.semitones / 12)
-    return [`asetrate=${Math.round(AUDIO_EFFECT_SAMPLE_RATE * ratio)}`, `aresample=${AUDIO_EFFECT_SAMPLE_RATE}`, `atempo=${1 / ratio}`]
+    const shiftedRate = Math.max(1, Math.round(AUDIO_EFFECT_SAMPLE_RATE * ratio))
+    const tempo = AUDIO_EFFECT_SAMPLE_RATE / shiftedRate
+    return [
+      `asetrate=${shiftedRate}`,
+      `aresample=${AUDIO_EFFECT_SAMPLE_RATE}:resampler=swr:filter_size=64:phase_shift=10:cutoff=0.96`,
+      ...buildAtempoFilters(tempo),
+    ]
   })
   return {
     ...sound,

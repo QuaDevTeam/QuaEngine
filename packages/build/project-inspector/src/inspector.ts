@@ -33,6 +33,7 @@ class QuaProjectInspectorImpl implements QuaProjectInspector {
   private index: StoryIndex | undefined
   private options: QuaProjectInspectorOptions
   private snapshot: QuaProjectInspectorSnapshot
+  private refreshGeneration = 0
 
   constructor(options: QuaProjectInspectorOptions) {
     this.options = options
@@ -116,12 +117,18 @@ class QuaProjectInspectorImpl implements QuaProjectInspector {
   }
 
   async refresh(options: Partial<QuaProjectInspectorOptions> = {}): Promise<QuaProjectInspectorSnapshot> {
-    this.options = {
+    const generation = ++this.refreshGeneration
+    const nextOptions: QuaProjectInspectorOptions = {
       ...this.options,
       ...options,
     }
-    this.index = await buildProjectIndex(this.options)
-    this.snapshot = createSnapshot(this.index)
+    this.options = nextOptions
+    const nextIndex = await buildProjectIndex(nextOptions)
+    if (generation !== this.refreshGeneration) {
+      return this.snapshot
+    }
+    this.index = nextIndex
+    this.snapshot = createSnapshot(nextIndex)
     return this.snapshot
   }
 }

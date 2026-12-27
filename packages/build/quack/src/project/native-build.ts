@@ -1,5 +1,5 @@
-import type { AssetBundleTarget } from './core/types'
-import type { QuaProjectNativePlatform } from './project'
+import type { AssetBundleTarget } from '../core/types'
+import type { QuaProjectNativePlatform } from './config'
 
 /** Resolve against the artifact OS, including cross-built mobile targets. */
 export function nativeAssetTargetForPlatform(target: AssetBundleTarget | undefined, platform: QuaProjectNativePlatform) {

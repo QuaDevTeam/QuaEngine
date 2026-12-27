@@ -2,6 +2,7 @@ import type { AssetContext, AssetInfo, BundleManifest, QuackPlugin } from '../co
 import { createWriteStream } from 'node:fs'
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { createLogger } from '@quajs/logger'
 import yauzl from 'yauzl'
 import { ZipFile } from 'yazl'
@@ -24,33 +25,24 @@ export class ZipBundler {
     manifest: BundleManifest,
     outputPath: string,
   ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      logger.info(`Creating ZIP bundle: ${outputPath}`)
+    logger.info(`Creating ZIP bundle: ${outputPath}`)
 
-      const zip = new ZipFile()
+    const zip = new ZipFile()
 
-      // Add manifest first
-      const manifestJson = JSON.stringify(manifest, null, 2)
-      zip.addBuffer(Buffer.from(manifestJson, 'utf8'), 'manifest.json', {
-        mtime: new Date(),
-        compress: true,
-      })
-
-      // Process assets in batches to avoid memory issues
-      this.processAssetsBatch(assets, zip)
-        .then(() => {
-          // Finalize the ZIP
-          zip.outputStream.pipe(createWriteStream(outputPath))
-            .on('error', reject)
-            .on('close', () => {
-              logger.info(`ZIP bundle created successfully: ${outputPath}`)
-              resolve()
-            })
-
-          zip.end()
-        })
-        .catch(reject)
+    // Add manifest first
+    const manifestJson = JSON.stringify(manifest, null, 2)
+    zip.addBuffer(Buffer.from(manifestJson, 'utf8'), 'manifest.json', {
+      mtime: new Date(),
+      compress: true,
     })
+
+    // Process assets in batches to avoid memory issues
+    await this.processAssetsBatch(assets, zip)
+
+    const writePromise = pipeline(zip.outputStream, createWriteStream(outputPath))
+    zip.end()
+    await writePromise
+    logger.info(`ZIP bundle created successfully: ${outputPath}`)
   }
 
   /**
@@ -148,10 +140,26 @@ export class ZipBundler {
 
         let manifest: BundleManifest | null = null
         let extractedCount = 0
+        let settled = false
+        const closeZip = () => {
+          try {
+            zipfile.close()
+          }
+          catch {}
+        }
+        const fail = (error: unknown) => {
+          if (settled)
+            return
+          settled = true
+          closeZip()
+          reject(error)
+        }
 
         zipfile.readEntry()
 
         zipfile.on('entry', (entry: any) => {
+          if (settled)
+            return
           if (/\/$/.test(entry.fileName)) {
             // Directory entry
             zipfile.readEntry()
@@ -161,21 +169,19 @@ export class ZipBundler {
           // Extract file
           zipfile.openReadStream(entry, (err: Error | null, readStream: any) => {
             if (err) {
-              reject(err)
+              fail(err)
               return
             }
 
             const outputPath = join(outputDir, entry.fileName)
 
-            // Ensure directory exists
-            mkdir(dirname(outputPath), { recursive: true }).then(() => {
-              const writeStream = createWriteStream(outputPath)
-              readStream.pipe(writeStream)
-
-              writeStream.on('close', async () => {
+            mkdir(dirname(outputPath), { recursive: true })
+              .then(() => pipeline(readStream, createWriteStream(outputPath)))
+              .then(async () => {
+                if (settled)
+                  return
                 extractedCount++
 
-                // If this is the manifest, parse it
                 if (entry.fileName === 'manifest.json') {
                   try {
                     const manifestContent = await readFile(outputPath, 'utf8')
@@ -188,13 +194,15 @@ export class ZipBundler {
 
                 zipfile.readEntry()
               })
-
-              writeStream.on('error', reject)
-            }).catch(reject)
+              .catch(fail)
           })
         })
 
         zipfile.on('end', () => {
+          if (settled)
+            return
+          settled = true
+          closeZip()
           logger.info(`Extracted ${extractedCount} files from ZIP bundle`)
 
           if (!manifest) {
@@ -205,7 +213,7 @@ export class ZipBundler {
           resolve(manifest)
         })
 
-        zipfile.on('error', reject)
+        zipfile.on('error', fail)
       })
     })
   }
@@ -223,27 +231,52 @@ export class ZipBundler {
           return
         }
 
+        let settled = false
+        const closeZip = () => {
+          try {
+            zipfile.close()
+          }
+          catch {}
+        }
+        const fail = (error: unknown) => {
+          if (settled)
+            return
+          settled = true
+          closeZip()
+          reject(error)
+        }
+
         zipfile.on('entry', (entry: any) => {
+          if (settled)
+            return
           if (!paths.has(entry.fileName)) {
             zipfile.readEntry()
             return
           }
           zipfile.openReadStream(entry, (streamError: Error | null, readStream: any) => {
             if (streamError) {
-              reject(streamError)
+              fail(streamError)
               return
             }
             const chunks: Buffer[] = []
             readStream.on('data', (chunk: Buffer) => chunks.push(chunk))
-            readStream.on('error', reject)
+            readStream.on('error', fail)
             readStream.on('end', () => {
+              if (settled)
+                return
               contents.set(entry.fileName, Buffer.concat(chunks))
               zipfile.readEntry()
             })
           })
         })
-        zipfile.on('end', () => resolve(contents))
-        zipfile.on('error', reject)
+        zipfile.on('end', () => {
+          if (settled)
+            return
+          settled = true
+          closeZip()
+          resolve(contents)
+        })
+        zipfile.on('error', fail)
 
         zipfile.readEntry()
       })
@@ -263,18 +296,39 @@ export class ZipBundler {
           return
         }
 
+        let settled = false
+        const closeZip = () => {
+          try {
+            zipfile.close()
+          }
+          catch {}
+        }
+        const fail = (error: unknown) => {
+          if (settled)
+            return
+          settled = true
+          closeZip()
+          reject(error)
+        }
+
         zipfile.readEntry()
 
         zipfile.on('entry', (entry: any) => {
+          if (settled)
+            return
           entries.push(entry.fileName)
           zipfile.readEntry()
         })
 
         zipfile.on('end', () => {
+          if (settled)
+            return
+          settled = true
+          closeZip()
           resolve(entries)
         })
 
-        zipfile.on('error', reject)
+        zipfile.on('error', fail)
       })
     })
   }

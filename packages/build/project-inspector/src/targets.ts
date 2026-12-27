@@ -115,10 +115,13 @@ export function targetAtPosition(source: string, position: { character: number, 
 }
 
 function collectLineTargetCandidates(line: string, candidates: Array<{ end: number, start: number, target: StoryTargetData }>): void {
-  const sugar = /^\s*-\s+(?:\S.*?|[\t\v\f \xA0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF])->\s*([#\w:.-]+)/.exec(line)
+  const sugar = /^\s*-\s+(?:\S.*?|[\t\v\f \xA0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF])->\s*([#\w:./-]+)/.exec(line)
   if (sugar?.[1]) {
-    const start = line.indexOf(sugar[1])
-    candidates.push({ start, end: start + sugar[1].length, target: normalizeTargetSugar(sugar[1]) })
+    const arrowIndex = line.indexOf('->')
+    const start = line.indexOf(sugar[1], arrowIndex >= 0 ? arrowIndex + 2 : 0)
+    if (start >= 0) {
+      candidates.push({ start, end: start + sugar[1].length, target: normalizeTargetSugar(sugar[1]) })
+    }
   }
 
   const helperPattern = /\b(node|label|scene|script|checkpoint)\(\s*(['"])(.*?)\2/g

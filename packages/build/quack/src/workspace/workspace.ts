@@ -33,9 +33,9 @@ export class WorkspaceManager {
   /**
    * Load workspace configuration from file
    */
-  async loadConfig(configPath?: string | WorkspaceConfig, options: { projectConfig?: string | false } = {}): Promise<WorkspaceConfig> {
+  async loadConfig(configPath?: string | WorkspaceConfig | { workspace?: WorkspaceConfig, workspaceConfig?: WorkspaceConfig }, options: { projectConfig?: string | false } = {}): Promise<WorkspaceConfig> {
     if (configPath && typeof configPath === 'object') {
-      const config = await this.validateAndNormalizeConfig(configPath)
+      const config = await this.validateAndNormalizeConfig(unwrapWorkspaceConfig(configPath))
       this.config = await this.applyProjectConfig(config, options.projectConfig)
       return this.config
     }
@@ -52,11 +52,11 @@ export class WorkspaceManager {
 
       if (configFile.endsWith('.json')) {
         const content = await readFile(configFile, 'utf8')
-        config = JSON.parse(content)
+        config = unwrapWorkspaceConfig(JSON.parse(content))
       }
       else {
         const configModule = await importProjectModule(resolve(configFile))
-        config = (configModule.default ?? configModule) as unknown as WorkspaceConfig
+        config = unwrapWorkspaceConfig(configModule.default ?? configModule)
       }
 
       // Validate and normalize configuration
@@ -197,6 +197,8 @@ export class WorkspaceManager {
       compatibility: normalizeCompatibility(bundle.compatibility ?? workspaceConfig.globalSettings?.compatibility, `Bundle "${bundle.name}"`),
       assetTargets: bundle.assetTargets || [],
       assetTarget: bundle.assetTarget,
+      solidAudio: bundle.solidAudio ?? workspaceConfig.globalSettings?.solidAudio,
+      qualixVideo: bundle.qualixVideo ?? workspaceConfig.globalSettings?.qualixVideo,
     }
   }
 
@@ -282,10 +284,14 @@ export class WorkspaceManager {
     const bundles = [...this.config.bundles]
     const sorted: BundleDefinition[] = []
     const visited = new Set<string>()
+    const visiting = new Set<string>()
 
     const visit = (bundleName: string) => {
       if (visited.has(bundleName)) {
         return
+      }
+      if (visiting.has(bundleName)) {
+        throw new Error(`Circular dependency detected involving bundle "${bundleName}"`)
       }
 
       const bundle = bundles.find(b => b.name === bundleName)
@@ -293,9 +299,15 @@ export class WorkspaceManager {
         return
       }
 
-      // Visit dependencies first
-      for (const dep of bundle.dependencies || []) {
-        visit(dep)
+      visiting.add(bundleName)
+      try {
+        // Visit dependencies first
+        for (const dep of bundle.dependencies || []) {
+          visit(dep)
+        }
+      }
+      finally {
+        visiting.delete(bundleName)
       }
 
       visited.add(bundleName)
@@ -341,6 +353,8 @@ export class WorkspaceManager {
       },
       assetTargets: bundle.assetTargets || [],
       assetTarget: bundle.assetTarget,
+      solidAudio: bundle.solidAudio ?? this.config.globalSettings?.solidAudio,
+      qualixVideo: bundle.qualixVideo ?? this.config.globalSettings?.qualixVideo,
       versioning: this.config.globalSettings?.versioning,
       plugins: [],
       ignore: [],
@@ -426,6 +440,25 @@ export class WorkspaceManager {
       output: './dist',
     }
   }
+}
+
+function unwrapWorkspaceConfig(raw: unknown): WorkspaceConfig {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const record = raw as Record<string, unknown>
+    if (!Array.isArray(record.bundles)) {
+      if (record.workspace && typeof record.workspace === 'object') {
+        return unwrapWorkspaceConfig(record.workspace)
+      }
+      if (record.workspaceConfig && typeof record.workspaceConfig === 'object') {
+        return unwrapWorkspaceConfig(record.workspaceConfig)
+      }
+    }
+    return {
+      ...(record as unknown as WorkspaceConfig),
+      ...(Array.isArray(record.bundles) ? { bundles: record.bundles.map(bundle => ({ ...(bundle as BundleDefinition) })) } : {}),
+    }
+  }
+  return raw as WorkspaceConfig
 }
 
 function normalizeCompatibility(

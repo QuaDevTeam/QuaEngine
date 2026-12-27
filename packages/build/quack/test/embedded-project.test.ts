@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
-import { buildQuaProjectEmbeddedModule } from '../src/project-embedded'
+import { buildQuaProjectEmbeddedModule } from '../src/project/embedded'
 
 const run = promisify(execFile)
 const keepFixture = process.env.QUA_KEEP_EMBEDDED_FIXTURE === '1'

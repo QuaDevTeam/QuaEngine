@@ -28,6 +28,11 @@ interface DecoratorSource {
   text: string
 }
 
+interface ParsedDecorator extends QuaScriptDecorator {
+  firstStringArgInnerRange?: SourceRange
+  firstStringArgRawInner?: string
+}
+
 interface TemplateScanResult {
   diagnostics: Array<{
     code: string
@@ -173,9 +178,9 @@ export class QuaScriptParser {
   private parseStep(): Omit<QuaScriptStep, 'source'> | null {
     const { decorators, shouldCreateSeparateAction } = this.parseDecorators()
     if (decorators.length === 1 && ['GotoScene', 'PushScene', 'PopScene'].includes(decorators[0].name)) {
-      return { uuid: uuidv4(), type: 'action', content: { type: 'action', decorators }, range: decorators[0].range }
+      const actionRange = createDecoratorGroupRange(decorators)
+      return { uuid: uuidv4(), type: 'action', content: { type: 'action', decorators, range: actionRange }, range: actionRange }
     }
-    this.skipNonContentLines()
 
     const decoratorChoice = this.createChoiceBlockFromDecorators(decorators)
     if (decoratorChoice) {
@@ -186,6 +191,22 @@ export class QuaScriptParser {
         range: decoratorChoice.range,
       }
     }
+
+    if (decorators.length > 0 && shouldCreateSeparateAction) {
+      const actionRange = createDecoratorGroupRange(decorators)
+      return {
+        uuid: uuidv4(),
+        type: 'action',
+        content: {
+          type: 'action',
+          decorators,
+          range: actionRange,
+        },
+        range: actionRange,
+      }
+    }
+
+    this.skipNonContentLines()
 
     const choice = this.parseChoiceBlock()
     if (choice) {
@@ -201,20 +222,6 @@ export class QuaScriptParser {
     const dialogue = line ? this.parseDialogueLine(line) || this.parseNarrationLine(line) : null
     if (dialogue) {
       this.advance()
-
-      if (decorators.length > 0 && shouldCreateSeparateAction) {
-        this.position--
-        return {
-          uuid: uuidv4(),
-          type: 'action',
-          content: {
-            type: 'action',
-            decorators,
-            range: decorators[0]?.range,
-          },
-          range: decorators[0]?.range,
-        }
-      }
 
       const dialogueLine = line!
       const templateScan = scanTemplateText(dialogue.text)
@@ -261,15 +268,16 @@ export class QuaScriptParser {
     }
 
     if (decorators.length > 0) {
+      const actionRange = createDecoratorGroupRange(decorators)
       return {
         uuid: uuidv4(),
         type: 'action',
         content: {
           type: 'action',
           decorators,
-          range: decorators[0]?.range,
+          range: actionRange,
         },
-        range: decorators[0]?.range,
+        range: actionRange,
       }
     }
 
@@ -301,7 +309,8 @@ export class QuaScriptParser {
       })
     }
 
-    const options = choiceDecorators.map((decorator, index): QuaScriptChoice['options'][number] => {
+    const options = choiceDecorators.map((rawDecorator, index): QuaScriptChoice['options'][number] => {
+      const decorator = rawDecorator as ParsedDecorator
       const rawText = decorator.args[0]
       if (typeof rawText !== 'string') {
         this.diagnostics.push({
@@ -323,14 +332,28 @@ export class QuaScriptParser {
           source: 'quascript/parser',
         })
       })
+      const innerRange = decorator.firstStringArgInnerRange
+      const rawInnerScan = innerRange && decorator.firstStringArgRawInner !== undefined
+        ? scanTemplateText(decorator.firstStringArgRawInner)
+        : undefined
+      const templateExpressionRanges = innerRange && rawInnerScan && rawInnerScan.expressionRanges.length === templateScan.expressions.length
+        ? rawInnerScan.expressionRanges.map(expressionRange =>
+            rangeFromOffsets(
+              this.lineStarts,
+              innerRange.start.offset + expressionRange.start,
+              innerRange.start.offset + expressionRange.end,
+            ),
+          )
+        : []
       return {
         id: getDecoratorChoiceId(decorator.args[2]) || getChoiceTargetId(decorator.args[1]) || this.slugChoiceId(text),
         text,
-        textRange: decorator.argsRange || decorator.range!,
+        textRange: innerRange || decorator.argsRange || decorator.range!,
+        argsRange: decorator.argsRange,
         target: decorator.args[1],
         options: decorator.args[2],
         templateExpressions: templateScan.expressions,
-        templateExpressionRanges: [],
+        templateExpressionRanges,
         range: decorator.range,
         source: 'decorator',
       }
@@ -384,11 +407,11 @@ export class QuaScriptParser {
     const body = rawBody.trim()
     const bodyOffset = line.offset + 2 + bodyLeading
     const arrow = splitTopLevelArrow(body)
-    const conditionSplit = arrow.after
+    const conditionSplit = arrow.after !== undefined
       ? splitTopLevelKeyword(arrow.after.trim(), 'if')
-      : splitTopLevelKeyword(arrow.before.trim(), 'if')
-    const textSource = arrow.after ? arrow.before : conditionSplit.before
-    const targetSource = arrow.after ? conditionSplit.before : undefined
+      : splitTopLevelKeyword(arrow.before.trim(), 'if', true)
+    const textSource = arrow.after !== undefined ? arrow.before : conditionSplit.before
+    const targetSource = arrow.after !== undefined ? conditionSplit.before : undefined
     const condition = conditionSplit.after
     const text = textSource.trim()
     if (!text) {
@@ -402,7 +425,7 @@ export class QuaScriptParser {
       return null
     }
 
-    const target = targetSource?.trim()
+    const target = targetSource?.trim() || undefined
     const id = target || this.slugChoiceId(text)
     const textRange = createTrimmedRange(this.lineStarts, textSource, bodyOffset)
     const templateScan = scanTemplateText(text)
@@ -517,12 +540,18 @@ export class QuaScriptParser {
     const argsString = source.text.slice(openLocal + 1, closeLocal)
     const argsStart = this.decoratorLocalOffsetToSourceOffset(source, openLocal + 1)
     const argsEnd = this.decoratorLocalOffsetToSourceOffset(source, closeLocal)
-    return {
+    const parsedArgs = this.parseDecoratorArgs(argsString, source, openLocal + 1)
+    const result: ParsedDecorator = {
       name,
-      args: this.parseDecoratorArgs(argsString, source),
+      args: parsedArgs.values,
       argsRange: rangeFromOffsets(this.lineStarts, argsStart, argsEnd),
       range: source.range,
     }
+    if (parsedArgs.firstStringArgInnerRange) {
+      result.firstStringArgInnerRange = parsedArgs.firstStringArgInnerRange
+      result.firstStringArgRawInner = parsedArgs.firstStringArgRawInner
+    }
+    return result
   }
 
   private decoratorLocalOffsetToSourceOffset(source: DecoratorSource, localOffset: number): number {
@@ -567,21 +596,46 @@ export class QuaScriptParser {
     return rangeFromOffsets(this.lineStarts, start, end)
   }
 
-  private parseDecoratorArgs(argsString: string, line: Pick<ParsedLine, 'range'>): QuaScriptDecoratorValue[] {
+  private parseDecoratorArgs(
+    argsString: string,
+    source: DecoratorSource,
+    argsLocalOffset: number,
+  ): {
+    firstStringArgInnerRange?: SourceRange
+    firstStringArgRawInner?: string
+    values: QuaScriptDecoratorValue[]
+  } {
     if (!argsString.trim()) {
-      return []
+      return { values: [] }
     }
 
+    const wrapperPrefix = '__quaDecorator__('
     try {
-      const parsed = parse(`__quaDecorator__(${argsString})`, {
+      const parsed = parse(`${wrapperPrefix}${argsString})`, {
         sourceType: 'module',
         plugins: ['typescript', 'jsx'],
       })
       const statement = parsed.program.body[0]
       if (statement?.type === 'ExpressionStatement' && statement.expression.type === 'CallExpression') {
         const values: QuaScriptDecoratorValue[] = []
-        statement.expression.arguments.forEach((argument) => {
+        let firstStringArgInnerRange: SourceRange | undefined
+        let firstStringArgRawInner: string | undefined
+        statement.expression.arguments.forEach((argument, argIndex) => {
           if (t.isExpression(argument)) {
+            if (
+              argIndex === 0
+              && t.isStringLiteral(argument)
+              && typeof argument.start === 'number'
+              && typeof argument.end === 'number'
+              && argument.end - argument.start >= 2
+            ) {
+              const innerLocalStart = argsLocalOffset + (argument.start - wrapperPrefix.length) + 1
+              const innerLocalEnd = argsLocalOffset + (argument.end - wrapperPrefix.length) - 1
+              const innerSourceStart = this.decoratorLocalOffsetToSourceOffset(source, innerLocalStart)
+              const innerSourceEnd = this.decoratorLocalOffsetToSourceOffset(source, innerLocalEnd)
+              firstStringArgInnerRange = rangeFromOffsets(this.lineStarts, innerSourceStart, innerSourceEnd)
+              firstStringArgRawInner = source.text.slice(innerLocalStart, innerLocalEnd)
+            }
             values.push(this.convertExpressionValue(argument))
             return
           }
@@ -589,33 +643,37 @@ export class QuaScriptParser {
           this.diagnostics.push({
             code: 'QS_PARSE_UNSUPPORTED_DECORATOR_ARGUMENT',
             message: 'Unsupported TypeScript decorator argument syntax.',
-            range: line.range,
+            range: source.range,
             severity: 'error',
             source: 'quascript/parser',
           })
         })
-        return values
+        return {
+          firstStringArgInnerRange,
+          firstStringArgRawInner,
+          values,
+        }
       }
     }
     catch (error) {
       this.diagnostics.push({
         code: 'QS_PARSE_INVALID_TYPESCRIPT_DECORATOR_ARGUMENTS',
         message: `Invalid TypeScript decorator arguments: ${error instanceof Error ? error.message : String(error)}`,
-        range: line.range,
+        range: source.range,
         severity: 'error',
         source: 'quascript/parser',
       })
-      return []
+      return { values: [] }
     }
 
     this.diagnostics.push({
       code: 'QS_PARSE_INVALID_TYPESCRIPT_DECORATOR_ARGUMENTS',
       message: 'Invalid TypeScript decorator arguments.',
-      range: line.range,
+      range: source.range,
       severity: 'error',
       source: 'quascript/parser',
     })
-    return []
+    return { values: [] }
   }
 
   private convertExpressionValue(node: t.Expression): QuaScriptDecoratorValue {
@@ -796,13 +854,39 @@ function createTrimmedRange(lineStarts: readonly number[], source: string, sourc
   return rangeFromOffsets(lineStarts, start, end)
 }
 
+function createDecoratorGroupRange(decorators: readonly QuaScriptDecorator[]): SourceRange | undefined {
+  const start = decorators[0]?.range?.start
+  const end = decorators[decorators.length - 1]?.range?.end
+  return start && end ? { start, end } : decorators[0]?.range
+}
+
 function findBalancedExpressionEnd(source: string, start: number): number {
-  let depth = 0
-  let quote: '"' | '\'' | '`' | null = null
+  const stack: Array<'(' | '[' | '{' | '${' | '`'> = []
+  let quote: '"' | '\'' | null = null
   let escaped = false
 
   for (let index = start; index < source.length; index++) {
     const char = source[index]
+
+    if (stack.at(-1) === '`') {
+      if (escaped) {
+        escaped = false
+        continue
+      }
+      if (char === '\\') {
+        escaped = true
+        continue
+      }
+      if (char === '$' && source[index + 1] === '{') {
+        stack.push('${')
+        index++
+        continue
+      }
+      if (char === '`') {
+        stack.pop()
+      }
+      continue
+    }
 
     if (quote) {
       if (escaped) {
@@ -819,28 +903,68 @@ function findBalancedExpressionEnd(source: string, start: number): number {
       continue
     }
 
-    if (char === '"' || char === '\'' || char === '`') {
+    if (char === '/' && source[index + 1] === '/') {
+      const newline = source.indexOf('\n', index + 2)
+      if (newline === -1) {
+        return -1
+      }
+      index = newline
+      continue
+    }
+
+    if (char === '/' && source[index + 1] === '*') {
+      const closeComment = source.indexOf('*/', index + 2)
+      if (closeComment === -1) {
+        return -1
+      }
+      index = closeComment + 1
+      continue
+    }
+
+    if (char === '"' || char === '\'') {
       quote = char
       continue
     }
 
-    if (char === '{' || char === '(' || char === '[') {
-      depth++
+    if (char === '`') {
+      stack.push('`')
       continue
     }
-    if (char === '}' || char === ')' || char === ']') {
-      if (char === '}' && depth === 0) {
+
+    if (char === '{' || char === '(' || char === '[') {
+      stack.push(char)
+      continue
+    }
+
+    if (char === '}') {
+      if (stack.length === 0) {
         return index
       }
-      depth = Math.max(0, depth - 1)
+      if (stack.at(-1) === '{' || stack.at(-1) === '${') {
+        stack.pop()
+      }
+      continue
+    }
+
+    if (char === ')' && stack.at(-1) === '(') {
+      stack.pop()
+      continue
+    }
+
+    if (char === ']' && stack.at(-1) === '[') {
+      stack.pop()
     }
   }
 
   return -1
 }
 
-function splitTopLevelKeyword(source: string, keyword: string): { before: string, after?: string, index?: number } {
-  const index = findTopLevelKeyword(source, keyword)
+function splitTopLevelKeyword(
+  source: string,
+  keyword: string,
+  fromEnd = false,
+): { before: string, after?: string, index?: number } {
+  const index = findTopLevelKeyword(source, keyword, fromEnd)
   if (index === -1) {
     return { before: source }
   }
@@ -851,7 +975,8 @@ function splitTopLevelKeyword(source: string, keyword: string): { before: string
   }
 }
 
-function findTopLevelKeyword(source: string, keyword: string): number {
+function findTopLevelKeyword(source: string, keyword: string, fromEnd = false): number {
+  let matchedIndex = -1
   for (const item of scanTopLevel(source)) {
     if (
       item.char === keyword[0]
@@ -859,10 +984,13 @@ function findTopLevelKeyword(source: string, keyword: string): number {
       && isKeywordBoundary(source[item.index - 1])
       && isKeywordBoundary(source[item.index + keyword.length])
     ) {
-      return item.index
+      if (!fromEnd) {
+        return item.index
+      }
+      matchedIndex = item.index
     }
   }
-  return -1
+  return matchedIndex
 }
 
 function splitTopLevelArrow(source: string): { before: string, after?: string, index?: number } {
@@ -904,11 +1032,33 @@ function needsMoreDecoratorSource(source: string): boolean {
 
 function findWrapperClose(source: string, start: number, open: string, close: string): number {
   let depth = 0
-  let quote: '"' | '\'' | '`' | null = null
+  const templateStack: Array<'${' | '`'> = []
+  let quote: '"' | '\'' | null = null
   let escaped = false
 
   for (let index = start; index < source.length; index++) {
     const char = source[index]
+
+    if (templateStack.at(-1) === '`') {
+      if (escaped) {
+        escaped = false
+        continue
+      }
+      if (char === '\\') {
+        escaped = true
+        continue
+      }
+      if (char === '$' && source[index + 1] === '{') {
+        templateStack.push('${')
+        index++
+        continue
+      }
+      if (char === '`') {
+        templateStack.pop()
+      }
+      continue
+    }
+
     if (quote) {
       if (escaped) {
         escaped = false
@@ -923,10 +1073,46 @@ function findWrapperClose(source: string, start: number, open: string, close: st
       }
       continue
     }
-    if (char === '"' || char === '\'' || char === '`') {
+
+    if (char === '/' && source[index + 1] === '/') {
+      const newline = source.indexOf('\n', index + 2)
+      if (newline === -1) {
+        return -1
+      }
+      index = newline
+      continue
+    }
+
+    if (char === '/' && source[index + 1] === '*') {
+      const closeComment = source.indexOf('*/', index + 2)
+      if (closeComment === -1) {
+        return -1
+      }
+      index = closeComment + 1
+      continue
+    }
+
+    if (char === '"' || char === '\'') {
       quote = char
       continue
     }
+
+    if (char === '`') {
+      templateStack.push('`')
+      continue
+    }
+
+    if (templateStack.at(-1) === '${') {
+      if (char === '{') {
+        templateStack.push('${')
+        continue
+      }
+      if (char === '}') {
+        templateStack.pop()
+        continue
+      }
+    }
+
     if (char === open) {
       depth++
     }
@@ -942,12 +1128,32 @@ function findWrapperClose(source: string, start: number, open: string, close: st
 
 function scanTopLevel(source: string): Array<{ char: string, index: number }> {
   const result: Array<{ char: string, index: number }> = []
-  const stack: string[] = []
-  let quote: '"' | '\'' | '`' | null = null
+  const stack: Array<'(' | '[' | '{' | '${' | '`'> = []
+  let quote: '"' | '\'' | null = null
   let escaped = false
 
   for (let index = 0; index < source.length; index++) {
     const char = source[index]
+
+    if (stack.at(-1) === '`') {
+      if (escaped) {
+        escaped = false
+        continue
+      }
+      if (char === '\\') {
+        escaped = true
+        continue
+      }
+      if (char === '$' && source[index + 1] === '{') {
+        stack.push('${')
+        index++
+        continue
+      }
+      if (char === '`') {
+        stack.pop()
+      }
+      continue
+    }
 
     if (quote) {
       if (escaped) {
@@ -964,8 +1170,24 @@ function scanTopLevel(source: string): Array<{ char: string, index: number }> {
       continue
     }
 
-    if (char === '"' || char === '\'' || char === '`') {
-      quote = char
+    if (char === '"' || char === '\'') {
+      if (stack.length > 0 || hasClosingStringQuote(source, index, char)) {
+        quote = char
+        continue
+      }
+    }
+
+    if (char === '`') {
+      stack.push('`')
+      continue
+    }
+
+    if (stack.length > 0 && char === '/' && source[index + 1] === '*') {
+      const closeComment = source.indexOf('*/', index + 2)
+      if (closeComment === -1) {
+        break
+      }
+      index = closeComment + 1
       continue
     }
 
@@ -984,6 +1206,25 @@ function scanTopLevel(source: string): Array<{ char: string, index: number }> {
   }
 
   return result
+}
+
+function hasClosingStringQuote(source: string, openIndex: number, quoteChar: '"' | '\''): boolean {
+  let escaped = false
+  for (let index = openIndex + 1; index < source.length; index++) {
+    const char = source[index]
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (char === '\\') {
+      escaped = true
+      continue
+    }
+    if (char === quoteChar) {
+      return true
+    }
+  }
+  return false
 }
 
 function isKeywordBoundary(char: string | undefined): boolean {

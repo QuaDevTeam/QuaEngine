@@ -1,4 +1,4 @@
-import type { QuaNativeDistributionPlatform } from '../project-native-distribution'
+import type { QuaNativeDistributionPlatform } from '../project/native-distribution'
 import type { BuildRunner } from './process'
 import { createHash } from 'node:crypto'
 import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'

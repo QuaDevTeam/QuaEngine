@@ -51,8 +51,7 @@
     "@quajs/logger": "workspace:*",
     "@quajs/plugin-discovery": "workspace:*",
     "@quajs/quack": "workspace:*",
-    "@quajs/script-compiler": "workspace:*",
-    "@quajs/utils": "workspace:*"
+    "@quajs/script-compiler": "workspace:*"
   },
   "devDependencies": {}
 }

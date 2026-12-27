@@ -151,6 +151,7 @@ export interface QuaScriptChoiceDefinition {
   id?: string
   text: string
   textRange: SourceRange
+  argsRange?: SourceRange
   target?: QuaScriptDecoratorValue
   options?: QuaScriptDecoratorValue
   condition?: string

@@ -19,8 +19,9 @@ const commonJsFile = ${JSON.stringify(commonJsFile)};
 const packages = new Set();
 const cache = new Map();
 async function packageName(id) {
-  if (!isAbsolute(id)) return;
-  let dir = dirname(id.split('?')[0]);
+  const cleanId = id.replace(/^\\0+/, '').split(/[?#]/, 1)[0];
+  if (!isAbsolute(cleanId)) return;
+  let dir = dirname(cleanId);
   const visited = [];
   let name;
   while (dir !== dirname(dir)) {

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { hideLocalPaths } from '../src/cargo-local-paths'
+import { hideLocalPaths } from '../src/project/cargo-local-paths'
 
 describe('hideLocalPaths', () => {
   const manifest = resolve('/work/engine/native/Cargo.toml')
