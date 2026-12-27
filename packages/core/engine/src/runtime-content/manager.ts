@@ -87,6 +87,7 @@ interface ActivationRollbackState {
 interface ActivateRecordOptions {
   /** Rebind runtime handlers without keeping the state their setup writes. */
   discardStateWrites?: boolean
+  ensuringStack?: ReadonlySet<string>
 }
 
 /** Runtime control state that belongs to the running session, not to a story snapshot. */
@@ -137,6 +138,7 @@ export class RuntimeContentManager {
   private readonly scripts = new Map<string, RuntimeScriptModuleRecord>()
   private readonly loadedScriptModules = new Map<string, RuntimeLoadedScriptModule>()
   private readonly activations = new Map<string, Promise<RuntimePackageStateRecord>>()
+  private readonly activatingBody = new Set<string>()
   private readonly pluginOwners = new Map<string, string>()
   private readonly sceneOwners = new Map<string, string>()
   private readonly inFlightEnsures = new Map<string, Promise<void>>()
@@ -186,8 +188,8 @@ export class RuntimeContentManager {
     let locks: string[] = []
     let settle: (() => void) | undefined
     let mountedError: RuntimePackageMountedError | undefined
-    const rejectMounted = (packageId: string, message: string) => {
-      mountedError = new RuntimePackageMountedError(packageId, message)
+    const rejectMounted = (packageId: string, message: string, pending?: Promise<void>) => {
+      mountedError = new RuntimePackageMountedError(packageId, message, pending)
       return mountedError
     }
     const release = () => {
@@ -200,8 +202,9 @@ export class RuntimeContentManager {
       if (expectedId && expectedId !== manifest.id)
         throw new Error(`Runtime package loader resolved "${expectedId}" to package "${manifest.id}".`)
       const keys = [`id:${manifest.id}`, `bundle:${bundle.bundleName}`]
-      if (keys.some(key => this.pendingMounts.has(key)))
-        throw rejectMounted(manifest.id, `Runtime package "${manifest.id}" is already being mounted.`)
+      const blockingMount = keys.map(key => this.pendingMounts.get(key)).find(Boolean)
+      if (blockingMount)
+        throw rejectMounted(manifest.id, `Runtime package "${manifest.id}" is already being mounted.`, blockingMount)
       locks = keys
       const mounting = new Promise<void>((resolve) => {
         settle = resolve
@@ -316,7 +319,9 @@ export class RuntimeContentManager {
 
     try {
       if (manifest.localePack) {
-        await this.ensureRuntimePackages(manifest.dependencies || [])
+        await this.ensureRuntimePackages(manifest.dependencies || [], {
+          ensuringStack: new Set([...(options as { ensuringStack?: ReadonlySet<string> }).ensuringStack || [], manifest.id]),
+        })
       }
     }
     catch (error) {
@@ -365,7 +370,7 @@ export class RuntimeContentManager {
     release()
     if (!shouldStayDormant) {
       try {
-        return await this.activateRuntimePackage(manifest.id)
+        return await this.activateRuntimePackage(manifest.id, (options as { ensuringStack?: ReadonlySet<string> }).ensuringStack)
       }
       catch (error) {
         await this.unloadRuntimePackage(manifest.id, { force: true }).catch(() => {})
@@ -375,9 +380,9 @@ export class RuntimeContentManager {
     return { ...record.state }
   }
 
-  async activateRuntimePackage(packageId: string): Promise<RuntimePackageStateRecord> {
+  async activateRuntimePackage(packageId: string, ensuringStack?: ReadonlySet<string>): Promise<RuntimePackageStateRecord> {
     const record = this.requirePackage(packageId)
-    if (record.state.state === 'active') {
+    if (record.state.state === 'active' || this.activatingBody.has(packageId)) {
       record.state = { ...record.state, lastAccessedAt: Date.now() }
       return { ...record.state }
     }
@@ -394,11 +399,14 @@ export class RuntimeContentManager {
     }
 
     this.assertCompatibleRuntimePackage(record.bundle, record.manifest)
+    if (ensuringStack?.has(packageId)) {
+      throw new Error(`Runtime package dependency cycle detected while activating "${packageId}".`)
+    }
     const active = this.activations.get(packageId)
     if (active)
       return await active
     this.assertNoDependencyCycle(packageId)
-    return await this.trackActivation(record)
+    return await this.trackActivation(record, { ensuringStack })
   }
 
   private async trackActivation(record: LoadedRuntimePackage, options?: ActivateRecordOptions): Promise<RuntimePackageStateRecord> {
@@ -430,20 +438,27 @@ export class RuntimeContentManager {
   private async activateRecord(record: LoadedRuntimePackage, options: ActivateRecordOptions = {}): Promise<RuntimePackageStateRecord> {
     const packageId = record.manifest.id
     let rollback: ActivationRollbackState | undefined
+    const nextStack = new Set([...(options.ensuringStack || []), packageId])
     try {
-      await this.ensureRuntimePackages(record.manifest.dependencies || [])
+      await this.ensureRuntimePackages(record.manifest.dependencies || [], { ensuringStack: nextStack })
       this.assertStillActivating(record)
       const activation = rollback = this.createActivationRollbackState(record)
       const { journal } = activation
 
-      await this.engine.withRuntimePackageContext(packageId, async (engine) => {
-        const scopedEngine = engine as RuntimePackageScopedEngine
-        await this.activateEnginePlugins(record, scopedEngine)
-        await this.activateSceneFactories(record, scopedEngine)
-        await this.activateUiSurfaces(record)
-        await this.applyStoryGraphDeltas(record, engine)
-        await this.applyStoreMigrations(record, engine, journal)
-      }, journal)
+      this.activatingBody.add(packageId)
+      try {
+        await this.engine.withRuntimePackageContext(packageId, async (engine) => {
+          const scopedEngine = engine as RuntimePackageScopedEngine
+          await this.activateEnginePlugins(record, scopedEngine)
+          await this.activateSceneFactories(record, scopedEngine)
+          await this.activateUiSurfaces(record)
+          await this.applyStoryGraphDeltas(record, engine)
+          await this.applyStoreMigrations(record, engine, journal)
+        }, journal)
+      }
+      finally {
+        this.activatingBody.delete(packageId)
+      }
       this.assertStillActivating(record)
 
       const now = Date.now()
@@ -604,7 +619,7 @@ export class RuntimeContentManager {
       await this.teardownPackageRuntimeHandlers(nextRecord, { preserveViewOnUpgrade: false }).catch(() => {})
       this.removeRegisteredPackageScripts(packageId, nextBundle.bundleName)
       if (previousBundleKey !== nextBundleKey) {
-        await this.engine.getAssets().unloadDynamicBundle(nextBundleKey).catch(() => {})
+        await this.engine.getAssets().unloadDynamicBundle(nextBundleKey, { promotePrevious: true }).catch(() => {})
       }
       teardownJournal.revert()
       this.packages.set(packageId, existing)
@@ -929,7 +944,7 @@ export class RuntimeContentManager {
    */
   async ensureRuntimePackages(
     packageIds: readonly string[],
-    options: { suspendIfIncompatible?: boolean } = {},
+    options: { suspendIfIncompatible?: boolean, ensuringStack?: ReadonlySet<string> } = {},
   ): Promise<void> {
     const ids = unique(packageIds)
     if (ids.length === 0) {
@@ -940,8 +955,11 @@ export class RuntimeContentManager {
 
   private async ensureSingleRuntimePackage(
     packageId: string,
-    options: { suspendIfIncompatible?: boolean },
+    options: { suspendIfIncompatible?: boolean, ensuringStack?: ReadonlySet<string> },
   ): Promise<void> {
+    if (this.activatingBody.has(packageId)) {
+      return
+    }
     const record = this.packages.get(packageId)
     if (record?.state.state === 'active') {
       record.state = { ...record.state, lastAccessedAt: Date.now() }
@@ -952,6 +970,9 @@ export class RuntimeContentManager {
         return
       }
       throw new Error(`Required runtime package "${packageId}" is currently ${record.state.state}.`)
+    }
+    if (options.ensuringStack?.has(packageId)) {
+      throw new Error(`Runtime package dependency cycle detected while activating "${packageId}".`)
     }
     const existingPromise = this.inFlightEnsures.get(packageId)
     if (existingPromise) {
@@ -964,7 +985,7 @@ export class RuntimeContentManager {
         await this.pendingMounts.get(`id:${packageId}`)
       const current = this.packages.get(packageId)
       if (current && current.state.state !== 'unloaded') {
-        await this.activateRuntimePackage(packageId)
+        await this.activateRuntimePackage(packageId, options.ensuringStack)
         return
       }
       if (await this.loadRequiredPackageFromRegistry(packageId, options)) {
@@ -1831,7 +1852,7 @@ export class RuntimeContentManager {
 
   private async loadRequiredPackageFromRegistry(
     packageId: string,
-    options: { suspendIfIncompatible?: boolean } = {},
+    options: { suspendIfIncompatible?: boolean, ensuringStack?: ReadonlySet<string> } = {},
   ): Promise<boolean> {
     if (!this.registry) {
       return false
@@ -1849,10 +1870,14 @@ export class RuntimeContentManager {
     const entry = normalizeRegistryEntry(resolved)
     const { loaded } = await this.loadRegistryEntry({
       ...entry,
-      options: { ...entry.options, suspendIfIncompatible: options.suspendIfIncompatible ?? entry.options?.suspendIfIncompatible },
+      options: {
+        ...entry.options,
+        suspendIfIncompatible: options.suspendIfIncompatible ?? entry.options?.suspendIfIncompatible,
+        ...(options.ensuringStack ? { ensuringStack: options.ensuringStack } : {}),
+      } as RuntimePackageLoadOptions,
     }, packageId)
     if (!loaded)
-      await this.activateRuntimePackage(packageId)
+      await this.activateRuntimePackage(packageId, options.ensuringStack)
     const state = this.packages.get(packageId)?.state.state
     return state === 'active' || Boolean(options.suspendIfIncompatible && (state === 'disabled' || state === 'incompatible-suspended'))
   }
@@ -1868,10 +1893,15 @@ export class RuntimeContentManager {
         if (!(error instanceof RuntimePackageMountedError))
           throw error
         const { packageId } = error
-        await this.pendingMounts.get(`id:${packageId}`)
+        const pending = error.pending ?? this.pendingMounts.get(`id:${packageId}`)
+        if (pending) {
+          await pending
+        }
         const state = this.packages.get(packageId)?.state.state
         if (state && state !== 'unloaded')
           return { packageId, loaded: false }
+        if (!pending)
+          throw error
         // The other attempt failed, so this one is needed after all.
       }
     }
@@ -1972,7 +2002,7 @@ function createDirectiveKey(effect: 'disable' | 'enable', directive: { targetKin
 }
 
 class RuntimePackageMountedError extends Error {
-  constructor(readonly packageId: string, message: string) {
+  constructor(readonly packageId: string, message: string, readonly pending?: Promise<void>) {
     super(message)
   }
 }

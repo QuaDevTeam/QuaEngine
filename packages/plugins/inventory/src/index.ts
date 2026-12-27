@@ -47,10 +47,12 @@ interface InventoryProfileRuntime {
 
 interface InventoryRuntimeState {
   defaultProfileId: string
+  activeProfileId?: string
   revision: number
   categories: Map<string, InventoryCategoryDefinition>
   items: Map<string, InventoryItemDefinition>
   profiles: Map<string, InventoryProfileRuntime>
+  loadingProfiles: Map<string, Promise<InventoryProfileRuntime>>
 }
 
 interface InventoryDeveloperSettings {
@@ -176,6 +178,28 @@ export class InventoryPlugin extends BaseEnginePlugin {
     }
   }
 
+  override async onAfterJump(ctx: EngineContext): Promise<void> {
+    const runtimeState = getInventoryRuntimeState(ctx.engine)
+    if (runtimeState) {
+      await rebuildInventoryViewProjection(ctx.engine, runtimeState)
+    }
+  }
+
+  override async onAfterRollback(ctx: EngineContext): Promise<void> {
+    const runtimeState = getInventoryRuntimeState(ctx.engine)
+    if (runtimeState) {
+      await rebuildInventoryViewProjection(ctx.engine, runtimeState)
+    }
+  }
+
+  override async onAfterLoad(): Promise<void> {
+    const engine = this.getEngine()
+    const runtimeState = getInventoryRuntimeState(engine)
+    if (runtimeState) {
+      await rebuildInventoryViewProjection(engine, runtimeState)
+    }
+  }
+
   override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
     // Another version, or a later activation, registers its own definitions. A stopped package keeps them.
     const reason = ctx.runtimePackage?.reason
@@ -245,6 +269,7 @@ export function getInventoryProjection(
   const runtimeState = getInventoryRuntimeState(engine)
   const viewProjection = engine.getPluginProjection<InventoryViewProjection>(INVENTORY_PLUGIN_ID)
   const profileId = trimNonEmpty(options.profileId)
+    || runtimeState?.activeProfileId
     || viewProjection?.profileId
     || runtimeState?.defaultProfileId
     || DEFAULT_PROFILE_ID
@@ -255,6 +280,7 @@ export function getInventoryProjection(
 export function getInventoryProfile(engine: QuaEngineInterface, profileId?: string): InventoryProfileState {
   const runtimeState = getInventoryRuntimeState(engine)
   const resolvedProfileId = trimNonEmpty(profileId)
+    || runtimeState?.activeProfileId
     || engine.getPluginProjection<InventoryViewProjection>(INVENTORY_PLUGIN_ID)?.profileId
     || runtimeState?.defaultProfileId
     || DEFAULT_PROFILE_ID
@@ -568,10 +594,16 @@ async function rebuildInventoryViewProjection(
   profileId?: string,
   preInitStore?: QuaStore,
 ): Promise<void> {
-  const resolvedProfileId = trimNonEmpty(profileId)
-    || engine.getPluginProjection<InventoryViewProjection>(INVENTORY_PLUGIN_ID)?.profileId
+  const explicitProfileId = trimNonEmpty(profileId)
+  if (explicitProfileId) {
+    runtimeState.activeProfileId = explicitProfileId
+  }
+  const resolvedProfileId = explicitProfileId
+    || runtimeState.activeProfileId
     || runtimeState.defaultProfileId
-  runtimeState.revision += 1
+  runtimeState.activeProfileId = resolvedProfileId
+  const currentRevision = engine.getPluginProjection<InventoryViewProjection>(INVENTORY_PLUGIN_ID)?.revision || 0
+  runtimeState.revision = Math.max(runtimeState.revision, currentRevision) + 1
   const projection: InventoryViewProjection = {
     revision: runtimeState.revision,
     profileId: resolvedProfileId,
@@ -632,12 +664,15 @@ function getOrCreateInventoryRuntimeState(engine: QuaEngineInterface, defaultPro
   if (existing) {
     return existing
   }
+  const resolvedDefault = trimNonEmpty(defaultProfileId) || DEFAULT_PROFILE_ID
   const created: InventoryRuntimeState = {
-    defaultProfileId: trimNonEmpty(defaultProfileId) || DEFAULT_PROFILE_ID,
+    defaultProfileId: resolvedDefault,
+    activeProfileId: resolvedDefault,
     revision: 0,
     categories: new Map(),
     items: new Map(),
     profiles: new Map(),
+    loadingProfiles: new Map(),
   }
   inventoryRuntimeState.set(key, created)
   return created
@@ -660,62 +695,78 @@ async function ensureInventoryProfile(
   runtimeState: InventoryRuntimeState,
   profileId: string,
 ): Promise<InventoryProfileRuntime> {
-  const resolvedProfileId = trimNonEmpty(profileId) || runtimeState.defaultProfileId
+  const resolvedProfileId = trimNonEmpty(profileId) || runtimeState.activeProfileId || runtimeState.defaultProfileId
   const cached = runtimeState.profiles.get(resolvedProfileId)
   if (cached && (!cached.unreadable || cached.changedWhileUnreadable)) {
     return cached
   }
-
-  const engineStore = engine.getStore() as unknown as {
-    getSerializer: () => unknown
-    getStorageManager: () => Promise<unknown>
+  const inFlight = runtimeState.loadingProfiles.get(resolvedProfileId)
+  if (inFlight) {
+    return await inFlight
   }
-  const storageManager = await engineStore.getStorageManager()
-  const snapshotId = `${INVENTORY_PROFILE_STORE_PREFIX}${resolvedProfileId}`
-  const store = new QuaStore(snapshotId, {
-    state: {
-      profile: createEmptyInventoryProfile(resolvedProfileId),
-    } satisfies InventoryProfileStoreState,
-    mutations: {
-      setProfile(state: QuaState, payload: InventoryProfileState) {
-        ;(state as InventoryProfileStoreState).profile = cloneInventoryProfileState(payload)
+
+  const loadPromise = (async (): Promise<InventoryProfileRuntime> => {
+    const engineStore = engine.getStore() as unknown as {
+      getSerializer: () => unknown
+      getStorageManager: () => Promise<unknown>
+    }
+    const storageManager = await engineStore.getStorageManager()
+    const snapshotId = `${INVENTORY_PROFILE_STORE_PREFIX}${resolvedProfileId}`
+    const store = new QuaStore(snapshotId, {
+      state: {
+        profile: createEmptyInventoryProfile(resolvedProfileId),
+      } satisfies InventoryProfileStoreState,
+      mutations: {
+        setProfile(state: QuaState, payload: InventoryProfileState) {
+          ;(state as InventoryProfileStoreState).profile = cloneInventoryProfileState(payload)
+        },
       },
-    },
-    serializer: engineStore.getSerializer() as any,
-    storageManager,
-  } as any)
+      serializer: engineStore.getSerializer() as any,
+      storageManager,
+    } as any)
 
-  let unreadable = false
+    let unreadable = false
+    try {
+      await store.restoreIfExists(snapshotId, { force: true })
+      if (!isInventoryProfileStoreState(store.getState())) {
+        throw new Error(`Saved inventory profile "${resolvedProfileId}" has an unknown format.`)
+      }
+    }
+    catch (error) {
+      unreadable = true
+      if (!cached) {
+        await engine.reportError(error, {
+          source: 'plugin',
+          severity: 'warning',
+          message: `Could not read inventory profile "${resolvedProfileId}". New progress is kept in memory only, so the saved profile is not overwritten.`,
+          phase: 'inventory:profile-read',
+        })
+      }
+    }
+
+    const rawProfile = !unreadable && isInventoryProfileStoreState(store.getState())
+      ? store.getState().profile
+      : createEmptyInventoryProfile(resolvedProfileId)
+    const runtime: InventoryProfileRuntime = {
+      store,
+      snapshotId,
+      state: normalizeInventoryProfileState(rawProfile, resolvedProfileId),
+      unreadable,
+    }
+    applyInventoryProfileState(runtime, runtime.state)
+    runtimeState.profiles.set(resolvedProfileId, runtime)
+    return runtime
+  })()
+
+  runtimeState.loadingProfiles.set(resolvedProfileId, loadPromise)
   try {
-    await store.restoreIfExists(snapshotId, { force: true })
-    if (!isInventoryProfileStoreState(store.getState())) {
-      throw new Error(`Saved inventory profile "${resolvedProfileId}" has an unknown format.`)
+    return await loadPromise
+  }
+  finally {
+    if (runtimeState.loadingProfiles.get(resolvedProfileId) === loadPromise) {
+      runtimeState.loadingProfiles.delete(resolvedProfileId)
     }
   }
-  catch (error) {
-    unreadable = true
-    if (!cached) {
-      await engine.reportError(error, {
-        source: 'plugin',
-        severity: 'warning',
-        message: `Could not read inventory profile "${resolvedProfileId}". New progress is kept in memory only, so the saved profile is not overwritten.`,
-        phase: 'inventory:profile-read',
-      })
-    }
-  }
-
-  const rawProfile = !unreadable && isInventoryProfileStoreState(store.getState())
-    ? store.getState().profile
-    : createEmptyInventoryProfile(resolvedProfileId)
-  const runtime: InventoryProfileRuntime = {
-    store,
-    snapshotId,
-    state: normalizeInventoryProfileState(rawProfile, resolvedProfileId),
-    unreadable,
-  }
-  applyInventoryProfileState(runtime, runtime.state)
-  runtimeState.profiles.set(resolvedProfileId, runtime)
-  return runtime
 }
 
 async function persistInventoryProfile(profile: InventoryProfileRuntime): Promise<void> {

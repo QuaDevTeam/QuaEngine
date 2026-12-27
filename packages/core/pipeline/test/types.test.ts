@@ -22,7 +22,7 @@ import {
 describe('exports and Types', () => {
   describe('version export', () => {
     it('should export version string', () => {
-      expect(version).toBe('0.1.0')
+      expect(version).toBe('0.2.1')
       expect(typeof version).toBe('string')
     })
   })

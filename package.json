@@ -71,7 +71,8 @@
     "deps:test": "node --test scripts/dependency-report.test.mjs"
   },
   "workspaces": [
-    "ai/*",
+    "demo",
+    "examples/*",
     "packages/build/*",
     "packages/core/*",
     "packages/editor/*",
@@ -81,10 +82,10 @@
     "packages/qualix",
     "packages/quaui",
     "packages/platform/*",
-    "packages/render/*",
-    "packages/utils/*",
     "packages/plugins/*",
-    "packages/services/*"
+    "packages/render/*",
+    "packages/services/*",
+    "packages/utils/*"
   ],
   "devDependencies": {
     "@antfu/eslint-config": "^9.0.0",

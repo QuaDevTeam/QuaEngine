@@ -93,7 +93,7 @@ export function createSpriteVitePlugin(options: SpriteVitePluginOptions = {}): P
             return
           }
 
-          sendJsonBuffer(res, Buffer.from(asset.content || new Uint8Array()))
+          sendAssetBuffer(res, Buffer.from(asset.content || new Uint8Array()), asset.mimeType)
         }
         catch (error) {
           sendError(res, 500, error instanceof Error ? error.message : String(error))
@@ -275,9 +275,9 @@ function sendJson(res: any, data: unknown): void {
   res.end(JSON.stringify(data))
 }
 
-function sendJsonBuffer(res: any, data: Buffer): void {
+function sendAssetBuffer(res: any, data: Buffer, mimeType = 'application/octet-stream'): void {
   res.statusCode = 200
-  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Content-Type', mimeType)
   res.setHeader('Cache-Control', 'no-cache')
   res.end(data)
 }

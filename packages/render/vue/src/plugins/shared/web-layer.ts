@@ -18,10 +18,19 @@ function createWebDomLayerContext(renderer: QuaRendererContext, doc: Document, l
   }
 }
 
+export type ResolvedVueWebLayer = QuaWebDomRendererLayer | {
+  layer: QuaWebDomRendererLayer | undefined
+  destroy?: () => void | Promise<void>
+}
+
+function isDirectWebLayer(value: ResolvedVueWebLayer): value is QuaWebDomRendererLayer {
+  return typeof (value as QuaWebDomRendererLayer).render === 'function'
+}
+
 export function createVueWebLayerHostComponent(
   name: string,
   className: string,
-  resolveWebLayer: ((options?: any) => QuaWebDomRendererLayer | undefined) | undefined,
+  resolveWebLayer: ((options?: any) => ResolvedVueWebLayer | undefined) | undefined,
   defaultLayer?: QuaWebDomRendererLayer,
 ) {
   return defineComponent({
@@ -46,6 +55,7 @@ export function createVueWebLayerHostComponent(
       const host = ref<HTMLElement>()
       let currentNode: Node | undefined
       let ownedLayer: QuaWebDomRendererLayer | undefined
+      let ownedDestroy: (() => void | Promise<void>) | undefined
       const layerAssets = new WebLayerAssets(() => renderer?.assets.value)
 
       const getWebLayer = (): QuaWebDomRendererLayer | undefined => {
@@ -56,7 +66,16 @@ export function createVueWebLayerHostComponent(
           return defaultLayer
         }
         if (!ownedLayer) {
-          ownedLayer = resolveWebLayer?.({ plane: props.plane, driver: props.driver })
+          const resolved = resolveWebLayer?.({ plane: props.plane, driver: props.driver })
+          if (resolved) {
+            if (isDirectWebLayer(resolved)) {
+              ownedLayer = resolved
+            }
+            else {
+              ownedLayer = resolved.layer
+              ownedDestroy = resolved.destroy
+            }
+          }
         }
         return ownedLayer
       }
@@ -114,6 +133,9 @@ export function createVueWebLayerHostComponent(
       onBeforeUnmount(() => {
         layerAssets.release()
         disposeCurrent()
+        void ownedDestroy?.()
+        ownedDestroy = undefined
+        ownedLayer = undefined
       })
 
       return () => h('div', {

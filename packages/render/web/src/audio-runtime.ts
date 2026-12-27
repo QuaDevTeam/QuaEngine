@@ -43,6 +43,7 @@ const MAX_VOICE_IDLE_CACHE_BYTES = 8 * 1024 * 1024
 const MAX_MUSIC_BUFFER_CACHE_BYTES = 32 * 1024 * 1024
 const MAX_SOLID_BANK_CACHE_BYTES = 16 * 1024 * 1024
 const STREAMING_QAA_THRESHOLD_SECONDS = 15
+const DEFAULT_VOICE_INTERRUPT_FADE_MS = 100
 
 interface StreamPlaybackSession {
   stream: QuaAudioWebStream
@@ -103,6 +104,8 @@ interface SlotRuntime {
   awaitingFirstStart?: boolean
   /** Playback already reported as finished; it must not restart before the engine drops it. */
   finishedSignature?: string
+  /** Track id already interrupted/retired on this slot; suppresses duplicate ENDED on a lagging stopping view. */
+  finishedTrackId?: string
   /** Content identity of the loaded media, when the asset source provides one. */
   mediaIdentity?: string
   staleMedia?: boolean
@@ -116,6 +119,11 @@ interface GainFade {
   to: number
   startAt: number
   endAt: number
+}
+
+interface RetiringAudioChain {
+  endAt: number
+  stopImmediately: () => void
 }
 
 interface BusRuntime {
@@ -170,6 +178,7 @@ export class WebAudioAudioRuntime {
   private readonly solidBankCache = new Map<string, Promise<Uint8Array>>()
   private readonly solidBankResolved = new Map<string, Uint8Array>()
   private readonly busSignatures = new Map<AudioBusId, string>()
+  private readonly retiringChains = new Set<RetiringAudioChain>()
   private effectLoader?: AudioEffectLoader
   private roomImpulse?: { space: string, buffer: AudioBuffer }
   private projection = createInitialAudioProjection()
@@ -260,6 +269,7 @@ export class WebAudioAudioRuntime {
     }
 
     const context = this.ensureContext()
+    this.pruneElapsedRetiringChains(context.currentTime)
     const unlockedNow = this.unlockIfRunning(context)
     this.projection = cloneAudioProjection(nextProjection || createInitialAudioProjection())
     this.syncListener(context, this.projection.listener)
@@ -319,16 +329,27 @@ export class WebAudioAudioRuntime {
     return false
   }
 
-  interruptVoice(reason = 'user-advance'): AudioTrackEventPayload[] {
+  interruptVoice(reason = 'user-advance', fadeOutMs?: number): AudioTrackEventPayload[] {
     const slot = this.singleSlots.voice
     const currentTrack = slot?.currentTrack
     if (!slot || !currentTrack || currentTrack.interruptible === false) {
       return []
     }
+    if (slot.stopReason === 'stopped' || currentTrack.state === 'stopping') {
+      return []
+    }
 
     const payload = this.createTrackPayload(currentTrack, reason)
-    this.stopSlot(slot, 0, reason, true)
-    slot.finishedSignature = this.createControlSignature(currentTrack)
+    const finishedSignature = this.createControlSignature(currentTrack)
+    const resolvedFadeMs = this.resolveSlotRetireFadeMs(slot, fadeOutMs)
+    if (!this.destroyed && resolvedFadeMs > 0 && slot.startedAt !== undefined && (slot.source || slot.streamSession)) {
+      this.retirePlayingSlotWithFade(slot, resolvedFadeMs)
+    }
+    else {
+      this.stopSlot(slot, 0, reason, true)
+    }
+    slot.finishedSignature = finishedSignature
+    slot.finishedTrackId = currentTrack.id
     return [payload]
   }
 
@@ -350,6 +371,10 @@ export class WebAudioAudioRuntime {
 
   async destroy(): Promise<void> {
     this.destroyed = true
+    for (const retiring of [...this.retiringChains]) {
+      retiring.stopImmediately()
+    }
+    this.retiringChains.clear()
     for (const slot of this.getAllSlots()) {
       this.stopSlot(slot, 0, 'destroy', true)
     }
@@ -429,8 +454,15 @@ export class WebAudioAudioRuntime {
     this.singleSlots[kind] = slot
 
     if (!projection || projection.state === 'stopped') {
-      this.stopSlot(slot, projection?.fadeOutMs ?? 0, 'stopped', true)
+      const fadeMs = this.resolveActiveOrRemainingFadeMs(slot, projection?.fadeOutMs)
+      if (!this.destroyed && fadeMs > 0 && slot.startedAt !== undefined && (slot.source || slot.streamSession)) {
+        this.retirePlayingSlotWithFade(slot, fadeMs)
+      }
+      else {
+        this.stopSlot(slot, 0, 'stopped', true)
+      }
       slot.finishedSignature = undefined
+      slot.finishedTrackId = undefined
       return undefined
     }
 
@@ -473,10 +505,15 @@ export class WebAudioAudioRuntime {
   private syncSlotProjection(projection: AudioTrackProjection, slot: SlotRuntime): Promise<void> | undefined {
     const targetPackageKey = createTargetPackageKey(this.resolveTrackTargetPackageIds(projection))
     const controlSignature = this.createControlSignature(projection)
+    const alreadyRetiredTrack = slot.finishedTrackId !== undefined && slot.finishedTrackId === projection.id
     if (slot.finishedSignature !== undefined) {
       if (slot.finishedSignature === controlSignature)
         return undefined
+      if (alreadyRetiredTrack && projection.state === 'stopping' && !slot.source && !slot.streamSession) {
+        return undefined
+      }
       slot.finishedSignature = undefined
+      slot.finishedTrackId = undefined
     }
 
     const previousTrack = slot.currentTrack
@@ -542,7 +579,15 @@ export class WebAudioAudioRuntime {
       const pausedEffects = resumingPausedTrack ? slot.effects : undefined
       if (pausedEffects)
         slot.effects = undefined
-      this.stopSlot(slot, 0, 'replaced', true)
+      const replaceFadeMs = !resumingPausedTrack
+        ? this.resolveActiveOrRemainingFadeMs(slot)
+        : 0
+      if (!this.destroyed && replaceFadeMs > 0 && slot.startedAt !== undefined && (slot.source || slot.streamSession)) {
+        this.retirePlayingSlotWithFade(slot, replaceFadeMs)
+      }
+      else {
+        this.stopSlot(slot, 0, 'replaced', true)
+      }
       slot.effects = pausedEffects
       if (replacedTrack && this.projection.voices.some(track => track.id === replacedTrack.id)) {
         const replacedReason = replacedTrack.state === 'stopping' ? 'stopped' : 'interrupted'
@@ -756,7 +801,13 @@ export class WebAudioAudioRuntime {
       started: false,
       stopping: false,
       pump: () => {
-        if (this.destroyed || generation !== slot.generation || slot.streamSession !== session || stream.closed || session.stopping) {
+        if (
+          this.destroyed
+          || generation !== slot.generation
+          || slot.streamSession !== session
+          || stream.closed
+          || (session.stopping && session.stopAtContextTime === undefined)
+        ) {
           return
         }
         while (scheduledNodes.size < 2 && !session.eofReached) {
@@ -797,7 +848,10 @@ export class WebAudioAudioRuntime {
             if (this.destroyed || generation !== slot.generation || slot.streamSession !== session) {
               return
             }
-            if (!session.stopping && !session.eofReached) {
+            const stillFeedingFade = session.stopping
+              && session.stopAtContextTime !== undefined
+              && session.nextContextTime < session.stopAtContextTime
+            if ((!session.stopping || stillFeedingFade) && !session.eofReached) {
               session.pump()
             }
             if (scheduledNodes.size === 0 && (session.eofReached || session.stopping)) {
@@ -863,6 +917,9 @@ export class WebAudioAudioRuntime {
               node.stop(when)
             }
             catch {}
+          }
+          if (session.started && !session.eofReached && session.nextContextTime < when) {
+            session.pump()
           }
           return
         }
@@ -996,41 +1053,63 @@ export class WebAudioAudioRuntime {
     }
 
     if (slot.source || slot.streamSession) {
-      const now = this.ensureContext().currentTime
-      if (fadeOutMs > 0 && !clearTrack) {
-        const endAt = now + fadeOutMs / 1000
-        const from = gainAt(slot, now)
-        slot.gainNode.gain.cancelScheduledValues(now)
-        this.rampSlotGain(slot, { from, to: 0, startAt: now, endAt })
-        slot.effects?.stop(endAt)
-        // Schedule against the same audio clock as the envelope. A JS timer
-        // reading slot.source later can stop a replacement after a fast jump.
-        if (slot.streamSession)
-          slot.streamSession.stopAllNodes(endAt)
-        else
-          stopSource(slot.source, endAt)
-        return
-      }
-
-      // The source stops anyway. The echo of an effect still has to get through the gain.
-      const level = slot.effects?.nodes.length ? gainAt(slot, now) : 0
-      slot.fade = undefined
-      slot.gainNode.gain.cancelScheduledValues(now)
-      slot.gainNode.gain.setValueAtTime(level, now)
-      slot.effects?.stop(now)
-      if (slot.streamSession) {
-        slot.streamSession.close()
-        slot.streamSession = undefined
-        slot.source = undefined
-        // Closing a stream silences its nodes, so no ended event will follow.
-        if (!clearTrack)
+      if (slot.startedAt === undefined) {
+        slot.fade = undefined
+        if (slot.streamSession) {
+          slot.streamSession.close()
+          slot.streamSession = undefined
+        }
+        if (slot.source) {
+          slot.source.onended = null
+          try {
+            slot.source.disconnect()
+          }
+          catch {}
+          slot.source = undefined
+        }
+        if (!clearTrack) {
           this.finishTrack(slot)
+          this.evictBuffersIfNeeded()
+          return
+        }
       }
       else {
-        stopSource(slot.source)
-        // Only a source that still owns the slot reports its own end.
-        if (clearTrack)
+        const now = this.ensureContext().currentTime
+        if (fadeOutMs > 0 && !clearTrack) {
+          const endAt = now + fadeOutMs / 1000
+          const from = gainAt(slot, now)
+          slot.gainNode.gain.cancelScheduledValues(now)
+          this.rampSlotGain(slot, { from, to: 0, startAt: now, endAt })
+          slot.effects?.stop(endAt)
+          // Schedule against the same audio clock as the envelope. A JS timer
+          // reading slot.source later can stop a replacement after a fast jump.
+          if (slot.streamSession)
+            slot.streamSession.stopAllNodes(endAt)
+          else
+            stopSource(slot.source, endAt)
+          return
+        }
+
+        // The source stops anyway. The echo of an effect still has to get through the gain.
+        const level = slot.effects?.nodes.length ? gainAt(slot, now) : 0
+        slot.fade = undefined
+        slot.gainNode.gain.cancelScheduledValues(now)
+        slot.gainNode.gain.setValueAtTime(level, now)
+        slot.effects?.stop(now)
+        if (slot.streamSession) {
+          slot.streamSession.close()
+          slot.streamSession = undefined
           slot.source = undefined
+          // Closing a stream silences its nodes, so no ended event will follow.
+          if (!clearTrack)
+            this.finishTrack(slot)
+        }
+        else {
+          stopSource(slot.source)
+          // Only a source that still owns the slot reports its own end.
+          if (clearTrack)
+            slot.source = undefined
+        }
       }
     }
 
@@ -1038,6 +1117,166 @@ export class WebAudioAudioRuntime {
       this.releaseEffects(slot)
       slot.currentTrack = undefined
       this.evictBuffersIfNeeded()
+    }
+  }
+
+  private resolveSlotRetireFadeMs(slot: SlotRuntime, explicitFadeOutMs?: number): number {
+    if (explicitFadeOutMs !== undefined && Number.isFinite(explicitFadeOutMs)) {
+      return Math.max(0, explicitFadeOutMs)
+    }
+    if (slot.currentTrack?.fadeOutMs !== undefined && Number.isFinite(slot.currentTrack.fadeOutMs)) {
+      return Math.max(0, slot.currentTrack.fadeOutMs)
+    }
+    if (slot.kind === 'voice' && !slot.effects?.nodes.length) {
+      return DEFAULT_VOICE_INTERRUPT_FADE_MS
+    }
+    return 0
+  }
+
+  private resolveActiveOrRemainingFadeMs(slot: SlotRuntime, explicitFadeOutMs?: number): number {
+    if (slot.stopReason === 'stopped' && slot.fade && this.context) {
+      const remainingSeconds = slot.fade.endAt - this.context.currentTime
+      return remainingSeconds > 0 ? remainingSeconds * 1000 : 0
+    }
+    return this.resolveSlotRetireFadeMs(slot, explicitFadeOutMs)
+  }
+
+  /**
+   * Detach a playing source and its gain/spatial/effects chain onto a transient retiring
+   * graph that linearly fades to 0 over `fadeOutMs`, leaving `slot` clean for immediate reuse.
+   */
+  private retirePlayingSlotWithFade(slot: SlotRuntime, fadeOutMs: number): void {
+    const context = this.ensureContext()
+    const now = context.currentTime
+    const endAt = now + Math.max(1, fadeOutMs) / 1000
+    const from = gainAt(slot, now)
+
+    const detachedSource = slot.source
+    const detachedStream = slot.streamSession
+    const detachedInput = slot.input
+    const detachedEqNodes = slot.eqNodes
+    const detachedEffects = slot.effects
+    const detachedGain = slot.gainNode
+    const detachedPanner = slot.pannerNode
+    const detachedSpatialNodes = slot.spatialNodes
+
+    // Re-equip the slot with fresh nodes before scheduling anything on the detached chain.
+    slot.generation += 1
+    slot.loading = undefined
+    slot.pendingStart = false
+    slot.startedAt = undefined
+    slot.stopReason = undefined
+    slot.source = undefined
+    slot.streamSession = undefined
+    slot.currentTrack = undefined
+    slot.effects = undefined
+    slot.input = context.createGain()
+    slot.eqNodes = []
+    slot.gainNode = context.createGain()
+    slot.pannerNode = undefined
+    slot.spatialNodes = undefined
+    slot.resolvedSpatial = undefined
+    slot.fade = undefined
+    slot.fxSignatures = {}
+    this.connectSlotOutputChain(slot, this.getOrCreateBus(slot.kind, context))
+
+    let cleaned = false
+    const disconnectAll = () => {
+      const nodes = [
+        detachedInput,
+        ...detachedEqNodes,
+        ...(detachedEffects?.nodes ?? []),
+        detachedGain,
+        detachedPanner,
+        ...(detachedSpatialNodes?.tone ?? []),
+        detachedSpatialNodes?.roomSend,
+      ]
+      for (const node of nodes) {
+        try {
+          node?.disconnect()
+        }
+        catch {}
+      }
+    }
+
+    const retiring: RetiringAudioChain = {
+      endAt,
+      stopImmediately: () => {
+        if (cleaned)
+          return
+        cleaned = true
+        this.retiringChains.delete(retiring)
+        if (detachedStream) {
+          detachedStream.close()
+        }
+        if (detachedSource) {
+          detachedSource.onended = null
+          stopSource(detachedSource)
+        }
+        if (detachedEffects) {
+          detachedEffects.release(() => {})
+        }
+        disconnectAll()
+      },
+    }
+    this.retiringChains.add(retiring)
+    this.evictBuffersIfNeeded()
+
+    const finishRetiring = () => {
+      if (cleaned)
+        return
+      cleaned = true
+      this.retiringChains.delete(retiring)
+      detachedStream?.close()
+      if (detachedEffects && detachedEffects.nodes.length > 0 && !this.destroyed) {
+        detachedEffects.release(() => {
+          disconnectAll()
+          this.evictBuffersIfNeeded()
+        })
+      }
+      else {
+        detachedEffects?.release(() => {})
+        disconnectAll()
+        this.evictBuffersIfNeeded()
+      }
+    }
+
+    detachedGain.gain.cancelScheduledValues(now)
+    detachedGain.gain.setValueAtTime(from, now)
+    detachedGain.gain.linearRampToValueAtTime(0, endAt)
+    detachedEffects?.stop(endAt)
+
+    if (detachedStream) {
+      for (const node of detachedStream.scheduledNodes) {
+        const previousEnded = node.onended
+        node.onended = (event) => {
+          previousEnded?.call(node, event)
+          if (detachedStream.scheduledNodes.size === 0) {
+            finishRetiring()
+          }
+        }
+      }
+      detachedStream.stopAllNodes(endAt)
+      if (detachedStream.scheduledNodes.size === 0) {
+        finishRetiring()
+      }
+    }
+    else if (detachedSource) {
+      detachedSource.onended = () => {
+        finishRetiring()
+      }
+      stopSource(detachedSource, endAt)
+    }
+    else {
+      finishRetiring()
+    }
+  }
+
+  private pruneElapsedRetiringChains(now: number): void {
+    for (const retiring of [...this.retiringChains]) {
+      if (now >= retiring.endAt) {
+        retiring.stopImmediately()
+      }
     }
   }
 

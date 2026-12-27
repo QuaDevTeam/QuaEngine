@@ -1,5 +1,5 @@
 import type { EventListener } from '@quajs/pipeline'
-import type { QuaGameSavePreviewWriteInput, QuaStore } from '@quajs/store'
+import type { QuaGameSavePreviewWriteInput } from '@quajs/store'
 import type {
   ActiveAnimationProjection,
   DialogueTypewriterProjection,
@@ -132,7 +132,7 @@ import { assertValidAppVersion, normalizeLocale, normalizeTranslateOptions, QuaA
 import { getPackageLogger } from '@quajs/logger'
 import { Pipeline } from '@quajs/pipeline'
 import { splitGraphemes } from '@quajs/render-core'
-import { createStore } from '@quajs/store'
+import { createStore, QuaStore, QuaStoreManager, StorageManager } from '@quajs/store'
 import { generateId } from '@quajs/utils'
 import {
   createFlowControlProjection,
@@ -243,8 +243,30 @@ export class QuaEngine {
   private readonly hostActions = new Map<string, HostActionHandler>()
   private readonly lifecycleHooks = new Set<EngineLifecycleHooks>()
   private readonly handledErrors = new WeakSet<object>()
-  private currentStepAbortController?: AbortController
+  private readonly stepAbortControllers: AbortController[] = []
+  private readonly destroyAbortController = new AbortController()
+  private initPromise?: Promise<void>
+  private destroyPromise?: Promise<void>
+  private persistenceChain: Promise<void> = Promise.resolve()
   private flowControlAdvanceTimer?: ReturnType<typeof setTimeout>
+
+  private get currentStepAbortController(): AbortController | undefined {
+    return this.stepAbortControllers[this.stepAbortControllers.length - 1]
+  }
+
+  private abortActiveSteps(): void {
+    for (const controller of [...this.stepAbortControllers]) {
+      controller.abort()
+    }
+    this.stepAbortControllers.length = 0
+  }
+
+  private async withStorePersistenceLock<T>(operation: () => Promise<T>): Promise<T> {
+    const task = this.persistenceChain.catch(() => {}).then(operation)
+    this.persistenceChain = task.then(() => {}, () => {})
+    return await task
+  }
+
   private checkpointCounter = 0
   private navigationVersion = 0
   private sceneRequest = 0
@@ -271,15 +293,23 @@ export class QuaEngine {
     }
     assertValidAppVersion(this.config.appVersion)
 
-    this.store = createStore({
-      name: 'quaengine-main',
+    const storeOptions = {
       state: {
         engine: createInitialEngineState(config.layout, config.flowControl),
       },
       mutations: createEngineMutations(),
       serializer: config.store?.serializer,
       storage: config.store?.storage,
-    })
+    }
+    this.store = config.isolated
+      ? new QuaStore('quaengine-main', {
+          ...storeOptions,
+          ...(config.store?.storage ? {} : { storageManager: new StorageManager() }),
+        })
+      : createStore({
+          name: 'quaengine-main',
+          ...storeOptions,
+        })
     this.assets = new QuaAssets({
       ...config.assets,
       appVersion: config.assets.appVersion || this.config.appVersion,
@@ -354,8 +384,16 @@ export class QuaEngine {
     return QuaEngine.instance
   }
 
+  static peekInstance(): QuaEngine | null {
+    return QuaEngine.instance
+  }
+
   static resetInstance(): void {
     QuaEngine.instance = null
+  }
+
+  hasBeenDestroyed(): boolean {
+    return this.isDestroyed
   }
 
   async init(): Promise<void> {
@@ -364,39 +402,56 @@ export class QuaEngine {
       return
     }
     this.assertNotDestroyed()
-
-    let pluginsInitializationStarted = false
-    try {
-      await this.assets.initialize()
-      pluginsInitializationStarted = true
-      await this.initializePlugins()
-    }
-    catch (error) {
-      await this.reportErrorOnce(error, {
-        message: pluginsInitializationStarted
-          ? 'QuaEngine initialization failed during plugin setup.'
-          : 'QuaEngine initialization failed during asset setup.',
-        source: 'engine',
-        phase: pluginsInitializationStarted ? 'engine:init:plugins' : 'engine:init:assets',
-        metadata: {
-          pluginsInitializationStarted,
-        },
-      })
-      await this.cleanupFailedInit(error, {
-        pluginsInitializationStarted,
-      })
-      throw error
+    if (this.initPromise) {
+      return await this.initPromise
     }
 
-    this.isInitialized = true
-    if (this.config.playtime?.autoStart !== false) {
-      this.store.commit('resumePlaytime', { now: Date.now(), reason: 'engine:init' })
-    }
-    await this.emitLogicToRender(L2R.SYSTEM_MESSAGE, {
-      type: 'engine_ready',
-      message: 'QuaEngine initialized successfully',
+    this.initPromise = (async () => {
+      let pluginsInitializationStarted = false
+      try {
+        await this.assets.initialize()
+        if (this.isDestroyed || this.destroyPromise) {
+          throw new Error('Engine was destroyed during initialization')
+        }
+        pluginsInitializationStarted = true
+        await this.initializePlugins()
+        if (this.isDestroyed || this.destroyPromise) {
+          throw new Error('Engine was destroyed during initialization')
+        }
+      }
+      catch (error) {
+        if (!this.isDestroyed && !this.destroyPromise) {
+          await this.reportErrorOnce(error, {
+            message: pluginsInitializationStarted
+              ? 'QuaEngine initialization failed during plugin setup.'
+              : 'QuaEngine initialization failed during asset setup.',
+            source: 'engine',
+            phase: pluginsInitializationStarted ? 'engine:init:plugins' : 'engine:init:assets',
+            metadata: {
+              pluginsInitializationStarted,
+            },
+          })
+          await this.cleanupFailedInit(error, {
+            pluginsInitializationStarted,
+          })
+        }
+        throw error
+      }
+
+      this.isInitialized = true
+      if (this.config.playtime?.autoStart !== false) {
+        this.store.commit('resumePlaytime', { now: Date.now(), reason: 'engine:init' })
+      }
+      await this.emitLogicToRender(L2R.SYSTEM_MESSAGE, {
+        type: 'engine_ready',
+        message: 'QuaEngine initialized successfully',
+      })
+      await this.emitViewUpdate()
+    })().finally(() => {
+      this.initPromise = undefined
     })
-    await this.emitViewUpdate()
+
+    await this.initPromise
   }
 
   use<_T extends EnginePlugin>(
@@ -1320,7 +1375,7 @@ export class QuaEngine {
       resumeAfterStepId: returning?.afterStepId,
     }
     await this.sceneManager.loadScene(next, target.transition, context, () => {
-      this.currentStepAbortController?.abort()
+      this.abortActiveSteps()
       this.navigationVersion++
       this.resumeCursor = returning?.afterStepId ? { stepId: returning.afterStepId, after: true } : undefined
       this.clearFlowControlAdvance()
@@ -1409,7 +1464,7 @@ export class QuaEngine {
     const point = this.resolveStepPoint(step)
     const stepHistory = [...runtime.stepHistory, step.uuid]
     const abortController = new AbortController()
-    this.currentStepAbortController = abortController
+    this.stepAbortControllers.push(abortController)
 
     try {
       const rollbackStep = this.config.store?.enableSnapshots === false || options.rollbackReplay
@@ -1497,8 +1552,9 @@ export class QuaEngine {
       if (!options.rollbackReplay) {
         this.rollbackController.completeStep()
       }
-      if (this.currentStepAbortController === abortController) {
-        this.currentStepAbortController = undefined
+      const controllerIndex = this.stepAbortControllers.lastIndexOf(abortController)
+      if (controllerIndex !== -1) {
+        this.stepAbortControllers.splice(controllerIndex, 1)
       }
     }
   }
@@ -1782,7 +1838,7 @@ export class QuaEngine {
   async endGame(options: EndGameOptions = {}): Promise<EngineGameOverState> {
     this.assertInitialized()
     this.clearFlowControlAdvance()
-    this.currentStepAbortController?.abort()
+    this.abortActiveSteps()
 
     const point = this.getStoryPoint()
     const gameOver = createGameOverState({
@@ -2047,7 +2103,7 @@ export class QuaEngine {
         rollbackContext = ctx
       })
       try {
-        this.currentStepAbortController?.abort()
+        this.abortActiveSteps()
         this.navigationVersion++
         this.clearFlowControlAdvance()
         await this.withSuppressedRenderEvents(async () => {
@@ -2380,15 +2436,24 @@ export class QuaEngine {
       const payload = this.rollbackController.consumeReplayInput(event, matcher)
       return this.pipeline.receive({ type: String(event), payload }).then(() => payload)
     }
-    const signal = options?.signal || this.currentStepAbortController?.signal
-    if (signal?.aborted) {
+    if (this.isDestroyed || this.destroyAbortController.signal.aborted) {
       return Promise.reject(new Error(`Waiting for ${event} was cancelled`))
     }
-    return waitForPipelineEvent(this.pipeline, event, matcher, { ...options, signal })
+    const baseSignal = options?.signal || this.currentStepAbortController?.signal
+    if (baseSignal?.aborted) {
+      return Promise.reject(new Error(`Waiting for ${event} was cancelled`))
+    }
+    const { signal, cleanup } = combineWithDestroySignal(baseSignal, this.destroyAbortController.signal)
+    const waiting = waitForPipelineEvent(this.pipeline, event, matcher, { ...options, signal })
       .then((payload) => {
         this.rollbackController.recordInput(event, payload)
         return payload
       })
+      .finally(cleanup)
+    if (event === R2L.USER_ADVANCE && this.flowControlAdvanceTimer === undefined) {
+      this.scheduleFlowControlAdvance()
+    }
+    return waiting
   }
 
   registerStoryTargetResolver(resolver: StoryTargetResolver): () => void {
@@ -2652,8 +2717,9 @@ export class QuaEngine {
         },
       }
 
-      this.currentStepAbortController?.abort()
+      this.abortActiveSteps()
       this.navigationVersion++
+      this.clearFlowControlAdvance()
       const preservedReadKeys = this.getFlowControlReadKeys()
       await this.notifyPlugins('onBeforeJump', this.createEngineContext(point.stepId, { point, checkpoint, jump }))
 
@@ -2783,6 +2849,7 @@ export class QuaEngine {
     }
 
     const rollbackConfig = this.rollbackController.getConfig()
+    const saveNavigationVersion = this.navigationVersion
     const checkpointState = this.captureCheckpointStateSnapshot()
     let checkpoint: EngineCheckpoint | undefined
     let savedSlot: Awaited<ReturnType<QuaStore['saveToSlot']>> | undefined
@@ -2801,7 +2868,10 @@ export class QuaEngine {
         ? this.rollbackController.serialize()
         : undefined
       // Decoupled from includeRollbackHistory: registered plugin/extra stores ALWAYS persist in saves.
-      const extraStoreData = await this.rollbackController.exportStoreSaveData(this.store.getName())
+      const extraStoreData = await this.rollbackController.exportStoreSaveData(
+        this.store.getName(),
+        Object.values(this.getEngineState().checkpoints),
+      )
       const rollbackStoreData = rollbackConfig.saves.includeRollbackHistory ? extraStoreData : undefined
       const hasExtraStoreData = Object.keys(extraStoreData).length > 0
 
@@ -2877,24 +2947,29 @@ export class QuaEngine {
       }
       const slotName = metadata.name || this.createDefaultSaveSlotName(slotId, reason, mergedMetadata)
       resolvedPreview = await this.resolveSavePreview(slotId, reason, options)
-      savedSlot = await this.store.saveToSlot({
+      savedSlot = await this.withStorePersistenceLock(() => this.store.saveToSlot({
         slotId,
         name: slotName,
-        saveOpId: resolvedPreview.saveOpId,
-        previewStatus: resolvedPreview.previewStatus,
-        preview: resolvedPreview.preview,
+        saveOpId: resolvedPreview!.saveOpId,
+        previewStatus: resolvedPreview!.previewStatus,
+        preview: resolvedPreview!.preview,
         metadata: {
           ...mergedMetadata,
           name: slotName,
         },
         storeData: baseStoreData,
-      })
+      }))
     }
     catch (error) {
-      await this.cleanupCheckpointState(
-        checkpointState,
-        getRollbackSnapshotSet(checkpoint?.metadata?.rollbackSnapshotSet),
-      )
+      const failedSnapshotSet = getRollbackSnapshotSet(checkpoint?.metadata?.rollbackSnapshotSet)
+      if (this.navigationVersion === saveNavigationVersion && !this.isDestroyed) {
+        await this.cleanupCheckpointState(checkpointState, failedSnapshotSet)
+      }
+      else if (failedSnapshotSet) {
+        await this.rollbackController.deleteSnapshotSet(failedSnapshotSet).catch((cleanupError) => {
+          logger.warn('Failed to clean up rollback snapshot set after checkpoint failure.', cleanupError)
+        })
+      }
       throw error
     }
 
@@ -2968,6 +3043,7 @@ export class QuaEngine {
 
   async loadFromSlot(slotId: string, options: LoadSlotOptions = {}): Promise<void> {
     this.assertInitialized()
+    const request = ++this.sceneRequest
     const slot = await this.store.getSlot(slotId)
     const slotMetadata = slot?.index.metadata
     const savedPluginData = (slotMetadata?.pluginSaveData && typeof slotMetadata.pluginSaveData === 'object')
@@ -2983,6 +3059,8 @@ export class QuaEngine {
     }
 
     const executeDefaultLoad = async () => {
+      if (request !== this.sceneRequest || this.isDestroyed)
+        return
       const beforeScopes = cloneJsonValue(this.getEngineState().scopes || {})
       const slotPoint = isStoryPoint(slotMetadata?.storyPoint) ? cloneStoryPoint(slotMetadata.storyPoint) : undefined
       const slotLocale = typeof slotMetadata?.locale === 'string'
@@ -2997,12 +3075,15 @@ export class QuaEngine {
           ? slotMetadata.rollbackStoreData
           : undefined
       await this.ensureRuntimeDependencies(slotPoint, slotMetadata, { suspendIfIncompatible: true })
+      if (request !== this.sceneRequest || this.isDestroyed)
+        return
       const beforeJump = slotPoint
         ? this.createLoadJumpContext(slotPoint, options)
         : undefined
 
-      this.currentStepAbortController?.abort()
+      this.abortActiveSteps()
       this.navigationVersion++
+      this.clearFlowControlAdvance()
       const preservedReadKeys = this.getFlowControlReadKeys()
       if (beforeJump) {
         await this.notifyPlugins('onBeforeJump', this.createEngineContext(beforeJump.point.stepId, {
@@ -3011,12 +3092,13 @@ export class QuaEngine {
           jump: beforeJump,
         }))
       }
+      if (request !== this.sceneRequest || this.isDestroyed)
+        return
 
-      const request = ++this.sceneRequest
       const hadManagedScene = Boolean(this.getRuntimeState().sceneRoute)
       this.resumeCursor = undefined
       const session = this.runtimeContentManager.captureSessionState()
-      await this.store.loadFromSlot(slotId, options)
+      await this.withStorePersistenceLock(() => this.store.loadFromSlot(slotId, options))
       if (request !== this.sceneRequest || this.isDestroyed)
         return
       await this.runtimeContentManager.reconcileRestoredState(session, 'load')
@@ -3344,7 +3426,7 @@ export class QuaEngine {
   }
 
   async deleteSaveSlot(slotId: string): Promise<void> {
-    await this.store.deleteSlot(slotId)
+    await this.withStorePersistenceLock(() => this.store.deleteSlot(slotId))
     await this.emitLogicToRender(L2R.SLOT_UPDATED, {
       slotId,
       revision: 0,
@@ -3444,40 +3526,51 @@ export class QuaEngine {
   async destroy(): Promise<void> {
     if (this.isDestroyed)
       return
+    if (this.destroyPromise)
+      return await this.destroyPromise
 
-    this.sceneRequest++
-    this.store.commit('pausePlaytime', { now: Date.now(), reason: 'engine:destroy' })
-    this.currentStepAbortController?.abort()
-    this.clearFlowControlAdvance()
-    while (this.flowControlDisposers.length > 0) {
-      try {
-        this.flowControlDisposers.pop()?.()
+    this.destroyPromise = (async () => {
+      this.sceneRequest++
+      this.navigationVersion++
+      this.destroyAbortController.abort()
+      this.store.commit('pausePlaytime', { now: Date.now(), reason: 'engine:destroy' })
+      this.abortActiveSteps()
+      this.clearFlowControlAdvance()
+      while (this.flowControlDisposers.length > 0) {
+        try {
+          this.flowControlDisposers.pop()?.()
+        }
+        catch (error) {
+          await this.reportErrorOnce(error, {
+            message: 'Engine flow-control disposer failed during destroy.',
+            source: 'plugin',
+            phase: 'engine:destroy:flow-control-disposer',
+          })
+        }
       }
-      catch (error) {
-        await this.reportErrorOnce(error, {
-          message: 'Engine flow-control disposer failed during destroy.',
-          source: 'plugin',
-          phase: 'engine:destroy:flow-control-disposer',
-        })
+      this.timerManager.clearAll()
+      this.pipelineListenerTracker.clear()
+      this.packageApiRegistry.clear()
+      this.scopeRegistry.clear()
+      this.lifecycleHooks.clear()
+      this.hostActions.clear()
+      await this.runtimeContentManager.destroy()
+      await this.sceneManager.destroy()
+      await this.destroyRegisteredPlugins('destroy')
+      this.gameManager.destroy()
+      await this.assets.cleanup()
+      this.plugins.clear()
+      this.pluginContext.clear()
+      this.isDestroyed = true
+      this.isInitialized = false
+      if (!this.config.isolated) {
+        QuaStoreManager.unregister(this.store.getName(), this.store)
       }
-    }
-    this.timerManager.clearAll()
-    this.pipelineListenerTracker.clear()
-    this.packageApiRegistry.clear()
-    this.scopeRegistry.clear()
-    this.lifecycleHooks.clear()
-    this.hostActions.clear()
-    await this.runtimeContentManager.destroy()
-    await this.sceneManager.destroy()
-    await this.destroyRegisteredPlugins('destroy')
-    this.gameManager.destroy()
-    await this.assets.cleanup()
-    this.plugins.clear()
-    this.pluginContext.clear()
-    this.isDestroyed = true
-    this.isInitialized = false
-    if (QuaEngine.instance === this)
-      QuaEngine.instance = null
+      if (QuaEngine.instance === this)
+        QuaEngine.instance = null
+    })()
+
+    await this.destroyPromise
   }
 
   private assertInitialized(): void {
@@ -4108,14 +4201,18 @@ export class QuaEngine {
       response: Promise<SavePreviewCaptureResultPayload | undefined>
     },
   ): Promise<void> {
+    if (this.isDestroyed || this.destroyPromise)
+      return
     const result = await pending.response
+    if (this.isDestroyed || this.destroyPromise)
+      return
 
     if (!result) {
-      const patched = await this.store.patchSlotPreview(slotId, {
+      const patched = await this.withStorePersistenceLock(() => this.store.patchSlotPreview(slotId, {
         expectedSaveOpId: pending.saveOpId,
         previewStatus: 'error',
-      })
-      if (patched) {
+      }))
+      if (patched && !this.isDestroyed && !this.destroyPromise) {
         await this.emitLogicToRender(L2R.SLOT_UPDATED, {
           slotId,
           revision: patched.revision,
@@ -4126,12 +4223,12 @@ export class QuaEngine {
       return
     }
 
-    const patched = await this.store.patchSlotPreview(slotId, {
+    const patched = await this.withStorePersistenceLock(() => this.store.patchSlotPreview(slotId, {
       expectedSaveOpId: pending.saveOpId,
       previewStatus: 'ready',
       preview: this.createCapturedPreviewWriteInput(result, pending.policy),
-    })
-    if (patched) {
+    }))
+    if (patched && !this.isDestroyed && !this.destroyPromise) {
       await this.emitLogicToRender(L2R.SLOT_UPDATED, {
         slotId,
         revision: patched.revision,
@@ -5861,6 +5958,7 @@ function createRuntimePackageEngineFacade(engine: QuaEngine, packageId: string, 
       }
       if (property === 'updateUI') {
         return async (elementId: string, config: Record<string, unknown>) => {
+          assertOverlayLimit(elementId)
           const tagged = mergeRuntimePackageMetadata(config, packageId)
           return await engine.updateUI.call(receiver, elementId, tagged)
         }
@@ -5954,5 +6052,29 @@ function createSerializableErrorSummary(error: unknown): Record<string, unknown>
   }
   return {
     message: typeof error === 'string' ? error : String(error),
+  }
+}
+
+function combineWithDestroySignal(
+  baseSignal: AbortSignal | undefined,
+  destroySignal: AbortSignal,
+): { signal: AbortSignal, cleanup: () => void } {
+  if (!baseSignal) {
+    return { signal: destroySignal, cleanup: () => {} }
+  }
+  const combined = new AbortController()
+  const onAbort = () => combined.abort()
+  if (baseSignal.aborted || destroySignal.aborted) {
+    combined.abort()
+    return { signal: combined.signal, cleanup: () => {} }
+  }
+  baseSignal.addEventListener('abort', onAbort, { once: true })
+  destroySignal.addEventListener('abort', onAbort, { once: true })
+  return {
+    signal: combined.signal,
+    cleanup: () => {
+      baseSignal.removeEventListener('abort', onAbort)
+      destroySignal.removeEventListener('abort', onAbort)
+    },
   }
 }

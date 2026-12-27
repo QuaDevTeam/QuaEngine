@@ -122,6 +122,7 @@ interface AnimationRuntime {
   warned: Set<string>
   counter: number
   settingsDisposer?: () => void
+  sceneDisposer?: () => void
 }
 
 const runtimes = new WeakMap<object, AnimationRuntime>()
@@ -178,6 +179,16 @@ export class AnimationPlugin extends BaseEnginePlugin {
     if (settingsDisposer) {
       runtime.settingsDisposer = settingsDisposer
     }
+    runtime.sceneDisposer?.()
+    const sceneListener = (pipelineCtx: { event: { payload?: { toScene?: string, fromScene?: string } } }) => {
+      const payload = pipelineCtx.event.payload
+      if (payload?.toScene === '@quajs/engine/ui-overlay-host' || payload?.fromScene === '@quajs/engine/ui-overlay-host') {
+        return
+      }
+      reconcileAnimationRuntime(ctx.engine)
+    }
+    ctx.pipeline.on('scene/change', sceneListener as any)
+    runtime.sceneDisposer = () => ctx.pipeline.off('scene/change', sceneListener as any)
     reconcileAnimationRuntime(this.ctx!.engine)
   }
 
@@ -188,6 +199,12 @@ export class AnimationPlugin extends BaseEnginePlugin {
   }
 
   override async onAfterRollback(): Promise<void> {
+    if (this.ctx) {
+      reconcileAnimationRuntime(this.ctx.engine)
+    }
+  }
+
+  override async onAfterLoad(): Promise<void> {
     if (this.ctx) {
       reconcileAnimationRuntime(this.ctx.engine)
     }
@@ -207,6 +224,8 @@ export class AnimationPlugin extends BaseEnginePlugin {
   override async destroy(): Promise<void> {
     if (this.ctx) {
       const runtime = getRuntime(this.ctx.engine)
+      runtime.sceneDisposer?.()
+      runtime.sceneDisposer = undefined
       runtime.settingsDisposer?.()
       runtime.settingsDisposer = undefined
       await clearAnimationRuntime(this.ctx.engine)
@@ -452,6 +471,7 @@ export async function waitAnimationWithEngine(
 ): Promise<void> {
   const runtime = getRuntime(engine)
   const matches = findPlaybacks(runtime, playbackIdOrTarget, definitionId)
+    .filter(playback => playback.projection.loop !== true)
   if (matches.length === 0)
     return
 
@@ -537,7 +557,7 @@ async function playNormalizedTimeline(
     previous.waiters.forEach(resolve => resolve())
     previous.waiters.clear()
   }
-  const completion = options.wait ? new Promise<void>(resolve => playback.waiters.add(resolve)) : undefined
+  const completion = options.wait && loop !== true ? new Promise<void>(resolve => playback.waiters.add(resolve)) : undefined
   runtime.playbacks.set(id, playback)
   scheduleCompletion(engine, runtime, playback)
   await engine.setAnimationProjection(projection)
@@ -1665,12 +1685,12 @@ function cloneUnknownValue(value: unknown): unknown {
 
 function setPath(target: Record<string, unknown>, property: string, value: unknown): void {
   const keys = property.split('.').filter(Boolean)
-  if (keys.length === 0)
+  if (keys.length === 0 || keys.some(key => key === '__proto__' || key === 'constructor' || key === 'prototype'))
     return
 
   let cursor = target
   for (const key of keys.slice(0, -1)) {
-    const current = cursor[key]
+    const current = Object.prototype.hasOwnProperty.call(cursor, key) ? cursor[key] : undefined
     if (!current || typeof current !== 'object' || Array.isArray(current)) {
       cursor[key] = {}
     }

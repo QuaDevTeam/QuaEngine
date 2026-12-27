@@ -9,7 +9,7 @@ import type {
   SpineTrackQueueItem,
   SpineViewProjection,
 } from './contracts'
-import { BaseEnginePlugin, QuaEngine } from '@quajs/engine'
+import { BaseEnginePlugin, LogicToRenderEvents, onLogicToRender, QuaEngine, UI_OVERLAY_HOST_SCENE_ID } from '@quajs/engine'
 import {
   cloneSpineCharacterBindingProjection,
   cloneSpineInstanceProjection,
@@ -123,7 +123,7 @@ interface SpineRendererRuntimeDefaults {
 
 // Keyed by the store: steps of a runtime package get their own engine facade, which shares only the store with the host.
 const runtimeDefaults = new WeakMap<object, SpineRendererRuntimeDefaults>()
-const animationWaiters = new WeakMap<object, Map<string, { playbackId: string, resolve: () => void }>>()
+const animationWaiters = new WeakMap<object, Map<string, Set<{ playbackId: string, resolve: () => void }>>>()
 let animationPlaybackSequence = 0
 
 export class SpinePlugin extends BaseEnginePlugin {
@@ -215,6 +215,14 @@ export class SpinePlugin extends BaseEnginePlugin {
         return handleAnimationEnded(engine, payload)
       }),
     )
+    this.disposers.push(
+      onLogicToRender(ctx.pipeline, LogicToRenderEvents.SCENE_CHANGE, (payload) => {
+        if (payload?.toScene === UI_OVERLAY_HOST_SCENE_ID || payload?.fromScene === UI_OVERLAY_HOST_SCENE_ID) {
+          return
+        }
+        clearAllPendingAnimationWaiters(engine)
+      }),
+    )
 
     const animationDisposer = await registerOptionalSpineAnimationAdapter()
     if (animationDisposer) {
@@ -223,6 +231,20 @@ export class SpinePlugin extends BaseEnginePlugin {
     const settingsDisposer = await registerSpineSettingsScope(ctx, pluginOptions)
     if (settingsDisposer) {
       this.disposers.push(settingsDisposer)
+    }
+  }
+
+  override async onBeforeJump(ctx: EngineContext): Promise<void> {
+    clearAllPendingAnimationWaiters(ctx.engine)
+  }
+
+  override async onBeforeRollback(ctx: EngineContext): Promise<void> {
+    clearAllPendingAnimationWaiters(ctx.engine)
+  }
+
+  override async onAfterLoad(): Promise<void> {
+    if (this.ctx) {
+      clearAllPendingAnimationWaiters(this.ctx.engine)
     }
   }
 
@@ -358,6 +380,9 @@ export async function updateSpineWithEngine(
     contentPackageId: patch.contentPackageId ?? existing.contentPackageId,
     requiredRuntimePackages: patch.requiredRuntimePackages ?? existing.requiredRuntimePackages,
     metadata: patch.metadata ?? existing.metadata,
+  }, {
+    preserveExistingOwner: (patch.skeleton === undefined || patch.skeleton === existing.skeleton)
+      && (patch.atlas === undefined || patch.atlas === existing.atlas),
   })
   const nextInstance: SpineInstanceProjection = {
     ...cloneSpineInstanceProjection(existing),
@@ -435,6 +460,8 @@ export async function bindCharacterSpineWithEngine(
     throw new Error(`Spine character binding "${characterId}" requires a skeleton asset path.`)
   }
   const defaults = getRuntimeDefaults(engine)
+  const previousSkeleton = existing?.skeleton ?? existingResolved?.skeleton
+  const previousAtlas = existing?.atlas ?? existingResolved?.atlas
   const stamped = withCurrentRuntimeSource(engine, {
     skeleton,
     atlas: restInput.atlas ?? existing?.atlas ?? existingResolved?.atlas ?? inferSpineAtlasPath(skeleton),
@@ -443,6 +470,10 @@ export async function bindCharacterSpineWithEngine(
     contentPackageId: restInput.contentPackageId ?? existing?.contentPackageId ?? existingResolved?.contentPackageId,
     requiredRuntimePackages: restInput.requiredRuntimePackages ?? existing?.requiredRuntimePackages ?? existingResolved?.requiredRuntimePackages,
     metadata: restInput.metadata ?? existing?.metadata,
+  }, {
+    preserveExistingOwner: previousSkeleton !== undefined
+      && (restInput.skeleton === undefined || restInput.skeleton === previousSkeleton)
+      && (restInput.atlas === undefined || restInput.atlas === previousAtlas),
   })
   let tracks = restInput.tracks
     ? restInput.tracks.map(track => cloneSpineTrackEntryProjection(track))
@@ -512,15 +543,20 @@ export async function playSpineAnimationWithEngine(
 
   let waitPromise: Promise<unknown> | undefined
   let supersededPromise: Promise<'superseded'> | undefined
+  let waitAbortController: AbortController | undefined
   let isSuperseded = false
   if (options.wait && !loop) {
+    waitAbortController = new AbortController()
     supersededPromise = registerSupersededAnimationWaiter(engine, resolved.kind, resolved.id, trackIndex, playbackId, () => {
       isSuperseded = true
     })
     waitPromise = engine.waitFor(
       SpineRenderToLogicEvents.ANIMATION_ENDED as any,
       payload => isAnimationEndedPayload(payload) && payload.playbackId === playbackId,
-      options.timeoutMs !== undefined ? { timeout: options.timeoutMs } : undefined,
+      {
+        ...(options.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
+        signal: waitAbortController.signal,
+      },
     )
     waitPromise.catch(() => {})
   }
@@ -596,6 +632,7 @@ export async function playSpineAnimationWithEngine(
   }
   finally {
     if (waitPromise) {
+      waitAbortController?.abort()
       clearAnimationWaiterIfMatching(engine, resolved.kind, resolved.id, trackIndex, playbackId)
     }
   }
@@ -1035,16 +1072,26 @@ function normalizeLipSyncOption(
 function withCurrentRuntimeSource(
   engine: QuaEngineInterface,
   source: SpineAssetSource,
+  options: { preserveExistingOwner?: boolean } = {},
 ): SpineAssetSource {
   const packageId = currentRuntimePackageId(engine)
-  if (!packageId) {
+  if (!packageId || (options.preserveExistingOwner && !source.contentPackageId && !contentPackageIdFromMetadata(source.metadata))) {
     return {
       ...source,
       requiredRuntimePackages: source.requiredRuntimePackages ? [...source.requiredRuntimePackages] : undefined,
       metadata: source.metadata ? { ...source.metadata } : undefined,
     }
   }
-  const contentPackageId = source.contentPackageId || contentPackageIdFromMetadata(source.metadata) || packageId
+  const existingOwner = source.contentPackageId || contentPackageIdFromMetadata(source.metadata)
+  if (options.preserveExistingOwner && existingOwner && existingOwner !== packageId) {
+    return {
+      ...source,
+      contentPackageId: existingOwner,
+      requiredRuntimePackages: source.requiredRuntimePackages ? [...source.requiredRuntimePackages] : undefined,
+      metadata: source.metadata ? { ...source.metadata } : undefined,
+    }
+  }
+  const contentPackageId = existingOwner || packageId
   const requiredRuntimePackages = uniqueStrings([
     contentPackageId,
     ...(source.requiredRuntimePackages || []),
@@ -1116,8 +1163,14 @@ function registerSupersededAnimationWaiter(
     map = new Map()
     animationWaiters.set(engine.getStore(), map)
   }
+  const key = waiterKey(kind, id, trackIndex)
   return new Promise<'superseded'>((resolve) => {
-    map!.set(waiterKey(kind, id, trackIndex), {
+    let entries = map!.get(key)
+    if (!entries) {
+      entries = new Set()
+      map!.set(key, entries)
+    }
+    entries.add({
       playbackId,
       resolve: () => {
         onSuperseded()
@@ -1135,12 +1188,14 @@ function resolveSupersededAnimationWaiter(
 ): void {
   const map = animationWaiters.get(engine.getStore())
   const key = waiterKey(kind, id, trackIndex)
-  const entry = map?.get(key)
-  if (!entry) {
+  const entries = map?.get(key)
+  if (!entries) {
     return
   }
   map!.delete(key)
-  entry.resolve()
+  for (const entry of entries) {
+    entry.resolve()
+  }
 }
 
 function resolveSupersededAnimationWaitersForTarget(
@@ -1153,10 +1208,12 @@ function resolveSupersededAnimationWaitersForTarget(
     return
   }
   const prefix = `${kind}:${id}:`
-  for (const [key, entry] of [...map.entries()]) {
+  for (const [key, entries] of [...map.entries()]) {
     if (key.startsWith(prefix)) {
       map.delete(key)
-      entry.resolve()
+      for (const entry of entries) {
+        entry.resolve()
+      }
     }
   }
 }
@@ -1170,8 +1227,17 @@ function clearAnimationWaiterIfMatching(
 ): void {
   const map = animationWaiters.get(engine.getStore())
   const key = waiterKey(kind, id, trackIndex)
-  if (map?.get(key)?.playbackId === playbackId) {
-    map.delete(key)
+  const entries = map?.get(key)
+  if (!entries) {
+    return
+  }
+  for (const entry of [...entries]) {
+    if (entry.playbackId === playbackId) {
+      entries.delete(entry)
+    }
+  }
+  if (entries.size === 0) {
+    map!.delete(key)
   }
 }
 
@@ -1180,8 +1246,10 @@ function clearAllPendingAnimationWaiters(engine: QuaEngineInterface): void {
   if (!map) {
     return
   }
-  for (const entry of map.values()) {
-    entry.resolve()
+  for (const entries of map.values()) {
+    for (const entry of entries) {
+      entry.resolve()
+    }
   }
   map.clear()
 }

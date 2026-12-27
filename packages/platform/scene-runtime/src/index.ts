@@ -346,6 +346,7 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
           for (const res of items)
             release(res)
         }
+        let disposed = false
         const serializeModel = async (opts: typeof mountOptions) => {
           const prev = leased.splice(0, leased.length)
           try {
@@ -384,7 +385,10 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
           }
           catch (error) {
             releaseLeased(leased.splice(0, leased.length))
-            leased.push(...prev)
+            if (disposed)
+              releaseLeased(prev)
+            else
+              leased.push(...prev)
             throw error
           }
         }
@@ -395,7 +399,6 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
           releaseLeased(leased.splice(0, leased.length))
           throw error
         }
-        let disposed = false
         const dispose = () => {
           if (disposed)
             return
@@ -408,8 +411,14 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
         activeDynamicDisposers.add(dispose)
         return {
           async update(nextOptions) {
-            if (!disposed)
-              call('live2d_update', await serializeModel(nextOptions))
+            if (disposed)
+              return
+            const payload = await serializeModel(nextOptions)
+            if (disposed) {
+              releaseLeased(leased.splice(0, leased.length))
+              return
+            }
+            call('live2d_update', payload)
           },
           playMotion(motion) {
             if (!disposed)
@@ -448,6 +457,7 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
           for (const res of items)
             release(res)
         }
+        let disposed = false
         const serializeSkeleton = async (opts: typeof mountOptions) => {
           const prev = leased.splice(0, leased.length)
           try {
@@ -485,7 +495,10 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
           }
           catch (error) {
             releaseLeased(leased.splice(0, leased.length))
-            leased.push(...prev)
+            if (disposed)
+              releaseLeased(prev)
+            else
+              leased.push(...prev)
             throw error
           }
         }
@@ -496,7 +509,6 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
           releaseLeased(leased.splice(0, leased.length))
           throw error
         }
-        let disposed = false
         const dispose = () => {
           if (disposed)
             return
@@ -509,8 +521,14 @@ export function createSceneScriptHost(options: SceneScriptHostOptions): SceneHos
         activeDynamicDisposers.add(dispose)
         return {
           async update(nextOptions) {
-            if (!disposed)
-              call('spine_update', await serializeSkeleton(nextOptions))
+            if (disposed)
+              return
+            const payload = await serializeSkeleton(nextOptions)
+            if (disposed) {
+              releaseLeased(leased.splice(0, leased.length))
+              return
+            }
+            call('spine_update', payload)
           },
           onAnimationEnded(listener) {
             const set = spineAnimListeners.get(id) || new Set()

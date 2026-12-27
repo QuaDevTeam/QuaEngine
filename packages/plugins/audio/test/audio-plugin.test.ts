@@ -1,4 +1,4 @@
-import { QuaEngine } from '@quajs/engine'
+import { emitRenderToLogic, QuaEngine, RenderToLogicEvents } from '@quajs/engine'
 import { getSettingsDeveloperValues, getSettingsPlayerValues, getSettingsProjection, SettingsPlugin, updatePlayerSettingsWithEngine } from '@quajs/plugin-settings'
 import { MemoryBackend } from '@quajs/store'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -797,6 +797,109 @@ describe('@quajs/plugin-audio', () => {
     projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
     expect(projection.sfx).toHaveLength(5)
     expect(projection.sfx.map((t: any) => t.id)).toEqual(['loop-1', 'shot-4', 'hit-a1', 'hit-b1', 'hit-c1'])
+  })
+
+  it('fades out interruptible voices smoothly on USER_ADVANCE while preserving non-interruptible voices', async () => {
+    const engine = createEngine()
+    engine.use(new AudioPlugin({ voiceInterruptFadeOutMs: 140 }))
+    await engine.init()
+
+    await playVoiceWithEngine(engine, 'voice/narrator-lock.ogg', {
+      id: 'voice-locked',
+      interruptible: false,
+    })
+    await playVoiceWithEngine(engine, 'voice/line-1.ogg', {
+      id: 'voice-1',
+      lineId: 'ch1:1',
+    })
+
+    let projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.voices.find((v: any) => v.id === 'voice-1')).toMatchObject({
+      state: 'playing',
+      fadeOutMs: 140,
+    })
+
+    await emitRenderToLogic(engine.getPipeline(), RenderToLogicEvents.USER_ADVANCE, { source: 'click' })
+
+    projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.currentLineId).toBeUndefined()
+    expect(projection.currentLineVoice).toBeUndefined()
+    expect(projection.voices.find((v: any) => v.id === 'voice-1')).toMatchObject({
+      state: 'stopping',
+      fadeOutMs: 140,
+    })
+    expect(projection.voices.find((v: any) => v.id === 'voice-locked')).toMatchObject({
+      state: 'playing',
+    })
+  })
+
+  it('handles voice playback during fast-forward and read-only skip, resuming on resting lines', async () => {
+    const engine = createEngine()
+    engine.use(new AudioPlugin({ voiceInterruptFadeOutMs: 120 }))
+    await engine.init()
+
+    // 1. Entering fast-forward smoothly fades out an already playing voice
+    await engine.setStoryPoint({ chapterId: 'ch1', stepId: 'step-1', lineId: 'ch1:1' })
+    await playVoiceWithEngine(engine, 'voice/ch1-1.ogg', { id: 'v1', lineId: 'ch1:1' })
+    await engine.showDialogue({ characterName: 'Unit-7', text: 'First voiced line' })
+
+    await engine.startFastForward()
+    let projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.voices).toEqual([
+      expect.objectContaining({ id: 'v1', state: 'stopping', fadeOutMs: 120 }),
+    ])
+
+    // 2. Swept lines during fast-forward suppress starting audio tracks while keeping currentLineVoice metadata
+    await emitRenderToLogic(engine.getPipeline(), RenderToLogicEvents.USER_ADVANCE, { source: 'flow-control:fast-forward' })
+    await engine.setStoryPoint({ chapterId: 'ch1', stepId: 'step-2', lineId: 'ch1:2' })
+    await playVoiceWithEngine(engine, 'voice/ch1-2.ogg', { id: 'v2', lineId: 'ch1:2', characterId: 'unit7' })
+    await engine.showDialogue({ characterName: 'Unit-7', text: 'Resting line after stopping fast-forward' })
+
+    projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.voices).toEqual([])
+    expect(projection.currentLineVoice).toEqual({
+      assetKey: 'voice/ch1-2.ogg',
+      lineId: 'ch1:2',
+      characterId: 'unit7',
+    })
+
+    // 3. Releasing fast-forward while resting on step-2 plays step-2's voice
+    await engine.stopFastForward()
+    projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.voices).toEqual([
+      expect.objectContaining({
+        id: 'v2',
+        assetKey: 'voice/ch1-2.ogg',
+        state: 'playing',
+        fadeOutMs: 120,
+      }),
+    ])
+
+    // Mark step-2 as read by advancing, then test skipMode: 'read' on read step-2 vs unread step-3
+    await emitRenderToLogic(engine.getPipeline(), RenderToLogicEvents.USER_ADVANCE, { source: 'click' })
+    await engine.setFlowControlOptions({ skipMode: 'read' })
+    await engine.startSkip()
+
+    // step-2 was already read, so read-skip suppresses starting its voice
+    await engine.setStoryPoint({ chapterId: 'ch1', stepId: 'step-2', lineId: 'ch1:2' })
+    await playVoiceWithEngine(engine, 'voice/ch1-2.ogg', { id: 'v2-replay', lineId: 'ch1:2' })
+    projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.voices).toEqual([])
+
+    // step-3 is unread, so read-skip stops on it and plays its voice normally
+    await engine.setStoryPoint({ chapterId: 'ch1', stepId: 'step-3', lineId: 'ch1:3' })
+    await playVoiceWithEngine(engine, 'voice/ch1-3.ogg', { id: 'v3', lineId: 'ch1:3' })
+    await engine.showDialogue({ characterName: 'Unit-7', text: 'First unread line' })
+    projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(engine.getFlowControlState().mode).toBe('normal')
+    expect(projection.voices).toEqual([
+      expect.objectContaining({
+        id: 'v3',
+        assetKey: 'voice/ch1-3.ogg',
+        state: 'playing',
+        fadeOutMs: 120,
+      }),
+    ])
   })
 })
 

@@ -29,6 +29,25 @@ export type {
 
 export interface RegisterFontOptions extends Omit<FontFaceProjection, 'family' | 'assetName'> {}
 
+function readShadowedFontsMap(projection: Readonly<FontsProjection>): Map<string, FontFaceProjection[]> {
+  const map = new Map<string, FontFaceProjection[]>()
+  for (const [identity, stack] of Object.entries(projection.shadowedFaces || {})) {
+    if (Array.isArray(stack) && stack.length > 0) {
+      map.set(identity, stack.map(face => cloneFontFaceProjection(face)))
+    }
+  }
+  return map
+}
+
+function serializeShadowedFontsMap(
+  map: ReadonlyMap<string, readonly FontFaceProjection[]>,
+): Readonly<Record<string, readonly FontFaceProjection[]>> | undefined {
+  const entries = [...map.entries()]
+    .filter(([, stack]) => stack.length > 0)
+    .map(([identity, stack]) => [identity, stack.map(face => cloneFontFaceProjection(face))] as const)
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined
+}
+
 export class FontsPlugin extends BaseEnginePlugin {
   readonly name = '@quajs/plugin-fonts'
   readonly id = FONTS_PLUGIN_ID
@@ -117,17 +136,31 @@ export async function registerFontsWithEngine(
   faces: readonly FontFaceProjection[],
 ): Promise<FontsProjection> {
   const projection = getFontsProjection(engine)
+  const shadowedMap = readShadowedFontsMap(projection)
   const nextFaces = new Map<string, FontFaceProjection>()
   for (const face of projection.faces) {
     nextFaces.set(fontFaceProjectionIdentity(face), cloneFontFaceProjection(face))
   }
   for (const face of faces) {
     const normalized = normalizeFontFace(engine, face)
-    nextFaces.set(fontFaceProjectionIdentity(normalized), normalized)
+    const identity = fontFaceProjectionIdentity(normalized)
+    const previous = nextFaces.get(identity)
+    if (previous) {
+      const prevOwner = previous.contentPackageId
+      const nextOwner = normalized.contentPackageId
+      if (prevOwner !== nextOwner) {
+        const stack = (shadowedMap.get(identity) || []).filter(item => item.contentPackageId !== nextOwner)
+        stack.push(cloneFontFaceProjection(previous))
+        shadowedMap.set(identity, stack)
+      }
+    }
+    nextFaces.set(identity, normalized)
   }
-  const next = {
+  const shadowedFaces = serializeShadowedFontsMap(shadowedMap)
+  const next: FontsProjection = {
     revision: projection.revision + 1,
     faces: [...nextFaces.values()],
+    ...(shadowedFaces ? { shadowedFaces } : {}),
   }
   await setFontsProjection(engine, next)
   return next
@@ -138,11 +171,19 @@ export async function unregisterFontWithEngine(
   idOrFamily: string,
 ): Promise<FontsProjection> {
   const projection = getFontsProjection(engine)
-  const next = {
+  const shadowedMap = readShadowedFontsMap(projection)
+  for (const face of projection.faces) {
+    if (face.id === idOrFamily || face.family === idOrFamily) {
+      shadowedMap.delete(fontFaceProjectionIdentity(face))
+    }
+  }
+  const shadowedFaces = serializeShadowedFontsMap(shadowedMap)
+  const next: FontsProjection = {
     revision: projection.revision + 1,
     faces: projection.faces
       .filter(face => face.id !== idOrFamily && face.family !== idOrFamily)
       .map(face => cloneFontFaceProjection(face)),
+    ...(shadowedFaces ? { shadowedFaces } : {}),
   }
   await setFontsProjection(engine, next)
   return next
@@ -161,13 +202,48 @@ export async function clearRuntimePackageFontsWithEngine(
   packageId: string,
 ): Promise<FontsProjection> {
   const projection = getFontsProjection(engine)
-  const faces = projection.faces.filter(face => !fontFaceRequiresPackage(face, packageId))
-  if (faces.length === projection.faces.length) {
+  const shadowedMap = readShadowedFontsMap(projection)
+  let shadowedChanged = false
+  for (const [identity, stack] of [...shadowedMap.entries()]) {
+    const filtered = stack.filter(face => !fontFaceRequiresPackage(face, packageId))
+    if (filtered.length !== stack.length) {
+      shadowedChanged = true
+    }
+    if (filtered.length > 0) {
+      shadowedMap.set(identity, filtered)
+    }
+    else {
+      shadowedMap.delete(identity)
+    }
+  }
+
+  let changed = false
+  const faces: FontFaceProjection[] = []
+  for (const face of projection.faces) {
+    if (!fontFaceRequiresPackage(face, packageId)) {
+      faces.push(cloneFontFaceProjection(face))
+      continue
+    }
+    changed = true
+    const identity = fontFaceProjectionIdentity(face)
+    const stack = shadowedMap.get(identity)
+    const restored = stack?.pop()
+    if (stack && stack.length === 0) {
+      shadowedMap.delete(identity)
+    }
+    if (restored) {
+      faces.push(cloneFontFaceProjection(restored))
+    }
+  }
+
+  if (!changed && !shadowedChanged) {
     return projection
   }
-  const next = {
+  const shadowedFaces = serializeShadowedFontsMap(shadowedMap)
+  const next: FontsProjection = {
     revision: projection.revision + 1,
-    faces: faces.map(face => cloneFontFaceProjection(face)),
+    faces,
+    ...(shadowedFaces ? { shadowedFaces } : {}),
   }
   await setFontsProjection(engine, next)
   return next
@@ -178,9 +254,10 @@ function setFontsProjection(engine: QuaEngineInterface, projection: FontsProject
 }
 
 function withFontsRequiredRuntimePackages(projection: FontsProjection): FontsProjection {
+  const shadowed = Object.values(projection.shadowedFaces || {}).flatMap(stack => stack)
   return {
     ...projection,
-    requiredRuntimePackages: collectFontsRequiredRuntimePackages(projection.faces),
+    requiredRuntimePackages: collectFontsRequiredRuntimePackages([...projection.faces, ...shadowed]),
   }
 }
 

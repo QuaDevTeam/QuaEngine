@@ -39,8 +39,7 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@quajs/engine": "workspace:*",
-    "@quajs/quaui": "workspace:*"
+    "@quajs/engine": "workspace:*"
   },
   "dependencies": {
     "@quajs/assets": "workspace:*",

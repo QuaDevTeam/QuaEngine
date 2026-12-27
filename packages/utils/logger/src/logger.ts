@@ -14,6 +14,8 @@ export class Logger implements LoggerInstance {
   private enableColors: boolean
   private enableTimestamp: boolean
   private additionalData: any[] = []
+  private children = new Set<Logger>()
+  private hasExplicitChildLevel = false
 
   constructor(config: LoggerConfig = {}) {
     this.packageName = config.packageName || 'unknown'
@@ -107,6 +109,7 @@ export class Logger implements LoggerInstance {
     })
     newLogger.moduleName = moduleName
     newLogger.additionalData = [...this.additionalData]
+    this.children.add(newLogger)
     return newLogger
   }
 
@@ -119,6 +122,7 @@ export class Logger implements LoggerInstance {
     })
     newLogger.moduleName = this.moduleName
     newLogger.additionalData = [...this.additionalData, ...data]
+    this.children.add(newLogger)
     return newLogger
   }
 
@@ -127,7 +131,24 @@ export class Logger implements LoggerInstance {
   }
 
   setLevel(level: LogLevel): void {
+    this.hasExplicitChildLevel = true
+    this.applyInheritedLevel(level)
+  }
+
+  /** @internal */
+  applyGlobalLevel(level: LogLevel): void {
+    if (!this.hasExplicitChildLevel) {
+      this.applyInheritedLevel(level)
+    }
+  }
+
+  private applyInheritedLevel(level: LogLevel): void {
     this.level = level
+    for (const child of this.children) {
+      if (!child.hasExplicitChildLevel) {
+        child.applyInheritedLevel(level)
+      }
+    }
   }
 
   getLevel(): LogLevel {

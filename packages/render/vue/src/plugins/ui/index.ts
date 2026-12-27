@@ -756,7 +756,7 @@ export const QuaSaveLoadPanel = defineComponent({
       })
     }
 
-    watch([config, saveSlots], ([, source], _previous, onCleanup) => {
+    watch(saveSlots, (source, _previous, onCleanup) => {
       previewCache?.dispose()
       previewCache = source ? new WebSaveSlotPreviewCache(source, { format: 'bytes', ttlMs: 30_000 }) : undefined
       bindSlotUpdates(source)
@@ -768,6 +768,10 @@ export const QuaSaveLoadPanel = defineComponent({
       })
       void loadSlotGrid()
     }, { immediate: true })
+
+    watch(config, () => {
+      void loadSlotGrid()
+    })
 
     onBeforeUnmount(() => {
       previewCache?.dispose()

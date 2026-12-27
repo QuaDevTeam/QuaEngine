@@ -1,8 +1,9 @@
 #!/usr/bin/env node --experimental-strip-types
+/* eslint-disable no-console */
 
 import { spawn } from 'node:child_process'
+import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { stat, readdir } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 
 interface TestRunnerOptions {
@@ -19,39 +20,69 @@ interface TestRunnerOptions {
 const TEST_CATEGORIES = {
   unit: 'Run unit tests only (package-specific tests)',
   integration: 'Run integration tests only (workspace-level tests)',
-  all: 'Run all tests (default)'
+  all: 'Run all tests (default)',
+}
+
+async function hasPackageJson(dirPath: string): Promise<boolean> {
+  try {
+    return (await stat(join(dirPath, 'package.json'))).isFile()
+  }
+  catch {
+    return false
+  }
 }
 
 /**
- * Automatically discover packages with test directories
+ * Automatically discover packages with test directories across single-level
+ * and two-level `packages/<category>/<pkg>` workspace layouts.
  */
 async function discoverPackagesWithTests(): Promise<string[]> {
   try {
     const packagesDir = join(process.cwd(), 'packages')
-    const packageNames = await readdir(packagesDir)
+    const topEntries = await readdir(packagesDir)
     const packagesWithTests: string[] = []
-    
-    for (const packageName of packageNames) {
-      const packagePath = join(packagesDir, packageName)
-      
-      // Check if it's a directory
+
+    for (const entryName of topEntries) {
+      const entryPath = join(packagesDir, entryName)
+      let isDir = false
       try {
-        const statResult = await stat(packagePath)
-        if (!statResult.isDirectory()) {
-          continue
-        }
-      } catch {
+        isDir = (await stat(entryPath)).isDirectory()
+      }
+      catch {
         continue
       }
-      
-      // Check if it has test files
-      if (await hasTestFiles(packageName)) {
-        packagesWithTests.push(packageName)
+      if (!isDir) {
+        continue
+      }
+
+      if (await hasPackageJson(entryPath)) {
+        if (await hasTestFiles(entryName)) {
+          packagesWithTests.push(entryName)
+        }
+        continue
+      }
+
+      const subEntries = await readdir(entryPath).catch(() => [] as string[])
+      for (const subName of subEntries) {
+        const relName = `${entryName}/${subName}`
+        const subPath = join(packagesDir, relName)
+        try {
+          if (!(await stat(subPath)).isDirectory()) {
+            continue
+          }
+        }
+        catch {
+          continue
+        }
+        if ((await hasPackageJson(subPath)) && (await hasTestFiles(relName))) {
+          packagesWithTests.push(relName)
+        }
       }
     }
-    
+
     return packagesWithTests.sort()
-  } catch (error) {
+  }
+  catch (error) {
     console.warn('⚠️  Failed to discover packages with tests:', error)
     return []
   }
@@ -62,11 +93,11 @@ async function runVitest(args: string[], cwd?: string): Promise<number> {
     const workingDir = cwd || process.cwd()
     console.log(`🔧 Running: pnpm exec vitest ${args.join(' ')}`)
     console.log(`📁 Working directory: ${workingDir}`)
-    
+
     const vitestProcess = spawn('pnpm', ['exec', 'vitest', ...args], {
       cwd: workingDir,
       stdio: 'inherit',
-      shell: true
+      shell: true,
     })
 
     vitestProcess.on('close', (code) => {
@@ -81,14 +112,14 @@ async function runVitest(args: string[], cwd?: string): Promise<number> {
   })
 }
 
-async function packageExists(packageName: string): Promise<boolean> {
-  try {
-    const packagePath = join(process.cwd(), 'packages', packageName)
-    await stat(packagePath)
-    return true
-  } catch {
-    return false
+async function resolvePackageIdentifier(packageName: string, discovered?: string[]): Promise<string | null> {
+  const directPath = join(process.cwd(), 'packages', packageName)
+  if (await hasPackageJson(directPath)) {
+    return packageName
   }
+  const candidates = (discovered || await discoverPackagesWithTests())
+    .filter(pkg => pkg === packageName || pkg.endsWith(`/${packageName}`))
+  return candidates.length === 1 ? candidates[0] : null
 }
 
 async function hasTestFiles(packageName: string): Promise<boolean> {
@@ -96,7 +127,8 @@ async function hasTestFiles(packageName: string): Promise<boolean> {
     const testPath = join(process.cwd(), 'packages', packageName, 'test')
     await stat(testPath)
     return true
-  } catch {
+  }
+  catch {
     return false
   }
 }
@@ -136,22 +168,24 @@ function buildVitestArgs(options: TestRunnerOptions): string[] {
 }
 
 async function runPackageTests(packageName: string, options: TestRunnerOptions): Promise<number> {
-  console.log(`\n🧪 Running tests for package: ${packageName}`)
+  const resolved = await resolvePackageIdentifier(packageName)
+  const display = resolved || packageName
+  console.log(`\n🧪 Running tests for package: ${display}`)
   console.log('─'.repeat(50))
 
-  if (!(await packageExists(packageName))) {
-    console.error(`❌ Package '${packageName}' does not exist`)
+  if (!resolved) {
+    console.error(`❌ Package '${packageName}' does not exist or is ambiguous`)
     return 1
   }
 
-  if (!(await hasTestFiles(packageName))) {
-    console.log(`⚠️  No test files found for package '${packageName}'`)
+  if (!(await hasTestFiles(resolved))) {
+    console.log(`⚠️  No test files found for package '${resolved}'`)
     return 0
   }
 
-  const packagePath = join(process.cwd(), 'packages', packageName)
+  const packagePath = join(process.cwd(), 'packages', resolved)
   const args = buildVitestArgs(options)
-  
+
   // Add 'run' command if not in watch mode to avoid hanging
   if (!options.watch && !options.ui) {
     args.unshift('run')
@@ -170,7 +204,7 @@ async function runIntegrationTests(options: TestRunnerOptions): Promise<number> 
     'node',
     'test',
   ]
-  
+
   // Add 'run' command if not in watch mode to avoid hanging
   if (!options.watch && !options.ui) {
     args.unshift('run')
@@ -211,7 +245,7 @@ async function runAllTests(options: TestRunnerOptions): Promise<number> {
 
 async function printHelp() {
   const packagesWithTests = await discoverPackagesWithTests()
-  
+
   console.log(`
 QuaEngine Test Runner
 
@@ -224,12 +258,12 @@ TEST TYPES:
   all                      ${TEST_CATEGORIES.all}
 
 PACKAGE NAMES:
-${packagesWithTests.map(pkg => `  ${pkg.padEnd(20)} Run tests for ${pkg} package only`).join('\n')}
+${packagesWithTests.map(pkg => `  ${pkg.padEnd(28)} Run tests for ${pkg} package only`).join('\n')}
 
 OPTIONS:
   --package, -p <name>     Run tests for specific package only
   --coverage, -c           Generate coverage report
-  --watch, -w              Run tests in watch mode  
+  --watch, -w              Run tests in watch mode
   --ui                     Open Vitest UI
   --verbose, -v            Enable verbose output
   --reporter <type>        Specify test reporter (default, verbose, json, etc.)
@@ -239,7 +273,7 @@ OPTIONS:
 
 EXAMPLES:
   node --experimental-strip-types scripts/run-tests.ts                    # Run all tests
-  node --experimental-strip-types scripts/run-tests.ts store              # Run store package tests
+  node --experimental-strip-types scripts/run-tests.ts core/store         # Run store package tests
   node --experimental-strip-types scripts/run-tests.ts assets             # Run assets package tests
   node --experimental-strip-types scripts/run-tests.ts unit               # Run unit tests only
   node --experimental-strip-types scripts/run-tests.ts integration        # Run integration tests only
@@ -258,17 +292,17 @@ async function main() {
     const { values, positionals } = parseArgs({
       args: process.argv.slice(2),
       options: {
-        package: { type: 'string', short: 'p' },
-        coverage: { type: 'boolean', short: 'c' },
-        watch: { type: 'boolean', short: 'w' },
-        ui: { type: 'boolean' },
-        verbose: { type: 'boolean', short: 'v' },
-        reporter: { type: 'string' },
+        'package': { type: 'string', short: 'p' },
+        'coverage': { type: 'boolean', short: 'c' },
+        'watch': { type: 'boolean', short: 'w' },
+        'ui': { type: 'boolean' },
+        'verbose': { type: 'boolean', short: 'v' },
+        'reporter': { type: 'string' },
         'no-threads': { type: 'boolean' },
-        bail: { type: 'string' },
-        help: { type: 'boolean', short: 'h' }
+        'bail': { type: 'string' },
+        'help': { type: 'boolean', short: 'h' },
       },
-      allowPositionals: true
+      allowPositionals: true,
     })
 
     if (values.help) {
@@ -284,25 +318,26 @@ async function main() {
       verbose: values.verbose,
       reporter: values.reporter,
       threads: !values['no-threads'],
-      bail: values.bail ? parseInt(values.bail, 10) : undefined
+      bail: values.bail ? Number.parseInt(values.bail, 10) : undefined,
     }
 
     const firstPositional = positionals[0]
     let exitCode = 0
-    
-    const packagesWithTests = await discoverPackagesWithTests()
 
-    // Check if first positional is a package name
-    if (firstPositional && packagesWithTests.includes(firstPositional)) {
-      // Run tests for specific package (e.g., "pnpm test store")
-      exitCode = await runPackageTests(firstPositional, options)
-    } else if (options.package) {
-      // Run tests for specific package via --package flag
+    const packagesWithTests = await discoverPackagesWithTests()
+    const matchedPositional = firstPositional
+      ? await resolvePackageIdentifier(firstPositional, packagesWithTests)
+      : null
+
+    if (matchedPositional) {
+      exitCode = await runPackageTests(matchedPositional, options)
+    }
+    else if (options.package) {
       exitCode = await runPackageTests(options.package, options)
-    } else {
-      // Run tests based on type or default to 'all'
+    }
+    else {
       const testType = firstPositional || 'all'
-      
+
       switch (testType) {
         case 'unit':
           console.log('🔬 Running unit tests for all packages')
@@ -335,23 +370,21 @@ async function main() {
       }
     }
 
-    // Print summary
     if (exitCode === 0) {
       console.log('\n✅ All tests passed!')
-    } else {
+    }
+    else {
       console.log('\n❌ Some tests failed!')
     }
 
     process.exit(exitCode)
-
-  } catch (error) {
+  }
+  catch (error) {
     console.error('❌ Test runner failed:', error instanceof Error ? error.message : String(error))
     process.exit(1)
   }
 }
 
-// Only run if this file is executed directly
-// On Windows, the paths might not match exactly, so let's use a more robust check
 const isMainModule = process.argv[1] && process.argv[1].endsWith('run-tests.ts')
 
 if (isMainModule) {

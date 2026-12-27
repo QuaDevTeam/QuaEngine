@@ -11,6 +11,8 @@ const BASE_MEMORY_LIMIT = 96 * MEBIBYTE
 const MEMORY_PER_PACKAGE_BYTE = 5
 /** One unit of draft code: activation, a surface, or a script step. */
 const UNIT_TIME_LIMIT = 5_000
+/** Brief budget after a VM interrupt so the guest engine can catch the error and advance to the next unit. */
+const INTERRUPT_UNWIND_LIMIT = 100
 const TOTAL_TIME_LIMIT = 60_000
 
 /** Each draft gets a fresh VM. Only the prebuilt engine, package bytes and in-memory ESM source enter the guest. */
@@ -42,7 +44,18 @@ export async function runIsolatedDryRun(input: DryRunGuestInput, source: DryRunP
   let unit = 'Dry-run setup'
   const finalDeadline = Date.now() + TOTAL_TIME_LIMIT
   let deadline = Math.min(finalDeadline, Date.now() + UNIT_TIME_LIMIT)
+  let interrupted = false
   const isOverdue = () => Date.now() >= deadline
+  const shouldInterrupt = () => {
+    const now = Date.now()
+    if (now < deadline)
+      return false
+    if (!interrupted && now < finalDeadline) {
+      interrupted = true
+      deadline = Math.min(finalDeadline, now + INTERRUPT_UNWIND_LIMIT)
+    }
+    return true
+  }
   const createTimeoutError = () => new Error(Date.now() >= finalDeadline
     ? `Dry-run exceeded its total time limit of ${TOTAL_TIME_LIMIT / 1000} seconds. ${unit} was running.`
     : `Dry-run stopped because ${unit} ran longer than ${UNIT_TIME_LIMIT / 1000} seconds.`)
@@ -52,7 +65,7 @@ export async function runIsolatedDryRun(input: DryRunGuestInput, source: DryRunP
       return operation()
     }
     catch (error) {
-      throw isOverdue() ? createTimeoutError() : error
+      throw (isOverdue() || interrupted) ? createTimeoutError() : error
     }
   }
 
@@ -67,9 +80,10 @@ export async function runIsolatedDryRun(input: DryRunGuestInput, source: DryRunP
     }))
     setGlobal(vm, 'quaHostProgress', vm.newFunction('quaHostProgress', (label) => {
       unit = vm.getString(label)
+      interrupted = false
       deadline = Math.min(finalDeadline, Date.now() + UNIT_TIME_LIMIT)
     }))
-    runtime.setInterruptHandler(isOverdue)
+    runtime.setInterruptHandler(shouldInterrupt)
     evaluate(() => vm.unwrapResult(vm.evalCode(guestSource, 'qua-dry-run.js', { type: 'global' })).dispose())
     setGlobal(vm, 'quaDryRunInput', vm.newString(JSON.stringify(input)))
     setGlobal(vm, 'quaDryRunBytes', createPackageBytes(vm, bytes))

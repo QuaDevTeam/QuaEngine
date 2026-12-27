@@ -14,7 +14,10 @@ export const QuaSpineLayer = createVueWebLayerHostComponent(
   (options?: { plane?: string, driver?: SpineWebRendererPluginOptions['driver'] }) => {
     const plugin = createSpineWebRendererPlugin(options?.driver ? { driver: options.driver } : undefined)
     const plane = options?.plane || 'stage'
-    return (plugin.layers || []).find(layer => layer.plane === plane) || plugin.layers?.[0]
+    return {
+      layer: (plugin.layers || []).find(layer => layer.plane === plane) || plugin.layers?.[0],
+      destroy: () => plugin.destroy?.(),
+    }
   },
 )
 

@@ -96,7 +96,7 @@ Decorators:
 - Entries record both `gameTimeMs` from `engine.getPlaytimeMs()` and `recordedAt` as the real-world timestamp.
 - Rewindable entries store checkpoint ids.
 - View-only entries do not.
-- Voice replay entries store audio references and required runtime packages.
+- Voice replay entries store audio references and required runtime packages from `audio.currentLineVoice` (with active-voice fallback excluding `stopping`/`stopped` and `backlogReplay` tracks), so voiced lines suppressed during fast-forward or skip still record `voiceReplay` while subsequent unvoiced lines do not inherit a prior line's voice. Replaying a backlog entry tags the voice with `fromBacklogReplay: true` (unique track id so repeated replay clicks smoothly fade out the previous replay and start fresh), and closing the backlog smoothly fades out any active backlog replay track.
 - Runtime package unload removes backlog entries that depend on the package.
 
 ## Renderer Boundary

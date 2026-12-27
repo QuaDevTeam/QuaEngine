@@ -9,9 +9,9 @@ import type {
   ViewBackgroundProjection,
   ViewVideoBackgroundProjection,
 } from '@quajs/render-core'
-import { BaseEnginePlugin } from '@quajs/engine'
+import { BaseEnginePlugin, UI_OVERLAY_HOST_SCENE_ID } from '@quajs/engine'
 import { playTimelineWithEngine, stopAnimationWithEngine } from '@quajs/plugin-animation'
-import { applyTrackValues, emitLogicToRender, LogicToRenderEvents, onRenderToLogic, projectBackground, RenderToLogicEvents, resolveBackgroundLayers } from '@quajs/render-core'
+import { applyTrackValues, emitLogicToRender, LogicToRenderEvents, onLogicToRender, onRenderToLogic, projectBackground, RenderToLogicEvents, resolveBackgroundLayers } from '@quajs/render-core'
 import { backgroundDecoratorMappings } from './decorators'
 
 export { backgroundDecoratorMappings } from './decorators'
@@ -57,6 +57,17 @@ export class BackgroundPlugin extends BaseEnginePlugin {
   readonly id = 'background'
   readonly version = '0.1.0'
   readonly description = 'Background image, video, layered background, and transition APIs'
+  private sceneDisposer?: () => void
+
+  protected override setup(ctx: EngineContext): void {
+    this.sceneDisposer = onLogicToRender(ctx.pipeline, LogicToRenderEvents.SCENE_CHANGE, async (payload) => {
+      if (payload?.toScene === UI_OVERLAY_HOST_SCENE_ID || payload?.fromScene === UI_OVERLAY_HOST_SCENE_ID) {
+        return
+      }
+      nextBackgroundOperation(ctx.engine)
+      await cancelBackgroundTransition(ctx.engine)
+    })
+  }
 
   setBackground(assetName: string, options?: BackgroundOptions): Promise<void> {
     return setBackgroundWithEngine(this.getEngine(), assetName, options)
@@ -114,6 +125,8 @@ export class BackgroundPlugin extends BaseEnginePlugin {
   }
 
   override async destroy(): Promise<void> {
+    this.sceneDisposer?.()
+    this.sceneDisposer = undefined
     if (this.ctx) {
       nextBackgroundOperation(this.ctx.engine)
       await cancelBackgroundTransition(this.ctx.engine)
@@ -123,6 +136,17 @@ export class BackgroundPlugin extends BaseEnginePlugin {
 
   override async onBeforeRollback(ctx: EngineContext): Promise<void> { await this.onBeforeJump(ctx) }
   override async onAfterRollback(ctx: EngineContext): Promise<void> { await this.onAfterJump(ctx) }
+  override async onBeforeLoad(): Promise<void> {
+    if (this.ctx) {
+      await this.onBeforeJump(this.ctx)
+    }
+  }
+
+  override async onAfterLoad(): Promise<void> {
+    if (this.ctx) {
+      await this.onAfterJump(this.ctx)
+    }
+  }
 
   override async onBeforeJump(ctx: EngineContext): Promise<void> {
     nextBackgroundOperation(ctx.engine)

@@ -9,8 +9,6 @@ trustPolicyExclude:
   - semver@5.7.2
 
 packages:
-  - packages/services/*
-  - ai/*
   - demo
   - examples/*
   - packages/build/*
@@ -25,7 +23,7 @@ packages:
   - packages/platform/*
   - packages/plugins/*
   - packages/render/*
-  - packages/utils
+  - packages/services/*
   - packages/utils/*
 
 allowBuilds:

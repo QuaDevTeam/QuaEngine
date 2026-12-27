@@ -35,6 +35,7 @@ export function createSceneSurfaceEmbed(host: SceneRendererHostContext) {
   const seen = new Set<string>()
   const nodes = host.host.nodes
   const warnedTargets = new Set<string>()
+  let disposed = false
 
   async function disposeEntry(key: string, entry: MountedQuiEmbedEntry) {
     entries.delete(key)
@@ -120,6 +121,14 @@ export function createSceneSurfaceEmbed(host: SceneRendererHostContext) {
         nodes.setNodeMetadata?.(embedNode, { quiId: node.id, quiEmbedType: 'live2d', quiEmbedSrc: embed.src })
         const bundle = await loadLive2DBundle(scene.assets, source, extraPackages)
         const live2dHandle = await scene.host.live2d.mountModel(embedNode, toLive2DOptions(key, bundle, content, props, provenance))
+        if (disposed || !seen.has(key)) {
+          await live2dHandle.dispose()
+          nodes.destroyNode(embedNode)
+          return
+        }
+        const concurrent = entries.get(key)
+        if (concurrent)
+          await disposeEntry(key, concurrent)
         entries.set(key, {
           node: embedNode,
           parent: clip,
@@ -157,6 +166,14 @@ export function createSceneSurfaceEmbed(host: SceneRendererHostContext) {
         nodes.setNodeMetadata?.(embedNode, { quiId: node.id, quiEmbedType: 'spine', quiEmbedSrc: embed.src })
         const bundle = await loadSpineBundle(scene.assets, source, extraPackages)
         const spineHandle = await scene.host.spine.mountSkeleton(embedNode, toSpineOptions(key, bundle, content, props, provenance))
+        if (disposed || !seen.has(key)) {
+          await spineHandle.dispose()
+          nodes.destroyNode(embedNode)
+          return
+        }
+        const concurrent = entries.get(key)
+        if (concurrent)
+          await disposeEntry(key, concurrent)
         entries.set(key, {
           node: embedNode,
           parent: clip,
@@ -198,6 +215,11 @@ export function createSceneSurfaceEmbed(host: SceneRendererHostContext) {
       let disposeEvent: (() => void) | undefined
       if (scene.host.embed?.mountEmbed) {
         embedHandle = await scene.host.embed.mountEmbed(embedNode, mountOptions)
+        if (disposed || !seen.has(key)) {
+          await embedHandle?.dispose()
+          nodes.destroyNode(embedNode)
+          return
+        }
         disposeEvent = embedHandle?.onEvent?.((event, payload) => {
           void scene.emitRenderToLogic(RenderToLogicEvents.EMBED_EVENT, {
             mountId: key,
@@ -224,6 +246,9 @@ export function createSceneSurfaceEmbed(host: SceneRendererHostContext) {
         }
       }
 
+      const concurrent = entries.get(key)
+      if (concurrent)
+        await disposeEntry(key, concurrent)
       entries.set(key, {
         node: embedNode,
         parent: clip,
@@ -243,6 +268,7 @@ export function createSceneSurfaceEmbed(host: SceneRendererHostContext) {
       await Promise.all(pending)
     },
     async dispose() {
+      disposed = true
       seen.clear()
       const pending: Array<Promise<void>> = []
       for (const [key, entry] of entries)

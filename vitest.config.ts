@@ -10,7 +10,9 @@ export default defineConfig({
     include: [
       'test/**/*.test.{js,ts}',
       'packages/*/test/**/*.test.{js,ts}',
-      'packages/*/__tests__/**/*.test.{js,ts}'
+      'packages/*/__tests__/**/*.test.{js,ts}',
+      'packages/*/*/test/**/*.test.{js,ts}',
+      'packages/*/*/__tests__/**/*.test.{js,ts}'
     ],
     exclude: [
       'node_modules',
@@ -33,7 +35,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@quajs/logger': resolve(__dirname, 'packages/utils/src'),
+      '@quajs/logger': resolve(__dirname, 'packages/utils/logger/src'),
       '@quajs/utils': resolve(__dirname, 'packages/utils/common/src'),
       '@quajs/store': resolve(__dirname, 'packages/core/store/src'),
       '@quajs/assets': resolve(__dirname, 'packages/core/assets/src'),

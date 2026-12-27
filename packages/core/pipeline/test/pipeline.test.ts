@@ -316,5 +316,24 @@ describe('pipeline', () => {
       expect(typeof pipeline).toBe('object')
       // Version is tested by importing it
     })
+
+    it('does not self-deadlock when a transport calls ctx.pipeline.emit during setup', async () => {
+      const received: unknown[] = []
+      const transportPipeline = new Pipeline()
+      transportPipeline.on('transport:hello', (ctx) => {
+        received.push(ctx.event.payload)
+      })
+      transportPipeline.setTransport({
+        name: 'setup-emitter',
+        async setup(ctx) {
+          await ctx.pipeline.emit('transport:hello', { ok: true })
+        },
+        async publish(context, transport) {
+          await transport.deliver(context)
+        },
+      })
+      await transportPipeline.emit('after:init', { ready: true })
+      expect(received).toContainEqual({ ok: true })
+    })
   })
 })

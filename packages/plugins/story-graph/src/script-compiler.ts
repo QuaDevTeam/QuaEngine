@@ -138,7 +138,7 @@ function toExpression(value: unknown): t.Expression {
   if (typeof value === 'object') {
     return t.objectExpression(
       Object.entries(value as Record<string, unknown>).map(([key, item]) =>
-        t.objectProperty(t.identifier(key), toExpression(item)),
+        t.objectProperty(t.isValidIdentifier(key) ? t.identifier(key) : t.stringLiteral(key), toExpression(item)),
       ),
     )
   }

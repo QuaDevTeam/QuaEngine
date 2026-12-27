@@ -217,6 +217,10 @@ export class SettingsPlugin extends BaseEnginePlugin {
     await bridge.start()
   }
 
+  override async onAfterLoad(): Promise<void> {
+    await this.bridge?.rebuildProjection({ reason: 'load', apply: true, persist: false })
+  }
+
   override async onAfterJump(): Promise<void> {
     await this.bridge?.rebuildProjection({ reason: 'jump', apply: true, persist: false })
   }
@@ -241,6 +245,7 @@ export class SettingsPlugin extends BaseEnginePlugin {
   }
 
   override async destroy(): Promise<void> {
+    this.bridge?.dispose()
     while (this.disposers.length > 0) {
       this.disposers.pop()?.()
     }

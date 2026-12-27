@@ -27,7 +27,7 @@ export interface QuiWebOverlayHostOptions {
 /** Framework-neutral lifecycle, asset leases and stack placement for QUI overlays. */
 export function createQuiWebOverlayHost(options: QuiWebOverlayHostOptions) {
   const unregisterGamepadHost = registerQuiGamepadHost(options.pipeline, options.container)
-  const surfaces = new Map<string, { host: HTMLElement, renderer: ReturnType<typeof createQuiWebSurface> }>()
+  const surfaces = new Map<string, { host: HTMLElement, surfaceKey: string, renderer: ReturnType<typeof createQuiWebSurface> }>()
   const pointer = createDomPointer()
   const embedOverrides = new Map<string, DomEmbedBinding | undefined>()
   const dynamicSurfaceKeys = new Set<string>(options.surfaceKeys || [])
@@ -71,6 +71,12 @@ export function createQuiWebOverlayHost(options: QuiWebOverlayHostOptions) {
           continue
         seen.add(overlay.elementId)
         let surface = surfaces.get(overlay.elementId)
+        if (surface && surface.surfaceKey !== overlay.surface.key) {
+          surface.renderer.dispose()
+          surface.host.remove()
+          surfaces.delete(overlay.elementId)
+          surface = undefined
+        }
         if (!surface) {
           const container = options.container.ownerDocument.createElement('div')
           container.style.cssText = 'position:absolute;inset:0;pointer-events:none;'
@@ -90,7 +96,7 @@ export function createQuiWebOverlayHost(options: QuiWebOverlayHostOptions) {
           })
           for (const [key, binding] of embedOverrides)
             renderer.setEmbed(key, binding)
-          surface = { host: container, renderer }
+          surface = { host: container, surfaceKey: overlay.surface.key, renderer }
           surfaces.set(overlay.elementId, surface)
         }
         const anchor = overlay.surface.safeAreaAnchor

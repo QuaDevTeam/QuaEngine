@@ -8,6 +8,7 @@ import type {
   StorageConfig,
   StorageMiddleware,
 } from '@quajs/store'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
@@ -92,7 +93,8 @@ export class QuastoreFileBackend implements StorageBackend {
   private readonly gameSlotPreviewsDir: string
   private readonly encryptionOptions: QuastoreEncryptionOptions | false | undefined
   private encryptionConfig: ResolvedEncryptionConfig | false | undefined
-  private transactionDepth = 0
+  private readonly txContext = new AsyncLocalStorage<boolean>()
+  private writeChain: Promise<unknown> = Promise.resolve()
 
   constructor(options: QuastoreFileBackendOptions = {}) {
     this.rootDir = resolve(options.rootDir || join(process.cwd(), '.qua-store'))
@@ -111,13 +113,22 @@ export class QuastoreFileBackend implements StorageBackend {
     await mkdir(this.gameSlotPreviewsDir, { recursive: true })
   }
 
+  private enqueueWrite<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.txContext.getStore() === true) {
+      return Promise.resolve().then(operation)
+    }
+    const next = this.writeChain.catch(() => {}).then(operation)
+    this.writeChain = next.catch(() => {})
+    return next
+  }
+
   async saveSnapshot(snapshot: QuaSnapshot): Promise<void> {
-    await this.writeRecord(this.snapshotPath(snapshot.id), {
+    await this.enqueueWrite(() => this.writeRecord(this.snapshotPath(snapshot.id), {
       format: 'quastore',
       version: VERSION,
       kind: 'snapshot',
       record: snapshot,
-    })
+    }))
   }
 
   async getSnapshot(id: string): Promise<QuaSnapshot | undefined> {
@@ -125,7 +136,7 @@ export class QuastoreFileBackend implements StorageBackend {
   }
 
   async deleteSnapshot(id: string): Promise<void> {
-    await rm(this.snapshotPath(id), { force: true })
+    await this.enqueueWrite(() => rm(this.snapshotPath(id), { force: true }))
   }
 
   async listSnapshots(storeName?: string): Promise<QuaSnapshotMeta[]> {
@@ -160,12 +171,12 @@ export class QuastoreFileBackend implements StorageBackend {
   }
 
   async saveGameSlotIndex(slot: QuaGameSaveSlotIndex): Promise<void> {
-    await this.writeRecord(this.gameSlotIndexPath(slot.slotId), {
+    await this.enqueueWrite(() => this.writeRecord(this.gameSlotIndexPath(slot.slotId), {
       format: 'quastore',
       version: VERSION,
       kind: 'game-slot-index',
       record: slot,
-    })
+    }))
   }
 
   async getGameSlotIndex(slotId: string): Promise<QuaGameSaveSlotIndex | undefined> {
@@ -173,7 +184,7 @@ export class QuastoreFileBackend implements StorageBackend {
   }
 
   async deleteGameSlotIndex(slotId: string): Promise<void> {
-    await rm(this.gameSlotIndexPath(slotId), { force: true })
+    await this.enqueueWrite(() => rm(this.gameSlotIndexPath(slotId), { force: true }))
   }
 
   async listGameSlotIndexes(): Promise<QuaGameSaveSlotIndex[]> {
@@ -184,12 +195,12 @@ export class QuastoreFileBackend implements StorageBackend {
   }
 
   async saveGameSlotPayload(slot: QuaGameSaveSlotPayload): Promise<void> {
-    await this.writeRecord(this.gameSlotPayloadPath(slot.slotId), {
+    await this.enqueueWrite(() => this.writeRecord(this.gameSlotPayloadPath(slot.slotId), {
       format: 'quastore',
       version: VERSION,
       kind: 'game-slot-payload',
       record: slot,
-    })
+    }))
   }
 
   async getGameSlotPayload(slotId: string): Promise<QuaGameSaveSlotPayload | undefined> {
@@ -197,16 +208,16 @@ export class QuastoreFileBackend implements StorageBackend {
   }
 
   async deleteGameSlotPayload(slotId: string): Promise<void> {
-    await rm(this.gameSlotPayloadPath(slotId), { force: true })
+    await this.enqueueWrite(() => rm(this.gameSlotPayloadPath(slotId), { force: true }))
   }
 
   async saveGameSlotPreview(preview: QuaGameSavePreviewRecord): Promise<void> {
-    await this.writeRecord(this.gameSlotPreviewPath(preview.previewId), {
+    await this.enqueueWrite(() => this.writeRecord(this.gameSlotPreviewPath(preview.previewId), {
       format: 'quastore',
       version: VERSION,
       kind: 'game-slot-preview',
       record: preview,
-    })
+    }))
   }
 
   async getGameSlotPreview(previewId: string): Promise<QuaGameSavePreviewRecord | undefined> {
@@ -214,7 +225,7 @@ export class QuastoreFileBackend implements StorageBackend {
   }
 
   async deleteGameSlotPreview(previewId: string): Promise<void> {
-    await rm(this.gameSlotPreviewPath(previewId), { force: true })
+    await this.enqueueWrite(() => rm(this.gameSlotPreviewPath(previewId), { force: true }))
   }
 
   async clearGameSlots(): Promise<void> {
@@ -231,30 +242,20 @@ export class QuastoreFileBackend implements StorageBackend {
   async close(): Promise<void> {}
 
   async transaction<T>(mode: 'readonly' | 'readwrite', action: () => Promise<T>): Promise<T> {
-    if (mode === 'readonly' || this.transactionDepth > 0) {
-      this.transactionDepth += 1
-      try {
-        return await action()
-      }
-      finally {
-        this.transactionDepth -= 1
-      }
+    if (mode === 'readonly' || this.txContext.getStore() === true) {
+      return await Promise.resolve().then(action)
     }
 
-    this.transactionDepth = 1
-    try {
+    return await this.enqueueWrite(async () => {
       const backup = await this.captureTransactionSnapshot()
       try {
-        return await Promise.resolve().then(action)
+        return await this.txContext.run(true, () => Promise.resolve().then(action))
       }
       catch (error) {
         await this.restoreTransactionSnapshot(backup)
         throw error
       }
-    }
-    finally {
-      this.transactionDepth = 0
-    }
+    })
   }
 
   getRootDir(): string {

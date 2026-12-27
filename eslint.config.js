@@ -29,7 +29,7 @@ export default antfu(
       '**/*.md',
       '**/*.md/**',
       'packages/build/quack/src/cli/cli.ts',
-      'packages/utils/src/logger.ts',
+      'packages/utils/logger/src/logger.ts',
     ],
     rules: {
       'no-console': 'off',

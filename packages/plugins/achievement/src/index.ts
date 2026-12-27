@@ -114,12 +114,17 @@ interface AchievementPlayerSettings {
 
 interface AchievementRuntimeState {
   defaultProfileId: string
+  activeProfileId?: string
   defaultNotificationMode: AchievementNotificationMode
+  activeNotificationMode?: AchievementNotificationMode
   defaultToastDurationMs: number
   toastDurationMs: number
+  revision: number
+  activeNotifications: AchievementNotificationProjection[]
   groups: Map<string, AchievementGroupDefinition>
   achievements: Map<string, AchievementDefinition>
   profiles: Map<string, AchievementProfileRuntime>
+  loadingProfiles: Map<string, Promise<AchievementProfileRuntime>>
   unlockListeners: Set<AchievementUnlockListener>
   rewardHandlers: Map<string, Set<AchievementRewardHandler>>
 }
@@ -415,6 +420,17 @@ export class AchievementPlugin extends BaseEnginePlugin {
     await rebuildAchievementProjection(ctx.engine, runtimeState, {})
   }
 
+  override async onAfterLoad(): Promise<void> {
+    const engine = this.getEngine()
+    const runtimeState = getAchievementRuntimeState(engine)
+    if (!runtimeState) {
+      return
+    }
+    await applyAchievementMetadataUnlocks(engine, runtimeState, engine.getStoryPoint())
+    await evaluateAchievementDefinitionsWithEngine(engine)
+    await rebuildAchievementProjection(engine, runtimeState, {})
+  }
+
   override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
     // Another version, or a later activation, registers its own definitions. A stopped package keeps them.
     const reason = ctx.runtimePackage?.reason
@@ -623,6 +639,11 @@ export async function removeRuntimePackageAchievementContentWithEngine(
   if (changed || notificationsChanged) {
     await rebuildAchievementProjection(engine, runtimeState, notificationsChanged ? { notifications } : {})
   }
+  if (notificationsChanged && notifications.length === 0) {
+    await releaseUiOverlayHostWithEngine(engine, ACHIEVEMENT_TOAST_HOST_SOURCE, {
+      reason: 'achievement-toast-package-unload',
+    }).catch(() => {})
+  }
 }
 
 export async function openAchievementBoardWithEngine(
@@ -728,6 +749,7 @@ export async function unlockAchievementsWithEngine(
   const runtimeState = getRequiredAchievementRuntimeState(engine)
   const projection = getAchievementProjection(engine)
   const profileId = trimNonEmpty(options.profileId)
+    || runtimeState.activeProfileId
     || projection.profileId
     || runtimeState.defaultProfileId
   const profile = await ensureAchievementProfile(engine, runtimeState, profileId)
@@ -1370,68 +1392,83 @@ async function ensureAchievementProfile(
   runtimeState: AchievementRuntimeState,
   profileId: string,
 ): Promise<AchievementProfileRuntime> {
-  const resolvedProfileId = trimNonEmpty(profileId) || runtimeState.defaultProfileId
+  const resolvedProfileId = trimNonEmpty(profileId) || runtimeState.activeProfileId || runtimeState.defaultProfileId
   const cached = runtimeState.profiles.get(resolvedProfileId)
   if (cached && (!cached.unreadable || cached.changedWhileUnreadable)) {
     return cached
   }
-
-  const engineStore = engine.getStore() as unknown as {
-    getSerializer: () => unknown
-    getStorageManager: () => Promise<unknown>
+  const inFlight = runtimeState.loadingProfiles.get(resolvedProfileId)
+  if (inFlight) {
+    return await inFlight
   }
-  const storageManager = await engineStore.getStorageManager()
-  const snapshotId = `${ACHIEVEMENT_PROFILE_STORE_PREFIX}${resolvedProfileId}`
-  const store = new QuaStore(snapshotId, {
-    state: {
-      profile: createEmptyAchievementProfile(resolvedProfileId),
-    } satisfies AchievementProfileStoreState,
-    mutations: {
-      setProfile(state: QuaState, payload: AchievementProfileState) {
-        ;(state as AchievementProfileStoreState).profile = cloneAchievementProfileState(payload)
+
+  const loadPromise = (async (): Promise<AchievementProfileRuntime> => {
+    const engineStore = engine.getStore() as unknown as {
+      getSerializer: () => unknown
+      getStorageManager: () => Promise<unknown>
+    }
+    const storageManager = await engineStore.getStorageManager()
+    const snapshotId = `${ACHIEVEMENT_PROFILE_STORE_PREFIX}${resolvedProfileId}`
+    const store = new QuaStore(snapshotId, {
+      state: {
+        profile: createEmptyAchievementProfile(resolvedProfileId),
+      } satisfies AchievementProfileStoreState,
+      mutations: {
+        setProfile(state: QuaState, payload: AchievementProfileState) {
+          ;(state as AchievementProfileStoreState).profile = cloneAchievementProfileState(payload)
+        },
       },
-    },
-    serializer: engineStore.getSerializer() as any,
-    storageManager,
-  } as any)
+      serializer: engineStore.getSerializer() as any,
+      storageManager,
+    } as any)
 
-  let unreadable = false
+    let unreadable = false
+    try {
+      await store.restoreIfExists(snapshotId, { force: true })
+      if (!isAchievementProfileStoreState(store.getState())) {
+        throw new Error(`Saved achievement profile "${resolvedProfileId}" has an unknown format.`)
+      }
+    }
+    catch (error) {
+      unreadable = true
+      if (!cached) {
+        await engine.reportError(error, {
+          source: 'plugin',
+          severity: 'warning',
+          message: `Could not read achievement profile "${resolvedProfileId}". New progress is kept in memory only, so the saved profile is not overwritten.`,
+          phase: 'achievement:profile-read',
+        })
+      }
+    }
+
+    const loaded = runtimeState.profiles.get(resolvedProfileId)
+    if (loaded && loaded !== cached) {
+      return loaded
+    }
+
+    const rawProfile = !unreadable && isAchievementProfileStoreState(store.getState())
+      ? store.getState().profile
+      : createEmptyAchievementProfile(resolvedProfileId)
+    const runtime: AchievementProfileRuntime = {
+      store,
+      snapshotId,
+      state: normalizeAchievementProfileState(rawProfile, resolvedProfileId),
+      unreadable,
+    }
+    applyAchievementProfileState(runtime, runtime.state)
+    runtimeState.profiles.set(resolvedProfileId, runtime)
+    return runtime
+  })()
+
+  runtimeState.loadingProfiles.set(resolvedProfileId, loadPromise)
   try {
-    await store.restoreIfExists(snapshotId, { force: true })
-    if (!isAchievementProfileStoreState(store.getState())) {
-      throw new Error(`Saved achievement profile "${resolvedProfileId}" has an unknown format.`)
+    return await loadPromise
+  }
+  finally {
+    if (runtimeState.loadingProfiles.get(resolvedProfileId) === loadPromise) {
+      runtimeState.loadingProfiles.delete(resolvedProfileId)
     }
   }
-  catch (error) {
-    unreadable = true
-    if (!cached) {
-      await engine.reportError(error, {
-        source: 'plugin',
-        severity: 'warning',
-        message: `Could not read achievement profile "${resolvedProfileId}". New progress is kept in memory only, so the saved profile is not overwritten.`,
-        phase: 'achievement:profile-read',
-      })
-    }
-  }
-
-  // An overlapping call may have read the profile first and already changed it.
-  const loaded = runtimeState.profiles.get(resolvedProfileId)
-  if (loaded && loaded !== cached) {
-    return loaded
-  }
-
-  const rawProfile = !unreadable && isAchievementProfileStoreState(store.getState())
-    ? store.getState().profile
-    : createEmptyAchievementProfile(resolvedProfileId)
-  const runtime: AchievementProfileRuntime = {
-    store,
-    snapshotId,
-    state: normalizeAchievementProfileState(rawProfile, resolvedProfileId),
-    unreadable,
-  }
-  applyAchievementProfileState(runtime, runtime.state)
-  runtimeState.profiles.set(resolvedProfileId, runtime)
-  return runtime
 }
 
 async function persistAchievementProfile(profile: AchievementProfileRuntime): Promise<void> {
@@ -1460,7 +1497,7 @@ async function resolveAchievementProfileForUpdate(
   return await ensureAchievementProfile(
     engine,
     runtimeState,
-    trimNonEmpty(profileId) || getAchievementProjection(engine).profileId || runtimeState.defaultProfileId,
+    trimNonEmpty(profileId) || runtimeState.activeProfileId || getAchievementProjection(engine).profileId || runtimeState.defaultProfileId,
   )
 }
 
@@ -1471,9 +1508,17 @@ async function rebuildAchievementProjection(
   preInitStore?: Pick<QuaStore, 'commit'>,
 ): Promise<AchievementProjection> {
   const current = getAchievementProjection(engine)
-  const profileId = trimNonEmpty(patch.profileId)
-    || current.profileId
+  const explicitProfileId = trimNonEmpty(patch.profileId)
+  if (explicitProfileId) {
+    runtimeState.activeProfileId = explicitProfileId
+  }
+  const profileId = explicitProfileId
+    || runtimeState.activeProfileId
     || runtimeState.defaultProfileId
+  runtimeState.activeProfileId = profileId
+  if (patch.notificationMode) {
+    runtimeState.activeNotificationMode = patch.notificationMode
+  }
   const profile = preInitStore
     ? getAchievementProfile(engine, profileId)
     : cloneAchievementProfileState((await ensureAchievementProfile(engine, runtimeState, profileId)).state)
@@ -1491,15 +1536,19 @@ async function rebuildAchievementProjection(
     patch.selectedAchievementId === null ? undefined : patch.selectedAchievementId || current.selectedAchievementId,
   )
   const sceneActive = patch.sceneActive ?? (engine.getCurrentSceneName() === ACHIEVEMENT_SCENE_ID)
-  const notifications = patch.notifications ? patch.notifications.map(cloneAchievementNotification) : current.notifications
+  if (patch.notifications) {
+    runtimeState.activeNotifications = patch.notifications.map(cloneAchievementNotification)
+  }
+  const notifications = runtimeState.activeNotifications.map(cloneAchievementNotification)
+  runtimeState.revision = Math.max(runtimeState.revision, current.revision) + 1
   const projection: AchievementProjection = {
-    revision: current.revision + 1,
+    revision: runtimeState.revision,
     sceneActive,
     profileId,
     overlayStack: patch.overlayStack ?? current.overlayStack ?? 'overlay',
     stackPriority: patch.stackPriority ?? current.stackPriority,
     zIndex: patch.zIndex ?? current.zIndex ?? DEFAULT_UI_OVERLAY_Z_INDEXES.achievementBoard,
-    notificationMode: patch.notificationMode || current.notificationMode || runtimeState.defaultNotificationMode,
+    notificationMode: patch.notificationMode || runtimeState.activeNotificationMode || runtimeState.defaultNotificationMode,
     groups: sceneActive ? groups.map(cloneAchievementGroupProjectionItem) : [],
     achievements: sceneActive ? achievements.map(cloneAchievementProjectionItem) : [],
     filteredAchievementIds: sceneActive ? filteredAchievements.map(item => item.id) : [],
@@ -1538,14 +1587,21 @@ function getOrCreateAchievementRuntimeState(
   if (existing) {
     return existing
   }
+  const resolvedDefault = trimNonEmpty(defaultProfileId) || DEFAULT_PROFILE_ID
+  const resolvedMode = normalizeNotificationMode(notifications?.mode, DEFAULT_NOTIFICATION_MODE)
   const created: AchievementRuntimeState = {
-    defaultProfileId: trimNonEmpty(defaultProfileId) || DEFAULT_PROFILE_ID,
-    defaultNotificationMode: normalizeNotificationMode(notifications?.mode, DEFAULT_NOTIFICATION_MODE),
+    defaultProfileId: resolvedDefault,
+    activeProfileId: resolvedDefault,
+    defaultNotificationMode: resolvedMode,
+    activeNotificationMode: resolvedMode,
     defaultToastDurationMs: normalizeDurationMs(notifications?.durationMs, DEFAULT_TOAST_DURATION_MS),
     toastDurationMs: normalizeDurationMs(notifications?.durationMs, DEFAULT_TOAST_DURATION_MS),
+    revision: 0,
+    activeNotifications: [],
     groups: new Map(),
     achievements: new Map(),
     profiles: new Map(),
+    loadingProfiles: new Map(),
     unlockListeners: new Set(),
     rewardHandlers: new Map(),
   }

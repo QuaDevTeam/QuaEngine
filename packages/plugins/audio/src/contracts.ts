@@ -9,6 +9,7 @@ export { parseAudioLiveEffectPath } from '@quajs/audio-effects'
 export type { AudioLiveEffect, AudioLiveEffectName, AudioLiveEffectState, AudioLiveStep } from '@quajs/audio-effects'
 
 export const AUDIO_PLUGIN_ID = 'audio' as const
+export const DEFAULT_VOICE_INTERRUPT_FADE_OUT_MS = 100 as const
 
 export const AUDIO_WEB_RENDERER_ENTRY = '@quajs/renderer-web/plugins/audio' as const
 export const AUDIO_VUE_RENDERER_ENTRY = '@quajs/renderer-vue/plugins/audio' as const
@@ -235,12 +236,22 @@ export interface AudioChapterProjection {
   metadata?: Readonly<Record<string, unknown>>
 }
 
+export interface AudioCurrentLineVoiceProjection {
+  assetKey: string
+  chapterId?: string
+  lineId?: string
+  characterId?: string
+  contentPackageId?: string
+  requiredRuntimePackages?: readonly string[]
+}
+
 export interface AudioViewProjection {
   revision: number
   unlocked: boolean
   requiredRuntimePackages?: readonly string[]
   chapter?: AudioChapterProjection
   currentLineId?: string
+  currentLineVoice?: AudioCurrentLineVoiceProjection
   listener?: AudioSpatialListenerProjection
   /** Acoustics of the place the scene is in, heard on every spatial track. */
   room?: AudioRoomProjection
@@ -296,6 +307,8 @@ export interface AudioPlayVoiceOptions {
   effect?: AudioLiveEffectName | AudioTrackEffectOptions
   automation?: readonly AudioAutomationProjection[]
   metadata?: Readonly<Record<string, unknown>>
+  /** True when triggered explicitly from backlog voice replay UI. */
+  fromBacklogReplay?: boolean
 }
 
 export interface AudioPlayBgmOptions {
@@ -498,6 +511,14 @@ export function cloneAudioProjection(projection: AudioViewProjection): AudioView
         }
       : undefined,
     currentLineId: projection.currentLineId,
+    currentLineVoice: projection.currentLineVoice
+      ? {
+          ...projection.currentLineVoice,
+          ...(projection.currentLineVoice.requiredRuntimePackages
+            ? { requiredRuntimePackages: [...projection.currentLineVoice.requiredRuntimePackages] }
+            : {}),
+        }
+      : undefined,
     listener: projection.listener ? cloneAudioListenerProjection(projection.listener) : undefined,
     room: projection.room ? { ...projection.room } : undefined,
     spatialOutputProfile: projection.spatialOutputProfile,

@@ -9,7 +9,7 @@ import type {
   Live2DParameterOverride,
   Live2DViewProjection,
 } from './contracts'
-import { BaseEnginePlugin, QuaEngine } from '@quajs/engine'
+import { BaseEnginePlugin, LogicToRenderEvents, onLogicToRender, QuaEngine, UI_OVERLAY_HOST_SCENE_ID } from '@quajs/engine'
 import {
   cloneLive2DCharacterBindingProjection,
   cloneLive2DInstanceProjection,
@@ -196,6 +196,14 @@ export class Live2DPlugin extends BaseEnginePlugin {
         return handleMotionEnded(engine, payload)
       }),
     )
+    this.disposers.push(
+      onLogicToRender(ctx.pipeline, LogicToRenderEvents.SCENE_CHANGE, (payload) => {
+        if (payload?.toScene === UI_OVERLAY_HOST_SCENE_ID || payload?.fromScene === UI_OVERLAY_HOST_SCENE_ID) {
+          return
+        }
+        clearAllPendingMotionWaiters(engine)
+      }),
+    )
 
     const animationDisposer = await registerOptionalLive2DAnimationAdapter()
     if (animationDisposer) {
@@ -204,6 +212,20 @@ export class Live2DPlugin extends BaseEnginePlugin {
     const settingsDisposer = await registerLive2DSettingsScope(ctx, pluginOptions)
     if (settingsDisposer) {
       this.disposers.push(settingsDisposer)
+    }
+  }
+
+  override async onBeforeJump(ctx: EngineContext): Promise<void> {
+    clearAllPendingMotionWaiters(ctx.engine)
+  }
+
+  override async onBeforeRollback(ctx: EngineContext): Promise<void> {
+    clearAllPendingMotionWaiters(ctx.engine)
+  }
+
+  override async onAfterLoad(): Promise<void> {
+    if (this.ctx) {
+      clearAllPendingMotionWaiters(this.ctx.engine)
     }
   }
 
@@ -324,6 +346,8 @@ export async function updateLive2DWithEngine(
     contentPackageId: patch.contentPackageId ?? existing.contentPackageId,
     requiredRuntimePackages: patch.requiredRuntimePackages ?? existing.requiredRuntimePackages,
     metadata: patch.metadata ?? existing.metadata,
+  }, {
+    preserveExistingOwner: patch.model === undefined || patch.model === existing.model,
   })
   const nextInstance: Live2DInstanceProjection = {
     ...cloneLive2DInstanceProjection(existing),
@@ -398,12 +422,15 @@ export async function bindCharacterLive2DWithEngine(
     throw new Error(`Live2D character binding "${characterId}" requires a model asset path.`)
   }
   const defaults = getRuntimeDefaults(engine)
+  const previousModel = existing?.model ?? existingResolved?.model
   const stamped = withCurrentRuntimeSource(engine, {
     model,
     assetType: input.assetType ?? existing?.assetType ?? existingResolved?.assetType,
     contentPackageId: input.contentPackageId ?? existing?.contentPackageId ?? existingResolved?.contentPackageId,
     requiredRuntimePackages: input.requiredRuntimePackages ?? existing?.requiredRuntimePackages ?? existingResolved?.requiredRuntimePackages,
     metadata: input.metadata ?? existing?.metadata,
+  }, {
+    preserveExistingOwner: previousModel !== undefined && (input.model === undefined || input.model === previousModel),
   })
   const nextBinding: Live2DCharacterBindingProjection = {
     ...(existing ? cloneLive2DCharacterBindingProjection(existing) : {}),
@@ -467,15 +494,20 @@ export async function playLive2DMotionWithEngine(
 
   let waitPromise: Promise<unknown> | undefined
   let supersededPromise: Promise<'superseded'> | undefined
+  let waitAbortController: AbortController | undefined
   let isSuperseded = false
   if (options.wait && !options.loop) {
+    waitAbortController = new AbortController()
     supersededPromise = registerSupersededMotionWaiter(engine, resolved.kind, resolved.id, playbackId, () => {
       isSuperseded = true
     })
     waitPromise = engine.waitFor(
       Live2DRenderToLogicEvents.MOTION_ENDED as any,
       payload => isMotionEndedPayload(payload) && payload.playbackId === playbackId,
-      options.timeoutMs !== undefined ? { timeout: options.timeoutMs } : undefined,
+      {
+        ...(options.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
+        signal: waitAbortController.signal,
+      },
     )
     // Suppress unhandled rejection only if the motion was superseded/removed cleanly.
     waitPromise.catch(() => {})
@@ -524,6 +556,7 @@ export async function playLive2DMotionWithEngine(
   }
   finally {
     if (waitPromise) {
+      waitAbortController?.abort()
       clearMotionWaiterIfMatching(engine, resolved.kind, resolved.id, playbackId)
     }
   }
@@ -902,16 +935,26 @@ function mergeParameterOverrides(
 function withCurrentRuntimeSource(
   engine: QuaEngineInterface,
   source: Live2DAssetSource,
+  options: { preserveExistingOwner?: boolean } = {},
 ): Live2DAssetSource {
   const packageId = currentRuntimePackageId(engine)
-  if (!packageId) {
+  if (!packageId || (options.preserveExistingOwner && !source.contentPackageId && !contentPackageIdFromMetadata(source.metadata))) {
     return {
       ...source,
       requiredRuntimePackages: source.requiredRuntimePackages ? [...source.requiredRuntimePackages] : undefined,
       metadata: source.metadata ? { ...source.metadata } : undefined,
     }
   }
-  const contentPackageId = source.contentPackageId || contentPackageIdFromMetadata(source.metadata) || packageId
+  const existingOwner = source.contentPackageId || contentPackageIdFromMetadata(source.metadata)
+  if (options.preserveExistingOwner && existingOwner && existingOwner !== packageId) {
+    return {
+      ...source,
+      contentPackageId: existingOwner,
+      requiredRuntimePackages: source.requiredRuntimePackages ? [...source.requiredRuntimePackages] : undefined,
+      metadata: source.metadata ? { ...source.metadata } : undefined,
+    }
+  }
+  const contentPackageId = existingOwner || packageId
   const requiredRuntimePackages = uniqueStrings([
     contentPackageId,
     ...(source.requiredRuntimePackages || []),

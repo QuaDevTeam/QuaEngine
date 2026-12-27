@@ -4,6 +4,21 @@ import { defineSceneRendererPlugin } from './core'
 import { createSceneProjectionTask } from './projection-task'
 
 export function createAudioSceneRendererPlugin() {
+  function hasDynamicBusProjection(
+    value: unknown,
+    starts: Map<string, { signature?: string, startedAt: number }>,
+    now: number,
+  ): boolean {
+    if (!isRecord(value) || !isRecord(value.buses))
+      return false
+    return Object.entries(value.buses).some(([busId, bus]) => {
+      if (!isRecord(bus) || !Array.isArray(bus.automation))
+        return false
+      const startedAt = starts.get(busId)?.startedAt
+      return bus.automation.some(item => isActiveBusAutomationItem(item, now, startedAt))
+    })
+  }
+
   return defineSceneRendererPlugin({
     name: '@quajs/renderer-scene/audio',
     setup(context) {
@@ -32,8 +47,16 @@ export function createAudioSceneRendererPlugin() {
 
       function schedule() {
         cancelFrame()
-        if (disposed || !hasDynamicAudioProjection(context.getViewState().plugins.audio))
+        if (
+          disposed
+          || !hasDynamicBusProjection(
+            context.getViewState().plugins.audio,
+            busAutomationStarts,
+            context.scene.host.runtime.now(),
+          )
+        ) {
           return
+        }
         frame = context.scene.host.scheduler.requestFrame(() => {
           frame = undefined
           sync()
@@ -64,42 +87,29 @@ export function createAudioSceneRendererPlugin() {
 
 export const audioSceneRendererPlugin = createAudioSceneRendererPlugin()
 
-function hasDynamicAudioProjection(value: unknown): boolean {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
+function isActiveBusAutomationItem(item: unknown, now: number, startedAt: number | undefined): boolean {
+  if (!isRecord(item) || typeof item.propertyPath !== 'string')
     return false
-  const projection = value as Record<string, unknown>
-  if (hasAutomation(projection.buses))
+  const supported = item.propertyPath === 'gainDb'
+    || /^eq\[\d+\]\.(?:gainDb|frequency|q|detune)$/.test(item.propertyPath)
+    || /^spatial\.(?:[xyz]|azimuthDeg|elevationDeg|distance)$/.test(item.propertyPath)
+  if (!supported)
+    return false
+  const curve = item.curve
+  if (!isRecord(curve) || !Array.isArray(curve.points) || curve.points.length === 0)
+    return false
+  if (curve.loop === true || startedAt === undefined)
     return true
-  const tracks = [
-    projection.bgm,
-    ...(Array.isArray(projection.bgmOutgoing) ? projection.bgmOutgoing : []),
-    ...(Array.isArray(projection.voices) ? projection.voices : []),
-    ...(Array.isArray(projection.sfx) ? projection.sfx : []),
-    ...(Array.isArray(projection.ambients) ? projection.ambients : []),
-  ]
-  return tracks.some(track => isRecord(track) && (
-    hasPositiveNumber(track.fadeInMs)
-    || hasPositiveNumber(track.fadeOutMs)
-    || hasAutomation(track.automation)
-  ))
-}
-
-function hasAutomation(value: unknown): boolean {
-  if (Array.isArray(value)) {
-    return value.some(item => isRecord(item) && typeof item.propertyPath === 'string' && (
-      item.propertyPath === 'gainDb'
-      || /^eq\[\d+\]\.(?:gainDb|frequency|q|detune)$/.test(item.propertyPath)
-      || /^spatial\.(?:[xyz]|azimuthDeg|elevationDeg|distance)$/.test(item.propertyPath)
-    ))
+  let maxAt = 0
+  for (const point of curve.points) {
+    if (isRecord(point) && typeof point.at === 'number' && Number.isFinite(point.at) && point.at > maxAt) {
+      maxAt = point.at
+    }
   }
-  if (isRecord(value)) {
-    return Object.values(value).some(item => isRecord(item) && hasAutomation(item.automation))
-  }
-  return false
-}
-
-function hasPositiveNumber(value: unknown): boolean {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0
+  const duration = typeof curve.duration === 'number' && Number.isFinite(curve.duration)
+    ? curve.duration
+    : maxAt
+  return now - startedAt <= duration
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

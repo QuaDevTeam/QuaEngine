@@ -367,15 +367,23 @@ export class QuaWebRendererController {
     try {
       for (const pluginManifest of pluginManifests) {
         const plugin = await this.runtimePluginLoader(pluginManifest, { packageId })
-        if (!this.isRuntimePluginEpochCurrent(packageId, epoch))
+        if (!this.isRuntimePluginEpochCurrent(packageId, epoch)) {
+          if (this.runtimePlugins.get(packageId) === loaded)
+            this.runtimePlugins.delete(packageId)
+          await Promise.all(loaded.hosts.map(host => host.destroy()))
           return
+        }
         if (!plugin)
           continue
         const host = new RendererPluginHost([plugin])
         loaded.hosts.push(host)
         await host.init(this.createPluginContext())
-        if (!this.isRuntimePluginEpochCurrent(packageId, epoch))
+        if (!this.isRuntimePluginEpochCurrent(packageId, epoch)) {
+          if (this.runtimePlugins.get(packageId) === loaded)
+            this.runtimePlugins.delete(packageId)
+          await Promise.all(loaded.hosts.map(item => item.destroy()))
           return
+        }
         loaded.plugins.push(plugin)
       }
     }
@@ -396,9 +404,11 @@ export class QuaWebRendererController {
   }
 
   private async destroyRuntimePlugins(): Promise<void> {
+    for (const packageId of new Set([...this.runtimePlugins.keys(), ...this.runtimePluginEpochs.keys()])) {
+      this.bumpRuntimePluginEpoch(packageId)
+    }
     const loaded = [...this.runtimePlugins.values()]
     this.runtimePlugins.clear()
-    this.runtimePluginEpochs.clear()
     this.activeRuntimePlugins = []
     await Promise.all(loaded.flatMap(entry => entry.hosts).map(host => host.destroy()))
   }

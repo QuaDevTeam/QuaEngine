@@ -21,9 +21,9 @@ export function deepMerge<T extends Record<string, any>>(target: T, source: Part
   const result = { ...target }
 
   for (const key in source) {
-    if (hasOwn(source, key)) {
+    if (hasOwn(source, key) && !isUnsafePropertyKey(key)) {
       const sourceValue = source[key]
-      const targetValue = result[key]
+      const targetValue = hasOwn(result, key) ? result[key] : undefined
 
       if (isPlainObject(sourceValue) && isPlainObject(targetValue)) {
         result[key] = deepMerge(targetValue, sourceValue as any)
@@ -91,13 +91,17 @@ export function getPath<T = any>(obj: any, path: string, defaultValue?: T): T {
   return current
 }
 
-export function setPath(obj: any, path: string, value: any): void {
-  const keys = path.split('.')
+export function setPath(obj: any, path: string | readonly string[], value: any): void {
+  if (!obj || typeof obj !== 'object')
+    return
+  const keys = Array.isArray(path) ? path : (path as string).split('.')
+  if (keys.length === 0 || keys.some(isUnsafePropertyKey))
+    return
   let current = obj
 
   for (let i = 0; i < keys.length - 1; i++) {
     const key = keys[i]
-    if (!(key in current) || !isPlainObject(current[key])) {
+    if (!hasOwn(current, key) || !isPlainObject(current[key])) {
       current[key] = {}
     }
     current = current[key]
@@ -131,11 +135,16 @@ export function unflatten(obj: Record<string, any>, separator: string = '.'): Re
 
   for (const key in obj) {
     if (hasOwn(obj, key)) {
-      setPath(result, key.replace(new RegExp(separator, 'g'), '.'), obj[key])
+      const segments = separator.length > 0 ? key.split(separator) : [key]
+      setPath(result, segments, obj[key])
     }
   }
 
   return result
+}
+
+function isUnsafePropertyKey(key: string): boolean {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype'
 }
 
 function hasOwn(obj: object, key: PropertyKey): boolean {

@@ -265,6 +265,7 @@ export class BacklogPlugin extends BaseEnginePlugin {
         lineId: entry.voice.lineId,
         characterId: entry.voice.characterId,
         contentPackageId: entry.voice.contentPackageId,
+        fromBacklogReplay: true,
       })
     }
     catch {
@@ -295,12 +296,44 @@ export async function setBacklogVisibleWithEngine(
   ui?: BacklogUiProjection,
 ): Promise<void> {
   const projection = getBacklogProjection(engine)
+  const wasVisible = projection.visible
   await setBacklogProjection(engine, {
     ...projection,
     revision: projection.revision + 1,
     visible,
     ui: visible ? createBacklogUiProjection(ui, projection.ui) : undefined,
   })
+  if (wasVisible && !visible) {
+    await stopActiveBacklogVoiceReplay(engine)
+  }
+}
+
+async function stopActiveBacklogVoiceReplay(engine: QuaEngineInterface): Promise<void> {
+  const audioProjection = engine.getPluginProjection<{
+    voices?: Array<{
+      id?: string
+      state?: string
+      metadata?: Readonly<Record<string, unknown>>
+    }>
+  }>('audio')
+  const replayTracks = (audioProjection?.voices || []).filter(voice =>
+    typeof voice.id === 'string'
+    && voice.state !== 'stopping'
+    && voice.state !== 'stopped'
+    && voice.metadata?.backlogReplay === true,
+  )
+  if (replayTracks.length === 0) {
+    return
+  }
+  try {
+    const audio = await import('@quajs/plugin-audio')
+    for (const track of replayTracks) {
+      await audio.stopAudioWithEngine(engine, track.id!, { reason: 'backlog-close' })
+    }
+  }
+  catch {
+    // Audio plugin remains optional for backlog.
+  }
 }
 
 async function removeRuntimePackageBacklogEntriesWithEngine(
@@ -617,38 +650,81 @@ function isEntryInRetentionScope(entry: BacklogEntry, scope: BacklogRetentionSco
 function findCurrentVoice(engine: QuaEngineInterface): BacklogVoiceReference | undefined {
   const audio = engine.getPluginProjection<{
     currentLineId?: string
-    voices?: Array<{
+    currentLineVoice?: {
       assetKey: string
       chapterId?: string
       lineId?: string
       characterId?: string
       contentPackageId?: string
       requiredRuntimePackages?: readonly string[]
+    }
+    voices?: Array<{
+      assetKey: string
+      chapterId?: string
+      lineId?: string
+      characterId?: string
+      contentPackageId?: string
+      state?: string
+      metadata?: Readonly<Record<string, unknown>>
+      requiredRuntimePackages?: readonly string[]
     }>
   }>('audio')
-  if (!audio?.voices?.length) {
+  if (audio?.currentLineVoice) {
+    const voice = audio.currentLineVoice
+    const contentPackageId = typeof voice.contentPackageId === 'string' ? voice.contentPackageId : undefined
+    const requiredRuntimePackages = mergeRequiredPackages(
+      Array.isArray(voice.requiredRuntimePackages)
+        ? voice.requiredRuntimePackages.filter((item): item is string => typeof item === 'string')
+        : undefined,
+      contentPackageId ? [contentPackageId] : undefined,
+    )
+    return {
+      assetKey: voice.assetKey,
+      chapterId: voice.chapterId,
+      lineId: voice.lineId,
+      characterId: voice.characterId,
+      contentPackageId,
+      requiredRuntimePackages,
+    }
+  }
+
+  const activeVoices = (audio?.voices || []).filter(item =>
+    item.state !== 'stopping'
+    && item.state !== 'stopped'
+    && item.metadata?.backlogReplay !== true,
+  )
+  if (activeVoices.length === 0) {
     return undefined
   }
-  const voice = audio.currentLineId
-    ? [...audio.voices].reverse().find(item => item.lineId === audio.currentLineId)
-    : audio.voices[audio.voices.length - 1]
-  const contentPackageId = typeof voice?.contentPackageId === 'string' ? voice.contentPackageId : undefined
+  const pointLineId = engine.getStoryPoint()?.lineId
+  const voice = audio?.currentLineId
+    ? [...activeVoices].reverse().find(item => item.lineId === audio.currentLineId)
+    : pointLineId
+      ? [...activeVoices].reverse().find(item => !item.lineId || item.lineId === pointLineId)
+      : activeVoices[activeVoices.length - 1]
+  if (!voice) {
+    return undefined
+  }
+  const contentPackageId = typeof voice.contentPackageId === 'string'
+    ? voice.contentPackageId
+    : typeof voice.metadata?.contentPackageId === 'string'
+      ? voice.metadata.contentPackageId
+      : undefined
   const requiredRuntimePackages = mergeRequiredPackages(
-    Array.isArray(voice?.requiredRuntimePackages)
+    Array.isArray(voice.requiredRuntimePackages)
       ? voice.requiredRuntimePackages.filter((item): item is string => typeof item === 'string')
       : undefined,
+    requiredPackagesFromMetadata(voice.metadata as Record<string, unknown> | undefined),
     contentPackageId ? [contentPackageId] : undefined,
   )
-  return voice
-    ? {
-        assetKey: voice.assetKey,
-        chapterId: voice.chapterId,
-        lineId: voice.lineId,
-        characterId: voice.characterId,
-        contentPackageId,
-        requiredRuntimePackages,
-      }
-    : undefined
+  return {
+    assetKey: voice.assetKey,
+    chapterId: voice.chapterId,
+    lineId: voice.lineId,
+    characterId: voice.characterId,
+    contentPackageId,
+    requiredRuntimePackages,
+  }
 }
 
 function collectBacklogRequiredRuntimePackages(entries: readonly BacklogEntry[]): string[] {

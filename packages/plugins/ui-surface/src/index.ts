@@ -12,7 +12,7 @@ import type { EventListener, PipelineContext } from '@quajs/pipeline'
 import type { BackdropProps, ButtonProps, QuiChildren, QuiNode, ScrollProps, SliderProps, TableCellProps, TextFieldProps } from '@quajs/quaui'
 import type { NativeQssDocument, NativeUiSurfaceProjection, QuiActionsBinder } from '@quajs/quaui/runtime'
 import { createRuntimeSurfaceKey, isValidRuntimeSurfaceKey } from '@quajs/assets'
-import { BaseEnginePlugin, RenderToLogicEvents } from '@quajs/engine'
+import { BaseEnginePlugin, LogicToRenderEvents, onLogicToRender, RenderToLogicEvents, UI_OVERLAY_HOST_SCENE_ID } from '@quajs/engine'
 import { Fragment } from '@quajs/quaui'
 import { analyzeQssSource, compileQuiTsxProjection, createQuiActions } from '@quajs/quaui/runtime'
 
@@ -292,6 +292,13 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
     }
     ctx.assets.on('asset:changed', assetListener)
     this.disposers.push(() => ctx.assets.off('asset:changed', assetListener))
+
+    this.disposers.push(onLogicToRender(ctx.pipeline, LogicToRenderEvents.SCENE_CHANGE, async (payload) => {
+      if (payload?.toScene === UI_OVERLAY_HOST_SCENE_ID || payload?.fromScene === UI_OVERLAY_HOST_SCENE_ID) {
+        return
+      }
+      await this.syncWithProjectionState()
+    }))
   }
 
   override async destroy(): Promise<void> {
@@ -493,6 +500,8 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
   ): Promise<void> {
     const engine = this.getEngine()
     const assets = engine.getAssets()
+    this.deactivatedPackages.delete(packageId)
+    this.purgeRegisteredPackageEntries(packageId)
 
     for (const surfaceManifest of surfaces) {
       const loaded = await loader(surfaceManifest)
@@ -529,18 +538,9 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
     }
   }
 
-  /** Take a stopped package's surfaces off screen. They return when it runs again. */
-  async deactivatePackageSurfaces(packageId: string): Promise<void> {
-    for (const [surfaceId, def] of [...this.definitions.entries()]) {
-      if (def.packageId === packageId && this.activeSurfaces.has(surfaceId)) {
-        await this.suspendSurface(surfaceId)
-      }
-    }
-    await this.reprojectSurfacesReferencingPackage(packageId)
-  }
+  private readonly deactivatedPackages = new Set<string>()
 
-  /** Drop what a package registered. Its next activation registers it again. */
-  async clearRuntimePackage(packageId: string): Promise<void> {
+  private purgeRegisteredPackageEntries(packageId: string): void {
     for (const [slotId, map] of [...this.slotContributions.entries()]) {
       let changed = false
       for (const [contribId, contrib] of [...map.entries()]) {
@@ -556,12 +556,29 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
         this.scheduleReprojectForSlot(slotId)
       }
     }
-    await this.deactivatePackageSurfaces(packageId)
     for (const [surfaceId, def] of [...this.definitions.entries()]) {
       if (def.packageId === packageId) {
         this.definitions.delete(surfaceId)
       }
     }
+  }
+
+  /** Take a stopped package's surfaces off screen. They return when it runs again. */
+  async deactivatePackageSurfaces(packageId: string): Promise<void> {
+    this.deactivatedPackages.add(packageId)
+    for (const [surfaceId, def] of [...this.definitions.entries()]) {
+      if (def.packageId === packageId && this.activeSurfaces.has(surfaceId)) {
+        await this.suspendSurface(surfaceId)
+      }
+    }
+    await this.reprojectSurfacesReferencingPackage(packageId)
+  }
+
+  /** Drop what a package registered. Its next activation registers it again. */
+  async clearRuntimePackage(packageId: string): Promise<void> {
+    await this.deactivatePackageSurfaces(packageId)
+    this.purgeRegisteredPackageEntries(packageId)
+    this.deactivatedPackages.delete(packageId)
   }
 
   /** The package leaves the game, so its surfaces do not come back. */
@@ -626,7 +643,13 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
     const engine = this.getEngine()
 
     for (const contribution of contributions) {
-      if (contribution.ownerPackageId && engine.isRuntimeTargetDisabled('package', contribution.ownerPackageId)) {
+      if (
+        contribution.ownerPackageId
+        && (
+          this.deactivatedPackages.has(contribution.ownerPackageId)
+          || engine.isRuntimeTargetDisabled('package', contribution.ownerPackageId)
+        )
+      ) {
         continue
       }
       if (

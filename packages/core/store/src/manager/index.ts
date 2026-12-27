@@ -85,8 +85,8 @@ class QuaStoreManager {
     if (!this.storageManager) {
       const storageConfig = config || this.globalStorageConfig || {}
       this.storageManager = new StorageManager(storageConfig)
-      await this.storageManager.init()
     }
+    await this.storageManager.init()
     return this.storageManager
   }
 
@@ -113,7 +113,13 @@ class QuaStoreManager {
     this.stores[name] = store
   }
 
-  public static unregister(name: string) {
+  public static unregister(name: string, expectedStore?: QuaStore) {
+    if (expectedStore) {
+      if (this.stores[name] === expectedStore) {
+        delete this.stores[name]
+      }
+      return
+    }
     if (!this.stores[name]) {
       throw new Error(`Cannot find the certain store named "${name}".`)
     }
@@ -376,6 +382,7 @@ class QuaStoreManager {
       }
     }
 
+    const prepared: Array<{ store: QuaStore, nextState: ReturnType<QuaStore['deserializeState']> }> = []
     for (const name of targetStoreNames) {
       const store = this.stores[name]
       const storeData = dataByStore[name]
@@ -394,7 +401,14 @@ class QuaStoreManager {
         continue
       }
 
-      store.restoreSerializedState(storeData)
+      prepared.push({
+        store,
+        nextState: store.deserializeState(storeData),
+      })
+    }
+
+    for (const { store, nextState } of prepared) {
+      store.replaceState(nextState)
     }
   }
 
@@ -491,11 +505,11 @@ class QuaStoreManager {
    */
   public static async getGlobalStorageManager(): Promise<StorageManager | null> {
     if (this.storageManager) {
+      await this.storageManager.init()
       return this.storageManager
     }
     if (this.globalStorageConfig) {
-      await this.getStorageManager()
-      return this.storageManager
+      return await this.getStorageManager()
     }
     return null
   }

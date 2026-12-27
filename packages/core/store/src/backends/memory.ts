@@ -6,7 +6,7 @@ import type {
   QuaSnapshotMeta,
 } from '../types/base'
 import type { StorageBackend, StorageTransactionMode } from '../types/storage'
-import { clonePreviewRecord, cloneSaveSlotIndex, cloneSaveSlotPayload } from '../preview'
+import { clonePreviewRecord, cloneSaveSlotIndex, cloneSaveSlotPayload, cloneStructuredData } from '../preview'
 
 /**
  * In-memory storage backend for testing and development
@@ -18,6 +18,7 @@ export class MemoryBackend implements StorageBackend {
   private gameSlotIndexes: Map<string, QuaGameSaveSlotIndex> = new Map()
   private gameSlotPayloads: Map<string, QuaGameSaveSlotPayload> = new Map()
   private gameSlotPreviews: Map<string, QuaGameSavePreviewRecord> = new Map()
+  private txChain: Promise<unknown> = Promise.resolve()
 
   async init(): Promise<void> {
     // No initialization needed for memory storage
@@ -25,12 +26,12 @@ export class MemoryBackend implements StorageBackend {
 
   // Snapshot methods (runtime game state)
   async saveSnapshot(snapshot: QuaSnapshot): Promise<void> {
-    this.snapshots.set(snapshot.id, { ...snapshot })
+    this.snapshots.set(snapshot.id, cloneMemorySnapshot(snapshot))
   }
 
   async getSnapshot(id: string): Promise<QuaSnapshot | undefined> {
     const snapshot = this.snapshots.get(id)
-    return snapshot ? { ...snapshot } : undefined
+    return snapshot ? cloneMemorySnapshot(snapshot) : undefined
   }
 
   async deleteSnapshot(id: string): Promise<void> {
@@ -67,24 +68,75 @@ export class MemoryBackend implements StorageBackend {
     }
   }
 
-  async transaction<T>(_mode: StorageTransactionMode, action: () => Promise<T>): Promise<T> {
-    const snapshot = {
-      snapshots: new Map(this.snapshots),
-      gameSlotIndexes: new Map(this.gameSlotIndexes),
-      gameSlotPayloads: new Map(this.gameSlotPayloads),
-      gameSlotPreviews: new Map(this.gameSlotPreviews),
+  private createScopedBackend(outerMode: StorageTransactionMode): StorageBackend {
+    const runScopedTransaction = async <T>(
+      innerMode: StorageTransactionMode,
+      innerAction: (scoped?: StorageBackend) => Promise<T>,
+    ): Promise<T> => {
+      if (outerMode === 'readonly' && innerMode === 'readwrite') {
+        throw new Error('Cannot start a readwrite transaction inside a readonly transaction.')
+      }
+      const nextScoped = this.createScopedBackend(outerMode === 'readonly' ? 'readonly' : innerMode)
+      if (innerMode === 'readonly') {
+        return await innerAction(nextScoped)
+      }
+      const savepoint = {
+        snapshots: new Map(this.snapshots),
+        gameSlotIndexes: new Map(this.gameSlotIndexes),
+        gameSlotPayloads: new Map(this.gameSlotPayloads),
+        gameSlotPreviews: new Map(this.gameSlotPreviews),
+      }
+      try {
+        return await innerAction(nextScoped)
+      }
+      catch (error) {
+        this.snapshots = savepoint.snapshots
+        this.gameSlotIndexes = savepoint.gameSlotIndexes
+        this.gameSlotPayloads = savepoint.gameSlotPayloads
+        this.gameSlotPreviews = savepoint.gameSlotPreviews
+        throw error
+      }
     }
 
-    try {
-      return await action()
+    return new Proxy(this as StorageBackend, {
+      get: (target, prop, receiver) => {
+        if (prop === 'transaction') {
+          return runScopedTransaction
+        }
+        const value = Reflect.get(target, prop, receiver)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+  }
+
+  async transaction<T>(mode: StorageTransactionMode, action: (scopedBackend?: StorageBackend) => Promise<T>): Promise<T> {
+    const run = async () => {
+      const scoped = this.createScopedBackend(mode)
+      if (mode === 'readonly') {
+        return await action(scoped)
+      }
+      const snapshot = {
+        snapshots: new Map(this.snapshots),
+        gameSlotIndexes: new Map(this.gameSlotIndexes),
+        gameSlotPayloads: new Map(this.gameSlotPayloads),
+        gameSlotPreviews: new Map(this.gameSlotPreviews),
+      }
+
+      try {
+        return await action(scoped)
+      }
+      catch (error) {
+        this.snapshots = snapshot.snapshots
+        this.gameSlotIndexes = snapshot.gameSlotIndexes
+        this.gameSlotPayloads = snapshot.gameSlotPayloads
+        this.gameSlotPreviews = snapshot.gameSlotPreviews
+        throw error
+      }
     }
-    catch (error) {
-      this.snapshots = snapshot.snapshots
-      this.gameSlotIndexes = snapshot.gameSlotIndexes
-      this.gameSlotPayloads = snapshot.gameSlotPayloads
-      this.gameSlotPreviews = snapshot.gameSlotPreviews
-      throw error
-    }
+
+    const queued = this.txChain.catch(() => {}).then(run)
+    this.txChain = queued.catch(() => {})
+    return await queued
   }
 
   // Game slot methods (persistent save files)
@@ -172,5 +224,19 @@ export class MemoryBackend implements StorageBackend {
    */
   hasGameSlot(slotId: string): boolean {
     return this.gameSlotIndexes.has(slotId)
+  }
+}
+
+function cloneMemorySnapshot(snapshot: QuaSnapshot): QuaSnapshot {
+  return {
+    ...snapshot,
+    data: cloneStructuredData(snapshot.data),
+    createdAt: new Date(snapshot.createdAt),
+    scope: snapshot.scope
+      ? {
+          type: snapshot.scope.type,
+          storeNames: [...snapshot.scope.storeNames],
+        }
+      : undefined,
   }
 }

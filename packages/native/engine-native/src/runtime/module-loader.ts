@@ -403,8 +403,18 @@ export function createNativeJsPipelineSubscriptionBridge(
   } = {},
 ): NativeJsPipelineSubscriptionBridge {
   const subscriptions = new Map<string, NativeJsPipelineSubscriptionRecord>()
+  const releasedNamespaces = new Set<string>()
+  let disposed = false
   const executeStepCommand = options.executeStepCommand || executeNativeJsGameStepCommand
   const serializePipelineContext = options.serializePipelineContext || defaultNativeJsPipelineContextSerializer
+
+  const isSubscriptionActive = (subscriptionId: string, moduleNamespaceId?: string): boolean => {
+    if (disposed)
+      return false
+    if (moduleNamespaceId && releasedNamespaces.has(moduleNamespaceId))
+      return false
+    return subscriptions.has(subscriptionId)
+  }
 
   const unsubscribe = (subscriptionId: string): void => {
     const existing = subscriptions.get(subscriptionId)
@@ -418,14 +428,19 @@ export function createNativeJsPipelineSubscriptionBridge(
     ctx: StepContext,
     changes: readonly NativeJsPipelineSubscriptionChange[] | undefined,
   ): void => {
-    if (!changes?.length)
+    if (!changes?.length || disposed)
       return
     for (const change of changes) {
       unsubscribe(change.subscriptionId)
       if (change.op === 'unsubscribe') {
         continue
       }
+      if (change.moduleNamespaceId && releasedNamespaces.has(change.moduleNamespaceId)) {
+        continue
+      }
       const listener = async (context: any) => {
+        if (!isSubscriptionActive(change.subscriptionId, change.moduleNamespaceId))
+          return
         const response = await callNativeJsPipelineListenerDispatch(
           host,
           createNativeJsPipelineListenerDispatchRequest({
@@ -433,9 +448,15 @@ export function createNativeJsPipelineSubscriptionBridge(
             context: serializePipelineContext(context),
           }),
         )
+        if (!isSubscriptionActive(change.subscriptionId, change.moduleNamespaceId))
+          return
         for (const command of response.commands || []) {
+          if (!isSubscriptionActive(change.subscriptionId, change.moduleNamespaceId))
+            return
           await executeStepCommand(ctx, command)
         }
+        if (!isSubscriptionActive(change.subscriptionId, change.moduleNamespaceId))
+          return
         applyChanges(ctx, response.pipelineSubscriptions)
       }
       subscriptions.set(change.subscriptionId, {
@@ -453,6 +474,7 @@ export function createNativeJsPipelineSubscriptionBridge(
       applyChanges(ctx, changes)
     },
     releaseModuleNamespace(moduleNamespaceId) {
+      releasedNamespaces.add(moduleNamespaceId)
       for (const [subscriptionId, record] of subscriptions) {
         if (record.moduleNamespaceId === moduleNamespaceId) {
           record.pipeline.off(record.event, record.listener as any)
@@ -461,6 +483,7 @@ export function createNativeJsPipelineSubscriptionBridge(
       }
     },
     dispose() {
+      disposed = true
       for (const record of subscriptions.values()) {
         record.pipeline.off(record.event, record.listener as any)
       }

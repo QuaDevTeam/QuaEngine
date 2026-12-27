@@ -156,7 +156,32 @@ export function assertJsonSerializableRecord(value: unknown, label: string): ass
 
 export function estimateJsonByteSize(value: unknown): number {
   const json = JSON.stringify(value)
-  return new TextEncoder().encode(json).byteLength
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(json).byteLength
+  }
+  let bytes = 0
+  for (let i = 0; i < json.length; i++) {
+    const code = json.charCodeAt(i)
+    if (code < 0x80) {
+      bytes += 1
+    }
+    else if (code < 0x800) {
+      bytes += 2
+    }
+    else if (code >= 0xD800 && code <= 0xDBFF && i + 1 < json.length) {
+      const next = json.charCodeAt(i + 1)
+      if (next >= 0xDC00 && next <= 0xDFFF) {
+        bytes += 4
+        i += 1
+        continue
+      }
+      bytes += 3
+    }
+    else {
+      bytes += 3
+    }
+  }
+  return bytes
 }
 
 export function cloneJsonValue<T>(value: T): T {
@@ -532,13 +557,28 @@ export class PackagePipelineListenerTracker {
       }
     }
 
-    return new Proxy(pipeline, {
+    const FORBIDDEN_PIPELINE_MUTATORS = new Set([
+      'addMiddleware',
+      'removeMiddleware',
+      'clearMiddlewares',
+      'removeAllListeners',
+      'setTransport',
+      'use',
+    ])
+
+    const scopedPipeline: Pipeline = new Proxy(pipeline, {
       get: (target, property, receiver) => {
+        if (typeof property === 'string' && FORBIDDEN_PIPELINE_MUTATORS.has(property)) {
+          return () => {
+            throw new Error(`Runtime package "${packageId}" is not allowed to call pipeline.${property}().`)
+          }
+        }
         if (property === 'on') {
           return (event: string, listener: EventListener<any>, ...rest: unknown[]) => {
             const wrapped = wrapListener(event, listener)
             recordListener(event, wrapped, listener)
-            return (target.on as (...args: unknown[]) => unknown)(event, wrapped, ...rest)
+            ;(target.on as (...args: unknown[]) => unknown)(event, wrapped, ...rest)
+            return scopedPipeline
           }
         }
         if (property === 'once' && typeof (target as unknown as Record<string, unknown>).once === 'function') {
@@ -548,7 +588,8 @@ export class PackagePipelineListenerTracker {
               return await listener(ctx)
             })
             recordListener(event, wrapped, listener)
-            return ((target as unknown as Record<string, (...args: unknown[]) => unknown>).once)(event, wrapped, ...rest)
+            ;((target as unknown as Record<string, (...args: unknown[]) => unknown>).once)(event, wrapped, ...rest)
+            return scopedPipeline
           }
         }
         if (property === 'off') {
@@ -556,14 +597,14 @@ export class PackagePipelineListenerTracker {
             const list = this.listenersByPackage.get(packageId)
             if (!listener) {
               if (!list) {
-                return
+                return scopedPipeline
               }
               const toRemove = list.filter(entry => entry.event === event)
               for (const entry of toRemove) {
                 this.removeRecord(packageId, event, entry.listener)
                 ;(target.off as (...args: unknown[]) => unknown)(event, entry.listener, ...rest)
               }
-              return
+              return scopedPipeline
             }
             const matched = list?.find(entry =>
               entry.event === event
@@ -571,14 +612,16 @@ export class PackagePipelineListenerTracker {
             )
             if (matched) {
               this.removeRecord(packageId, event, matched.listener)
-              return (target.off as (...args: unknown[]) => unknown)(event, matched.listener, ...rest)
+              ;(target.off as (...args: unknown[]) => unknown)(event, matched.listener, ...rest)
             }
+            return scopedPipeline
           }
         }
         const value = Reflect.get(target, property, receiver)
         return typeof value === 'function' ? value.bind(target) : value
       },
     })
+    return scopedPipeline
   }
 
   disposePackage(pipeline: Pipeline, packageId: string): void {

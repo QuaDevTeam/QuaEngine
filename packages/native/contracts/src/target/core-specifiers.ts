@@ -10,10 +10,18 @@ export function normalizePackageSpecifier(specifier: string): string {
 
   if (!packageSpecifier.startsWith('@')) {
     const pathRoot = packageSpecifier.split('/')[0] || packageSpecifier
-    return pathRoot.split('::')[0] || pathRoot
+    return stripInlineVersion(pathRoot.split('::')[0] || pathRoot)
   }
   const [scope, packageName] = packageSpecifier.split('/')
-  return scope && packageName ? `${scope}/${packageName}` : packageSpecifier
+  if (!scope || !packageName)
+    return packageSpecifier
+  const cleanName = stripInlineVersion(packageName.split('::')[0] || packageName)
+  return `${scope}/${cleanName}`
+}
+
+function stripInlineVersion(name: string): string {
+  const atIndex = name.indexOf('@')
+  return atIndex > 0 ? name.slice(0, atIndex) : name
 }
 
 function stripReferenceSuffix(specifier: string): string {

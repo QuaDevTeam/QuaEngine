@@ -96,6 +96,8 @@ export class QuaSceneRendererController {
   private readonly warnedAudioCapabilities = new Set<string>()
   private animationFrame: number | undefined
   private audioFrame: number | undefined
+  private retiringAudioSeq = 0
+  private readonly pendingAssetWaitFrames = new Map<number, () => void>()
   private readonly keyInterceptors = new Set<(event: SceneHostInputEvent) => boolean | Promise<boolean>>()
   private appliedFrameRate?: number
 
@@ -212,6 +214,11 @@ export class QuaSceneRendererController {
     this.cleanupAssetSubscription()
     this.cancelAnimationFrameLoop()
     this.cancelAudioFrameLoop()
+    for (const [frameId, resolve] of [...this.pendingAssetWaitFrames.entries()]) {
+      this.host.scheduler.cancelFrame(frameId)
+      this.pendingAssetWaitFrames.delete(frameId)
+      resolve()
+    }
     await this.pluginHost?.destroy()
     this.pluginHost = undefined
     this.advanceInterceptors.clear()
@@ -426,8 +433,20 @@ export class QuaSceneRendererController {
       registerAnimationSync: sync => this.registerAnimationSync(sync),
       getStageLayout: () => this.resolveStageLayout(),
       waitForAssets: async () => {
+        if (!this.started)
+          return
         // Other projection tasks enqueue resource reads during this update.
-        await new Promise<void>(resolve => this.host.scheduler.requestFrame(() => resolve()))
+        await new Promise<void>((resolve) => {
+          let frameId: number | undefined
+          const finish = () => {
+            if (frameId !== undefined)
+              this.pendingAssetWaitFrames.delete(frameId)
+            resolve()
+          }
+          frameId = this.host.scheduler.requestFrame(finish)
+          if (frameId !== undefined)
+            this.pendingAssetWaitFrames.set(frameId, finish)
+        })
         while (this.started && this.pendingResources.size) await Promise.allSettled([...this.pendingResources.values()])
         await Promise.resolve()
       },
@@ -893,41 +912,50 @@ export class QuaSceneRendererController {
         || options.endedPayload?.lineId !== existing.endedPayload?.lineId
         || options.endedPayload?.chapterId !== existing.endedPayload?.chapterId
       if (newStart) {
-        await existing.handle.stop()
+        const retiredSameResource = !loop
+          && options.bus === 'voice'
+          && this.retireAudioHandleWithFade(layerId, key, existing, handles)
+        if (!retiredSameResource) {
+          await existing.handle.stop()
+          if (existing.disposed || !isCurrent())
+            return existing.handle
+          existing.nativeState = 'stopped'
+          existing.lastSeekMs = undefined
+          existing.pausedPositionMs = undefined
+        }
+      }
+      if (handles.get(key) === existing) {
+        const nextSignature = audioRuntimeSignature(resource, options)
+        if (existing.signature !== nextSignature) {
+          existing.interrupted = false
+          existing.signature = nextSignature
+          if (existing.nativeState === 'ended')
+            existing.nativeState = undefined
+          existing.endedNotified = false
+        }
+        this.updateAudioRuntimeState(existing, options, volume, loop)
+        existing.handle.setLoop(loop)
+        this.applyAudioPlaybackRate(existing.handle, options.playbackRate ?? 1, key)
+        this.applyAudioTrackEq(existing, key)
+        this.applyAudioTrackEffects(existing, key)
+        this.applyAudioTrackSpatial(existing, key)
+        existing.endedPayload = options.endedPayload
+        await this.applyAudioSeek(existing, key)
         if (existing.disposed || !isCurrent())
           return existing.handle
-        existing.nativeState = 'stopped'
-        existing.lastSeekMs = undefined
-        existing.pausedPositionMs = undefined
-      }
-      const nextSignature = audioRuntimeSignature(resource, options)
-      if (existing.signature !== nextSignature) {
-        existing.interrupted = false
-        existing.signature = nextSignature
-        if (existing.nativeState === 'ended')
-          existing.nativeState = undefined
-        existing.endedNotified = false
-      }
-      this.updateAudioRuntimeState(existing, options, volume, loop)
-      existing.handle.setLoop(loop)
-      this.applyAudioPlaybackRate(existing.handle, options.playbackRate ?? 1, key)
-      this.applyAudioTrackEq(existing, key)
-      this.applyAudioTrackEffects(existing, key)
-      this.applyAudioTrackSpatial(existing, key)
-      existing.endedPayload = options.endedPayload
-      await this.applyAudioSeek(existing, key)
-      if (existing.disposed || !isCurrent())
+        this.applyAudioRuntimeVolume(existing)
+        if (isCurrent())
+          await this.applyAudioPlayback(existing, key)
+        this.scheduleAudioFrameLoop()
         return existing.handle
-      this.applyAudioRuntimeVolume(existing)
-      if (isCurrent())
-        await this.applyAudioPlayback(existing, key)
-      this.scheduleAudioFrameLoop()
-      return existing.handle
+      }
     }
-    if (existing) {
-      handles.delete(key)
-      await this.disposeAudioRecord(existing)
-      this.setLayerResource(layerId, key, undefined)
+    if (existing && handles.get(key) === existing) {
+      if (!this.retireAudioHandleWithFade(layerId, key, existing, handles)) {
+        handles.delete(key)
+        await this.disposeAudioRecord(existing)
+        this.setLayerResource(layerId, key, undefined)
+      }
     }
     if (!this.started || !isCurrent())
       throw new CancelledProjection('Scene audio intent is no longer active.')
@@ -1073,6 +1101,59 @@ export class QuaSceneRendererController {
       void this.disposeAudioRecord(record)
       this.setLayerResource(layerId, key, undefined)
       handles.delete(key)
+      if (handles.size === 0) {
+        this.audioHandles.delete(layerId)
+      }
+      this.scheduleAudioFrameLoop()
+    }, duration)
+    this.scheduleAudioFrameLoop()
+    return true
+  }
+
+  private retireAudioHandleWithFade(
+    layerId: string,
+    key: string,
+    record: SceneAudioRuntimeHandle,
+    handles: Map<string, SceneAudioRuntimeHandle>,
+  ): boolean {
+    if (record.disposed || record.nativeState !== 'playing' || record.fadeOutStopped)
+      return false
+    const now = this.host.runtime.now()
+    const remainingFromActiveFade = record.fadeOutStartedAt !== undefined && (record.options.fadeOutMs ?? 0) > 0
+      ? Math.max(0, record.options.fadeOutMs! - (now - record.fadeOutStartedAt))
+      : undefined
+    const duration = remainingFromActiveFade
+      ?? finiteNumber(record.options.crossfadeMs)
+      ?? finiteNumber(record.options.fadeOutMs)
+    if (!duration || duration <= 0)
+      return false
+
+    if (handles.get(key) === record) {
+      handles.delete(key)
+      this.setLayerResource(layerId, key, undefined)
+    }
+    const retiringKey = `retiring:${key}:${++this.retiringAudioSeq}`
+    handles.set(retiringKey, record)
+    this.audioHandles.set(layerId, handles)
+
+    this.clearAudioStartTimer(record)
+    this.clearAudioReleaseTimer(record)
+    record.releasing = true
+    record.endedNotified = true
+    record.options = {
+      ...record.options,
+      state: 'stopping',
+      playing: false,
+      fadeOutMs: record.fadeOutStartedAt !== undefined && (record.options.fadeOutMs ?? 0) > 0
+        ? record.options.fadeOutMs
+        : duration,
+    }
+    record.fadeOutStartedAt ??= now
+    record.fadeOutStopped = false
+    this.applyAudioRuntimeVolume(record)
+    record.releaseTimer = this.host.scheduler.setTimeout(() => {
+      void this.disposeAudioRecord(record)
+      handles.delete(retiringKey)
       if (handles.size === 0) {
         this.audioHandles.delete(layerId)
       }
@@ -1415,13 +1496,14 @@ export class QuaSceneRendererController {
     const now = this.host.runtime.now()
     for (const handles of this.audioHandles.values()) {
       for (const record of handles.values()) {
-        if (hasGainAutomation(record.options.automation))
+        const startedAt = record.automationStartedAt ?? record.createdAt
+        if (hasActiveGainAutomation(record.options.automation, now, startedAt))
           return true
-        if (hasEqAutomation(record.options.automation))
+        if (hasActiveEqAutomation(record.options.automation, now, startedAt))
           return true
-        if (record.handle.setEffects && hasEffectAutomation(record.options.automation))
+        if (record.handle.setEffects && hasActiveEffectAutomation(record.options.automation, now, startedAt))
           return true
-        if ((record.options.fadeInMs ?? 0) > 0 && record.fadeInStartedAt !== undefined && now - record.fadeInStartedAt < record.options.fadeInMs!)
+        if ((record.options.fadeInMs ?? 0) > 0 && record.fadeInStartedAt !== undefined && now - record.fadeInStartedAt <= record.options.fadeInMs!)
           return true
         if ((record.options.fadeOutMs ?? 0) > 0 && record.fadeOutStartedAt !== undefined && !record.fadeOutStopped)
           return true
@@ -1433,18 +1515,35 @@ export class QuaSceneRendererController {
   }
 
   private async interruptAudioTracks(kind: string, source?: string): Promise<void> {
-    for (const handles of this.audioHandles.values()) {
-      for (const [key, record] of handles) {
-        if (!key.startsWith(`${kind}:`) || record.options.interruptible === false || record.interrupted)
+    for (const [layerId, handles] of this.audioHandles.entries()) {
+      for (const [key, record] of [...handles.entries()]) {
+        if (
+          key.startsWith('retiring:')
+          || !key.startsWith(`${kind}:`)
+          || record.options.interruptible === false
+          || record.interrupted
+          || record.releasing
+          || record.options.state === 'stopping'
+        ) {
           continue
+        }
         record.interrupted = true
         this.clearAudioStartTimer(record)
-        await record.handle.stop()
-        if (record.endedPayload) {
+        const payload = record.endedPayload
+        const retiredWithFade = this.retireAudioHandleWithFade(
+          layerId,
+          key,
+          record,
+          handles,
+        )
+        if (!retiredWithFade) {
+          await record.handle.stop()
+        }
+        if (payload) {
           await emitAudioRenderToLogic(this.requirePipeline(), AudioRenderToLogicEvents.INTERRUPTED, {
-            ...record.endedPayload,
+            ...payload,
             metadata: {
-              ...(record.endedPayload.metadata || {}),
+              ...(payload.metadata || {}),
               source,
             },
           })
@@ -1610,16 +1709,56 @@ function audioAutomationSignature(automation: readonly Record<string, unknown>[]
   return automation && automation.length > 0 ? JSON.stringify(automation) : undefined
 }
 
-function hasGainAutomation(automation: readonly Record<string, unknown>[] | undefined): boolean {
-  return Boolean(automation?.some(item => item.propertyPath === 'gainDb'))
-}
-
-function hasEqAutomation(automation: readonly Record<string, unknown>[] | undefined): boolean {
-  return Boolean(automation?.some(item => typeof item.propertyPath === 'string' && /^eq\[\d+\]\.(?:gainDb|frequency|q|detune)$/.test(item.propertyPath)))
-}
-
 function hasEffectAutomation(automation: readonly Record<string, unknown>[] | undefined): boolean {
   return Boolean(automation?.some(item => typeof item.propertyPath === 'string' && item.propertyPath.startsWith('effects.')))
+}
+
+function isAutomationCurveActive(item: Record<string, unknown>, now: number, startedAt: number): boolean {
+  const curve = item.curve
+  if (!isRecord(curve) || !Array.isArray(curve.points) || curve.points.length === 0)
+    return false
+  if (curve.loop === true)
+    return true
+  let maxAt = 0
+  for (const point of curve.points) {
+    const parsed = readAutomationPoint(point)
+    if (parsed && parsed.at > maxAt)
+      maxAt = parsed.at
+  }
+  const duration = finiteNumber(curve.duration) ?? maxAt
+  return now - startedAt <= duration
+}
+
+function hasActiveGainAutomation(
+  automation: readonly Record<string, unknown>[] | undefined,
+  now: number,
+  startedAt: number,
+): boolean {
+  return Boolean(automation?.some(item => item.propertyPath === 'gainDb' && isAutomationCurveActive(item, now, startedAt)))
+}
+
+function hasActiveEqAutomation(
+  automation: readonly Record<string, unknown>[] | undefined,
+  now: number,
+  startedAt: number,
+): boolean {
+  return Boolean(automation?.some(item =>
+    typeof item.propertyPath === 'string'
+    && /^eq\[\d+\]\.(?:gainDb|frequency|q|detune)$/.test(item.propertyPath)
+    && isAutomationCurveActive(item, now, startedAt),
+  ))
+}
+
+function hasActiveEffectAutomation(
+  automation: readonly Record<string, unknown>[] | undefined,
+  now: number,
+  startedAt: number,
+): boolean {
+  return Boolean(automation?.some(item =>
+    typeof item.propertyPath === 'string'
+    && item.propertyPath.startsWith('effects.')
+    && isAutomationCurveActive(item, now, startedAt),
+  ))
 }
 
 function projectGainAutomation(

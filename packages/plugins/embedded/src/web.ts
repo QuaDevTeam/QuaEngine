@@ -13,6 +13,7 @@ export function installEmbeddedWebModule(options: {
     origin: string
     open: EmbeddedOpen
     mount: ReturnType<typeof options.mount>
+    mounted?: Awaited<ReturnType<typeof options.mount>>
     abort: AbortController
     closing?: Promise<void>
     result?: boolean
@@ -22,8 +23,10 @@ export function installEmbeddedWebModule(options: {
   const usedSessions = new Set<string>()
   const send = (origin: string, message: EmbeddedMessage) => window.parent.postMessage(message, origin)
   const close = (current: Owner) => current.closing ||= (async () => {
+    const mounted = current.mounted ?? await current.mount.catch(() => undefined)
     try {
-      await (await current.mount).destroy()
+      if (mounted)
+        await mounted.destroy()
     }
     catch (error) {
       send(current.origin, embeddedMessage(current.open.sessionId, 'error', { error: { code: 'CLEANUP_FAILED', message: String(error).slice(0, 4096) } }))
@@ -48,7 +51,7 @@ export function installEmbeddedWebModule(options: {
       if (!current || data.sessionId !== current.open.sessionId)
         return
       current.abort.abort()
-      void current.mount.then(session => session.cancel(data)).then(() => close(current)).catch(() => close(current))
+      void current.mount.then(session => session.cancel(data)).then(() => close(current), () => close(current))
       return
     }
     if (owner || usedSessions.has(data.sessionId) || usedSessions.size >= 256)
@@ -57,16 +60,17 @@ export function installEmbeddedWebModule(options: {
     usedSessions.add(open.sessionId)
     const current: Owner = { origin: event.origin, open, mount: undefined!, abort: new AbortController() }
     owner = current
-    current.mount = Promise.resolve().then(() => options.mount(open, (message) => {
-      send(current.origin, message)
-      if (message.type === 'result')
-        current.result = true
-      if (message.type === 'closed') {
-        current.closed = true
-        if (owner === current)
-          owner = undefined
-      }
-    }, current.abort.signal))
+    current.mount = Promise.resolve().then(async () => {
+      const mounted = await options.mount(open, (message) => {
+        send(current.origin, message)
+        if (message.type === 'result')
+          current.result = true
+        if (message.type === 'closed')
+          current.closed = true
+      }, current.abort.signal)
+      current.mounted = mounted
+      return mounted
+    })
     void current.mount.catch((error) => {
       if (!current.result)
         send(current.origin, embeddedMessage(open.sessionId, 'result', { outcome: { status: 'error', code: 'STARTUP_FAILED', message: String(error).slice(0, 4096) } }))

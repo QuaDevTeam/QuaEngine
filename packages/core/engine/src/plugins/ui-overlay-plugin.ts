@@ -33,6 +33,7 @@ export interface UiOverlayHostReleaseOptions {
 
 interface UiOverlayHostRuntimeState {
   activeSources: Set<string>
+  pendingExternalSources: Set<string>
   retainedElements: Set<string>
   unregisterScene?: () => void
   originalShowUI?: QuaEngineInterface['showUI']
@@ -141,6 +142,22 @@ export class UiOverlayPlugin extends BaseEnginePlugin {
     syncUiOverlayHostRuntimeSources(ctx.engine, getOrCreateUiOverlayHostRuntimeState(ctx.engine))
   }
 
+  override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
+    await reconcileUiOverlayHostAfterPackageStop(ctx.engine)
+  }
+
+  override async onRuntimePackageUnload(ctx: EngineContext): Promise<void> {
+    await reconcileUiOverlayHostAfterPackageStop(ctx.engine)
+  }
+
+  override async onRuntimePackageDisable(): Promise<void> {
+    await reconcileUiOverlayHostAfterPackageStop(this.getEngine())
+  }
+
+  override async onRuntimePackageFault(): Promise<void> {
+    await reconcileUiOverlayHostAfterPackageStop(this.getEngine())
+  }
+
   override async destroy(): Promise<void> {
     while (this.disposers.length > 0) {
       this.disposers.pop()?.()
@@ -200,41 +217,67 @@ export async function retainUiOverlayHostWithEngine(
   options: UiOverlayHostRetainOptions = {},
 ): Promise<ViewUiSceneHostProjection> {
   const resolvedSource = normalizeUiOverlaySource(source)
+  const isExternalSource = !resolvedSource.startsWith(UI_OVERLAY_SOURCE_PREFIX)
   const runtimeState = getRequiredUiOverlayHostRuntimeState(engine)
   syncUiOverlayHostRuntimeSources(engine, runtimeState)
   runtimeState.activeSources.add(resolvedSource)
+  if (isExternalSource) {
+    runtimeState.pendingExternalSources.add(resolvedSource)
+  }
 
-  const current = getUiOverlayHostProjection(engine)
-  if (current?.sceneActive || engine.getCurrentSceneName() === UI_OVERLAY_HOST_SCENE_ID) {
-    return await rebuildUiOverlayHostProjection(engine, runtimeState, {
+  try {
+    const current = getUiOverlayHostProjection(engine)
+    if (current?.sceneActive || engine.getCurrentSceneName() === UI_OVERLAY_HOST_SCENE_ID) {
+      return await rebuildUiOverlayHostProjection(engine, runtimeState, {
+        sceneActive: true,
+        returnCheckpointId: current?.returnCheckpointId,
+        reason: options.reason,
+      })
+    }
+
+    const checkpoint = await createUiOverlayReturnCheckpoint(engine)
+    syncUiOverlayHostRuntimeSources(engine, runtimeState)
+    if (!runtimeState.activeSources.has(resolvedSource) || runtimeState.activeSources.size === 0) {
+      return getUiOverlayHostProjection(engine) || {
+        sceneId: UI_OVERLAY_HOST_SCENE_ID,
+        sceneActive: false,
+        sources: [],
+      }
+    }
+    const latest = getUiOverlayHostProjection(engine)
+    if (latest?.sceneActive || engine.getCurrentSceneName() === UI_OVERLAY_HOST_SCENE_ID) {
+      return await rebuildUiOverlayHostProjection(engine, runtimeState, {
+        sceneActive: true,
+        returnCheckpointId: latest?.returnCheckpointId,
+        reason: options.reason,
+      })
+    }
+
+    const projection = await rebuildUiOverlayHostProjection(engine, runtimeState, {
       sceneActive: true,
-      returnCheckpointId: current?.returnCheckpointId,
+      returnCheckpointId: checkpoint.id,
       reason: options.reason,
     })
+
+    const enterContext: SceneEnterContext = {
+      sceneId: UI_OVERLAY_HOST_SCENE_ID,
+      initialState: createUiOverlaySceneState(projection),
+      reason: options.reason || 'ui-overlay-open',
+      fromScene: engine.getCurrentSceneName(),
+      fromPoint: engine.getStoryPoint(),
+      transition: options.transition,
+    }
+
+    await getSceneLoader(engine).loadScene(
+      new UiOverlayHostSceneShell(engine, runtimeState),
+      options.transition,
+      enterContext,
+    )
+    return getUiOverlayHostProjection(engine) || projection
   }
-
-  const checkpoint = await createUiOverlayReturnCheckpoint(engine)
-  const projection = await rebuildUiOverlayHostProjection(engine, runtimeState, {
-    sceneActive: true,
-    returnCheckpointId: checkpoint.id,
-    reason: options.reason,
-  })
-
-  const enterContext: SceneEnterContext = {
-    sceneId: UI_OVERLAY_HOST_SCENE_ID,
-    initialState: createUiOverlaySceneState(projection),
-    reason: options.reason || 'ui-overlay-open',
-    fromScene: engine.getCurrentSceneName(),
-    fromPoint: engine.getStoryPoint(),
-    transition: options.transition,
+  finally {
+    runtimeState.pendingExternalSources.delete(resolvedSource)
   }
-
-  await getSceneLoader(engine).loadScene(
-    new UiOverlayHostSceneShell(engine, runtimeState),
-    options.transition,
-    enterContext,
-  )
-  return getUiOverlayHostProjection(engine) || projection
 }
 
 export async function releaseUiOverlayHostWithEngine(
@@ -244,6 +287,7 @@ export async function releaseUiOverlayHostWithEngine(
 ): Promise<ViewUiSceneHostProjection | undefined> {
   const resolvedSource = normalizeUiOverlaySource(source)
   const runtimeState = getRequiredUiOverlayHostRuntimeState(engine)
+  runtimeState.pendingExternalSources.delete(resolvedSource)
   syncUiOverlayHostRuntimeSources(engine, runtimeState)
   runtimeState.activeSources.delete(resolvedSource)
 
@@ -276,6 +320,7 @@ function getOrCreateUiOverlayHostRuntimeState(engine: QuaEngineInterface): UiOve
 
   const created: UiOverlayHostRuntimeState = {
     activeSources: new Set<string>(),
+    pendingExternalSources: new Set<string>(),
     retainedElements: new Set<string>(),
   }
   uiOverlayHostState.set(key, created)
@@ -336,8 +381,14 @@ function wrapEngineUiMethods(engine: QuaEngineInterface, runtimeState: UiOverlay
     if (engine.getStore().state.engine.runtime.sceneRoute)
       return
     const mergedConfig = engine.getViewState().ui.overlays?.[elementId] ?? config
-    if (!shouldRetainOverlaySceneHost(mergedConfig))
+    if (!shouldRetainOverlaySceneHost(mergedConfig)) {
+      if (runtimeState.retainedElements.delete(elementId) || runtimeState.activeSources.has(uiOverlayElementSource(elementId))) {
+        await releaseUiOverlayHostWithEngine(engine, uiOverlayElementSource(elementId), {
+          reason: `ui:${elementId}:update`,
+        })
+      }
       return
+    }
     runtimeState.retainedElements.add(elementId)
     await retainUiOverlayHostWithEngine(engine, uiOverlayElementSource(elementId), {
       reason: `ui:${elementId}:update`,
@@ -380,13 +431,48 @@ function shouldRetainOverlaySceneHost(config?: Readonly<Record<string, unknown>>
 
 function syncUiOverlayHostRuntimeSources(engine: QuaEngineInterface, runtimeState: UiOverlayHostRuntimeState): void {
   const projection = getUiOverlayHostProjection(engine)
-  const overlaySources = Object.entries(engine.getViewState().ui.overlays || {})
+  const overlays = engine.getViewState().ui.overlays || {}
+  const overlaySources = Object.entries(overlays)
     .filter(([, config]) => shouldRetainOverlaySceneHost(config))
     .map(([elementId]) => uiOverlayElementSource(elementId))
+  for (const elementId of [...runtimeState.retainedElements]) {
+    if (!shouldRetainOverlaySceneHost(overlays[elementId])) {
+      runtimeState.retainedElements.delete(elementId)
+    }
+  }
+  const externalSources = (projection?.sources || []).filter(source => !source.startsWith(UI_OVERLAY_SOURCE_PREFIX))
   runtimeState.activeSources = new Set<string>([
-    ...(projection?.sources || []),
+    ...externalSources,
+    ...runtimeState.pendingExternalSources,
     ...overlaySources,
   ])
+}
+
+async function reconcileUiOverlayHostAfterPackageStop(engine: QuaEngineInterface): Promise<void> {
+  const runtimeState = getUiOverlayHostRuntimeState(engine)
+  if (!runtimeState) {
+    return
+  }
+  const current = getUiOverlayHostProjection(engine)
+  syncUiOverlayHostRuntimeSources(engine, runtimeState)
+  if (!current?.sceneActive && engine.getCurrentSceneName() !== UI_OVERLAY_HOST_SCENE_ID) {
+    if (current && current.sources.length !== runtimeState.activeSources.size) {
+      await rebuildUiOverlayHostProjection(engine, runtimeState)
+    }
+    return
+  }
+  if (runtimeState.activeSources.size > 0) {
+    await rebuildUiOverlayHostProjection(engine, runtimeState, { sceneActive: true })
+    return
+  }
+  if (current?.returnCheckpointId) {
+    const checkpoint = engine.getCheckpoint(current.returnCheckpointId)
+    if (checkpoint) {
+      await engine.jumpTo(checkpoint, { reason: 'ui-overlay:package-stop', resume: 'pause' })
+      return
+    }
+  }
+  await setUiOverlayHostProjection(engine, undefined)
 }
 
 async function applyUiOverlaySceneEnterState(

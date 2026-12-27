@@ -62,9 +62,11 @@ class QuaStore {
     logger.module(name).debug('Creating store with options:', options)
 
     this.getters = new Proxy<QuaGetters>(this.innerGetters, {
-      get: (target, prop) => {
-        const key = prop as string
-        const getter = target[key]
+      get: (target, prop, receiver) => {
+        if (typeof prop === 'symbol') {
+          return Reflect.get(target, prop, receiver)
+        }
+        const getter = target[prop]
         if (typeof getter !== 'function') {
           throw new TypeError(`Invalid getter in store [${thisName}]`)
         }
@@ -105,8 +107,8 @@ class QuaStore {
       }
 
       this.storageManager = new StorageManager()
-      await this.storageManager.init()
     }
+    await this.storageManager.init()
     return this.storageManager
   }
 
@@ -415,6 +417,10 @@ class QuaStore {
 
   public restoreSerializedState(serializedState: QuaSerializedState): void {
     this.state = this.deserializeState(serializedState)
+  }
+
+  public replaceState(nextState: QuaState): void {
+    this.state = nextState
   }
 
   public getState(): QuaState {

@@ -49,6 +49,12 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
   async prepareRenderer(title: string, images: readonly AssetLoadingImage[], onPrepared?: () => Promise<void>): Promise<void> {
     if (images.length > 12 || new Set(images.map(image => `${image.assetType}:${image.assetName}`)).size !== images.length)
       throw new Error('Renderer preparation requires at most 12 unique images')
+    if (images.length === 0) {
+      await this.run(title, async (report) => {
+        report({ phase: 'loading-local', progress: 1 })
+      }, onPrepared)
+      return
+    }
     const pipeline = this.getEngine().getPipeline()
     await this.run(title, report => new Promise<void>((resolve, reject) => {
       const id = `asset-loading-${++this.preparationSequence}`
@@ -101,6 +107,8 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
     let attempt = 0
     try {
       while (true) {
+        if (cancelled)
+          throw new Error('Asset loading scene disposed')
         let projection: AssetLoadingProjection = {
           visible: true,
           title,
@@ -185,6 +193,21 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
     }
   }
 
+  override async onBeforeJump(): Promise<void> {
+    this.disposePreparation?.()
+    this.cancel?.()
+  }
+
+  override async onBeforeRollback(): Promise<void> {
+    this.disposePreparation?.()
+    this.cancel?.()
+  }
+
+  override async onBeforeLoad(): Promise<void> {
+    this.disposePreparation?.()
+    this.cancel?.()
+  }
+
   override async destroy(): Promise<void> {
     this.disposed = true
     this.disposePreparation?.()
@@ -206,7 +229,7 @@ export interface BootstrapOptions {
 
 /** Projects opt in after registering scenes and connecting their renderer. */
 export function defineBootstrap(options: BootstrapOptions) {
-  const sessions = new WeakMap<QuaEngine, Promise<void>>()
+  const sessions = new WeakMap<object, Promise<void>>()
   const surface = createAssetLoadingUiSurfaceFeature({ render: options.loadingSurface })
   async function launch(engine: QuaEngine) {
     const resolveEntry = () => typeof options.entry === 'function' ? options.entry(engine) : options.entry
@@ -243,14 +266,15 @@ export function defineBootstrap(options: BootstrapOptions) {
   return {
     surface,
     start(engine: QuaEngine): Promise<void> {
-      const existing = sessions.get(engine)
+      const storeKey = engine.getStore() as unknown as object
+      const existing = sessions.get(storeKey)
       if (existing)
         return existing
       const start = Promise.resolve().then(() => launch(engine)).catch((error) => {
-        sessions.delete(engine)
+        sessions.delete(storeKey)
         throw error
       })
-      sessions.set(engine, start)
+      sessions.set(storeKey, start)
       return start
     },
   }

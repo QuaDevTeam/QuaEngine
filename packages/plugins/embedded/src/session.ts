@@ -55,7 +55,7 @@ export function createEmbeddedSession(request: unknown, emit: (message: Embedded
         await plugin.cancel()
     },
     async ready() {
-      if (closed || ready || cancelPending)
+      if (closed || ready || cancelPending || deliveredResult)
         return
       requirePlugin()
       ready = true

@@ -82,9 +82,12 @@ interface GalleryProfileRuntime {
 
 interface GalleryRuntimeState {
   defaultProfileId: string
+  activeProfileId?: string
+  revision: number
   catalogs: Map<string, GalleryCatalogDefinition>
   entries: Map<string, GalleryEntryDefinition>
   profiles: Map<string, GalleryProfileRuntime>
+  loadingProfiles: Map<string, Promise<GalleryProfileRuntime>>
 }
 
 interface GalleryDeveloperSettings {
@@ -305,6 +308,24 @@ export class GalleryPlugin extends BaseEnginePlugin {
     }
     await applyGalleryMetadataUnlocks(ctx.engine, runtimeState, ctx.engine.getStoryPoint())
     await rebuildGalleryProjection(ctx.engine, runtimeState, {})
+  }
+
+  override async onAfterRollback(ctx: EngineContext): Promise<void> {
+    const runtimeState = getGalleryRuntimeState(ctx.engine)
+    if (!runtimeState) {
+      return
+    }
+    await rebuildGalleryProjection(ctx.engine, runtimeState, {})
+  }
+
+  override async onAfterLoad(): Promise<void> {
+    const engine = this.getEngine()
+    const runtimeState = getGalleryRuntimeState(engine)
+    if (!runtimeState) {
+      return
+    }
+    await applyGalleryMetadataUnlocks(engine, runtimeState, engine.getStoryPoint())
+    await rebuildGalleryProjection(engine, runtimeState, {})
   }
 
   override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
@@ -772,9 +793,14 @@ async function rebuildGalleryProjection(
   preInitStore?: Pick<QuaStore, 'commit'>,
 ): Promise<GalleryProjection> {
   const current = getGalleryProjection(engine)
-  const profileId = trimNonEmpty(patch.profileId)
-    || current.profileId
+  const explicitProfileId = trimNonEmpty(patch.profileId)
+  if (explicitProfileId) {
+    runtimeState.activeProfileId = explicitProfileId
+  }
+  const profileId = explicitProfileId
+    || runtimeState.activeProfileId
     || runtimeState.defaultProfileId
+  runtimeState.activeProfileId = profileId
   const profile = await ensureGalleryProfile(engine, runtimeState, profileId)
   const catalogs = Array.from(runtimeState.catalogs.values()).map(catalog =>
     createGalleryCatalogProjectionItem(catalog, runtimeState.entries, profile.state),
@@ -797,8 +823,9 @@ async function rebuildGalleryProjection(
   const requestedContentId = patch.selectedContentId === undefined ? current.selectedContentId : patch.selectedContentId || undefined
   const selectedContentId = selectGalleryContentId(selectedEntry, requestedContentId)
   const sceneActive = patch.sceneActive ?? (engine.getCurrentSceneName() === GALLERY_SCENE_ID)
+  runtimeState.revision = Math.max(runtimeState.revision, current.revision) + 1
   const nextProjection: GalleryProjection = {
-    revision: current.revision + 1,
+    revision: runtimeState.revision,
     sceneActive,
     profileId,
     overlayStack: patch.overlayStack ?? current.overlayStack ?? 'overlay',
@@ -839,11 +866,15 @@ function getOrCreateGalleryRuntimeState(engine: QuaEngineInterface, defaultProfi
   if (existing) {
     return existing
   }
+  const resolvedDefault = trimNonEmpty(defaultProfileId) || DEFAULT_PROFILE_ID
   const created: GalleryRuntimeState = {
-    defaultProfileId: trimNonEmpty(defaultProfileId) || DEFAULT_PROFILE_ID,
+    defaultProfileId: resolvedDefault,
+    activeProfileId: resolvedDefault,
+    revision: 0,
     catalogs: new Map(),
     entries: new Map(),
     profiles: new Map(),
+    loadingProfiles: new Map(),
   }
   galleryRuntimeState.set(key, created)
   return created
@@ -918,57 +949,73 @@ async function ensureGalleryProfile(
   if (cached && (!cached.unreadable || cached.changedWhileUnreadable)) {
     return cached
   }
-
-  const engineStore = engine.getStore() as unknown as {
-    getSerializer: () => unknown
-    getStorageManager: () => Promise<unknown>
+  const inFlight = runtimeState.loadingProfiles.get(resolvedProfileId)
+  if (inFlight) {
+    return await inFlight
   }
-  const storageManager = await engineStore.getStorageManager()
-  const snapshotId = `${GALLERY_PROFILE_STORE_PREFIX}${resolvedProfileId}`
-  const store = new QuaStore(snapshotId, {
-    state: {
-      profile: createEmptyGalleryProfile(resolvedProfileId),
-    } satisfies GalleryProfileStoreState,
-    mutations: {
-      setProfile(state: QuaState, payload: GalleryProfileState) {
-        ;(state as GalleryProfileStoreState).profile = cloneGalleryProfileState(payload)
+
+  const loadPromise = (async (): Promise<GalleryProfileRuntime> => {
+    const engineStore = engine.getStore() as unknown as {
+      getSerializer: () => unknown
+      getStorageManager: () => Promise<unknown>
+    }
+    const storageManager = await engineStore.getStorageManager()
+    const snapshotId = `${GALLERY_PROFILE_STORE_PREFIX}${resolvedProfileId}`
+    const store = new QuaStore(snapshotId, {
+      state: {
+        profile: createEmptyGalleryProfile(resolvedProfileId),
+      } satisfies GalleryProfileStoreState,
+      mutations: {
+        setProfile(state: QuaState, payload: GalleryProfileState) {
+          ;(state as GalleryProfileStoreState).profile = cloneGalleryProfileState(payload)
+        },
       },
-    },
-    serializer: engineStore.getSerializer() as any,
-    storageManager,
-  } as any)
+      serializer: engineStore.getSerializer() as any,
+      storageManager,
+    } as any)
 
-  let unreadable = false
+    let unreadable = false
+    try {
+      await store.restoreIfExists(snapshotId, { force: true })
+      if (!isGalleryProfileStoreState(store.getState())) {
+        throw new Error(`Saved gallery profile "${resolvedProfileId}" has an unknown format.`)
+      }
+    }
+    catch (error) {
+      unreadable = true
+      if (!cached) {
+        await engine.reportError(error, {
+          source: 'plugin',
+          severity: 'warning',
+          message: `Could not read gallery profile "${resolvedProfileId}". New progress is kept in memory only, so the saved profile is not overwritten.`,
+          phase: 'gallery:profile-read',
+        })
+      }
+    }
+
+    const rawProfile = !unreadable && isGalleryProfileStoreState(store.getState())
+      ? store.getState().profile
+      : createEmptyGalleryProfile(resolvedProfileId)
+    const runtime: GalleryProfileRuntime = {
+      store,
+      snapshotId,
+      state: normalizeGalleryProfileState(rawProfile, resolvedProfileId),
+      unreadable,
+    }
+    applyGalleryProfileState(runtime, runtime.state)
+    runtimeState.profiles.set(resolvedProfileId, runtime)
+    return runtime
+  })()
+
+  runtimeState.loadingProfiles.set(resolvedProfileId, loadPromise)
   try {
-    await store.restoreIfExists(snapshotId, { force: true })
-    if (!isGalleryProfileStoreState(store.getState())) {
-      throw new Error(`Saved gallery profile "${resolvedProfileId}" has an unknown format.`)
+    return await loadPromise
+  }
+  finally {
+    if (runtimeState.loadingProfiles.get(resolvedProfileId) === loadPromise) {
+      runtimeState.loadingProfiles.delete(resolvedProfileId)
     }
   }
-  catch (error) {
-    unreadable = true
-    if (!cached) {
-      await engine.reportError(error, {
-        source: 'plugin',
-        severity: 'warning',
-        message: `Could not read gallery profile "${resolvedProfileId}". New progress is kept in memory only, so the saved profile is not overwritten.`,
-        phase: 'gallery:profile-read',
-      })
-    }
-  }
-
-  const rawProfile = !unreadable && isGalleryProfileStoreState(store.getState())
-    ? store.getState().profile
-    : createEmptyGalleryProfile(resolvedProfileId)
-  const runtime: GalleryProfileRuntime = {
-    store,
-    snapshotId,
-    state: normalizeGalleryProfileState(rawProfile, resolvedProfileId),
-    unreadable,
-  }
-  applyGalleryProfileState(runtime, runtime.state)
-  runtimeState.profiles.set(resolvedProfileId, runtime)
-  return runtime
 }
 
 async function persistGalleryProfile(profile: GalleryProfileRuntime): Promise<void> {

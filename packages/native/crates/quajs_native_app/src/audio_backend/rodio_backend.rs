@@ -47,6 +47,8 @@ pub(crate) struct RodioAudioPlaybackDriver {
     sink: MixerDeviceSink,
     processing: ProcessingControls,
     players: BTreeMap<String, RodioAudioTrackRuntime>,
+    /// Replaced or released tracks finishing a smooth renderer-local fade-out.
+    fading_out: Vec<RodioAudioTrackRuntime>,
     /// Tracks that are over for the engine while their echoes or room still ring.
     ringing: Vec<Player>,
     sfx_pcm_cache: VecDeque<(SharedSfxCacheKey, SharedSfxPcmEntry)>,
@@ -94,6 +96,7 @@ impl RodioAudioPlaybackDriver {
             sink,
             processing: ProcessingControls::default(),
             players: BTreeMap::new(),
+            fading_out: Vec::new(),
             ringing: Vec::new(),
             sfx_pcm_cache: VecDeque::new(),
         })
@@ -125,6 +128,27 @@ impl RodioAudioPlaybackDriver {
                 })?;
         }
         Ok(())
+    }
+
+    fn retain_active_processing(&self) {
+        let ids: Vec<String> = self
+            .players
+            .values()
+            .chain(self.fading_out.iter())
+            .flat_map(|r| r.schedule.track.processing.iter().map(|s| s.id.clone()))
+            .collect();
+        self.processing.retain(&ids);
+        let track_ids: Vec<String> = self
+            .players
+            .keys()
+            .cloned()
+            .chain(
+                self.fading_out
+                    .iter()
+                    .map(|r| r.schedule.track.id.clone()),
+            )
+            .collect();
+        self.processing.retain_tracks(&track_ids);
     }
 }
 
@@ -194,18 +218,34 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
     }
 
     fn release_track(&mut self, track: &AudioBackendTrackState) -> Result<(), String> {
-        if let Some(runtime) = self.players.remove(&track.id) {
-            runtime.stop();
-            self.ringing.push(runtime.player);
+        if let Some(mut runtime) = self.players.remove(&track.id) {
+            let now_ms = current_native_audio_timestamp_ms();
+            let fallback_fade_ms = if runtime.schedule.track.kind == AudioTrackKind::Voice {
+                100.0
+            } else {
+                0.0
+            };
+            let fade_out_ms = runtime.schedule.fade_out_duration_ms().max(fallback_fade_ms);
+            if !runtime.player.is_paused()
+                && !runtime.player.empty()
+                && !runtime.is_stopped_after_fade()
+                && now_ms >= runtime.schedule.scheduled_start_ms
+                && fade_out_ms > 0.0
+            {
+                runtime.schedule.begin_release_fade(fade_out_ms, now_ms);
+                runtime.apply_player_controls(now_ms);
+                if !runtime.is_stopped_after_fade() {
+                    self.fading_out.push(runtime);
+                } else {
+                    runtime.stop();
+                    self.ringing.push(runtime.player);
+                }
+            } else {
+                runtime.stop();
+                self.ringing.push(runtime.player);
+            }
         }
-        let ids: Vec<String> = self
-            .players
-            .values()
-            .flat_map(|r| r.schedule.track.processing.iter().map(|s| s.id.clone()))
-            .collect();
-        self.processing.retain(&ids);
-        let track_ids: Vec<String> = self.players.keys().cloned().collect();
-        self.processing.retain_tracks(&track_ids);
+        self.retain_active_processing();
         Ok(())
     }
 
@@ -217,6 +257,19 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
         for runtime in self.players.values_mut() {
             runtime.apply_player_controls(now_ms);
         }
+        let mut remaining_fading = Vec::with_capacity(self.fading_out.len());
+        for mut runtime in self.fading_out.drain(..) {
+            runtime.apply_player_controls(now_ms);
+            if runtime.is_stopped_after_fade() || runtime.player.empty() {
+                runtime.stop();
+                if !runtime.player.empty() {
+                    self.ringing.push(runtime.player);
+                }
+            } else {
+                remaining_fading.push(runtime);
+            }
+        }
+        self.fading_out = remaining_fading;
         self.ringing.retain(|player| !player.empty());
         let natural_finished_ids: Vec<String> = active_tracks
             .values()
@@ -262,6 +315,7 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
                 }
             }
         }
+        self.retain_active_processing();
         Ok(events)
     }
 }
@@ -317,6 +371,7 @@ struct RodioAudioTrackSchedule {
     track: AudioBackendTrackState,
     scheduled_start_ms: f64,
     fade_out_started_at_ms: Option<f64>,
+    fade_out_initial_factor: f32,
     stopped_after_fade: bool,
 }
 
@@ -330,7 +385,28 @@ impl RodioAudioTrackSchedule {
                 AudioTrackPlaybackState::Stopping
             )
             .then_some(now_ms),
+            fade_out_initial_factor: 1.0,
             stopped_after_fade: false,
+        }
+    }
+
+    fn begin_release_fade(&mut self, fade_out_ms: f32, now_ms: f64) {
+        if self.track.playback_state != AudioTrackPlaybackState::Stopping
+            || self.fade_out_started_at_ms.is_none()
+        {
+            self.fade_out_initial_factor = if matches!(
+                self.track.playback_state,
+                AudioTrackPlaybackState::Playing
+            ) && self.fade_in_duration_ms() > 0.0
+            {
+                fade_progress(now_ms, self.scheduled_start_ms, self.fade_in_duration_ms())
+            } else {
+                1.0
+            };
+            self.track.playback_state = AudioTrackPlaybackState::Stopping;
+            self.track.fade_out_ms = Some(f64::from(fade_out_ms));
+            self.fade_out_started_at_ms = Some(now_ms);
+            self.stopped_after_fade = false;
         }
     }
 
@@ -348,11 +424,21 @@ impl RodioAudioTrackSchedule {
             if previous.playback_state != AudioTrackPlaybackState::Stopping
                 || self.fade_out_started_at_ms.is_none()
             {
+                self.fade_out_initial_factor = if matches!(
+                    previous.playback_state,
+                    AudioTrackPlaybackState::Playing
+                ) && self.fade_in_duration_ms() > 0.0
+                {
+                    fade_progress(now_ms, self.scheduled_start_ms, self.fade_in_duration_ms())
+                } else {
+                    1.0
+                };
                 self.fade_out_started_at_ms = Some(now_ms);
                 self.stopped_after_fade = false;
             }
         } else {
             self.fade_out_started_at_ms = None;
+            self.fade_out_initial_factor = 1.0;
             self.stopped_after_fade = false;
         }
     }
@@ -408,7 +494,8 @@ impl RodioAudioTrackSchedule {
                 return 0.0;
             }
             if let Some(started_at_ms) = self.fade_out_started_at_ms {
-                volume *= 1.0 - fade_progress(now_ms, started_at_ms, fade_out_ms);
+                volume *= self.fade_out_initial_factor
+                    * (1.0 - fade_progress(now_ms, started_at_ms, fade_out_ms));
             }
         }
         volume.clamp(0.0, 16.0)

@@ -193,7 +193,9 @@ export function createCharacterWebRendererPlugin(options: CharacterWebRendererPl
   }
   return defineWebRendererPlugin({
     name: '@quajs/renderer-web/character',
-    setup() {},
+    setup(context) {
+      context.addDisposer(() => clearRenderedCharacterTimers(state))
+    },
     layers: [{
       id: 'characters',
       order: 30,
@@ -230,6 +232,9 @@ function renderCharacterLayer(
   layer.style.setProperty('--qua-character-exit-easing', transition.exitEasing)
   layer.style.setProperty('--qua-character-move-easing', transition.moveEasing)
   const characters = projectCharacters(context.view.characters, context.view.animations, Date.now())
+  if (!transition.enabled) {
+    clearRenderedCharacterTimers(state)
+  }
   const rendered = transition.enabled
     ? resolveRenderedCharacters(context, state, characters, transition.exitDurationMs)
     : characters.map(character => ({ character, phase: 'idle' as const }))
@@ -407,6 +412,16 @@ function positiveDuration(value: unknown, fallback: number): number {
 
 function normalizeEasing(value: unknown, fallback: AnimationTimingFunction): AnimationTimingFunction {
   return typeof value === 'string' && value.trim() ? value.trim() : fallback
+}
+
+function clearRenderedCharacterTimers(state: CharacterRendererState): void {
+  for (const item of state.rendered.values()) {
+    if (item.removeTimer) {
+      clearTimeout(item.removeTimer)
+      item.removeTimer = undefined
+    }
+  }
+  state.rendered.clear()
 }
 
 function findCharacterElement(root: HTMLElement, characterId: string): HTMLElement | undefined {

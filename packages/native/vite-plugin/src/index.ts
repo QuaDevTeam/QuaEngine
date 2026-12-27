@@ -1,5 +1,6 @@
 import type { Plugin } from 'vite'
 import { readFile } from 'node:fs/promises'
+import { isAbsolute, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { compileQssScss } from '@quajs/quaui/compiler'
 
@@ -27,7 +28,7 @@ const DEFAULT_INCLUDE = /\.scss$/
  */
 export function qssScssPlugin(options: QssScssPluginOptions = {}): Plugin {
   const includeRE = options.include instanceof RegExp
-    ? options.include
+    ? new RegExp(options.include.source, options.include.flags.replace(/[gy]/g, ''))
     : options.include
       ? new RegExp(options.include)
       : DEFAULT_INCLUDE
@@ -43,16 +44,18 @@ export function qssScssPlugin(options: QssScssPluginOptions = {}): Plugin {
      * and return `export default "<compiled-qss>"`.
      */
     async load(id) {
-      if (!id.includes('?raw'))
+      if (id.startsWith('\0') || !hasRawQuery(id))
         return null
       const cleanId = id.replace(/\?.*$/, '')
       if (!includeRE.test(cleanId))
         return null
 
-      const src = await readFile(cleanId, 'utf8')
+      this.addWatchFile?.(cleanId)
+      const resolvedPath = isAbsolute(cleanId) ? cleanId : resolve(cleanId)
+      const src = await readFile(resolvedPath, 'utf8')
       const result = await compileQssScss(src, {
-        url: pathToFileURL(cleanId).href,
-        filePath: cleanId,
+        url: pathToFileURL(resolvedPath).href,
+        filePath: resolvedPath,
       })
 
       if (result.diagnostics.some(d => d.severity === 'error')) {
@@ -78,15 +81,16 @@ export function qssScssPlugin(options: QssScssPluginOptions = {}): Plugin {
      */
     async transform(code, id) {
       // ?raw imports are fully handled by the load hook above.
-      if (id.includes('?raw'))
+      if (id.startsWith('\0') || hasRawQuery(id))
         return null
       const cleanId = id.replace(/\?.*$/, '')
       if (!includeRE.test(cleanId))
         return null
 
+      const resolvedPath = isAbsolute(cleanId) ? cleanId : resolve(cleanId)
       const result = await compileQssScss(code, {
-        url: pathToFileURL(cleanId).href,
-        filePath: cleanId,
+        url: pathToFileURL(resolvedPath).href,
+        filePath: resolvedPath,
       })
 
       if (result.diagnostics.some(d => d.severity === 'error')) {
@@ -105,6 +109,11 @@ export function qssScssPlugin(options: QssScssPluginOptions = {}): Plugin {
       return { code: result.qss, map: null }
     },
   }
+}
+
+function hasRawQuery(id: string): boolean {
+  const queryIndex = id.indexOf('?')
+  return queryIndex !== -1 && /(?:^|&)raw(?:&|=|$)/.test(id.slice(queryIndex + 1))
 }
 
 export default qssScssPlugin

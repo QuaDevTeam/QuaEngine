@@ -58,6 +58,17 @@
     "@quajs/logger": "workspace:*",
     "@quajs/quack": "workspace:*"
   },
+  "peerDependenciesMeta": {
+    "@quajs/assets-web": {
+      "optional": true
+    },
+    "@quajs/logger": {
+      "optional": true
+    },
+    "@quajs/quack": {
+      "optional": true
+    }
+  },
   "quajs": {
     "type": "feature",
     "category": "visual",

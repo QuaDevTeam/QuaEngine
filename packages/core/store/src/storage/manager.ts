@@ -16,6 +16,7 @@ import logger from '../utils'
 export class StorageManager {
   private backend: StorageBackend
   private middlewares: StorageMiddleware[] = []
+  private initPromise: Promise<void> | null = null
 
   constructor(config?: StorageConfig, scopedBackend?: StorageBackend) {
     this.middlewares = config?.middlewares || []
@@ -46,10 +47,20 @@ export class StorageManager {
    * Initialize the storage manager
    */
   async init(): Promise<void> {
-    if (this.backend.init) {
-      await this.backend.init()
+    if (!this.initPromise) {
+      this.initPromise = Promise.resolve()
+        .then(async () => {
+          if (this.backend.init) {
+            await this.backend.init()
+          }
+          logger.module('storage').debug('Storage manager initialized')
+        })
+        .catch((error) => {
+          this.initPromise = null
+          throw error
+        })
     }
-    logger.module('storage').debug('Storage manager initialized')
+    return this.initPromise
   }
 
   /**

@@ -422,6 +422,10 @@ export async function setCurrentSprite(spriteAsset: string, character?: Characte
 
 export { characterDecoratorMappings, decorators } from './decorators'
 
+export function resolveCharacterId(character: CharacterRef): string {
+  return typeof character === 'string' ? resolveCharacter(character).id : character.id
+}
+
 function resolveCharacter(character: CharacterRef): QuaCharacter {
   if (typeof character !== 'string') {
     return character

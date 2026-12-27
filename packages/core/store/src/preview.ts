@@ -30,12 +30,32 @@ const runtime = globalThis as typeof globalThis & {
   TextEncoder?: RuntimeTextEncoder
 }
 
+export function cloneStructuredData<T>(value: T): T {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value
+  }
+  if (value instanceof Date) {
+    return new Date(value.getTime()) as unknown as T
+  }
+  if (value instanceof Uint8Array) {
+    return new Uint8Array(value) as unknown as T
+  }
+  if (Array.isArray(value)) {
+    return value.map(item => cloneStructuredData(item)) as unknown as T
+  }
+  const cloned: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    cloned[key] = cloneStructuredData(entry)
+  }
+  return cloned as T
+}
+
 export function cloneSaveSlotIndex(index: QuaGameSaveSlotIndex): QuaGameSaveSlotIndex {
   return {
     ...index,
     timestamp: new Date(index.timestamp),
     preview: index.preview ? clonePreviewDescriptor(index.preview) : undefined,
-    metadata: { ...(index.metadata || {}) },
+    metadata: cloneStructuredData(index.metadata || {}),
   }
 }
 
@@ -44,9 +64,10 @@ export function cloneSaveSlotPayload(slot: QuaGameSaveSlotPayload): QuaGameSaveS
     slotId: slot.slotId,
     index: cloneSaveSlotIndex(slot.index),
     storeData: {
-      state: slot.storeData.state,
+      state: cloneStructuredData(slot.storeData.state),
       snapshots: slot.storeData.snapshots.map(snapshot => ({
         ...snapshot,
+        data: cloneStructuredData(snapshot.data),
         createdAt: new Date(snapshot.createdAt),
         scope: snapshot.scope
           ? {

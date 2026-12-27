@@ -66,6 +66,7 @@ export function createUiWebRendererPlugin(options: UiWebRendererPluginOptions = 
       order: 90,
       plane: 'screen',
       render: context => renderUiLayer(context, options, runtime),
+      dispose: () => destroyRenderOnlySurfaces(runtime),
       update: (context, node) => updateUiLayer(context, node, options),
     }],
   })

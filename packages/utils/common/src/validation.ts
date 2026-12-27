@@ -110,7 +110,7 @@ export function validateRange(value: number, min: number, max: number): boolean 
 }
 
 export function validateLength(str: string, min: number, max?: number): boolean {
-  if (!max)
+  if (max === undefined)
     return str.length >= min
   return str.length >= min && str.length <= max
 }

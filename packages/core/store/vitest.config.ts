@@ -33,7 +33,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@quajs/logger': resolve(__dirname, '../../utils/src'),
+      '@quajs/logger': resolve(__dirname, '../../utils/logger/src'),
       '@quajs/utils': resolve(__dirname, '../../utils/common/src'),
     },
   },

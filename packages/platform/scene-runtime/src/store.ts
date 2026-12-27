@@ -222,9 +222,14 @@ export class SceneFileStoreBackend implements StorageBackend {
   }
 
   private journalKey(path: string): string {
-    // Host listing can return absolute paths whereas writes use relative paths.
-    const index = path.lastIndexOf(`/${this.root}/`)
-    return index >= 0 ? path.slice(index + 1) : path
+    // Host listing can return absolute paths (or Windows backslashes) whereas writes use relative paths.
+    const normalized = path.replace(/\\/g, '/')
+    const cleanRoot = this.root.replace(/^\/+|\/+$/g, '')
+    if (normalized === cleanRoot || normalized.startsWith(`${cleanRoot}/`)) {
+      return normalized
+    }
+    const index = normalized.lastIndexOf(`/${cleanRoot}/`)
+    return index >= 0 ? normalized.slice(index + 1) : normalized.replace(/^\/+/, '')
   }
 
   private async backupRecord(path: string): Promise<void> {

@@ -31,9 +31,7 @@ export function editContent<T extends Editable>(
   const owner = readPackageId(existing.metadata)
   const declared = readPackageId(next.metadata)
   const editor = declared && declared !== owner ? declared : packageId
-  if (editor && editor === owner) {
-    return { ...next, metadata: mergeRuntimePackageMetadata({ ...existing.metadata, ...next.metadata }, editor) }
-  }
+  const isOwnerEdit = !editor || editor === owner
 
   const edits = readEdits(existing.metadata)
   const editorsBefore = listEditors(edits)
@@ -45,7 +43,7 @@ export function editContent<T extends Editable>(
     if (isJsonEqual(previous, (next as Record<string, unknown>)[field]))
       continue
     changed = true
-    if (!editor) {
+    if (isOwnerEdit) {
       delete edits[field]
       continue
     }
@@ -55,9 +53,17 @@ export function editContent<T extends Editable>(
     }
   }
 
-  if (!editor) {
-    const settled = editorsBefore.filter(id => !listEditors(edits).includes(id))
-    return withMetadata(next, writeEdits(removeRequiredPackages(next.metadata, settled), edits))
+  if (isOwnerEdit) {
+    const remainingEditors = listEditors(edits)
+    const settled = editorsBefore.filter(id => id !== owner && !remainingEditors.includes(id))
+    if (!owner) {
+      return withMetadata(next, writeEdits(removeRequiredPackages(next.metadata, settled), edits))
+    }
+    const mergedOwnerMeta = mergeRuntimePackageMetadata(
+      removeRequiredPackages({ ...existing.metadata, ...next.metadata }, settled),
+      owner,
+    )
+    return withMetadata(next, writeEdits(mergedOwnerMeta, edits))
   }
   const { contentPackageId: _declared, ...details } = next.metadata || {}
   const metadata: Record<string, unknown> = {
@@ -198,6 +204,9 @@ export function editBackground(
     }
   }
   if (background.layers) {
+    const previousLayerPackages = new Set(
+      (current?.layers || []).flatMap(layer => collectRuntimePackagesFromUnknown(layer)),
+    )
     next.layers = background.layers.map((layer) => {
       const existing = current?.layers?.find(item => item.id === layer.id)
       if (existing)
@@ -206,8 +215,35 @@ export function editBackground(
         ? { ...layer, metadata: tagUnscopedRuntimeMetadata(layer.metadata, packageId) }
         : layer
     })
+    const activeLayerPackages = new Set(next.layers.flatMap(layer => collectRuntimePackagesFromUnknown(layer)))
+    const activeEditors = new Set(listEditors(readEdits(next.metadata)))
+    const owner = readPackageId(next.metadata)
+    const droppedLayerPackages = [...previousLayerPackages].filter(id =>
+      id !== owner
+      && !activeLayerPackages.has(id)
+      && !activeEditors.has(id)
+      && !recordRequiresPackage(next.video?.metadata, id),
+    )
+    if (droppedLayerPackages.length > 0) {
+      next.metadata = removeRequiredPackages(next.metadata, droppedLayerPackages)
+    }
     if (packageId && next.layers.some(layer => recordRequiresPackage(layer.metadata, packageId)))
       next.metadata = requirePackage(next.metadata, packageId)
+  }
+  else if (current?.layers?.length) {
+    const previousLayerPackages = new Set(
+      current.layers.flatMap(layer => collectRuntimePackagesFromUnknown(layer)),
+    )
+    const activeEditors = new Set(listEditors(readEdits(next.metadata)))
+    const owner = readPackageId(next.metadata)
+    const droppedLayerPackages = [...previousLayerPackages].filter(id =>
+      id !== owner
+      && !activeEditors.has(id)
+      && !recordRequiresPackage(next.video?.metadata, id),
+    )
+    if (droppedLayerPackages.length > 0) {
+      next.metadata = removeRequiredPackages(next.metadata, droppedLayerPackages)
+    }
   }
   return next
 }

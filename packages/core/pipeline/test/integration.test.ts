@@ -258,7 +258,39 @@ describe('pipeline Integration', () => {
   describe('version export', () => {
     it('should export correct version', async () => {
       const { version } = await import('../src/index')
-      expect(version).toBe('0.1.0')
+      expect(version).toBe('0.2.1')
+    })
+  })
+
+  describe('middleware removal during dispatch', () => {
+    it('removes middleware by instance without skipping the next middleware in-flight', async () => {
+      const pipeline = new Pipeline()
+      const order: string[] = []
+      class SelfRemovingMiddleware extends Middleware {
+        async handle(_ctx: PipelineContext, next: MiddlewareNext) {
+          order.push('first')
+          pipeline.removeMiddleware(this)
+          await next()
+        }
+      }
+      const first = new SelfRemovingMiddleware()
+      const second = async (_ctx: PipelineContext, next: MiddlewareNext) => {
+        order.push('second')
+        await next()
+      }
+
+      pipeline.addMiddleware(first)
+      pipeline.addMiddleware(second)
+      pipeline.on('mw-test', () => {
+        order.push('listener')
+      })
+
+      await pipeline.emit('mw-test', 'payload')
+      expect(order).toEqual(['first', 'second', 'listener'])
+
+      order.length = 0
+      await pipeline.emit('mw-test', 'payload')
+      expect(order).toEqual(['second', 'listener'])
     })
   })
 })

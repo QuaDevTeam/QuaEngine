@@ -14,7 +14,10 @@ export const QuaEmbedLayer = createVueWebLayerHostComponent(
   (options?: { plane?: string } & EmbedVueRendererPluginOptions) => {
     const plugin = createEmbedWebRendererPlugin(options)
     const plane = options?.plane || 'stage'
-    return (plugin.layers || []).find(layer => layer.plane === plane) || plugin.layers?.[0]
+    return {
+      layer: (plugin.layers || []).find(layer => layer.plane === plane) || plugin.layers?.[0],
+      destroy: () => plugin.destroy?.(),
+    }
   },
 )
 

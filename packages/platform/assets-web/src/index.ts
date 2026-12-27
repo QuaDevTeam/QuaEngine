@@ -462,7 +462,7 @@ class IndexedDBAssetStorage extends Dexie {
   async getAsset(id: string): Promise<StoredAsset | undefined> {
     const asset = await this.assets.get(id)
     if (asset) {
-      await this.assets.put({ ...asset, lookupKeys: assetLookupKeys(asset), lastAccessed: Date.now() })
+      await this.assets.update(id, { lastAccessed: Date.now() })
     }
     return asset
   }

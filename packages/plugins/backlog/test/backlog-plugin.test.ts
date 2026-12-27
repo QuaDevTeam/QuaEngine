@@ -1,7 +1,7 @@
 import type { AssetRuntimeAdapter } from '@quajs/assets'
 import { MemoryAssetStorage } from '@quajs/assets'
-import { emitRenderToLogic, QuaEngine } from '@quajs/engine'
-import { AudioPlugin, playVoiceWithEngine } from '@quajs/plugin-audio'
+import { emitRenderToLogic, QuaEngine, RenderToLogicEvents } from '@quajs/engine'
+import { AUDIO_PLUGIN_ID, AudioPlugin, playVoiceWithEngine } from '@quajs/plugin-audio'
 import { getSettingsDeveloperValues, getSettingsProjection, SettingsPlugin } from '@quajs/plugin-settings'
 import { MemoryBackend } from '@quajs/store'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -341,6 +341,61 @@ describe('@quajs/plugin-backlog', () => {
         },
       },
     }))
+  })
+
+  it('preserves backlog voice replay across fast-forward without leaking voice refs to unvoiced lines, and fades replay on close', async () => {
+    const engine = createEngine()
+    engine.use(new AudioPlugin({ voiceInterruptFadeOutMs: 110 }))
+    engine.use(new BacklogPlugin())
+    await engine.init()
+
+    await engine.startFastForward()
+
+    // Voiced line 1 swept during fast-forward
+    await engine.setStoryPoint({ chapterId: 'chapter-1', stepId: 'line-1', lineId: 'line-1' })
+    await playVoiceWithEngine(engine, 'voice/line-1.ogg', { lineId: 'line-1', characterId: 'mira' })
+    await engine.showDialogue({ characterName: 'Mira', text: 'Fast-forwarded voiced line' })
+    await emitRenderToLogic(engine.getPipeline(), RenderToLogicEvents.USER_ADVANCE, { source: 'flow-control:fast-forward' })
+
+    // Unvoiced line 2 swept during fast-forward must not inherit line 1's voice
+    await engine.setStoryPoint({ chapterId: 'chapter-1', stepId: 'line-2', lineId: 'line-2' })
+    await engine.showDialogue({ text: 'Unvoiced narration after voiced line' })
+    await engine.stopFastForward()
+
+    const entries = getBacklogProjection(engine).entries
+    expect(entries).toHaveLength(2)
+    expect(entries[0]).toMatchObject({
+      text: 'Fast-forwarded voiced line',
+      voiceReplay: true,
+      voice: { assetKey: 'voice/line-1.ogg', lineId: 'line-1', characterId: 'mira' },
+    })
+    expect(entries[1].voice).toBeUndefined()
+    expect(entries[1].voiceReplay).toBe(false)
+
+    // Open backlog and replay line 1 twice (even while re-clicking the same entry)
+    await emitRenderToLogic(engine.getPipeline(), BacklogRenderToLogicEvents.OPEN_REQUEST as any, {})
+    await engine.getPipeline().emit(BacklogRenderToLogicEvents.REPLAY_VOICE_REQUEST, { entryId: entries[0].id })
+    let audioProj = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    const firstReplayId = audioProj.voices[0]?.id
+    expect(firstReplayId).toBeTruthy()
+    expect(audioProj.voices[0]).toMatchObject({
+      assetKey: 'voice/line-1.ogg',
+      state: 'playing',
+      fadeOutMs: 110,
+    })
+
+    await engine.getPipeline().emit(BacklogRenderToLogicEvents.REPLAY_VOICE_REQUEST, { entryId: entries[0].id })
+    audioProj = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(audioProj.voices[0]?.id).not.toBe(firstReplayId)
+
+    // Closing backlog smoothly fades out the active backlog voice replay
+    await emitRenderToLogic(engine.getPipeline(), BacklogRenderToLogicEvents.CLOSE_REQUEST as any, {})
+    audioProj = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(audioProj.voices[0]).toMatchObject({
+      assetKey: 'voice/line-1.ogg',
+      state: 'stopping',
+      fadeOutMs: 110,
+    })
   })
 })
 

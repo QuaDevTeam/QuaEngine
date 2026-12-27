@@ -163,6 +163,49 @@ describe('finished tracks', () => {
     expect(events.filter(([type]) => type === AudioRenderToLogicEvents.ENDED)).toEqual([[AudioRenderToLogicEvents.ENDED, 'long']])
     await runtime.destroy()
   })
+
+  it('smoothly ramps outgoing voice volume to 0 on a detached chain during user interrupt and voice replacement', async () => {
+    const { runtime } = createRuntime(new FakeAssets({ 'v1.ogg': 'v1', 'v2.ogg': 'v2' }))
+    const v1 = { ...track('v1', 'v1.ogg', 'voice'), fadeOutMs: 120 }
+    const v2 = { ...track('v2', 'v2.ogg', 'voice'), fadeOutMs: 120 }
+
+    await runtime.sync(audio({ voices: [v1] }))
+    context().currentTime = 0.4
+    // Replace v1 directly with v2 (user skips to next voiced line)
+    await runtime.sync(audio({ voices: [v2] }))
+
+    // Outgoing v1 scheduled a linear gain ramp to 0 at 0.4 + 0.12 = 0.52s and delayed stop(0.52)
+    expect(context().ramps).toContainEqual({ to: 0, at: expect.closeTo(0.52, 5) })
+    expect(context().sources[0]!.stop).toHaveBeenCalledWith(expect.closeTo(0.52, 5))
+    // Incoming v2 plays immediately at unity gain on a clean gain node
+    expect(playing()).toEqual(['v2'])
+    expect(runtime.getPlaybackEntries()[0]!.gain).toBe(1)
+
+    // User advances past v2 (interruptVoice)
+    context().currentTime = 1.0
+    expect(runtime.interruptVoice('user-advance')).toHaveLength(1)
+    expect(context().ramps).toContainEqual({ to: 0, at: expect.closeTo(1.12, 5) })
+    expect(context().sources[1]!.stop).toHaveBeenCalledWith(expect.closeTo(1.12, 5))
+    await runtime.destroy()
+  })
+
+  it('emits audio/ended immediately when an unstarted autoplay-locked track enters stopping with fadeOutMs', async () => {
+    const { runtime, events } = createRuntime(new FakeAssets({ 'locked.ogg': 'locked' }))
+    const sfx = { ...track('locked', 'locked.ogg', 'sfx'), fadeOutMs: 300 }
+    // First sync creates context; suspend it before loading the track
+    await runtime.sync(audio({}))
+    ;(runtime as any).unlocked = false
+    context().state = 'suspended'
+
+    await runtime.sync(audio({ sfx: [sfx] }))
+    expect(context().sources[0]!.started).toBe(false)
+
+    await runtime.sync(audio({ sfx: [{ ...sfx, state: 'stopping' }] }))
+    expect(events.filter(([type]) => type === AudioRenderToLogicEvents.ENDED)).toEqual([
+      [AudioRenderToLogicEvents.ENDED, 'locked'],
+    ])
+    await runtime.destroy()
+  })
 })
 
 describe('asset changes under playing tracks', () => {

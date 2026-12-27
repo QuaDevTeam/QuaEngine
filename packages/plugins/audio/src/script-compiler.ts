@@ -75,6 +75,16 @@ export function createAudioDecoratorCompiler() {
           return compileSetListener(input)
         case 'SetAudioRoom':
           return { call: t.callExpression(t.identifier('setAudioRoomWithEngine'), [engineArg(), toExpression(input.decorator.args[0])]), runtimeHelpers: ['setAudioRoomWithEngine'] }
+        case 'SetAudioEffect':
+          return {
+            call: t.callExpression(t.identifier('setAudioEffectWithEngine'), [engineArg(), ...input.decorator.args.map(arg => toExpression(arg))]),
+            runtimeHelpers: ['setAudioEffectWithEngine'],
+          }
+        case 'ClearAudioEffect':
+          return {
+            call: t.callExpression(t.identifier('clearAudioEffectWithEngine'), [engineArg(), ...input.decorator.args.map(arg => toExpression(arg))]),
+            runtimeHelpers: ['clearAudioEffectWithEngine'],
+          }
         case 'SetAudioAutomation':
           return compileSetAutomation(input)
         case 'StopAudio':
@@ -120,12 +130,12 @@ export function createAudioDecoratorCompiler() {
       }
 
       const chapter = state.currentChapter
-      if (!chapter) {
+      if (!chapter?.voiceMap) {
         return []
       }
 
       const lineId = resolveLineId(state, input.context)
-      const assetKey = chapter.voiceMap?.[lineId]
+      const assetKey = chapter.voiceMap[lineId]
       if (!assetKey) {
         throw new Error(`Missing voiceMap entry for line "${lineId}" in @AudioChapter("${chapter.chapterId}").`)
       }
@@ -461,7 +471,7 @@ function compileStopAudio(input: {
   return {
     call: t.callExpression(t.identifier('stopAudioWithEngine'), [
       engineArg(),
-      target === undefined ? t.identifier('undefined') : t.stringLiteral(String(target)),
+      target === undefined ? t.identifier('undefined') : toExpression(target),
       audioOptionsExpression(options),
     ]),
     runtimeHelpers: ['stopAudioWithEngine'],
@@ -483,7 +493,7 @@ function compilePauseResume(helper: 'pauseAudioWithEngine' | 'resumeAudioWithEng
   return {
     call: t.callExpression(t.identifier(helper), [
       engineArg(),
-      target === undefined ? t.identifier('undefined') : t.stringLiteral(String(target)),
+      target === undefined ? t.identifier('undefined') : toExpression(target),
       audioOptionsExpression(options),
     ]),
     runtimeHelpers: [helper],
@@ -506,7 +516,7 @@ function compileSeek(input: {
   return {
     call: t.callExpression(t.identifier('seekAudioWithEngine'), [
       engineArg(),
-      target === undefined ? t.identifier('undefined') : t.stringLiteral(String(target)),
+      target === undefined ? t.identifier('undefined') : toExpression(target),
       toExpression(positionMs),
       audioOptionsExpression(options),
     ]),
@@ -620,7 +630,9 @@ function audioChapterOptionsExpression(options: unknown): t.Expression {
 }
 
 function objectPropertiesFromRecord(record: Record<string, unknown>): t.ObjectProperty[] {
-  return Object.entries(record).map(([key, value]) => t.objectProperty(t.identifier(key), toExpression(value)))
+  return Object.entries(record).map(([key, value]) =>
+    t.objectProperty(t.isValidIdentifier(key) ? t.identifier(key) : t.stringLiteral(key), toExpression(value)),
+  )
 }
 
 function toExpression(value: unknown): t.Expression {

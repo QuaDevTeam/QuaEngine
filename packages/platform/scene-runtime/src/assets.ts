@@ -2,9 +2,13 @@ import type { AssetRuntimeAdapter } from '@quajs/assets'
 import type { SceneScriptBridge } from './bridge'
 import { MemoryAssetStorage } from '@quajs/assets'
 
-export function createSceneAssetsAdapter(bridge: SceneScriptBridge, resourcePath: (path: string) => string): AssetRuntimeAdapter {
+export function createSceneAssetsAdapter(
+  bridge: SceneScriptBridge,
+  resourcePath: (path: string) => string,
+  name = 'scene',
+): AssetRuntimeAdapter {
   return {
-    name: 'godot',
+    name,
     storage: new MemoryAssetStorage(),
     now: () => Date.now(),
     fetcher: {

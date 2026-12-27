@@ -43,27 +43,85 @@ export function satisfiesNativeRendererVersionRange(version: string, range: stri
   const normalized = range.trim()
   if (!normalized || normalized === '*')
     return true
+
+  const actual = parseSemver(version)
   if (normalized.startsWith('^')) {
-    return majorOf(version) === majorOf(normalized.slice(1))
+    const target = parseSemver(normalized.slice(1))
+    if (!actual || !target)
+      return false
+    if (compareParsedSemver(actual, target) < 0)
+      return false
+    if (target.major > 0)
+      return actual.major === target.major
+    if (target.minor > 0)
+      return actual.major === 0 && actual.minor === target.minor
+    return actual.major === 0 && actual.minor === 0 && actual.patch === target.patch
   }
+
   if (normalized.startsWith('>=')) {
-    return compareVersions(version, normalized.slice(2)) >= 0
+    const target = parseSemver(normalized.slice(2))
+    if (!actual || !target)
+      return false
+    return compareParsedSemver(actual, target) >= 0
   }
-  return version === normalized
+
+  const exactTarget = parseSemver(normalized)
+  if (actual && exactTarget)
+    return compareParsedSemver(actual, exactTarget) === 0
+  return version.trim() === normalized
 }
 
-function majorOf(version: string): number {
-  return Number.parseInt(version.split('.')[0] || '0', 10)
+interface ParsedSemver {
+  major: number
+  minor: number
+  patch: number
+  prerelease: string[]
 }
 
-function compareVersions(left: string, right: string): number {
-  const leftParts = left.split('.').map(part => Number.parseInt(part, 10) || 0)
-  const rightParts = right.split('.').map(part => Number.parseInt(part, 10) || 0)
-  const length = Math.max(leftParts.length, rightParts.length)
+function parseSemver(input: string): ParsedSemver | undefined {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(input.trim())
+  if (!match)
+    return undefined
+  return {
+    major: Number.parseInt(match[1], 10),
+    minor: Number.parseInt(match[2], 10),
+    patch: Number.parseInt(match[3], 10),
+    prerelease: match[4] ? match[4].split('.') : [],
+  }
+}
+
+function compareParsedSemver(left: ParsedSemver, right: ParsedSemver): number {
+  if (left.major !== right.major)
+    return left.major - right.major
+  if (left.minor !== right.minor)
+    return left.minor - right.minor
+  if (left.patch !== right.patch)
+    return left.patch - right.patch
+  if (left.prerelease.length === 0 && right.prerelease.length === 0)
+    return 0
+  if (left.prerelease.length === 0)
+    return 1
+  if (right.prerelease.length === 0)
+    return -1
+  const length = Math.max(left.prerelease.length, right.prerelease.length)
   for (let index = 0; index < length; index += 1) {
-    const delta = (leftParts[index] || 0) - (rightParts[index] || 0)
-    if (delta !== 0)
-      return delta
+    const a = left.prerelease[index]
+    const b = right.prerelease[index]
+    if (a === undefined)
+      return -1
+    if (b === undefined)
+      return 1
+    if (a === b)
+      continue
+    const aNum = /^\d+$/.test(a) ? Number.parseInt(a, 10) : undefined
+    const bNum = /^\d+$/.test(b) ? Number.parseInt(b, 10) : undefined
+    if (aNum !== undefined && bNum !== undefined)
+      return aNum - bNum
+    if (aNum !== undefined)
+      return -1
+    if (bNum !== undefined)
+      return 1
+    return a.localeCompare(b)
   }
   return 0
 }

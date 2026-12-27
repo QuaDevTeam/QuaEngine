@@ -33,6 +33,8 @@ export function pascalCase(str: string): string {
 export function truncate(str: string, length: number, suffix: string = '...'): string {
   if (str.length <= length)
     return str
+  if (length <= suffix.length)
+    return suffix.slice(0, Math.max(0, length))
   return str.slice(0, length - suffix.length) + suffix
 }
 
@@ -70,7 +72,7 @@ export function unescapeHtml(str: string): string {
 }
 
 export function padStart(str: string, targetLength: number, padString: string = ' '): string {
-  if (str.length >= targetLength)
+  if (str.length >= targetLength || padString.length === 0)
     return str
 
   const padLength = targetLength - str.length
@@ -80,7 +82,7 @@ export function padStart(str: string, targetLength: number, padString: string = 
 }
 
 export function padEnd(str: string, targetLength: number, padString: string = ' '): string {
-  if (str.length >= targetLength)
+  if (str.length >= targetLength || padString.length === 0)
     return str
 
   const padLength = targetLength - str.length

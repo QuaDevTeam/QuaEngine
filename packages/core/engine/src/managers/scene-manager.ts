@@ -16,8 +16,11 @@ export class SceneManager {
 
   private revision = 0
   private releasing: Promise<void> = Promise.resolve()
+  private transitionAbortController?: AbortController
 
   private releaseCurrent(): Promise<void> {
+    this.transitionAbortController?.abort()
+    this.transitionAbortController = undefined
     const scene = this.currentScene
     this.currentScene = undefined
     if (!scene)
@@ -40,11 +43,13 @@ export class SceneManager {
       return
     }
 
+    const abortController = new AbortController()
+    this.transitionAbortController = abortController
     this.currentScene = scene
     this.engine.getStore().commit('setCurrentScene', scene.name)
     onEnter?.()
     await scene.init(enterContext)
-    if (this.currentScene !== scene)
+    if (revision !== this.revision || this.currentScene !== scene)
       return
     const sceneReady = transition?.waitForRenderer
       ? waitForPipelineEvent(
@@ -53,18 +58,34 @@ export class SceneManager {
           payload => payload.sceneId === undefined || payload.sceneId === scene.name,
           {
             timeout: transition.rendererReadyTimeout ?? DEFAULT_SCENE_READY_TIMEOUT,
+            signal: abortController.signal,
           },
         )
       : undefined
+    // Prevent unhandled rejection if emitLogicToRender awaits while releaseCurrent aborts sceneReady.
+    sceneReady?.catch(() => {})
     await emitLogicToRender(this.engine.getPipeline(), LogicToRenderEvents.SCENE_CHANGE, {
       fromScene: previousScene?.name,
       toScene: scene.name,
       transition,
     })
-    await sceneReady
-    if (this.currentScene === scene)
+    try {
+      await sceneReady
+    }
+    catch (error) {
+      if (abortController.signal.aborted || revision !== this.revision || this.currentScene !== scene) {
+        return
+      }
+      throw error
+    }
+    finally {
+      if (this.transitionAbortController === abortController) {
+        this.transitionAbortController = undefined
+      }
+    }
+    if (revision === this.revision && this.currentScene === scene)
       await onReady?.()
-    if (this.currentScene === scene)
+    if (revision === this.revision && this.currentScene === scene)
       await scene.run(enterContext)
   }
 
@@ -78,7 +99,7 @@ export class SceneManager {
     }
     this.currentScene = scene
     await scene.init(context)
-    if (this.currentScene === scene)
+    if (revision === this.revision && this.currentScene === scene)
       void Promise.resolve().then(() => scene.run(context)).catch(onError)
   }
 

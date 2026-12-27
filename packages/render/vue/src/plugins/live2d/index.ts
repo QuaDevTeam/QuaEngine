@@ -14,7 +14,10 @@ export const QuaLive2DLayer = createVueWebLayerHostComponent(
   (options?: { plane?: string, driver?: Live2DWebRendererPluginOptions['driver'] }) => {
     const plugin = createLive2DWebRendererPlugin(options?.driver ? { driver: options.driver } : undefined)
     const plane = options?.plane || 'stage'
-    return (plugin.layers || []).find(layer => layer.plane === plane) || plugin.layers?.[0]
+    return {
+      layer: (plugin.layers || []).find(layer => layer.plane === plane) || plugin.layers?.[0],
+      destroy: () => plugin.destroy?.(),
+    }
   },
 )
 

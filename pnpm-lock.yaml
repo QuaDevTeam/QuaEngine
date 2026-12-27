@@ -690,9 +690,6 @@ importers:
 
   packages/build/project-inspector:
     dependencies:
-      '@quajs/plugin-discovery':
-        specifier: workspace:*
-        version: link:../../core/plugin-discovery
       '@quajs/quack':
         specifier: workspace:*
         version: link:../quack
@@ -719,7 +716,7 @@ importers:
         version: link:../../platform/godot-host
       '@quajs/logger':
         specifier: workspace:*
-        version: link:../../utils
+        version: link:../../utils/logger
       '@quajs/native-contracts':
         specifier: workspace:*
         version: link:../../native/contracts
@@ -847,7 +844,7 @@ importers:
         version: link:../../core/engine
       '@quajs/logger':
         specifier: workspace:*
-        version: link:../../utils
+        version: link:../../utils/logger
       '@quajs/plugin-discovery':
         specifier: workspace:*
         version: link:../../core/plugin-discovery
@@ -857,9 +854,6 @@ importers:
       '@quajs/script-compiler':
         specifier: workspace:*
         version: link:../script-compiler
-      '@quajs/utils':
-        specifier: workspace:*
-        version: link:../../utils/common
       vite:
         specifier: 'catalog:'
         version: 8.3.8(@types/node@25.6.2)(jiti@2.7.0)(sass-embedded@1.100.0)(sass@1.100.0)(yaml@2.8.4)
@@ -886,7 +880,7 @@ importers:
     dependencies:
       '@quajs/logger':
         specifier: workspace:*
-        version: link:../../utils
+        version: link:../../utils/logger
       '@quajs/utils':
         specifier: workspace:*
         version: link:../../utils/common
@@ -904,7 +898,7 @@ importers:
         version: link:../assets
       '@quajs/logger':
         specifier: workspace:*
-        version: link:../../utils
+        version: link:../../utils/logger
       '@quajs/pipeline':
         specifier: workspace:*
         version: link:../pipeline
@@ -925,7 +919,7 @@ importers:
     dependencies:
       '@quajs/logger':
         specifier: workspace:*
-        version: link:../../utils
+        version: link:../../utils/logger
 
   packages/core/plugin-discovery: {}
 
@@ -933,7 +927,7 @@ importers:
     dependencies:
       '@quajs/logger':
         specifier: workspace:*
-        version: link:../../utils
+        version: link:../../utils/logger
       '@quajs/utils':
         specifier: workspace:*
         version: link:../../utils/common
@@ -1990,7 +1984,7 @@ importers:
         version: link:../../platform/assets-web
       '@quajs/logger':
         specifier: workspace:*
-        version: link:../../utils
+        version: link:../../utils/logger
       '@quajs/quack':
         specifier: workspace:*
         version: link:../../build/quack
@@ -2521,8 +2515,6 @@ importers:
         specifier: 'catalog:'
         version: 4.1.8(@types/node@25.6.2)(@vitest/coverage-v8@4.1.8)(@vitest/ui@4.1.8)(happy-dom@21.0.4)(vite@8.3.8(@types/node@25.6.2)(jiti@2.7.0)(sass-embedded@1.100.0)(sass@1.100.0)(yaml@2.8.4))
 
-  packages/utils: {}
-
   packages/utils/audio-effects: {}
 
   packages/utils/common:
@@ -2530,6 +2522,8 @@ importers:
       '@quajs/quaui':
         specifier: workspace:*
         version: link:../../quaui
+
+  packages/utils/logger: {}
 
 packages:
 

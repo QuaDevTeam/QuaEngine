@@ -17,10 +17,15 @@ export function initEngine(config?: any): Promise<void> {
  * Get the current engine instance
  */
 function getEngine(): QuaEngine {
-  if (!engineInstance) {
+  const singleton = QuaEngine.peekInstance()
+  if (engineInstance && (engineInstance.hasBeenDestroyed() || singleton === null)) {
+    engineInstance = null
+  }
+  const active = engineInstance ?? singleton
+  if (!active || active.hasBeenDestroyed()) {
     throw new Error('Engine not initialized. Call initEngine() first.')
   }
-  return engineInstance
+  return active
 }
 
 /**

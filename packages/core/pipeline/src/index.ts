@@ -3,7 +3,7 @@ import { getPackageLogger } from '@quajs/logger'
 
 const logger = getPackageLogger('pipeline')
 
-export const version = '0.1.0'
+export const version = '0.2.1'
 
 type MaybePromise<T> = T | Promise<T>
 
@@ -124,9 +124,12 @@ export class Pipeline {
   private plugins: Set<Plugin> = new Set()
   private pluginSetupTasks: Set<Promise<void>> = new Set()
   private activeTransportSubscriptions: Set<string> = new Set()
+  private subscribedOnTransport: Set<string> = new Set()
+  private transportSubscriptionQueues: Map<string, Promise<void>> = new Map()
   private transport: PipelineTransport
   private transportContext: PipelineTransportContext
-  private transportReady: Promise<void> = Promise.resolve()
+  private transportSetupDone?: Promise<void>
+  private transportReady?: Promise<void>
   private transportVersion = 0
 
   constructor(options: PipelineOptions = {}) {
@@ -157,16 +160,43 @@ export class Pipeline {
 
     this.transport = transport
     this.activeTransportSubscriptions.clear()
-    this.transportReady = this.runTransportLifecycle(
+    this.subscribedOnTransport.clear()
+    this.transportSubscriptionQueues.clear()
+
+    if (!transport.setup && !transport.subscribe && !transport.unsubscribe) {
+      this.transportSetupDone = undefined
+      this.transportReady = undefined
+      for (const type of this.getEventTypes()) {
+        this.activeTransportSubscriptions.add(type)
+      }
+      return this
+    }
+
+    let settingUp = true
+    const setupContext = this.createSetupTransportContext(() => settingUp && this.transport === transport && this.transportVersion === version)
+    const setupDone = this.runTransportLifecycle(
       transport,
       'setup',
-      () => transport.setup?.(this.transportContext),
-    ).then(async () => {
+      () => transport.setup?.(setupContext),
+    ).finally(() => {
+      settingUp = false
+      if (this.transportSetupDone === setupDone) {
+        this.transportSetupDone = undefined
+      }
+    })
+    this.transportSetupDone = setupDone
+    const ready = setupDone.then(async () => {
       if (this.transport !== transport || this.transportVersion !== version) {
         return
       }
       await this.syncTransportSubscriptions(transport, version)
+      await Promise.all(Array.from(this.transportSubscriptionQueues.values()))
+    }).finally(() => {
+      if (this.transportReady === ready) {
+        this.transportReady = undefined
+      }
     })
+    this.transportReady = ready
 
     return this
   }
@@ -209,8 +239,10 @@ export class Pipeline {
     }
   }
 
-  removeMiddleware(middleware: MiddlewareFunction): this {
-    this.middlewares = this.middlewares.filter(item => item !== middleware)
+  removeMiddleware(middleware: MiddlewareFunction | Middleware): this {
+    this.middlewares = this.middlewares.filter(
+      item => item !== middleware && (item as MiddlewareFunction & { __middleware?: Middleware }).__middleware !== middleware,
+    )
     return this
   }
 
@@ -308,7 +340,7 @@ export class Pipeline {
     await this.publish(type, payload)
   }
 
-  private async publish<T>(type: string, payload: T): Promise<void> {
+  private async publish<T>(type: string, payload: T, skipTransportReady = false): Promise<void> {
     const event = this.createEvent(type, payload)
     const context = this.createContext(event)
 
@@ -318,8 +350,31 @@ export class Pipeline {
       return
     }
 
-    await this.waitForTransportReady()
+    if (!skipTransportReady && this.transportReady) {
+      await this.waitForTransportReady()
+    }
     await this.transport.publish(context, this.transportContext)
+  }
+
+  private createSetupTransportContext(isSettingUp: () => boolean): PipelineTransportContext {
+    const setupPipeline = new Proxy(this, {
+      get: (target, property, receiver) => {
+        if (property === 'emit') {
+          return async <T>(type: string, payload: T): Promise<void> => {
+            if (!isSettingUp()) {
+              return await this.emit(type, payload)
+            }
+            await this.waitForPluginSetups()
+            await this.publish(type, payload, true)
+          }
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    })
+    return {
+      ...this.transportContext,
+      pipeline: setupPipeline,
+    }
   }
 
   // Inject an externally received event into this pipeline without publishing it again.
@@ -390,7 +445,9 @@ export class Pipeline {
   }
 
   private async waitForTransportReady(): Promise<void> {
-    await this.transportReady
+    if (this.transportReady) {
+      await this.transportReady
+    }
   }
 
   private subscribeTransport(type: string): void {
@@ -399,29 +456,7 @@ export class Pipeline {
     }
 
     this.activeTransportSubscriptions.add(type)
-    const transport = this.transport
-    const version = this.transportVersion
-
-    void this.transportReady
-      .then(async () => {
-        if (
-          this.transport !== transport
-          || this.transportVersion !== version
-          || !this.activeTransportSubscriptions.has(type)
-          || this.getListenerCount(type) === 0
-        ) {
-          return
-        }
-
-        await this.runTransportLifecycle(
-          transport,
-          `subscribe:${type}`,
-          () => transport.subscribe?.(type, this.transportContext),
-        )
-      })
-      .catch((error) => {
-        logger.error(`Error subscribing transport ${transport.name} to ${type}:`, error)
-      })
+    this.enqueueTransportSubscriptionSync(type)
   }
 
   private unsubscribeTransport(type: string): void {
@@ -430,29 +465,52 @@ export class Pipeline {
     }
 
     this.activeTransportSubscriptions.delete(type)
-    const transport = this.transport
-    const version = this.transportVersion
+    this.enqueueTransportSubscriptionSync(type)
+  }
 
-    void this.transportReady
+  private enqueueTransportSubscriptionSync(type: string): void {
+    const transport = this.transport
+    if (!transport.subscribe && !transport.unsubscribe && !this.transportSetupDone) {
+      return
+    }
+    const version = this.transportVersion
+    const previous = this.transportSubscriptionQueues.get(type) ?? Promise.resolve()
+
+    const next = previous
+      .catch(() => {})
+      .then(() => this.transportSetupDone)
       .then(async () => {
-        if (
-          this.transport !== transport
-          || this.transportVersion !== version
-          || this.activeTransportSubscriptions.has(type)
-          || this.getListenerCount(type) > 0
-        ) {
+        if (this.transport !== transport || this.transportVersion !== version) {
           return
         }
 
-        await this.runTransportLifecycle(
-          transport,
-          `unsubscribe:${type}`,
-          () => transport.unsubscribe?.(type, this.transportContext),
-        )
+        const shouldSubscribe = this.activeTransportSubscriptions.has(type) && this.getListenerCount(type) > 0
+        if (shouldSubscribe && !this.subscribedOnTransport.has(type)) {
+          this.subscribedOnTransport.add(type)
+          await this.runTransportLifecycle(
+            transport,
+            `subscribe:${type}`,
+            () => transport.subscribe?.(type, this.transportContext),
+          )
+        }
+        else if (!shouldSubscribe && this.subscribedOnTransport.delete(type)) {
+          await this.runTransportLifecycle(
+            transport,
+            `unsubscribe:${type}`,
+            () => transport.unsubscribe?.(type, this.transportContext),
+          )
+        }
       })
       .catch((error) => {
-        logger.error(`Error unsubscribing transport ${transport.name} from ${type}:`, error)
+        logger.error(`Error syncing transport ${transport.name} subscription for ${type}:`, error)
       })
+      .finally(() => {
+        if (this.transportSubscriptionQueues.get(type) === next) {
+          this.transportSubscriptionQueues.delete(type)
+        }
+      })
+
+    this.transportSubscriptionQueues.set(type, next)
   }
 
   private async syncTransportSubscriptions(
@@ -484,6 +542,7 @@ export class Pipeline {
   private async executeMiddlewareChain<T>(
     context: PipelineContext<T>,
   ): Promise<void> {
+    const middlewares = [...this.middlewares]
     let index = -1
 
     const dispatch = async (i: number): Promise<void> => {
@@ -492,11 +551,11 @@ export class Pipeline {
       }
       index = i
 
-      if (i === this.middlewares.length) {
+      if (i >= middlewares.length) {
         return
       }
 
-      const middleware = this.middlewares[i]
+      const middleware = middlewares[i]
       await middleware(context, () => dispatch(i + 1))
     }
 

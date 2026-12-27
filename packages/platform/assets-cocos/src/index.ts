@@ -90,6 +90,9 @@ export function createCocosStaticAssets(assets: QuaAssets): QuaAssets {
     async loadDynamicBundle(): Promise<never> {
       throw new Error('Cocos static-only assets do not support dynamic Runtime Package bundle loading.')
     },
+    async loadDynamicBundleFromBytes(): Promise<never> {
+      throw new Error('Cocos static-only assets do not support dynamic Runtime Package bundle loading.')
+    },
   })
 }
 
@@ -139,7 +142,10 @@ export class CocosAssetStorage implements AssetStorage {
     const data = await this.host.storage.readBytes(this.assetPath(id))
     if (!data)
       return undefined
-    const asset = cloneStoredAsset({ ...metadata, data, lastAccessed: this.now() })
+    const current = this.assets.get(id)
+    if (!current)
+      return undefined
+    const asset = cloneStoredAsset({ ...current, data, lastAccessed: this.now() })
     this.assets.set(id, { ...asset, data: new Uint8Array() })
     await this.saveIndex()
     return cloneStoredAsset(asset)
@@ -267,9 +273,32 @@ export class CocosAssetStorage implements AssetStorage {
     const current = await this.getDatabaseSize()
     if (current <= maxSize)
       return 0
-    const assets = Array.from(this.assets.values()).sort((a, b) => a.lastAccessed - b.lastAccessed)
+
     let removed = 0
     let removedSize = 0
+    const inactiveBundles = Array.from(this.bundles.values())
+      .filter(bundle => bundle.active === false)
+      .sort((a, b) => a.lastUpdated - b.lastUpdated)
+    for (const bundle of inactiveBundles) {
+      const bundleKey = bundle.versionKey || bundle.name
+      const bundleAssets = Array.from(this.assets.values())
+        .filter(asset => matchesBundleForDeletion(asset, bundleKey, bundle.versionKey))
+      const bundleSize = bundleAssets.reduce((sum, asset) => sum + asset.size, 0)
+      await this.deleteBundle(bundleKey)
+      removed += bundleAssets.length
+      removedSize += bundleSize
+      if (current - removedSize <= maxSize)
+        return removed
+    }
+
+    const pinnedBundleKeys = new Set(
+      Array.from(this.bundles.values())
+        .filter(bundle => bundle.active !== false)
+        .map(getBundleStorageKey),
+    )
+    const assets = Array.from(this.assets.values())
+      .filter(asset => !pinnedBundleKeys.has(asset.bundleVersionKey || asset.bundleName))
+      .sort((a, b) => a.lastAccessed - b.lastAccessed)
     for (const asset of assets) {
       await this.deleteAsset(asset.id)
       removed += 1

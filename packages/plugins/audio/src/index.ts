@@ -1,4 +1,4 @@
-import type { EngineContext, QuaEngineInterface } from '@quajs/engine'
+import type { EngineContext, QuaEngineInterface, StoryPoint } from '@quajs/engine'
 import type {
   AudioAutomationCurve,
   AudioAutomationOptions,
@@ -6,6 +6,7 @@ import type {
   AudioBusId,
   AudioBusProjection,
   AudioChapterDirectiveOptions,
+  AudioCurrentLineVoiceProjection,
   AudioDefaultsProjection,
   AudioEffectOptions,
   AudioEqBand,
@@ -34,7 +35,7 @@ import type {
 } from './contracts'
 import type { AudioEffectDefinitions } from './effects'
 import { normalizeAudioLiveEffects, parseAudioLiveEffectPath } from '@quajs/audio-effects'
-import { BaseEnginePlugin } from '@quajs/engine'
+import { BaseEnginePlugin, LogicToRenderEvents, onLogicToRender, onRenderToLogic, RenderToLogicEvents } from '@quajs/engine'
 import {
   AUDIO_PLUGIN_ID,
   AudioRenderToLogicEvents as AudioEvents,
@@ -42,7 +43,9 @@ import {
   cloneAudioListenerProjection,
   cloneAudioProjection,
   cloneAudioSpatialProjection,
+  cloneAudioTrackProjection,
   createInitialAudioProjection,
+  DEFAULT_VOICE_INTERRUPT_FADE_OUT_MS,
   normalizeAudioListenerProjection,
   normalizeAudioRoom,
   normalizeAudioSpatialProjection,
@@ -58,9 +61,16 @@ const DEFAULT_SPATIAL_OUTPUT_PROFILE: AudioSpatialOutputProfile = 'headphones'
 const DEFAULT_MAX_CONCURRENT_SFX = 16
 const DEFAULT_MAX_CONCURRENT_SFX_PER_ASSET = 4
 
+interface SuppressedLineVoiceState {
+  assetKey: string
+  options: AudioPlayVoiceOptions
+}
+
 // Keyed by the store: steps of a runtime package get their own engine facade, which shares only the store with the host.
 const audioOptions = new WeakMap<object, AudioPluginOptions>()
 const audioEffects = new WeakMap<object, AudioEffectRegistry>()
+const audioUnlockedStores = new WeakSet<object>()
+const suppressedLineVoices = new WeakMap<object, SuppressedLineVoiceState>()
 
 export {
   AUDIO_COCOS_RENDERER_ENTRY,
@@ -81,6 +91,7 @@ export {
   createDefaultAudioListener,
   createInitialAudioProjection,
   dbToGain,
+  DEFAULT_VOICE_INTERRUPT_FADE_OUT_MS,
   emitAudioRenderToLogic,
   normalizeAudioListenerProjection,
   normalizeAudioRoom,
@@ -101,6 +112,7 @@ export type {
   AudioAutomationProjection,
   AudioBusId,
   AudioChapterDirectiveOptions,
+  AudioCurrentLineVoiceProjection,
   AudioEffectOptions,
   AudioEqBand,
   AudioEqOptions,
@@ -168,6 +180,11 @@ export interface AudioPluginOptions {
   maxConcurrentSfx?: number
   /** Maximum concurrent SFX instances sharing the same `assetKey` (defaults to 4). */
   maxConcurrentSfxPerAsset?: number
+  /**
+   * Smooth fade-out duration in milliseconds when an interruptible voice line is
+   * skipped, advanced past, interrupted by fast-forward/skip, or replaced (defaults to 100).
+   */
+  voiceInterruptFadeOutMs?: number
 }
 
 interface AudioDeveloperSettings {
@@ -336,10 +353,36 @@ export class AudioPlugin extends BaseEnginePlugin {
     audioOptions.set(engine.getStore(), options)
     audioEffects.set(engine.getStore(), new AudioEffectRegistry(options.effects))
     this.disposers.push(() => {
+      cancelPendingTracks(engine, () => true)
+      suppressedLineVoices.delete(engine.getStore())
       audioOptions.delete(engine.getStore())
       audioEffects.delete(engine.getStore())
+      audioUnlockedStores.delete(engine.getStore())
     })
     ensureAudioProjection(engine, options)
+    this.disposers.push(
+      onRenderToLogic(pipeline, RenderToLogicEvents.USER_ADVANCE, async () => {
+        await fadeOutInterruptibleVoices(engine, { clearCurrentLine: true })
+      }),
+    )
+    this.disposers.push(
+      onLogicToRender(pipeline, LogicToRenderEvents.DIALOGUE_HIDE, async () => {
+        await fadeOutInterruptibleVoices(engine, { clearCurrentLine: true })
+      }),
+    )
+    this.disposers.push(
+      onLogicToRender(pipeline, LogicToRenderEvents.DIALOGUE_CHOICE, async (payload) => {
+        if (payload.choices.length > 0) {
+          suppressedLineVoices.delete(engine.getStore())
+          await clearCurrentLineVoiceMetadata(engine)
+        }
+      }),
+    )
+    this.disposers.push(
+      onLogicToRender(pipeline, LogicToRenderEvents.VIEW_UPDATE, async () => {
+        await reconcileVoiceWithFlowControl(engine)
+      }),
+    )
     this.disposers.push(
       onAudioRenderToLogic(pipeline, AudioEvents.ENDED, (payload) => {
         return handleTrackEnded(engine, payload)
@@ -375,6 +418,10 @@ export class AudioPlugin extends BaseEnginePlugin {
   }
 
   override async onBeforeJump(ctx: EngineContext): Promise<void> {
+    if (ctx.jump?.options.audio !== 'keep') {
+      cancelPendingTracks(ctx.engine, () => true)
+      suppressedLineVoices.delete(ctx.engine.getStore())
+    }
     this.projectionBeforeJump = ctx.jump?.options.audio === 'keep'
       ? cloneAudioProjection(getAudioProjection(ctx.engine))
       : undefined
@@ -384,21 +431,36 @@ export class AudioPlugin extends BaseEnginePlugin {
     if (ctx.jump?.options.audio === 'keep' && this.projectionBeforeJump) {
       await setAudioProjection(ctx.engine, {
         ...this.projectionBeforeJump,
+        unlocked: this.projectionBeforeJump.unlocked || audioUnlockedStores.has(ctx.engine.getStore()),
         revision: this.projectionBeforeJump.revision + 1,
       })
     }
     else if (ctx.jump?.options.audio === 'stop') {
       await stopAudioWithEngine(ctx.engine, 'master')
+      await preserveRuntimeAudioUnlockedState(ctx.engine)
+    }
+    else {
+      await preserveRuntimeAudioUnlockedState(ctx.engine)
     }
     this.projectionBeforeJump = undefined
   }
 
-  override async onBeforeRollback(): Promise<void> {
+  override async onBeforeRollback(ctx: EngineContext): Promise<void> {
+    cancelPendingTracks(ctx.engine, () => true)
+    suppressedLineVoices.delete(ctx.engine.getStore())
     this.projectionBeforeJump = undefined
   }
 
-  override async onAfterRollback(): Promise<void> {
+  override async onAfterRollback(ctx: EngineContext): Promise<void> {
     this.projectionBeforeJump = undefined
+    await preserveRuntimeAudioUnlockedState(ctx.engine)
+  }
+
+  override async onAfterLoad(): Promise<void> {
+    const engine = this.getEngine()
+    cancelPendingTracks(engine, () => true)
+    suppressedLineVoices.delete(engine.getStore())
+    await preserveRuntimeAudioUnlockedState(engine)
   }
 
   override async onRuntimePackageDeactivate(ctx: EngineContext): Promise<void> {
@@ -476,8 +538,10 @@ export async function configureAudioChapterWithEngine(
     ...cloneAudioProjection(projection),
     chapter,
     currentLineId: undefined,
+    currentLineVoice: undefined,
     revision: projection.revision + 1,
   })
+  suppressedLineVoices.delete(engine.getStore())
 
   if (options.bgm) {
     const bgm = options.bgm
@@ -504,14 +568,60 @@ export async function playVoiceWithEngine(
   options: AudioPlayVoiceOptions = {},
 ): Promise<void> {
   const effects = resolvePlayEffect(engine, options)
-  const voiceOptions = withCurrentRuntimeAudioPackage(engine, mergeVoiceOptions(getAudioProjection(engine), withDefaultSpatial(engine, 'voice', options)))
-  await startTrack(engine, 'voice', assetKey, voiceOptions, (resolved, projection) => ({
-    ...projection,
-    revision: projection.revision + 1,
-    chapter: mergeChapterProjection(projection.chapter, options.chapterId),
-    currentLineId: options.lineId || projection.currentLineId,
-    voices: updateVoiceTrackList(projection.voices, { ...createVoiceProjection(assetKey, resolved, projection), effects }),
-  }))
+  const fromBacklogReplay = options.fromBacklogReplay === true
+  const currentProjection = getAudioProjection(engine)
+  const pluginOpts = audioOptions.get(engine.getStore())
+  const mergedOptions = mergeVoiceOptions(currentProjection, withDefaultSpatial(engine, 'voice', options), pluginOpts)
+  const taggedOptions = withCurrentRuntimeAudioPackage(engine, {
+    ...mergedOptions,
+    ...(fromBacklogReplay
+      ? {
+          id: options.id || nextAudioTrackId('voice'),
+          metadata: {
+            ...(mergedOptions.metadata || {}),
+            backlogReplay: true,
+          },
+        }
+      : {}),
+  })
+
+  if (!fromBacklogReplay && taggedOptions.interruptible !== false && isFlowControlSuppressingVoice(engine)) {
+    cancelPendingTracks(engine, track => track.channel === 'voice' && track.options.interruptible !== false)
+    suppressedLineVoices.set(engine.getStore(), {
+      assetKey,
+      options: taggedOptions,
+    })
+    const queue = getAudioStartQueue(engine)
+    await queue.tails.get('voice')
+    const latest = getAudioProjection(engine)
+    await setAudioProjection(engine, createSuppressedVoiceProjection(assetKey, taggedOptions, latest))
+    return
+  }
+
+  if (!fromBacklogReplay) {
+    suppressedLineVoices.delete(engine.getStore())
+  }
+
+  await startTrack(engine, 'voice', assetKey, taggedOptions, (resolved, projection) => {
+    if (!fromBacklogReplay && resolved.interruptible !== false && isFlowControlSuppressingVoice(engine)) {
+      suppressedLineVoices.set(engine.getStore(), {
+        assetKey,
+        options: resolved,
+      })
+      return createSuppressedVoiceProjection(assetKey, resolved, projection)
+    }
+    const nextTrack = { ...createVoiceProjection(assetKey, resolved, projection), effects }
+    return {
+      ...projection,
+      revision: projection.revision + 1,
+      chapter: mergeChapterProjection(projection.chapter, options.chapterId),
+      currentLineId: fromBacklogReplay ? projection.currentLineId : (options.lineId || projection.currentLineId),
+      currentLineVoice: fromBacklogReplay
+        ? projection.currentLineVoice
+        : createCurrentLineVoiceProjection(assetKey, resolved, projection),
+      voices: updateVoiceTrackList(projection.voices, nextTrack),
+    }
+  })
 }
 
 export async function playBGMWithEngine(
@@ -572,7 +682,7 @@ type AudioChannel = AudioTrackProjection['kind']
 
 interface PendingAudioTrack {
   channel: AudioChannel
-  options: Pick<AudioTrackProjection, 'contentPackageId' | 'lineId' | 'metadata'> & { id?: string }
+  options: Pick<AudioTrackProjection, 'contentPackageId' | 'interruptible' | 'lineId' | 'metadata'> & { id?: string }
   cancelled: boolean
 }
 
@@ -793,9 +903,17 @@ export async function stopAudioWithEngine(
     || track.channel === target
     || track.options.id === target
     || track.options.lineId === target)
+  if (target === 'master' || target === 'voice') {
+    suppressedLineVoices.delete(engine.getStore())
+  }
   const projection = getAudioProjection(engine)
   const next = cloneAudioProjection(projection)
-  mutateTracks(next, target, track => ({ ...track, state: 'stopping', fadeOutMs: options.fadeOutMs ?? track.fadeOutMs }))
+  const defaultVoiceFade = resolveVoiceInterruptFadeOutMs(audioOptions.get(engine.getStore()))
+  mutateTracks(next, target, track => ({
+    ...track,
+    state: 'stopping',
+    fadeOutMs: options.fadeOutMs ?? track.fadeOutMs ?? (track.kind === 'voice' && track.interruptible !== false ? defaultVoiceFade : undefined),
+  }))
   next.revision += 1
   await setAudioProjection(engine, next)
 }
@@ -903,7 +1021,16 @@ export async function stopRuntimePackageAudioWithEngine(
   if (metadataRequiresPackage(next.chapter?.metadata, packageId)) {
     next.chapter = undefined
     next.currentLineId = undefined
+    next.currentLineVoice = undefined
     changed = true
+  }
+  if (next.currentLineVoice && currentLineVoiceRequiresPackage(next.currentLineVoice, packageId)) {
+    next.currentLineVoice = undefined
+    changed = true
+  }
+  const suppressed = suppressedLineVoices.get(engine.getStore())
+  if (suppressed && trackRequiresPackage(suppressed.options, packageId)) {
+    suppressedLineVoices.delete(engine.getStore())
   }
   if (!changed) {
     return
@@ -935,7 +1062,16 @@ export async function clearRuntimePackageAudioWithEngine(
   if (metadataRequiresPackage(next.chapter?.metadata, packageId)) {
     next.chapter = undefined
     next.currentLineId = undefined
+    next.currentLineVoice = undefined
     changed = true
+  }
+  if (next.currentLineVoice && currentLineVoiceRequiresPackage(next.currentLineVoice, packageId)) {
+    next.currentLineVoice = undefined
+    changed = true
+  }
+  const suppressed = suppressedLineVoices.get(engine.getStore())
+  if (suppressed && trackRequiresPackage(suppressed.options, packageId)) {
+    suppressedLineVoices.delete(engine.getStore())
   }
   if (!changed) {
     return
@@ -1268,18 +1404,23 @@ function withDefaultSpatial<TOptions extends { spatial?: AudioSpatialProjection 
 function mergeVoiceOptions(
   projection: AudioViewProjection,
   options: AudioPlayVoiceOptions = {},
+  pluginOptions?: AudioPluginOptions,
 ): AudioPlayVoiceOptions {
   const defaults = projection.chapter?.defaults?.voice
+  const interruptible = options.interruptible ?? defaults?.interruptible
+  const defaultFadeOutMs = interruptible === false
+    ? undefined
+    : resolveVoiceInterruptFadeOutMs(pluginOptions)
   return {
     ...options,
     chapterId: options.chapterId || projection.chapter?.chapterId,
     loop: options.loop ?? defaults?.loop,
-    interruptible: options.interruptible ?? defaults?.interruptible,
+    interruptible,
     durationMs: options.durationMs ?? defaults?.durationMs,
     gainDb: options.gainDb ?? defaults?.gainDb,
     playbackRate: validatePlaybackRate(options.playbackRate ?? defaults?.playbackRate),
     fadeInMs: options.fadeInMs ?? defaults?.fadeInMs,
-    fadeOutMs: options.fadeOutMs ?? defaults?.fadeOutMs,
+    fadeOutMs: options.fadeOutMs ?? defaults?.fadeOutMs ?? defaultFadeOutMs,
     crossfadeMs: options.crossfadeMs ?? defaults?.crossfadeMs,
     playAt: resolveAudioPlayAt(options.playAt, options.delayMs ?? defaults?.delayMs),
     delayMs: options.delayMs ?? defaults?.delayMs,
@@ -1927,6 +2068,15 @@ function handleTrackError(
   const next = cloneAudioProjection(current)
   if (payload.trackId) {
     const targetId = payload.trackId
+    const erroredVoice = current.voices.find(track => track.id === targetId)
+    if (
+      erroredVoice
+      && next.currentLineVoice
+      && next.currentLineVoice.assetKey === erroredVoice.assetKey
+      && next.currentLineVoice.lineId === erroredVoice.lineId
+    ) {
+      next.currentLineVoice = undefined
+    }
     if (next.bgm?.id === targetId) {
       next.bgm = undefined
     }
@@ -1939,7 +2089,22 @@ function handleTrackError(
   return setAudioProjection(engine, next)
 }
 
+async function preserveRuntimeAudioUnlockedState(engine: QuaEngineInterface): Promise<void> {
+  if (!audioUnlockedStores.has(engine.getStore())) {
+    return
+  }
+  const projection = getAudioProjection(engine)
+  if (!projection.unlocked) {
+    await setAudioProjection(engine, {
+      ...projection,
+      unlocked: true,
+      revision: projection.revision + 1,
+    })
+  }
+}
+
 function markAudioUnlocked(engine: QuaEngineInterface): Promise<void> {
+  audioUnlockedStores.add(engine.getStore())
   const projection = getAudioProjection(engine)
   return setAudioProjection(engine, {
     ...projection,
@@ -1961,6 +2126,203 @@ function isAudioBusTarget(target: AudioBusId | string): target is AudioBusId {
 function nextAudioTrackId(kind: AudioTrackProjection['kind']): string {
   audioTrackSequence += 1
   return `${kind}:${Date.now()}:${audioTrackSequence}`
+}
+
+function resolveVoiceInterruptFadeOutMs(options?: AudioPluginOptions): number {
+  const configured = options?.voiceInterruptFadeOutMs
+  if (typeof configured === 'number' && Number.isFinite(configured)) {
+    return Math.max(0, configured)
+  }
+  return DEFAULT_VOICE_INTERRUPT_FADE_OUT_MS
+}
+
+function createCurrentLineVoiceProjection(
+  assetKey: string,
+  options: AudioPlayVoiceOptions,
+  projection: AudioViewProjection,
+): AudioCurrentLineVoiceProjection {
+  const chapterId = options.chapterId || projection.chapter?.chapterId
+  const lineId = options.lineId || projection.currentLineId
+  const contentPackageId = options.contentPackageId || contentPackageIdFromMetadata(options.metadata)
+  const requiredRuntimePackages = uniqueStrings([
+    ...(contentPackageId ? [contentPackageId] : []),
+    ...runtimePackagesFromMetadata(options.metadata),
+  ])
+  return {
+    assetKey,
+    ...(chapterId ? { chapterId } : {}),
+    ...(lineId ? { lineId } : {}),
+    ...(options.characterId ? { characterId: options.characterId } : {}),
+    ...(contentPackageId ? { contentPackageId } : {}),
+    ...(requiredRuntimePackages.length > 0 ? { requiredRuntimePackages } : {}),
+  }
+}
+
+function createSuppressedVoiceProjection(
+  assetKey: string,
+  options: AudioPlayVoiceOptions,
+  projection: AudioViewProjection,
+): AudioViewProjection {
+  return {
+    ...projection,
+    revision: projection.revision + 1,
+    chapter: mergeChapterProjection(projection.chapter, options.chapterId),
+    currentLineId: options.lineId || projection.currentLineId,
+    currentLineVoice: createCurrentLineVoiceProjection(assetKey, options, projection),
+    // Evict prior interruptible voice entries so headless runs never accumulate
+    // stale requiredRuntimePackages while renderers smoothly fade out retiring handles.
+    voices: projection.voices.filter(track => track.state !== 'stopped' && track.interruptible === false),
+  }
+}
+
+function requiredRuntimePackagesFromCurrentLineVoice(voice: AudioCurrentLineVoiceProjection): string[] {
+  return uniqueStrings([
+    ...(voice.contentPackageId ? [voice.contentPackageId] : []),
+    ...(voice.requiredRuntimePackages || []),
+  ])
+}
+
+function currentLineVoiceRequiresPackage(voice: AudioCurrentLineVoiceProjection, packageId: string): boolean {
+  return requiredRuntimePackagesFromCurrentLineVoice(voice).includes(packageId)
+}
+
+async function clearCurrentLineVoiceMetadata(engine: QuaEngineInterface): Promise<void> {
+  const projection = getAudioProjection(engine)
+  if (projection.currentLineId === undefined && projection.currentLineVoice === undefined) {
+    return
+  }
+  const next = cloneAudioProjection(projection)
+  next.currentLineId = undefined
+  next.currentLineVoice = undefined
+  next.revision += 1
+  await setAudioProjection(engine, next)
+}
+
+async function fadeOutInterruptibleVoices(
+  engine: QuaEngineInterface,
+  options: { clearCurrentLine?: boolean } = {},
+): Promise<void> {
+  const clearCurrentLine = options.clearCurrentLine !== false
+  if (clearCurrentLine) {
+    suppressedLineVoices.delete(engine.getStore())
+  }
+  cancelPendingTracks(engine, track => track.channel === 'voice' && track.options.interruptible !== false)
+  const projection = getAudioProjection(engine)
+  const defaultFadeOutMs = resolveVoiceInterruptFadeOutMs(audioOptions.get(engine.getStore()))
+  let changed = false
+  const nextVoices: AudioTrackProjection[] = []
+  for (const track of projection.voices) {
+    if (track.state === 'stopped') {
+      changed = true
+      continue
+    }
+    if (track.interruptible !== false && track.state !== 'stopping') {
+      changed = true
+      nextVoices.push({
+        ...cloneAudioTrackProjection(track),
+        state: 'stopping',
+        fadeOutMs: track.fadeOutMs ?? defaultFadeOutMs,
+      })
+      continue
+    }
+    nextVoices.push(cloneAudioTrackProjection(track))
+  }
+
+  const shouldClearLine = clearCurrentLine
+    && (projection.currentLineId !== undefined || projection.currentLineVoice !== undefined)
+  if (!changed && !shouldClearLine) {
+    return
+  }
+  const next = cloneAudioProjection(projection)
+  next.voices = nextVoices
+  if (clearCurrentLine) {
+    next.currentLineId = undefined
+    next.currentLineVoice = undefined
+  }
+  next.revision += 1
+  await setAudioProjection(engine, next)
+}
+
+async function reconcileVoiceWithFlowControl(engine: QuaEngineInterface): Promise<void> {
+  if (isFlowControlSuppressingVoice(engine)) {
+    const projection = getAudioProjection(engine)
+    const hasActiveInterruptibleVoice = projection.voices.some(track =>
+      track.interruptible !== false
+      && track.state !== 'stopping'
+      && track.state !== 'stopped'
+      && track.metadata?.backlogReplay !== true,
+    )
+    if (hasActiveInterruptibleVoice) {
+      await fadeOutInterruptibleVoices(engine, { clearCurrentLine: false })
+    }
+    return
+  }
+
+  const suppressed = suppressedLineVoices.get(engine.getStore())
+  if (!suppressed) {
+    return
+  }
+  const view = (engine as Partial<QuaEngineInterface>).getViewState?.()
+  if (!view?.dialogue?.visible || (view.choices && view.choices.length > 0)) {
+    return
+  }
+  suppressedLineVoices.delete(engine.getStore())
+  await playVoiceWithEngine(engine, suppressed.assetKey, suppressed.options)
+}
+
+function isFlowControlSuppressingVoice(engine: QuaEngineInterface): boolean {
+  const flowControl = (engine as Partial<QuaEngineInterface>).getFlowControlState?.()
+    ?? (engine as Partial<QuaEngineInterface>).getViewState?.()?.flowControl
+  if (!flowControl) {
+    return false
+  }
+  if (flowControl.mode === 'fast-forward') {
+    return flowControl.policy?.fastForwardable !== false
+  }
+  if (flowControl.mode === 'skip') {
+    if (flowControl.policy?.skippable === false) {
+      return false
+    }
+    if (flowControl.skipMode === 'all') {
+      return true
+    }
+    return isCurrentEngineStoryPointRead(engine)
+  }
+  return false
+}
+
+function isCurrentEngineStoryPointRead(engine: QuaEngineInterface): boolean {
+  const point = (engine as Partial<QuaEngineInterface>).getStoryPoint?.()
+  const key = createEngineStoryPointReadKey(point)
+  if (!key) {
+    return false
+  }
+  const state = engine.getStore?.()?.state as { engine?: { flowControlProgress?: { readKeys?: unknown } } } | undefined
+  const readKeys = state?.engine?.flowControlProgress?.readKeys
+  return Array.isArray(readKeys) && readKeys.includes(key)
+}
+
+function createEngineStoryPointReadKey(point: StoryPoint | undefined): string | undefined {
+  if (!point?.stepId) {
+    return undefined
+  }
+  const fields: Array<keyof StoryPoint> = [
+    'storyId',
+    'chapterId',
+    'sceneId',
+    'contentPackageId',
+    'scriptModuleId',
+    'laneId',
+    'routeId',
+    'timelineId',
+    'protagonistId',
+    'nodeId',
+    'stepId',
+    'lineId',
+  ]
+  return fields
+    .map(field => `${field}:${String(point[field] ?? '')}`)
+    .join('|')
 }
 
 function isOptionalPluginUnavailableError(error: unknown, packageName: string): boolean {

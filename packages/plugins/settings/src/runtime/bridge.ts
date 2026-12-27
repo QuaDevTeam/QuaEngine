@@ -30,6 +30,8 @@ export interface SettingsBridgeErrorContext {
 
 export class SettingsBridgeController implements SettingsBridge {
   private revision = 0
+  private disposed = false
+  private operationChain: Promise<void> = Promise.resolve()
   private projection: SettingsProjection
   /** Saving while this is set would overwrite stored settings that were never read. */
   private storedProfileUnreadable = false
@@ -49,8 +51,22 @@ export class SettingsBridgeController implements SettingsBridge {
     }
   }
 
+  dispose(): void {
+    this.disposed = true
+  }
+
+  private async enqueueOperation<T>(operation: () => Promise<T>): Promise<T> {
+    const task = this.operationChain.catch(() => {}).then(operation)
+    this.operationChain = task.then(() => {}, () => {})
+    return await task
+  }
+
   async start(): Promise<void> {
+    if (this.disposed)
+      return
     await this.loadStoredProfile()
+    if (this.disposed)
+      return
     await this.rebuildProjection({ reason: 'init', apply: true, persist: false })
   }
 
@@ -75,6 +91,15 @@ export class SettingsBridgeController implements SettingsBridge {
   }
 
   async updatePlayerValues(scope: string, patch: SettingsValues, options: SettingsUpdateOptions = {}): Promise<SettingsUpdateResult> {
+    return await this.enqueueOperation(async () => {
+      if (this.disposed) {
+        return { ok: true, scope, projection: this.getProjection() }
+      }
+      return await this.updatePlayerValuesInternal(scope, patch, options)
+    })
+  }
+
+  private async updatePlayerValuesInternal(scope: string, patch: SettingsValues, options: SettingsUpdateOptions = {}): Promise<SettingsUpdateResult> {
     const contribution = this.registry.getScope(scope)
     if (!contribution?.player) {
       return this.fail(scope, [{ path: scope, message: `Settings scope "${scope}" does not expose player settings.`, keyword: 'scope' }])
@@ -127,6 +152,15 @@ export class SettingsBridgeController implements SettingsBridge {
   }
 
   async resetPlayerValues(scope: string, options: SettingsUpdateOptions = {}): Promise<SettingsUpdateResult> {
+    return await this.enqueueOperation(async () => {
+      if (this.disposed) {
+        return { ok: true, scope, projection: this.getProjection() }
+      }
+      return await this.resetPlayerValuesInternal(scope, options)
+    })
+  }
+
+  private async resetPlayerValuesInternal(scope: string, options: SettingsUpdateOptions = {}): Promise<SettingsUpdateResult> {
     const contribution = this.registry.getScope(scope)
     if (!contribution?.player) {
       return this.fail(scope, [{ path: scope, message: `Settings scope "${scope}" does not expose player settings.`, keyword: 'scope' }])
@@ -166,6 +200,15 @@ export class SettingsBridgeController implements SettingsBridge {
   }
 
   async resetAllPlayerValues(options: SettingsUpdateOptions = {}): Promise<SettingsUpdateResult> {
+    return await this.enqueueOperation(async () => {
+      if (this.disposed) {
+        return { ok: true, projection: this.getProjection() }
+      }
+      return await this.resetAllPlayerValuesInternal(options)
+    })
+  }
+
+  private async resetAllPlayerValuesInternal(options: SettingsUpdateOptions = {}): Promise<SettingsUpdateResult> {
     const previousValues = new Map<string, SettingsValues>()
     const previousOverrides = new Map<string, SettingsValues | undefined>()
     for (const contribution of this.registry.getScopes()) {
@@ -216,12 +259,28 @@ export class SettingsBridgeController implements SettingsBridge {
   }
 
   async rebuildProjection(options: SettingsRebuildOptions = {}): Promise<SettingsProjection> {
+    return await this.enqueueOperation(async () => {
+      if (this.disposed) {
+        return this.getProjection()
+      }
+      return await this.rebuildProjectionInternal(options)
+    })
+  }
+
+  private async rebuildProjectionInternal(options: SettingsRebuildOptions = {}): Promise<SettingsProjection> {
     let hasApplyErrors = false
     if (options.apply !== false) {
       for (const contribution of this.registry.getScopes()) {
+        if (this.disposed) {
+          return this.getProjection()
+        }
         const applyErrors = await this.applyScope(contribution, undefined, [], options.reason || 'rebuild')
         hasApplyErrors = hasApplyErrors || applyErrors.length > 0
       }
+    }
+
+    if (this.disposed) {
+      return this.getProjection()
     }
 
     if (options.persist && !hasApplyErrors) {
@@ -311,13 +370,13 @@ export class SettingsBridgeController implements SettingsBridge {
       return
     }
     await this.loadStoredProfile()
-    if (!this.storedProfileUnreadable) {
-      await this.rebuildProjection({ reason: 'init', apply: true, persist: false })
+    if (!this.storedProfileUnreadable && !this.disposed) {
+      await this.rebuildProjectionInternal({ reason: 'init', apply: true, persist: false })
     }
   }
 
   private async persistProfile(reason: SettingsApplyReason): Promise<void> {
-    if (this.storedProfileUnreadable) {
+    if (this.storedProfileUnreadable || this.disposed) {
       return
     }
     this.revision += 1
@@ -353,6 +412,9 @@ export class SettingsBridgeController implements SettingsBridge {
   }
 
   private async publishProjection(): Promise<void> {
+    if (this.disposed) {
+      return
+    }
     const scopes: Record<string, ReturnType<typeof createSettingsScopeProjection>> = {}
     for (const contribution of this.registry.getScopes()) {
       const projection = createSettingsScopeProjection({

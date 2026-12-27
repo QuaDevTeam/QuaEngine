@@ -10,6 +10,7 @@ import type {
   AnimationTimingFunction,
 } from '@quajs/render-core'
 import { playTimelineWithEngine } from '@quajs/plugin-animation'
+import { resolveCharacterId } from './index'
 
 export type CharacterMotionTarget = `character:${string}`
 export type CharacterMotionDirection = 'left' | 'right' | 'top' | 'bottom'
@@ -249,7 +250,7 @@ export const characterMotionPresets = {
 } as const
 
 function characterTarget(character: CharacterMotionRef): CharacterMotionTarget {
-  const id = typeof character === 'string' ? character : character.id
+  const id = typeof character === 'string' ? resolveCharacterId(character) : character.id
   return `character:${id}`
 }
 

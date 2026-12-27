@@ -498,8 +498,8 @@ async function renderPsdNode(node: Layer, inheritedOpacity = 1): Promise<Buffer 
       }
       overlayBuffers.push({
         input: childBuffer,
-        left: Math.max(0, Math.round((child.left || 0) - measured.left)),
-        top: Math.max(0, Math.round((child.top || 0) - measured.top)),
+        left: Math.max(0, Math.round(childBounds.left - measured.left)),
+        top: Math.max(0, Math.round(childBounds.top - measured.top)),
         blend: mapBlendMode(child.blendMode),
       })
     }
@@ -550,10 +550,10 @@ function measurePsdNode(node: Layer): { left: number, top: number, width: number
     const childBounds = measurePsdNode(child)
     if (childBounds) {
       bounds.push({
-        left: (child.left || 0),
-        top: (child.top || 0),
-        right: (child.left || 0) + childBounds.width,
-        bottom: (child.top || 0) + childBounds.height,
+        left: childBounds.left,
+        top: childBounds.top,
+        right: childBounds.left + childBounds.width,
+        bottom: childBounds.top + childBounds.height,
       })
     }
   }

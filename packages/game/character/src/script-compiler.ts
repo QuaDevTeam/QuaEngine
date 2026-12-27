@@ -244,8 +244,9 @@ function createMotionPresetOptionsObject(args: Array<t.Expression | undefined>):
   if (duration) {
     properties.push(t.objectProperty(t.identifier('duration'), duration))
   }
-  if (wait && isBooleanishExpression(wait)) {
-    properties.push(t.objectProperty(t.identifier('wait'), wait))
+  const waitExpr = options && isBooleanishExpression(options) ? options : wait
+  if (waitExpr && isBooleanishExpression(waitExpr)) {
+    properties.push(t.objectProperty(t.identifier('wait'), waitExpr))
   }
 
   return t.objectExpression(properties)
@@ -366,7 +367,7 @@ function toExpression(value: unknown): t.Expression {
   if (typeof value === 'object') {
     return t.objectExpression(
       Object.entries(value as Record<string, unknown>).map(([key, item]) =>
-        t.objectProperty(t.identifier(key), toExpression(item)),
+        t.objectProperty(t.isValidIdentifier(key) ? t.identifier(key) : t.stringLiteral(key), toExpression(item)),
       ),
     )
   }

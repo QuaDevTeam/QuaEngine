@@ -216,6 +216,51 @@ export function createSceneProjectionTask<T = void>(
               return handle
             },
           },
+          live2d: base.host.live2d && {
+            ...base.host.live2d,
+            mountModel: base.host.live2d.mountModel && (async (...args) => {
+              check()
+              const handle = await base.host.live2d!.mountModel!(...args)
+              try {
+                check()
+              }
+              catch (error) {
+                await handle.dispose()
+                throw error
+              }
+              return handle
+            }),
+          },
+          spine: base.host.spine && {
+            ...base.host.spine,
+            mountSkeleton: base.host.spine.mountSkeleton && (async (...args) => {
+              check()
+              const handle = await base.host.spine!.mountSkeleton!(...args)
+              try {
+                check()
+              }
+              catch (error) {
+                await handle.dispose()
+                throw error
+              }
+              return handle
+            }),
+          },
+          embed: base.host.embed && {
+            ...base.host.embed,
+            mountEmbed: base.host.embed.mountEmbed && (async (...args) => {
+              check()
+              const handle = await base.host.embed!.mountEmbed!(...args)
+              try {
+                check()
+              }
+              catch (error) {
+                await handle?.dispose()
+                throw error
+              }
+              return handle
+            }),
+          },
         },
       }
       try {

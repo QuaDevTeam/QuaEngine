@@ -9,8 +9,9 @@ import type {
   StoredBundle,
 } from '@quajs/assets'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   compareStoredBundles,
   findBestRankedAssetRecord,
@@ -109,10 +110,19 @@ export class FileSystemAssetStorage implements AssetStorage {
     const metadata = this.assets.get(id)
     if (!metadata)
       return undefined
-    const data = new Uint8Array(await readFile(this.assetPath(id)))
-    const asset = { ...metadata, data, lastAccessed: Date.now() }
-    this.assets.set(id, asset)
-    return asset
+    let data: Uint8Array
+    try {
+      data = new Uint8Array(await readFile(this.assetPath(id)))
+    }
+    catch {
+      return undefined
+    }
+    const current = this.assets.get(id)
+    if (!current)
+      return undefined
+    const lastAccessed = Date.now()
+    this.assets.set(id, { ...current, data: new Uint8Array(), lastAccessed })
+    return { ...current, data, lastAccessed }
   }
 
   async storeAsset(asset: StoredAsset): Promise<void> {
@@ -123,9 +133,15 @@ export class FileSystemAssetStorage implements AssetStorage {
   }
 
   async storeAssets(assets: StoredAsset[]): Promise<void> {
+    if (assets.length === 0)
+      return
+    await mkdir(join(this.root, 'assets'), { recursive: true })
+    const now = Date.now()
     for (const asset of assets) {
-      await this.storeAsset(asset)
+      await writeFile(this.assetPath(asset.id), asset.data)
+      this.assets.set(asset.id, { ...asset, data: new Uint8Array(), lastAccessed: now })
     }
+    await this.saveIndex()
   }
 
   async findAssets(criteria: AssetFindCriteria): Promise<StoredAsset[]> {
@@ -166,7 +182,13 @@ export class FileSystemAssetStorage implements AssetStorage {
     const ids = Array.from(this.assets.values())
       .filter(asset => matchesBundleForDeletion(asset, bundleName, versionKey))
       .map(asset => asset.id)
-    await Promise.all(ids.map(id => this.deleteAsset(id)))
+    for (const id of ids) {
+      this.assets.delete(id)
+    }
+    await Promise.all(ids.map(id => rm(this.assetPath(id), { force: true })))
+    if (ids.length > 0) {
+      await this.saveIndex()
+    }
     return ids.length
   }
 
@@ -232,9 +254,32 @@ export class FileSystemAssetStorage implements AssetStorage {
     const current = await this.getDatabaseSize()
     if (current <= maxSize)
       return 0
-    const assets = Array.from(this.assets.values()).sort((a, b) => a.lastAccessed - b.lastAccessed)
+
     let removed = 0
     let removedSize = 0
+    const inactiveBundles = Array.from(this.bundles.values())
+      .filter(bundle => bundle.active === false)
+      .sort((a, b) => a.lastUpdated - b.lastUpdated)
+    for (const bundle of inactiveBundles) {
+      const bundleKey = bundle.versionKey || bundle.name
+      const bundleAssets = Array.from(this.assets.values())
+        .filter(asset => matchesBundleForDeletion(asset, bundleKey, bundle.versionKey))
+      const bundleSize = bundleAssets.reduce((sum, asset) => sum + asset.size, 0)
+      await this.deleteBundle(bundleKey)
+      removed += bundleAssets.length
+      removedSize += bundleSize
+      if (current - removedSize <= maxSize)
+        return removed
+    }
+
+    const pinnedBundleKeys = new Set(
+      Array.from(this.bundles.values())
+        .filter(bundle => bundle.active !== false)
+        .map(getBundleStorageKey),
+    )
+    const assets = Array.from(this.assets.values())
+      .filter(asset => !pinnedBundleKeys.has(asset.bundleVersionKey || asset.bundleName))
+      .sort((a, b) => a.lastAccessed - b.lastAccessed)
     for (const asset of assets) {
       await this.deleteAsset(asset.id)
       removed++
@@ -297,12 +342,22 @@ export class FileSystemAssetStorage implements AssetStorage {
     }
   }
 
+  private indexWriteChain: Promise<void> = Promise.resolve()
+  private indexWriteSeq = 0
+
   private async saveIndex(): Promise<void> {
-    await mkdir(this.root, { recursive: true })
-    await writeFile(join(this.root, 'index.json'), JSON.stringify({
-      assets: Array.from(this.assets.values()).map(asset => ({ ...asset, data: [] })),
-      bundles: Array.from(this.bundles.values()),
-    }))
+    const task = this.indexWriteChain.catch(() => {}).then(async () => {
+      await mkdir(this.root, { recursive: true })
+      const payload = JSON.stringify({
+        assets: Array.from(this.assets.values()).map(asset => ({ ...asset, data: [] })),
+        bundles: Array.from(this.bundles.values()),
+      })
+      const tempPath = join(this.root, `index.json.${process.pid}.${++this.indexWriteSeq}.tmp`)
+      await writeFile(tempPath, payload)
+      await rename(tempPath, join(this.root, 'index.json'))
+    })
+    this.indexWriteChain = task.catch(() => {})
+    await task
   }
 }
 
@@ -330,7 +385,7 @@ function matchesBundleForDeletion(asset: StoredAsset, bundleName: string, versio
 
 function resolveFileUrl(url: string, rootDir = process.cwd()): string {
   if (url.startsWith('file://')) {
-    return new URL(url).pathname
+    return fileURLToPath(url)
   }
   return resolve(rootDir, url)
 }

@@ -30,6 +30,7 @@ export interface FontsProjection {
   revision: number
   requiredRuntimePackages?: readonly string[]
   faces: readonly Readonly<FontFaceProjection>[]
+  shadowedFaces?: Readonly<Record<string, readonly Readonly<FontFaceProjection>[]>>
 }
 
 export function createInitialFontsProjection(): FontsProjection {
@@ -48,6 +49,15 @@ export function cloneFontsProjection(projection: Readonly<FontsProjection> | und
     revision: projection.revision,
     requiredRuntimePackages: projection.requiredRuntimePackages ? [...projection.requiredRuntimePackages] : undefined,
     faces: projection.faces.map(face => cloneFontFaceProjection(face)),
+    ...(projection.shadowedFaces
+      ? {
+          shadowedFaces: Object.fromEntries(
+            Object.entries(projection.shadowedFaces)
+              .filter(([, stack]) => Array.isArray(stack) && stack.length > 0)
+              .map(([identity, stack]) => [identity, stack.map(face => cloneFontFaceProjection(face))]),
+          ),
+        }
+      : {}),
   }
 }
 

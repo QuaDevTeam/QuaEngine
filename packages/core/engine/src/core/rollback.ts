@@ -318,8 +318,10 @@ export class RollbackController {
    */
   createSnapshotFilter(storeName: string, checkpoints: readonly EngineCheckpoint[] = []): (snapshotId: string) => boolean {
     const used = new Set<string>()
-    for (const anchor of this.journal.anchors)
-      used.add(anchor.snapshotSet.storeSnapshots[storeName])
+    if (this.config.saves.includeRollbackHistory) {
+      for (const anchor of this.journal.anchors)
+        used.add(anchor.snapshotSet.storeSnapshots[storeName])
+    }
     for (const checkpoint of [...checkpoints, ...this.checkpoints.values()]) {
       used.add(checkpoint.snapshotId)
       const set = checkpoint.metadata?.rollbackSnapshotSet as RollbackSnapshotSet | undefined
@@ -329,13 +331,13 @@ export class RollbackController {
     return snapshotId => used.has(snapshotId) || !SNAPSHOT_SET_ID.test(snapshotId)
   }
 
-  async exportStoreSaveData(primaryStoreName: string): Promise<Record<string, RollbackStoreSaveData>> {
+  async exportStoreSaveData(primaryStoreName: string, checkpoints: readonly EngineCheckpoint[] = []): Promise<Record<string, RollbackStoreSaveData>> {
     const output: Record<string, RollbackStoreSaveData> = {}
     for (const [name, store] of this.stores.entries()) {
       if (name === primaryStoreName) {
         continue
       }
-      output[name] = await store.exportSaveData({ includeSnapshot: this.createSnapshotFilter(name) })
+      output[name] = await store.exportSaveData({ includeSnapshot: this.createSnapshotFilter(name, checkpoints) })
     }
     return output
   }
@@ -497,7 +499,32 @@ export class RollbackController {
     )
   }
 
+  private navigationQueue: Promise<void> = Promise.resolve()
+  private navigating = false
+
   private async navigate(
+    direction: 'rollback' | 'forward',
+    target: RollbackTarget | undefined,
+    options: RollbackNavigationOptions,
+  ): Promise<void> {
+    if (this.navigating && this.replayState) {
+      throw new Error('Cannot trigger nested rollback navigation while a rollback replay is already in progress.')
+    }
+    const run = async () => {
+      this.navigating = true
+      try {
+        await this.executeNavigation(direction, target, options)
+      }
+      finally {
+        this.navigating = false
+      }
+    }
+    const task = this.navigationQueue.catch(() => {}).then(run)
+    this.navigationQueue = task.then(() => {}, () => {})
+    await task
+  }
+
+  private async executeNavigation(
     direction: 'rollback' | 'forward',
     target: RollbackTarget | undefined,
     options: RollbackNavigationOptions,

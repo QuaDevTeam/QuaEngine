@@ -18,6 +18,7 @@ export class EmbeddedSessionPlugin extends BaseEnginePlugin {
   readonly id = EMBEDDED_PLUGIN_ID
   readonly version = '0.1.0'
   private settling?: Promise<EmbeddedOutcome>
+  private terminalOutcome?: EmbeddedOutcome
   readonly request: EmbeddedOpen
   constructor(request: EmbeddedOpen, private hooks: {
     beforeResult?: (outcome: EmbeddedOutcome) => Promise<void>
@@ -46,7 +47,19 @@ export class EmbeddedSessionPlugin extends BaseEnginePlugin {
 
   // Save/load restores narrative progress, never the previous host's session lease.
   private readonly rebindSession = async () => {
-    await this.getEngine().setPluginProjection(this.id, { sessionId: this.request.sessionId, parameters: cloneEmbeddedJson(this.request.parameters), status: this.settling ? 'settling' : 'active' } satisfies EmbeddedProjection)
+    const next: EmbeddedProjection = this.terminalOutcome
+      ? {
+          sessionId: this.request.sessionId,
+          parameters: cloneEmbeddedJson(this.request.parameters),
+          status: 'terminal',
+          outcome: cloneEmbeddedJson(this.terminalOutcome),
+        }
+      : {
+          sessionId: this.request.sessionId,
+          parameters: cloneEmbeddedJson(this.request.parameters),
+          status: this.settling ? 'settling' : 'active',
+        }
+    await this.getEngine().setPluginProjection(this.id, next)
   }
 
   async onAfterJump(): Promise<void> { await this.rebindSession() }
@@ -74,12 +87,14 @@ export class EmbeddedSessionPlugin extends BaseEnginePlugin {
       catch (error) {
         outcome = { status: 'error', code: 'PERSISTENCE_FAILED', message: String(error).slice(0, 4096) }
       }
+      this.terminalOutcome = cloneEmbeddedJson(outcome)
       await engine.setPluginProjection(this.id, { ...this.getProjection(), status: 'terminal', outcome })
       try {
         await engine.getPipeline().emit(EmbeddedEvents.result, { sessionId: this.request.sessionId, outcome: cloneEmbeddedJson(outcome) })
       }
       catch (error) {
         outcome = { status: 'error', code: 'RESULT_EVENT_FAILED', message: String(error).slice(0, 4096) }
+        this.terminalOutcome = cloneEmbeddedJson(outcome)
         await engine.setPluginProjection(this.id, { ...this.getProjection(), status: 'terminal', outcome })
       }
       await this.hooks.onResult?.(cloneEmbeddedJson(outcome))
