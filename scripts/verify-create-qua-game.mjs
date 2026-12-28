@@ -2,6 +2,7 @@
 /* eslint-disable no-console */
 
 import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -132,14 +133,20 @@ async function verifyProductionPreviewInBrowser(projectDir) {
   const { chromium } = await import('playwright')
   const port = 43210 + Math.floor(Math.random() * 1000)
   const url = `http://127.0.0.1:${port}/`
-  const server = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+  // Killing npx can leave its Vite child listening and holding the CI pipes open.
+  const viteDir = path.join(projectDir, 'node_modules', 'vite')
+  const { bin } = JSON.parse(await readFile(path.join(viteDir, 'package.json'), 'utf8'))
+  const server = spawn(process.execPath, [path.resolve(viteDir, bin.vite), 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
     cwd: projectDir,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'inherit', 'inherit'],
   })
+  await once(server, 'spawn')
 
   try {
     let ready = false
     for (let attempt = 0; attempt < 60; attempt++) {
+      if (server.exitCode !== null || server.signalCode !== null)
+        throw new Error(`Vite preview exited before it was ready (${server.exitCode ?? server.signalCode})`)
       try {
         const res = await fetch(url)
         if (res.ok) {
@@ -189,7 +196,17 @@ async function verifyProductionPreviewInBrowser(projectDir) {
     }
   }
   finally {
-    server.kill('SIGTERM')
+    if (server.exitCode === null && server.signalCode === null) {
+      const closed = once(server, 'close')
+      server.kill('SIGTERM')
+      const forceStop = setTimeout(() => server.kill('SIGKILL'), 5000)
+      try {
+        await closed
+      }
+      finally {
+        clearTimeout(forceStop)
+      }
+    }
   }
 }
 
