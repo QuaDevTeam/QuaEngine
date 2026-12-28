@@ -1,2 +1,4 @@
 # pnpm parses these as unified diffs, including on Windows checkouts.
 patches/*.patch text eol=lf
+# Preserve the YAML document separators for the package manager and workspace.
+pnpm-lock.yaml text eol=lf

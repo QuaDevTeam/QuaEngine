@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   desktop:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6.0.2
