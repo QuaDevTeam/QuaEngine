@@ -17,6 +17,7 @@ const repository = resolve(releaseRoot, '../..', '..')
 const electronPackage = resolve(repository, 'packages/editor/electron')
 const config = JSON.parse(await readFile(join(releaseRoot, 'config.json'), 'utf8'))
 const args = new Set(process.argv.slice(2))
+const dryRun = args.has('--dry-run')
 const channel = process.env.QUA_EDITOR_CHANNEL ?? (args.has('--beta') ? 'beta' : 'stable')
 const version = process.env.QUA_EDITOR_VERSION ?? config.editorVersion
 const componentVersion = process.env.QUA_EDITOR_COMPONENT_VERSION ?? config.componentVersion
@@ -29,14 +30,14 @@ if (channel === 'stable' && version.includes('-'))
 if (channel === 'beta' && !version.includes('-'))
   throw new Error('Beta editor releases must use a prerelease version.')
 const platform = target === 'macos' ? 'darwin' : target === 'windows' ? 'win32' : target
-const signing = macSigningConfiguration(process.env, platform)
+const signing = macSigningConfiguration(process.env, platform, dryRun)
 if (!validRange(config.componentEditorRange) || !validRange(config.acceptedComponentRange) || !satisfies(version, config.componentEditorRange, { includePrerelease: true }) || !satisfies(componentVersion, config.acceptedComponentRange, { includePrerelease: channel === 'beta' }))
   throw new Error('Embedded components must be compatible with the editor release version.')
 if (platform !== hostPlatform || targetArch !== hostArch)
   throw new Error('Build release binaries on their target OS and architecture (native modules are host-specific).')
 const applicationName = channel === 'beta' ? 'quaengine-editor-beta' : 'quaengine-editor'
 const platformLabel = platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : 'linux'
-const releaseDirectory = resolve(electronPackage, 'dist/release', channel, version)
+const releaseDirectory = resolve(electronPackage, dryRun ? 'dist/release-staging/check' : 'dist/release', channel, version)
 const staging = resolve(electronPackage, 'dist/release-staging', `${channel}-${version}-${platformLabel}-${targetArch}`)
 await rm(releaseDirectory, { recursive: true, force: true })
 await rm(staging, { recursive: true, force: true })
@@ -141,7 +142,14 @@ if (signing) {
   macosSigning = await verifyMacApplication(join(extracted, entries[0]), signing, channel)
 }
 const artifactBytes = await readFile(artifact)
+if (dryRun) {
+  // Read every entry from the finished gzip stream on the target OS.
+  const { stdout } = await exec('tar', ['-tzf', artifact], { maxBuffer: 32 * 1024 * 1024 })
+  if (!stdout.split(/\r?\n/u).some(entry => entry.toLowerCase().endsWith('/resources/app.asar')))
+    throw new Error('The editor archive is missing its packaged application.')
+}
 await writeFile(join(releaseDirectory, 'artifact-metadata.json'), `${JSON.stringify({
+  verificationOnly: dryRun || undefined,
   channel,
   version,
   platform: platformLabel,

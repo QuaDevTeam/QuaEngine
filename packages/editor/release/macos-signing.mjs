@@ -25,7 +25,14 @@ export function notarizationMode(env) {
   return 'apple-id'
 }
 
-export function macSigningConfiguration(env, platform) {
+export function macSigningConfiguration(env, platform, dryRun = false) {
+  if (dryRun) {
+    if (env.QUA_EDITOR_REQUIRE_SIGNING === '1' || env.APPLE_SIGNING_IDENTITY
+      || (env.GITHUB_ACTIONS === 'true' && (env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || env.GITHUB_REF_TYPE !== 'branch'))) {
+      throw new Error('Unsigned packaging checks are restricted to local or manual branch previews without signing credentials.')
+    }
+    return undefined
+  }
   if (platform !== 'darwin')
     return undefined
   if (env.GITHUB_ACTIONS !== 'true' && env.QUA_EDITOR_REQUIRE_SIGNING !== '1' && !env.APPLE_SIGNING_IDENTITY)

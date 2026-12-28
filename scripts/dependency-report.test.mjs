@@ -14,6 +14,7 @@ test('findings are retained when pnpm exits 1; deprecated packages are visible',
   const result = summarize(report(workspace))
   assert.equal(result.failed, true)
   assert.match(result.markdown, /DEPRECATED/)
+  assert.match(result.summary, /\. \| 1 \| 1 \| 0/)
   assert.equal(workspace.audit.data.metadata.vulnerabilities.high, 1)
 })
 
@@ -23,12 +24,17 @@ test('registry failure and invalid JSON fail closed while preserving the other c
     response({ error: { message: 'registry unavailable' } }, 1),
     response({}, 1),
     response({ metadata: { vulnerabilities: {} }, advisories: {} }, 1),
+    response({ ...audit, advisories: [] }),
     response(audit, 'ETIMEDOUT'),
   ]) {
     const workspace = await collectWorkspace('docs', async args => args[0] === 'audit' ? result : response({}))
     assert.ok(workspace.audit.error)
+    if (!result.stdout)
+      assert.match(workspace.audit.error, /offline/)
     assert.deepEqual(workspace.outdated.data, {})
-    assert.equal(summarize(report(workspace)).failed, true)
+    const summary = summarize(report(workspace))
+    assert.equal(summary.failed, true)
+    assert.match(summary.summary, /docs \| 0 \| failed \| failed/)
   }
 })
 

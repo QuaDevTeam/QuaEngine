@@ -2,6 +2,11 @@ name: QuaEngine Editor components
 on:
   workflow_dispatch:
     inputs:
+      dry_run:
+        description: Check component archives and channel history without publishing
+        type: boolean
+        required: true
+        default: true
       channel:
         description: Component channel
         type: choice
@@ -17,15 +22,15 @@ on:
         required: true
         default: '>=0.1.0-0 <0.2.0'
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: editor-components-${{ inputs.channel }}
   cancel-in-progress: false
 jobs:
   components:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     env:
-      GH_TOKEN: ${{ github.token }}
       QUA_EDITOR_CHANNEL: ${{ inputs.channel }}
       QUA_EDITOR_COMPONENT_VERSION: ${{ inputs.version }}
       QUA_EDITOR_COMPONENT_EDITOR_RANGE: ${{ inputs.editor_range }}
@@ -33,29 +38,65 @@ jobs:
       - uses: actions/checkout@v6.0.2
         with:
           submodules: true
-      - uses: pnpm/action-setup@v6.0.7
-        with: {version: 12.3.4, standalone: true}
-      - uses: actions/setup-node@v6.4.0
-        with: {node-version: 22.x, cache: pnpm}
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-workspace
       - run: pnpm --dir packages/editor/release install --frozen-lockfile
       - run: node --test packages/editor/release/release.test.mjs
       - run: node packages/editor/release/components.mjs
-      - name: Publish immutable components and retain compatible history
+      - name: Verify both archives and merge compatible history
+        id: catalogs
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           output="packages/editor/electron/dist/component-release/$QUA_EDITOR_CHANNEL/$QUA_EDITOR_COMPONENT_VERSION"
-          tag="editor-components-$QUA_EDITOR_CHANNEL-v$QUA_EDITOR_COMPONENT_VERSION"
           alias="editor-components-$QUA_EDITOR_CHANNEL-latest"
+          for component in runtime boilerplate; do
+            archive="QuaEngine-Editor-$QUA_EDITOR_CHANNEL-$component-$QUA_EDITOR_COMPONENT_VERSION.tar.gz"
+            tar -tzf "$output/$archive" > /dev/null
+            digest=$(jq -er '.releases[0].sha256' "$output/$component.json")
+            echo "$digest  $output/$archive" | sha256sum -c -
+          done
           mkdir -p previous-catalogs
-          flags=(--latest=false)
-          if [ "$QUA_EDITOR_CHANNEL" = beta ]; then flags+=(--prerelease); fi
-          if gh release view "$alias" >/dev/null 2>&1; then
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > existing-tags.txt
+          if grep -Fxq "$alias" existing-tags.txt; then
             gh release download "$alias" --pattern '*.json' --dir previous-catalogs
+            test -s previous-catalogs/runtime.json
+            test -s previous-catalogs/boilerplate.json
           fi
           node packages/editor/release/merge-catalogs.mjs "$output" previous-catalogs
-          gh release create "$tag" "$output"/* --title "Editor components $QUA_EDITOR_COMPONENT_VERSION ($QUA_EDITOR_CHANNEL)" --target "$GITHUB_SHA" "${flags[@]}"
+          echo "path=$output" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: github.event.inputs.dry_run == 'false'
+        with:
+          name: editor-components
+          path: ${{ steps.catalogs.outputs.path }}
+          if-no-files-found: error
+
+  publish:
+    if: github.event.inputs.dry_run == 'false'
+    needs: components
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      CHANNEL: ${{ inputs.channel }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: editor-components
+          path: release
+      - name: Publish immutable components before updating the channel
+        shell: bash
+        run: |
+          tag="editor-components-$CHANNEL-v$VERSION"
+          alias="editor-components-$CHANNEL-latest"
+          flags=(--latest=false)
+          if [ "$CHANNEL" = beta ]; then flags+=(--prerelease); fi
+          gh release create "$tag" release/* --title "Editor components $VERSION ($CHANNEL)" --target "$GITHUB_SHA" "${flags[@]}"
           if ! gh release view "$alias" >/dev/null 2>&1; then
-            gh release create "$alias" --title "Editor components $QUA_EDITOR_CHANNEL" --target "$GITHUB_SHA" "${flags[@]}"
+            gh release create "$alias" --title "Editor components $CHANNEL" --target "$GITHUB_SHA" "${flags[@]}"
           fi
-          gh release upload "$alias" "$output"/*.json --clobber
+          gh release upload "$alias" release/*.json --clobber

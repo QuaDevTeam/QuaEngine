@@ -10,7 +10,7 @@ QuaEngine Editor 与引擎 npm 包采用独立发版节奏。上方下载面板�
 
 ## 当前从源码启动
 
-准备好 Node.js 22.12+ 和 pnpm 12.3.4；在 macOS 上从源码构建还需要安装 Xcode Command Line Tools 以及 Node-API 头文件，运行 Native 游戏预览另需 Rust 和 Cargo。在仓库根目录执行：
+准备好 Node.js 22.x（≥22.22.2） 和 pnpm 12.30.1；在 macOS 上从源码构建还需要安装 Xcode Command Line Tools 以及 Node-API 头文件，运行 Native 游戏预览另需 Rust 和 Cargo。在仓库根目录执行：
 
 ```bash
 pnpm install --frozen-lockfile

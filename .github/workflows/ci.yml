@@ -6,9 +6,37 @@ on:
   pull_request:
     branches: [main, develop]
 
+permissions:
+  contents: read
+
 jobs:
+  scene-bridges:
+    # These are Rust bridge checks. Godot and Unity editor/player acceptance is separate.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: ./.github/actions/hermes-sdk
+      - name: Test both VMs and the Godot and Unity bridges
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/scene-bridges
+        run: |
+          for crate in packages/platform/scene-runtime/native packages/platform/{godot,unity}-host/runtime; do
+            manifest="$crate/Cargo.toml"
+            cargo fmt --manifest-path "$manifest" -- --check
+            for vm in quickjs hermes; do
+              args=(--locked --manifest-path "$manifest" --no-default-features --features "$vm")
+              cargo test "${args[@]}"
+              cargo clippy "${args[@]}" --all-targets -- -D warnings
+            done
+          done
+
   quality:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - name: Checkout code
@@ -16,31 +44,10 @@ jobs:
         with:
           submodules: true
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6.0.7
-        with:
-          version: 12.3.4
+      - uses: ./.github/actions/setup-workspace
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6.4.0
-        with:
-          node-version: 22.x
-          cache: pnpm
-
-      - name: Install engine, QuaUI, QuaAudio, and QuaLix workspaces before parallel tasks
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --dir packages/quaui install --frozen-lockfile
-          pnpm --dir packages/quaaudio install --frozen-lockfile
-          pnpm --dir packages/qualix install --frozen-lockfile
-
-      - name: Check Unity native VM independently of Unity Editor acceptance
-        run: |
-          for crate in packages/platform/scene-runtime/native packages/platform/unity-host/runtime; do
-            cargo fmt --manifest-path "$crate/Cargo.toml" -- --check
-            cargo test --locked --manifest-path "$crate/Cargo.toml"
-            cargo clippy --locked --manifest-path "$crate/Cargo.toml" --all-targets -- -D warnings
-          done
+      - name: Check npm release planning with isolated CLI fixtures
+        run: node --test scripts/npm-packages.test.mjs
 
       - name: Run linting
         run: pnpm exec turbo run lint -- --max-warnings=0
@@ -58,20 +65,15 @@ jobs:
 
       - uses: ./.github/actions/hermes-sdk
 
-      - name: Test native scene targets, authoring tools, packaging and shared media contracts
-        run: >-
-          pnpm exec turbo run test
-          --filter=@quajs/assets --filter=@quajs/cocos-host
-          --filter=@quajs/store-cocos --filter=@quajs/renderer-cocos
-          --filter=@quajs/godot-host --filter=@quajs/renderer-godot
-          --filter=@quajs/unity-host --filter=@quajs/renderer-unity
-          --filter=@quajs/scene-runtime --filter=@quajs/plugin-embedded
-          --filter=@quajs/quaui --filter=@quajs/quaaudio --filter=@quajs/qualix --filter=@quajs/renderer-scene --filter=@quajs/native-contracts
-          --filter=@quajs/renderer-web --filter=@quajs/renderer-vue
-          --filter=@quajs/plugin-audio --filter=@quajs/plugin-background
-          --filter=@quajs/quack --filter=@quajs/script-compiler --filter=create-qua-game
-          --filter=@quajs/native-language-server --filter=@quajs/native-benchmarks
-          --filter=qua-native-authoring
+      # The headless Native product smoke runs against the macOS host below.
+      - name: Build the workspace and run all portable tests
+        run: pnpm exec turbo run build test --concurrency=3 --filter='!@quajs/native-product-smoke'
+
+      - name: Package both VS Code extensions
+        # Each extension temporarily resolves workspace dependency specifiers for vsce.
+        run: |
+          pnpm --filter quascript vscode:package
+          pnpm --filter qua-native-authoring vscode:package
 
       - name: Verify Demo license and font notices
         run: pnpm --filter demo notices:check
@@ -88,19 +90,7 @@ jobs:
       - uses: actions/checkout@v6.0.2
         with:
           submodules: true
-      - uses: pnpm/action-setup@v6.0.7
-        with:
-          version: 12.3.4
-      - uses: actions/setup-node@v6.4.0
-        with:
-          node-version: 22.x
-          cache: pnpm
-      - name: Install engine, QuaUI, QuaAudio, and QuaLix workspaces before parallel tasks
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --dir packages/quaui install --frozen-lockfile
-          pnpm --dir packages/quaaudio install --frozen-lockfile
-          pnpm --dir packages/qualix install --frozen-lockfile
+      - uses: ./.github/actions/setup-workspace
       - name: Build native resolver public inputs
         run: >-
           pnpm exec turbo run build --filter=@quajs/quack...
@@ -112,5 +102,11 @@ jobs:
         run: cargo test --locked --manifest-path packages/native/Cargo.toml -p quajs_native_app --lib --features embedded-sdk
       - name: Test independently linked C consumer and exported module
         run: pnpm --filter @quajs/quack exec vitest run test/native-embedded-project.test.ts
+      - name: Build the smoke test executable before starting bridge timeouts
+        run: |
+          cargo build --locked --manifest-path packages/native/Cargo.toml -p quajs_native_app --bin quajs_native_app --features image-decode,hermes-aot
+          test -x packages/native/target/debug/quajs_native_app
       - name: Test signed runtime packages in the real Native app
+        env:
+          QUA_NATIVE_TEST_APP: ${{ github.workspace }}/packages/native/target/debug/quajs_native_app
         run: pnpm --filter @quajs/native-product-smoke exec vitest run

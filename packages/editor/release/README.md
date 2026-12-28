@@ -40,7 +40,13 @@ GitHub 不允许读回 Secret 值；参考仓库的 Secrets 不会自动共享�
    Gatekeeper 校验记录。先发布固定版本 Release，再更新频道清单。
 
 触发方式是 `editor-v<version>`、`editor-beta-v<version>` tag，或工作流手动输入频道和
-版本。手动运行也会在所有门禁通过后发布 Release。Editor 版本独立于引擎 npm 版本。
+版本。Editor 版本独立于引擎 npm 版本。
+
+手动运行默认启用 `dry_run`。请选择分支，填写符合频道的版本。三个平台都构建并读取完整的测试归档。
+归档位于 `dist/release-staging/check`，带有 `verificationOnly` 标记。macOS 还会实际启动应用、安装更新并检查重启。
+预演不会导入凭据、上传归档或更新频道，正式发布清单也会拒绝这些归档。
+组件工作流的预演会核对两份归档的 SHA-256 和已有的频道历史。
+仅在确实要发布时关闭 `dry_run`。发布标签仍走完整签名、公证与发布流程。
 
 签名发行版在更新前验证代码签名、内置可信团队、频道 bundle ID 和 Gatekeeper。可信团队
 来自当前签名应用内部，不能由远程更新清单更改。验证失败保持当前安装，不启动替换脚本。

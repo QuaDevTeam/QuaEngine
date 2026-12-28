@@ -12,6 +12,8 @@ import { networkFixture } from './network-fixture.mjs'
 
 const archive = resolve(process.argv[2])
 const metadata = JSON.parse(await readFile(join(dirname(archive), 'artifact-metadata.json'), 'utf8'))
+const dryRun = process.argv.includes('--dry-run')
+assert.equal(metadata.verificationOnly === true, dryRun, 'Archive must match the requested signing mode')
 const scratch = await mkdtemp(join(tmpdir(), 'qua packaged update '))
 const profile = join(scratch, 'original profile')
 await mkdir(profile)
@@ -29,7 +31,7 @@ try {
   const [name] = await readdir(installed)
   const root = join(installed, name)
   const resources = join(root, process.platform === 'darwin' ? 'Contents/Resources' : 'resources')
-  const signing = macSigningConfiguration(process.env, process.platform)
+  const signing = macSigningConfiguration(process.env, process.platform, dryRun)
   if (signing)
     await verifyMacApplication(root, signing, metadata.channel)
   const executablePath = process.platform === 'darwin'

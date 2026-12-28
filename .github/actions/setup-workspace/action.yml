@@ -1,0 +1,27 @@
+name: Setup QuaEngine workspace
+description: Install the pinned engine and submodule toolchains before running parallel tasks.
+
+runs:
+  using: composite
+  steps:
+    # Read the version from packageManager. On Windows child_process needs a native pnpm executable.
+    - uses: pnpm/action-setup@v6.0.7
+      with:
+        standalone: ${{ runner.os == 'Windows' }}
+    # Omit registry-url so npm Trusted Publishing does not receive a static auth header.
+    - uses: actions/setup-node@v6.4.0
+      with:
+        node-version: 22.x
+        cache: pnpm
+        cache-dependency-path: |
+          pnpm-lock.yaml
+          packages/quaui/pnpm-lock.yaml
+          packages/quaaudio/pnpm-lock.yaml
+          packages/qualix/pnpm-lock.yaml
+    - name: Install the engine, QuaUI, QuaAudio and QuaLix
+      shell: bash
+      run: |
+        pnpm install --frozen-lockfile
+        pnpm --dir packages/quaui install --frozen-lockfile
+        pnpm --dir packages/quaaudio install --frozen-lockfile
+        pnpm --dir packages/qualix install --frozen-lockfile

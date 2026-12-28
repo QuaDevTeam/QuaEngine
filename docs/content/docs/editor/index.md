@@ -12,7 +12,7 @@ QuaEngine Editor 是基于 Electron 的独立创作工作区。你可以在内�
 
 ## 从创建项目开始
 
-准备好 Node.js 22.12+ 与 pnpm 12.3.4 后，在仓库根目录执行：
+准备好 Node.js 22.x（≥22.22.2） 与 pnpm 12.30.1 后，在仓库根目录执行：
 
 ```bash
 pnpm install --frozen-lockfile

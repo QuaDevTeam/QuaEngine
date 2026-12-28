@@ -5,27 +5,35 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { inc } from 'semver'
 import { networkFixture } from './network-fixture.mjs'
 import { closeTestEditor, editorTestApp, firstTestWindow, launchEditor } from './smoke-profile.mjs'
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url))
 const editor = join(root, 'packages/editor/electron')
 const require = createRequire(join(editor, 'package.json'))
+const currentVersion = require('./package.json').version
+
 const env = { ...process.env }
 delete env.ELECTRON_RUN_AS_NODE
 delete env.QUA_EDITOR_ENABLE_UPDATES
+const channel = env.QUA_EDITOR_CHANNEL === 'beta' ? 'beta' : 'stable'
+const version = inc(currentVersion, channel === 'beta' ? 'prepatch' : 'patch', 'beta')
+assert.ok(version, 'Editor fixture requires a valid development version')
+const requests = new Set()
 const bytes = 'editor update fixture'
 const scratch = await mkdtemp(join(tmpdir(), 'qua-update-network-'))
 const fixture = await networkFixture(scratch, (request, response) => {
+  requests.add(new URL(request.url, 'https://github.com').pathname)
   let body
   if (request.url.includes('manifest.json')) {
-    body = JSON.stringify({ schemaVersion: 1, product: 'quaengine-editor', channel: 'stable', version: '0.1.1', publishedAt: '2026-09-22T00:00:00Z', artifacts: [{ platform: process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux', arch: process.arch, format: 'tar.gz', url: 'https://updates.invalid/editor.tar.gz', sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length }] })
+    body = JSON.stringify({ schemaVersion: 1, product: 'quaengine-editor', channel, version, publishedAt: '2026-09-22T00:00:00Z', artifacts: [{ platform: process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux', arch: process.arch, format: 'tar.gz', url: 'https://updates.invalid/editor.tar.gz', sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length }] })
   }
   else if (request.url.endsWith('.tar.gz')) {
     body = bytes
   }
   else {
-    body = JSON.stringify({ schemaVersion: 1, product: 'quaengine-editor-components', channel: 'stable', component: request.url.includes('boilerplate') ? 'boilerplate' : 'runtime', releases: [] })
+    body = JSON.stringify({ schemaVersion: 1, product: 'quaengine-editor-components', channel, component: request.url.includes('boilerplate') ? 'boilerplate' : 'runtime', releases: [] })
   }
   response.end(body)
 })
@@ -46,7 +54,8 @@ try {
   await page.locator('#editor-update[data-phase="ready"]').waitFor()
   assert.equal(await page.locator('#editor-update').isDisabled(), true, 'development builds cannot replace Electron')
   const snapshot = await page.evaluate(() => window.quaEditor.editorUpdateState())
-  assert.equal(snapshot.app.availableVersion, '0.1.1')
+  assert.equal(snapshot.app.availableVersion, version)
+  assert.ok(requests.has(`/QuaDevTeam/QuaEngine/releases/download/editor-${channel}-latest/QuaEngine-Editor-${channel}-manifest.json`))
   await assert.rejects(page.evaluate(() => window.quaEditor.installEditorUpdate()), /does not provide an update installer/u)
   const output = join(root, '.codex-tmp/editor-update-smoke')
   await mkdir(output, { recursive: true })

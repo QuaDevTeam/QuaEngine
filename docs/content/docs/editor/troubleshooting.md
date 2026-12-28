@@ -8,7 +8,7 @@ order: 12
 
 请确认是从仓库根目录执行 `pnpm install --frozen-lockfile` 和 `pnpm dev:editor`。`dev:editor` 会预先构建编辑器依赖、项目模板和本地 SDK；直接拿某次旧的 `dist` 目录来启动，并不能反映当前源码的状态。
 
-核对本机版本是否为 Node.js 22.12+ 与 pnpm 12.3.4。macOS 上如果编译嵌入层报错，检查一下 Xcode Command Line Tools 以及报错中提示缺少的 Electron Node-API 头文件；只有需要运行 Native 游戏预览时，才额外要求安装 Rust/Cargo 和系统链接器。
+核对本机版本是否为 Node.js 22.x（≥22.22.2） 与 pnpm 12.30.1。macOS 上如果编译嵌入层报错，检查一下 Xcode Command Line Tools 以及报错中提示缺少的 Electron Node-API 头文件；只有需要运行 Native 游戏预览时，才额外要求安装 Rust/Cargo 和系统链接器。
 
 ## 依赖安装或下载卡住
 

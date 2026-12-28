@@ -26,6 +26,8 @@ const expected = new Set(['macos-arm64', 'windows-x64', 'linux-x64'])
 const artifacts = []
 for (const item of metadata) {
   const target = `${item.platform}-${item.arch}`
+  if (item.verificationOnly)
+    throw new Error(`Cannot publish a verification-only archive: ${target}`)
   if (!expected.delete(target) || item.channel !== channel || item.version !== version
     || item.fileName !== `QuaEngine-Editor-${channel}-${target}.tar.gz`) {
     throw new Error(`Unexpected or duplicate release artifact: ${target}`)

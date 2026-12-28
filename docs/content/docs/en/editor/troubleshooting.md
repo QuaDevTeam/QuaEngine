@@ -8,7 +8,7 @@ order: 12
 
 Run `pnpm install --frozen-lockfile` followed by `pnpm dev:editor` from the repository root so editor dependencies, templates, and the local SDK build cleanly before launch. Launching a stale `dist` folder does not reflect current source.
 
-Verify that Node.js is 22.12+ and pnpm is 12.3.4. On macOS, native embedding build errors usually point to missing Xcode Command Line Tools or the Electron Node-API headers named in the compiler output; running Native game previews also requires Rust/Cargo and system linkers.
+Verify that Node.js is 22.x (≥22.22.2) and pnpm is 12.30.1. On macOS, native embedding build errors usually point to missing Xcode Command Line Tools or the Electron Node-API headers named in the compiler output; running Native game previews also requires Rust/Cargo and system linkers.
 
 ## Installation or downloads stall
 

@@ -10,7 +10,7 @@ QuaEngine Editor ships on its own release cycle, separate from the engine npm pa
 
 ## Run from source
 
-You need Node.js 22.12+ and pnpm 12.3.4. On macOS, building from source also requires Xcode Command Line Tools and Node-API headers; Native game preview additionally requires Rust and Cargo.
+You need Node.js 22.x (≥22.22.2) and pnpm 12.30.1. On macOS, building from source also requires Xcode Command Line Tools and Node-API headers; Native game preview additionally requires Rust and Cargo.
 
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git

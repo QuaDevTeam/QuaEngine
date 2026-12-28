@@ -1,6 +1,7 @@
 name: PR Checks
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main, develop]
     types: [opened, edited, synchronize, reopened]
@@ -11,6 +12,7 @@ permissions:
 
 jobs:
   pr-metadata:
+    if: github.event_name == 'pull_request'
     name: PR title & hygiene
     runs-on: ubuntu-latest
     steps:
@@ -56,23 +58,7 @@ jobs:
         with:
           submodules: true
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6.0.7
-        with:
-          version: 12.3.4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6.4.0
-        with:
-          node-version: 22.x
-          cache: pnpm
-
-      - name: Install workspace and submodule dependencies
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --dir packages/quaui install --frozen-lockfile
-          pnpm --dir packages/quaaudio install --frozen-lockfile
-          pnpm --dir packages/qualix install --frozen-lockfile
+      - uses: ./.github/actions/setup-workspace
 
       - name: Lint, typecheck, and unit-test create-qua-game
         run: |
@@ -81,5 +67,8 @@ jobs:
           pnpm --filter create-qua-game typecheck
           pnpm --filter create-qua-game exec vitest run
 
+      - name: Install Chromium for the scaffolded game
+        run: pnpm exec playwright install --with-deps chromium
+
       - name: Verify scaffolded visual-novel-vue and plugin boilerplates end to end
-        run: pnpm run verify:create-qua-game
+        run: pnpm run verify:create-qua-game --browser

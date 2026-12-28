@@ -28,6 +28,8 @@ test('channel manifest requires every platform and verifies actual release bytes
     }
     const macPath = join(env.RELEASE_ARTIFACTS_ROOT, 'macos/artifact-metadata.json')
     const macMetadata = JSON.parse(await readFile(macPath, 'utf8'))
+    await writeFile(macPath, JSON.stringify({ ...macMetadata, verificationOnly: true }))
+    await assert.rejects(publish(), /Cannot publish a verification-only archive/u)
     await writeFile(macPath, JSON.stringify({ ...macMetadata, macosSigning: undefined }))
     await assert.rejects(publish(), /macOS publication requires/u)
     await writeFile(macPath, JSON.stringify(macMetadata))

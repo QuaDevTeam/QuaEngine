@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
@@ -29,10 +29,12 @@ export async function collectWorkspace(directory, run = runPnpm) {
   for (const [name, args] of commands) {
     const result = await run(args, resolve(root, directory))
     try {
+      if (!result.stdout.trim())
+        throw new Error(result.stderr || `No response (exit ${result.code})`)
       const data = JSON.parse(result.stdout)
       if (![0, 1].includes(result.code) || !data || Array.isArray(data) || typeof data !== 'object' || data.error)
         throw new Error(data?.error?.message || result.stderr || `Exit ${result.code}`)
-      if (name === 'audit' && (!data.metadata?.vulnerabilities || !data.advisories || typeof data.advisories !== 'object'))
+      if (name === 'audit' && (!data.metadata?.vulnerabilities || !data.advisories || Array.isArray(data.advisories) || typeof data.advisories !== 'object'))
         throw new Error('Missing audit metadata/advisories')
       if (name === 'audit' && ['high', 'critical'].some(level => !Number.isInteger(data.metadata.vulnerabilities[level]) || data.metadata.vulnerabilities[level] < 0))
         throw new Error('Missing or invalid audit severity counts')
@@ -49,8 +51,12 @@ export async function collectWorkspace(directory, run = runPnpm) {
 
 export function summarize(report) {
   const lines = [`# Dependency report`, '', `Generated: ${report.generatedAt}`, '', 'npm registry findings; Cargo and native SDK validation are separate.', '']
+  const summary = ['Workspace | Outdated | High | Critical', '--- | --- | --- | ---']
   let failed = false
   for (const workspace of report.workspaces) {
+    const counts = workspace.audit.data?.metadata.vulnerabilities
+    const outdated = workspace.outdated.data && Object.keys(workspace.outdated.data).length
+    summary.push(`${workspace.directory} | ${outdated ?? 'failed'} | ${counts?.high ?? 'failed'} | ${counts?.critical ?? 'failed'}`)
     lines.push(`## ${workspace.directory}`, '')
     for (const name of ['outdated', 'audit']) {
       if (workspace[name].error) {
@@ -67,7 +73,6 @@ export function summarize(report) {
     }
     if (workspace.audit.data) {
       const data = workspace.audit.data
-      const counts = data.metadata.vulnerabilities
       failed ||= counts.high > 0 || counts.critical > 0
       lines.push(`Audit: ${JSON.stringify(counts)}`, '')
       const advisories = Object.values(data.advisories)
@@ -79,7 +84,7 @@ export function summarize(report) {
       lines.push('')
     }
   }
-  return { markdown: `${lines.join('\n')}\n`, failed }
+  return { markdown: `${lines.join('\n')}\n`, summary: `${summary.join('\n')}\n`, failed }
 }
 
 async function main() {
@@ -88,11 +93,14 @@ async function main() {
     process.stdout.write(`Checking dependencies: ${directory}\n`)
     report.workspaces.push(await collectWorkspace(directory))
   }
-  const { markdown, failed } = summarize(report)
+  const { markdown, summary, failed } = summarize(report)
   const output = resolve(root, '.local/dependencies')
   await mkdir(output, { recursive: true })
   await writeFile(resolve(output, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
   await writeFile(resolve(output, 'report.md'), markdown)
+  process.stdout.write(summary)
+  if (process.env.GITHUB_STEP_SUMMARY)
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, summary)
   process.stdout.write(`Reports: ${output}/report.{json,md}\n`)
   process.stdout.write(`${failed ? 'Dependency checks failed: high/critical advisories or incomplete registry checks.' : 'No high/critical npm advisories. Review updates and lower-severity findings in the report.'}\n`)
   process.exitCode = failed ? 1 : 0

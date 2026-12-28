@@ -5,6 +5,11 @@ on:
     tags: ['editor-v*', 'editor-beta-v*']
   workflow_dispatch:
     inputs:
+      dry_run:
+        description: Build and test disposable archives without credentials, uploads or publication
+        type: boolean
+        required: true
+        default: true
       channel:
         description: Release channel
         required: true
@@ -28,11 +33,13 @@ jobs:
       channel: ${{ steps.identity.outputs.channel }}
       version: ${{ steps.identity.outputs.version }}
       tag: ${{ steps.identity.outputs.tag }}
+      publish: ${{ steps.identity.outputs.publish }}
     steps:
       - id: identity
         env:
           INPUT_CHANNEL: ${{ inputs.channel }}
           INPUT_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
         shell: bash
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
@@ -47,12 +54,22 @@ jobs:
           fi
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 1
           if [ "$channel" = stable ]; then tag="editor-v$version"; else tag="editor-beta-v$version"; fi
-          echo "channel=$channel" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          publish=false
+          if [[ "$GITHUB_EVENT_NAME" == push || "$DRY_RUN" == false ]]; then publish=true; fi
+          {
+            echo "channel=$channel"
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
 
   build:
     needs: identity
+    env:
+      QUA_EDITOR_CHANNEL: ${{ needs.identity.outputs.channel }}
+      QUA_EDITOR_VERSION: ${{ needs.identity.outputs.version }}
+      QUA_EDITOR_TARGET: ${{ matrix.platform }}
+      QUA_EDITOR_ARCH: ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
@@ -66,12 +83,9 @@ jobs:
       - uses: actions/checkout@v6.0.2
         with:
           submodules: true
-      - uses: pnpm/action-setup@v6.0.7
-        with: {version: 12.3.4, standalone: true}
-      - uses: actions/setup-node@v6.4.0
-        with: {node-version: 22.x, cache: pnpm}
+      - uses: ./.github/actions/setup-workspace
       - name: Validate Apple signing and notarization configuration
-        if: matrix.platform == 'macos'
+        if: matrix.platform == 'macos' && needs.identity.outputs.publish == 'true'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE || secrets.CSC_LINK }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD || secrets.CSC_KEY_PASSWORD }}
@@ -84,13 +98,13 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
         run: node packages/editor/release/prepare-macos-signing.mjs --preflight
       - name: Import Developer ID certificate into the temporary CI keychain
-        if: matrix.platform == 'macos'
+        if: matrix.platform == 'macos' && needs.identity.outputs.publish == 'true'
         uses: apple-actions/import-codesign-certs@v3
         with:
           p12-file-base64: ${{ secrets.APPLE_CERTIFICATE || secrets.CSC_LINK }}
           p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD || secrets.CSC_KEY_PASSWORD }}
       - name: Validate identity and store notarization credentials
-        if: matrix.platform == 'macos'
+        if: matrix.platform == 'macos' && needs.identity.outputs.publish == 'true'
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -100,17 +114,16 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
         run: node packages/editor/release/prepare-macos-signing.mjs
-      - run: pnpm install --frozen-lockfile
       - run: pnpm --dir packages/editor/release install --frozen-lockfile
       - name: Test release contracts and signing policy
         if: matrix.platform == 'macos'
         run: node --test packages/editor/release/*.test.mjs
+      - name: Build and inspect a disposable archive
+        if: needs.identity.outputs.publish != 'true'
+        run: node packages/editor/release/build.mjs --dry-run
       - name: Build and package editor independently
+        if: needs.identity.outputs.publish == 'true'
         env:
-          QUA_EDITOR_CHANNEL: ${{ needs.identity.outputs.channel }}
-          QUA_EDITOR_VERSION: ${{ needs.identity.outputs.version }}
-          QUA_EDITOR_TARGET: ${{ matrix.platform }}
-          QUA_EDITOR_ARCH: ${{ matrix.arch }}
           QUA_EDITOR_REQUIRE_SIGNING: '1'
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -121,36 +134,42 @@ jobs:
       - name: Smoke test the actual packaged application
         if: matrix.platform == 'macos'
         env:
-          CHANNEL: ${{ needs.identity.outputs.channel }}
-          VERSION: ${{ needs.identity.outputs.version }}
-          PLATFORM: ${{ matrix.platform }}
-          ARCH: ${{ matrix.arch }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          PUBLISH: ${{ needs.identity.outputs.publish }}
+          APPLE_SIGNING_IDENTITY: ${{ needs.identity.outputs.publish == 'true' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_TEAM_ID: ${{ needs.identity.outputs.publish == 'true' && secrets.APPLE_TEAM_ID || '' }}
         shell: bash
         run: |
-          artifact="packages/editor/electron/dist/release/$CHANNEL/$VERSION/QuaEngine-Editor-$CHANNEL-$PLATFORM-$ARCH.tar.gz"
+          output=release
+          args=()
+          if [[ "$PUBLISH" != true ]]; then
+            output=release-staging/check
+            args+=(--dry-run)
+            echo "Disposable macOS package. Developer ID signing, notarization and publication were not requested." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          artifact="packages/editor/electron/dist/$output/$QUA_EDITOR_CHANNEL/$QUA_EDITOR_VERSION/QuaEngine-Editor-$QUA_EDITOR_CHANNEL-$QUA_EDITOR_TARGET-$QUA_EDITOR_ARCH.tar.gz"
           node packages/editor/electron/scripts/network-smoke.mjs
           node packages/editor/electron/scripts/update-smoke.mjs
           node packages/editor/electron/scripts/packaged-smoke.mjs "$artifact"
-          node packages/editor/electron/scripts/packaged-update-smoke.mjs "$artifact"
+          node packages/editor/electron/scripts/packaged-update-smoke.mjs "$artifact" "${args[@]}"
       - name: Record deferred platform tests
         if: matrix.platform != 'macos'
         shell: bash
         run: echo "${{ matrix.platform }} builds and artifact integrity checks remain enabled; platform tests are temporarily skipped." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
+        if: needs.identity.outputs.publish == 'true'
         with:
           name: editor-${{ matrix.platform }}-${{ matrix.arch }}
           path: packages/editor/electron/dist/release/${{ needs.identity.outputs.channel }}/${{ needs.identity.outputs.version }}
           if-no-files-found: error
       - name: Remove temporary signing and notarization credentials
-        if: always() && matrix.platform == 'macos'
+        if: always() && matrix.platform == 'macos' && needs.identity.outputs.publish == 'true'
         shell: bash
         run: |
           keychain="$HOME/Library/Keychains/signing_temp.keychain-db"
           if [ -f "$keychain" ]; then security delete-keychain "$keychain"; fi
 
   publish:
+    if: needs.identity.outputs.publish == 'true'
     needs: [identity, build]
     runs-on: ubuntu-24.04
     permissions: {contents: write}

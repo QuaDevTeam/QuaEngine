@@ -12,7 +12,7 @@ This section is available in both English and Chinese. Use the language switcher
 
 ## Start the editor
 
-With Node.js 22.12+ and pnpm 12.3.4 installed, run from the repository root:
+With Node.js 22.x (≥22.22.2) and pnpm 12.30.1 installed, run from the repository root:
 
 ```bash
 pnpm install --frozen-lockfile

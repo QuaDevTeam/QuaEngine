@@ -9,6 +9,7 @@ on:
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - '.github/workflows/editor-e2e.yml'
+      - '.github/actions/setup-workspace/**'
   workflow_dispatch:
     inputs:
       native:
@@ -27,17 +28,18 @@ jobs:
       - uses: actions/checkout@v6.0.2
         with:
           submodules: true
-      - uses: pnpm/action-setup@v6.0.7
-        with:
-          version: 12.3.4
-          standalone: true
-      - uses: actions/setup-node@v6.4.0
-        with:
-          node-version: 22.x
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-workspace
+      - name: Prepare FFmpeg for voice effect previews and processing
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            brew install ffmpeg@9
+            echo "$(brew --prefix ffmpeg@9)/bin" >> "$GITHUB_PATH"
+          fi
       - uses: ./.github/actions/hermes-sdk
         if: ${{ inputs.native }}
+      - name: Build the Native window before the preview timeout starts
+        if: ${{ inputs.native }}
+        run: cargo build --locked --manifest-path packages/native/Cargo.toml -p quajs_native_app --features native-window,native-audio-rodio,hermes-aot
       - name: Run the Electron scenarios with renderer coverage
         env:
           INCLUDE_NATIVE: ${{ inputs.native || false }}

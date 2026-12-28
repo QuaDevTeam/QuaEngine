@@ -44,6 +44,12 @@ interface WorkspacePackage {
   packageJson: PackageJson
 }
 
+interface PublishResult {
+  name: string
+  version: string
+  status: 'published' | 'dry-run' | 'validated existing tarball' | 'skipped'
+}
+
 interface CliOptions {
   command: string
   positionals: string[]
@@ -408,17 +414,14 @@ function publishNpm(cli: CliOptions): void {
   console.log(`Registry: ${registry}`)
   console.log(`Dist tag: ${tag}`)
   console.log(`Trusted Publisher (OIDC): ${trustedPublisher ? 'enabled' : 'disabled'}`)
-  console.log(`Provenance: ${provenance ? 'enabled' : 'disabled'}`)
+  console.log(`Provenance: ${provenance && !dryRun ? 'enabled' : 'disabled'}`)
 
   if (trustedPublisher && !dryRun) {
     assertMinimumNpmVersion(MIN_TRUSTED_PUBLISHER_NPM_VERSION)
   }
 
-  if (build && !dryRun) {
+  if (build) {
     buildPackages(packages)
-  }
-  else if (build) {
-    console.log('Dry run: skipping build. Pass --no-build to silence this message.')
   }
 
   const publishEnv: NodeJS.ProcessEnv = { ...process.env }
@@ -430,32 +433,14 @@ function publishNpm(cli: CliOptions): void {
   }
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qua-npm-publish-'))
-  const results: Array<{ name: string, version: string, status: 'published' | 'dry-run' | 'skipped' }> = []
+  const results: PublishResult[] = []
 
   try {
     for (const pkg of packages) {
-      if (skipExisting && isVersionPublished(pkg.name, pkg.version, registry, publishEnv)) {
+      const existing = skipExisting && isVersionPublished(pkg.name, pkg.version, registry, publishEnv)
+      if (existing && !dryRun) {
         console.log(`SKIP ${pkg.name}@${pkg.version} (already published on ${registry})`)
         results.push({ name: pkg.name, version: pkg.version, status: 'skipped' })
-        continue
-      }
-
-      if (dryRun) {
-        const packOut = runCommand('pnpm', [
-          '-C',
-          pkg.path,
-          'pack',
-          '--json',
-          '--pack-destination',
-          tempDir,
-        ], { cwd: repoRoot, capture: true, silent: true })
-        const packed = parseJsonOutput<{ filename: string }>(packOut)
-        const publishArgs = ['publish', packed.filename, '--registry', registry, '--tag', tag, '--access', access, '--dry-run']
-        if (provenance && process.env.GITHUB_ACTIONS === 'true') {
-          publishArgs.push('--provenance')
-        }
-        runCommand('npm', publishArgs, { cwd: repoRoot, env: publishEnv })
-        results.push({ name: pkg.name, version: pkg.version, status: 'dry-run' })
         continue
       }
 
@@ -467,13 +452,26 @@ function publishNpm(cli: CliOptions): void {
         '--pack-destination',
         tempDir,
       ], { cwd: repoRoot, capture: true })
-      const packed = parseJsonOutput<{ filename: string }>(packOut)
+      const packed = parseJsonOutput<{ filename: string, name: string, version: string }>(packOut)
+      if (packed.name !== pkg.name || packed.version !== pkg.version || path.dirname(packed.filename) !== tempDir || !fs.statSync(packed.filename).isFile())
+        throw new Error(`Unexpected tarball for ${pkg.name}@${pkg.version}`)
+
+      // npm publish --dry-run rejects immutable versions before it validates the archive.
+      // Ask npm to inspect the newly built tarball even when a real release would skip it.
+      if (existing) {
+        runCommand('npm', ['pack', packed.filename, '--dry-run', '--ignore-scripts'], { cwd: repoRoot, env: publishEnv })
+        results.push({ name: pkg.name, version: pkg.version, status: 'validated existing tarball' })
+        continue
+      }
       const publishArgs = ['publish', packed.filename, '--registry', registry, '--tag', tag, '--access', access]
-      if (provenance) {
+      if (dryRun) {
+        publishArgs.push('--dry-run')
+      }
+      else if (provenance) {
         publishArgs.push('--provenance')
       }
       runCommand('npm', publishArgs, { cwd: repoRoot, env: publishEnv })
-      results.push({ name: pkg.name, version: pkg.version, status: 'published' })
+      results.push({ name: pkg.name, version: pkg.version, status: dryRun ? 'dry-run' : 'published' })
     }
   }
   finally {
@@ -513,7 +511,7 @@ function isVersionPublished(name: string, version: string, registry: string, env
 }
 
 function writePublishStepSummary(
-  results: Array<{ name: string, version: string, status: 'published' | 'dry-run' | 'skipped' }>,
+  results: PublishResult[],
   registry: string,
   tag: string,
   dryRun: boolean,
@@ -1197,7 +1195,7 @@ Local publish examples:
 Shared options:
   --filter, -f <pattern>       Include package name/path patterns. Repeat or comma-separate.
   --exclude, -x <pattern>      Exclude package name/path patterns. Repeat or comma-separate.
-  --dry-run                    Print intended work without writing or publishing.
+  --dry-run                    Preview changes. For publish, build and validate every selected tarball without publishing.
 
 Bump options:
   --to <version>               Exact target version, alternative to positional version.

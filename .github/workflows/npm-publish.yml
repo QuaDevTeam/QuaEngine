@@ -70,12 +70,18 @@ jobs:
             scope="$INPUT_SCOPE"
             filter="$INPUT_FILTER"
             tag="$INPUT_TAG"
-            dry_run="$INPUT_DRY_RUN"
+            dry_run="${INPUT_DRY_RUN:-true}"
+            if [[ "$filter" == *$'\n'* || "$filter" == *$'\r'* ]]; then
+              echo "Package filters must be a single line." >&2
+              exit 1
+            fi
             expected_version=""
-            if [ "$scope" = "create-qua-game" ]; then
+            if [ "$scope" = "all" ]; then
+              filter=""
+            elif [ "$scope" = "create-qua-game" ]; then
               filter="create-qua-game"
-            elif [ "$scope" = "custom" ] && [ -z "$filter" ]; then
-              echo "Custom scope requires a non-empty filter input." >&2
+            elif [[ "$scope" != custom || ! "$filter" =~ [^,[:space:]] || "$filter" == -* ]]; then
+              echo "Custom scope requires a non-empty package filter." >&2
               exit 1
             fi
           elif [[ "$GITHUB_REF_NAME" == create-qua-game-v* ]]; then
@@ -124,23 +130,10 @@ jobs:
         with:
           submodules: true
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6.0.7
-        with:
-          version: 12.3.4
+      - uses: ./.github/actions/setup-workspace
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6.4.0
-        with:
-          node-version: 22.x
-          cache: pnpm
-
-      - name: Install workspace and submodule dependencies
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --dir packages/quaui install --frozen-lockfile
-          pnpm --dir packages/quaaudio install --frozen-lockfile
-          pnpm --dir packages/qualix install --frozen-lockfile
+      - name: Check publish and dry-run behavior without registry access
+        run: node --test scripts/npm-packages.test.mjs
 
       - name: Verify tag version matches package manifests
         if: needs.plan.outputs.expected_version != ''
@@ -186,19 +179,7 @@ jobs:
         with:
           submodules: true
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6.0.7
-        with:
-          version: 12.3.4
-
-      # Intentionally omit registry-url so actions/setup-node does not inject a
-      # static NODE_AUTH_TOKEN header that would override npm OIDC Trusted Publishing.
-      - name: Setup Node.js
-        uses: actions/setup-node@v6.4.0
-        with:
-          node-version: 22.x
-          cache: pnpm
-
+      - uses: ./.github/actions/setup-workspace
       - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
         run: |
           current="$(npm --version)"
@@ -208,16 +189,9 @@ jobs:
             const ok = a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1)));
             process.exit(ok ? 0 : 1);
           ' "$current"; then
-            npm install -g npm@latest
+            npm install -g npm@12.2.3
             echo "Upgraded npm to $(npm --version)"
           fi
-
-      - name: Install workspace and submodule dependencies
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --dir packages/quaui install --frozen-lockfile
-          pnpm --dir packages/quaaudio install --frozen-lockfile
-          pnpm --dir packages/qualix install --frozen-lockfile
 
       - name: Verify npm Trusted Publishers
         if: inputs.verify_oidc
@@ -226,7 +200,7 @@ jobs:
         run: |
           args=(list --npm-only --json)
           if [ -n "$FILTER" ]; then
-            args+=(--filter "$FILTER")
+            args+=(--filter="$FILTER")
           fi
           node --experimental-strip-types scripts/npm-packages.ts "${args[@]}" > "$RUNNER_TEMP/npm-publish-packages.json"
           node --input-type=module <<'JS'
@@ -264,9 +238,9 @@ jobs:
         run: |
           args=(publish --trusted-publisher --tag "$DIST_TAG")
           if [ -n "$FILTER" ]; then
-            args+=(--filter "$FILTER")
+            args+=(--filter="$FILTER")
           fi
-          if [ "$DRY_RUN" = "true" ]; then
+          if [ "$DRY_RUN" != "false" ]; then
             args+=(--dry-run --no-provenance)
           fi
           node --experimental-strip-types scripts/npm-packages.ts "${args[@]}"

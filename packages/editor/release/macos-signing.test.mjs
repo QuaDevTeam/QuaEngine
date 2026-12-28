@@ -10,6 +10,14 @@ import { promisify } from 'node:util'
 import { appleIdentity, electronSigningOptions, macSigningConfiguration, notarizationMode } from './macos-signing.mjs'
 
 const identity = { APPLE_SIGNING_IDENTITY: 'Developer ID Application: Example (ABCD123456)', APPLE_TEAM_ID: 'ABCD123456' }
+test('only an explicit manual branch preview can build an unsigned CI test archive', () => {
+  const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF_TYPE: 'branch' }
+  assert.equal(macSigningConfiguration(env, 'darwin', true), undefined)
+  assert.throws(() => macSigningConfiguration(env, 'darwin'), /Developer ID/u)
+  for (const override of [{ GITHUB_EVENT_NAME: 'push' }, { GITHUB_REF_TYPE: 'tag' }, { QUA_EDITOR_REQUIRE_SIGNING: '1' }, identity])
+    assert.throws(() => macSigningConfiguration({ ...env, ...override }, 'darwin', true), /Unsigned packaging checks/u)
+})
+
 test('CI macOS builds require Developer ID, a matching team, and a prepared notary profile', async () => {
   assert.equal(macSigningConfiguration({}, 'darwin'), undefined)
   assert.equal(macSigningConfiguration({ GITHUB_ACTIONS: 'true' }, 'win32'), undefined)

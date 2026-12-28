@@ -6,7 +6,7 @@ order: 4
 
 ## 锁定版本与定期排查
 
-QuaEngine 包含四个独立的 pnpm 工作区：主仓库、`packages/quaui`（独立 Git 子模块）、`docs` 和 `packages/editor/release`；另外还有四个 Rust 锁文件：`packages/native/Cargo.lock`、`packages/platform/godot-host/runtime/Cargo.lock`、`packages/platform/unity-host/runtime/Cargo.lock` 与 `packages/platform/scene-runtime/native/Cargo.lock`。Hermes 的版本单独固定在 `packages/native/crates/quajs_hermes/aot-hermes.json` 中。只更新根目录锁文件不会覆盖其余工作区和原生依赖。根目录 `pnpm-workspace.yaml` 的 catalog 负责管理共享版本，升级时还需同步检查各包的 `peerDependencies`、脚手架模板、Demo、CI 与文档。首次克隆仓库进行并行检查或 Native/Editor 构建前，请先执行 `pnpm --dir packages/quaui install --frozen-lockfile`。
+QuaEngine 主仓库维护三份 pnpm 锁文件，分别位于根目录、`docs` 和 `packages/editor/release`。QuaUI、QuaAudio、QuaLix 三个 Git 子模块各自维护锁文件和 pnpm 版本。并行检查前，在对应目录使用 `--frozen-lockfile` 安装依赖。升级根目录 `pnpm-workspace.yaml` 的共享版本时，同步检查 peer 依赖、脚手架模板和 Demo。
 
 在仓库根目录执行：
 
@@ -15,9 +15,9 @@ pnpm deps:test
 pnpm deps:report
 ```
 
-检查报告会写入被 Git 忽略的 `.local/dependencies/report.json` 与 `report.md`，记录仓库内三个工作区（根目录、`docs` 与 `packages/editor/release`）的已装版本、最新版本、弃用标记，以及 `npm audit` 安全公告与影响路径（`packages/quaui` 作为独立子模块单独检查）。只有遇到 `high`/`critical` 级别公告或查询失败时命令才会返回退出码 1，仅有新版本发布不会导致失败。报告范围包含开发工具链依赖，因此公告条目数不直接等同于可被攻击的产品漏洞数，需要结合实际调用链判断；此外，`npm audit` 不覆盖 Rust、系统 SDK、FFmpeg 或原生二进制的供应链。
+检查报告会写入被 Git 忽略的 `.local/dependencies/report.json` 与 `report.md`，记录仓库内三个工作区（根目录、`docs` 与 `packages/editor/release`）的已装版本、最新版本、弃用标记，以及 `npm audit` 安全公告与影响路径（子模块的独立锁文件由各自仓库检查）。只有遇到 `high`/`critical` 级别公告或查询失败时命令才会返回退出码 1，仅有新版本发布不会导致失败。报告范围包含开发工具链依赖，因此公告条目数不直接等同于可被攻击的产品漏洞数，需要结合实际调用链判断；此外，`npm audit` 不覆盖 Rust、系统 SDK、FFmpeg 或原生二进制的供应链。
 
-`.github/workflows/dependencies.yml` 会在每周一 09:00（新加坡时间）自动跑同一套检查，并用固定版本的 `cargo-audit` 审计四个 Cargo 锁文件后上传报告，平时也可以手动触发。npm 审计阶段只做只读查询，不跑安装脚本也不会自动改代码（工作流合并进远端默认分支后定时触发才会生效）。
+**Dependency health** 在相关文件推送到 `main`、`develop` 或发起 PR 时运行，也支持手动运行和每周一 09:00（新加坡时间）的定期检查。pnpm 检查无需安装依赖。Rust 检查使用固定版本的 `cargo-audit`，覆盖 Native、自定义效果基准、共享场景虚拟机、Godot 和 Unity 的五份锁文件。检查失败也会上传相应报告。Hermes SDK 单独锁定在 `packages/native/crates/quajs_hermes/aot-hermes.json`。
 
 `renovate.json` 配置了针对 npm/pnpm catalog、Cargo 与 GitHub Actions 的更新策略，把 Vitest、React、Tailwind 和 svedocs 的关联包编为同一组且不自动合并（如果尚未在仓库启用 Renovate 应用，仅凭配置文件不会自动产生 PR，具体选项见 [Renovate 官方文档](https://docs.renovatebot.com/configuration-options/)）。脚手架模板目录已配置跳过自动更新，随对应版本升级时手工同步；像 Godot、rquickjs、Electron 这类紧耦合或 0.x 预发布 API 仍需人工单独评估。
 
@@ -41,7 +41,7 @@ pnpm deps:report
 | `wgpu` / 字体 / 媒体编解码 | Rust 锁定构建、GPU/字体/媒体专项夹具与真实窗口呈现；数值检查不能代替实际视觉和听音验收 |
 | 文档站依赖 | `docs check`、Markdown 测试、静态构建、smoke 与 SEO；升级 svedocs 后额外检查侧栏滚动与浏览器历史导航 |
 
-Rust 依赖更新请在对应的四个 Cargo 工作区里分别操作：先通过 `cargo metadata --locked` 或 `cargo tree` 看清依赖树，需要更新时用 `cargo update -p <crate>` 定向更新，再跑对应的 Cargo 测试与平台门禁，并用 `cargo audit` 检查四个锁文件（npm 报告不包含 Rust 漏洞）。系统级工具和 SDK 的版本、来源及许可信息请另外记录在交付文档里。
+Rust 依赖更新请在对应的五个 Cargo 工作区里分别操作：先通过 `cargo metadata --locked` 或 `cargo tree` 看清依赖树，需要更新时用 `cargo update -p <crate>` 定向更新，再跑对应的 Cargo 测试与平台门禁，并用 `cargo audit` 检查五个锁文件（npm 报告不包含 Rust 漏洞）。系统级工具和 SDK 的版本、来源及许可信息请另外记录在交付文档里。
 
 ## 2026-11-14 维护批次记录
 

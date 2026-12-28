@@ -255,15 +255,17 @@ Source Control 采用 VS Code 风格的紧凑布局：分支入口与刷新、�
 
 ## 验证
 
-在仓库根目录运行 `pnpm run test:editor:e2e`，构建 Editor 和 Demo 依赖，并按顺序测试实际 Electron 窗口。macOS 原生全屏和窗口合成截图需要已解锁的图形会话。每次执行都有独立的 `.codex-tmp/editor-e2e/run-*/results.json`，记录每个场景的耗时、结果和日志路径。单个场景失败后会继续检查其他场景，命令最终返回非零状态。
+先确保 PATH 中有 FFmpeg，供 `authoring/voice-effects` 验证试听和录音处理。在仓库根目录运行 `pnpm run test:editor:e2e`，构建 Editor 和 Demo 依赖，并按顺序测试实际 Electron 窗口。macOS 原生全屏和窗口合成截图需要已解锁的图形会话。每次执行都有独立的 `.codex-tmp/editor-e2e/run-*/results.json`，记录每个场景的耗时、结果和日志路径。单个场景失败后会继续检查其他场景，命令最终返回非零状态。
 
 | 分组 | 覆盖的操作 |
 | --- | --- |
-| `workbench` | 空项目、窗口、主题、布局、文件导航、键盘焦点、搜索、外部修改和草稿保存 |
+| `workbench` | 空项目、窗口、主题、布局、文件导航、模型素材预览、键盘焦点、搜索、外部修改和草稿保存 |
 | `authoring` | 大纲、语言服务、修饰器、角色和动画面板、嵌入式写作及回写 |
 | `tools` | 终端、Git、插件管理、新建项目、更新和生产打包的取消、恢复与产物校验 |
 | `preview` | Web 预览、弹出与停靠、热更新、场景调试、存储、Inspector 和性能采样 |
 | `native` | macOS Native 预览、实际嵌入表面与跨窗口交互，使用本机 Rust 和 Xcode 工具链 |
+
+macOS 的 `native` 组在每次测试的独立目录中复用 QuaLix 编码结果。输入内容、文件扩展名或编码选项变动后重新编码。失败的编码不会写入缓存。每次重载仍会重新打包 QPK，正式构建不读取测试缓存。
 
 默认执行前四组。指定分组可运行 `pnpm run test:editor:e2e workbench authoring` 或 `pnpm run test:editor:e2e native`。已构建时可以直接运行 `node packages/editor/electron/scripts/e2e.mjs <分组>`。发行归档的安装和更新测试由 Editor 发布流程负责。
 
@@ -290,6 +292,7 @@ node packages/editor/electron/scripts/window-smoke.mjs
 node packages/editor/electron/scripts/explorer-smoke.mjs
 node packages/editor/electron/scripts/workspace-smoke.mjs
 node packages/editor/electron/scripts/workbench-smoke.mjs
+node packages/editor/electron/scripts/model-assets-smoke.mjs
 node packages/editor/electron/scripts/authoring-smoke.mjs
 node packages/editor/electron/scripts/check-project.mjs demo
 ```
@@ -303,6 +306,8 @@ Tabs smoke 使用临时项目验证多文档草稿与撤销隔离、全部保存
 Git smoke 使用临时仓库验证 diff、暂存与取消暂存、仅提交暂存区、保存/保留草稿/取消切换、覆盖修改的警告和目录树操作。包含目标分支改动同一磁盘文件后草稿仍保留、保存版本冲突保护继续生效的检查；截图在 `.codex-tmp/editor-git-smoke/`。自动 Git 刷新仅在窗口获得焦点时运行。
 
 Workspace smoke 使用临时项目验证补全接受与保存、悬浮说明、同文件与跨文件 F12、格式化、外部刷新、冲突比较与版本校验、文件删除、故事节点增删/重命名和项目切换监听释放。差异截图在 `.codex-tmp/editor-workspace-smoke/`；不会编辑 Demo 源文件。
+
+`workbench/model-assets` 使用临时元数据、二进制文件头和纯色贴图，验证 Live2D 元数据、Spine 图集区域选择、独立预览窗口和本地访问限制。模型预览上限为 64 MiB。普通 JSON 仅在同目录下有同名的 `.atlas`、`.skel` 或 `.moc3` 时才作为模型素材。此测试无需第三方模型 SDK，也不验证运行时动画。
 
 Workbench smoke 使用 1200 多个临时文件，验证目录树与网格虚拟化、键盘导航、搜索与 Unicode 定位、缩略图实际解码、媒体 Range 请求与播放清理、无覆盖导入、面板尺寸和项目切换后的媒体访问失效。截图和打开耗时样本在 `.codex-tmp/editor-workbench-smoke/`。
 

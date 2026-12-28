@@ -1,0 +1,2 @@
+# pnpm parses these as unified diffs, including on Windows checkouts.
+patches/*.patch text eol=lf

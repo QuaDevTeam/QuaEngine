@@ -19,8 +19,6 @@ jobs:
         with:
           submodules: true
       - uses: pnpm/action-setup@v6.0.7
-        with:
-          version: 12.3.4
       - uses: actions/setup-node@v6.4.0
         with:
           node-version: 22.x
@@ -31,6 +29,7 @@ jobs:
       - run: pnpm --dir docs run check
       - run: pnpm --dir docs run test:markdown
       - run: pnpm --dir docs run build
+      - run: pnpm --dir docs run deploy:check
       - name: Browser smoke
         working-directory: docs
         run: |
@@ -39,6 +38,7 @@ jobs:
           node scripts/smoke.mjs
           node scripts/seo-smoke.mjs
           node scripts/sidebar-smoke.mjs
+          node scripts/editor-smoke.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: quaengine-docs
