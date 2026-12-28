@@ -1073,6 +1073,7 @@ describe('@quajs/renderer-web', () => {
   })
 
   it('renders optional native DOM dialogue avatars from projected assets', async () => {
+    vi.useFakeTimers()
     const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:dialogue-avatar')
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     const assets = await createImageAssets(['alice-avatar.png'])
@@ -1096,7 +1097,7 @@ describe('@quajs/renderer-web', () => {
     })
 
     await renderer.mount()
-    await flushDom()
+    await vi.advanceTimersByTimeAsync(0)
 
     const avatar = root.querySelector<HTMLImageElement>('.qua-dialogue-avatar')
     expect(avatar?.getAttribute('src')).toBe('blob:dialogue-avatar')
@@ -1104,10 +1105,14 @@ describe('@quajs/renderer-web', () => {
     expect(avatar?.dataset.dialogueAvatarType).toBe('images')
     expect(root.querySelector('.qua-dialogue-text')?.textContent).toBe('Line')
 
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(revoke).not.toHaveBeenCalled()
     await renderer.unmount()
     await assets.cleanup()
-    expect(create).toHaveBeenCalled()
-    revoke.mockRestore()
+    // Finish the deferred release before another test takes over the global URL spy.
+    await vi.advanceTimersByTimeAsync(250)
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:dialogue-avatar')
+    expect(getWebAssetMemoryStats(assets).idleUrls).toBe(0)
   })
 
   it('keeps hidden native DOM characters mounted for their exit transition', async () => {
