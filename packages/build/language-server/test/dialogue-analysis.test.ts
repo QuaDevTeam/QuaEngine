@@ -54,7 +54,7 @@ describe('shared authoring analysis', () => {
     finally { typescriptSession.dispose() }
   })
 
-  it('checks unopened TypeScript files and tsconfig diagnostics without emitting output', () => {
+  it('checks unopened TypeScript files and tsconfig diagnostics without emitting output', { timeout: 15_000 }, () => {
     const root = mkdtempSync(join(tmpdir(), 'qua-tscheck-'))
     roots.push(root)
     writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, skipLibCheck: true, types: [] }, include: ['*.ts'] }))

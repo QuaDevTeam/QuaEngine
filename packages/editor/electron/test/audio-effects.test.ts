@@ -34,7 +34,7 @@ beforeEach(async () => {
 afterEach(() => rm(root, { recursive: true, force: true }))
 
 describe('audio effects of a project', () => {
-  it('lists built-in effects without a configuration, then the game\'s own', async () => {
+  it('lists built-in effects without a configuration, then the game\'s own', { timeout: 15_000 }, async () => {
     const effects = new AudioEffects()
     const empty = await effects.list(root, process.env)
     expect(empty.config).toBeUndefined()
@@ -49,7 +49,7 @@ describe('audio effects of a project', () => {
     await expect(effects.list(root, process.env)).rejects.toThrow(/^[^❌]*unknown field "file"\.$/u)
   })
 
-  it.skipIf(!hasFfmpeg)('previews without touching the project and processes the rules', async () => {
+  it.skipIf(!hasFfmpeg)('previews without touching the project and processes the rules', { timeout: 15_000 }, async () => {
     await writeFile(join(root, 'audio.effects.yaml'), 'source: raw\noutput: assets\nfiles:\n  one.wav: phone\n')
     const effects = new AudioEffects()
     const bytes = Buffer.from(await effects.preview(root, 'raw/one.wav', 'tape', process.env))

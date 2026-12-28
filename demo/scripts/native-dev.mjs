@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync, watch } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, watch } from 'node:fs'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -334,7 +334,9 @@ function cargoArgs() {
     'run',
     '--quiet',
     '--manifest-path',
-    'packages/native/Cargo.toml',
+    // Smoke projects link packages/ into a fresh directory for each scenario.
+    // Keep Cargo's package IDs identical to the prebuilt host's IDs.
+    realpathSync(resolve(REPO_ROOT, 'packages/native/Cargo.toml')),
     '-p',
     'quajs_native_app',
     '--features',

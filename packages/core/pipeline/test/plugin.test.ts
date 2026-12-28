@@ -276,21 +276,28 @@ describe('plugin and transport', () => {
 
     it('delivers events that plugins emit during their own async setup', async () => {
       const received: string[] = []
-      const createPlugin = (name: string, delay: number) => new (class extends Plugin {
+      let releaseFirst!: () => void
+      const firstReady = new Promise<void>((resolve) => {
+        releaseFirst = resolve
+      })
+      const createPlugin = (name: string, ready: Promise<void>) => new (class extends Plugin {
         readonly name = name
         pipeline?: Pipeline
         async setup(target: Pipeline) {
           this.pipeline = target
-          await new Promise(resolve => setTimeout(resolve, delay))
+          await ready
           target.on('ready', context => void received.push(`${name} heard ${context.event.payload}`))
           await target.emit('ready', name)
         }
       })()
-      const first = createPlugin('first', 10)
+      const first = createPlugin('first', firstReady)
       pipeline.use(first)
-      pipeline.use(createPlugin('second', 0))
+      pipeline.use(createPlugin('second', Promise.resolve()))
 
-      await pipeline.emit('ready', 'host')
+      // Queue the second listener before the first, with the host waiting on both.
+      const host = pipeline.emit('ready', 'host')
+      releaseFirst()
+      await host
       await first.pipeline!.emit('ready', 'later')
 
       expect(received).toEqual([

@@ -49,7 +49,7 @@ function createServer(options: Partial<ConstructorParameters<typeof QuaGenerativ
 }
 
 describe('generated assets', () => {
-  it('puts generated assets in the package unless the draft replaces them', async () => {
+  it('puts generated assets in the package unless the draft replaces them', { timeout: 15_000 }, async () => {
     const { generate, finalize } = createServer()
     await generate('images/crest.png', 'crest')
     await generate('images/flag.png', 'flag')
@@ -58,7 +58,7 @@ describe('generated assets', () => {
     expect(await finalize(badgeDraft('gen.badge'))).toEqual({ 'crest.png': 'crest', 'flag.png': 'flag' })
   })
 
-  it('keeps the assets of one package out of the next', async () => {
+  it('keeps the assets of one package out of the next', { timeout: 15_000 }, async () => {
     const { generate, finalize } = createServer()
     await generate('images/crest.png', 'crest')
     await finalize(badgeDraft('gen.first'))

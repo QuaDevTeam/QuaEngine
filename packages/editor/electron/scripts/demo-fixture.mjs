@@ -6,7 +6,8 @@ export async function copyDemoFixture(repository, destination, { native = false 
   const demo = join(repository, 'demo')
   await mkdir(destination, { recursive: true })
   destination = await realpath(destination)
-  for (const entry of ['src', 'assets', 'public', 'index.html', 'tsconfig.json', 'qua.project.yaml', 'quack.workspace.ts', 'vite.config.ts'])
+  // Web and native Vite configs both import helpers relative to the project.
+  for (const entry of ['src', 'assets', 'public', 'scripts', 'index.html', 'tsconfig.json', 'qua.project.yaml', 'quack.workspace.ts', 'vite.config.ts'])
     await cp(join(demo, entry), join(destination, entry), { recursive: true })
   await symlink(join(demo, 'node_modules'), join(destination, 'node_modules'), 'dir')
   await cp(join(demo, 'package.json'), join(destination, 'package.json'))
@@ -15,8 +16,7 @@ export async function copyDemoFixture(repository, destination, { native = false 
   // The authored tsconfig resolves JSX sources from the workspace parent.
   await symlink(join(repository, 'packages'), join(dirname(destination), 'packages'), 'dir')
   if (native) {
-    for (const entry of ['scripts', 'vite.native.config.ts'])
-      await cp(join(demo, entry), join(destination, entry), { recursive: true })
+    await cp(join(demo, 'vite.native.config.ts'), join(destination, 'vite.native.config.ts'))
     await symlink(join(repository, 'node_modules'), join(dirname(destination), 'node_modules'), 'dir')
     const manifest = JSON.parse(await readFile(join(destination, 'package.json'), 'utf8'))
     manifest.scripts['dev:native'] = 'node native-smoke.mjs'

@@ -57,6 +57,8 @@ pnpm --filter demo exec vite build --config vite.native.config.ts
 pnpm dev:native
 ```
 
+通过 Editor 在多个临时工程预览 Native 时，`scripts/native-dev.mjs` 使用 `packages/native/Cargo.toml` 的实际路径，让 Cargo 复用同一套宿主构建。每个工程仍在自己的 `dist/native/dev` 目录生成 Hermes 字节码和 QPK。
+
 当前 Web 界面采用统一的暖白纸面与海绿色，设计记录见 [.agents/ui-design.md](.agents/ui-design.md)。界面截图与交互检查可运行 `pnpm --filter demo test:ui`。
 
 Web 故事与 UI 冒烟回归：先运行 `pnpm --filter demo exec vite preview --port 4178`，再运行 `pnpm --filter demo test:story`。需要仓库的 Playwright 和本机 Chrome；可用 `QUA_STORY_URL` 指定预览地址。脚本检查开场推进、刷新读档、标题续读、覆盖确认、回看与不同窗口尺寸；结果位于 `.generated/qa/story/`。此命令不证明全部分支和结局通过。

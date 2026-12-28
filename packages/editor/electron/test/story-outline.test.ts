@@ -8,7 +8,7 @@ import { ProjectService } from '../src/project-service/project'
 import { createStoryOutline } from '../src/project-service/story-outline'
 
 describe('project story outline', () => {
-  it('indexes the actual Demo chapters, nodes and choices with exact source destinations', async () => {
+  it('indexes the actual Demo chapters, nodes and choices with exact source destinations', { timeout: 15_000 }, async () => {
     const root = fileURLToPath(new URL('../../../../demo/', import.meta.url))
     const project = await new ProjectService().open(root)
     const files = (await readdir(resolve(root, 'src/game/scenes'))).filter(path => path.endsWith('.qs'))

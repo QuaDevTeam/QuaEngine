@@ -85,6 +85,18 @@ describe('ordinary source languages', () => {
     expect(await service.format('notes.md', '# Rain\n\n\n\nHello\n')).not.toEqual([])
   })
 
+  it('resolves embedded HTML anchors in Markdown and flags missing targets', async () => {
+    const text = '# Notes\n\n<a href="#notes">Back</a>\n\n<div id="more">More</div>\n\n[More](#more)\n\n<a href="#missing">Broken</a>\n'
+    const { root, service } = await fixture({ 'notes.md': text })
+    expect(await service.define(request('notes.md', text, '#not'))).toContainEqual(expect.objectContaining({
+      path: join(root, 'notes.md'),
+      range: expect.objectContaining({ start: expect.objectContaining({ line: 1 }) }),
+    }))
+    const { diagnostics } = await service.analyze('notes.md', text)
+    expect(diagnostics).toHaveLength(1)
+    expect(diagnostics[0].line).toBe(9)
+  })
+
   it('keeps fast reads and every language request inside the editable project boundary', async () => {
     const { root, service } = await fixture({ 'app.ts': 'const a = 1', 'data.json': '{}' })
     const outside = await realpath(await mkdtemp(join(tmpdir(), 'qua-outside-')))

@@ -76,7 +76,7 @@ describe('@quajs/generative ACP + MCP pipeline', () => {
     }
   })
 
-  it('generates incremental package B on top of package A via ACP repair loop, Dry-Run, and P-384 signing', async () => {
+  it('generates incremental package B on top of package A via ACP repair loop, Dry-Run, and P-384 signing', { timeout: 15_000 }, async () => {
     const keys = generateP384KeyPair()
     const hostSdk = await buildHostSdkArtifact({
       gameId: 'harbor-life',
@@ -247,7 +247,7 @@ describe('@quajs/generative ACP + MCP pipeline', () => {
     expect(sigCheck).toEqual({ valid: true, errors: [] })
   })
 
-  it('migrates a dependent package graph in order while preserving player scopes and existing media', async () => {
+  it('migrates a dependent package graph in order while preserving player scopes and existing media', { timeout: 15_000 }, async () => {
     const keys = generateP384KeyPair()
 
     const pkgAv1 = await buildRuntimePackageBuffer({

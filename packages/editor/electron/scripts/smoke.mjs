@@ -38,7 +38,10 @@ try {
   await page.locator('#document-name').filter({ hasText: 'prologue-arrival.qs' }).waitFor()
   await page.locator('#dialogue-legend').filter({ hasText: 'Mara' }).waitFor({ timeout: 60000 })
   await page.locator('#check-indicator[data-phase="complete"]').waitFor({ timeout: 60000 })
-  assert.equal(await page.locator('#diagnostic-count').evaluate(element => element.classList.contains('has-errors')), false)
+  if (await page.locator('#diagnostic-count').evaluate(element => element.classList.contains('has-errors'))) {
+    await page.locator('#tab-problems').click()
+    assert.fail(`Demo reported project errors: ${await page.locator('#diagnostics').textContent()}`)
+  }
   await sampleMemory('editor')
   process.stdout.write('Editor: project and QuaScript document opened\n')
   await page.locator('#target').selectOption('web')

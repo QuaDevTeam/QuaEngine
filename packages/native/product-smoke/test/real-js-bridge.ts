@@ -288,7 +288,8 @@ function runNativeApp(extraEnv: Record<string, string>): Promise<{ stdout: strin
 
   return new Promise((resolve, reject) => {
     child.on('error', reject)
-    child.on('exit', (code, signal) => {
+    // 'exit' can precede the last stdout/stderr chunk on a fast renderer.
+    child.once('close', (code, signal) => {
       const output = {
         stdout: stdout.join(''),
         stderr: stderr.join(''),

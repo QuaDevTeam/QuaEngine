@@ -25,8 +25,8 @@ try {
     // Hold the real loading task so the editor can inspect it before the game starts.
     const file = join(project, 'src/game/runtime.ts')
     const source = await readFile(file, 'utf8')
-    const task = 'await loading.run(\'明天，请再一次呼唤我\', async (report) => {'
-    assert(source.includes(task))
+    const task = 'await loading.run(GAME_TITLE, async (report) => {'
+    assert(source.includes(task), 'Demo startup must expose its loading task to the preview fixture')
     await writeFile(file, source.replace(task, `${task}\nif (import.meta.env.VITE_QUA_EDITOR_LAUNCH === 'startup') { report({ progress: 0.375 }); await new Promise(resolve => Object.assign(globalThis, { finishTestLoading: resolve })) }`))
   }
   const env = { ...process.env }
