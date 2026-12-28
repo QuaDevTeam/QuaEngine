@@ -51,6 +51,8 @@ mod controllers;
 mod events;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod icon;
+#[cfg(feature = "hermes-aot")]
+mod loading;
 
 fn modifiers_of(state: winit::keyboard::ModifiersState) -> KeyModifiers {
     KeyModifiers {
@@ -91,6 +93,8 @@ pub(super) struct NativeWindowSmokeApp {
     frame_source: String,
     window: Option<Arc<Window>>,
     first_frame_ready: bool,
+    #[cfg(feature = "hermes-aot")]
+    loading: loading::LoadingHandoff,
     frame_resources_pending: bool,
     product_shell: Option<NativeProductAppShell<NativeProductWindowInMemoryLoop>>,
     input: NativeWindowSmokeInputState,
@@ -155,6 +159,8 @@ impl NativeWindowSmokeApp {
             frame_source,
             window: None,
             first_frame_ready: false,
+            #[cfg(feature = "hermes-aot")]
+            loading: loading::LoadingHandoff::default(),
             frame_resources_pending: true,
             product_shell: None,
             input: NativeWindowSmokeInputState::default(),
@@ -367,8 +373,14 @@ impl NativeWindowSmokeApp {
             ))
         })?;
 
-        let window_loop =
-            NativeProductWindowInMemoryLoop::new(runtime, load_window_smoke_target_frame_count());
+        // Editor surfaces and mobile windows have a parent-managed reveal.
+        let defer_loader = cfg!(any(windows, target_os = "linux", target_os = "macos"))
+            && !super::editor_preview::enabled();
+        let window_loop = NativeProductWindowInMemoryLoop::new(
+            runtime,
+            load_window_smoke_target_frame_count(),
+            defer_loader,
+        );
         // The native app shell owns a browser-like render cadence. Smoke runs
         // still stop at their target frame count from the window event handler.
         self.product_shell = Some(NativeProductAppShell::new(window_loop));
@@ -666,6 +678,12 @@ impl NativeWindowSmokeApp {
             Ok(control) => control.into_inner(),
             Err(_) => unreachable!("control channel handoff must be unique after the frame call"),
         });
+        #[cfg(feature = "hermes-aot")]
+        if let Ok(frame) = &product_frame_result {
+            if frame.present_outcome.presented {
+                self.loading.presented(frame.product_frame.loading);
+            }
+        }
         self.flush_dev_renderer_intents()?;
 
         let loop_frame =
@@ -685,10 +703,11 @@ impl NativeWindowSmokeApp {
         let frame_result = synced_frame.frame;
         #[cfg(feature = "hermes-aot")]
         if self.js_product.is_some() {
-            self.renderer_redraw_pending =
-                !frame_result.texture_upload_sync.pending_requests.is_empty()
-                    || product_frame.preload_work_pending
-                    || frame_json.contains("\"preparationId\"");
+            self.renderer_redraw_pending = preparing
+                || self.loading.pending()
+                || !frame_result.texture_upload_sync.pending_requests.is_empty()
+                || product_frame.preload_work_pending
+                || frame_json.contains("\"preparationId\"");
         }
         if let Some(shutdown) = loop_frame.shutdown {
             self.texture_metrics.record_shutdown_cleanup(&shutdown);
@@ -1202,6 +1221,11 @@ impl NativeWindowSmokeApp {
                 intents.push(intent);
                 forwarded_renderer_intent_count = forwarded_renderer_intent_count.saturating_add(1);
             }
+            let holding = self
+                .product_shell
+                .as_ref()
+                .is_some_and(|shell| shell.window_loop().holding_startup_loader());
+            self.loading.update(&mut intents, holding);
             let Some(product) = self.js_product.as_mut() else {
                 return Ok(());
             };

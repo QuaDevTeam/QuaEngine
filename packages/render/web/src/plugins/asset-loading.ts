@@ -1,3 +1,4 @@
+import type { QuaAssets } from '@quajs/assets'
 import type { Pipeline } from '@quajs/pipeline'
 import type { AssetLoadingProjection } from '@quajs/plugin-asset-loading/contracts'
 import type { QuaViewProjection, RendererPlugin, UiFeatureSurfaceEntry } from '@quajs/render-core'
@@ -12,6 +13,8 @@ export interface AssetLoadingWebRendererOptions {
   labels?: Partial<Record<AssetLoadingProjection['phase'] | 'error' | 'retry', string>>
   /** Optional shared QUI surface; Web-only projects can retain the semantic DOM. */
   surface?: UiFeatureSurfaceEntry
+  /** Already mounted startup assets for optional QUI artwork. */
+  assets?: QuaAssets
 }
 
 const defaultLabels = {
@@ -26,7 +29,7 @@ const defaultLabels = {
   'retry': 'Retry',
 }
 
-/** Resource-free UI: no remote images, fonts, or styles are needed to show a failure. */
+/** The default UI needs no remote images, fonts, or styles to show a failure. */
 export function mountAssetLoadingScene(options: AssetLoadingWebRendererOptions & {
   pipeline: Pipeline
   getViewState: () => Readonly<QuaViewProjection>
@@ -68,7 +71,9 @@ export function mountAssetLoadingScene(options: AssetLoadingWebRendererOptions &
   root.append(title, status, progress, detail, retry)
   const viewport = document.createElement('div')
   const stage = document.createElement('div')
-  const shared = options.surface ? createQuiWebOverlayHost({ container: stage, pipeline, surfaceKeys: [], features: [options.surface] }) : undefined
+  const shared = options.surface
+    ? createQuiWebOverlayHost({ container: stage, pipeline, assets: options.assets, surfaceKeys: [], allowRuntimeSurfaces: false, features: [options.surface] })
+    : undefined
   if (shared) {
     const semantics = document.createElement('div')
     semantics.hidden = true
@@ -123,8 +128,12 @@ export function mountAssetLoadingScene(options: AssetLoadingWebRendererOptions &
   const events = ['keydown', 'keyup', 'pointerdown', 'pointerup', 'wheel'] as const
   for (const name of events) document.defaultView?.addEventListener(name, blockInput, true)
   const update = () => {
-    const state = options.getViewState().plugins[ASSET_LOADING_PLUGIN_ID] as AssetLoadingProjection | undefined
+    const view = options.getViewState()
+    const state = view.plugins[ASSET_LOADING_PLUGIN_ID] as AssetLoadingProjection | undefined
     if (!state?.visible) {
+      // Reconcile away the surface and release its image leases on every reveal.
+      if (root.isConnected)
+        shared?.update(view)
       hide()
       return
     }
@@ -161,7 +170,7 @@ export function mountAssetLoadingScene(options: AssetLoadingWebRendererOptions &
     const wasRetryHidden = retry.hidden
     retry.hidden = state.state !== 'error'
     retry.disabled = state.state !== 'error'
-    shared?.update(options.getViewState())
+    shared?.update(view)
     resize()
     if (mounting || (wasRetryHidden && !retry.hidden))
       focusTarget().focus()

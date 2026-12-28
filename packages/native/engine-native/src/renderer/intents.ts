@@ -66,6 +66,16 @@ export async function emitNativeRendererIntentToPipeline(
   options: NativeRendererIntentBridgeOptions = {},
 ): Promise<NativeRendererIntentDispatchResult> {
   switch (event.type) {
+    case 'asset-loading/startup-check': {
+      const payload = parseNativeRendererIntentPayload(event) as Record<string, unknown> | null
+      if (!payload || typeof payload.checkId !== 'number' || !Number.isSafeInteger(payload.checkId) || payload.checkId <= 0
+        || typeof payload.elapsedMs !== 'number' || !Number.isSafeInteger(payload.elapsedMs) || payload.elapsedMs < 0
+        || typeof payload.finishing !== 'boolean') {
+        throw new Error('Invalid asset loading startup check')
+      }
+      await pipeline.emit(event.type, payload)
+      return { handled: true, emittedEvents: [{ type: event.type, payload }] }
+    }
     case 'asset-loading/renderer-progress': {
       const payload = parseNativeRendererIntentPayload(event)
       if (!payload || typeof payload !== 'object' || typeof (payload as Record<string, unknown>).id !== 'string')

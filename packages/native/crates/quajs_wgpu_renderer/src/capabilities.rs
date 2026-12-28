@@ -53,8 +53,14 @@ pub fn native_wgpu_capabilities() -> Vec<RendererCapability> {
         ),
         capability(
             "native-wgpu.asset-loading@1",
-            &["view.plugins.asset-loading.preparation"],
-            &["asset-loading/renderer-progress"],
+            &[
+                "view.plugins.asset-loading.preparation",
+                "view.plugins.asset-loading.nativeStartup",
+            ],
+            &[
+                "asset-loading/renderer-progress",
+                "asset-loading/startup-check",
+            ],
             &["images", "characters"],
             &[],
             &[],

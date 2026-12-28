@@ -24,6 +24,16 @@ Rust 工作区按领域模块划分：
 
 [QuaUI 子模块](../quaui) 负责 TSX、QSS 子集与逻辑布局、DOM 及场景节点绘制，以及 Rust UI 界面（surface）类型。游戏代码应导入 `@quajs/quaui/runtime`，构建期 Sass 与编写工具使用 `@quajs/quaui/compiler`。原生包兼容性辅助工具由 `@quajs/native-contracts/ui` 提供。wgpu 宿主通过路径依赖消费 `quaui`，并将解析后的 UI 界面转换为绘制命令。引擎、store 与插件保留游戏状态权威，渲染器意图继续通过管线传递。
 
+## 桌面独立窗口的首帧与输出设备
+
+Hermes 桌面窗口在启动时保持隐藏。内容或错误画面准备好就可以显示，脚本和 GPU 上传继续运行。通过 `new AssetLoadingPlugin({ nativeStartup: { revealAfterMs: 400, minVisibleMs: 450, handoffGraceMs: 450 } })` 可以调整这三个默认毫秒数。首个完整加载帧开始计算显示延迟，上传完成后开始计算交接时间，只有加载页真正呈现后才计算最短停留时间。编辑器和移动端仍由各自宿主管理显示时机。
+
+设置 `nativeStartup: 'skip'` 可直接等到内容或错误画面就绪。也可以提供同步的 `nativeStartup.strategy`，返回 `'show'`、`'skip'` 或 `{ waitMs: 100 }`，最后一种会在 100 毫秒后再次判断。用 `emitNativeRendererIntentToPipeline` 转发 `asset-loading/startup-check` 和 `asset-loading/renderer-progress`。插件在最短停留时间结束后向 `prepareRenderer` 的回调传递 `presented`，跳过加载页时也应跳过离场动画。见[策略示例](../../docs/content/docs/plugins/asset-loading.md)。
+
+Web 和 Native 的 QUI 覆盖层可以设置 `surface.pageTransition` 为 `{ key, durationMs }`。相同的键只更新内容。退场页仅参与绘制，持久背景单独挂载。面板遮住当前对白时，投影保留原文和版本号，并设为 `visible: false`。Native 会暂停打字，关闭面板后从原处继续。新的一句即使文字相同，也需要更新版本号。
+
+使用 Rodio 时，通过管线向 `audio/select-output` 发送字符串 `system` 或不透明的设备标识。宿主通过 `audio/outputs` 返回 `devices: [{id, label}]`、`preferred`、`defaultId` 和 `activeId`。后两项可能为 null。保存玩家偏好，另行展示实际回退。游戏和 MP4 音轨共用混音器，切换设备保留播放进度，无可用设备时仍推进时钟。不会修改系统偏好。
+
 ## 窗口色彩与刷新率
 
 启动桌面端游戏时可传入 `--fullscreen`，或按 F11 切换无边框全屏。Demo 可通过 `pnpm --dir demo dev:native --fullscreen` 启动。窗口移动或切换显示模式时，宿主会保持已选的帧率上限。在不透明 DX12 表面上，若渲染适配器连接的输出已启用 FreeSync 或 G-SYNC，可使用带 DXGI tearing 支持的 Immediate 呈现模式；未确认的输出则使用 FIFO。macOS 下帧率调度器会从 AppKit 读取当前刷新率范围；Wayland 下窗口会在呈现前向合成器请求反馈。窗口报告包含 `borderlessFullscreen`、`variableRefreshEnabled`、`refreshRangeMillihertz` 和 `presentMode`：前三项反映操作系统窗口与输出状态，面板实际扫描输出需借助驱动指示或带实时刷新率遥测的显示器确认。

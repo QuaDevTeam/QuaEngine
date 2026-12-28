@@ -1,4 +1,8 @@
 use std::fmt::{Display, Formatter};
+use std::time::Instant;
+
+mod startup;
+use startup::{StartupAction, StartupPresentation};
 
 use quajs_native_runtime::{InMemoryNativeHostApi, NativeHostApi};
 
@@ -235,16 +239,22 @@ impl NativeProductWindowLoopState {
 pub(crate) struct NativeProductWindowLoop<H> {
     runtime: NativeProductWindowRuntime<H>,
     state: NativeProductWindowLoopState,
+    startup: StartupPresentation,
 }
 
 impl<H> NativeProductWindowLoop<H>
 where
     H: NativeHostApi,
 {
-    pub(crate) fn new(runtime: NativeProductWindowRuntime<H>, target_frame_count: usize) -> Self {
+    pub(crate) fn new(
+        runtime: NativeProductWindowRuntime<H>,
+        target_frame_count: usize,
+        defer_loader: bool,
+    ) -> Self {
         Self {
             runtime,
             state: NativeProductWindowLoopState::new(target_frame_count),
+            startup: StartupPresentation::new(defer_loader),
         }
     }
 
@@ -254,6 +264,11 @@ where
 
     pub(crate) fn runtime_mut(&mut self) -> &mut NativeProductWindowRuntime<H> {
         &mut self.runtime
+    }
+
+    #[cfg(feature = "hermes-aot")]
+    pub(crate) fn holding_startup_loader(&self) -> bool {
+        self.startup.holding_loader(Instant::now())
     }
 
     pub(crate) fn target_frame_count(&self) -> usize {
@@ -344,7 +359,24 @@ where
                 product_frame.clone(),
             )
         })?;
-        if !ready {
+        let action = if ready {
+            self.startup
+                .decide(product_frame.loading, product_frame.startup, Instant::now())
+        } else {
+            StartupAction::Wait
+        };
+        if action != StartupAction::Present {
+            if let StartupAction::Check(intent) = action {
+                self.runtime
+                    .host_mut()
+                    .emit_renderer_intent(intent)
+                    .map_err(|error| {
+                        NativeProductWindowLoopError::with_product_frame(
+                            format!("native startup check failed: {error:?}"),
+                            product_frame.clone(),
+                        )
+                    })?;
+            }
             // Keep the last complete OS/compositor surface. Rendering and host
             // sync continue offscreen, but input/capture hooks and finite-frame
             // completion must not consume an incomplete image frame.
@@ -376,6 +408,8 @@ where
                 NativeProductWindowLoopError::from_present_error(error, product_frame.clone())
             })?;
         if present_outcome.presented {
+            self.startup
+                .presented(product_frame.loading, product_frame.startup, Instant::now());
             self.state.frame_scheduler.record_present_success();
         }
         if present_outcome.surface_refresh_recommended {

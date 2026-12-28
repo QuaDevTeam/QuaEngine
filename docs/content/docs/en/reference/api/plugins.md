@@ -92,6 +92,7 @@ QuaEngine splits non-core narrative features into standalone official plugins. E
 
 - **Subpath exports**: `.`, `./contracts`, `./surface`
 - **Plugin identifier**: `AssetLoadingPlugin` (alias `Plugin`), `id = 'asset-loading'` (`ASSET_LOADING_PLUGIN_ID`).
+- Pass `{ nativeStartup }` to `new AssetLoadingPlugin(options?)` for standalone desktop startup. Use `'skip'` or `NativeStartupOptions` with optional `revealAfterMs`, `minVisibleMs`, `handoffGraceMs` and `strategy(context)`. A synchronous strategy returns `'show'`, `'skip'` or `{ waitMs: number }`.
 - **Startup bootstrap factory**: `defineBootstrap(options: BootstrapOptions)` returns `{ surface, start(engine) }`:
   - `entry`: Entry scene `SceneChoiceTarget` or resolver function
   - `title?: string` (default `'Loading'`)
@@ -99,7 +100,7 @@ QuaEngine splits non-core narrative features into standalone official plugins. E
   - `prepare?: (report, engine) => Promise<void>`
 - **Instance methods**: `getProjection()`, `run<T>(title, task, beforeReveal?)` (transitions to `state: 'error'` on failure and waits for a retry event), `prepareRenderer(title, images, onPrepared?)` (prewarms up to 12 unique images per batch).
 - **Surface factory (`./surface`)**: `createAssetLoadingUiSurfaceFeature(options?)` (default palette `#171c22` / `#e7e3d8` / `#b49b71`).
-- **Pipeline events and middleware**: Listens to `asset-loading/retry` and `asset-loading/renderer-progress`; while the loading screen is visible, automatically registers middleware that blocks `user/*`, `ui/intent` (allowing `action === 'asset-loading-retry'`), and `choice/select`.
+- **Pipeline events and middleware**: The plugin listens for `asset-loading/retry`, `asset-loading/renderer-progress` and optional `asset-loading/startup-check` events. During loading its middleware blocks `user/*`, `ui/intent` (allowing `action === 'asset-loading-retry'`), and `choice/select`.
 - **Projection location**: `view.plugins['asset-loading']` (`AssetLoadingProjection`).
 
 ---

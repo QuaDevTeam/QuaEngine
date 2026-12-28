@@ -62,6 +62,44 @@ Omitting `prepare` enters `entry` directly. When `prepare` is provided, the plug
 
 The default surface renders phase, progress, errors, and a retry button. Return a QUI root node from `loadingSurface(state, context)` to replace the appearance. Project from `state.visible`, `phase`, `progress`, `loaded`, and `total`; when the total size is unknown, display loaded bytes or indeterminate progress. A custom retry button emits `ui/intent` with `action` set to `asset-loading-retry`. Fonts and images required for the first frame must be present in assets available at startup.
 
+## Native desktop cold start
+
+Standalone windows prepare resources offscreen. The host starts its clock when the first complete loading frame is ready. Content that finishes first appears immediately, and errors always reveal the retry screen. Set `nativeStartup` when registering the plugin to change the timing.
+
+| Option | Default | When measurement starts |
+| --- | --- | --- |
+| `revealAfterMs` | 400 ms | The first complete loading frame starts the wait before considering a reveal. |
+| `minVisibleMs` | 450 ms | The first successful loading presentation starts the minimum visible time before handoff. |
+| `handoffGraceMs` | 450 ms | GPU completion gives the game time to publish the destination view. |
+
+Each field accepts whole, non-negative milliseconds. Omit any field to use its default. The two delays before reveal can overlap. Set both `revealAfterMs` and `handoffGraceMs` to `0` to show a complete loading frame as soon as possible. Set `nativeStartup: 'skip'` to wait for content or an error.
+
+For decisions based on actual progress, supply a synchronous `strategy`. This example checks after 300 ms and gives a nearly complete task another 120 ms at a time, up to 900 ms.
+
+```ts
+import { AssetLoadingPlugin } from '@quajs/plugin-asset-loading'
+
+const loading = new AssetLoadingPlugin({
+  nativeStartup: {
+    revealAfterMs: 300,
+    minVisibleMs: 500,
+    handoffGraceMs: 200,
+    strategy({ elapsedMs, progress, finishing }) {
+      if (finishing)
+        return 'skip'
+      if (elapsedMs < 900 && progress !== null && progress >= 0.8)
+        return { waitMs: Math.min(120, 900 - elapsedMs) }
+      return 'show'
+    },
+  },
+})
+engine.use(loading)
+```
+
+The host requests a decision only when it could reveal the loader. The callback receives `title`, `attempt`, `phase`, `progress` (0 to 1 or `null`), `elapsedMs` and `finishing`. The host measures elapsed time from the first complete loading frame. Return `'show'`, `'skip'` or an object with a positive integer `waitMs` for a later check. Invalid results or exceptions restore normal timing. Scripts, resource preparation and GPU uploads continue during the wait.
+
+The `prepareRenderer` callback receives `presented: true` only for a loading screen that reached the display. Use it to decide whether to fade out. This policy applies only to the first reveal of a standalone desktop window. Later chapters, Web, editor previews and mobile hosts keep their own presentation behavior.
+
 ## Opening videos, menus, and story scenes
 
 For an opening video scene, choose a distinct `playbackId` and call the background plugin's `setVideoBackground(assetName, { playbackId, loop: false, muted: true })`. Subscribe to `video/result` on `@quajs/pipeline`, match that playback's `id`, and handle `ended` or `error` in game code. Route both the skip button and natural playback end to the same run-once transition, and remove the listener when leaving the scene. A menu scene can use a `loop: true` video background beneath a QUI menu with transparent regions. The demo project enables this flow with `VITE_QUA_OPENING=1`.

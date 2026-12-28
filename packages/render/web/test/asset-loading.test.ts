@@ -1,13 +1,70 @@
 import type { AssetLoadingProjection } from '@quajs/plugin-asset-loading/contracts'
 import type { QuaViewProjection } from '@quajs/render-core'
+import { MemoryAssetStorage, QuaAssets } from '@quajs/assets'
 import { Pipeline } from '@quajs/pipeline'
 import { ASSET_LOADING_PLUGIN_ID, ASSET_LOADING_RETRY } from '@quajs/plugin-asset-loading/contracts'
 import { createAssetLoadingUiSurfaceFeature } from '@quajs/plugin-asset-loading/surface'
 import { LogicToRenderEvents } from '@quajs/render-core'
 import { describe, expect, it, vi } from 'vitest'
+import { getWebAssetMemoryStats, publishWebAssetChange } from '../src/assets'
 import { mountAssetLoadingScene } from '../src/plugins/asset-loading'
 
-describe('resource-free loading scene', () => {
+describe('standalone loading scene', () => {
+  it('borrows a mounted illustration only for the visible lifetime of the QUI scene', async () => {
+    const assets = new QuaAssets({
+      adapter: { name: 'test', storage: new MemoryAssetStorage(), crypto: { sha256: async () => '' } },
+      provider: {
+        mode: 'memory',
+        getManifest: async () => ({
+          version: '1',
+          assets: [{ id: 'cover', type: 'images' as const, bundleName: 'startup', locale: 'default', name: 'cover.webp', path: 'images/cover.webp', mimeType: 'image/webp' }],
+        }),
+        getAsset: async () => new Uint8Array([1]),
+      },
+    })
+    await assets.initialize()
+    const pipeline = new Pipeline()
+    const state: AssetLoadingProjection = { visible: true, state: 'loading', title: 'Startup', phase: 'preparing', progress: null, loaded: 0, total: 0, attempt: 1 }
+    const surface = createAssetLoadingUiSurfaceFeature({
+      render: () => ({
+        id: 'cover',
+        kind: 'Image',
+        visible: true,
+        bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+        image: { assetType: 'images', assetName: 'cover.webp' },
+      }),
+    })
+    const url = vi.spyOn(URL, 'createObjectURL').mockReturnValueOnce('blob:cover').mockReturnValue('blob:updated')
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const dispose = mountAssetLoadingScene({
+      container: document.body,
+      pipeline,
+      surface,
+      assets,
+      getViewState: () => ({ ui: { visible: true }, plugins: { [ASSET_LOADING_PLUGIN_ID]: state } }) as unknown as QuaViewProjection,
+    })
+    try {
+      const image = document.querySelector<HTMLImageElement>('[data-qui-id="cover"]')!
+      await vi.waitFor(() => expect(image.src).toBe('blob:cover'))
+      publishWebAssetChange(assets, { type: 'added', assetId: 'bundle:main', assets: [{ type: 'images', name: 'title.webp' }], timestamp: 1 })
+      expect(image.src).toBe('blob:cover')
+      expect(revoke).not.toHaveBeenCalled()
+      publishWebAssetChange(assets, { type: 'changed', assetId: 'bundle:startup', assets: [{ type: 'images', name: 'cover.webp' }], timestamp: 2 })
+      expect(image.src).toBe('blob:cover')
+      await vi.waitFor(() => expect(image.src).toBe('blob:updated'))
+      expect(getWebAssetMemoryStats(assets).activeUrls).toBe(1)
+      state.visible = false
+      await pipeline.emit(LogicToRenderEvents.VIEW_UPDATE, {})
+      expect(getWebAssetMemoryStats(assets).activeUrls).toBe(0)
+    }
+    finally {
+      dispose()
+      await assets.cleanup()
+      url.mockRestore()
+      revoke.mockRestore()
+    }
+  })
+
   it('renders the same QUI surface with retry and restores the surrounding page', async () => {
     document.body.innerHTML = '<main>Game</main>'
     const pipeline = new Pipeline()

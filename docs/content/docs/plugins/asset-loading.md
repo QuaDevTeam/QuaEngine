@@ -62,6 +62,44 @@ await startup.start(engine)
 
 默认界面显示阶段、进度、错误和重试。通过 `loadingSurface(state, context)` 返回 QUI 根节点即可替换外观。按 `state.visible`、`phase`、`progress`、`loaded` 和 `total` 投影，未知总量时可显示已加载字节或不定进度。自定义重试按钮发送 `ui/intent`，其 `action` 为 `asset-loading-retry`。首帧需要的字体和图片应位于启动时可用的资源中。
 
+## Native 桌面冷启动
+
+独立窗口会在后台准备资源。首个完整加载帧就绪后，宿主开始计时。内容先就绪就直接显示，出错时立即显示重试界面。要调整显示时机，在注册插件时传入 `nativeStartup`。
+
+| 选项 | 默认值 | 计时起点 |
+| --- | --- | --- |
+| `revealAfterMs` | 400 ms | 首个可呈现的加载帧，到期后才考虑显示加载页 |
+| `minVisibleMs` | 450 ms | 加载页首次实际呈现，达到最短停留时间后才允许交接 |
+| `handoffGraceMs` | 450 ms | GPU 完成准备时，给游戏发布目标画面留出的时间 |
+
+三个值都接受非负整数毫秒。只改需要的字段即可。显示前的两个计时可以重叠。将 `revealAfterMs` 和 `handoffGraceMs` 都设为 `0` 可尽早显示完整加载帧。使用 `nativeStartup: 'skip'` 则一直等到内容或错误画面就绪。
+
+需要根据实际进度决策时，可提供同步的 `strategy` 函数。下例在 300 毫秒后检查进度，若接近完成就再等 120 毫秒，到 900 毫秒时允许显示。
+
+```ts
+import { AssetLoadingPlugin } from '@quajs/plugin-asset-loading'
+
+const loading = new AssetLoadingPlugin({
+  nativeStartup: {
+    revealAfterMs: 300,
+    minVisibleMs: 500,
+    handoffGraceMs: 200,
+    strategy({ elapsedMs, progress, finishing }) {
+      if (finishing)
+        return 'skip'
+      if (elapsedMs < 900 && progress !== null && progress >= 0.8)
+        return { waitMs: Math.min(120, 900 - elapsedMs) }
+      return 'show'
+    },
+  },
+})
+engine.use(loading)
+```
+
+宿主仅在加载页可以显示时发起判断。回调可读取 `title`、`attempt`、`phase`、`progress`（0 到 1 或 `null`）、`elapsedMs` 和 `finishing`。经过时间由宿主从首个完整加载帧开始计算。返回 `'show'` 显示，`'skip'` 跳过，或返回正整数 `waitMs` 指定下次检查间隔。无效返回值或异常会回退到常规显示时序。等待期间脚本、资源准备和 GPU 上传继续执行。
+
+`prepareRenderer` 的回调只在实际显示过加载页时收到 `presented: true`。据此决定是否播放淡出。此策略只控制独立桌面窗口首次显示，后续章节、Web、编辑器预览和移动端保持各自的显示流程。
+
 ## 片头、菜单与剧情场景
 
 片头场景设置一个独立的 `playbackId`，然后调用背景插件的 `setVideoBackground(assetName, { playbackId, loop: false, muted: true })`。通过 pipeline 订阅 `video/result`，匹配本次播放的 `id` 后，由业务代码处理 `ended` 或 `error`。将跳过按钮和自然结束接到同一个只执行一次的跳转，并在离开场景时移除监听器。菜单可设置 `loop: true` 的视频背景，在其上显示带透明区域的 QUI 菜单。示例项目用 `VITE_QUA_OPENING=1` 打开这条路径。

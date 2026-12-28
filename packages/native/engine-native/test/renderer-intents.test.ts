@@ -89,6 +89,20 @@ const AUDIO_EVENTS = {
 } as const
 
 describe('@quajs/engine-native renderer intents', () => {
+  it('delivers validated startup checks without treating them as player input or GPU completion', async () => {
+    const pipeline = createTestPipeline()
+    const check = (payload: unknown) => emitNativeRendererIntentToPipeline(pipeline as any, createNativeRendererIntent({
+      type: 'asset-loading/startup-check',
+      payload,
+    }))
+    const valid = { checkId: 1, elapsedMs: 402, finishing: false }
+    expect((await check(valid)).handled).toBe(true)
+    expect(pipeline.emit).toHaveBeenCalledExactlyOnceWith('asset-loading/startup-check', valid)
+    for (const patch of [{ checkId: 0 }, { checkId: 1.25 }, { elapsedMs: -1 }, { elapsedMs: '402' }, { finishing: 0 }])
+      await expect(check({ ...valid, ...patch })).rejects.toThrow('Invalid asset loading startup check')
+    expect(pipeline.emit).toHaveBeenCalledTimes(1)
+  })
+
   it('routes accepted controller commands, guards choices, and releases held modes across overlays', async () => {
     const pipeline = createTestPipeline()
     const view = { choices: [] as { id: string }[], ui: { visible: true }, flowControl: { mode: 'normal' } }

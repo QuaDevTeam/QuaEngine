@@ -92,6 +92,7 @@ QuaEngine 将非内核叙事功能拆分为独立的官方插件。基于 `BaseE
 
 - **子路径导出**：`.`、`./contracts`、`./surface`
 - **插件标识**：`AssetLoadingPlugin`（别名 `Plugin`），`id = 'asset-loading'`（`ASSET_LOADING_PLUGIN_ID`）。
+- 独立桌面冷启动通过 `new AssetLoadingPlugin({ nativeStartup })` 配置。传入 `'skip'` 或 `NativeStartupOptions`，可选字段有 `revealAfterMs`、`minVisibleMs`、`handoffGraceMs` 和 `strategy(context)`。同步回调返回 `'show'`、`'skip'` 或 `{ waitMs: number }`。
 - **启动引导工厂**：`defineBootstrap(options: BootstrapOptions)` 返回 `{ surface, start(engine) }`：
   - `entry`: 入口场景 `SceneChoiceTarget` 或解析函数
   - `title?: string`（默认 `'Loading'`）
@@ -99,7 +100,7 @@ QuaEngine 将非内核叙事功能拆分为独立的官方插件。基于 `BaseE
   - `prepare?: (report, engine) => Promise<void>`
 - **实例方法**：`getProjection()`、`run<T>(title, task, beforeReveal?)`（失败自动进入 `state: 'error'` 并等待重试事件）、`prepareRenderer(title, images, onPrepared?)`（单批最多 12 张唯一图片预热）。
 - **表面工厂（`./surface`）**：`createAssetLoadingUiSurfaceFeature(options?)`（默认色板 `#171c22` / `#e7e3d8` / `#b49b71`）。
-- **管线事件与中间件**：监听 `asset-loading/retry` 与 `asset-loading/renderer-progress`；加载画面可见期间自动注册中间件阻断 `user/*`、`ui/intent`（放行 `action === 'asset-loading-retry'`）与 `choice/select`。
+- **管线事件与中间件**：监听 `asset-loading/retry`、`asset-loading/renderer-progress` 和可选的 `asset-loading/startup-check`。加载画面可见期间中间件阻断 `user/*`、`ui/intent`（放行 `action === 'asset-loading-retry'`）与 `choice/select`。
 - **投影位置**：`view.plugins['asset-loading']`（`AssetLoadingProjection`）。
 
 ---

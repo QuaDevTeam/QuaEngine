@@ -1,8 +1,9 @@
 import type { EngineContext, QuaEngine, SceneChoiceTarget } from '@quajs/engine'
-import type { AssetLoadingImage, AssetLoadingProjection, AssetLoadingUpdate } from './contracts'
+import type { AssetLoadingImage, AssetLoadingPluginOptions, AssetLoadingProjection, AssetLoadingUpdate } from './contracts'
 import type { AssetLoadingSurfaceOptions } from './surface'
 import { BaseEnginePlugin } from '@quajs/engine'
-import { ASSET_LOADING_PLUGIN_ID, ASSET_LOADING_RENDERER_PROGRESS, ASSET_LOADING_RETRY } from './contracts'
+import { ASSET_LOADING_PLUGIN_ID, ASSET_LOADING_RENDERER_PROGRESS, ASSET_LOADING_RETRY, ASSET_LOADING_STARTUP_CHECK } from './contracts'
+import { NativeStartupPolicy } from './native-startup'
 import { createAssetLoadingUiSurfaceFeature } from './surface'
 
 export * from './contracts'
@@ -18,6 +19,9 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
   private disposed = false
   private preparationSequence = 0
   private disposePreparation?: () => void
+  private readonly startup?: NativeStartupPolicy
+  private checkStartup?: (payload: unknown) => void | Promise<void>
+  private readonly onStartupCheck = ({ event }: { event: { payload: unknown } }) => this.checkStartup?.(event.payload)
   private readonly onRetry = () => { this.retry?.() }
   private readonly blockPlayerInput: Parameters<EngineContext['pipeline']['removeMiddleware']>[0] = async (context, next) => {
     const { type, payload } = context.event
@@ -30,9 +34,17 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
     await next()
   }
 
+  constructor(options: AssetLoadingPluginOptions = {}) {
+    super()
+    if (options.nativeStartup !== undefined)
+      this.startup = new NativeStartupPolicy(options.nativeStartup)
+  }
+
   protected setup(ctx: EngineContext): void {
     this.disposed = false
     ctx.pipeline.on(ASSET_LOADING_RETRY, this.onRetry)
+    if (this.startup)
+      ctx.pipeline.on(ASSET_LOADING_STARTUP_CHECK, this.onStartupCheck)
     ctx.pipeline.addMiddleware(this.blockPlayerInput)
   }
 
@@ -45,18 +57,20 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
    * This preparation never downloads assets or falls back to a remote source.
    * Publish its initial view through the renderer bridge; never await it in a host's
    * synchronous bootstrap export, since rendering must service the request.
+   * Only animate the loading surface away when the host actually presented it.
    */
-  async prepareRenderer(title: string, images: readonly AssetLoadingImage[], onPrepared?: () => Promise<void>): Promise<void> {
+  async prepareRenderer(title: string, images: readonly AssetLoadingImage[], onPrepared?: (result: { presented: boolean }) => Promise<void>): Promise<void> {
     if (images.length > 12 || new Set(images.map(image => `${image.assetType}:${image.assetName}`)).size !== images.length)
       throw new Error('Renderer preparation requires at most 12 unique images')
     if (images.length === 0) {
       await this.run(title, async (report) => {
         report({ phase: 'loading-local', progress: 1 })
+        return { presented: false }
       }, onPrepared)
       return
     }
     const pipeline = this.getEngine().getPipeline()
-    await this.run(title, report => new Promise<void>((resolve, reject) => {
+    await this.run(title, report => new Promise<{ presented: boolean }>((resolve, reject) => {
       const id = `asset-loading-${++this.preparationSequence}`
       const dispose = () => {
         pipeline.off(ASSET_LOADING_RENDERER_PROGRESS, listener)
@@ -66,7 +80,7 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
       function listener({ event }: Parameters<Parameters<typeof pipeline.on>[1]>[0]): void {
         if (!event.payload || typeof event.payload !== 'object')
           return
-        const update = event.payload as { id?: string, completed?: number, total?: number, error?: string }
+        const update = event.payload as { id?: string, completed?: number, total?: number, error?: string, presented?: boolean, handoffPending?: boolean }
         if (update.id !== id)
           return
         if (typeof update.error === 'string' && update.error) {
@@ -79,9 +93,11 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
           return
         }
         report({ progress: update.total ? update.completed! / update.total : 1 })
-        if (update.completed === update.total) {
+        // The native window can show 100% while it finishes its visible minimum.
+        // Start the game's outro only when that presentation hold has elapsed.
+        if (update.completed === update.total && update.handoffPending !== true) {
           dispose()
-          resolve()
+          resolve({ presented: update.presented === true })
         }
       }
       this.disposePreparation = dispose
@@ -118,13 +134,11 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
           loaded: 0,
           total: 0,
           attempt: ++attempt,
+          ...(this.startup && { nativeStartup: this.startup.start() }),
         }
-        await engine.setPluginProjection(this.id, projection)
         let accepting = true
         let publication = Promise.resolve()
-        const report = (update: AssetLoadingUpdate) => {
-          if (!accepting || cancelled)
-            return
+        const publish = (update: AssetLoadingUpdate & Pick<AssetLoadingProjection, 'nativeStartup'>) => {
           projection = { ...projection, ...update }
           const snapshot = projection
           publication = publication.then(async () => {
@@ -133,7 +147,24 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
           })
           // The awaited publication below propagates failure; don't emit an unhandled rejection.
           void publication.catch(() => {})
+          return publication
         }
+        const report = (update: AssetLoadingUpdate) => {
+          if (accepting && !cancelled)
+            void publish(update)
+        }
+        // Use the same publication queue for progress and window decisions.
+        // A late check cannot replace a newer attempt or resurrect a hidden view.
+        if (projection.nativeStartup?.checkId) {
+          this.checkStartup = (payload) => {
+            if (cancelled)
+              return
+            const nativeStartup = this.startup?.decide(projection, payload)
+            if (nativeStartup)
+              return publish({ nativeStartup })
+          }
+        }
+        await engine.setPluginProjection(this.id, projection)
         let result: T
         try {
           result = await Promise.race([task(report), cancellation])
@@ -144,6 +175,7 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
         }
         catch (error) {
           accepting = false
+          this.checkStartup = undefined
           await publication.catch(() => {})
           if (cancelled)
             throw error
@@ -156,6 +188,7 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
           })
           await engine.setPluginProjection(this.id, {
             ...projection,
+            nativeStartup: undefined,
             state: 'error',
             error: error instanceof Error ? error.message : String(error),
           })
@@ -175,9 +208,13 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
           await Promise.race([handoff, cancellation])
         }
         finally {
+          this.checkStartup = undefined
           try {
-            if (!cancelled)
-              await engine.setPluginProjection(this.id, { ...projection, preparation: undefined, visible: false, state: 'ready', phase: 'ready', progress: 1 })
+            // A failed late timing update must not leave the input blocker on.
+            await publication.finally(async () => {
+              if (!cancelled)
+                await engine.setPluginProjection(this.id, { ...projection, nativeStartup: undefined, preparation: undefined, visible: false, state: 'ready', phase: 'ready', progress: 1 })
+            })
           }
           finally {
             release?.()
@@ -188,6 +225,7 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
     }
     finally {
       this.running = false
+      this.checkStartup = undefined
       this.retry = undefined
       this.cancel = undefined
     }
@@ -213,6 +251,7 @@ export class AssetLoadingPlugin extends BaseEnginePlugin {
     this.disposePreparation?.()
     this.cancel?.()
     this.ctx?.pipeline.off(ASSET_LOADING_RETRY, this.onRetry)
+    this.ctx?.pipeline.off(ASSET_LOADING_STARTUP_CHECK, this.onStartupCheck)
     this.ctx?.pipeline.removeMiddleware(this.blockPlayerInput)
     if (this.ctx)
       await this.ctx.engine.setPluginProjection(this.id, undefined)

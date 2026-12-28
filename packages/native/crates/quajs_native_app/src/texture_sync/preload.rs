@@ -10,8 +10,48 @@ use quajs_wgpu_renderer::resources::{NativeTextureUploadRequest, ResourceId};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum LoadingFrame {
+    #[default]
+    Content,
+    Loading,
+    Finishing,
+    Error,
+}
+
+/// Parsed alongside the loading view, independent of the image request identity.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct NativeStartupProjection {
+    pub(crate) reveal_after_ms: Option<u64>,
+    pub(crate) min_visible_ms: Option<u64>,
+    pub(crate) handoff_grace_ms: Option<u64>,
+    pub(crate) check_id: Option<u64>,
+    pub(crate) skip: bool,
+}
+
+impl NativeStartupProjection {
+    fn read(value: &Value) -> Self {
+        // Accept only exact integer milliseconds and correlation ids on the JS wire.
+        let integer = |key| {
+            value
+                .get(key)
+                .and_then(Value::as_u64)
+                .filter(|n| *n < (1_u64 << 53))
+        };
+        Self {
+            reveal_after_ms: integer("revealAfterMs"),
+            min_visible_ms: integer("minVisibleMs"),
+            handoff_grace_ms: integer("handoffGraceMs"),
+            check_id: integer("checkId").filter(|id| *id > 0),
+            skip: value.get("skip").and_then(Value::as_bool) == Some(true),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct NativeTexturePreloader {
+    loading: LoadingFrame,
+    pub(crate) startup: NativeStartupProjection,
     hint: Value,
     requests: Vec<NativeTextureUploadRequest>,
     finished: BTreeSet<String>,
@@ -25,6 +65,19 @@ pub(crate) struct NativeTexturePreloader {
 }
 
 impl NativeTexturePreloader {
+    pub(crate) fn loading_frame(&self) -> LoadingFrame {
+        // The host can finish an upload a frame or two before the VM publishes
+        // the destination. Do not reveal a stale loader during that handoff.
+        if self.loading == LoadingFrame::Loading
+            && self.required_id.is_some()
+            && (self.error.is_some() || self.finished.len() == self.requests.len())
+        {
+            LoadingFrame::Finishing
+        } else {
+            self.loading
+        }
+    }
+
     pub(crate) fn needs_tick(&self) -> bool {
         self.needs_tick
     }
@@ -32,12 +85,21 @@ impl NativeTexturePreloader {
         let Ok(frame) = serde_json::from_str::<Value>(frame) else {
             return;
         };
-        let preparation = frame
+        let loader = frame
             .pointer("/view/plugins/asset-loading")
-            .filter(|state| {
-                state.get("visible").and_then(Value::as_bool) == Some(true)
-                    && state.get("state").and_then(Value::as_str) == Some("loading")
-            })
+            .filter(|state| state.get("visible").and_then(Value::as_bool) == Some(true));
+        self.loading = match loader.and_then(|state| state.get("state")?.as_str()) {
+            Some("error") => LoadingFrame::Error,
+            Some("loading") => LoadingFrame::Loading,
+            _ => LoadingFrame::Content,
+        };
+        // A strategy reply changes presentation without restarting GPU work.
+        self.startup = loader
+            .and_then(|state| state.get("nativeStartup"))
+            .map(NativeStartupProjection::read)
+            .unwrap_or_default();
+        let preparation = loader
+            .filter(|_| self.loading == LoadingFrame::Loading)
             .and_then(|state| state.get("preparation"));
         let hint = preparation
             .cloned()
@@ -481,12 +543,49 @@ mod tests {
             json!({"id":"startup","completed":1,"total":2,"error":null})
         );
         assert!(preloader.needs_tick());
+        assert_eq!(preloader.loading_frame(), LoadingFrame::Loading);
         preloader.tick(&host, &mut sink);
         assert_eq!(preloader.take_progress().unwrap()["completed"], 2);
+        assert_eq!(preloader.loading_frame(), LoadingFrame::Finishing);
         assert!(!preloader.needs_tick());
         preloader.tick(&host, &mut sink);
         assert!(preloader.take_progress().is_none());
         assert_eq!(host.reads.borrow().len(), 2);
+    }
+
+    #[test]
+    fn changing_the_startup_policy_keeps_the_preparation_and_its_progress() {
+        let host = RecordingAssetHost::new().with_asset(None, "title.webp", [1]);
+        let mut sink = Sink::default();
+        let mut preloader = NativeTexturePreloader::default();
+        let request = |policy: Value| {
+            json!({"view":{"plugins":{"asset-loading":{
+            "visible":true,"state":"loading","nativeStartup": policy,
+            "preparation":{"id":"same", "images":[{"assetType":"images","assetName":"title.webp"}]}
+        }}}}).to_string()
+        };
+        preloader.update(
+            &host,
+            &request(json!({
+                "checkId":1,"revealAfterMs":0,"minVisibleMs":125,"handoffGraceMs":75
+            })),
+        );
+        let first = preloader.startup;
+        assert_eq!(first.check_id, Some(1));
+        assert_eq!(first.reveal_after_ms, Some(0));
+        assert_eq!(first.min_visible_ms, Some(125));
+        assert_eq!(first.handoff_grace_ms, Some(75));
+        preloader.tick(&host, &mut sink);
+        assert_eq!(preloader.take_progress().unwrap()["completed"], 1);
+        preloader.update(&host, &request(json!({"skip":true})));
+        assert!(preloader.startup.skip);
+        preloader.tick(&host, &mut sink);
+        assert!(preloader.take_progress().is_none());
+        assert_eq!(host.reads.borrow().len(), 1);
+        preloader.update(&host, &request(json!({
+            "checkId":0,"revealAfterMs":-1,"minVisibleMs":1.5,"handoffGraceMs":9007199254740992u64,"skip":"true"
+        })));
+        assert_eq!(preloader.startup, NativeStartupProjection::default());
     }
 
     #[test]
@@ -505,6 +604,12 @@ mod tests {
         preloader.update(&host, &request("first"));
         preloader.tick(&host, &mut sink);
         let failed = preloader.take_progress().unwrap();
+        assert_eq!(preloader.loading_frame(), LoadingFrame::Finishing);
+        preloader.update(
+            &host,
+            r#"{"view":{"plugins":{"asset-loading":{"visible":true,"state":"error"}}}}"#,
+        );
+        assert_eq!(preloader.loading_frame(), LoadingFrame::Error);
         assert_eq!(failed["completed"], 0);
         assert!(failed["error"].as_str().unwrap().contains("a.webp"));
         assert!(!preloader.needs_tick());
@@ -515,6 +620,11 @@ mod tests {
             preloader.take_progress().unwrap(),
             json!({"id":"retry","completed":1,"total":1,"error":null})
         );
+        preloader.update(
+            &host,
+            r#"{"view":{"plugins":{"asset-loading":{"visible":false,"state":"ready"}}}}"#,
+        );
+        assert_eq!(preloader.loading_frame(), LoadingFrame::Content);
     }
 
     #[test]

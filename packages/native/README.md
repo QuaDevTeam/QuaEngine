@@ -35,6 +35,16 @@ layout. Shared resolved-frame fixtures live in `test-fixtures/renderer/`.
 
 The [QuaUI submodule](../quaui) owns TSX, the QSS subset and logical layout, DOM and scene-node painting, and Rust UI surface types. Import `@quajs/quaui/runtime` in game code and `@quajs/quaui/compiler` for build-time Sass and authoring tools. Native package compatibility helpers are available from `@quajs/native-contracts/ui`. The wgpu host consumes the `quaui` path dependency and converts the resolved surface into draw commands. Engine/store/plugins retain game-state authority, and renderer intents continue through the pipeline.
 
+## Standalone desktop presentation
+
+A Hermes desktop window starts hidden. Content and errors can appear immediately. The VM and GPU continue working offscreen. Use `new AssetLoadingPlugin({ nativeStartup: { revealAfterMs: 400, minVisibleMs: 450, handoffGraceMs: 450 } })` to customize these default times. The first complete loader starts the reveal delay. GPU completion starts the handoff grace period. Only an actual presentation starts the minimum visible time. Editor and mobile hosts manage their own reveal.
+
+Set `nativeStartup: 'skip'` to wait for content or an error. An optional synchronous `nativeStartup.strategy` can return `'show'`, `'skip'`, or `{ waitMs: 100 }` to check again in 100 ms. Forward `asset-loading/startup-check` and `asset-loading/renderer-progress` through `emitNativeRendererIntentToPipeline`. The plugin reports `presented` to the `prepareRenderer` callback after any visible hold. Use it to skip the outro on a hidden launch. See the [strategy example](../../docs/content/docs/en/plugins/asset-loading.md).
+
+For Web and Native QUI overlays, set `surface.pageTransition` to `{ key, durationMs }`. A stable key updates in place. Departing pages retain paint only. Keep a shared background on a persistent surface. When a panel masks an active line, keep its text and revision in the projection and set `visible: false`. Native pauses the reveal and resumes the same line when the panel closes. Increment the revision for a new line even if its text repeats.
+
+With Rodio, send `audio/select-output` on the pipeline with a string value of `system` or an opaque device id. The host reports `audio/outputs` with `devices: [{id, label}]`, `preferred`, `defaultId` and `activeId`. The two actual ids can be null. Persist the preference and display the active fallback separately. The shared game and MP4 mixer survives route changes and keeps time without a device. No system preference is modified.
+
 ## Window color and refresh rate
 
 Start a desktop game with `--fullscreen`, or press F11 to toggle borderless fullscreen. For the Demo, run `pnpm --dir demo dev:native --fullscreen`. The host keeps the selected FPS cap when the window moves or changes mode. On an opaque DX12 surface, an enabled gaming FreeSync or G-SYNC output on the rendering adapter can use Immediate with DXGI tearing support. Unconfirmed outputs use FIFO. On macOS the pacer reads the active refresh range from AppKit. On Wayland the window requests compositor feedback before presenting. Window reports include `borderlessFullscreen`, `variableRefreshEnabled`, `refreshRangeMillihertz` and `presentMode`. The first three describe the OS window and output. Panel scanout requires a driver indicator or a monitor with live refresh telemetry.

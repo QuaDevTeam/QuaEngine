@@ -157,6 +157,10 @@ Background projection helpers support image, video, and layered backgrounds with
 
 See `docs/design/mobile-rendering-adaptation.md` and `docs/design/background-composition-animation.md` for the full cross-package design.
 
+## Page transitions
+
+Set `surface.pageTransition` to `{ key: 'settings', durationMs: 220 }` on a registered QUI overlay. Keep the key stable when updating values and change it when navigating. Outgoing pages are inert and retain their paint until the transition finishes. Reopening an exiting page reverses the fade. The host skips motion on first display, across the loading scene and with reduced motion. Keep shared art on its own stable surface and put a backdrop and its panel under a transparent layout container.
+
 ## WebAudio Autoplay
 
 `WebAudioRendererController` attempts to unlock audio automatically when the engine-owned audio projection contains a playing BGM, voice, SFX, or ambient track. If the browser allows playback and the `AudioContext` is already running, sources start immediately and `audio/unlocked` is emitted through the pipeline.
@@ -182,6 +186,8 @@ The character plugin projects `view.background.characterLighting` as an optional
 Author the profile with `@quajs/plugin-background` options. Do not infer it from an asset name or scene ID in a renderer. `characterLightingSvg` and `createCharacterLightingSvgElement`, exported from `./plugins/character`, share implementation with the Vue adapter. React/Svelte DOM plugins reuse Web. Native/Cocos currently render the original colors. This is 2D color/shade grading, not depth lighting or AO. See `demo/.agents/environment-lighting.md` for the reviewed profiles and boundaries.
 
 ## Optional shared QUI surfaces
+
+For a loading scene that precedes framework mount, use `mountAssetLoadingScene({ container, pipeline, getViewState, surface, assets })` from `@quajs/renderer-web/plugins/asset-loading` outside the application root. Supply `assets` when the shared surface includes artwork from an independently mounted startup pack. Keep progress and retry available while that pack is missing. Unrelated bundle mounts preserve the image URL. Hiding the scene releases its leases and restores input and focus. Dispose the mount on teardown.
 
 Install `@quajs/quaui` when using the optional QUI entry. It supplies the DOM renderer and surface types. `@quajs/renderer-web/qui` projects the same resolved logical-stage TSX/QSS trees consumed by native WGPU. It is an explicit opt-in; default Web plugins and custom Vue/React/Svelte components remain available.
 

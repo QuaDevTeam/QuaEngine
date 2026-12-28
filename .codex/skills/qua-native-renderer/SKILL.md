@@ -364,6 +364,8 @@ Compare identical build profiles and fixtures when measuring, and report bridge 
 
 ## Validation
 
+For the demo's title dissolve, check the startup QPK illustration, the local CJK face and the `presented` acknowledgement. A hidden startup must land directly on its destination. Only an already presented loader may overlap the prepared title, using the same QUI node IDs and opacity transitions while the plugin still isolates input. Check actual intermediate frames and final interactivity.
+
 ### Embedded Electron editor preview
 
 Native storage resource rows report `resident: true` only for bytes borrowed from the Host's live asset map. This is Host memory residency, not GPU allocation or a disk-cache hit; the editor uses the flag for row backgrounds.
@@ -560,6 +562,18 @@ The engine's optional `ScreenshotModePlugin` owns `view.ui.visible`. Native TS f
 Layered backgrounds may retain `assetName`/`video` for their original base. Native frame serialization calls `resolveBackgroundLayers` to include this base below positioned image layers, preserving provenance. Numeric x/y/width/height remain logical stage units. This does not expand existing video decoding or transformed-layer-root parity. Validate `engine-native` frame tests and `quajs_native_app` product-input tests; inspect real paired renders before claiming visual parity.
 
 ## Background preparation and custom transitions
+
+### Desktop audio routes and page changes
+
+For an interactive `app/quit`, detach the window shell before media teardown. A queued redraw must never recreate tracks or atlases. Sample final resource counters after teardown without drawing another frame. Exercise this path with `pnpm --dir demo test:asset-loading:native` on a visible desktop.
+
+Desktop Hermes windows with Rodio own the CPAL sink on an output worker. Use `audio/select-output` for the string preference (`system` or an opaque endpoint key), then `audio/outputs` for the current list, default and active route. Do not change OS preferences or persist hardware names. Keep a single mixer across device swaps, including movie audio. Test a disconnected device, default changes, a running playhead and restored sound. The first non-silent PCM block per connected output is reported once at info level from the worker, outside the audio callback.
+
+Use the QuaUI page clock for `surface.pageTransition`. Keep entering controls as the sole input targets, prepare glyphs for all control labels in their value font, and preserve open backdrop capture when fading groups. Exercise interrupted settings and menu navigation. A masked dialogue keeps its revision and reveal progress. Test the partially typed prefix during fade-out and the completed line after closing settings, then advance to a new revision.
+
+Standalone desktop startup reads `AssetLoadingPlugin({ nativeStartup })` from the loading projection. Use the host monotonic clock from the first complete loader frame. Defaults are 400 ms before reveal, 450 ms minimum from the first actual presentation and 450 ms grace for a finishing handoff. Honor explicit zeroes. For a project strategy emit one `asset-loading/startup-check` per due `checkId` through the pipeline. Keep the VM and uploads ticking while hidden. Never invoke project code directly in Rust or requeue textures when timing changes. Ready content can win while hidden and failures always reveal immediately, even with `'skip'`. Editor hosts and mobile retain their own reveal policy.
+
+Report `presented` with renderer progress so a skipped loader has no exit animation. If uploads finish during the visible minimum, send `handoffPending: true` with full progress and release the final reply exactly once when the minimum expires. Recheck after an occluded present, discard pending replies on failure or replacement and keep retry functional. Exercise timing, deferred strategy checks and immediate errors in the window tests and run the Demo Native loading smoke. An offscreen capture alone cannot verify a physical window presentation.
 
 ### Complete frames before presentation
 

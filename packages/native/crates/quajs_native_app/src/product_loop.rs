@@ -27,6 +27,8 @@ pub(crate) struct NativeProductLoop {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct NativeProductLoopFrameResult {
+    pub(crate) loading: crate::texture_sync::LoadingFrame,
+    pub(crate) startup: crate::texture_sync::NativeStartupProjection,
     pub(crate) asset_preparation_update: Option<serde_json::Value>,
     pub(crate) preload_work_pending: bool,
     pub(crate) frame_number: usize,
@@ -110,6 +112,8 @@ impl NativeProductLoop {
                 self.texture_preloader.tick(host, renderer.backend_mut());
                 self.rendered_frame_count = self.rendered_frame_count.saturating_add(1);
                 return Ok(NativeProductLoopFrameResult {
+                    loading: self.texture_preloader.loading_frame(),
+                    startup: self.texture_preloader.startup,
                     asset_preparation_update: self.texture_preloader.take_progress(),
                     preload_work_pending: renderer.backend().has_pending_texture_preloads()
                         || self.texture_preloader.needs_tick(),
@@ -140,6 +144,8 @@ impl NativeProductLoop {
         self.rendered_frame_count = self.rendered_frame_count.saturating_add(1);
 
         Ok(NativeProductLoopFrameResult {
+            loading: self.texture_preloader.loading_frame(),
+            startup: self.texture_preloader.startup,
             asset_preparation_update: self.texture_preloader.take_progress(),
             preload_work_pending: renderer.backend().has_pending_texture_preloads()
                 || self.texture_preloader.needs_tick(),
