@@ -84,7 +84,7 @@ pnpm --dir docs test:seo
 pnpm --dir docs test:sidebar
 ```
 
-Use Node 22.12+ and pnpm 12.3.4. Preserve the independent lockfile and supply-chain policy. CI runs `pnpm --dir docs run check`, `run test:markdown` and `run build` directly in the docs workspace: root script dispatch can auto-install unrelated workspace dependencies. Only static output is configured; build output is `docs/build/`. CI validates and uploads an artifact, without deploying.
+Use Node 22.17+ and pnpm 12.30.1. Preserve the independent lockfile and supply-chain policy. CI runs `pnpm --dir docs run check`, `run test:markdown` and `run build` directly in the docs workspace: root script dispatch can auto-install unrelated workspace dependencies. Only static output is configured; build output is `docs/build/`. CI validates and uploads an artifact, without deploying.
 
 After svedocs upgrades, verify previous/next navigation and browser history in the custom sidebar, plus opening the mobile menu on a deep route. `test:sidebar` checks the active child enters the scroll container in light/dark modes and writes screenshots and the installed svedocs version under `.generated/qa/sidebar/`.
 

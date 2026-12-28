@@ -103,7 +103,7 @@ pnpm create qua-game my-plugin --template plugin
 
 ### 方式二：从源码启动编辑器或运行 Demo
 
-需准备 **Node.js 22.12+** 与 **pnpm 12.3.4**（Native / Godot / Unity VM 目标另需 Rust 与 Cargo；macOS 源码构建编辑器另需 Xcode CLT 与 Node-API 头文件）。
+需准备 **Node.js 22.x（≥22.22.2）** 与 **pnpm 12.30.1**（Native / Godot / Unity VM 目标另需 Rust 与 Cargo；macOS 源码构建编辑器另需 Xcode CLT 与 Node-API 头文件）。
 
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git

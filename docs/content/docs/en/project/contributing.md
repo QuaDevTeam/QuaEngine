@@ -8,7 +8,7 @@ Contributions to QuaEngine—across runtime behavior, platform targets, plugins,
 
 ## 1. Prerequisites and workspace setup
 
-Repository development requires **Node.js 22.12+** and **pnpm 12.3.4**.
+Use **pnpm 12.30.1** with Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`. CI uses the latest 22.x release.
 
 - For **Native, Godot, Unity VM, or QuaLix** work: install Rust/Cargo, CMake and a C++ compiler, and [build the Hermes SDK](/docs/en/platforms/native) once. Quack's tests need the SDK too. QuaLix media integration tests also require FFmpeg 9.
 - For building **QuaEngine Editor** from source on macOS: install Xcode Command Line Tools and Node-API headers matching the repository's Electron version.
@@ -97,7 +97,7 @@ Use the GitHub Issue templates (Bug report, Feature request, or Documentation) a
 2. **Use a Conventional Commits PR title (enforced by CI)**: e.g. `feat(unity): bind dynamic scene nodes`, `fix(create-qua-game): load production QPK manifest in bootstrap`, or `docs(design): add layered system architecture diagram`. Allowed types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `perf`, `ci`, `build`, `style`, `revert`.
 3. **Sync docs and project skills**: User-facing changes must update matching bilingual documentation (`README.md` / `README.zh-CN.md`, `docs/content/`) and the relevant `.codex/skills/*/SKILL.md` in the same PR.
 4. **Complete the PR template**: Document behavior changes, exact verification commands run, and any untested targets or platforms.
-5. **Pass automated PR checks**: CI validates Conventional Commits PR titles, zero-warning ESLint, TypeScript typechecks, targeted unit/integration suites, end-to-end `create-qua-game` template builds, and documentation checks when docs files change.
+5. **Pass automated PR checks**: CI validates Conventional Commits PR titles, zero-warning ESLint, TypeScript typechecks, workspace builds and portable test suites, end-to-end `create-qua-game` template builds, and documentation checks when docs files change.
 
 ## 6. Licensing and brand boundaries
 
@@ -114,3 +114,5 @@ Public npm releases for `@quajs/*` and `create-qua-game` run through `.github/wo
 - Trigger a release by pushing `create-qua-game-v<version>` (CLI only) or `v<version>` (all publishable engine packages), or via manual `workflow_dispatch` (defaults to `dry_run: true`).
 - Bind each package to `npm-publish.yml` in its source repository. QuaUI, QuaAudio, and QuaLix publish from their own repositories using `npm-v<version>` tags.
 - Run the workflow with `verify_oidc` enabled in QuaEngine or select `verify-oidc` in an independent repository to check that npm accepts the GitHub Actions identity. A new binding still needs its first OIDC publish within two days. See the [npm Trusted Publishing documentation](https://docs.npmjs.com/trusted-publishers/).
+
+Manual npm dry runs build every selected package. For versions already on npm, the workflow inspects the fresh tarball with `npm pack --dry-run`. It runs `npm publish --dry-run` for new versions. Neither path publishes or tests publisher authentication. Editor and component workflows also default to a dry run. Only a signed and notarized macOS archive can enter the release manifest.

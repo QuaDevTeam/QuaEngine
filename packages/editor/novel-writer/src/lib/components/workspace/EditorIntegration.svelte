@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { EditorWritingController } from '$lib/client/editor-writing.svelte'
-  import type { createWorkspaceController } from '$lib/client/workspace-controller.svelte'
+  import type { EditorWritingController } from '#lib/client/editor-writing.svelte.js'
+  import type { createWorkspaceController } from '#lib/client/workspace-controller.svelte.js'
   import { ArrowRight, Check, FileCode2, FilePlus2, LoaderCircle, Sparkles, X } from 'lucide-svelte'
-  import Button from '$components/ui/Button.svelte'
-  import { Input } from '$components/ui/input'
-  import { Textarea } from '$components/ui/textarea'
+  import Button from '#lib/components/ui/Button.svelte'
+  import { Input } from '#lib/components/ui/input/index.js'
+  import { Textarea } from '#lib/components/ui/textarea/index.js'
   import ProjectContextDialog from './writing/ProjectContextDialog.svelte'
   import WritingDiff from './writing/WritingDiff.svelte'
 

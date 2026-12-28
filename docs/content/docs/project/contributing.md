@@ -8,7 +8,7 @@ order: 2
 
 ## 1. 环境准备与工作区初始化
 
-仓库开发要求 **Node.js 22.12+** 与 **pnpm 12.3.4**。
+仓库开发使用 **pnpm 12.30.1**，Node.js 版本范围为 `^22.22.2 || ^24.15.0 || >=26.0.0`。CI 使用 22.x 的最新版本。
 
 - 如需改动 **Native、Godot、Unity 原生 VM 或 QuaLix**：另需安装 Rust / Cargo、CMake 与 C++ 编译器，并[构建一次 Hermes SDK](/docs/platforms/native)，Quack 的测试也需要它；运行 QuaLix 媒体集成测试需准备 FFmpeg 9。
 - 如需在 macOS 上从源码构建 **QuaEngine Editor**：另需 Xcode Command Line Tools 及对应 Electron 版本的 Node-API 头文件。
@@ -118,3 +118,5 @@ pnpm docs:build
 - 触发发布：推送 `create-qua-game-v<version>`（单发脚手架）或 `v<version>`（批量发布），或在 GitHub Actions 中手动触发 `Publish npm packages`（默认开启 `dry_run` 预演）。
 - 每个包都要在 npm 绑定其源码仓库的 `npm-publish.yml`。QuaUI、QuaAudio 和 QuaLix 在各自仓库发布，通过 `npm-v<version>` 标签触发。
 - 手动启用 QuaEngine 的 `verify_oidc`，或在独立仓库选择 `verify-oidc`，可核对 npm 是否接受对应 GitHub Actions 的身份。新绑定仍需在两天内完成首次 OIDC 发布。参见 [npm Trusted Publishing 文档](https://docs.npmjs.com/trusted-publishers/)。
+
+手动运行 npm 预演会构建所有选中的包。对 npm 上已有的版本，工作流通过 `npm pack --dry-run` 检查新打出的归档。对新版本则运行 `npm publish --dry-run`。预演不发布包，也不验证发布身份。编辑器和组件工作流默认同样执行预演，macOS 只有完成签名与公证的归档才能进入正式发布清单。

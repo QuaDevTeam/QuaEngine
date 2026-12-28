@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Check, ChevronDown, Circle, Clock, FileText, Loader2, RotateCcw, X } from 'lucide-svelte'
-  import type { ChapterTimelineItem, StageTimelineItem } from '$lib/client/workspace'
+  import type { ChapterTimelineItem, StageTimelineItem } from '#lib/client/workspace.js'
 
   export let items: StageTimelineItem[]
   export let selectedArtifactId = ''

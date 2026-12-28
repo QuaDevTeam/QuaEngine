@@ -1,7 +1,7 @@
 <script lang="ts">
   import { FileCode2, ListMinus } from 'lucide-svelte'
-  import { writingDiff } from '$lib/client/writing-diff'
-  import Button from '$components/ui/Button.svelte'
+  import { writingDiff } from '#lib/client/writing-diff.js'
+  import Button from '#lib/components/ui/Button.svelte'
 
   let { before, after }: { before: string, after: string } = $props()
   let full = $state(false)

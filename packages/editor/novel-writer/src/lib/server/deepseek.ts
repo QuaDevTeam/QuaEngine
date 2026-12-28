@@ -1,4 +1,4 @@
-import type { NovelWriterConfig, ToolCallRecord } from '$lib/types'
+import type { NovelWriterConfig, ToolCallRecord } from '#lib/types.js'
 import { serviceSignal } from './lifecycle'
 
 export interface DeepSeekMessage {

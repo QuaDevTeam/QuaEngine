@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types'
-import { readEditorSource, writeEditorSource } from '$server/editor-source'
-import { readProject } from '$server/store'
+import { readEditorSource, writeEditorSource } from '#lib/server/editor-source.js'
+import { readProject } from '#lib/server/store.js'
 import { json } from '@sveltejs/kit'
 import { writingDocumentSchema } from '../../../../../../editor/adaptation'
 

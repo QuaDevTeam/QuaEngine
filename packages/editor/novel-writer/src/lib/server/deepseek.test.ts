@@ -1,4 +1,4 @@
-import type { ToolCallRecord } from '$lib/types'
+import type { ToolCallRecord } from '#lib/types.js'
 import type { DeepSeekMessage } from './deepseek'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { compactDeepSeekMessages, DeepSeekClient } from './deepseek'

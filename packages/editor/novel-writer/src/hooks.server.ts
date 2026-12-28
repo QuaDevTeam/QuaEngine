@@ -1,9 +1,9 @@
-import type { ServerInit } from '@sveltejs/kit'
-import { stopService } from '$server/lifecycle'
-import { activeSandboxCount, stopSandboxCommands } from '$server/sandbox'
-import { appendEvent, listProjects, writeProject } from '$server/store'
-import { activeWorkflowCount, settleWorkflows } from '$server/workflow'
-import { activeAdaptationCount, settleAdaptations } from '$server/writing-adaptation'
+import type { ServerInit } from '@sveltejs/kit/hooks'
+import { stopService } from '#lib/server/lifecycle.js'
+import { activeSandboxCount, stopSandboxCommands } from '#lib/server/sandbox.js'
+import { appendEvent, listProjects, writeProject } from '#lib/server/store.js'
+import { activeWorkflowCount, settleWorkflows } from '#lib/server/workflow.js'
+import { activeAdaptationCount, settleAdaptations } from '#lib/server/writing-adaptation.js'
 
 export const init: ServerInit = async () => {
   if (process.env.NOVEL_WRITER_EMBEDDED !== '1')

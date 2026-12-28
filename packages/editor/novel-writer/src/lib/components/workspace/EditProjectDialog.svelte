@@ -1,10 +1,10 @@
 <script lang="ts">
   import { Save, X } from 'lucide-svelte'
-  import Button from '$components/ui/Button.svelte'
-  import Input from '$components/ui/Input.svelte'
-  import Switch from '$components/ui/Switch.svelte'
-  import Textarea from '$components/ui/Textarea.svelte'
-  import type { ProjectInputChange, RunMode } from '$lib/types'
+  import Button from '#lib/components/ui/Button.svelte'
+  import Input from '#lib/components/ui/Input.svelte'
+  import Switch from '#lib/components/ui/Switch.svelte'
+  import Textarea from '#lib/components/ui/Textarea.svelte'
+  import type { ProjectInputChange, RunMode } from '#lib/types.js'
 
   export let dialog: HTMLDialogElement | undefined
   export let projectTitle = ''

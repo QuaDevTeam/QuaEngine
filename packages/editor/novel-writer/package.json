@@ -14,6 +14,9 @@
     "LICENSE",
     "NOTICE"
   ],
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
   "exports": {
     "./handler": "./build/handler.js",
     "./desktop": "./desktop/server.mjs",

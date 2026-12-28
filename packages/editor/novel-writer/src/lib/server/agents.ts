@@ -1,4 +1,4 @@
-import type { AgentDefinition, WorkflowStage } from '$lib/types'
+import type { AgentDefinition, WorkflowStage } from '#lib/types.js'
 import { statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'

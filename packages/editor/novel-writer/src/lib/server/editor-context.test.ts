@@ -1,4 +1,4 @@
-import type { NovelProject } from '$lib/types'
+import type { NovelProject } from '#lib/types.js'
 import { describe, expect, it } from 'vitest'
 import { mergeEditorContext } from './editor-context'
 

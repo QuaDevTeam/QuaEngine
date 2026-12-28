@@ -1,6 +1,6 @@
 <script lang="ts">
   import { BookMarked } from 'lucide-svelte'
-  import type { SearchReference } from '$lib/types'
+  import type { SearchReference } from '#lib/types.js'
 
   export let references: SearchReference[]
 </script>

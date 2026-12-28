@@ -1,5 +1,5 @@
 import type { EditorWritingDocument } from '@quajs/editor-core'
-import type { ApprovalAction, PlannerMessage, StageContentPreview } from '$lib/client/workspace'
+import type { ApprovalAction, PlannerMessage, StageContentPreview } from '#lib/client/workspace.js'
 import type {
   ArtifactRef,
   NovelProject,
@@ -9,7 +9,7 @@ import type {
   RunMode,
   WorkflowEvent,
   WorkflowStage,
-} from '$lib/types'
+} from '#lib/types.js'
 import {
   appendPlannerMessage,
   createProject as createProjectRequest,
@@ -26,7 +26,7 @@ import {
   startRun,
   updateConfig,
   updateProjectInput as updateProjectInputRequest,
-} from '$lib/client/api'
+} from '#lib/client/api.js'
 import {
 
   buildPlannerMessages,
@@ -36,7 +36,7 @@ import {
   extractReviewFindings,
 
   summarizeRunLogEvents,
-} from '$lib/client/workspace'
+} from '#lib/client/workspace.js'
 import { toast } from 'svelte-sonner'
 import { untrack } from 'svelte'
 

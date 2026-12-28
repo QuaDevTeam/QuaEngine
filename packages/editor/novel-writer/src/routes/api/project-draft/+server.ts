@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { writeProjectDraft } from '$server/project-draft'
+import { writeProjectDraft } from '#lib/server/project-draft.js'
 import { json } from '@sveltejs/kit'
 
 export const PUT: RequestHandler = async ({ request }) => {

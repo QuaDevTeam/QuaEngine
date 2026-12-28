@@ -33,7 +33,7 @@ await session.destroy()
 
 ## 从 Demo 开始
 
-目前的实测基线是本机 **Creator 3.8.8（web-desktop 与 macOS）**。运行前请先装好 Creator；如果需要构建 macOS 原生应用，另需 Xcode 与对应开发工具。仓库构建使用 Node 22.12+、pnpm 12.3.4，浏览器验收脚本使用本机 Google Chrome。手机真机、其他 Creator 版本与商店上架流程不在当前基线范围内。
+目前的实测基线是本机 **Creator 3.8.8（web-desktop 与 macOS）**。运行前请先装好 Creator；如果需要构建 macOS 原生应用，另需 Xcode 与对应开发工具。仓库构建使用 Node 22.x（≥22.22.2）、pnpm 12.30.1，浏览器验收脚本使用本机 Google Chrome。手机真机、其他 Creator 版本与商店上架流程不在当前基线范围内。
 
 在仓库根目录安装依赖并先构建 Demo 所需的公开包产物，再生成 Creator 工作区：
 

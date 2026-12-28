@@ -103,7 +103,7 @@ pnpm create qua-game my-plugin --template plugin
 
 ### Option 2: Run the Editor or Demo from Source
 
-Requires **Node.js 22.12+** and **pnpm 12.3.4** (plus Rust/Cargo for Native/Godot/Unity VM targets, and Xcode CLT + Node-API headers on macOS for Editor builds).
+Requires **Node.js 22.x (≥22.22.2)** and **pnpm 12.30.1** (plus Rust/Cargo for Native/Godot/Unity VM targets, and Xcode CLT + Node-API headers on macOS for Editor builds).
 
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git

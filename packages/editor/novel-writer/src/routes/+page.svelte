@@ -1,20 +1,20 @@
 <script lang="ts">
-  import { createEditorWriting } from '$lib/client/editor-writing.svelte'
-  import { connectDesktop } from '$lib/client/desktop.svelte'
+  import { createEditorWriting } from '#lib/client/editor-writing.svelte.js'
+  import { connectDesktop } from '#lib/client/desktop.svelte.js'
   import { onDestroy, onMount, untrack } from 'svelte'
-  import EditorIntegration from '$components/workspace/EditorIntegration.svelte'
-  import AppTopbar from '$components/workspace/AppTopbar.svelte'
-  import ConfirmDialog from '$components/workspace/ConfirmDialog.svelte'
-  import EditProjectDialog from '$components/workspace/EditProjectDialog.svelte'
-  import InspectorPane from '$components/workspace/InspectorPane.svelte'
-  import MainWorkspace from '$components/workspace/MainWorkspace.svelte'
-  import NewProjectDialog from '$components/workspace/NewProjectDialog.svelte'
-  import ProjectSidebar from '$components/workspace/ProjectSidebar.svelte'
-  import SettingsDialog from '$components/workspace/SettingsDialog.svelte'
+  import EditorIntegration from '#lib/components/workspace/EditorIntegration.svelte'
+  import AppTopbar from '#lib/components/workspace/AppTopbar.svelte'
+  import ConfirmDialog from '#lib/components/workspace/ConfirmDialog.svelte'
+  import EditProjectDialog from '#lib/components/workspace/EditProjectDialog.svelte'
+  import InspectorPane from '#lib/components/workspace/InspectorPane.svelte'
+  import MainWorkspace from '#lib/components/workspace/MainWorkspace.svelte'
+  import NewProjectDialog from '#lib/components/workspace/NewProjectDialog.svelte'
+  import ProjectSidebar from '#lib/components/workspace/ProjectSidebar.svelte'
+  import SettingsDialog from '#lib/components/workspace/SettingsDialog.svelte'
   import {
     createWorkspaceController,
     type NovelWriterPageData,
-  } from '$lib/client/workspace-controller.svelte'
+  } from '#lib/client/workspace-controller.svelte.js'
 
   let { data }: { data: NovelWriterPageData } = $props()
 

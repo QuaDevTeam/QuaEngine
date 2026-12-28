@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Activity } from 'lucide-svelte'
-  import type { WorkflowEvent } from '$lib/types'
-  import { eventLabel, eventTone, formatEventTime, workflowStageLabels } from '$lib/client/workspace'
+  import type { WorkflowEvent } from '#lib/types.js'
+  import { eventLabel, eventTone, formatEventTime, workflowStageLabels } from '#lib/client/workspace.js'
 
   export let events: WorkflowEvent[]
 </script>

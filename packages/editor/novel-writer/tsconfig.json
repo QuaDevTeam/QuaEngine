@@ -1,5 +1,5 @@
 {
-  "extends": "./.svelte-kit/tsconfig.json",
+  "extends": "$app/tsconfig",
   "compilerOptions": {
     "moduleResolution": "bundler",
     "allowJs": true,
@@ -14,7 +14,8 @@
     "src/**/*.js",
     "src/**/*.svelte",
     "src/**/*.ts",
-    "vite.config.ts"
+    "vite.config.ts",
+    ".svelte-kit/**/*.d.ts"
   ],
-  "exclude": ["node_modules", "dist", "build", ".svelte-kit"]
+  "exclude": ["node_modules", "dist", "build"]
 }

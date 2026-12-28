@@ -11,7 +11,7 @@ For the full, always-up-to-date contributor guide, read our documentation:
 
 ## Quick Start
 
-Requires **Node.js 22.12+** and **pnpm 12.3.4**.
+Use **pnpm 12.30.1** with Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`. CI uses the latest 22.x release.
 
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git

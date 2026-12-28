@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types'
-import { messageRequestSchema } from '$server/schemas'
-import { appendUserMessage } from '$server/workflow'
+import { messageRequestSchema } from '#lib/server/schemas.js'
+import { appendUserMessage } from '#lib/server/workflow.js'
 import { json } from '@sveltejs/kit'
 
 export const POST: RequestHandler = async ({ params, request }) => {

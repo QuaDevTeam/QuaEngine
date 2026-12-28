@@ -1,8 +1,8 @@
 <script lang="ts">
   import { Loader2, Radio, TriangleAlert } from 'lucide-svelte'
-  import Badge from '$components/ui/Badge.svelte'
-  import type { StageContentPreview, Tone } from '$lib/client/workspace'
-  import { workflowStageLabels } from '$lib/client/workspace'
+  import Badge from '#lib/components/ui/Badge.svelte'
+  import type { StageContentPreview, Tone } from '#lib/client/workspace.js'
+  import { workflowStageLabels } from '#lib/client/workspace.js'
   import MarkdownPreview from './MarkdownPreview.svelte'
 
   export let liveContent: StageContentPreview

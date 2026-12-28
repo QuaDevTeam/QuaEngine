@@ -1,6 +1,6 @@
 <script lang="ts">
-  import * as AlertDialog from '$components/ui/alert-dialog'
-  import Button from '$components/ui/Button.svelte'
+  import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js'
+  import Button from '#lib/components/ui/Button.svelte'
 
   export let open = false
   export let title = ''

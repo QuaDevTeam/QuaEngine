@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types'
-import { configUpdateSchema } from '$server/schemas'
-import { readConfig, toPublicConfig, updateConfig } from '$server/store'
+import { configUpdateSchema } from '#lib/server/schemas.js'
+import { readConfig, toPublicConfig, updateConfig } from '#lib/server/store.js'
 import { json } from '@sveltejs/kit'
 
 export const GET: RequestHandler = async () => {

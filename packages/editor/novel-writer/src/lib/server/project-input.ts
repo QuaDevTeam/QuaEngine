@@ -1,4 +1,4 @@
-import type { NovelProject, ProjectInputChange, ProjectInputRevision, WorkflowStage } from '$lib/types'
+import type { NovelProject, ProjectInputChange, ProjectInputRevision, WorkflowStage } from '#lib/types.js'
 import { workflowOrder } from './agents'
 
 export interface ProjectInputUpdate {

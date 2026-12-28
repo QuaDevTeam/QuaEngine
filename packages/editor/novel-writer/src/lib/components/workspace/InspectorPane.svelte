@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { ArtifactRef, ReviewFinding, WorkflowEvent } from '$lib/types'
-  import { type InspectorTabId, type PlannerMessage } from '$lib/client/workspace'
+  import type { ArtifactRef, ReviewFinding, WorkflowEvent } from '#lib/types.js'
+  import { type InspectorTabId, type PlannerMessage } from '#lib/client/workspace.js'
   import InspectorTabs from './inspector/InspectorTabs.svelte'
   import PlannerChatPanel from './inspector/PlannerChatPanel.svelte'
   import ReferencesPanel from './inspector/ReferencesPanel.svelte'

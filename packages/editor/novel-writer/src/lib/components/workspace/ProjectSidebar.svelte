@@ -1,10 +1,10 @@
 <script lang="ts">
   import { ChevronDown, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-svelte'
-  import Badge from '$components/ui/Badge.svelte'
-  import Button from '$components/ui/Button.svelte'
-  import * as ContextMenu from '$components/ui/context-menu'
-  import type { NovelProject } from '$lib/types'
-  import { projectStatusInfo } from '$lib/client/workspace'
+  import Badge from '#lib/components/ui/Badge.svelte'
+  import Button from '#lib/components/ui/Button.svelte'
+  import * as ContextMenu from '#lib/components/ui/context-menu/index.js'
+  import type { NovelProject } from '#lib/types.js'
+  import { projectStatusInfo } from '#lib/client/workspace.js'
 
   export let projects: NovelProject[]
   export let trashedProjects: NovelProject[]

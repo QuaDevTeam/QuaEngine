@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { contextBlocks, type ContextListItem } from '$lib/client/context-document'
+  import { contextBlocks, type ContextListItem } from '#lib/client/context-document.js'
   let { markdown }: { markdown: string } = $props()
   const blocks = $derived(contextBlocks(markdown))
 </script>

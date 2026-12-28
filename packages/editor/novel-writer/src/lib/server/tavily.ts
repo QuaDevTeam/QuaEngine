@@ -1,4 +1,4 @@
-import type { NovelWriterConfig, SearchReference } from '$lib/types'
+import type { NovelWriterConfig, SearchReference } from '#lib/types.js'
 import { serviceSignal } from './lifecycle'
 
 export interface TavilySearchInput {

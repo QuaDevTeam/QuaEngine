@@ -1,4 +1,4 @@
-import type { ArtifactRef, NovelProject, WorkflowStage } from '$lib/types'
+import type { ArtifactRef, NovelProject, WorkflowStage } from '#lib/types.js'
 import { strToU8, zipSync } from 'fflate'
 import { listArtifacts, readProject } from './store'
 

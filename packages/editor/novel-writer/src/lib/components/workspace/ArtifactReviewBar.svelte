@@ -1,8 +1,8 @@
 <script lang="ts">
   import { Check, Pencil, RefreshCw, RotateCcw } from 'lucide-svelte'
-  import Button from '$components/ui/Button.svelte'
-  import Textarea from '$components/ui/Textarea.svelte'
-  import type { ApprovalAction, ArtifactViewMode } from '$lib/client/workspace'
+  import Button from '#lib/components/ui/Button.svelte'
+  import Textarea from '#lib/components/ui/Textarea.svelte'
+  import type { ApprovalAction, ArtifactViewMode } from '#lib/client/workspace.js'
 
   export let viewMode: ArtifactViewMode = 'preview'
   export let reviewNote = ''

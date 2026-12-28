@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { restoreTrashedProject } from '$server/store'
+import { restoreTrashedProject } from '#lib/server/store.js'
 import { error, json } from '@sveltejs/kit'
 
 export const POST: RequestHandler = async ({ params }) => {

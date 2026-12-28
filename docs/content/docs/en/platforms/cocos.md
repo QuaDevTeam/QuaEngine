@@ -33,7 +33,7 @@ Running `pnpm --dir demo test:cocos:embedding` locally builds a real Creator 3.8
 
 ## Starting from the demo
 
-The current verified baseline is local **Creator 3.8.8 (`web-desktop` and macOS)**. Install Creator before running these commands; macOS native builds also require Xcode and its command-line tools. Repository builds require Node 22.12+ and pnpm 12.3.4, and browser QA scripts use local Google Chrome. Mobile devices, other Creator versions, and store submission workflows are outside the current baseline.
+The current verified baseline is local **Creator 3.8.8 (`web-desktop` and macOS)**. Install Creator before running these commands; macOS native builds also require Xcode and its command-line tools. Repository builds require Node 22.x (≥22.22.2) and pnpm 12.30.1, and browser QA scripts use local Google Chrome. Mobile devices, other Creator versions, and store submission workflows are outside the current baseline.
 
 From the repository root, install dependencies, build the public packages required by the demo, and generate the Creator workspace:
 

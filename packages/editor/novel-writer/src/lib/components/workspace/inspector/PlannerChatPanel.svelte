@@ -1,8 +1,8 @@
 <script lang="ts">
   import { MessageSquare, Send } from 'lucide-svelte'
-  import Button from '$components/ui/Button.svelte'
-  import Textarea from '$components/ui/Textarea.svelte'
-  import { formatEventTime, type PlannerMessage } from '$lib/client/workspace'
+  import Button from '#lib/components/ui/Button.svelte'
+  import Textarea from '#lib/components/ui/Textarea.svelte'
+  import { formatEventTime, type PlannerMessage } from '#lib/client/workspace.js'
 
   export let messages: PlannerMessage[]
   export let plannerInput = ''

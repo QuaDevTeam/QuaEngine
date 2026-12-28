@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { ArtifactRef } from '$lib/types'
-  import { artifactStatusInfo } from '$lib/client/workspace'
+  import type { ArtifactRef } from '#lib/types.js'
+  import { artifactStatusInfo } from '#lib/client/workspace.js'
 
   export let artifacts: ArtifactRef[]
   export let selectedArtifactId = ''

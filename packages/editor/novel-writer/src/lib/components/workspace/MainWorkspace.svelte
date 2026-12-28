@@ -1,11 +1,11 @@
 <script lang="ts">
-  import type { ArtifactRef, NovelProject, RunMode } from '$lib/types'
+  import type { ArtifactRef, NovelProject, RunMode } from '#lib/types.js'
   import {
     extractOutlineChapters,
     type ApprovalAction,
     type StageContentPreview,
     type StageTimelineItem,
-  } from '$lib/client/workspace'
+  } from '#lib/client/workspace.js'
   import ArtifactViewer from './ArtifactViewer.svelte'
   import EmptyState from './EmptyState.svelte'
   import OutlineChapterNav from './OutlineChapterNav.svelte'

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Check, Download, Play, RotateCcw, Zap } from 'lucide-svelte'
-  import Badge from '$components/ui/Badge.svelte'
-  import Button from '$components/ui/Button.svelte'
-  import type { NovelProject, RunMode } from '$lib/types'
-  import { projectStatusInfo, workflowStageLabels } from '$lib/client/workspace'
+  import Badge from '#lib/components/ui/Badge.svelte'
+  import Button from '#lib/components/ui/Button.svelte'
+  import type { NovelProject, RunMode } from '#lib/types.js'
+  import { projectStatusInfo, workflowStageLabels } from '#lib/client/workspace.js'
 
   export let project: NovelProject
   export let progress: number

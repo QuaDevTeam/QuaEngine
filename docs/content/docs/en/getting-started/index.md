@@ -6,7 +6,7 @@ order: 1
 
 ## Prerequisites
 
-Use **Node.js 22.12+** and **pnpm 12.3.4**. On macOS, building the editor from source also requires Xcode Command Line Tools and Node-API headers for the editor embedding layer (if headers are missing, the build error prints the install command for the matching Electron version). Native and Godot targets additionally require Rust and Cargo. See the [workbench development reference](/docs/en/editor/workbench) for environment and build details.
+Use **Node.js 22.x (≥22.22.2)** and **pnpm 12.30.1**. On macOS, building the editor from source also requires Xcode Command Line Tools and Node-API headers for the editor embedding layer (if headers are missing, the build error prints the install command for the matching Electron version). Native and Godot targets additionally require Rust and Cargo. See the [workbench development reference](/docs/en/editor/workbench) for environment and build details.
 
 ```bash
 node --version

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { BookOpen } from 'lucide-svelte'
-  import type { OutlineChapter } from '$lib/client/workspace'
+  import type { OutlineChapter } from '#lib/client/workspace.js'
 
   export let chapters: OutlineChapter[]
   export let activeChapterIndex: number | null = null

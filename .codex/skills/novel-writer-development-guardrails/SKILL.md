@@ -11,6 +11,11 @@ description: Guardrails for developing packages/editor/novel-writer, the SvelteK
 - Do not import engine/renderer/QPK runtimes or LangChain. Static QS authoring belongs in `editor/` and reuses script-compiler; server agents still produce prose.
 - Runtime user data belongs under `~/.quaengine/novel-writer` unless `NOVEL_WRITER_HOME` overrides it.
 
+## SvelteKit build
+
+- Configure SvelteKit 3 in `vite.config.ts`, including adapter-node and preprocessing. Use package imports under `#lib/` with explicit `.js` or `.svelte` paths, including `#lib/server/` only from server code. The desktop service consumes `build/handler.js`.
+- Run the package build before type checking. Both commands generate SvelteKit types. Check the packaged Electron launch as well as Vitest after changing the adapter, hooks or server entry.
+
 ## Agent Runtime
 
 - Expert agents are ReAct-style, self-driving loops backed by DeepSeek tool calls.

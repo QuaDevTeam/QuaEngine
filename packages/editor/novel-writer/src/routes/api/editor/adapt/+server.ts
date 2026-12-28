@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { adaptWriting } from '$server/writing-adaptation'
+import { adaptWriting } from '#lib/server/writing-adaptation.js'
 import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import { writingDocumentSchema } from '../../../../../editor/adaptation'

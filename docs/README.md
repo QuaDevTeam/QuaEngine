@@ -4,7 +4,7 @@ The project website and creator handbook, built with **svedocs 0.5.0**, **Svelte
 
 ## Run
 
-Use Node.js **22.12+** (latest Node 22 LTS recommended) and pnpm **12.3.4**. This directory is an independent pnpm workspace: no engine, Electron, or Rust build is required.
+Use Node.js **22.17+** (latest Node 22 LTS recommended) and pnpm **12.30.1**. This directory is an independent pnpm workspace: no engine, Electron, or Rust build is required.
 
 ```bash
 pnpm --dir docs install --frozen-lockfile

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Activity, BookMarked, MessageSquare, ShieldCheck } from 'lucide-svelte'
-  import type { InspectorTabId } from '$lib/client/workspace'
+  import type { InspectorTabId } from '#lib/client/workspace.js'
 
   export let activeTab: InspectorTabId = 'chat'
   export let counts: Record<InspectorTabId, number>

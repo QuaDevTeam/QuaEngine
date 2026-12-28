@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { EditorWritingController } from '$lib/client/editor-writing.svelte'
+  import type { EditorWritingController } from '#lib/client/editor-writing.svelte.js'
   import { BookOpen, FilePenLine, FolderOpen, Settings } from 'lucide-svelte'
-  import Button from '$components/ui/Button.svelte'
+  import Button from '#lib/components/ui/Button.svelte'
 
   export let onOpenSettings: () => void
   export let writing: EditorWritingController | undefined = undefined

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { EditorWritingController } from '$lib/client/editor-writing.svelte'
-  import type { createWorkspaceController } from '$lib/client/workspace-controller.svelte'
+  import type { EditorWritingController } from '#lib/client/editor-writing.svelte.js'
+  import type { createWorkspaceController } from '#lib/client/workspace-controller.svelte.js'
   import { FolderOpen, Link2, RefreshCw, X } from 'lucide-svelte'
-  import Button from '$components/ui/Button.svelte'
+  import Button from '#lib/components/ui/Button.svelte'
   import ContextDocument from './ContextDocument.svelte'
 
   let { writing, workspace }: { writing: EditorWritingController, workspace: ReturnType<typeof createWorkspaceController> } = $props()

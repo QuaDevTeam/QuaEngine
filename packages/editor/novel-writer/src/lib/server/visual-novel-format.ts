@@ -1,4 +1,4 @@
-import type { WorkflowStage } from '$lib/types'
+import type { WorkflowStage } from '#lib/types.js'
 
 const proseStages = new Set<WorkflowStage>(['scene_writing', 'editing'])
 const speakerDecorationPattern = /[（(【[{<《「『]/

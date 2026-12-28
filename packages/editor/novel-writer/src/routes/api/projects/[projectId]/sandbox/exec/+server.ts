@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types'
-import { SandboxProvider } from '$server/sandbox'
-import { sandboxExecRequestSchema } from '$server/schemas'
-import { readProject } from '$server/store'
+import { SandboxProvider } from '#lib/server/sandbox.js'
+import { sandboxExecRequestSchema } from '#lib/server/schemas.js'
+import { readProject } from '#lib/server/store.js'
 import { json } from '@sveltejs/kit'
 
 export const POST: RequestHandler = async ({ params, request }) => {

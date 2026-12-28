@@ -1,12 +1,10 @@
 shellEmulator: true
 
 trustPolicy: no-downgrade
-# Historical transitive releases used by svelte-check and vsce/parse-semver.
-# Existing lockfile integrity and npm registry signatures verified 2026-09-23.
-# These releases lack provenance; keep exceptions pinned, never exempt package names.
+# Historical watcher used by svelte-check. Integrity and registry signature
+# verified 2026-09-23. Remove when the watcher no longer needs v4.
 trustPolicyExclude:
   - chokidar@4.0.3
-  - semver@5.7.2
 
 packages:
   - demo
@@ -30,41 +28,42 @@ allowBuilds:
   '@parcel/watcher': true
   '@vscode/vsce-sign': true
   electron: true
-  keytar: true
   lzma-native: true
   node-pty: true
 
   sharp: true
 overrides:
+  'cross-spawn@>=7.0.0 <7.1.2': 7.1.2
   ajv@>=7.0.0-alpha.0 <9.0.0: 8.20.0
-  minimatch@<3.1.4: 3.1.4
-  qs: 6.15.2
+  qs: 6.17.2
   tmp: 0.2.7
-  ws: 8.21.0
+  'ws@>=8.0.0 <8.23.4': 8.23.4
   # GHSA-5gmw-xhrv-c9v3 / GHSA-85c8-ppgw-ccpr; keep the worker API on v2.
   tinypool@>=2.0.0 <2.1.2: 2.1.2
 
   'markdown-it@>=14.0.0 <14.3.3': 14.3.3
   '@babel/types@>=7.0.0 <8.0.0': 7.29.14
   # Security fixes stay on each dependency API major.
-  'form-data@>=4.0.0 <4.0.6': 4.0.6
   'undici@>=6.0.0 <6.29.1': 6.29.1
   'undici@>=7.0.0 <7.30.1': 7.30.1
-  'linkify-it@>=5.0.0 <5.0.2': 5.0.2
-  'brace-expansion@>=1.0.0 <1.1.20': 1.1.20
-  'brace-expansion@>=2.0.0 <2.1.6': 2.1.6
-  'brace-expansion@>=5.0.0 <5.0.11': 5.0.11
+  'brace-expansion@>=2.0.0 <2.1.8': 2.1.8
+  'brace-expansion@>=5.0.0 <5.1.6': 5.1.6
   'js-yaml@>=3.0.0 <3.15.2': 3.15.2
   'js-yaml@>=4.0.0 <4.3.2': 4.3.2
-  'fast-uri@>=3.0.0 <3.1.7': 3.1.7
-  'nanoid@>=3.0.0 <3.3.18': 3.3.18
-  'postcss@>=8.0.0 <8.5.18': 8.5.18
+  'fast-uri@>=3.0.0 <3.1.9': 3.1.9
+  'postcss@>=8.0.0 <8.5.35': 8.5.35
   'browserslist@>=4.0.0 <4.28.7': 4.28.7
   'immutable@>=5.0.0 <5.1.8': 5.1.8
-  'devalue@>=5.0.0 <5.9.3': 5.9.3
   'source-map-js@>=1.0.0 <1.2.2': 1.2.2
-  'dompurify@>=3.0.0 <3.4.17': 3.4.17
+  'dompurify@>=3.0.0 <3.5.2': 3.5.2
   '@azure/identity@>=4.0.0 <4.14.1': 4.14.1
+  'semver@>=7.0.0 <7.8.6': 7.8.6
+  # Backport microsoft/vscode-markdown-languageservice@b863fccc until
+  # its next release. Test the parser's HTML id and href locations.
+  'vscode-markdown-languageservice@0.5.0>node-html-parser': 9.0.23
+  # Both use runed's reactive helpers. 0.38 targets SvelteKit 3.
+  'bits-ui@2.18.1>runed': 0.38.0
+  'svelte-toolbelt@0.10.6>runed': 0.38.0
 
 patchedDependencies:
   '@xterm/xterm@6.0.0': patches/@xterm__xterm@6.0.0.patch
@@ -101,9 +100,9 @@ catalog:
   '@quajs/security-web': ^0.2.1
   '@quajs/store-web': ^0.2.1
   '@quajs/vite-plugin': ^0.2.1
-  '@sveltejs/adapter-node': ^5.5.4
-  '@sveltejs/kit': ^2.63.0
-  '@sveltejs/vite-plugin-svelte': ^7.1.2
+  '@sveltejs/adapter-node': ^6.0.8
+  '@sveltejs/kit': ^3.7.0
+  '@sveltejs/vite-plugin-svelte': ^7.4.0
   '@tailwindcss/vite': ^4.3.0
   '@types/babel__generator': ^7.27.0
   '@types/babel__traverse': ^7.28.0
@@ -117,10 +116,10 @@ catalog:
   '@types/yauzl': ^2.10.3
   '@types/yazl': ^3.3.1
   '@vitejs/plugin-vue': ^6.0.7
-  '@vitest/coverage-v8': 4.1.8
-  '@vitest/ui': ^4.1.8
+  '@vitest/coverage-v8': 4.1.12
+  '@vitest/ui': ^4.1.12
   '@vscode/ripgrep': ^1.18.0
-  '@vscode/vsce': ^3.9.1
+  '@vscode/vsce': ^4.1.1
   '@xterm/addon-fit': ^0.11.0
   '@xterm/xterm': 6.0.0
   ag-psd: ^31.0.3
@@ -135,7 +134,7 @@ catalog:
   eslint-plugin-format: ^2.0.1
   fake-indexeddb: ^6.2.8
   fflate: ^0.8.3
-  glob: ^13.0.6
+  glob: ^14.0.9
   happy-dom: ^21.0.4
   inquirer: ^13.4.3
   istanbul-lib-coverage: 3.2.2
@@ -148,7 +147,7 @@ catalog:
   mediabunny: ^1.45.4
   mime-types: ^3.0.2
   monaco-editor: ^0.55.1
-  node-gyp: ^12.4.0
+  node-gyp: ^13.2.0
   node-pty: ^1.1.0
   playwright: ^1.59.1
   prettier: ^3.9.8
@@ -157,12 +156,12 @@ catalog:
   react-dom: ^19.2.6
   rollup: 4.60.3
   sass-embedded: ^1.70.0
-  semver: ^7.7.2
+  semver: ^7.8.6
   shadcn-svelte: ^1.3.0
   sharp: ^0.35.5
   socks: ^2.8.10
-  svelte: ^5.55.9
-  svelte-check: ^4.6.0
+  svelte: 5.59.2
+  svelte-check: ^4.8.2
   svelte-sonner: ^1.1.1
   tailwind-merge: ^3.6.0
   tailwind-variants: ^3.2.2
@@ -172,7 +171,7 @@ catalog:
   uuid: ^14.0.0
   vite: ^8.3.8
   vite-plugin-dts: ^5.0.0
-  vitest: ^4.1.8
+  vitest: ^4.1.12
   vscode-json-languageservice: 6.0.0-next.3
   vscode-languageclient: ^9.0.1
   vscode-languageserver: ^9.0.1

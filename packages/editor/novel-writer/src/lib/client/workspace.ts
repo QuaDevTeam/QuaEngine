@@ -1,4 +1,4 @@
-import type { ArtifactRef, NovelProject, ReviewFinding, WorkflowEvent, WorkflowStage } from '$lib/types'
+import type { ArtifactRef, NovelProject, ReviewFinding, WorkflowEvent, WorkflowStage } from '#lib/types.js'
 
 export interface PlannerMessage {
   role: 'user' | 'assistant'

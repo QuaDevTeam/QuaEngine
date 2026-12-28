@@ -1,4 +1,4 @@
-import type { ArtifactRef, NovelProject } from '$lib/types'
+import type { ArtifactRef, NovelProject } from '#lib/types.js'
 
 export function compactArtifacts(artifacts: ArtifactRef[], maxCharacters = 12000, project?: NovelProject): string {
   const pinned = project ? formatPinnedProjectCanon(project) : ''

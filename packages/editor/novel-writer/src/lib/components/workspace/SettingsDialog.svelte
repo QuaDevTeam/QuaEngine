@@ -1,8 +1,8 @@
 <script lang="ts">
   import { X } from 'lucide-svelte'
-  import Button from '$components/ui/Button.svelte'
-  import Input from '$components/ui/Input.svelte'
-  import type { PublicNovelWriterConfig } from '$lib/types'
+  import Button from '#lib/components/ui/Button.svelte'
+  import Input from '#lib/components/ui/Input.svelte'
+  import type { PublicNovelWriterConfig } from '#lib/types.js'
 
   export let dialog: HTMLDialogElement | undefined
   export let config: PublicNovelWriterConfig

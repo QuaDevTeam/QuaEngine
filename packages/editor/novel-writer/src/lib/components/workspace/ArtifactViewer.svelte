@@ -1,13 +1,13 @@
 <script lang="ts">
   import { Code2, Eye, FileOutput } from 'lucide-svelte'
-  import Button from '$components/ui/Button.svelte'
-  import Badge from '$components/ui/Badge.svelte'
-  import type { ArtifactRef, NovelProject } from '$lib/types'
+  import Button from '#lib/components/ui/Button.svelte'
+  import Badge from '#lib/components/ui/Badge.svelte'
+  import type { ArtifactRef, NovelProject } from '#lib/types.js'
   import {
     artifactStatusInfo,
     type ApprovalAction,
     type ArtifactViewMode,
-  } from '$lib/client/workspace'
+  } from '#lib/client/workspace.js'
   import ArtifactReviewBar from './ArtifactReviewBar.svelte'
   import ArtifactStrip from './ArtifactStrip.svelte'
   import MarkdownPreview from './MarkdownPreview.svelte'

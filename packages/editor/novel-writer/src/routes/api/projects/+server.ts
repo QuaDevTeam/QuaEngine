@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types'
-import { createProjectSchema } from '$server/schemas'
-import { createProject, listProjects } from '$server/store'
+import { createProjectSchema } from '#lib/server/schemas.js'
+import { createProject, listProjects } from '#lib/server/store.js'
 import { json } from '@sveltejs/kit'
 
 export const GET: RequestHandler = async () => {

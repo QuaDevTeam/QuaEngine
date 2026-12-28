@@ -1,4 +1,4 @@
-import type { NovelProject } from '$lib/types'
+import type { NovelProject } from '#lib/types.js'
 import { spawn } from 'node:child_process'
 import { access } from 'node:fs/promises'
 import { resolve } from 'node:path'

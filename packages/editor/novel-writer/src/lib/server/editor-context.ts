@@ -1,4 +1,4 @@
-import type { NovelProject, ProjectSeed } from '$lib/types'
+import type { NovelProject, ProjectSeed } from '#lib/types.js'
 
 /** Missing fields only. Existing canon and generated settings retain precedence. */
 export function mergeEditorContext(project: NovelProject, input: { root: string, seed: ProjectSeed }, generated: Set<string>): NovelProject {

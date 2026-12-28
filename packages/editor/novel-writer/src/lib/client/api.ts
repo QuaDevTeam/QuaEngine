@@ -8,7 +8,7 @@ import type {
   RunMode,
   WorkflowEvent,
   WorkflowStage,
-} from '$lib/types'
+} from '#lib/types.js'
 import type { ApprovalAction } from './workspace'
 
 export interface ProjectDetail {

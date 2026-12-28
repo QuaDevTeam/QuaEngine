@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types'
-import { listArtifacts, readEvents, readProject, resetProjectRuntimeData } from '$server/store'
-import { isProjectRunning, startWorkflow } from '$server/workflow'
+import { listArtifacts, readEvents, readProject, resetProjectRuntimeData } from '#lib/server/store.js'
+import { isProjectRunning, startWorkflow } from '#lib/server/workflow.js'
 import { error, json } from '@sveltejs/kit'
 
 export const POST: RequestHandler = async ({ params }) => {

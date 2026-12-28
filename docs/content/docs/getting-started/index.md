@@ -6,7 +6,7 @@ order: 1
 
 ## 环境准备
 
-准备 Node.js **22.12+** 与 pnpm **12.3.4**。如果要在 macOS 上从源码构建编辑器，还需要安装 Xcode Command Line Tools 以及 Node-API 头文件来编译编辑器嵌入层（缺少头文件时，构建报错会直接给出对应 Electron 版本的安装命令）。如果要运行 Native 或 Godot 游戏目标，另需安装 Rust 和 Cargo。更多环境与构建细节见[工作区开发参考](/docs/editor/workbench)。
+准备 Node.js **22.x（≥22.22.2）** 与 pnpm **12.30.1**。如果要在 macOS 上从源码构建编辑器，还需要安装 Xcode Command Line Tools 以及 Node-API 头文件来编译编辑器嵌入层（缺少头文件时，构建报错会直接给出对应 Electron 版本的安装命令）。如果要运行 Native 或 Godot 游戏目标，另需安装 Rust 和 Cargo。更多环境与构建细节见[工作区开发参考](/docs/editor/workbench)。
 
 ```bash
 node --version

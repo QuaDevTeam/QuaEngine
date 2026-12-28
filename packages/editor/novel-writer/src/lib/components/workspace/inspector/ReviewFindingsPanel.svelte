@@ -1,8 +1,8 @@
 <script lang="ts">
   import { ShieldCheck } from 'lucide-svelte'
-  import Badge from '$components/ui/Badge.svelte'
-  import type { ReviewFinding } from '$lib/types'
-  import { findingInfo } from '$lib/client/workspace'
+  import Badge from '#lib/components/ui/Badge.svelte'
+  import type { ReviewFinding } from '#lib/types.js'
+  import { findingInfo } from '#lib/client/workspace.js'
 
   export let findings: ReviewFinding[]
 </script>

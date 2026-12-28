@@ -1,8 +1,8 @@
 import type { RequestHandler } from './$types'
-import { mergeEditorContext } from '$server/editor-context'
-import { projectSeedSchema } from '$server/schemas'
-import { listArtifacts, readProject, updateProjectInput } from '$server/store'
-import { isProjectRunning } from '$server/workflow'
+import { mergeEditorContext } from '#lib/server/editor-context.js'
+import { projectSeedSchema } from '#lib/server/schemas.js'
+import { listArtifacts, readProject, updateProjectInput } from '#lib/server/store.js'
+import { isProjectRunning } from '#lib/server/workflow.js'
 import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 

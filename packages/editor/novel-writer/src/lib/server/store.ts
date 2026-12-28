@@ -10,7 +10,7 @@ import type {
   RunMode,
   WorkflowEvent,
   WorkflowStage,
-} from '$lib/types'
+} from '#lib/types.js'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { access, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises'

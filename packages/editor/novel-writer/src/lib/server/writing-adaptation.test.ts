@@ -1,5 +1,5 @@
 import type { EditorWritingDocument } from '@quajs/editor-core'
-import type { NovelWriterConfig } from '$lib/types'
+import type { NovelWriterConfig } from '#lib/types.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { activeAdaptationCount, adaptWriting } from './writing-adaptation'
 import { DeepSeekClient } from './deepseek'

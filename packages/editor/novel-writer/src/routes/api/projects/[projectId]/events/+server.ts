@@ -1,7 +1,7 @@
-import type { RealtimeMessage, WorkflowEvent } from '$lib/types'
+import type { RealtimeMessage, WorkflowEvent } from '#lib/types.js'
 import type { RequestHandler } from './$types'
-import { subscribeProjectRealtimeMessages } from '$server/realtime.js'
-import { readEvents } from '$server/store'
+import { subscribeProjectRealtimeMessages } from '#lib/server/realtime.js'
+import { readEvents } from '#lib/server/store.js'
 
 export const GET: RequestHandler = async ({ params, request, url }) => {
   const encoder = new TextEncoder()

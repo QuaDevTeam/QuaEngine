@@ -10,10 +10,10 @@ The table below reflects repository configuration as of **2026-11-30**. Each bas
 
 | Environment / Target | Version requirement or build baseline | Current verification boundary |
 | --- | --- | --- |
-| Source toolchain | Node.js **22.12+**, pnpm **12.3.4**, including the `packages/quaui` submodule | CI runs on Node 22; fresh checkouts must also install `packages/quaui` dependencies |
+| Source toolchain | Node.js 22.x (≥22.22.2), 24.x (≥24.15.0) or ≥26, pnpm **12.30.1** | CI uses Node 22. Install the root, QuaUI, QuaAudio and QuaLix lockfiles before parallel builds. |
 | Web | Vite 8, TypeScript 6; Vue 3, React 19, Svelte 5 adapters | Exact dependency versions live in the lockfile; other host framework versions require self-testing, and SSR mounts client-side only |
 | Cocos | **Creator 3.8.8** generator config and native media artifacts | Current workspace baseline; compatibility across all 3.x or newer majors is not promised, and Web/macOS runs do not qualify Android/iOS |
-| Godot | **Godot 4.7 API**, godot-rust **0.5.5**, rquickjs **0.12.1** or the [pinned Hermes](/docs/en/platforms/godot#choose-the-javascript-engine) | GDExtension declares minimum 4.7; newer 4.x minors need regression checks, and Godot 5 is unsupported. Initial verification covers macOS only; Windows/Linux require local builds and runs |
+| Godot | **Godot 4.7 API**, godot-rust **0.5.5**, rquickjs **0.15.0** or the [pinned Hermes](/docs/en/platforms/godot#choose-the-javascript-engine) | GDExtension declares minimum 4.7; newer 4.x minors need regression checks, and Godot 5 is unsupported. Initial verification covers macOS only; Windows/Linux require local builds and runs |
 | Native | `Cargo.lock`-pinned crates, standalone `packages/quaui` submodule, macOS 11.0+ / iOS 15.4+ / Android API 28+ (Vulkan 1.1) | `.app` and C ABI 1 library exports target the local macOS architecture; Windows/Linux and standalone iOS/Android packages still need device testing |
 | Unity | **6.3 LTS / 6000.3.x**, default project pinned to **6000.3.28f1** | Initial desktop adaptation; native plugin and contract tests are separate from Unity Editor, Player, and IL2CPP acceptance, which remain pending |
 

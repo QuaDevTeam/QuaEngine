@@ -8,7 +8,7 @@ import type {
   RunMode,
   SearchReference,
   WorkflowStage,
-} from '$lib/types'
+} from '#lib/types.js'
 import type { DeepSeekMessage, DeepSeekRunResult, RegisteredDeepSeekTool } from './deepseek'
 import type { TavilySearchInput } from './tavily'
 import { randomUUID } from 'node:crypto'
@@ -61,7 +61,7 @@ interface StageRunOptions {
 const chapterStages: WorkflowStage[] = ['scene_writing', 'chapter_editing', 'chapter_supervision']
 const postChapterStages: WorkflowStage[] = ['supervision', 'editing', 'final']
 
-function emptyCheckpoint(projectId: string): import('$lib/types').ResumeCheckpoint {
+function emptyCheckpoint(projectId: string): import('#lib/types.js').ResumeCheckpoint {
   return { projectId, completedStages: [], updatedAt: new Date().toISOString() }
 }
 

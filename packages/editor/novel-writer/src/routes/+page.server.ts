@@ -1,6 +1,6 @@
 import type { PageServerLoad } from './$types'
-import { readProjectDraft } from '$server/project-draft'
-import { listArtifacts, listProjects, listTrashedProjects, readConfig, readEvents, toPublicConfig } from '$server/store'
+import { readProjectDraft } from '#lib/server/project-draft.js'
+import { listArtifacts, listProjects, listTrashedProjects, readConfig, readEvents, toPublicConfig } from '#lib/server/store.js'
 
 export const load: PageServerLoad = async () => {
   const projects = await listProjects()

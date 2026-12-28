@@ -1,8 +1,8 @@
 import type { RequestHandler } from './$types'
-import { applyProjectInputUpdate, hasContentAffectingChanges } from '$server/project-input'
-import { updateProjectInputSchema } from '$server/schemas'
-import { listArtifacts, readEvents, readProject, trashProject, updateProjectInput } from '$server/store'
-import { isProjectRunning, startProjectRevision } from '$server/workflow'
+import { applyProjectInputUpdate, hasContentAffectingChanges } from '#lib/server/project-input.js'
+import { updateProjectInputSchema } from '#lib/server/schemas.js'
+import { listArtifacts, readEvents, readProject, trashProject, updateProjectInput } from '#lib/server/store.js'
+import { isProjectRunning, startProjectRevision } from '#lib/server/workflow.js'
 import { error, json } from '@sveltejs/kit'
 
 export const GET: RequestHandler = async ({ params }) => {
