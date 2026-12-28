@@ -3,11 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="stylesheet" href="/src/game/styles/asset-loading.scss" />
     <link rel="license" href="/assets/data/NOTICE.txt" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   </head>
   <body>
-    <div id="app"><p class="qua-startup" role="status">正在准备资源……</p></div>
+    <div id="app">
+      <div class="qua-startup">
+        <h1><span>明天，</span>请再一次呼唤我</h1>
+        <p role="status">正在准备资源</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

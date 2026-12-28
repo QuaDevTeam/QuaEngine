@@ -5678,6 +5678,45 @@
       ]
     },
     {
+      "id": "loading-harbor-blue-hour",
+      "type": "ui-background",
+      "description": "加载页背景／青叶旧港蓝调时分",
+      "status": "integrated",
+      "usedBy": [
+        "asset-loading"
+      ],
+      "dependsOn": [
+        "title-menu-background-anime-v1"
+      ],
+      "destination": "demo/assets/images/ui/loading-harbor.webp",
+      "stagingPath": "demo/.generated/art/drafts/loading-harbor-blue-hour.png",
+      "aspectRatio": "16:9",
+      "requiresAlpha": false,
+      "prompt": "Create a matching alternate lighting plate of the attached original game background (lighting-weather image edit, high fidelity). It is a single 16:9 wide landscape Japanese visual-novel background illustration, full bleed, ideally 2048 x 1152. This image will dissolve EXACTLY into the reference. Lock the camera and reproduce the geometry, scale, positions, framing, horizon at 52% height and outlines of all objects with meticulous precision, from the foreground fence posts, path, stone wall, lantern and right tree to the roofs, three white moored boats, islands and their reflections. Do not zoom, flip, pan, crop, rearrange or add objects. The reference defines both composition and painted anime background style, with refined hand-painted edges, luminous transparent colors, subtle brushwork. Change only the atmosphere and light: a quiet blue hour in the old fishing port, a delicate low bank of pale luminous sea mist floating across the water softening the middle-distance houses and islands, a luminous apricot-pink ribbon of afterglow on the horizon, soft lavender and periwinkle cloud shadows and cool blue sky above, soft sky reflections shimmering on calm water. A few existing windows and the existing streetlamp on the far right glow with soft warm amber light reflected on the water, tender and restrained. The tree at right is now cool jade in shadow with a little peach rim light. Dreamlike, peaceful, bright and airy, nostalgic early-summer evening, soft color contrast. Preserve the fine anime painterly treatment and the clean open low-contrast luminous sky and sea on the left for later typography. No overlaid UI, no painted graphic scrims or gradients blocking the scenery. No characters, no people, no new boats, no birds, no large sun or moon, no lens flare or floating sparkles, no graphic marks, no letters, no text, no watermark, no frame. One complete background painting, NOT a comparison or a collage.",
+      "tool": "imagegen",
+      "model": "built-in",
+      "sourceFile": "demo/.generated/art/drafts/loading-harbor-blue-hour.png",
+      "preparedFile": "demo/assets/images/ui/loading-harbor.webp",
+      "review": "保留黄昏标题原画的机位、岸线、船只与右侧灯柱。画面无人物或文字，左侧可容纳两行标题与加载状态。已核对 WebP 解码、游戏实景与叠化中间帧。",
+      "generation": {
+        "reference": "demo/assets/images/ui/title-menu-background.webp",
+        "transparent_background": false,
+        "actualDimensions": [
+          1672,
+          941
+        ],
+        "sha256": "fd4bb6eaf2dbfbc7f6462d2b00c020949cab7302f22f1d18e6304aa26fdcd1e8"
+      },
+      "export": {
+        "command": "cwebp -q 89 -m 6 -mt -sharp_yuv -resize 0 936",
+        "dimensions": [
+          1664,
+          936
+        ],
+        "sha256": "aaf00d78b9d6463852edb754d3c47880cf92184f6fa228aca61955509421f3f8"
+      }
+    },
+    {
       "id": "title-menu-background-anime-v1",
       "type": "ui-background",
       "description": "主菜单标题背景／青叶旧港黄昏",

@@ -38,7 +38,7 @@ export interface PrologueScope extends Record<string, unknown> {
   response: (listening: string, catalog: string) => string
 }
 export interface StoryScope extends PrologueScope {
-  pick: (choice: string, yes: string, no: string) => string
+  pick: <T>(choice: string, yes: T, no: T) => T
 }
 
 const choiceGroups = [
@@ -229,6 +229,10 @@ export class DemoStoryPlugin extends BaseEnginePlugin {
 
   private async play(startStepId?: string): Promise<void> {
     const generation = ++this.playbackGeneration
+    // Engine teardown aborts dialogue before plugin destruction. An aborted
+    // section must never launch the next section or replay its opening cues.
+    const active = this.engine.createNavigationGuard()
+    const reading = () => generation === this.playbackGeneration && active()
     const sources = this.sources()
     const sections = await Promise.all(sources.map(async source => ({
       ...source,
@@ -239,7 +243,7 @@ export class DemoStoryPlugin extends BaseEnginePlugin {
           uuid,
           metadata: { ...step.metadata, point: { ...step.metadata?.point, storyId: 'call-me-tomorrow', sceneId: DEMO_SCENE_ID, chapterId: source.chapter, stepId: uuid } },
           run: async (ctx) => {
-            if (generation !== this.playbackGeneration || ctx.signal.aborted)
+            if (!reading() || ctx.signal.aborted)
               return
             if (source.entry && index === 0) {
               await this.engine.saveToSlot(`chapter-${source.entry}`, { name: STORY_TREE_NODES.find(node => node.id === source.entry)?.title })
@@ -259,7 +263,7 @@ export class DemoStoryPlugin extends BaseEnginePlugin {
     if (startStepId && !sections.some(section => section.steps.some(step => step.uuid === startStepId)))
       throw new Error('找不到对应的剧本位置。')
     for (const section of sections) {
-      if (generation !== this.playbackGeneration)
+      if (!reading())
         return
       let start = 0
       if (!starting) {
@@ -280,7 +284,7 @@ export class DemoStoryPlugin extends BaseEnginePlugin {
       }
       await this.engine.dialogue(section.steps.slice(start))
     }
-    if (generation !== this.playbackGeneration)
+    if (!reading())
       return
     const ending = this.state().choices.includes('early-handoff')
       ? 'handoff'

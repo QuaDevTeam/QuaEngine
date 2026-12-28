@@ -5,36 +5,30 @@ import { createApp } from 'vue'
 import { createQuaGameApp } from '../../game/bootstrap'
 import { createDemoMediaReview } from '../../game/media-review'
 import { createDemoRuntime } from '../../game/runtime'
-import { DEMO_LOADING_SURFACE } from '../../game/ui/features'
+import { createDemoLoadingSurface } from '../../game/ui/features'
+import { LOADING_LABELS } from '../../game/ui/loading'
+import { revealTitle } from './title-reveal'
 import '@quajs/renderer-vue/styles/base.scss'
 import '../../game/styles.scss'
-import '../../game/styles/asset-loading.scss'
 
 let disposeLoading: (() => void) | undefined
 
 async function bootstrapWeb() {
-  const runtime = await createDemoRuntime({
-    onEngineReady(engine) {
-      disposeLoading = mountAssetLoadingScene({
-        container: document.body,
-        pipeline: engine.getPipeline(),
-        getViewState: () => engine.getViewState(),
-        surface: DEMO_LOADING_SURFACE,
-        labels: {
-          'preparing': '正在准备资源……',
-          'checking-cache': '正在检查本地资源……',
-          'downloading': '正在下载资源……',
-          'verifying': '正在校验资源……',
-          'caching': '正在保存资源……',
-          'ready': '准备就绪',
-          'error': '资源加载失败，请检查网络连接和浏览器存储空间后重试。',
-          'retry': '重试',
-        },
-      })
-    },
+  const runtime = await createDemoRuntime()
+  disposeLoading = mountAssetLoadingScene({
+    container: document.body,
+    pipeline: runtime.engine.getPipeline(),
+    getViewState: () => runtime.engine.getViewState(),
+    assets: runtime.assets,
+    surface: createDemoLoadingSurface(runtime.hasLoadingArtwork),
+    labels: LOADING_LABELS,
   })
-  const app = await createQuaGameApp(runtime)
-  createApp(app).mount('#app')
+  await runtime.start(async () => {
+    const app = await createQuaGameApp(runtime)
+    const root = createApp(app).mount('#app').$el as HTMLElement
+    if (!runtime.editorPreview && root.dataset.mainMenu)
+      return revealTitle(root)
+  })
   if (import.meta.env.VITE_QUA_PARITY === '1') {
     // Review builds expose observations only; progression always uses real input.
     const media = createDemoMediaReview(runtime)
@@ -55,11 +49,15 @@ void bootstrapWeb().catch((error) => {
   disposeLoading?.()
   console.error('Game startup failed', error)
   const message = document.createElement('p')
-  message.className = 'qua-startup'
+  const startup = document.createElement('div')
+  startup.className = 'qua-startup'
+  message.setAttribute('role', 'alert')
   message.textContent = '暂时无法启动游戏，请重试。'
   const retry = document.createElement('button')
   retry.type = 'button'
   retry.textContent = '重新加载'
   retry.addEventListener('click', () => location.reload())
-  document.getElementById('app')?.replaceChildren(message, retry)
+  startup.append(message, retry)
+  document.getElementById('app')?.replaceChildren(startup)
+  retry.focus()
 })

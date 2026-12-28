@@ -1,21 +1,20 @@
 import type { BundleIdentity } from '@quajs/assets'
 import type { PreviewCommand, PreviewCommandResult } from '@quajs/editor-core'
-import type { QuaEngine } from '@quajs/engine'
 import { MemoryAssetStorage } from '@quajs/assets'
 import { createViteDevAssetRuntime, createWebAssets, createWebAssetsAdapter, createWebAssetStorage } from '@quajs/assets-web'
 import { AssetLoadingPlugin } from '@quajs/plugin-asset-loading'
-import { getWebAssetMemoryEntries } from '@quajs/renderer-web'
+import { getWebAssetMemoryEntries, WebAssetUrlHandle } from '@quajs/renderer-web'
 import {
   createWebRuntimeModuleLoader,
   createWebRuntimeRendererPluginLoader,
   createWebRuntimeTrustPolicy,
 } from '@quajs/security-web'
 import { createWebStoreStorage } from '@quajs/store-web'
-import { TRUSTED_RUNTIME_KEYS } from './config'
+import { DEMO_OPENING_ENABLED, GAME_TITLE, TITLE_BACKGROUND, TRUSTED_RUNTIME_KEYS } from './config'
 import { createDemoEngineRuntime } from './runtime-shared'
 import { createDemoSettingsStorage } from './settings-storage'
 
-export async function createDemoRuntime(options: { onEngineReady?: (engine: QuaEngine) => void } = {}) {
+export async function createDemoRuntime() {
   const loading = new AssetLoadingPlugin()
   const storage = import.meta.env.PROD
     ? createWebAssetStorage({ databaseName: 'call-me-tomorrow-assets' })
@@ -53,8 +52,8 @@ export async function createDemoRuntime(options: { onEngineReady?: (engine: QuaE
   const initializing: ReturnType<typeof createDemoEngineRuntime> = createDemoEngineRuntime({
     editorResources: () => getWebAssetMemoryEntries(assets),
     plugins: [loading],
-    prepareAssets: async (engine) => {
-      options.onEngineReady?.(engine)
+    deferFonts: true,
+    onEngineReady: async (engine) => {
       if (import.meta.env.DEV && import.meta.env.VITE_QUA_EDITOR_PREVIEW === '1') {
         const { readPreviewScene } = await import('@quajs/editor-core/runtime')
         const request = async (command: PreviewCommand): Promise<PreviewCommandResult | undefined> => {
@@ -68,12 +67,6 @@ export async function createDemoRuntime(options: { onEngineReady?: (engine: QuaE
             Reflect.deleteProperty(globalThis, '__QUA_EDITOR_PREVIEW__')
         })
       }
-      await loading.run('明天，请再一次呼唤我', async (report) => {
-        if (import.meta.env.PROD) {
-          const bundle = await loadProductionBundle()
-          await assets.loadBundle(bundle.bundleFile, { expected: bundle.bundleIdentity, onState: report })
-        }
-      })
     },
     engine: {
       layout: 'landscape',
@@ -131,25 +124,97 @@ export async function createDemoRuntime(options: { onEngineReady?: (engine: QuaE
     })
   }
 
+  // Development keeps the VFS first-paint image through the handoff.
+  let artworkMounted = false
   return {
     assets,
-    loading,
+    hasLoadingArtwork: () => artworkMounted,
     ...runtime,
     runtimePluginLoader,
+    async start(mount: () => Promise<void | (() => void)>) {
+      // Share the decoded title URL with QUI until its own handle takes over.
+      const title = DEMO_OPENING_ENABLED || editorPreview
+        ? undefined
+        : new WebAssetUrlHandle({
+            getAssets: () => assets,
+            getType: () => 'images',
+            getName: () => TITLE_BACKGROUND,
+          })
+      try {
+        await loading.run(GAME_TITLE, async (report) => {
+          if (import.meta.env.PROD) {
+            const bundle = await loadProductionBundle()
+            const controller = new AbortController()
+            if (!artworkMounted && bundle.loading) {
+              // The optional illustration must never delay the main pack or the retry button.
+              void assets.loadBundle(bundle.loading.bundleFile, {
+                expected: bundle.loading.bundleIdentity,
+                signal: controller.signal,
+              }).then(() => {
+                artworkMounted = true
+                report({}) // Refresh the surface without changing the main pack's progress.
+              }).catch((error) => {
+                if (!controller.signal.aborted)
+                  console.warn('Startup illustration unavailable', error)
+              })
+            }
+            let lastDownload = -Infinity
+            await assets.loadBundle(bundle.bundleFile, {
+              expected: bundle.bundleIdentity,
+              onState(update) {
+                // A stream can deliver hundreds of chunks between paints.
+                if (update.phase === 'downloading') {
+                  const now = performance.now()
+                  if (now - lastDownload < 50 && update.loaded !== update.total)
+                    return
+                  lastDownload = now
+                }
+                report(update)
+              },
+            }).finally(() => controller.abort())
+          }
+          if (title) {
+            await title.load()
+            const { url, error } = title.getState()
+            if (!url)
+              throw error ?? new Error('Title image unavailable')
+            const image = new Image()
+            image.src = url
+            await image.decode()
+            if (import.meta.env.DEV)
+              report({ phase: 'ready', progress: 1 })
+          }
+        }, async () => {
+          // Mount once, outside the retryable task, while loading still owns input.
+          await runtime.registerFonts()
+          return mount()
+        })
+      }
+      finally {
+        title?.dispose()
+      }
+    },
   }
 }
 
-async function loadProductionBundle(): Promise<{ bundleFile: string, bundleIdentity: BundleIdentity }> {
+interface BundleEntry {
+  bundleFile: string
+  bundleIdentity: BundleIdentity
+}
+
+function isBundleEntry(entry?: Partial<BundleEntry>): entry is BundleEntry {
+  const identity = entry?.bundleIdentity
+  return Boolean(entry?.bundleFile && /^[\w.-]+\.(?:qpk|zip)$/.test(entry.bundleFile)
+    && identity?.name && identity.buildNumber && Number.isSafeInteger(identity.version) && /^[a-f0-9]{64}$/.test(identity.hash))
+}
+
+async function loadProductionBundle(): Promise<BundleEntry & { loading?: BundleEntry }> {
   const response = await fetch(`${import.meta.env.BASE_URL}asset-manifest.json`, { cache: 'no-cache', signal: AbortSignal.timeout(30000) })
   if (!response.ok)
     throw new Error(`Asset manifest request failed: ${response.status}`)
-  const manifest = await response.json() as { bundleFile?: string, bundleIdentity?: BundleIdentity }
-  if (!manifest.bundleFile || !/^[\w.-]+\.(?:qpk|zip)$/.test(manifest.bundleFile)) {
-    throw new Error('Build manifest does not declare a static asset bundle.')
-  }
-  const identity = manifest.bundleIdentity
-  if (!identity?.name || !identity.buildNumber || !Number.isSafeInteger(identity.version) || !/^[a-f0-9]{64}$/.test(identity.hash)) {
+  const manifest = await response.json() as Partial<BundleEntry> & { loading?: Partial<BundleEntry> }
+  const { loading } = manifest
+  if (!isBundleEntry(manifest))
     throw new Error('Build manifest does not declare a versioned asset identity.')
-  }
-  return { bundleFile: manifest.bundleFile, bundleIdentity: identity }
+  return { ...manifest, loading: isBundleEntry(loading) ? loading : undefined }
 }

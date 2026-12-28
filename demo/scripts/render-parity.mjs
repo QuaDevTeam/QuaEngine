@@ -118,9 +118,9 @@ try {
     await clickId(shell('main-menu-start'))
   await wait('dialogue:text')
   await page.locator('.qua-dialogue-text').waitFor()
-  await reach('神代小姐？')
+  await reach('请问您就是从东京白川音像来的神代小姐吗？')
   await capture('unlit-character')
-  const street = '商店街的遮雨棚把雨声压低了。烤鱼的味道从一家小店的门帘后面飘出来。'
+  const street = '一踏进商店街的老旧拱顶雨棚，哗啦啦的雨声便被铁皮滤低了一大截。'
   await reach(street)
   await capture('rain-lighting')
   await page.locator('[data-qui-id="native-quick-menu"] button').filter({ hasText: /^记录$/ }).click()

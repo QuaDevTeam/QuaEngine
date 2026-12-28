@@ -9,6 +9,7 @@ assets/.tmp
 
 # Private demo audio, cast, production inputs, receipts and deliveries.
 /assets/audio/
+/assets/data/audio-credits.txt
 /assets/voices/
 /scripts/sound/
 /voice-takes.json

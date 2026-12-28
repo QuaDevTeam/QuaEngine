@@ -45,6 +45,7 @@
     "test:cocos:lifecycle": "node scripts/cocos-lifecycle.mjs",
     "test:cocos:media": "node scripts/cocos-media-review.mjs",
     "test:cocos:media:parity": "node scripts/cocos-media-review.mjs --require-parity",
+    "media:import": "node scripts/import-audio.mjs",
     "media:audio": "node scripts/generate-media-fixtures.mjs --audio-only",
     "media:fixtures": "node scripts/generate-media-fixtures.mjs",
     "build:godot": "node scripts/build-godot.mjs",

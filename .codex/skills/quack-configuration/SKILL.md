@@ -328,6 +328,10 @@ Verify examples against the actual CLI: `-c` selects a config, compression algor
 
 `quack patch` and `PatchGenerator` need the `.quack-logs` entries of both versions and the published target bundle, because compiled, optimized and packed bytes come from that bundle. Patches keep locales, media metadata and asset types. Test a patch by applying it with `QuaAssets.applyPatch()` and comparing the result with a direct load of the target version (`packages/build/quack/test/patch-application.test.ts`).
 
+### Optional Demo soundtrack
+
+Use the existing asset-directory discovery and the Demo's pre-compiler Vite plugin together. Run `optionalDemoAudio()` before QuaScript on every target. It emits only playable local keys. Keep `solidAudio: false` in both Web and workspace bundling for the pre-encoded private library, and keep the locale-neutral `voice/japanese` path. A directory named `ja` would be interpreted as a locale variant. Verify a clean checkout, one missing branch and a full import by matching QPK keys to script references. Keep required assets strict and private media out of Git.
+
 ## Review Checklist
 
 - Keep the native LZMA codec lazy in both QPK writer and reader. Electron starts cancellable workers to inspect project configuration; those workers should reach the codec only when they actually compress or decompress a bundle.
@@ -344,6 +348,8 @@ Verify examples against the actual CLI: `-c` selects a config, compression algor
 
 
 ## Vite static bundle output
+
+The demo excludes the loading illustration from its main Web pack. Its Vite plugin uses Quack to emit a second static archive and adds `loading: { bundleFile, bundleIdentity }` to the same deployment manifest. Verify both identities and a single copy of the image. During development only, Vite supplies the same VFS URL to the static first paint and the loading surface before the module graph is ready. Check for one dev image request and no VFS requests in production. Native production lists the image in `startupAssets`. The demo development runner builds only the selected Native asset target under `dist/native/dev/assets`.
 
 The Vite integration captures the finished Quack artifact through `postBundle` and emits its bytes through Vite, so `emptyOutDir` cannot remove the only bundle. Production `asset-manifest.json.bundleFile` names the emitted versioned QPK/ZIP at the output root. Clients should resolve that name relative to their deployment base and use `createWebAssetRuntime`; `createViteDevAssetRuntime` requires the development server and is not a production loader. Verify the named file exists after a complete Vite build.
 

@@ -19,15 +19,19 @@ export function layoutDemoSettings(root: Node, width: number, height: number): N
     node.children?.forEach(collect)
   }
   collect(root)
-  const panelWidth = 1360
+  const fields = new Map([...nodes.values()].filter(n => n.id.startsWith('settings-field-')).map(n => [n.id.split('-').at(-1), n]))
+  const selectors = ['outputDevice', 'spatialOutputProfile'].filter(key => fields.has(key))
+  const gains = ['masterGainDb', 'bgmGainDb', 'voiceGainDb', 'sfxGainDb', 'ambientGainDb'].filter(key => fields.has(key))
+  const audio = selectors.length + gains.length > 0
+  const panelWidth = audio ? 1580 : 1360
   const panelHeight = 796.15
   const px = (width - panelWidth) / 2
   const py = (height - panelHeight) / 2
   const left = px + 53
   const top = py + 45
   const content = panelWidth - 106
-  const firstWidth = (content - 48) * 1.12 / 2.12
-  const secondWidth = content - 48 - firstWidth
+  const firstWidth = audio ? 468 : (content - 48) * 1.12 / 2.12
+  const secondWidth = audio ? 350 : content - 48 - firstWidth
   const secondX = left + firstWidth + 48
   const textStyle = (fontSize: number, lineHeight: number, color = ink) => ({ fontFamily: ['Noto Sans'], fontSize, lineHeight, color, letterSpacing: 0 })
   const make = (source: Node, bounds: Rect, style: Node['style'], text = source.text, children?: Node[]): Node => ({
@@ -53,27 +57,31 @@ export function layoutDemoSettings(root: Node, width: number, height: number): N
     divider(`demo-settings-group-${key}-line`, rect(x, y + 49, w, 1)),
   ]
   const field = (key: string, x: number, y: number, w: number, h: number, description?: string): Node => {
-    const source = [...nodes.values()].find(n => n.id.startsWith('settings-field-') && n.id.endsWith(`-${key}`))!
+    const source = fields.get(key)
     if (!source)
       throw new Error(`Missing settings field ${key}`)
     const id = source.id
-    const innerX = x + 16
-    const innerWidth = w - 32
+    const gain = key.endsWith('GainDb')
+    const output = key === 'outputDevice' || key === 'spatialOutputProfile'
+    const inset = gain || output ? 112 : 0
+    const innerX = x + 16 + inset
+    const innerWidth = w - 32 - inset
     const children: Node[] = [
-      make(get(`${id}-label`), rect(innerX, y + 22, innerWidth, 34.5), textStyle(23, 34.5)),
+      make(get(`${id}-label`), rect(x + 16, y + (inset ? (h - 34.5) / 2 : 22), inset || innerWidth, 34.5), textStyle(inset ? 21 : 23, 34.5)),
       divider(`${id}-divider`, rect(x, y + h - 1, w, 1)),
     ]
     if (description)
       children.push({ id: `${id}-description`, kind: 'Text', bounds: rect(innerX, y + 64.5, innerWidth, 28.05), text: description, visible: true, style: textStyle(17, 28.05, '#61736b'), provenance: source.provenance })
-    const cy = y + (description ? 112.55 : 76.5)
+    const cy = y + (inset ? (h - (output ? 60 : 48)) / 2 : description ? 112.55 : 76.5)
     const slider = nodes.get(`${id}-slider-control`)
     const select = nodes.get(`${id}-select`)
     const toggle = nodes.get(`${id}-switch-track`)
     if (slider?.control?.kind === 'range') {
       const position = nativeUiRangePosition(slider.control)
-      const value = key === 'textSpeedCps' ? `每秒 ${Math.round(position)} 字` : `${(position / 1000).toFixed(1)} 秒`
+      const value = gain ? `${position} dB` : key === 'textSpeedCps' ? `每秒 ${Math.round(position)} 字` : `${(position / 1000).toFixed(1)} 秒`
       const progress = nativeUiRangeFraction(slider.control)
-      const tw = innerWidth - 116 - 26
+      const outputWidth = gain ? 90 : 116
+      const tw = innerWidth - outputWidth - 26
       const tx = innerX + (tw - 23) * progress + 11.5
       const ty = cy + 24
       children.push(make(slider, rect(innerX + 11.5, cy + 3, tw - 23, 42), { backgroundColor: 'transparent' }, undefined, [
@@ -84,15 +92,16 @@ export function layoutDemoSettings(root: Node, width: number, height: number): N
       ]))
       // A Text leaf cannot paint its own CSS box; preserve the value part id
       // for optimistic feedback and put its paper field in a separate panel.
-      children.push({ id: `${id}-output-box`, kind: 'Panel', bounds: rect(innerX + innerWidth - 116, cy, 116, 48), visible: true, style: { backgroundColor: sheet, borderColor: line, borderWidth: 1, borderRadius: 3 } })
-      children.push(named(`${id}-value`, rect(innerX + innerWidth - 116, cy + 10, 116, 27), { ...textStyle(18, 27), textAlign: 'center' }, value))
+      children.push({ id: `${id}-output-box`, kind: 'Panel', bounds: rect(innerX + innerWidth - outputWidth, cy, outputWidth, 48), visible: true, style: { backgroundColor: sheet, borderColor: line, borderWidth: 1, borderRadius: 3 } })
+      children.push(named(`${id}-value`, rect(innerX + innerWidth - outputWidth, cy + 10, outputWidth, 27), { ...textStyle(18, 27), textAlign: 'center' }, value))
     }
     else if (select?.control?.kind === 'select') {
       const options = select.control.options.map(o => ({ ...o, label: key === 'skipMode'
         ? (/all|全部/i.test(o.label) ? '全部文字' : '仅已读文字')
         : key === 'frameRateLimit' ? (Number.isFinite(Number.parseInt(o.label)) ? `${Number.parseInt(o.label)} 帧` : '跟随显示器') : o.label }))
+      const selected = options[select.control.selectedIndex]?.label ?? ''
       children.push(make({ ...select, control: { ...select.control, options } }, rect(innerX, cy, innerWidth, 60), { backgroundColor: sheet, borderColor: '#b8c9bd', borderWidth: 1, borderRadius: 5 }, undefined, [
-        named(`${id}-select-value`, rect(innerX + 20, cy + 13, innerWidth - 86, 33), textStyle(22, 33), options[select.control.selectedIndex]?.label),
+        named(`${id}-select-value`, rect(innerX + 20, cy + 13, innerWidth - 86, 33), { ...textStyle(output ? 18 : 22, 33), whiteSpace: 'nowrap', textOverflow: 'ellipsis' }, selected),
         named(`${id}-select-chevron`, rect(innerX + innerWidth - 39, cy + 26, 13, 8), { backgroundColor: sea }),
       ]))
     }
@@ -116,6 +125,16 @@ export function layoutDemoSettings(root: Node, width: number, height: number): N
     ...group('display', '显示', secondX, contentY + 392.062, secondWidth),
     field('frameRateLimit', secondX, contentY + 442.062, secondWidth, 159),
   ]
+  if (audio) {
+    const x = secondX + secondWidth + 48
+    const w = left + content - x
+    const row = Math.min(102, (574 - selectors.length * 90) / Math.max(1, gains.length))
+    body.push(
+      ...group('audio', '声音', x, contentY, w),
+      ...selectors.map((key, index) => field(key, x, contentY + 50 + index * 90, w, 90)),
+      ...gains.map((key, index) => field(key, x, contentY + 50 + selectors.length * 90 + index * row, w, row)),
+    )
+  }
   return { ...root, children: [
     named('settings-backdrop', rect(0, 0, width, height), { backgroundColor: '#183b344d', backdropFilter: { blurRadius: 12 } }),
     named('settings-panel', rect(px, py, panelWidth, panelHeight), { backgroundColor: paper, backgroundImage: { assetType: 'images', assetName: 'ui/paper-grain.png' }, backgroundSize: 'none', backgroundPosition: { x: 0, y: 0 }, borderColor: line, borderWidth: 1, borderRadius: 4, boxShadow: { offsetX: 0, offsetY: 18, blurRadius: 64, spreadRadius: 0, color: '#102e2926', inset: false } }, undefined, [

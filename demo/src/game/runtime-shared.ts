@@ -5,7 +5,7 @@ import type { SettingsStorageAdapter } from '@quajs/plugin-settings'
 import { QuaEngine, ScreenshotModePlugin, UiOverlayPlugin } from '@quajs/engine'
 import { AchievementPlugin } from '@quajs/plugin-achievement'
 import { AnimationPlugin } from '@quajs/plugin-animation'
-import { AudioPlugin } from '@quajs/plugin-audio'
+import { AUDIO_SPATIAL_PRESETS, AudioPlugin } from '@quajs/plugin-audio'
 import { BackgroundPlugin } from '@quajs/plugin-background'
 import { BacklogPlugin, getBacklogProjection } from '@quajs/plugin-backlog'
 import { FontsPlugin } from '@quajs/plugin-fonts'
@@ -19,12 +19,30 @@ import { registerDemoStoryGraph } from './content/story-tree'
 import { shouldRecordDemoBacklog } from './story/backlog-policy'
 import { DemoStoryPlugin } from './story/prologue-state'
 
+// The Native startup QPK carries the title face. The body face arrives with the main pack.
+export const DEMO_TEXT_FACE = {
+  id: 'demo-noto-sans-regular',
+  family: 'Noto Sans',
+  assetName: 'NotoSansCJKsc-Regular.otf',
+  weight: 400,
+  style: 'normal',
+  display: 'swap',
+}
+export const DEMO_TITLE_FACE = {
+  id: 'demo-noto-serif-regular',
+  family: 'Noto Serif',
+  assetName: 'NotoSerifSC-Regular.otf',
+  weight: 400,
+  style: 'normal',
+  display: 'swap',
+}
+
 export interface DemoEngineRuntimeOptions {
   editorResources?: EditorPreviewRuntimeOptions['getResources']
   engine: EngineConfig
   deferFonts?: boolean
   plugins?: EnginePlugin[]
-  prepareAssets?: (engine: QuaEngine) => Promise<void>
+  onEngineReady?: (engine: QuaEngine) => Promise<void>
   systemLocale?: string
   settingsStorage?: SettingsStorageAdapter
 }
@@ -52,7 +70,17 @@ export async function createDemoEngineRuntime(options: DemoEngineRuntimeOptions)
     profileId: 'call-me-tomorrow',
     notifications: { mode: 'toast', durationMs: 3200 },
   })
-  const audio = new AudioPlugin()
+  const audio = new AudioPlugin({
+    // Voices come from their speaker on the stage. A reference just short of the 1.5 m
+    // they stand away takes 1.2 dB off, so that the near ear and the room do not clip.
+    defaultSpatial: { voice: { ...AUDIO_SPATIAL_PRESETS['follow-speaker'], refDistance: 1.3, stageSpreadDeg: 140 } },
+    rooms: {
+      'civic-room': { sizeMeters: 12, decayMs: 650, damping: 0.5, level: 0.2 },
+      'exhibition-room': { sizeMeters: 14, decayMs: 1300, damping: 0.3, level: 0.27 },
+      'boat-cabin': { sizeMeters: 6, decayMs: 250, damping: 0.6, level: 0.15 },
+      'emptied-archive': { sizeMeters: 8, decayMs: 900, damping: 0.25, level: 0.26 },
+    },
+  })
   const backlog = new BacklogPlugin({
     filter: (entry: BacklogEntry, { engine }: BacklogFilterContext) => shouldRecordDemoBacklog(entry, getBacklogProjection(engine).entries.at(-1)),
   })
@@ -92,25 +120,8 @@ export async function createDemoEngineRuntime(options: DemoEngineRuntimeOptions)
 
   for (const plugin of options.plugins || []) engine.use(plugin)
   await engine.init()
-  await options.prepareAssets?.(engine)
-  const registerFonts = async () => {
-    await fonts.registerFont('Noto Sans', 'NotoSansCJKsc-Regular.otf', {
-      id: 'demo-noto-sans-regular',
-      weight: 400,
-      style: 'normal',
-      display: 'swap',
-    })
-    // The title plate is set in a serif face. Registering it explicitly keeps Web
-    // and native on the same glyphs: the Web font stack would otherwise fall
-    // through to whatever serif the host OS happens to ship, and native has no
-    // system font fallback at all.
-    await fonts.registerFont('Noto Serif', 'NotoSerifSC-Regular.otf', {
-      id: 'demo-noto-serif-regular',
-      weight: 400,
-      style: 'normal',
-      display: 'swap',
-    })
-  }
+  await options.onEngineReady?.(engine)
+  const registerFonts = () => fonts.registerFonts([DEMO_TEXT_FACE, DEMO_TITLE_FACE])
   if (!options.deferFonts)
     await registerFonts()
   await registerDemoGallery(gallery)

@@ -9,7 +9,7 @@ import { defineBootstrap } from '@quajs/plugin-asset-loading'
 import { setVideoBackgroundWithEngine } from '@quajs/plugin-background'
 import { BASE_SETTINGS_SCOPE, getSettingsPlayerValues } from '@quajs/plugin-settings'
 import { createSaveSlotGrid, resolveUiFeatureIntent } from '@quajs/render-core'
-import { DEMO_OPENING_ENABLED, GAME_TITLE, SAVE_LOAD_SLOT_COUNT } from '../config'
+import { DEMO_OPENING_ENABLED, GAME_TITLE, SAVE_LOAD_SLOT_COUNT, TITLE_BACKGROUND } from '../config'
 import { DEMO_GALLERY_CATALOG_ID } from '../content/gallery'
 import { STORY_TREE_NODES } from '../content/story-tree'
 import { DEMO_LIBRARY_PLUGIN_ID, DEMO_STORY_REQUEST } from '../story/prologue-state'
@@ -17,7 +17,7 @@ import { DEMO_TITLE_CONFIRM, demoChapterLabel, toggleDemoFlowControl } from '../
 import afterOpening from './after-opening.qs'
 import { DEMO_UI_FEATURE_SURFACES } from './features'
 import { createUiScene, DEMO_OVERLAY_PLACEMENTS, parseChapterIndex } from './scene'
-import { createDemoAppSurface, DEMO_APP_ELEMENT_ID } from './surface'
+import { createDemoAppSurface, createTitleArt, DEMO_APP_ELEMENT_ID, DEMO_ART_ELEMENT_ID } from './surface'
 
 type FeaturePanel = 'backlog' | 'gallery' | 'settings'
 type SaveLoadMode = 'load' | 'save'
@@ -96,6 +96,9 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
       autoActive: flowMode === 'auto',
       skipActive: flowMode === 'skip',
     }
+    const art = runtime.engine.getViewState().ui.overlays?.[DEMO_ART_ELEMENT_ID]
+    if (appState.titleSurface && (!art || art.videoTitle !== Boolean(appState.videoTitle)))
+      await runtime.engine.showUI(DEMO_ART_ELEMENT_ID, createTitleArt(appState.videoTitle))
     await runtime.engine.showUI(DEMO_APP_ELEMENT_ID, {
       ...createDemoAppSurface(appState, runtime.engine.getViewState().layout),
       ...(openingEnabled && { renderMode: 'render-only' }),
@@ -108,6 +111,8 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
         overlayStack: 'hud',
       }),
     })
+    if (!appState.titleSurface && art)
+      await runtime.engine.hideUI(DEMO_ART_ELEMENT_ID)
   }
 
   const refreshStoryTree = async () => {
@@ -154,23 +159,36 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
     ])
   }
 
-  const restoreSystemScreen = async () => {
-    await refreshAppSurface({
+  const closeSystemScreen = async (close: () => Promise<unknown>) => {
+    const restore = () => refreshAppSurface({
       screen: systemReturnScreen,
       titleSurface: systemReturnTitleSurface,
     })
+    // Settings and title pages leave the scene live. Put their destination
+    // under the fading panel. A hosted panel must finish its return jump first.
+    if (systemReturnTitleSurface || runtime.engine.getViewState().ui.overlays?.settings) {
+      await restore()
+      await close()
+    }
+    else {
+      await close()
+      await restore()
+    }
   }
 
   const openFeaturePanel = async (panel: FeaturePanel) => {
+    if (appState.screen === 'system')
+      return
     phase(`panel:${panel}:open`)
     systemReturnScreen = appState.screen === 'game-menu' ? 'game' : appState.screen
     systemReturnTitleSurface = appState.titleSurface
-    await closeFeaturePanels()
-    await refreshAppSurface({ screen: 'system' })
     const openedFromTitle = systemReturnTitleSurface
     if (panel === 'settings') {
       await runtime.engine.showUI('settings', {
         ...DEMO_OVERLAY_PLACEMENTS.settings,
+        // A return jump would discard the title HUD or replay the current
+        // dialogue, sound cues and typewriter. The menu already gates input.
+        hostMode: 'none',
         title: '设置',
         source: openedFromTitle ? 'main-menu' : 'game-menu',
         scene: createUiScene(
@@ -180,8 +198,12 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
           DEMO_OVERLAY_PLACEMENTS.settings,
         ),
       })
+      // Mount the destination before retiring the current page. The renderer
+      // can observe each publication between these two calls.
+      await refreshAppSurface({ screen: 'system' })
       return
     }
+    await refreshAppSurface({ screen: 'system' })
     if (panel === 'gallery') {
       await runtime.gallery.openScene({
         ...DEMO_OVERLAY_PLACEMENTS.gallery,
@@ -203,6 +225,12 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
   let playSequence = 0
   const opening = defineBootstrap({ entry: { kind: 'scene', sceneId: 'demo-opening' } })
   const engine = runtime.engine
+  const titleMusic = import.meta.env.QUA_DEMO_TITLE_MUSIC
+  const playTitleMusic = async () => {
+    if (runtime.editorPreview || !titleMusic)
+      return
+    await runtime.audio.playBGM(titleMusic, { loop: true, fadeInMs: 800, crossfadeMs: 800 })
+  }
   const asset = 'opening/title-motion.mp4'
   sceneDisposers.push(engine.registerScene('demo-opening', () => {
     const playbackId = `demo-opening-${++playSequence}`
@@ -235,12 +263,15 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
   }), engine.registerScene('demo-main-menu', () => ({
     name: 'demo-main-menu',
     async init() {
-      await setVideoBackgroundWithEngine(engine, asset, { loop: true, muted: true, transition: { type: 'instant' }, poster: 'ui/title-menu-background.webp' })
+      await setVideoBackgroundWithEngine(engine, asset, { loop: true, muted: true, transition: { type: 'instant' }, poster: TITLE_BACKGROUND })
       await refreshAppSurface({ screen: 'title', titleSurface: true, videoTitle: true })
+      await playTitleMusic()
     },
     run() {},
   })))
   const leaveTitle = async () => {
+    if (titleMusic && !runtime.editorPreview)
+      await runtime.audio.stopBGM({ fadeOutMs: 320 })
     if (runtime.engine.sceneManager.getCurrentScene()?.name === 'demo-main-menu') {
       await runtime.engine.sceneManager.destroyCurrentScene()
       await runtime.engine.setBackgroundProjection(undefined)
@@ -259,11 +290,14 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
     phase('title:return')
     await closeFeaturePanels()
     await runtime.engine.getPipeline().emit(DEMO_STORY_REQUEST, { action: 'pause' })
+    await runtime.audio.stop('master', { fadeOutMs: 240 })
+    await runtime.audio.setRoom(undefined)
     if (openingEnabled) {
       await runtime.engine.resetTo({ kind: 'scene', sceneId: 'demo-main-menu' })
       return
     }
     await refreshAppSurface({ screen: 'title', titleSurface: true })
+    await playTitleMusic()
   }
 
   const openStoryTree = async () => {
@@ -315,6 +349,8 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
       return
     }
     await closeFeaturePanels()
+    if (appState.titleSurface)
+      await leaveTitle()
     await refreshAppSurface({ screen: 'game', titleSurface: false })
     await runtime.engine.loadFromSlot(slotId, { force: true, reason: 'renderer-load' })
     updateHud({ chapter: runtime.engine.getStoryPoint()?.chapterId || '00', route: STORY_TREE_NODES.find(node => node.chapter === runtime.engine.getStoryPoint()?.chapterId)?.title || '' })
@@ -379,6 +415,7 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
         case 'game-menu':
           updateHud({ chapter: runtime.engine.getStoryPoint()?.chapterId || '00', route: STORY_TREE_NODES.find(node => node.chapter === runtime.engine.getStoryPoint()?.chapterId)?.title || '' })
           await runtime.engine.stopAuto()
+          await runtime.engine.stopSkip()
           await refreshAppSurface({ screen: 'game-menu', titleSurface: false })
           return true
         case 'title-confirm':
@@ -468,8 +505,7 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
         await handleUiIntent({ action: 'open', arg0: record.device === 'wheel' ? 'backlog' : 'game-menu' })
       }
       else if (appState.screen === 'system') {
-        await closeFeaturePanels()
-        await restoreSystemScreen()
+        await closeSystemScreen(closeFeaturePanels)
       }
       else if (appState.screen !== 'title') {
         await handleUiIntent({ action: 'close', arg0: appState.screen })
@@ -497,14 +533,15 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
         if (type === 'ui/intent') {
           const feature = resolveUiFeatureIntent(DEMO_UI_FEATURE_SURFACES, String(record.action), record)
           if (feature) {
-            await pipeline.emit(feature.event, feature.payload)
+            const emit = () => pipeline.emit(feature.event, feature.payload)
+            if (['settings-close', 'gallery-close', 'backlog-close'].includes(String(record.action)))
+              await closeSystemScreen(emit)
+            else await emit()
             if (record.action === 'gallery-select-entry') {
               const selected = runtime.gallery.getProjection().entries.find(entry => entry.id === record.entryId)
               if (selected && (selected.contents.length || selected.thumbnail || selected.poster))
                 await runtime.engine.showUI('gallery-preview', { renderMode: 'render-only', surface: { key: 'gallery-preview' } })
             }
-            if (['settings-close', 'gallery-close', 'backlog-close'].includes(String(record.action)))
-              await restoreSystemScreen()
             context.handled = true
             return
           }
@@ -515,8 +552,11 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
         throw error
       }
     }
-    if (type === RenderToLogicEvents.USER_ADVANCE && appState.screen !== 'game')
+    if (appState.screen !== 'game' && (type === RenderToLogicEvents.USER_ADVANCE || type === RenderToLogicEvents.USER_CHOICE_SELECT)) {
+      // Skipping later middleware alone still publishes to dialogue listeners.
+      context.stopPropagation = true
       return
+    }
     await next()
   }
   pipeline.addMiddleware(middleware)
@@ -530,6 +570,8 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
   const startOpening = async () => {
     if (openingEnabled && !enteredFromEditor)
       await opening.start(runtime.engine)
+    else if (!enteredFromEditor)
+      await playTitleMusic()
   }
   if (!deferOpening)
     await startOpening()

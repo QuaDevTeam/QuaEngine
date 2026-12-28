@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { readFileSync, watch } from 'node:fs'
+import { existsSync, readFileSync, watch } from 'node:fs'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,6 +9,7 @@ import { ASSET_LOADING_UI_SURFACE_ENTRY } from '@quajs/plugin-asset-loading/surf
 import { BACKLOG_UI_SURFACE_ENTRY } from '@quajs/plugin-backlog/surface'
 import { GALLERY_UI_SURFACE_ENTRY } from '@quajs/plugin-gallery/surface'
 import { SETTINGS_UI_SURFACE_ENTRY } from '@quajs/plugin-settings/surface'
+import { QuackBundler, WorkspaceManager } from '@quajs/quack'
 import {
   buildQuaProjectNativeDevelopmentBytecode,
   createQuaProjectNativeArtifactPlans,
@@ -21,7 +22,7 @@ const REPO_ROOT = resolve(DEMO_ROOT, '..')
 const CAPTURE_PATH = resolve(DEMO_ROOT, 'dist/native/dev/e2e-final.png')
 const CHECKPOINT_DIR = resolve(DEMO_ROOT, 'dist/native/dev/e2e-checkpoints')
 const APP_BYTECODE_PATH = resolve(DEMO_ROOT, 'dist/native/dev/app.hbc')
-const ASSET_INDEX_PATH = resolve(DEMO_ROOT, 'dist/assets/index.json')
+const ASSET_DIR = resolve(DEMO_ROOT, 'dist/native/dev/assets')
 const NATIVE_FEATURES = 'native-window,native-audio-rodio,hermes-aot'
 const e2e = process.argv.includes('--e2e')
 const fullscreen = process.argv.includes('--fullscreen')
@@ -94,11 +95,10 @@ async function rebuildAndLaunch() {
       outputPath: APP_BYTECODE_PATH,
       onLog: text => process.stderr.write(text),
     })
-    console.warn('Building native demo assets QPK...')
-    await run(resolveBin('quack'), ['workspace:bundle', '--all'], { cwd: DEMO_ROOT })
-
     const project = await loadQuaProjectConfig({ cwd: DEMO_ROOT })
     const plan = selectNativePlan(project)
+    console.warn('Building native demo assets QPK...')
+    const qpkPath = await buildNativeQpk(plan)
     const compileEnv = { ...nativeCompileEnv(project, plan), QUA_HERMES_AOT_SDK_DIR: sdkDir }
     const hostInfo = await readNativeHostInfo(compileEnv)
     const emitted = await emitQuaProjectNativeTargetBundleManifest(plan, {
@@ -138,7 +138,6 @@ async function rebuildAndLaunch() {
         SETTINGS_UI_SURFACE_ENTRY,
       ].map(specifier => ({ specifier, target: 'native' }))],
     })
-    const qpkPath = await resolveLatestQpk(plan.platform)
     console.warn(`Launching complete native demo from ${qpkPath}`)
     nativeOutput = ''
     if (e2e) {
@@ -312,14 +311,22 @@ function nativeCompileEnv(project, plan) {
   }
 }
 
-async function resolveLatestQpk(platform) {
-  const index = JSON.parse(await readFile(ASSET_INDEX_PATH, 'utf8'))
-  const targetName = `native-${platform}`
+async function buildNativeQpk(plan) {
+  // Use the selected plan without merging unrelated targets into this startup build.
+  const targetName = `native-${plan.platform}`
+  const workspace = await new WorkspaceManager(DEMO_ROOT).loadConfig(plan.build.workspaceConfig, { projectConfig: false })
+  workspace.output = ASSET_DIR
+  for (const bundle of workspace.bundles)
+    bundle.assetTargets = [{ ...plan.assetTarget, name: targetName, platform: 'native' }]
+  await new QuackBundler({ source: DEMO_ROOT, output: ASSET_DIR, workspace, projectConfig: false }).bundleWorkspace()
+
+  const indexPath = resolve(ASSET_DIR, 'index.json')
+  const index = JSON.parse(await readFile(indexPath, 'utf8'))
   const filename = index.targets?.[targetName]?.filename
   if (typeof filename !== 'string' || !filename.endsWith('.qpk')) {
-    throw new Error(`Quack did not emit targets.${targetName}.filename in ${ASSET_INDEX_PATH}.`)
+    throw new Error(`Quack did not emit targets.${targetName}.filename in ${indexPath}.`)
   }
-  return resolve(DEMO_ROOT, 'dist/assets', filename)
+  return resolve(ASSET_DIR, filename)
 }
 
 function cargoArgs() {
@@ -333,11 +340,6 @@ function cargoArgs() {
     '--features',
     NATIVE_FEATURES,
   ]
-}
-
-function resolveBin(name) {
-  const suffix = process.platform === 'win32' ? '.cmd' : ''
-  return resolve(DEMO_ROOT, 'node_modules/.bin', `${name}${suffix}`)
 }
 
 async function buildNativeTypeScriptPackages() {
@@ -547,10 +549,16 @@ async function validateNativeE2eOutput(output) {
   if (report.linearSampledTextureBindGroupCount < 1 || report.nearestSampledTextureBindGroupCount !== 0) {
     failures.push('the final title texture sampling was not exclusively linear')
   }
-  // The current prologue has no audio cues/assets. Exercise the real backend's
-  // silent projection lifecycle; audio playback is covered by native media tests.
   if (report.audioBackendAppliedPlanCount < 1) {
     failures.push('the native audio backend did not process the demo projection')
+  }
+  const hasAudio = name => existsSync(resolve(DEMO_ROOT, 'assets/audio/story', name))
+  const scored = existsSync(resolve(DEMO_ROOT, 'scripts/sound/cues.json'))
+  const expectedTracks = Math.max(Number(hasAudio('score/memory.mp3')), scored
+    ? Number(hasAudio('score/rain.mp3')) + Number(hasAudio('sfx/drizzle.wav') || hasAudio('voice/japanese/prologue-arrival-001.mp3'))
+    : 0)
+  if (expectedTracks && (report.audioBackendPeakActiveTrackCount < expectedTracks || report.audioBackendAppliedCommandCount < expectedTracks)) {
+    failures.push(`the native mixer did not start the available Demo tracks (expected at least ${expectedTracks})`)
   }
   if (report.audioBackendActiveTrackCount !== 0) {
     failures.push('the native audio backend retained an active track after shutdown')

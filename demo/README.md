@@ -16,7 +16,15 @@ QuaEngine 的日系近未来科幻悬疑视觉小说 demo，现处于故事重�
 
 ## 音频素材
 
-配音、配乐、音效、声卡、母带和导出清单仅保存在本机，沿用 [Demo 的专有内容条款](LICENSE)。请勿提交音频目录、制作工程或包含这些资源的 QPK。仓库保留剧本、美术和视频。首次运行媒体测试前，在根目录执行 `pnpm --filter demo media:audio`，用 FFmpeg 在本机生成三个测试音，不改动已有视频和图片。
+仓库保留中文剧本、美术和视频。**没有私有声音资源也可以直接构建**。Web、Native、Cocos、Godot、Unity 共用 `scripts/optional-audio.ts`。它在 QuaScript 编译前检查本机音频和台词映射，只为可用文件生成播放指令。缺少某个分支的配音时，该分支保留中文字幕，并清除上一句的回放目标。Quack 仅把实际存在的文件放进静态 QPK。
+
+有授权的配音工程可以在仓库根目录执行 `pnpm --dir demo media:import ../demo-ja`。参数是本地工程路径，需要 FFmpeg。导入会比对两份剧本的场景、分支、角色和录音校验值，复制匹配的日语配音、音效和署名，将原始配乐转换为 MP3。标题使用 `story/score/memory.mp3`。脚本不会覆盖已有导入。台词修订后请将下列三项一起移出工程，校对后重新导入。
+
+- `assets/audio/story/`
+- `assets/data/audio-credits.txt`
+- `scripts/sound/cues.json`
+
+配音、配乐、音效、制作资料和含私有音频的包仅保存在本机，沿用 [Demo 的专有内容条款](LICENSE)。请勿提交或发布。媒体测试另用 `pnpm --filter demo media:audio` 在本地生成三个测试音。普通构建不需要运行该命令。
 
 ## 当前状态
 
@@ -29,6 +37,12 @@ QuaEngine 的日系近未来科幻悬疑视觉小说 demo，现处于故事重�
 - 主菜单区分继续阅读／从头开始，提供读档、章节选择和设置。已读章节可恢复章首状态重读；未读章节隐藏内容。手动存档带章节与时间、覆盖确认；Web 阅读设置独立持久化。图库入口随美术统一制作暂缓开放。
 - 保留 Web/Vue 与原生共用的引擎、UI、存档、设置、回看、字体与 Quack 构建基础。内部demo未公开发布，不考虑旧代码、旧接口、旧步骤或旧存档兼容，不添加迁移或稿次分库；见 [开发规范](AGENTS.md)。
 - 已修复生产版 SRI 与 QPK 输出／加载链路，实际生产预览已跑通主线。完整验证与未完成项见[开发交接](.agents/implementation-plan.md)。
+
+## 从加载到标题
+
+[蓝调港口](assets/images/ui/loading-harbor.webp)与主菜单原画保持同一机位。加载完成后进度提示先消失，港口的光线在 840 毫秒内转暖，标题留在原位。Web 遵循系统的减少动态效果设置，原生端在加载页尚未显示时直接进入菜单。
+
+发布 Web 版时，请一并部署 `dist/asset-manifest.json` 及其中 `bundleFile` 和 `loading.bundleFile` 指向的两个 QPK。缺少插画包时游戏仍可启动，加载页会保留渐变底色。验证步骤见 [UI 说明](src/game/ui/README.md)。
 
 ## 开发
 
@@ -51,7 +65,11 @@ Web 故事与 UI 冒烟回归：先运行 `pnpm --filter demo exec vite preview 
 
 旧 `assets:generate` / `assets:regenerate*` 命令已移除。首批角色参考及背景提示词已经整理为 [.agents/prologue-art.json](.agents/prologue-art.json)。用户已要求所有图片后续统一制作，当前不再等待生成方式确认。没有新生成图片，也未注册计划中的素材路径。
 
-`pnpm native:e2e` 仍要求正式美术、声音、图库及原生端完整演出，当前文字回归不能替代该门禁。统一制作媒体并接入后，更新真实选项与断言并运行该命令，不能删掉交互检查。
+桌面 Native 的冷启动策略在 [`src/game/config.ts`](src/game/config.ts) 的 `DEMO_NATIVE_STARTUP`。首个完整加载帧就绪 400 毫秒后，宿主才考虑显示加载页。GPU 上传完成后，最多再等 450 毫秒让目标画面接手，这两个计时可以重叠。已经显示的加载页至少停留 450 毫秒。Demo 只准备一张标题图，判断时图片已经就绪就跳过加载页。去掉 `strategy` 可单独使用时间参数。将 `DEMO_NATIVE_STARTUP` 设成 `'skip'` 可以直接等到内容就绪，出错时仍然显示重试。见[加载策略示例](../docs/content/docs/plugins/asset-loading.md)。
+
+`pnpm --dir demo test:asset-loading:native` 记录策略检查和启动各帧，检查快速启动直接进入标题，或慢启动时先显示加载页再过渡到标题。在可见桌面上，它还会点击退出并确认，检查资源只清理一次，且没有残留的音轨和视频流。
+
+`pnpm --dir demo native:e2e` 检查实际菜单、剧情选择、画面和音频后端的生命周期。有标题曲或序章声音时还会检查音轨是否启动。桌面 Native 的“输出设备”只改变应用内路由，“空间音效”独立控制空间处理。选择系统默认可跟随系统切换，指定的设备断开时会回退，重连后会恢复。
 
 ## 工程边界
 

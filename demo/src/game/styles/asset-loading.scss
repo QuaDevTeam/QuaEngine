@@ -1,59 +1,150 @@
-.qua-asset-loading {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
-    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
-  background: #171c22;
-  color: #e7e3d8;
-  text-align: center;
-  font-family: system-ui, sans-serif;
-
-  &__title {
-    font-size: clamp(22px, 3vw, 38px);
-    font-weight: 400;
-    letter-spacing: 0.08em;
-  }
-  &__status {
-    margin: 24px 0 20px;
-    color: #b5bec5;
-    font-size: 15px;
-  }
-  &__progress {
-    width: min(320px, 80%);
-    height: 6px;
-    accent-color: #a4c2c4;
-  }
-  &__detail {
-    min-height: 1.5em;
-    font-size: 13px;
-    color: #899aa6;
-    font-variant-numeric: tabular-nums;
-  }
-  &__retry {
-    padding: 10px 32px;
-    border: 1px solid #7b969e;
-    border-radius: 4px;
-    color: inherit;
-    background: transparent;
-    font: inherit;
-    cursor: pointer;
-  }
-  &__retry:focus-visible {
-    outline: 2px solid #d4e4e6;
-    outline-offset: 4px;
-  }
-  &__retry[hidden] {
-    display: none;
-  }
+// Static preflight and fatal startup errors appear before the QUI host exists.
+#app:has(> .qua-startup) {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #000;
 }
 
 .qua-startup {
-  margin: 0;
-  padding: 40px;
-  color: #e7e3d8;
-  background: #171c22;
-  font-family: system-ui, sans-serif;
+  position: relative;
+  container-type: inline-size;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1.2em;
+  width: min(100vw, 100dvh * 16 / 9);
+  aspect-ratio: 16 / 9;
+  color: #29453f;
+  background: linear-gradient(90deg, #f7f3e9f5, #f7f3e9da 22%, #f7f3e98c 39%, transparent 61%),
+    var(--qua-vfs-harbor, none) center / cover,
+    linear-gradient(#91b2e7, #ffddd2 52%, #8aadd3);
+  font: 400 clamp(14px, 1.65vw, 28px) / 1.6 system-ui, sans-serif;
+  letter-spacing: 0.08em;
+
+  // Match the authored 1920 × 1080 title anchors before the app script runs.
+  h1, p[role='status'] {
+    --px: calc(100cqw / 1920);
+    position: absolute;
+    margin: 0;
+    white-space: nowrap;
+  }
+  h1 {
+    left: calc(146 * var(--px));
+    top: calc(196 * var(--px));
+    color: #30372f;
+    font: 400 calc(72 * var(--px)) / 1.5 'Noto Serif', 'Songti SC', SimSun, 'Noto Sans', serif;
+    letter-spacing: calc(6 * var(--px));
+  }
+  h1 span {
+    display: block;
+    height: calc(74 * var(--px));
+    padding-left: calc(6 * var(--px));
+    color: #555147;
+    font-size: calc(38 * var(--px));
+    line-height: calc(64 * var(--px));
+  }
+  h1::after {
+    content: '';
+    position: absolute;
+    top: calc(230 * var(--px));
+    left: calc(8 * var(--px));
+    width: calc(36 * var(--px));
+    height: calc(2 * var(--px));
+    background: #a27c50;
+  }
+  p { margin: 0; }
+  p[role='status'] {
+    left: calc(152 * var(--px));
+    top: calc(626 * var(--px));
+    width: calc(556 * var(--px));
+    height: calc(84 * var(--px));
+    padding-left: calc(80 * var(--px));
+    box-sizing: border-box;
+    font: 400 calc(34 * var(--px)) / calc(56 * var(--px)) 'Noto Sans', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif;
+    letter-spacing: calc(2 * var(--px));
+    background: linear-gradient(#bfd1c7, #bfd1c7) bottom / 100% calc(6 * var(--px)) no-repeat;
+  }
+  p[role='status']::before {
+    content: '';
+    position: absolute;
+    top: calc(7 * var(--px));
+    left: calc(27 * var(--px));
+    width: calc(5 * var(--px));
+    height: calc(42 * var(--px));
+    border-radius: calc(3 * var(--px));
+    background: #386f65;
+    box-shadow: -0.79em 0 #386f6580, -0.53em 0 #386f65c0, -0.26em 0 #386f65, 0.26em 0 #386f65, 0.53em 0 #386f65c0, 0.79em 0 #386f6580;
+  }
+
+  button {
+    padding: 0.55em 1.6em;
+    color: #fffdf7;
+    background: #386f65;
+    border: 0;
+    border-radius: 4px;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:not(:disabled):hover { background: #29453f; }
+  button:focus-visible { outline: 3px solid #a27c50; outline-offset: 4px; }
+}
+
+// Geometry, text and controls come from the shared QUI scene.
+.qua-asset-loading {
+  overflow: clip;
+  user-select: none;
+
+  &:focus { outline: none; }
+  // The dev server supplies this value before the first script runs. In a
+  // release the shared image node owns the independently mounted QPK artwork.
+  [data-qui-id='asset-loading-root']::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: var(--qua-vfs-harbor, none) center / cover;
+  }
+  [data-qui-id='asset-loading-progress'] { cursor: default !important; }
+  [data-qui-id='asset-loading-detail'] { font-variant-numeric: tabular-nums !important; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .qua-startup p[role='status']::before { animation: signal-level 1.25s ease-in-out infinite alternate; }
+
+  // QUI resets all properties inline. Override only these cosmetic animations.
+  .qua-asset-loading [data-qui-id='loading-harbor'][src] { animation: harbor-in 280ms ease-out !important; }
+  .qua-asset-loading[data-state='loading'] {
+    [data-qui-progress-fill] { transition: width 100ms linear; }
+    [data-qui-id^='loading-signal-'] {
+      animation: signal-level 1.25s ease-in-out infinite alternate !important;
+    }
+    @for $i from 0 through 6 {
+      [data-qui-id='loading-signal-#{$i}'] { animation-delay: -0.32s * $i !important; }
+    }
+
+    [data-qui-id='asset-loading-progress']:not([aria-valuenow])::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      width: 30%;
+      background: linear-gradient(90deg, transparent, #386f65, transparent);
+      animation: tuning 1.9s ease-in-out infinite;
+    }
+  }
+}
+
+@keyframes harbor-in {
+  from { opacity: 0; }
+}
+@keyframes signal-level {
+  0%, 100% { scale: 1 0.6; }
+  45% { scale: 1 1; }
+  80% { scale: 1 0.36; }
+}
+@keyframes tuning {
+  0%, 100% { opacity: 0; }
+  10%, 90% { opacity: 1; }
+  to { translate: 233% 0; }
 }

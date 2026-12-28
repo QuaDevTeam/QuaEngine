@@ -48,6 +48,30 @@ describe('shared demo story navigation without a preview capture provider', () =
     expect(captures).not.toHaveBeenCalled()
     expect((await engine.listSaveSlots()).map(slot => slot.slotId)).toEqual(expect.arrayContaining(['continue', 'chapter-prologue-arrival']))
 
+    // Both ways out of settings must leave the live line and its audio intact.
+    const show = vi.fn()
+    pipeline.on(LogicToRenderEvents.DIALOGUE_SHOW, show)
+    const point = engine.getStoryPoint()
+    const tracks = runtime.audio.getProjection()
+    for (const exit of ['button', 'escape']) {
+      await intent('game-menu')
+      await intent('settings')
+      expect(screen()).toBe('system')
+      expect(engine.getViewState().ui.host).toBeUndefined()
+      await pipeline.emit(RenderToLogicEvents.USER_ADVANCE, { source: 'test' })
+      if (exit === 'button')
+        await pipeline.emit('ui/intent', { action: 'settings-close', targetId: 'settings' })
+      else
+        await pipeline.emit(RenderToLogicEvents.USER_INPUT_COMMAND, { command: 'ui:cancel', source: 'keyboard' })
+      expect(screen()).toBe('game')
+      expect(engine.getViewState().ui.overlays?.settings).toBeUndefined()
+      expect(engine.getViewState().dialogue.text).toBe(firstLine)
+      expect(engine.getStoryPoint()).toEqual(point)
+      expect(runtime.audio.getProjection()).toEqual(tracks)
+      expect(show).not.toHaveBeenCalled()
+    }
+    pipeline.off(LogicToRenderEvents.DIALOGUE_SHOW, show)
+
     // Advance once to prove resume preserves an actual later line.
     await pipeline.emit(RenderToLogicEvents.USER_ADVANCE, { source: 'test' })
     await vi.waitFor(() => expect(engine.getViewState().dialogue.text).not.toBe(firstLine))

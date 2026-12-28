@@ -1,5 +1,7 @@
 # 资产制作流程
 
+加载页使用内置 imagegen 参考黄昏标题原画生成的蓝调港口，提示词和审核记录见 [loading-harbor-blue-hour](art-production.json)。Web 通过 Quack 将 `images/ui/loading-harbor.webp` 单独打进 `asset-manifest.json` 中的 `loading` 静态包，与主包并行加载。发布时一并上传清单指向的两个版本包。原生发行版在 `startupAssets` 中列出该图与 `NotoSerifSC-Regular.otf`，确保从第一帧开始就沿用菜单字形。修改插画后须完整解码 WebP，并检验主包挂载前后画面不闪回底色。
+
 本轮换装见 [服装连续性](wardrobe.md) 与 [实际生成记录](wardrobe-assets.json)。新资源继续由 Quack 打入 QPK。发现并修正了嵌套背景在生产包中被登记为纯文件名的问题：资源记录的 name 与 manifest 键均保留类型目录内的路径，例如 `backgrounds/town-bus-rain.webp`，与 dev VFS 一致。素材扩展到145MB后，还触发了原有100MiB默认缓存的清理，广播台背景和旧表情被提前删去。demo生产入口现从构建清单的totalSize计算静态包缓存容量（至少256MiB或包体的两倍）；缓存上限不是预分配内存。Quack也不再将cg、ui目录误识别为语言代码。验收必须检查背景和人物图片真实解码，不能只以浏览器没有报错或包内存在文件判定成功。
 
 2026-09-08 用户已要求开始图片制作，覆盖此前暂停。当前完整队列为 [art-production.json](art-production.json)；[prologue-art.json](prologue-art.json)保留首批八项提示词。六人基础透明PNG、39张审核背景与6张CG/标题图已准备到assets并通过素材检查，尚未全部添加剧情出场；生成、拒稿与审阅状态以机器清单为准。
@@ -20,7 +22,7 @@
 4. 逐张检查成年体态、角色脸、头发、手、衣服、背景几何、文字禁区和QS连续性。雨衣不透衣，白色衣服与眼白不得被抠掉；脸部差分保持同一画布和锚点。
 5. 真透明立绘保存PNG；背景和CG保留16:9原图，导出适合1920×1080逻辑舞台的发行图。不扭曲长宽比例、不机械裁掉脚或线索。CLI模式的模型与透明能力以imagegen当前文档为准，未经选择不悄悄换模型。
 6. 仅实际审阅通过的文件进入`assets`，由sprite/background/gallery等现有插件接入，状态从planned→draft→reviewed→integrated。参考图不是立绘，不打包；不存在的路径不得注册。
-7. 静态素材使用Quack主QPK；将来运行时增量才使用Runtime QPK。Web/native共享QS与逻辑投影，不引入散文件直推或渲染层剧情状态。
+7. 静态素材由 Quack 打入主包或启动包，运行时增量才使用 Runtime QPK。Web 与原生端共享 QS 和逻辑投影，不引入散文件直推或渲染层剧情状态。
 8. 检查标题长中文文本和菜单、人物脚底与对白框、背景转场、存读档恢复、分支CG解锁与画面清理。别让CG提前透露文本尚未揭示的消息，也不要因显示远程现场照片制造凛亲临禁区的错觉。
 
 ## 验证入口

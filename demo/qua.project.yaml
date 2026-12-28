@@ -114,8 +114,9 @@ targets:
       viteConfig: vite.native.config.ts
       startupAssets:
         - assets/data/NOTICE.txt
+        - assets/images/ui/loading-harbor.webp
         - assets/fonts/NotoSans-Regular.ttf
-        - assets/fonts/NotoSansCJKsc-Regular.otf
+        - assets/fonts/NotoSerifSC-Regular.otf
       cargoFeatures:
         - native-window
         - native-audio-rodio

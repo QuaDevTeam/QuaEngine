@@ -1,11 +1,12 @@
 import type { AssetRuntimeAdapter, QuaAssets } from '@quajs/assets'
-import type { AssetLoadingUpdate } from '@quajs/plugin-asset-loading'
 import type { EngineConfig } from '@quajs/engine'
+import type { AssetLoadingUpdate } from '@quajs/plugin-asset-loading'
 import type { renderSceneChoices, renderSceneDialogue } from '@quajs/renderer-scene'
 import type { SceneHost } from '@quajs/scene-host'
 import { clearCharacterRuntime, configureCharacterRuntime } from '@quajs/character'
 import { AssetLoadingPlugin } from '@quajs/plugin-asset-loading'
 import { projectChoices, projectDialogue, richTextToPlainText, viewAllowsDialogueChrome } from '@quajs/render-core'
+import { GAME_TITLE } from '../../game/config'
 import { createDemoMediaReview } from '../../game/media-review'
 import { createDemoEngineRuntime } from '../../game/runtime-shared'
 import { DEMO_UI_FEATURE_SURFACES } from '../../game/ui/features'
@@ -118,12 +119,16 @@ export async function bootstrap(services: {
   let ui: Awaited<ReturnType<typeof createDemoUiSession>> | undefined
   const prepare = services.prepareStartupAssets
   let rendererReady!: () => void
-  const ready = new Promise<void>((resolve) => { rendererReady = resolve })
-  const startup = prepare ? loading.run('明天，请再一次呼唤我', async (report) => {
-    await ready
-    await prepare(report)
-    await runtime.registerFonts()
-  }, async () => { ui = await createDemoUiSession(runtime) }) : undefined
+  const ready = new Promise<void>((resolve) => {
+    rendererReady = resolve
+  })
+  const startup = prepare
+    ? loading.run(GAME_TITLE, async (report) => {
+        await ready
+        await prepare(report)
+        await runtime.registerFonts()
+      }, async () => { ui = await createDemoUiSession(runtime) })
+    : undefined
   // Teardown may arrive before the host reaches its first rendered frame.
   void startup?.catch(() => {})
   if (!prepare)

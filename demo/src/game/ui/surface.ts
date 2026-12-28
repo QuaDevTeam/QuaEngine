@@ -5,6 +5,7 @@ import {
 } from '@quajs/quaui/runtime'
 import { DemoApp } from './app'
 import appQssSource from './app.scss?raw'
+import { TitleSurface } from './screens/shell'
 
 export type DemoAppScreen
   = | 'backlog'
@@ -59,9 +60,26 @@ export interface DemoAppSurfaceState {
 
 export const DEMO_APP_ELEMENT_ID = 'demo-app-shell'
 export const DEMO_APP_SURFACE_KEY = 'demo/app'
+export const DEMO_ART_ELEMENT_ID = 'demo-title-art'
+export const PAGE_DURATION_MS = 220
 
 const appQss = analyzeQssSource(appQssSource)
 assertValidNativeUiDocument('app.qss', appQss.diagnostics)
+
+// Keep the painting and its image lease in place while only the foreground
+// page changes. Fading two copies of an opaque picture would expose black.
+export function createTitleArt(videoTitle = false) {
+  const { root } = compileQuiTsxProjection(TitleSurface({ videoTitle }), { qss: appQss })
+  return {
+    visible: true,
+    interactive: false,
+    renderMode: 'render-only',
+    overlayStack: 'hud',
+    zIndex: 9,
+    videoTitle,
+    surface: { key: DEMO_APP_SURFACE_KEY, pageTransition: { key: 'art', durationMs: 0 }, root },
+  }
+}
 
 export function createDemoAppSurface(state: DemoAppSurfaceState, layout: Readonly<ViewLayoutProjection>): Record<string, unknown> {
   // DemoApp is called with the current view state — all conditionals and
@@ -84,13 +102,17 @@ export function createDemoAppSurface(state: DemoAppSurfaceState, layout: Readonl
     // content lives on the surface nodes themselves; system screens draw
     // their own Backdrop nodes when they need to block what is underneath.
     interactive: false,
-    // Plugin panels (settings/gallery/backlog) live in the `overlay` stack at
-    // priority 100, so the shell must sit below them or its opaque title
-    // background paints over the panel that was just opened.
+    // Feature panels mount above this foreground in the overlay stack.
     overlayStack: 'hud',
     zIndex: 10,
     surface: {
       key: DEMO_APP_SURFACE_KEY,
+      pageTransition: {
+        // The confirm dialog is drawn over the same slot grid. Retaining a
+        // second copy would double-paint the grid and its backdrop.
+        key: state.screen === 'save-confirm' ? 'save-load' : state.screen,
+        durationMs: ['game', 'system', 'opening'].includes(state.screen) ? 0 : PAGE_DURATION_MS,
+      },
       ...(state.screen === 'game' ? { safeAreaAnchor: [0.95, 1] } : {}),
       root: projection.root,
     },

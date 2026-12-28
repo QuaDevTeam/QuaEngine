@@ -8,7 +8,6 @@ import { GameMenuOverlay } from './screens/game-menu'
 import { GameOverDialog } from './screens/game-over'
 import { QuitConfirmDialog } from './screens/quit-confirm'
 import { SaveConfirmDialog, SaveLoadOverlay } from './screens/save-load'
-import { TitleSurface } from './screens/shell'
 import { StoryTreeOverlay } from './screens/story-tree'
 import { TitleScreen } from './screens/title'
 import { TitleConfirmDialog } from './screens/title-confirm'
@@ -45,7 +44,6 @@ export function DemoApp({ view }: { view: DemoAppView }) {
   const Screen = SCREEN_REGISTRY[view.screen] ?? null
   return (
     <Stack id="native-app-root" class="native-app">
-      {view.titleSurface && <TitleSurface view={view} />}
       {Screen && <Screen view={view} />}
     </Stack>
   )

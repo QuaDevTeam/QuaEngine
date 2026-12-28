@@ -3,6 +3,7 @@ import type { NativeUiSurfaceNodeProjection, NativeUiSurfaceRect } from '@quajs/
 import type { UiFeatureSurfaceEntry, UiFeatureSurfaceOverlay } from '@quajs/render-core'
 import { layoutDemoBacklog } from './backlog-skin'
 import { layoutDemoSettings } from './settings-skin'
+import { PAGE_DURATION_MS } from './surface'
 
 const labels: Record<string, string> = {
   locale: '语言',
@@ -11,10 +12,13 @@ const labels: Record<string, string> = {
   skipMode: '快进范围',
   confirmBeforeQuit: '退出前确认',
   frameRateLimit: '画面帧率',
-  masterVolume: '总音量',
-  bgmVolume: '音乐音量',
-  sfxVolume: '音效音量',
-  voiceVolume: '语音音量',
+  masterGainDb: '总音量',
+  bgmGainDb: '音乐',
+  sfxGainDb: '音效',
+  voiceGainDb: '语音',
+  ambientGainDb: '环境音',
+  spatialOutputProfile: '空间音效',
+  outputDevice: '输出设备',
 }
 const descriptions: Record<string, string> = {
   textSpeedCps: '点击显示整句，再次点击继续。',
@@ -24,6 +28,8 @@ const descriptions: Record<string, string> = {
 const groups: Record<string, string> = { flowControl: '阅读', interaction: '操作', display: '显示', audio: '声音', volumes: '音量' }
 const translations: Record<string, string> = {
   'Config': '设置',
+  'Headphones (HRTF)': '耳机（HRTF）',
+  'Speakers (Stereo)': '扬声器（立体声）',
   'RESET': '重置',
   'Backlog': '记录',
   'Close': '关闭',
@@ -175,7 +181,14 @@ export function withDemoFeatureSkin(entry: UiFeatureSurfaceEntry): UiFeatureSurf
         ...(node.stateStyles ? { stateStyles: Object.fromEntries(Object.entries(node.stateStyles).map(([key, state]) => [key, { ...state, bounds: state.bounds || node.bounds, style: { ...node.style, ...state.style } }])) } : {}),
         children: node.children?.map(completeStates),
       })
-      return { ...overlay, surface: { ...overlay.surface, root: completeStates(laidOut) } }
+      return {
+        ...overlay,
+        surface: {
+          ...overlay.surface,
+          pageTransition: { key: overlay.elementId, durationMs: PAGE_DURATION_MS },
+          root: completeStates(laidOut),
+        },
+      }
     }
     return Array.isArray(result) ? result.map(skin) : skin(result as UiFeatureSurfaceOverlay)
   } }
