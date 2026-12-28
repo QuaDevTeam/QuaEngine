@@ -114,6 +114,47 @@ fn typewriter_progresses_without_new_pipeline_messages() {
 }
 
 #[test]
+fn hiding_an_unchanged_line_preserves_its_prefix_and_completed_reveal() {
+    let frame = r#"{"view":{"dialogue":{"revision":7,"visible":true,"text":"abcdef","typewriter":{"enabled":true,"durationMs":1000}}}}"#;
+    let mut runtime = NativeRendererProjectionRuntime::from_frame_json(frame).unwrap();
+    let start = runtime.received_epoch_ms;
+    let sync = |runtime: &mut NativeRendererProjectionRuntime, time: f64, visible, revision| {
+        let line = &mut runtime.base_frame["view"]["dialogue"];
+        line["visible"] = serde_json::json!(visible);
+        line["revision"] = serde_json::json!(revision);
+        runtime.cached_static_projection_json = None;
+        runtime.sync_dialogue(start + time);
+        runtime.sync_presence(start + time);
+    };
+    let text = |runtime: &mut NativeRendererProjectionRuntime, time: f64| {
+        let frame = runtime.project_at_epoch_ms(start + time).unwrap();
+        let data: serde_json::Value = serde_json::from_str(&frame.json).unwrap();
+        data["view"]["dialogue"]["text"].clone()
+    };
+    assert_eq!(text(&mut runtime, 250.), "ab");
+    sync(&mut runtime, 250., false, 7);
+    assert_eq!(text(&mut runtime, 290.), "ab");
+    assert!(!runtime.reveal_dialogue_on_advance());
+    sync(&mut runtime, 750., false, 7);
+    assert!(
+        !runtime
+            .project_at_epoch_ms(start + 900.)
+            .unwrap()
+            .local_work_active
+    );
+    sync(&mut runtime, 1250., true, 7);
+    assert_eq!(text(&mut runtime, 1260.), "ab");
+    assert_eq!(text(&mut runtime, 1450.), "abc");
+    assert!(runtime.reveal_dialogue_on_advance());
+    sync(&mut runtime, 1500., false, 7);
+    runtime.base_frame["view"]["dialogue"]["typewriter"]["durationMs"] = serde_json::json!(2000);
+    sync(&mut runtime, 2000., true, 7);
+    assert_eq!(text(&mut runtime, 2010.), "abcdef");
+    sync(&mut runtime, 2050., true, 8);
+    assert_eq!(text(&mut runtime, 2060.), "a");
+}
+
+#[test]
 fn animation_interpolates_character_in_rust() {
     let frame = r#"{"view":{"characters":[{"id":"mira","position":{"x":10,"y":20}}],"animations":[{"startedAt":1000,"duration":1000,"resolvedTracks":[{"target":"character:mira","property":"position.x","keyframes":[{"at":0,"value":10},{"at":1000,"value":110}]}]}]}}"#;
     let mut runtime = NativeRendererProjectionRuntime::from_frame_json(frame).unwrap();
@@ -137,16 +178,15 @@ fn scene_change_is_renderer_timed_and_emits_ready() {
             r#"{"toScene":"next","transition":{"type":"fade","duration":100}}"#,
         )
         .unwrap();
+    let started = runtime.scene_transition.as_ref().unwrap().started_at_ms;
     assert!(
         runtime
-            .project_at_epoch_ms(runtime.received_epoch_ms + 50.0)
+            .project_at_epoch_ms(started + 50.0)
             .unwrap()
             .local_work_active
     );
     assert!(runtime.drain_intents().is_empty());
-    runtime
-        .project_at_epoch_ms(runtime.received_epoch_ms + 101.0)
-        .unwrap();
+    runtime.project_at_epoch_ms(started + 101.0).unwrap();
     assert_eq!(
         runtime
             .drain_intents()

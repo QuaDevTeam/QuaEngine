@@ -87,6 +87,8 @@ Godot consumes the same QPK font bytes through FontFile/FontVariation. Compact U
 
 ## Validation
 
+Check startup typography before the title is ready. The demo registers the same local CJK Serif face for Native loading and the title, then adds the Sans body face when the main QPK is ready. The progress and retry text can fall back to Serif. Web keeps system fallbacks available before the main QPK mounts. Inspect the actual Chinese glyphs and title anchors in both views.
+
 ```bash
 pnpm --filter @quajs/plugin-fonts test -- --run
 pnpm --filter @quajs/plugin-fonts typecheck

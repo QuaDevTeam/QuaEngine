@@ -1,4 +1,5 @@
 mod animation;
+mod pages;
 pub use animation::ease_progress;
 pub mod easing;
 
@@ -39,6 +40,7 @@ struct PresenceRecord {
     duration_ms: f64,
     /// Snapshot of the JSON object to re-inject during exit fade.
     snapshot: Option<Value>,
+    page: Option<quaui::page::PageTransition>,
 }
 
 impl PresenceRecord {
@@ -48,6 +50,7 @@ impl PresenceRecord {
             started_at_ms,
             duration_ms,
             snapshot: None,
+            page: None,
         }
     }
 
@@ -57,6 +60,7 @@ impl PresenceRecord {
             started_at_ms,
             duration_ms,
             snapshot: Some(snapshot),
+            page: None,
         }
     }
 
@@ -68,6 +72,9 @@ impl PresenceRecord {
     }
 
     fn opacity(&self, now_ms: f64) -> f64 {
+        if let Some(page) = self.page {
+            return page.opacity(now_ms);
+        }
         let p = self.progress(now_ms);
         match self.phase {
             PresencePhase::Enter => p,
@@ -76,7 +83,8 @@ impl PresenceRecord {
     }
 
     fn is_done(&self, now_ms: f64) -> bool {
-        self.progress(now_ms) >= 1.0
+        self.page
+            .map_or_else(|| self.progress(now_ms) >= 1.0, |page| page.done(now_ms))
     }
 }
 
@@ -94,17 +102,14 @@ struct PresenceState {
     characters: BTreeMap<String, PresenceRecord>,
     /// Snapshots of characters visible in the last synced frame.
     known_characters: BTreeMap<String, Value>,
-    /// Active transitions keyed by overlay `elementId`.
-    overlays: BTreeMap<String, PresenceRecord>,
-    /// Snapshots of overlays present in the last synced frame.
-    known_overlays: BTreeMap<String, Value>,
+    overlays: pages::OverlayPresence,
 }
 
 impl PresenceState {
     fn has_active_work(&self, now_ms: f64) -> bool {
         self.dialogue.as_ref().is_some_and(|r| !r.is_done(now_ms))
             || self.characters.values().any(|r| !r.is_done(now_ms))
-            || self.overlays.values().any(|r| !r.is_done(now_ms))
+            || self.overlays.active_count(now_ms) != 0
     }
 
     /// Number of enter/exit fades still in flight, for the dev performance HUD.
@@ -115,11 +120,7 @@ impl PresenceState {
                 .values()
                 .filter(|r| !r.is_done(now_ms))
                 .count()
-            + self
-                .overlays
-                .values()
-                .filter(|r| !r.is_done(now_ms))
-                .count()
+            + self.overlays.active_count(now_ms)
     }
 }
 
@@ -127,10 +128,25 @@ impl PresenceState {
 struct DialogueReveal {
     key: String,
     started_at_ms: f64,
+    hidden_at_ms: Option<f64>,
     total: usize,
     visible: usize,
     reveal_on_advance: bool,
     revealed_all: bool,
+}
+
+impl DialogueReveal {
+    fn project_text(&self, dialogue: &mut Map<String, Value>) {
+        if self.revealed_all {
+            return;
+        }
+        if let Some(text) = dialogue.get("text").cloned() {
+            dialogue.insert("layoutText".to_string(), text);
+        }
+        if let Some(text) = dialogue.get_mut("text") {
+            slice_text(text, self.visible);
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -270,7 +286,10 @@ impl NativeRendererProjectionRuntime {
         let Some(reveal) = self.dialogue_reveal.as_mut() else {
             return false;
         };
-        if !reveal.reveal_on_advance || reveal.visible >= reveal.total {
+        if reveal.hidden_at_ms.is_some()
+            || !reveal.reveal_on_advance
+            || reveal.visible >= reveal.total
+        {
             return false;
         }
         reveal.visible = reveal.total;
@@ -312,7 +331,8 @@ impl NativeRendererProjectionRuntime {
         let has_dialogue_work = self
             .dialogue_reveal
             .as_ref()
-            .is_some_and(|reveal| !reveal.revealed_all);
+            .is_some_and(|reveal| !reveal.revealed_all && reveal.hidden_at_ms.is_none());
+        self.presence.overlays.prune(now_ms);
         let has_presence_work = self.presence.has_active_work(now_ms);
         if !has_animations
             && !has_dialogue_work
@@ -396,10 +416,7 @@ impl NativeRendererProjectionRuntime {
             self.dialogue_reveal = None;
             return;
         };
-        if dialogue.get("visible").and_then(Value::as_bool) == Some(false) {
-            self.dialogue_reveal = None;
-            return;
-        }
+        let hidden = dialogue.get("visible").and_then(Value::as_bool) == Some(false);
         let text = dialogue_text(dialogue.get("text"));
         let total = text.graphemes(true).count();
         let typewriter = dialogue.get("typewriter").and_then(Value::as_object);
@@ -415,7 +432,6 @@ impl NativeRendererProjectionRuntime {
             "revision": dialogue.get("revision"),
             "characterId": dialogue.get("characterId"),
             "text": dialogue.get("text"),
-            "typewriter": dialogue.get("typewriter"),
         }))
         .unwrap_or_default();
         if self
@@ -424,9 +440,14 @@ impl NativeRendererProjectionRuntime {
             .map(|value| value.key.as_str())
             != Some(key.as_str())
         {
+            if hidden {
+                self.dialogue_reveal = None;
+                return;
+            }
             self.dialogue_reveal = Some(DialogueReveal {
                 key,
                 started_at_ms: now_ms,
+                hidden_at_ms: None,
                 total,
                 visible: 0,
                 reveal_on_advance: typewriter
@@ -437,6 +458,13 @@ impl NativeRendererProjectionRuntime {
             });
         }
         if let Some(reveal) = self.dialogue_reveal.as_mut() {
+            // A modal masks the same line. Keep the typewriter paused across
+            // preference changes, including a manually completed reveal.
+            if hidden {
+                reveal.hidden_at_ms.get_or_insert(now_ms);
+            } else if let Some(hidden_at) = reveal.hidden_at_ms.take() {
+                reveal.started_at_ms += (now_ms - hidden_at).max(0.0);
+            }
             reveal.total = total;
             reveal.reveal_on_advance = typewriter
                 .and_then(|value| value.get("revealOnAdvance"))
@@ -452,7 +480,7 @@ impl NativeRendererProjectionRuntime {
         let Some(reveal) = self.dialogue_reveal.as_mut() else {
             return false;
         };
-        if reveal.revealed_all {
+        if reveal.revealed_all || reveal.hidden_at_ms.is_some() {
             return false;
         }
         let duration = dialogue
@@ -471,17 +499,12 @@ impl NativeRendererProjectionRuntime {
             .unwrap_or_else(|| reveal.total as f64 / DEFAULT_TYPEWRITER_CPS * 1000.0);
         reveal.visible = ((now_ms - reveal.started_at_ms).max(0.0) / duration * reveal.total as f64)
             .ceil()
-            .clamp(0.0, reveal.total as f64) as usize;
+            .clamp(reveal.visible as f64, reveal.total as f64) as usize;
         if reveal.visible >= reveal.total {
             reveal.revealed_all = true;
             return false;
         }
-        if let Some(text) = dialogue.get("text").cloned() {
-            dialogue.insert("layoutText".to_string(), text);
-        }
-        if let Some(text) = dialogue.get_mut("text") {
-            slice_text(text, reveal.visible);
-        }
+        reveal.project_text(dialogue);
         true
     }
 
@@ -764,10 +787,7 @@ impl NativeRendererProjectionRuntime {
             element_id: element_id.to_string(),
             node_id: payload["nodeId"].as_str().map(str::to_string),
         });
-        let excess = self
-            .focus_requests
-            .len()
-            .saturating_sub(MAX_FOCUS_REQUESTS);
+        let excess = self.focus_requests.len().saturating_sub(MAX_FOCUS_REQUESTS);
         self.focus_requests.drain(..excess);
         self.cached_static_projection_json = None;
         true
@@ -790,20 +810,7 @@ impl NativeRendererProjectionRuntime {
     /// starts enter/exit transitions for dialogue, characters, and overlays.
     /// Must be called after `base_frame` is updated.
     fn sync_presence(&mut self, now_ms: f64) {
-        // A resource loading scene is a complete presentation boundary, not a
-        // modal fade. Retaining exiting destination snapshots would demand the
-        // very images that this scene is meant to prepare before presentation.
-        let loading_boundary = self.presence.known_overlays.contains_key("asset-loading")
-            || self
-                .base_frame
-                .pointer("/view/ui/overlays")
-                .and_then(Value::as_array)
-                .is_some_and(|overlays| {
-                    overlays.iter().any(|overlay| {
-                        overlay.get("elementId").and_then(Value::as_str) == Some("asset-loading")
-                            && overlay.get("visible").and_then(Value::as_bool) != Some(false)
-                    })
-                });
+        let loading_boundary = self.presence.overlays.sync(&self.base_frame, now_ms);
         // --- Dialogue ---
         let new_dialogue_visible = self
             .base_frame
@@ -822,7 +829,13 @@ impl NativeRendererProjectionRuntime {
             self.presence.dialogue = Some(PresenceRecord::entering(now_ms, DIALOGUE_ENTER_MS));
         } else if !new_dialogue_visible && self.presence.dialogue_visible {
             // Visible → invisible: exit transition using the last snapshot.
-            if let Some(snapshot) = self.presence.dialogue_snapshot.take() {
+            if let Some(mut snapshot) = self.presence.dialogue_snapshot.take() {
+                // Do not flash the unrevealed suffix during the outgoing fade.
+                if let (Some(reveal), Some(line)) =
+                    (&self.dialogue_reveal, snapshot.as_object_mut())
+                {
+                    reveal.project_text(line);
+                }
                 self.presence.dialogue =
                     Some(PresenceRecord::exiting(now_ms, DIALOGUE_EXIT_MS, snapshot));
             } else {
@@ -894,66 +907,9 @@ impl NativeRendererProjectionRuntime {
         }
         self.presence.known_characters = new_characters;
 
-        // --- Overlays ---
-        let new_overlays: BTreeMap<String, Value> = self
-            .base_frame
-            .pointer("/view/ui/overlays")
-            .and_then(Value::as_array)
-            .map(|overlays| {
-                overlays
-                    .iter()
-                    .filter_map(|o| {
-                        let id = o.get("elementId").and_then(Value::as_str)?;
-                        Some((id.to_string(), o.clone()))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        // Overlays that were known and are now gone → exit.
-        let old_overlay_ids: Vec<(String, Value)> = self
-            .presence
-            .known_overlays
-            .iter()
-            .filter(|(id, _)| !new_overlays.contains_key(*id))
-            .map(|(id, snap)| (id.clone(), snap.clone()))
-            .collect();
-        for (id, snapshot) in old_overlay_ids {
-            let already_exiting = self
-                .presence
-                .overlays
-                .get(&id)
-                .is_some_and(|r| r.phase == PresencePhase::Exit);
-            if !already_exiting {
-                self.presence.overlays.insert(
-                    id,
-                    PresenceRecord::exiting(now_ms, OVERLAY_EXIT_MS, snapshot),
-                );
-            }
-        }
-        // New overlays → enter.
-        let new_overlay_ids: Vec<String> = new_overlays
-            .keys()
-            .filter(|id| !self.presence.known_overlays.contains_key(*id))
-            .cloned()
-            .collect();
-        for id in new_overlay_ids {
-            let should_enter = self
-                .presence
-                .overlays
-                .get(&id)
-                .map_or(true, |r| r.phase == PresencePhase::Exit);
-            if should_enter {
-                self.presence
-                    .overlays
-                    .insert(id, PresenceRecord::entering(now_ms, OVERLAY_ENTER_MS));
-            }
-        }
-        self.presence.known_overlays = new_overlays;
         if loading_boundary {
             self.presence.dialogue = None;
             self.presence.characters.clear();
-            self.presence.overlays.clear();
         }
     }
 
@@ -1059,77 +1015,7 @@ impl NativeRendererProjectionRuntime {
             self.presence.characters.remove(&id);
         }
 
-        // --- Overlays ---
-        let overlay_records: Vec<(String, PresenceRecord)> = self
-            .presence
-            .overlays
-            .iter()
-            .map(|(id, r)| (id.clone(), r.clone()))
-            .collect();
-        let mut done_overlays: Vec<String> = Vec::new();
-        for (id, record) in &overlay_records {
-            let opacity = record.opacity(now_ms);
-            let done = record.is_done(now_ms);
-            match record.phase {
-                PresencePhase::Enter => {
-                    if !done {
-                        active = true;
-                        if let Some(overlays) = view
-                            .get_mut("ui")
-                            .and_then(|ui| ui.get_mut("overlays"))
-                            .and_then(Value::as_array_mut)
-                        {
-                            if let Some(o) = overlays
-                                .iter_mut()
-                                .find(|o| {
-                                    o.get("elementId").and_then(Value::as_str) == Some(id.as_str())
-                                })
-                                .and_then(Value::as_object_mut)
-                            {
-                                o.insert("presenceOpacity".to_string(), json!(opacity));
-                            }
-                        }
-                    }
-                }
-                PresencePhase::Exit => {
-                    if let Some(mut snapshot) = record.snapshot.clone() {
-                        if let Some(obj) = snapshot.as_object_mut() {
-                            obj.insert("presenceOpacity".to_string(), json!(opacity));
-                            obj.insert("exiting".to_string(), json!(true));
-                        }
-                        if let Some(ui) = view.get_mut("ui").and_then(Value::as_object_mut) {
-                            let overlays = ui
-                                .entry("overlays".to_string())
-                                .or_insert_with(|| json!([]));
-                            if let Some(arr) = overlays.as_array_mut() {
-                                if let Some(o) = arr
-                                    .iter_mut()
-                                    .find(|o| {
-                                        o.get("elementId").and_then(Value::as_str)
-                                            == Some(id.as_str())
-                                    })
-                                    .and_then(Value::as_object_mut)
-                                {
-                                    o.insert("presenceOpacity".to_string(), json!(opacity));
-                                } else {
-                                    arr.push(snapshot);
-                                }
-                            }
-                        }
-                        if !done {
-                            active = true;
-                        }
-                    }
-                }
-            }
-            if done {
-                done_overlays.push(id.clone());
-            }
-        }
-        for id in done_overlays {
-            self.presence.overlays.remove(&id);
-        }
-
+        active |= self.presence.overlays.apply(view, now_ms);
         active
     }
 }

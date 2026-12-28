@@ -2,13 +2,28 @@ import { describe, expect, it } from 'vitest'
 import { createNativeRendererJsonFrameInput, createNativeRendererViewProjection } from '../src'
 
 describe('native renderer frame serialization', () => {
+  it('preserves page identity separately from the live overlay and normalizes durations', () => {
+    const project = (durationMs: number) => {
+      const surface = { key: 'demo/app', pageTransition: { key: 'load', durationMs } }
+      const frame = createNativeRendererViewProjection({ ui: { visible: true, overlays: { menu: { visible: true, surface } } } })
+      const [overlay] = (frame.ui as { overlays: { elementId: string, surface: Record<string, unknown> }[] }).overlays
+      expect(overlay.elementId).toBe('menu')
+      expect(overlay.surface.key).toBe('demo/app')
+      return overlay.surface.pageTransition
+    }
+    expect(project(220)).toEqual({ key: 'load', durationMs: 220 })
+    expect(project(-1)).toEqual({ key: 'load', durationMs: 0 })
+    expect(project(Number.NaN)).toBeUndefined()
+  })
+
   it('projects an optional loading scene without demanding the destination or mutating engine state', () => {
     const preparation = { id: 'startup', images: [{ assetType: 'images', assetName: 'title.webp', provenance: { contentPackageId: 'chapter' } }] }
+    const nativeStartup = { revealAfterMs: 0, minVisibleMs: 250, handoffGraceMs: 100, checkId: 1 }
     const view = {
       background: { mode: 'image', assetName: 'room.webp' },
       characters: [{ id: 'alice', visible: true, sprite: 'alice.webp' }],
       ui: { visible: true, overlays: { title: { visible: true, title: 'Title' } } },
-      plugins: { 'asset-loading': { visible: true, preparation } },
+      plugins: { 'asset-loading': { visible: true, preparation, nativeStartup } },
     }
     const surface = { pluginId: 'asset-loading', createOverlays: () => ({ elementId: 'asset-loading', visible: true, surface: { key: 'test' } }) }
     const frame = createNativeRendererViewProjection(view, { featureSurfaces: [surface] })
@@ -19,6 +34,8 @@ describe('native renderer frame serialization', () => {
     expect(view.ui.overlays.title.visible).toBe(true)
     expect(createNativeRendererViewProjection(view).background).toBeDefined()
     preparation.images[0].assetName = 'changed.webp'
+    nativeStartup.checkId = 2
+    expect(frame.plugins).toMatchObject({ 'asset-loading': { nativeStartup: { revealAfterMs: 0, minVisibleMs: 250, handoffGraceMs: 100, checkId: 1 } } })
     expect(frame.plugins).toMatchObject({ 'asset-loading': { preparation: { images: [{ assetName: 'title.webp', provenance: { contentPackageId: 'chapter' } }] } } })
   })
   it('serializes preparation and sampled shader progress without aliasing the stored value', () => {
@@ -259,6 +276,7 @@ describe('native renderer frame serialization', () => {
           zIndex: 50,
           surface: {
             key: '@quajs/plugin-backlog/surface',
+            pageTransition: { key: 'history', durationMs: 200 },
             root: {
               id: 'backlog-root',
               kind: 'Panel',
@@ -279,6 +297,7 @@ describe('native renderer frame serialization', () => {
           renderMode: 'render-only',
           surface: expect.objectContaining({
             key: '@quajs/plugin-backlog/surface',
+            pageTransition: { key: 'history', durationMs: 200 },
             root: expect.objectContaining({
               bounds: { x: 96, y: 0, width: 1728, height: 1080 },
               text: 'Remember this.',

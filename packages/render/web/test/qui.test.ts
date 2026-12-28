@@ -7,12 +7,80 @@ const bounds = { x: 100, y: 50, width: 300, height: 100 }
 const node = (id: string, extra: Partial<Node> = {}): Node => ({ id, kind: 'Panel', visible: true, bounds, ...extra })
 
 describe('optional QUI DOM projection', () => {
+  const pageView = (key: string, durationMs = 200) => ({
+    plugins: {},
+    ui: { visible: true, overlays: {
+      app: { surface: {
+        key: 'app',
+        pageTransition: { key, durationMs },
+        root: node(key, { kind: 'Stack', children: [
+          node(`${key}-veil`, { kind: 'Backdrop', style: { backdropFilter: { blurRadius: 12 } } }),
+          node(`${key}-content`, { opacity: 0.8 }),
+        ] }),
+      } },
+    } },
+  }) as Parameters<ReturnType<typeof createQuiWebOverlayHost>['update']>[0]
+
+  it('keeps departing pages inert and fades backdrop siblings without isolating the stage', () => {
+    const container = document.createElement('div')
+    const host = createQuiWebOverlayHost({ container, pipeline: new Pipeline(), surfaceKeys: ['app'] })
+    const clock = vi.spyOn(window.performance, 'now').mockReturnValue(0)
+    const el = (id: string) => container.querySelector<HTMLElement>(`[data-qui-id="${id}"]`)!
+    try {
+      host.update(pageView('title'))
+      const title = container.firstElementChild as HTMLElement
+      expect(el('title-veil').style.opacity).toBe('1')
+      host.update(pageView('settings'))
+      expect(title.inert).toBe(true)
+      expect(title.getAttribute('aria-hidden')).toBe('true')
+      expect(container.querySelectorAll('[data-qui-surface="app"]')).toHaveLength(1)
+      clock.mockReturnValue(50)
+      host.update(pageView('settings'))
+      expect(el('settings').style.opacity).toBe('1')
+      expect(Number(el('settings-veil').style.opacity)).toBeCloseTo(0.15625)
+      expect(Number(el('settings-content').style.opacity)).toBeCloseTo(0.125)
+      host.update(pageView('title'))
+      expect(title.inert).toBe(false)
+      expect(el('title').parentNode).toBe(title)
+      expect(Number(el('title-veil').style.opacity)).toBeCloseTo(0.84375)
+      clock.mockReturnValue(100)
+      host.update(pageView('title'))
+      expect(container.children).toHaveLength(1)
+      expect(el('title-content').style.opacity).toBe('0.8')
+    }
+    finally {
+      clock.mockRestore()
+      host.dispose()
+    }
+  })
+
+  it('replaces pages immediately with reduced motion and drops pending frames on disposal', () => {
+    const container = document.createElement('div')
+    const host = createQuiWebOverlayHost({ container, pipeline: new Pipeline(), surfaceKeys: ['app'] })
+    const media = vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList)
+    try {
+      host.update(pageView('a'))
+      host.update(pageView('b'))
+      expect(container.children).toHaveLength(1)
+      expect(container.querySelector('[data-qui-id="a"]')).toBeNull()
+      media.mockReturnValue({ matches: false } as MediaQueryList)
+      host.update(pageView('c'))
+      expect(container.children).toHaveLength(2)
+    }
+    finally {
+      media.mockRestore()
+      host.dispose()
+    }
+    expect(container.childElementCount).toBe(0)
+  })
+
   it('keeps authored child coordinates through parent border and hover changes', () => {
     const container = document.createElement('div')
     const surface = createQuiWebSurface({ container, pipeline: new Pipeline(), elementId: 'chapters' })
+    const style = { borderLeftWidth: 3, borderTopWidth: 1 }
     surface.update(node('row', {
-      style: { borderLeftWidth: 3, borderTopWidth: 1 },
-      stateStyles: { hover: { bounds, style: { borderLeftWidth: 7 } } },
+      style,
+      stateStyles: { hover: { bounds, style: { ...style, borderLeftWidth: 7 } } },
       children: [node('label', { kind: 'Text', bounds: { ...bounds, x: 120, y: 70 } })],
     }))
     const row = container.firstElementChild as HTMLElement
@@ -21,6 +89,9 @@ describe('optional QUI DOM projection', () => {
     expect(label.style.top).toBe('19px')
     row.dispatchEvent(new Event('pointerenter'))
     expect(label.style.left).toBe('13px')
+    expect(label.style.top).toBe('19px')
+    row.dispatchEvent(new Event('pointerleave'))
+    expect(label.style.left).toBe('17px')
     expect(label.style.top).toBe('19px')
     surface.dispose()
   })

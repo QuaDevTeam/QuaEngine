@@ -610,6 +610,7 @@ export interface ViewUiSceneProjection extends Readonly<Record<string, unknown>>
 
 export interface ViewUiOverlaySurfaceProjection extends Readonly<Record<string, unknown>> {
   key: string
+  pageTransition?: import('@quajs/quaui/runtime').PageTransitionSpec
   /** Normalized point in the aspect-safe rectangle that follows the device safe area. */
   safeAreaAnchor?: readonly [number, number]
   props?: Readonly<Record<string, unknown>>

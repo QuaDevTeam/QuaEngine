@@ -134,6 +134,13 @@ describe('settings native renderer feature', () => {
     }))
     expect(skipValue?.text).toBe('All Text')
     expect(skip?.control).toEqual(expect.objectContaining({ kind: 'select', selectedIndex: 1 }))
+    for (const state of ['hover', 'focus-visible'] as const) {
+      expect(skip?.stateStyles?.[state]).toMatchObject({
+        bounds: skip?.bounds,
+        style: { borderRadius: 4, borderWidth: 1, backgroundColor: skip?.style?.backgroundColor },
+      })
+    }
+    expect(skip?.stateStyles?.hover?.style?.backgroundGradient?.kind).toBe('linear')
     expect(skipChevron).toEqual(expect.objectContaining({
       kind: 'Box',
       role: 'ui-select-chevron-down',

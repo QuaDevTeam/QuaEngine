@@ -27,6 +27,7 @@ export interface UiFeatureSurfaceOverlay {
   scene?: unknown
   surface: {
     key: string
+    pageTransition?: import('@quajs/quaui/runtime').PageTransitionSpec
     safeAreaAnchor?: readonly [number, number]
     root?: unknown
   }

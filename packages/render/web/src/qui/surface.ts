@@ -2,6 +2,7 @@ import type { AssetType, QuaAssets } from '@quajs/assets'
 import type { Pipeline } from '@quajs/pipeline'
 import type { NativeUiSurfaceEmbedProjection } from '@quajs/quaui/runtime'
 import type { DomEmbedBinding, DomEmbedMountContext, DomPointer } from '@quajs/quaui/web'
+import { isAssetAffectedByChange } from '@quajs/assets'
 import { createDomSurface } from '@quajs/quaui/web'
 import { RenderToLogicEvents } from '@quajs/render-core'
 import { bindWebVideoElementSource, detachWebVideoElementSource, isQuaLixAssetUrl, runtimePackageCandidatesFromMetadata, subscribeWebAssetChanges, WebAssetUrlHandle } from '../assets'
@@ -48,15 +49,27 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
       void pipeline.emit(intent.event === 'choice/select' ? RenderToLogicEvents.USER_CHOICE_SELECT : intent.event, payload).catch(report)
     },
     acquireAsset(image, provenance, _revision, onChange) {
+      const type = image.assetType as AssetType
       const handle = new WebAssetUrlHandle({
         getAssets: () => assets,
-        getType: () => image.assetType as AssetType,
+        getType: () => type,
         getName: () => image.assetName,
         getTargetPackageId: () => runtimePackageCandidatesFromMetadata(provenance && { ...provenance }),
         onChange: state => onChange(state.url, state.error),
       })
+      // Mounting a second pack must not clear a still-visible image from
+      // another pack. Reuse its lease until the actual replacement is ready.
+      const unsubscribe = assets && subscribeWebAssetChanges(assets, (change) => {
+        if (isAssetAffectedByChange(change, type, image.assetName))
+          void handle.load()
+      })
       void handle.load()
-      return handle
+      return {
+        dispose() {
+          unsubscribe?.()
+          handle.dispose()
+        },
+      }
     },
   })
   const scroll = (context: { event: { payload: unknown } }) => {
@@ -75,7 +88,6 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
   }
   pipeline.on('native-ui/scroll', scroll)
   pipeline.on('native-ui/focus', focus)
-  const unsubscribeAssets = assets && subscribeWebAssetChanges(assets, () => surface.refreshAssets())
   const realm = container.ownerDocument.defaultView
   const VideoElement = realm?.HTMLVideoElement ?? HTMLVideoElement
   const DomElement = realm?.Element ?? Element
@@ -124,6 +136,7 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
   videoObserver?.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] })
   return {
     update: surface.update,
+    setPageOpacity: surface.setPageOpacity,
     setEmbed: surface.setEmbed,
     clearEmbeds: surface.clearEmbeds,
     dispose() {
@@ -133,7 +146,6 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
       observedVideos.clear()
       pipeline.off('native-ui/scroll', scroll)
       pipeline.off('native-ui/focus', focus)
-      unsubscribeAssets?.()
       surface.dispose()
     },
   }

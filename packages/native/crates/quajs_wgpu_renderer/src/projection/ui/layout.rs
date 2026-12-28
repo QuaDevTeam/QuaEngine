@@ -76,11 +76,13 @@ pub fn compare_ui_overlay_projection(
     (
         left_placement.stack_priority,
         left_placement.z_index,
+        !left.exiting,
         left.element_id.as_str(),
     )
         .cmp(&(
             right_placement.stack_priority,
             right_placement.z_index,
+            !right.exiting,
             right.element_id.as_str(),
         ))
 }

@@ -847,8 +847,13 @@ function createNativeUiSurfaceProjection(surface: unknown): JsonRecord | undefin
   if (!key) {
     return undefined
   }
+  const transition = asRecord(record.pageTransition)
+  const durationMs = finiteNumber(transition?.durationMs)
   return omitUndefined({
     key,
+    pageTransition: typeof transition?.key === 'string' && durationMs !== undefined
+      ? { key: transition.key, durationMs: Math.max(0, durationMs) }
+      : undefined,
     safeAreaAnchor: Array.isArray(record.safeAreaAnchor) && record.safeAreaAnchor.length === 2 && record.safeAreaAnchor.every(Number.isFinite) ? record.safeAreaAnchor : undefined,
     root: cloneJsonValue(record.root),
   })

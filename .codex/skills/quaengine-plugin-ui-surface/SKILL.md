@@ -30,6 +30,7 @@ await engine.init()
 - `uiSurface.registerSlotContribution(slotId, contribution)` & `<UiSlot id="..." fallback={...} />`
 
 ## Renderer & State Boundary
+- On Web, retain a QUI node's asset lease across unrelated QPK mounts. Use `isAssetAffectedByChange` on the node's type and name and refresh the affected handle in place. Verify a newly mounted destination pack does not clear an existing loading image, and that a replacement of that image still reaches the node.
 - Renderers receive only pure JSON `NativeUiSurfaceProjection` overlays with canonical slash keys (`runtime/<packageId>/<surfaceId>`, never colons so Rust wgpu validation passes).
 - Non-modal HUD surfaces (`slot: 'hud'` or `modal: false` or `hostMode: 'none'`) do not hijack the active scene into `UiOverlayHostSceneShell`.
 - For dialogs, put QuaUI's `modal` on the root element that contains the `Backdrop` and `autoFocus` on the starting control. The `modal` option of `defineUiSurface` only selects the host scene and does not hold focus. `native-ui/focus` (`elementId`, `nodeId`) moves focus later.
@@ -37,6 +38,10 @@ await engine.init()
 - `drag` with `onDragStart`/`onDrag`/`onDragEnd` makes a node draggable and `onDrop` makes a target, also in another overlay. `drag.size` makes a splitter. On touch screens a draggable node drags instead of scrolling, so give list rows a small handle.
 - Open surface records live in engine plugin projection (`state.engine.view.plugins['ui-surface']`) so save/load/rewind restore open surfaces automatically.
 - Surface ids have one owner; packages cannot take another owner's id. Slot contributions may share ids. Disable, recovery and upgrade keep open records; only close and unload remove them.
+
+### Page transitions
+
+Web and Native can opt a projected surface into `pageTransition: { key, durationMs }`. Use stable page keys across value changes. Keep a shared painting in its own persistent layer. The QuaUI clocks in `@quajs/quaui/runtime` and `quaui::page` handle reversal. Hosts retain the outgoing tree for paint only, skip initial and loading-boundary fades and release its leases on completion. Verify rapid reversal, inert outgoing controls and backdrop blur. A panel that preserves the live scene and gates its own input can opt out of checkpoint restoration with `hostMode: 'none'`.
 
 ## Validation
 ```bash

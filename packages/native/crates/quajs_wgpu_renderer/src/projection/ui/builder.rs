@@ -110,8 +110,13 @@ fn ui_overlay_commands(
         ));
     }
 
+    if overlay.exiting {
+        for command in &mut commands {
+            command.interactive = false;
+        }
+    }
     if overlay.presence_opacity < 1.0 {
-        crate::render_graph::DrawCompositeGroup::apply_presence(
+        super::surface::fade_overlay(
             &mut commands,
             format!("presence:ui:{}", overlay.element_id),
             overlay.presence_opacity,

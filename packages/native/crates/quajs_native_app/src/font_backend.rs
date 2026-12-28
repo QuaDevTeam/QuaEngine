@@ -9,7 +9,7 @@ use quajs_wgpu_renderer::fonts::{
 };
 use quajs_wgpu_renderer::frame::PreparedNativeFrame;
 use quajs_wgpu_renderer::render_graph::{
-    DrawCommandParams, TextOverflowDrawParam, TextTransformDrawParam,
+    DrawCommandParams, TextOverflowDrawParam, TextTransformDrawParam, UiControlPartsDrawParam,
 };
 use quajs_wgpu_renderer::resources::ResourceId;
 
@@ -178,16 +178,60 @@ impl NativeFontBackend for SimpleNativeFontAtlasBackend {
 
         let mut requested_glyphs = BTreeMap::<FontAtlasKey, BTreeSet<char>>::new();
         let mut requested_texts = BTreeMap::<FontAtlasKey, BTreeSet<String>>::new();
+        // Popup and optimistic control labels are copied from their value
+        // command during submission, after the font atlas has been uploaded.
+        let mut alternatives = BTreeMap::<&str, Vec<&str>>::new();
+        for control in frame
+            .graph
+            .commands()
+            .iter()
+            .filter_map(|c| c.control.as_ref())
+        {
+            let Some(parts) = &control.parts else {
+                continue;
+            };
+            let value_id = match parts {
+                UiControlPartsDrawParam::Select {
+                    value_command_id,
+                    chevron_command_id,
+                } => {
+                    alternatives
+                        .entry(chevron_command_id)
+                        .or_default()
+                        .extend(["^", "v"]);
+                    value_command_id
+                }
+                UiControlPartsDrawParam::Switch {
+                    value_command_id, ..
+                }
+                | UiControlPartsDrawParam::Range {
+                    value_command_id, ..
+                } => value_command_id,
+            };
+            alternatives.entry(value_id).or_default().extend(
+                control
+                    .control
+                    .options()
+                    .iter()
+                    .map(|option| option.label.as_str()),
+            );
+        }
         for command in frame.graph.commands() {
             let requests: Vec<_> = match &command.params {
                 DrawCommandParams::Text(params) => {
-                    let mut requests = vec![(
-                        params.text.as_str(),
-                        params.font_family.as_slice(),
-                        params.text_transform,
-                        params.font_size,
-                        params.text_overflow,
-                    )];
+                    let request = |text| {
+                        (
+                            text,
+                            params.font_family.as_slice(),
+                            params.text_transform,
+                            params.font_size,
+                            params.text_overflow,
+                        )
+                    };
+                    let mut requests = vec![request(params.text.as_str())];
+                    if let Some(labels) = alternatives.get(command.id.as_str()) {
+                        requests.extend(labels.iter().copied().map(request));
+                    }
                     if let Some(inline) = &params.inline {
                         requests.extend(
                             inline
@@ -1085,6 +1129,53 @@ mod tests {
         backend.prewarm_texts(&["后续完整对白".into()]).unwrap();
         assert_eq!(backend.requested_glyphs[&key], previous);
         assert!(backend.drain_font_atlas_textures().is_empty());
+    }
+
+    #[test]
+    fn a_closed_select_prepares_other_popup_labels_in_the_value_font() {
+        let mut backend = SimpleNativeFontAtlasBackend::new();
+        let mut face = demo_face("output-font", "400", "fonts/NotoSans-Regular.ttf");
+        face.family = "Output Font".into();
+        backend
+            .apply_font_asset_loads(&[load(&face, std::fs::read(demo_font_path()).unwrap(), None)])
+            .unwrap();
+        backend.load_face(&face);
+        let view = serde_json::from_value(serde_json::json!({
+            "ui": { "overlays": [{
+                "elementId": "settings",
+                "surface": { "key": "settings", "root": {
+                    "id": "select", "kind": "Button", "bounds": {"width": 300, "height": 48},
+                    "control": {
+                        "kind": "select", "selectedIndex": 0,
+                        "parts": {"value": "label", "chevron": "chevron"},
+                        "options": [
+                            {"label": "Default", "intent": {"action": "default"}},
+                            {"label": "USB 外置", "intent": {"action": "usb"}}
+                        ]
+                    },
+                    "children": [{
+                        "id": "label", "kind": "Text", "text": "Default",
+                        "style": { "fontFamily": ["Output Font"], "fontSize": 42 },
+                        "bounds": { "width": 260, "height": 48 }
+                    }]
+                }}
+            }]}
+        }))
+        .unwrap();
+        let layout = quajs_wgpu_renderer::stage_layout::resolve_stage_layout(
+            None,
+            quajs_wgpu_renderer::stage_layout::StageContainerInput {
+                width: Some(960.0),
+                height: Some(540.0),
+                ..Default::default()
+            },
+        );
+        let frame = quajs_wgpu_renderer::frame::prepare_native_frame(layout, &view);
+        backend.prepare_frame_text(&frame).unwrap();
+        let key = ("Output Font".into(), font_raster_bucket(21.0));
+        assert!(backend.recent_texts[&key].contains("USB 外置"));
+        assert!(backend.requested_glyphs[&key].contains(&'U'));
+        assert!(backend.requested_glyphs[&key].contains(&'置'));
     }
 
     #[test]

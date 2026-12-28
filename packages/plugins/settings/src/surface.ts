@@ -483,12 +483,19 @@ function createSelectControlNodes(
     ? []
     : createSettingsOptions(field).map(option => controlOption(scope, field, option.value, option.label || String(option.value)))
   const selectedIndex = Math.max(0, options.findIndex(option => settingsValuesEqual(option.value, field.value)))
-  return [node(`${id}-select`, 'Panel', {
+  const selectBounds = {
     x: bounds.x,
     y: bounds.y + 2,
     width: bounds.width,
     height: 40,
-  }, {
+  }
+  const style = {
+    backgroundColor: 'rgba(5,7,11,0.62)',
+    borderColor: 'rgba(245,226,190,0.22)',
+    borderRadius: 4,
+    borderWidth: 1,
+  }
+  return [node(`${id}-select`, 'Panel', selectBounds, {
     control: options.length > 0
       ? {
           kind: 'select',
@@ -498,17 +505,19 @@ function createSelectControlNodes(
         }
       : undefined,
     provenance,
-    style: {
-      backgroundColor: 'rgba(5,7,11,0.62)',
-      borderColor: 'rgba(245,226,190,0.22)',
-      borderRadius: 4,
-      borderWidth: 1,
-    },
+    style,
     stateStyles: field.readonly
       ? undefined
       : {
-          'hover': { bounds: { x: bounds.x, y: bounds.y + 2, width: bounds.width, height: 40 }, style: { borderColor: 'rgba(255,226,166,0.62)', backgroundGradient: { kind: 'linear', angleDegrees: 180, stops: [{ color: 'rgba(36,34,30,0.92)', position: 0 }, { color: 'rgba(10,11,15,0.94)', position: 1 }] } } },
-          'focus-visible': { bounds: { x: bounds.x, y: bounds.y + 2, width: bounds.width, height: 40 }, style: { borderColor: 'rgba(129,229,255,0.72)' } },
+          'hover': {
+            bounds: selectBounds,
+            style: {
+              ...style,
+              borderColor: 'rgba(255,226,166,0.62)',
+              backgroundGradient: { kind: 'linear', angleDegrees: 180, stops: [{ color: 'rgba(36,34,30,0.92)', position: 0 }, { color: 'rgba(10,11,15,0.94)', position: 1 }] },
+            },
+          },
+          'focus-visible': { bounds: selectBounds, style: { ...style, borderColor: 'rgba(129,229,255,0.72)' } },
         },
     children: [
       node(`${id}-select-value`, 'Text', {
