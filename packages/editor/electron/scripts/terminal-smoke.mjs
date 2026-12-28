@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron } from 'playwright'
-import { closeTestEditor, editorTestApp, firstTestWindow } from './smoke-profile.mjs'
+import { closeTestEditor, desktopTestArgs, finishTestCoverage, firstTestWindow } from './smoke-profile.mjs'
 
 // Real local POSIX shell acceptance. Run ConPTY acceptance on Windows separately.
 if (process.platform === 'win32')
@@ -26,7 +26,7 @@ for (const [path, name] of [[first, 'Terminal fixture'], [second, 'Terminal repl
 await mkdir(artifacts, { recursive: true })
 const env = { ...process.env, SHELL: '/bin/sh' }
 delete env.ELECTRON_RUN_AS_NODE
-const application = await _electron.launch({ executablePath: require('electron'), args: [editorTestApp, '--project', first, `--user-data-dir=${join(temporary, 'profile')}`], env, timeout: 60000 })
+const application = await _electron.launch({ executablePath: require('electron'), args: [...desktopTestArgs, '--project', first, `--user-data-dir=${join(temporary, 'profile')}`], env, timeout: 60000 })
 const page = await firstTestWindow(application)
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
@@ -192,6 +192,7 @@ try {
   const closeChild = Number(await readFile(join(second, 'close.pid'), 'utf8'))
   assert.deepEqual(errors, [])
   await writeFile(join(artifacts, 'samples.json'), JSON.stringify(samples, null, 2))
+  await finishTestCoverage(application)
   await page.evaluate(() => window.quaEditor.windowAction('close')).catch(() => {})
   await gone(closeChild)
   process.stdout.write(`Terminal acceptance passed: ${JSON.stringify(samples)}\n`)

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron } from 'playwright'
-import { closeTestEditor, editorTestApp, firstTestWindow } from './smoke-profile.mjs'
+import { closeTestEditor, desktopTestArgs, firstTestWindow } from './smoke-profile.mjs'
 
 const editor = fileURLToPath(new URL('../', import.meta.url))
 const require = createRequire(join(editor, 'package.json'))
@@ -17,7 +17,7 @@ delete env.ELECTRON_RUN_AS_NODE
 
 let app
 try {
-  app = await _electron.launch({ executablePath: require('electron'), args: [editorTestApp, `--user-data-dir=${profile}`], env })
+  app = await _electron.launch({ executablePath: require('electron'), args: [...desktopTestArgs, `--user-data-dir=${profile}`], env })
   const page = await firstTestWindow(app)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))

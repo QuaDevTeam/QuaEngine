@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron } from 'playwright'
 import { copyDemoFixture } from './demo-fixture.mjs'
-import { closeTestEditor, editorTestApp, firstTestWindow } from './smoke-profile.mjs'
+import { closeTestEditor, desktopTestArgs, firstTestWindow } from './smoke-profile.mjs'
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url))
 const editorRoot = resolve(root, 'packages/editor/electron')
@@ -33,7 +33,7 @@ await writeFile(join(fixture, 'characters.ts'), source)
 await writeFile(manifestPath, JSON.stringify({ version: 1, family: 'a', expressions: { smile: { layers: [{ asset: 'a/smile.png', opacity: 0.7 }] } } }, null, 2))
 const env = { ...process.env }
 delete env.ELECTRON_RUN_AS_NODE
-const app = await _electron.launch({ executablePath: require('electron'), args: [editorTestApp, '--project', demo, `--user-data-dir=${join(temporary, 'profile')}`], env, timeout: 60000 })
+const app = await _electron.launch({ executablePath: require('electron'), args: [...desktopTestArgs, '--project', demo, `--user-data-dir=${join(temporary, 'profile')}`], env, timeout: 60000 })
 const page = await firstTestWindow(app)
 const errors = []
 page.on('pageerror', error => errors.push(error.message))

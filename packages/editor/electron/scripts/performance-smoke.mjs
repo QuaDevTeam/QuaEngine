@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -109,7 +110,22 @@ try {
     assert.ok(measured.some(sample => sample.renderPasses > 0))
     if (process.platform === 'darwin') {
       assert.ok(measured.some(sample => sample.gpuMemoryBytes > 0), 'Metal allocation must be measured')
-      assert.ok(measured.some(sample => sample.gpuPercent !== null && sample.gpuPercent >= 0 && sample.gpuPercent <= 100), 'IOAccelerator utilization must be measured')
+      // Virtual Metal devices can allocate memory without publishing utilization.
+      // Check the driver independently of the preview sampler under test.
+      const registry = execFileSync('/usr/sbin/ioreg', ['-r', '-c', 'IOAccelerator', '-d', '1', '-l', '-w', '0'], { encoding: 'utf8', timeout: 10000, maxBuffer: 16 * 1024 * 1024 })
+      const utilization = measured.map(sample => sample.gpuPercent).filter(value => value !== null)
+      if (/"Device Utilization %"\s*=\s*\d+/u.test(registry)) {
+        assert.ok(utilization.length > 0, 'IOAccelerator utilization must be measured')
+        assert.ok(utilization.every(value => Number.isFinite(value) && value >= 0 && value <= 100))
+        process.stdout.write('native: IOAccelerator utilization measured\n')
+      }
+      else {
+        assert.deepEqual(utilization, [], 'Missing driver counters must not produce synthetic utilization')
+        const metric = page.locator('[data-metric="gpuPercent"]')
+        assert.equal(await metric.locator('output').textContent(), '—')
+        assert.match(await metric.getAttribute('title'), /当前不可用或采样预热中/u)
+        process.stdout.write('native: driver has no utilization counter, verified unavailable GPU reading\n')
+      }
     }
   }
   else {

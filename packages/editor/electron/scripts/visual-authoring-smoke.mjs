@@ -59,6 +59,7 @@ async function save() {
 async function select(index) {
   await visual.getByLabel('当前语句', { exact: true }).selectOption(String(index))
 }
+let completed = false
 try {
   await page.locator('#files[data-project-name="Visual authoring"]').waitFor()
   await page.locator('#files button[data-path="scene.qs"]').click()
@@ -119,6 +120,7 @@ try {
   await page.keyboard.press('ArrowUp')
   assert.equal(Number(await page.locator('.dock-separator[data-split-id="main"]').getAttribute('aria-valuenow')), ratio - 3)
   await page.screenshot({ path: join(artifacts, 'code-sync.png') })
+  assert.equal(await save(), '凛: 从代码更新\n')
   await page.locator('#files button[data-path="route.qs"]').click()
   const add = visual.getByLabel('添加指令', { exact: true })
   await add.selectOption('PushScene')
@@ -145,7 +147,7 @@ try {
   await page.locator('#story [data-kind="entry"][data-symbol="entry"]').click()
   await page.locator('#document-name').filter({ hasText: 'startup.ts' }).waitFor()
   assert.deepEqual(errors, [])
-  process.stdout.write(`Visual authoring smoke passed; screenshots: ${artifacts}\n`)
+  completed = true
 }
 catch (error) {
   process.stderr.write(`${error.stack}\n`)
@@ -153,6 +155,7 @@ catch (error) {
   throw error
 }
 finally {
-  await closeTestEditor(app, { destroyWindows: true })
+  await closeTestEditor(app, { destroyWindows: !completed })
   await rm(temporary, { recursive: true, force: true })
 }
+process.stdout.write(`Visual authoring smoke passed; screenshots: ${artifacts}\n`)

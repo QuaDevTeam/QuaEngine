@@ -65,6 +65,9 @@ try {
   process.stdout.write(`${target}: actual CDP tags, attributes, inline text, computed layout and ancestor navigation passed\n`)
 
   // Deliberately substitute only readonly inspection endpoints for stress/race tests.
+  // The virtual tree retains its scroll offset across refreshes. Start at the
+  // root so the first fixture rows are mounted even on a short display.
+  await page.locator('#inspector-tree').press('Home')
   await app.evaluate(({ ipcMain }) => {
     const element = (nodeId, name, children = [], attributes = {}) => ({ nodeId, nodeType: 1, name, value: '', attributes, children })
     const text = (nodeId, value) => ({ nodeId, nodeType: 3, name: '#text', value, attributes: {}, children: [] })
@@ -91,7 +94,7 @@ try {
     })
   })
   await page.locator('#inspector-refresh').click()
-  await page.locator('#inspector-node-10').waitFor()
+  await page.locator('#inspector-node-10[aria-setsize="2501"]').waitFor()
   assert.ok(await page.locator('.inspector-row').count() < 60, 'DOM must stay bounded for a 2500-element document')
   assert.equal(await page.locator('#inspector-node-11 .inspector-markup').textContent(), '<span id="label">short <safe> text</span>')
   assert.equal(await page.locator('#inspector-tree img').count(), 0, 'inspected HTML must never execute')

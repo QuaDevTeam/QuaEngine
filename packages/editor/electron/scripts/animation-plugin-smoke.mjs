@@ -170,11 +170,9 @@ try {
   await waitX(1100)
   // Real pointer drag, then exact numeric time editing.
   const diamond = panel.locator('.animation-key.is-selected')
+  await diamond.evaluate(key => key.scrollIntoView({ block: 'center', inline: 'center' }))
+  await diamond.hover()
   const bounds = await diamond.boundingBox()
-  await page.mouse.move(
-    bounds.x + bounds.width / 2,
-    bounds.y + bounds.height / 2,
-  )
   await page.mouse.down()
   await page.mouse.move(bounds.x + 55, bounds.y + bounds.height / 2, {
     steps: 5,

@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron } from 'playwright'
-import { closeTestEditor, editorTestApp, firstTestWindow } from './smoke-profile.mjs'
+import { closeTestEditor, editorTestApp, finishTestCoverage, firstTestWindow } from './smoke-profile.mjs'
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url))
 const editorRoot = resolve(root, 'packages/editor/electron')
@@ -267,6 +267,7 @@ try {
   assert.deepEqual(errors, [])
   await writeFile(resolve(artifacts, 'result.json'), JSON.stringify({ metrics, exported, projectId, errors }, null, 2))
   // Actual guarded application close must terminate the service, not leave an HTTP listener behind.
+  await finishTestCoverage(application)
   await application.evaluate(({ dialog, BrowserWindow }) => {
     dialog.showMessageBox = async () => ({ response: 1 })
     BrowserWindow.getAllWindows()[0].close()

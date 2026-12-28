@@ -103,6 +103,8 @@ async function main(): Promise<void> {
   const window = new BrowserWindow({
     width: 1440,
     height: 920,
+    // macOS otherwise clamps even explicit setContentSize calls to the work area.
+    enableLargerThanScreen: process.platform === 'darwin' && !app.isPackaged && process.argv.includes('--qua-e2e-desktop'),
     minWidth: 760,
     minHeight: 560,
     backgroundColor: '#17191d',

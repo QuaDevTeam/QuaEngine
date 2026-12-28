@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { closeTestEditor, editorTestApp, firstTestWindow, launchEditor } from './smoke-profile.mjs'
+import { closeTestEditor, desktopTestArgs, firstTestWindow, launchEditor } from './smoke-profile.mjs'
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url))
 const editorRoot = resolve(root, 'packages/editor/electron')
@@ -72,7 +72,7 @@ await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve))
 const providerUrl = `http://127.0.0.1:${provider.address().port}`
 const env = { ...process.env, NOVEL_WRITER_HOME: join(temporary, 'writer') }
 delete env.ELECTRON_RUN_AS_NODE
-const app = await launchEditor({ executablePath: require('electron'), args: [editorTestApp, '--project', first], env, timeout: 60000 })
+const app = await launchEditor({ executablePath: require('electron'), args: [...desktopTestArgs, '--project', first], env, timeout: 60000 })
 let writer
 const errors = []
 async function poll(test) {

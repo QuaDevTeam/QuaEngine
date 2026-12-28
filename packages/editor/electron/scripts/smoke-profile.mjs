@@ -6,6 +6,9 @@ import { _electron } from 'playwright'
 import { stopScenarioTree } from './stop-scenario.mjs'
 
 export const editorTestApp = process.env.QUA_EDITOR_E2E_APP || fileURLToPath(new URL('../', import.meta.url))
+// Opt in only for scenarios that need a full desktop layout on small Mac VMs.
+// Window controls and native composition must keep the actual screen bounds.
+export const desktopTestArgs = [editorTestApp, '--qua-e2e-desktop']
 
 const terminatedBeforeWindow = new WeakSet()
 
@@ -51,17 +54,22 @@ export async function launchEditor(options) {
   }
 }
 
+/** Also flush before exercising the workbench's own close action. */
+export async function finishTestCoverage(app) {
+  if (!process.env.QUA_EDITOR_E2E_SNAPSHOTS)
+    return
+  const ui = pathToFileURL(`${join(editorTestApp, 'dist/ui')}/`).href
+  for (const page of app.windows()) {
+    if (!page.isClosed() && page.url().startsWith(ui))
+      await page.evaluate(() => window.dispatchEvent(new Event('editor-e2e-coverage-finish')))
+  }
+}
+
 export async function closeTestEditor(app, { destroyWindows = false } = {}) {
   if (!app || terminatedBeforeWindow.has(app) || app.process().exitCode !== null || app.process().signalCode !== null)
     return
   try {
-    if (process.env.QUA_EDITOR_E2E_SNAPSHOTS) {
-      const ui = pathToFileURL(`${join(editorTestApp, 'dist/ui')}/`).href
-      for (const page of app.windows()) {
-        if (!page.isClosed() && page.url().startsWith(ui))
-          await page.evaluate(() => window.dispatchEvent(new Event('editor-e2e-coverage-finish')))
-      }
-    }
+    await finishTestCoverage(app)
   }
   finally {
     if (destroyWindows)

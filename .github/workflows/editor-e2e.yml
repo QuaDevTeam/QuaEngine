@@ -57,5 +57,7 @@ jobs:
             .codex-tmp/editor-e2e/run-*/*.log
             .codex-tmp/editor-keyboard/settings-*.png
             .codex-tmp/editor-*/failure.png
+            .codex-tmp/editor-inspector-smoke/*-failure.png
+            .codex-tmp/editor-performance-smoke/*-failure.png
             .codex-tmp/editor-workbench-smoke/metrics.json
           include-hidden-files: true
