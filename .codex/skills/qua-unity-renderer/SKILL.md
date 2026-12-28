@@ -22,6 +22,8 @@ Creator embedding regression: demo test:cocos:embedding builds a private Creator
 
 Standalone generation writes `Assets/AppIcon.png` when local artwork is configured. Check the first import in the marked generated project and the Standalone application icon slots in Player Settings. Check a built Player separately. An embedded UPM package must leave parent branding unchanged.
 
+Run `pnpm --filter @quajs/quack exec vitest run test/unity-project.test.ts test/embedded-project.test.ts` with the pinned Hermes SDK staged. The fixtures link Demo dependencies. Keep the cold Cargo builds in setup and reuse the plugin target directory for the protocol runner. Retain independent generation and playback timeouts.
+
 ## QSS filters and rotated clips
 
 `ProjectionGroup.cs` draws a node and its children off screen with its own camera when the node has a blur, or when it is turned and clips its children, because `RectMask2D` only clips upright. `Resources/QuaProjection.shader` applies colour matrices to an image and `Resources/QuaBlur.shader` blurs a group. Load both through `FilterShaders`, which warns once when they are missing. Hit testing goes through `ProjectionNode.Enter`, so grouped nodes keep receiving input. This code compiles against Unity 6000.3 reference assemblies but has not run in an Editor or Player.

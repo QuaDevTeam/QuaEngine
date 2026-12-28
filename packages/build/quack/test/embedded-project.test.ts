@@ -1,14 +1,12 @@
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { promisify } from 'node:util'
 import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
 import { buildQuaProjectEmbeddedModule } from '../src/project/embedded'
+import { prepareSceneHost, runUnityProtocol } from './scene-host-build'
 
-const run = promisify(execFile)
 const keepFixture = process.env.QUA_KEEP_EMBEDDED_FIXTURE === '1'
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'qua-embedded-'))
@@ -29,6 +27,9 @@ export async function bootstrap(services){
   return root
 }
 describe('embedded module delivery', () => {
+  prepareSceneHost('godot', 'quickjs')
+  prepareSceneHost('unity', 'quickjs')
+
   it('delivers four single-target modules with hashes, no application shell and a real native business-result consumer', async () => {
     const root = await fixture()
     try {
@@ -57,7 +58,7 @@ describe('embedded module delivery', () => {
         if (target === 'unity') {
           expect(module.files.some((file: any) => file.path.includes('ProjectSettings') || file.path.endsWith('GeneratedProject.cs'))).toBe(false)
           const content = join(result.artifact, module.entry.package, 'Runtime/Resources', module.entry.contentPrefix)
-          const native = await run('cargo', ['run', '--locked', '--manifest-path', resolve(import.meta.dirname, '../../../platform/unity-host/runtime/Cargo.toml'), '--example', 'protocol-smoke', '--', join(content, 'qua/runtime.js.txt'), content, '--embedded'], { timeout: 90000, maxBuffer: 1024 * 1024 })
+          const native = await runUnityProtocol('quickjs', join(content, 'qua/runtime.js.txt'), content, '--embedded')
           expect(native.stdout).toContain('QUA_UNITY_PROTOCOL_SMOKE_OK')
         }
         if (target === 'web') {

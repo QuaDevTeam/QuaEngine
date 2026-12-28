@@ -1,9 +1,7 @@
-import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { promisify } from 'node:util'
 import { validateOrdinaryPluginListTargetIsolation, validateTargetBootstrap } from '@quajs/native-contracts'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
@@ -11,6 +9,7 @@ import { normalizeQuaProjectConfig } from '../src/project'
 import { generateProjectAtomically } from '../src/project/generated-project'
 import { createQuaHostCompatibility } from '../src/project/host-compatibility'
 import { buildQuaProjectUnityWorkspace } from '../src/project/unity'
+import { prepareSceneHost, runUnityProtocol } from './scene-host-build'
 
 const repoRoot = resolve(import.meta.dirname, '../../../..')
 const hermesSdk = process.env.QUA_HERMES_AOT_SDK_DIR || join(repoRoot, '.local/hermes-aot')
@@ -63,14 +62,20 @@ describe('unity target', () => {
     finally { await rm(root, { recursive: true, force: true }) }
   })
 
-  it.skipIf(!hermesSdkStaged)('ships Hermes bytecode that its own native library runs', async () => {
-    vi.stubEnv('QUA_HERMES_AOT_SDK_DIR', hermesSdk)
-    await buildAndCheck('hermes').finally(() => vi.unstubAllEnvs())
-  }, 120_000)
+  for (const jsEngine of ['hermes', 'quickjs'] as const) {
+    describe.skipIf(jsEngine === 'hermes' && !hermesSdkStaged)(jsEngine, () => {
+      prepareSceneHost('unity', jsEngine, jsEngine === 'hermes' ? hermesSdk : undefined)
 
-  it('generates a portable Unity project, native plugin and scoped UPM package with exact QPK identities', async () => {
-    await buildAndCheck('quickjs')
-  }, 120_000)
+      const title = jsEngine === 'hermes'
+        ? 'ships Hermes bytecode that its own native library runs'
+        : 'generates a portable Unity project, native plugin and scoped UPM package with exact QPK identities'
+      it(title, async () => {
+        if (jsEngine === 'hermes')
+          vi.stubEnv('QUA_HERMES_AOT_SDK_DIR', hermesSdk)
+        await buildAndCheck(jsEngine).finally(() => vi.unstubAllEnvs())
+      }, 120_000)
+    })
+  }
 
   async function buildAndCheck(jsEngine: 'hermes' | 'quickjs') {
     const root = await mkdtemp(join(tmpdir(), 'qua-unity-project-'))
@@ -107,7 +112,7 @@ export async function bootstrap(services) {
       // Errors in a debug build name the game's own files.
       if (jsEngine === 'hermes')
         expect(script).toMatch(/\.\.\/entry\.js/)
-      const native = await promisify(execFile)('cargo', ['run', '--locked', '--manifest-path', join(repoRoot, 'packages/platform/unity-host/runtime/Cargo.toml'), '--no-default-features', '--features', jsEngine, '--example', 'protocol-smoke', '--', program, content], { timeout: 90_000, maxBuffer: 1024 * 1024 })
+      const native = await runUnityProtocol(jsEngine, program, content)
       expect(native.stdout).toContain('QUA_UNITY_PROTOCOL_SMOKE_OK')
       // Every path in the bundled crate must stay inside the package, or it cannot be rebuilt.
       const crate = await readFile(join(result.embeddedPackage, 'Native~/Cargo.toml'), 'utf8')
