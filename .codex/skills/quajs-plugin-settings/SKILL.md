@@ -126,6 +126,8 @@ The official native settings surface uses the same compact centered panel hierar
 
 Settings panel placement comes from the engine-owned generic UI overlay projection, not renderer-local state. `engine.showUI('settings', config)` and `config.scene.overlay` may include `overlayStack`, `stackPriority`, and `zIndex`; official renderers use `overlay` stack with settings zIndex `60` by default when no placement is projected.
 
+The audio plugin must share the consumer's settings registry. Externalize `@quajs/plugin-settings` when bundling the plugin. Physical output routing belongs to the desktop adapter. Demo registers `native-audio.outputDevice`, hides the control until the host replies, and persists only the preferred key. Keep the effective fallback separate from that preference and from `spatialOutputProfile`. Check hot plug updates while the panel is open.
+
 ## Plugin Integration Rules
 
 - Register `player` scope only for real user-facing persistent preferences.
@@ -154,6 +156,8 @@ Run affected feature plugin tests when their settings scopes change.
 - If settings schema, scope, projection, or renderer intent behavior changed, was this skill updated?
 
 ## Native panel sizing and ranges
+
+Project complete QuaUI styles for hover and keyboard focus. Preserve the select field's bounds, border width, radius and fill when overriding colors so that the value and chevron stay aligned on Web and Native.
 
 Native settings content scrolls within a centered logical-stage panel capped at 720 logical pixels and 84% of safe-area height. Demo Web settings use the logical overlay plane as well, so device/container scaling is consistent across targets. The backdrop remains translucent. Range option payloads stay bounded to 512 samples, distributed over the entire valid step lattice; never emit the first 511 values followed by a jump to max, and never force a max that violates step alignment. Readonly controls have no mutation intents. Generic text/color/object editing is not provided by the current native option-control projection.
 

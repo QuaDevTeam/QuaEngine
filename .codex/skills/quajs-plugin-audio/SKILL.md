@@ -156,6 +156,8 @@ Audio asset refs and projections must preserve `contentPackageId` and `requiredR
 
 Steps of a runtime package receive a package-scoped engine facade as `ctx.engine`, possibly a new one per step. Key plugin state (SFX limits, start queues) by `engine.getStore()`, never by the engine object.
 
+Use `@PlayVoice(null)` for a deliberately unvoiced line, or a computed key that returns `null` on an unvoiced branch. This fades any interruptible voice, clears the current replay target, and requests no asset. Keep the original dialogue and player choice. Check both possible returns of the expression. The desktop Native adapter routes the final game mix with `audio/select-output` and `audio/outputs`. HRTF and spatial profiles remain processing settings. Preserve the settings peer as an external dependency so registration and UI use the same registry.
+
 ## Validation
 
 For audio package changes, run:

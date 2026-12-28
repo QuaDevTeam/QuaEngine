@@ -227,7 +227,8 @@ export class AudioPlugin extends BaseEnginePlugin {
     return configureAudioChapterWithEngine(this.getEngine(), chapterId, options)
   }
 
-  playVoice(assetKey: string, options?: AudioPlayVoiceOptions): Promise<void> {
+  /** A null choice is an unvoiced line, with no replay target. */
+  playVoice(assetKey: string | null, options?: AudioPlayVoiceOptions): Promise<void> {
     return playVoiceWithEngine(this.getEngine(), assetKey, options)
   }
 
@@ -564,9 +565,11 @@ export async function configureAudioChapterWithEngine(
 
 export async function playVoiceWithEngine(
   engine: QuaEngineInterface,
-  assetKey: string,
+  assetKey: string | null,
   options: AudioPlayVoiceOptions = {},
 ): Promise<void> {
+  if (assetKey === null)
+    return fadeOutInterruptibleVoices(engine, { clearCurrentLine: true })
   const effects = resolvePlayEffect(engine, options)
   const fromBacklogReplay = options.fromBacklogReplay === true
   const currentProjection = getAudioProjection(engine)

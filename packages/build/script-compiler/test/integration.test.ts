@@ -4,6 +4,21 @@ import { createPluginAwareTransformerAsync } from '../src'
 import { QuaScriptParser } from '../src/core/parser'
 
 describe('quaScript Integration Tests', () => {
+  it('keeps an explicitly unvoiced line silent even with a chapter voice map', async () => {
+    const transformer = await createPluginAwareTransformerAsync(audioDecoratorMappings, {
+      decoratorCompilers: audioScriptCompiler.compilers,
+    })
+    const code = transformer.transformSource(`dialogue(qs\`
+      @AudioChapter('intro', { voiceMap: { missing: 'missing.mp3' } })
+      @LineId('missing')
+      @PlayVoice(null)
+      Rin: Good morning.
+    \`)`)
+    expect(code).toContain('playVoiceWithEngine(ctx.engine, null,')
+    expect(code.match(/playVoiceWithEngine\(ctx.engine,/g)).toHaveLength(1)
+    expect(code).toContain('speakWithEngine(ctx.engine, "Rin", "Good morning.")')
+  })
+
   it('resolves branch voice asset and take ID at playback time', async () => {
     const transformer = await createPluginAwareTransformerAsync(audioDecoratorMappings, {
       decoratorCompilers: audioScriptCompiler.compilers,

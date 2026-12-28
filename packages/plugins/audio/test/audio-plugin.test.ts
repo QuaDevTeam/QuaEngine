@@ -748,6 +748,20 @@ describe('@quajs/plugin-audio', () => {
     expect(projection.requiredRuntimePackages).toEqual(['runtime.voice.locked', 'runtime.voice.2'])
   })
 
+  it('clears replay and fades only interruptible dialogue when a branch has no take', async () => {
+    const engine = createEngine()
+    const audio = new AudioPlugin()
+    engine.use(audio)
+    await engine.init()
+    await audio.playVoice('other.ogg', { id: 'locked', interruptible: false })
+    await audio.playVoice('prev.ogg', { id: 'line', lineId: 'prev' })
+    await audio.playVoice(null, { lineId: 'unvoiced' })
+    const projection = engine.getViewState().plugins[AUDIO_PLUGIN_ID] as any
+    expect(projection.voices).toMatchObject([{ id: 'locked', state: 'playing' }, { id: 'line', state: 'stopping' }])
+    expect(projection.currentLineId).toBeUndefined()
+    expect(projection.currentLineVoice).toBeUndefined()
+  })
+
   it('evicts errored tracks from projection when renderer emits audio/error with trackId', async () => {
     const engine = createEngine()
     engine.use(new AudioPlugin())

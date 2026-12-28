@@ -391,6 +391,11 @@ impl NativeWindowSmokeApp {
                             ))
                         })?;
                 for message in update.messages {
+                    #[cfg(qua_desktop_audio_output)]
+                    if message.event == "audio/select-output" {
+                        self.select_audio_output(&message.payload_json);
+                        continue;
+                    }
                     projection_runtime
                         .apply_pipeline_event(&message.event, &message.payload_json)
                         .map_err(|error| {
@@ -1169,6 +1174,18 @@ impl NativeWindowSmokeApp {
                 .as_ref()
                 .map(NativeProjectionWorker::drain_intents)
                 .unwrap_or_default();
+            #[cfg(qua_desktop_audio_output)]
+            if let Some(payload) = self
+                .product_shell
+                .as_ref()
+                .and_then(|shell| shell.window_loop().runtime().renderer().audio_backend())
+                .and_then(|backend| backend.take_output_change())
+            {
+                intents.push(quajs_native_runtime::NativeRendererIntent {
+                    r#type: "audio/outputs".into(),
+                    payload_json: Some(payload),
+                });
+            }
             let mut forwarded_renderer_intent_count = 0usize;
             for intent in renderer_intents {
                 if is_advance_intent(&intent)
@@ -1193,7 +1210,11 @@ impl NativeWindowSmokeApp {
                     target: "quajs_native_app::intent",
                     "dispatch {} payload={}",
                     intent.r#type,
-                    intent.payload_json.as_deref().unwrap_or("none")
+                    if intent.r#type == "audio/outputs" {
+                        "<output list>"
+                    } else {
+                        intent.payload_json.as_deref().unwrap_or("none")
+                    }
                 );
                 product.dispatch_renderer_intent(intent)?;
             }
@@ -1205,6 +1226,17 @@ impl NativeWindowSmokeApp {
         }
 
         Ok(())
+    }
+
+    #[cfg(qua_desktop_audio_output)]
+    fn select_audio_output(&self, payload: &str) {
+        if let Some(backend) = self
+            .product_shell
+            .as_ref()
+            .and_then(|shell| shell.window_loop().runtime().renderer().audio_backend())
+        {
+            backend.select_output(payload);
+        }
     }
 
     #[cfg(feature = "hermes-aot")]
@@ -1227,6 +1259,15 @@ impl NativeWindowSmokeApp {
                 return;
             }
         };
+        #[cfg(qua_desktop_audio_output)]
+        if let Some(message) = update
+            .messages
+            .iter()
+            .rev()
+            .find(|message| message.event == "audio/select-output")
+        {
+            self.select_audio_output(&message.payload_json);
+        }
         // App lifecycle belongs to the window host. A confirmed engine-side
         // pipeline request tears down the resident session and media resources
         // before closing the OS event loop; the renderer never exits the app.
@@ -1236,7 +1277,10 @@ impl NativeWindowSmokeApp {
             .any(|message| message.event == "app/quit")
         {
             self.js_product.take();
-            if let Some(shell) = self.product_shell.as_mut() {
+            // winit may deliver a queued redraw even after exit() is requested.
+            // Detach the shell before teardown so it cannot replay the last
+            // projection and recreate the title track and GPU resources.
+            if let Some(mut shell) = self.product_shell.take() {
                 match shell
                     .window_loop_mut()
                     .runtime_mut()
@@ -1244,6 +1288,18 @@ impl NativeWindowSmokeApp {
                 {
                     Ok(cleanup) => {
                         self.texture_metrics.record_shutdown_cleanup(&cleanup);
+                        if let Some(report) = &mut self.report {
+                            let renderer = shell.window_loop().runtime().renderer();
+                            report.record_media_metrics(
+                                &self.texture_metrics,
+                                &NativeWindowSmokeAudioMetrics::from_product_backend(
+                                    renderer.audio_backend(),
+                                ),
+                                &NativeWindowSmokeVideoMetrics::from_product_backend(
+                                    renderer.video_backend(),
+                                ),
+                            );
+                        }
                         log::info!(
                             "Native application quit: released {} textures and {} font atlases ({} cleanup errors).",
                             self.texture_metrics.shutdown_texture_released_count,

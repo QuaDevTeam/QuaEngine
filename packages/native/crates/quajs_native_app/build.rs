@@ -59,6 +59,16 @@ fn embed_windows_icon() {
 }
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(qua_desktop_audio_output)");
+    if matches!(
+        std::env::var("CARGO_CFG_TARGET_OS").as_deref(),
+        Ok("windows" | "macos" | "linux")
+    ) && ["NATIVE_WINDOW", "NATIVE_AUDIO_RODIO", "HERMES_AOT"]
+        .iter()
+        .all(|feature| std::env::var_os(format!("CARGO_FEATURE_{feature}")).is_some())
+    {
+        println!("cargo:rustc-cfg=qua_desktop_audio_output");
+    }
     println!("cargo:rustc-check-cfg=cfg(qua_embedded_app_bytecode)");
     if std::env::var_os("CARGO_FEATURE_HERMES_AOT").is_some() {
         embed_app_bytecode();

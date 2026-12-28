@@ -1,3 +1,5 @@
+#[cfg(qua_desktop_audio_output)]
+mod devices;
 #[cfg(feature = "native-audio-rodio")]
 mod dsp;
 #[cfg(feature = "native-audio-rodio")]

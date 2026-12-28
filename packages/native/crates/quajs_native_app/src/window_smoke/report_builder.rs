@@ -56,7 +56,7 @@ pub(super) struct NativeWindowSmokeReportInput<'a> {
 pub(super) fn build_window_smoke_report(
     input: NativeWindowSmokeReportInput<'_>,
 ) -> NativeWindowSmokeReport {
-    NativeWindowSmokeReport {
+    let mut report = NativeWindowSmokeReport {
         adapter_name: input.adapter_name.to_string(),
         display_color_space: input.display_color.color_space.clone(),
         display_hdr_available: input.display_color.hdr_available,
@@ -152,49 +152,6 @@ pub(super) fn build_window_smoke_report(
         texture_lifecycle_texture_cleanup_error_count: input
             .texture_metrics
             .lifecycle_texture_cleanup_error_count,
-        texture_shutdown_count: input.texture_metrics.shutdown_count,
-        texture_shutdown_released_resource_count: input
-            .texture_metrics
-            .shutdown_released_resource_count,
-        texture_shutdown_host_cleanup_count: input.texture_metrics.shutdown_host_cleanup_count,
-        texture_shutdown_released_count: input.texture_metrics.shutdown_texture_released_count,
-        texture_shutdown_cleanup_error_count: input
-            .texture_metrics
-            .shutdown_texture_cleanup_error_count,
-        texture_shutdown_video_frame_texture_uploaded_count: input
-            .texture_metrics
-            .shutdown_video_frame_texture_uploaded_count,
-        texture_shutdown_video_frame_texture_released_count: input
-            .texture_metrics
-            .shutdown_video_frame_texture_released_count,
-        texture_shutdown_video_frame_texture_error_count: input
-            .texture_metrics
-            .shutdown_video_frame_texture_error_count,
-        texture_shutdown_font_atlas_uploaded_count: input
-            .texture_metrics
-            .shutdown_font_atlas_uploaded_count,
-        texture_shutdown_font_atlas_released_count: input
-            .texture_metrics
-            .shutdown_font_atlas_released_count,
-        texture_shutdown_font_atlas_error_count: input
-            .texture_metrics
-            .shutdown_font_atlas_error_count,
-        audio_backend_applied_plan_count: input.audio_metrics.applied_plan_count,
-        audio_backend_applied_command_count: input.audio_metrics.applied_command_count,
-        audio_backend_active_track_count: input.audio_metrics.active_track_count,
-        audio_backend_peak_active_track_count: input.audio_metrics.peak_active_track_count,
-        video_backend_loaded_asset_count: input.video_metrics.loaded_asset_count,
-        video_backend_resident_asset_count: input.video_metrics.resident_asset_count,
-        video_backend_applied_plan_count: input.video_metrics.applied_plan_count,
-        video_backend_applied_command_count: input.video_metrics.applied_command_count,
-        video_backend_active_stream_count: input.video_metrics.active_stream_count,
-        video_backend_decoded_stream_count: input.video_metrics.decoded_stream_count,
-        video_backend_decode_failure_count: input.video_metrics.decode_failure_count,
-        video_backend_missing_asset_count: input.video_metrics.missing_asset_count,
-        video_backend_published_frame_count: input.video_metrics.published_frame_count,
-        video_backend_pending_frame_count: input.video_metrics.pending_frame_count,
-        video_backend_released_texture_count: input.video_metrics.released_texture_count,
-        video_backend_pending_release_count: input.video_metrics.pending_release_count,
         pointer_event_count: input.input_metrics.pointer_event_count,
         pointer_dispatch_count: input.input_metrics.pointer_dispatch_count,
         pointer_intent_emit_count: input.input_metrics.pointer_intent_emit_count,
@@ -260,6 +217,60 @@ pub(super) fn build_window_smoke_report(
             .frame_capture
             .map(|capture| capture.colored_pixel_count)
             .unwrap_or(0),
+        ..Default::default()
+    };
+    report.record_media_metrics(
+        input.texture_metrics,
+        input.audio_metrics,
+        input.video_metrics,
+    );
+    report
+}
+
+impl NativeWindowSmokeReport {
+    // A pipeline quit happens between frames. Keep the last presentation but
+    // sample the same resource counters again after media teardown.
+    pub(super) fn record_media_metrics(
+        &mut self,
+        texture_metrics: &NativeWindowSmokeTextureMetrics,
+        audio_metrics: &NativeWindowSmokeAudioMetrics,
+        video_metrics: &NativeWindowSmokeVideoMetrics,
+    ) {
+        self.texture_shutdown_count = texture_metrics.shutdown_count;
+        self.texture_shutdown_released_resource_count =
+            texture_metrics.shutdown_released_resource_count;
+        self.texture_shutdown_host_cleanup_count = texture_metrics.shutdown_host_cleanup_count;
+        self.texture_shutdown_released_count = texture_metrics.shutdown_texture_released_count;
+        self.texture_shutdown_cleanup_error_count =
+            texture_metrics.shutdown_texture_cleanup_error_count;
+        self.texture_shutdown_video_frame_texture_uploaded_count =
+            texture_metrics.shutdown_video_frame_texture_uploaded_count;
+        self.texture_shutdown_video_frame_texture_released_count =
+            texture_metrics.shutdown_video_frame_texture_released_count;
+        self.texture_shutdown_video_frame_texture_error_count =
+            texture_metrics.shutdown_video_frame_texture_error_count;
+        self.texture_shutdown_font_atlas_uploaded_count =
+            texture_metrics.shutdown_font_atlas_uploaded_count;
+        self.texture_shutdown_font_atlas_released_count =
+            texture_metrics.shutdown_font_atlas_released_count;
+        self.texture_shutdown_font_atlas_error_count =
+            texture_metrics.shutdown_font_atlas_error_count;
+        self.audio_backend_applied_plan_count = audio_metrics.applied_plan_count;
+        self.audio_backend_applied_command_count = audio_metrics.applied_command_count;
+        self.audio_backend_active_track_count = audio_metrics.active_track_count;
+        self.audio_backend_peak_active_track_count = audio_metrics.peak_active_track_count;
+        self.video_backend_loaded_asset_count = video_metrics.loaded_asset_count;
+        self.video_backend_resident_asset_count = video_metrics.resident_asset_count;
+        self.video_backend_applied_plan_count = video_metrics.applied_plan_count;
+        self.video_backend_applied_command_count = video_metrics.applied_command_count;
+        self.video_backend_active_stream_count = video_metrics.active_stream_count;
+        self.video_backend_decoded_stream_count = video_metrics.decoded_stream_count;
+        self.video_backend_decode_failure_count = video_metrics.decode_failure_count;
+        self.video_backend_missing_asset_count = video_metrics.missing_asset_count;
+        self.video_backend_published_frame_count = video_metrics.published_frame_count;
+        self.video_backend_pending_frame_count = video_metrics.pending_frame_count;
+        self.video_backend_released_texture_count = video_metrics.released_texture_count;
+        self.video_backend_pending_release_count = video_metrics.pending_release_count;
     }
 }
 
@@ -359,7 +370,7 @@ mod tests {
             colored_pixel_count: 42_000,
         };
 
-        let report = build_window_smoke_report(NativeWindowSmokeReportInput {
+        let mut report = build_window_smoke_report(NativeWindowSmokeReportInput {
             adapter_name: "adapter",
             display_color: &crate::product_window::NativeDisplayColor {
                 hdr_available: Some(true),
@@ -571,6 +582,26 @@ mod tests {
         assert_eq!(report.frame_capture_height, Some(540));
         assert!(report.frame_capture_png_signature_valid);
         assert_eq!(report.frame_capture_visible_pixel_count, 518_400);
+        assert_eq!(report.frame_capture_colored_pixel_count, 42_000);
+
+        // App quit does not need another frame to report the released resources.
+        report.record_media_metrics(
+            &NativeWindowSmokeTextureMetrics {
+                shutdown_count: 2,
+                ..texture_metrics
+            },
+            &NativeWindowSmokeAudioMetrics {
+                active_track_count: 0,
+                ..audio_metrics
+            },
+            &NativeWindowSmokeVideoMetrics {
+                active_stream_count: 0,
+                ..video_metrics
+            },
+        );
+        assert_eq!(report.texture_shutdown_count, 2);
+        assert_eq!(report.audio_backend_active_track_count, 0);
+        assert_eq!(report.video_backend_active_stream_count, 0);
         assert_eq!(report.frame_capture_colored_pixel_count, 42_000);
     }
 }

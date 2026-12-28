@@ -25,7 +25,9 @@ export default defineConfig({
       formats: ['es'],
     },
     rollupOptions: {
-      external: ['@babel/types', '@quajs/audio-effects', '@quajs/engine', '@quajs/pipeline', '@quajs/plugin-animation', '@quajs/render-core'],
+      // The optional settings peer owns a per-store scope registry. Bundling
+      // a private copy silently disconnects all audio controls in consumers.
+      external: ['@babel/types', '@quajs/audio-effects', '@quajs/engine', '@quajs/pipeline', '@quajs/plugin-animation', '@quajs/plugin-settings', '@quajs/render-core'],
       output: {
         globals: {},
       },

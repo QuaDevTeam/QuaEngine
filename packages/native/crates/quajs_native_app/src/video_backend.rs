@@ -40,9 +40,10 @@ impl NativeVideoClock for SystemNativeVideoClock {
     }
 }
 
-#[derive(Debug)]
 pub(crate) struct PackageVideoBackend<C = SystemNativeVideoClock> {
     clock: C,
+    #[cfg(all(feature = "native-video-mp4", feature = "native-audio-rodio"))]
+    mixer: Option<rodio::mixer::Mixer>,
     loaded_assets: BTreeMap<ResourceId, VideoBackendAssetLoad>,
     failed_streams: BTreeSet<String>,
     active_streams: BTreeMap<String, ActiveVideoStream>,
@@ -57,6 +58,12 @@ pub(crate) struct PackageVideoBackend<C = SystemNativeVideoClock> {
     missing_asset_count: usize,
     published_frame_count: usize,
     released_texture_count: usize,
+}
+
+impl<C: NativeVideoClock> std::fmt::Debug for PackageVideoBackend<C> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.diagnostics().fmt(f)
+    }
 }
 
 impl PackageVideoBackend<SystemNativeVideoClock> {
@@ -78,6 +85,8 @@ where
     fn with_clock(clock: C) -> Self {
         Self {
             clock,
+            #[cfg(all(feature = "native-video-mp4", feature = "native-audio-rodio"))]
+            mixer: None,
             loaded_assets: BTreeMap::new(),
             failed_streams: BTreeSet::new(),
             active_streams: BTreeMap::new(),
@@ -93,6 +102,12 @@ where
             published_frame_count: 0,
             released_texture_count: 0,
         }
+    }
+
+    #[cfg(all(feature = "native-video-mp4", feature = "native-audio-rodio"))]
+    pub(crate) fn with_audio_mixer(mut self, mixer: rodio::mixer::Mixer) -> Self {
+        self.mixer = Some(mixer);
+        self
     }
 
     pub(crate) fn diagnostics(&self) -> PackageVideoBackendDiagnostics {
@@ -345,7 +360,12 @@ where
         }
         #[cfg(feature = "native-video-mp4")]
         if load.bytes.get(4..8) == Some(b"ftyp") {
-            let movie = movie::Movie::open(&load.bytes, stream)?;
+            let movie = movie::Movie::open(
+                &load.bytes,
+                stream,
+                #[cfg(feature = "native-audio-rodio")]
+                self.mixer.as_ref(),
+            )?;
             log::debug!(
                 "Opened AVC video {} ({} ms)",
                 stream.asset_name,

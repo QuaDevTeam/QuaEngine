@@ -218,7 +218,9 @@ function compilePlayVoice(input: {
   }
 }, state: AudioCompileState) {
   const chapter = state.currentChapter
-  const assetArg = input.decorator.args[0]
+  // Explicit silence suppresses a chapter mapping. Only an omitted argument
+  // should fall through to the voice map.
+  const assetArg = input.decorator.args[0] === null ? t.nullLiteral() : input.decorator.args[0]
   const optionsArg = input.decorator.args[1]
   const lineId = resolveLineId(state, input.context)
   const assetKey = typeof assetArg === 'string' || isBabelExpression(assetArg)

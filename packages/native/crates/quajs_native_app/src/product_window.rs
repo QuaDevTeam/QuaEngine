@@ -422,6 +422,8 @@ where
             ))
         })?;
         let video_backend = create_product_window_video_backend();
+        #[cfg(all(feature = "native-video-mp4", feature = "native-audio-rodio"))]
+        let video_backend = video_backend.with_audio_mixer(audio_backend.mixer().clone());
         let font_backend = create_product_window_font_backend();
 
         Ok(Self {

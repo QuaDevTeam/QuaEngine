@@ -9,9 +9,9 @@ use quajs_wgpu_renderer::audio::{
 };
 use quajs_wgpu_renderer::projection::audio::{AudioTrackKind, AudioTrackPlaybackState};
 use quajs_wgpu_renderer::resources::ResourceId;
-use rodio::{
-    ChannelCount, Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, SampleRate, Source,
-};
+use rodio::{ChannelCount, Decoder, Player, SampleRate, Source};
+#[cfg(not(qua_desktop_audio_output))]
+use rodio::{DeviceSinkBuilder, MixerDeviceSink};
 use std::sync::Arc;
 
 use super::dsp::{ProcessedSource, ProcessingControls, TrackTail};
@@ -22,6 +22,22 @@ use super::playback::{NativeAudioPlaybackBackend, NativeAudioPlaybackDriver};
 pub(crate) type RodioNativeAudioBackend = NativeAudioPlaybackBackend<RodioAudioPlaybackDriver>;
 
 impl RodioNativeAudioBackend {
+    #[cfg(feature = "native-video-mp4")]
+    pub(crate) fn mixer(&self) -> &rodio::mixer::Mixer {
+        self.driver().sink.mixer()
+    }
+
+    #[cfg(qua_desktop_audio_output)]
+    pub(crate) fn select_output(&self, payload: &str) {
+        if let Ok(key) = serde_json::from_str::<String>(payload) {
+            self.driver().sink.select(&key);
+        }
+    }
+    #[cfg(qua_desktop_audio_output)]
+    pub(crate) fn take_output_change(&self) -> Option<String> {
+        self.driver().sink.take_change()
+    }
+
     pub(crate) fn open_default() -> Result<Self, NativeAudioBackendError> {
         RodioAudioPlaybackDriver::open_default().map(Self::new)
     }
@@ -44,6 +60,9 @@ struct SharedSfxPcmEntry {
 }
 
 pub(crate) struct RodioAudioPlaybackDriver {
+    #[cfg(qua_desktop_audio_output)]
+    sink: super::devices::DesktopOutput,
+    #[cfg(not(qua_desktop_audio_output))]
     sink: MixerDeviceSink,
     processing: ProcessingControls,
     players: BTreeMap<String, RodioAudioTrackRuntime>,
@@ -86,11 +105,17 @@ impl RodioAudioPlaybackDriver {
     }
 
     fn open_default() -> Result<Self, NativeAudioBackendError> {
+        #[cfg(qua_desktop_audio_output)]
+        let sink = super::devices::DesktopOutput::open().map_err(|error| {
+            NativeAudioBackendError::backend_rejected(format!("Cannot start audio worker: {error}"))
+        })?;
+        #[cfg(not(qua_desktop_audio_output))]
         let mut sink = DeviceSinkBuilder::open_default_sink().map_err(|error| {
             NativeAudioBackendError::backend_rejected(format!(
                 "failed to open native rodio audio output: {error}"
             ))
         })?;
+        #[cfg(not(qua_desktop_audio_output))]
         sink.log_on_drop(false);
         Ok(Self {
             sink,
@@ -142,11 +167,7 @@ impl RodioAudioPlaybackDriver {
             .players
             .keys()
             .cloned()
-            .chain(
-                self.fading_out
-                    .iter()
-                    .map(|r| r.schedule.track.id.clone()),
-            )
+            .chain(self.fading_out.iter().map(|r| r.schedule.track.id.clone()))
             .collect();
         self.processing.retain_tracks(&track_ids);
     }
@@ -225,7 +246,10 @@ impl NativeAudioPlaybackDriver for RodioAudioPlaybackDriver {
             } else {
                 0.0
             };
-            let fade_out_ms = runtime.schedule.fade_out_duration_ms().max(fallback_fade_ms);
+            let fade_out_ms = runtime
+                .schedule
+                .fade_out_duration_ms()
+                .max(fallback_fade_ms);
             if !runtime.player.is_paused()
                 && !runtime.player.empty()
                 && !runtime.is_stopped_after_fade()
@@ -394,15 +418,14 @@ impl RodioAudioTrackSchedule {
         if self.track.playback_state != AudioTrackPlaybackState::Stopping
             || self.fade_out_started_at_ms.is_none()
         {
-            self.fade_out_initial_factor = if matches!(
-                self.track.playback_state,
-                AudioTrackPlaybackState::Playing
-            ) && self.fade_in_duration_ms() > 0.0
-            {
-                fade_progress(now_ms, self.scheduled_start_ms, self.fade_in_duration_ms())
-            } else {
-                1.0
-            };
+            self.fade_out_initial_factor =
+                if matches!(self.track.playback_state, AudioTrackPlaybackState::Playing)
+                    && self.fade_in_duration_ms() > 0.0
+                {
+                    fade_progress(now_ms, self.scheduled_start_ms, self.fade_in_duration_ms())
+                } else {
+                    1.0
+                };
             self.track.playback_state = AudioTrackPlaybackState::Stopping;
             self.track.fade_out_ms = Some(f64::from(fade_out_ms));
             self.fade_out_started_at_ms = Some(now_ms);
@@ -424,15 +447,14 @@ impl RodioAudioTrackSchedule {
             if previous.playback_state != AudioTrackPlaybackState::Stopping
                 || self.fade_out_started_at_ms.is_none()
             {
-                self.fade_out_initial_factor = if matches!(
-                    previous.playback_state,
-                    AudioTrackPlaybackState::Playing
-                ) && self.fade_in_duration_ms() > 0.0
-                {
-                    fade_progress(now_ms, self.scheduled_start_ms, self.fade_in_duration_ms())
-                } else {
-                    1.0
-                };
+                self.fade_out_initial_factor =
+                    if matches!(previous.playback_state, AudioTrackPlaybackState::Playing)
+                        && self.fade_in_duration_ms() > 0.0
+                    {
+                        fade_progress(now_ms, self.scheduled_start_ms, self.fade_in_duration_ms())
+                    } else {
+                        1.0
+                    };
                 self.fade_out_started_at_ms = Some(now_ms);
                 self.stopped_after_fade = false;
             }

@@ -224,6 +224,8 @@ Unit-7: Signal integrity restored.
 
 Decorators include `@PlayVoice`, `@PlayBGM`, `@PlaySFX`, `@PlayAmbient`, `@SetAudioRoom('hall')` (without a value to leave the room), `@SetAudioEffect`, `@ClearAudioEffect`, gain/EQ/automation decorators, and stop/pause/resume/seek decorators.
 
+Use `@PlayVoice(null)` to keep a line silent even when the chapter has a voice map. A computed key or the first argument of `playVoiceWithEngine` can also resolve to `null`. This clears the previous replay target and fades interruptible voices without requesting an asset. Missing required asset keys still report normal loading errors.
+
 ## Settings And Autoplay
 
 When `@quajs/plugin-settings` is installed, audio contributes developer defaults and player volume preferences. Player settings are profile preferences and are not restored by story save/load.

@@ -31,7 +31,11 @@ impl fmt::Debug for Movie {
 }
 
 impl Movie {
-    pub fn open(bytes: &[u8], stream: &VideoBackendStreamState) -> Option<Self> {
+    pub fn open(
+        bytes: &[u8],
+        stream: &VideoBackendStreamState,
+        #[cfg(feature = "native-audio-rodio")] mixer: Option<&rodio::mixer::Mixer>,
+    ) -> Option<Self> {
         let bytes: Arc<[u8]> = Arc::from(bytes);
         let reader = Mp4Reader::read_header(Cursor::new(bytes.clone()), bytes.len() as u64).ok()?;
         let track = reader
@@ -95,7 +99,7 @@ impl Movie {
             .values()
             .any(|t| t.track_type().ok() == Some(TrackType::Audio))
         {
-            MovieAudio::new(bytes, stream)
+            mixer.and_then(|mixer| MovieAudio::new(bytes, stream, mixer))
         } else {
             None
         };
@@ -227,15 +231,16 @@ impl Movie {
 #[cfg(feature = "native-audio-rodio")]
 struct MovieAudio {
     player: rodio::Player,
-    _output: rodio::MixerDeviceSink,
 }
 
 #[cfg(feature = "native-audio-rodio")]
 impl MovieAudio {
-    fn new(bytes: Arc<[u8]>, stream: &VideoBackendStreamState) -> Option<Self> {
-        let mut output = rodio::DeviceSinkBuilder::open_default_sink().ok()?;
-        output.log_on_drop(false);
-        let player = rodio::Player::connect_new(output.mixer());
+    fn new(
+        bytes: Arc<[u8]>,
+        stream: &VideoBackendStreamState,
+        mixer: &rodio::mixer::Mixer,
+    ) -> Option<Self> {
+        let player = rodio::Player::connect_new(mixer);
         player.pause();
         if stream.looped {
             let source = rodio::Decoder::new_looped(Cursor::new(bytes)).ok()?;
@@ -244,10 +249,7 @@ impl MovieAudio {
             let source = rodio::Decoder::try_from(Cursor::new(bytes)).ok()?;
             player.append(crate::audio_backend::output::OutputSource::new(source));
         }
-        let result = Self {
-            player,
-            _output: output,
-        };
+        let result = Self { player };
         result.project(stream, stream.seek_ms.or(stream.offset_ms));
         Some(result)
     }

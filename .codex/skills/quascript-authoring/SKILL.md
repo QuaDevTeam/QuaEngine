@@ -304,6 +304,8 @@ Yuki: Custom mapped line.
 
 `@PlayVoice()` may omit the asset only when a current chapter voice map contains the resolved line id.
 
+For optional recorded takes, use `@PlayVoice(null)` when a line is silent. A computed `@PlayVoice` key may resolve to `null` on a missing branch. Keep the branch expression, speaker and localized dialogue intact. Demo generates these decorators before the regular compiler runs. Preserve the blank boundary after a group of `@Choice` actions and revalidate the cue sheet whenever the corresponding scene changes.
+
 ## Animation Pattern
 
 Use `@AnimationTimeline(duration, wait?)` followed by `@Key(...)` for inline timelines. On dialogue lines, omitted key targets default to `character:<speaker>`.
