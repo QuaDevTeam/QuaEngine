@@ -24,7 +24,7 @@ quajs_scene_vm = { path = "../../scene-runtime/native", default-features = false
 
 [dev-dependencies]
 qualix = { path = "../../../qualix/crates/qualix" }
-serde_json = "1"
+serde_json = "1.0.157"
 sha2 = "0.10"
 
 [profile.dev.package.rquickjs-sys]

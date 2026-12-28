@@ -1,6 +1,6 @@
 # QuickJS notices
 
-QuaEngine hosts that run JavaScript source embed rquickjs 0.12.1, rquickjs-core/rquickjs-sys 0.12.2 and QuickJS. Cargo.lock records the exact build dependency graph.
+QuaEngine hosts that run JavaScript source embed rquickjs, rquickjs-core and rquickjs-sys 0.15.0 and QuickJS. Cargo.lock records the exact build dependency graph.
 
 ## rquickjs (MIT)
 

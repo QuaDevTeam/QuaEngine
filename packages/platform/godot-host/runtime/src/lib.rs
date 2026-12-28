@@ -20,7 +20,6 @@ unsafe impl ExtensionLibrary for QuaGodotExtension {}
 struct QuaJsRuntime {
     vm: Option<SceneVm>,
     error: String,
-    base: Base<RefCounted>,
 }
 
 fn extract_json_string_field(json: &str, field: &str) -> Option<String> {
@@ -270,7 +269,6 @@ struct QuaLixVideoClip {
     decoder: Option<qualix::Decoder<Cursor<Vec<u8>>>>,
     rgba: Vec<u8>,
     error: String,
-    base: Base<RefCounted>,
 }
 
 #[godot_api]
@@ -364,12 +362,10 @@ impl QuaLixVideoClip {
                 qualix::Color::Srgb8 => PackedByteArray::from(frame.pixels),
                 qualix::Color::Pq10 | qualix::Color::Hlg10 => {
                     self.rgba.resize(frame.pixels.len(), 0);
-                    for (src, dst) in frame
-                        .pixels
-                        .chunks_exact(4)
-                        .zip(self.rgba.chunks_exact_mut(4))
-                    {
-                        let v = u32::from_le_bytes([src[0], src[1], src[2], src[3]]);
+                    let (pixels, _) = frame.pixels.as_chunks::<4>();
+                    let (rgba, _) = self.rgba.as_chunks_mut::<4>();
+                    for (src, dst) in pixels.iter().zip(rgba) {
+                        let v = u32::from_le_bytes(*src);
                         dst[0] = ((v & 0x3ff) >> 2) as u8;
                         dst[1] = (((v >> 10) & 0x3ff) >> 2) as u8;
                         dst[2] = (((v >> 20) & 0x3ff) >> 2) as u8;
@@ -409,7 +405,6 @@ struct QuaAudioTrack {
     listener: ListenerParams,
     /// Frames that effects and then the room may still ring, once the source is over.
     tail: Option<(usize, usize)>,
-    base: Base<RefCounted>,
 }
 
 #[godot_api]

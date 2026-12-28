@@ -12,7 +12,7 @@ The initial target line is **Unity 6.3 LTS (6000.3)**, with the default generate
 
 ## Generate a project from source
 
-Install Node.js 22.12+, pnpm 12.3.4, Rust/Cargo, and a C compiler. Also [build the Hermes SDK](/docs/en/platforms/godot#choose-the-javascript-engine) once. Merge the block below into your existing `qua.project.yaml`, keeping your project identity and other targets:
+Install Node.js 22.x (≥22.22.2), pnpm 12.30.1, Rust/Cargo, and a C compiler. Also [build the Hermes SDK](/docs/en/platforms/godot#choose-the-javascript-engine) once. Merge the block below into your existing `qua.project.yaml`, keeping your project identity and other targets:
 
 ```yaml
 targets:

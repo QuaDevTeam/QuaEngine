@@ -223,6 +223,24 @@ fn rejected_promises_do_not_stop_the_vm() {
     );
 }
 
+#[cfg(not(feature = "hermes"))]
+#[test]
+fn a_throwing_quickjs_job_stops_before_the_next_job() {
+    let (vm, log) = start(
+        r#"
+        globalThis.__quaTick = () => {};
+        queueMicrotask(function queuedFailure() { throw new Error('job failed') });
+        queueMicrotask(() => log('should not run'));
+    "#,
+    );
+    let mut vm = vm.unwrap();
+    let error = vm.tick(0.0, "[]").unwrap_err();
+    assert!(error.starts_with("job failed\n"), "{error}");
+    assert!(error.contains("queuedFailure"), "{error}");
+    assert_eq!(vm.tick(1.0, "[]").unwrap_err(), error);
+    assert!(log.borrow().is_empty());
+}
+
 #[test]
 fn closes_when_the_game_says_so() {
     let (vm, _) = start("globalThis.__quaTick = () => {}");

@@ -4,7 +4,7 @@ Initial Unity **6.3 LTS** host providing a per-component JavaScript VM (Hermes),
 
 ## Build and compatibility
 
-Use Node.js 22.12+, pnpm 12.3.4, Rust/Cargo, and a C compiler. Also build the Hermes SDK once; see [Choose the JavaScript engine](https://quaengine.com/docs/en/platforms/godot/#choose-the-javascript-engine). Configure `targets.unity.build.entry` (exporting async `bootstrap(services)`), along with optional `build.viteConfig`, `build.profile`, `layout`, `projectDir`, and an exact `editorVersion` (defaults to **6000.3.28f1**; other stable `6000.3` patches are accepted, while other series and prereleases are rejected).
+Use Node.js 22.x (≥22.22.2), pnpm 12.30.1, Rust/Cargo, and a C compiler. Also build the Hermes SDK once; see [Choose the JavaScript engine](https://quaengine.com/docs/en/platforms/godot/#choose-the-javascript-engine). Configure `targets.unity.build.entry` (exporting async `bootstrap(services)`), along with optional `build.viteConfig`, `build.profile`, `layout`, `projectDir`, and an exact `editorVersion` (defaults to **6000.3.28f1**; other stable `6000.3` patches are accepted, while other series and prereleases are rejected).
 
 ```sh
 pnpm exec quack project build --target unity --all

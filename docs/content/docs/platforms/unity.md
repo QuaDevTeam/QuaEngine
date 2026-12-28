@@ -12,7 +12,7 @@ Unity 是独立的 `unity-core` 目标。`@quajs/unity-host` 通过 C# uGUI 和�
 
 ## 从源项目生成工程
 
-开始前请准备好 Node.js 22.12+、pnpm 12.3.4、Rust/Cargo 和 C 编译器。还需要[构建一次 Hermes SDK](/docs/platforms/godot#选择-javascript-引擎)。把下面的目标配置并入你现有的 `qua.project.yaml`，保留项目的身份信息和已有目标：
+开始前请准备好 Node.js 22.x（≥22.22.2）、pnpm 12.30.1、Rust/Cargo 和 C 编译器。还需要[构建一次 Hermes SDK](/docs/platforms/godot#选择-javascript-引擎)。把下面的目标配置并入你现有的 `qua.project.yaml`，保留项目的身份信息和已有目标：
 
 ```yaml
 targets:

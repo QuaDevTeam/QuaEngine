@@ -32,7 +32,7 @@ export function normalizeSceneJsEngine(value: unknown, field: string, issues: st
 /** Resolves the engine and checks the Hermes SDK before any slow build step. */
 export async function resolveSceneVm(root: string, engine: QuaSceneJsEngine): Promise<SceneVm> {
   if (engine === 'quickjs')
-    return { engine, label: 'QuickJS (rquickjs 0.12.1)', program: 'runtime.js', cargo: { features: ['quickjs'], env: {} } }
+    return { engine, label: 'QuickJS (rquickjs 0.15.0)', program: 'runtime.js', cargo: { features: ['quickjs'], env: {} } }
   const sdk = await verifyHermesAotSdk(root, [hostRustTarget()], process.env).catch((error) => {
     throw new Error(`${error.message}\nTo build without Hermes, set build.jsEngine to quickjs.`)
   })

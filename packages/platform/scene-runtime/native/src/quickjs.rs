@@ -1,5 +1,5 @@
 use rquickjs::function::Rest;
-use rquickjs::{Context, Ctx, Exception, Function, IntoJs, Runtime, TypedArray, Value};
+use rquickjs::{qjs, Context, Ctx, Exception, Function, IntoJs, Runtime, TypedArray, Value};
 
 use crate::{call_host, Argument, HostFunction, Reply};
 
@@ -7,10 +7,8 @@ use crate::{call_host, Argument, HostFunction, Reply};
 const STACK_LIMIT: usize = 4 * 1024 * 1024;
 const HERMES_MAGIC: [u8; 8] = 0x1F19_03C1_03BC_1FC6_u64.to_le_bytes();
 
-// Drop order matters: context before runtime.
 pub struct Engine {
     context: Context,
-    runtime: Runtime,
 }
 
 impl Engine {
@@ -32,7 +30,7 @@ impl Engine {
             }
             ctx.eval::<(), _>(program)
         })?;
-        Ok(Self { context, runtime })
+        Ok(Self { context })
     }
 
     pub fn tick(&mut self, now: f64, events: &str) -> Result<(), String> {
@@ -44,10 +42,19 @@ impl Engine {
 
     /// Returns false once no job is waiting.
     pub fn run_job(&mut self) -> Result<bool, String> {
-        self.runtime.execute_pending_job().map_err(|error| {
-            error
-                .0
-                .with(|ctx| exception(&ctx, rquickjs::Error::Exception))
+        // Ctx::drain_jobs would let a self-scheduling promise block the game thread.
+        run(&self.context, |_| {
+            let mut job_context = std::ptr::null_mut();
+            // SAFETY: Context owns this VM's only realm and holds the runtime lock
+            // during with(). QuickJS borrows the context and writes the out pointer.
+            let status = unsafe {
+                qjs::JS_ExecutePendingJob(self.context.get_runtime_ptr(), &mut job_context)
+            };
+            match status {
+                0 => Ok(false),
+                1 => Ok(true),
+                _ => Err(rquickjs::Error::Exception),
+            }
         })
     }
 
@@ -74,10 +81,10 @@ impl Engine {
     }
 }
 
-fn run(
+fn run<T>(
     context: &Context,
-    body: impl for<'js> FnOnce(&Ctx<'js>) -> rquickjs::Result<()>,
-) -> Result<(), String> {
+    body: impl for<'js> FnOnce(&Ctx<'js>) -> rquickjs::Result<T>,
+) -> Result<T, String> {
     context.with(|ctx| body(&ctx).map_err(|error| exception(&ctx, error)))
 }
 
@@ -114,8 +121,9 @@ fn call<'js>(
         .iter()
         .map(|value| match value {
             Owned::Text(text) => Argument::Text(text),
-            // An empty array may have no backing address.
-            Owned::Bytes(bytes) => Argument::Bytes(bytes.as_bytes().unwrap_or_default()),
+            // SAFETY: all JS conversions are finished. These views live only for the
+            // synchronous host call, which cannot re-enter this VM or retain a slice.
+            Owned::Bytes(bytes) => Argument::Bytes(unsafe { bytes.as_bytes() }.unwrap_or_default()),
         })
         .collect();
     match call_host(function, &arguments) {
