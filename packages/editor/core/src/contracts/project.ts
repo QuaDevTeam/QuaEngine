@@ -30,13 +30,8 @@ export function isDynamicModelPath(path: string): boolean {
 export function isPairedModelJsonPath(path: string, entries: readonly Pick<EditorFileEntry, 'path'>[]): boolean {
   if (!path.toLowerCase().endsWith('.json') || DYNAMIC_MODEL_PATH_PATTERN.test(path))
     return false
-  const dirIndex = path.lastIndexOf('/')
-  const directory = dirIndex >= 0 ? path.slice(0, dirIndex + 1) : ''
-  return entries.some((entry) => {
-    const lower = entry.path.toLowerCase()
-    return entry.path.startsWith(directory)
-      && (lower.endsWith('.atlas') || lower.endsWith('.moc3') || lower.endsWith('.skel'))
-  })
+  const stem = path.slice(0, -'.json'.length)
+  return entries.some(entry => entry.path.startsWith(stem) && /^\.(?:atlas|moc3|skel)$/i.test(entry.path.slice(stem.length)))
 }
 
 export function effectiveAssetKind(
@@ -54,11 +49,11 @@ export function isServableAssetEntry(
 ): boolean {
   if (!entry)
     return false
-  if (['image', 'audio', 'video', 'model'].includes(entry.kind))
+  if (['image', 'audio', 'video'].includes(entry.kind))
     return true
-  return (isDynamicModelPath(entry.path) || isPairedModelJsonPath(entry.path, entries))
-    && entry.size <= MAX_MODEL_PREVIEW_BYTES
+  return entry.size <= MAX_MODEL_PREVIEW_BYTES && effectiveAssetKind(entry, entries) === 'model'
 }
+
 export interface EditorImageMetadata {
   /** Original frame dimensions after applying EXIF orientation, before preview resizing. */
   width: number

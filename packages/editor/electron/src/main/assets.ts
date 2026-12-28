@@ -5,7 +5,7 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { Readable } from 'node:stream'
-import { isServableAssetEntry } from '@quajs/editor-core'
+import { effectiveAssetKind, isServableAssetEntry } from '@quajs/editor-core'
 import { protocol } from 'electron'
 import { projectPath } from '../project-service/asset-files.js'
 
@@ -65,7 +65,7 @@ export class AssetProtocol {
     return `qua-asset://${this.token}/${encodeURIComponent(path)}?v=${entry!.modified}&thumbnail=${thumbnail ? '1' : '0'}`
   }
 
-  private async respond(request: Request): Promise<Response> {
+  private async respond(request: Request & { initiatorOrigin?: string }): Promise<Response> {
     if (!['GET', 'HEAD'].includes(request.method))
       return new Response(null, { status: 405 })
     const url = new URL(request.url)
@@ -77,10 +77,15 @@ export class AssetProtocol {
     const entry = project.entries.find(entry => entry.path === path)
     if (!entry || !isServableAssetEntry(entry, project.entries))
       return new Response(null, { status: 404 })
+    // Electron reports the initiating frame separately from the Origin header.
+    if (effectiveAssetKind(entry, project.entries) === 'model' && request.initiatorOrigin !== 'file://')
+      return new Response(null, { status: 403 })
     const canonical = await projectPath(project.root, path)
+    const metadata = await stat(canonical)
     if (token !== this.token)
       return new Response(null, { status: 410 })
-    const metadata = await stat(canonical)
+    if (metadata.size !== entry.size && !isServableAssetEntry({ ...entry, size: metadata.size }, project.entries))
+      return new Response(null, { status: 413 })
     if (entry.kind === 'image') {
       const preview = url.searchParams.get('thumbnail') !== '1'
       const key = `${token}:${path}:${metadata.mtimeMs}:${metadata.size}:${preview}`

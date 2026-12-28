@@ -67,7 +67,7 @@ protocol.registerSchemesAsPrivileged([
   },
   {
     scheme: 'qua-asset',
-    privileges: { standard: true, secure: true, stream: true },
+    privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true },
   },
 ])
 

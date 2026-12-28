@@ -189,10 +189,11 @@ export async function mountModelAssetPreview(options: {
   const directory = parentDir(entry.path)
   const entrySet = new Set(entries.map(item => item.path))
 
-  const findSiblingModel3 = () =>
-    entries.find(item => item.path.startsWith(directory ? `${directory}/` : '') && /\.model3\.json$/i.test(item.path))
-  const findSiblingAtlas = () =>
-    entries.find(item => item.path.startsWith(directory ? `${directory}/` : '') && /\.atlas$/i.test(item.path))
+  function findSibling(extension: '.model3.json' | '.atlas') {
+    const stem = entry.path.slice(0, entry.path.lastIndexOf('.'))
+    const siblings = entries.filter(item => parentDir(item.path) === directory && item.path.toLowerCase().endsWith(extension))
+    return siblings.find(item => item.path.slice(0, -extension.length) === stem) ?? (siblings.length === 1 ? siblings[0] : undefined)
+  }
 
   const renderLive2DModelJson = async (modelPath: string) => {
     const modelUrl = await bridge.assetUrl(root, modelPath, false)
@@ -233,6 +234,8 @@ export async function mountModelAssetPreview(options: {
     if (!response.ok || !isActive())
       return
     const pages = parseSpineAtlasPages(await response.text())
+    if (!isActive())
+      return
     const page = pages[0]
     const pagePath = page ? resolveRelative(parentDir(atlasPath), page.name) : ''
     const totalRegions = pages.reduce((sum, item) => sum + item.regions.length, 0)
@@ -290,10 +293,12 @@ export async function mountModelAssetPreview(options: {
     if (lower.endsWith('.moc3')) {
       const url = await bridge.assetUrl(root, entry.path, false)
       const response = await fetch(url, { headers: { Range: 'bytes=0-63' } })
+      if (!response.ok)
+        return
       const header = parseMoc3Header(await response.arrayBuffer())
       if (!isActive())
         return
-      const sibling = findSiblingModel3()
+      const sibling = header.valid && findSibling('.model3.json')
       statusSummary(`Live2D MOC3 v${header.version ?? '?'}，${header.valid ? '魔数校验通过' : '无效头'}`)
       if (sibling) {
         await renderLive2DModelJson(sibling.path)
@@ -313,10 +318,12 @@ export async function mountModelAssetPreview(options: {
     if (lower.endsWith('.skel')) {
       const url = await bridge.assetUrl(root, entry.path, false)
       const res = await fetch(url, { headers: { Range: 'bytes=0-128' } })
+      if (!res.ok)
+        return
       const bytes = await res.arrayBuffer()
       if (!isActive())
         return
-      const siblingAtlas = findSiblingAtlas()
+      const siblingAtlas = findSibling('.atlas')
       if (siblingAtlas) {
         await renderSpineAtlas(siblingAtlas.path)
         return
@@ -326,7 +333,7 @@ export async function mountModelAssetPreview(options: {
       return
     }
     if (lower.endsWith('.json')) {
-      const siblingAtlas = findSiblingAtlas()
+      const siblingAtlas = findSibling('.atlas')
       const url = await bridge.assetUrl(root, entry.path, false)
       const json = await fetchJsonSafely(url)
       if (!isActive())
@@ -350,17 +357,19 @@ export async function mountStandaloneModelPreview(
   options: { source: string, name: string },
 ): Promise<boolean> {
   const lower = options.name.toLowerCase()
-  const response = await fetch(options.source)
+  const binary = lower.endsWith('.moc3') || lower.endsWith('.skel')
+  const response = await fetch(options.source, binary ? { headers: { Range: 'bytes=0-63' } } : undefined)
   if (!response.ok)
     return false
-  if (lower.endsWith('.moc3') || lower.endsWith('.skel')) {
+  if (binary) {
     const buffer = await response.arrayBuffer()
+    const size = Number(response.headers.get('Content-Range')?.split('/')[1] ?? buffer.byteLength)
     const header = lower.endsWith('.moc3') ? parseMoc3Header(buffer) : undefined
     render(html`
       <div class="asset-model-popout">
         <div class="asset-model-tags">
           <span>${lower.endsWith('.moc3') ? `MOC3${header?.version ? ` v${header.version}` : ''}` : 'Spine .skel'}</span>
-          <span>${buffer.byteLength.toLocaleString()} bytes</span>
+          <span>${size.toLocaleString()} bytes</span>
           ${header ? html`<span>${header.valid ? 'MOC3 校验通过' : '非标准头'}</span>` : ''}
         </div>
       </div>

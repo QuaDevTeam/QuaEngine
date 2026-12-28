@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, open, readdir, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, open, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { stopScenarioTree } from './stop-scenario.mjs'
@@ -8,8 +8,8 @@ const print = message => process.stdout.write(`${message}\n`)
 const scripts = dirname(fileURLToPath(import.meta.url))
 const root = resolve(scripts, '../../../..')
 const groups = {
-  workbench: ['empty-states', 'window', 'settings-dock', 'controls', 'theme', 'context-menu', 'workbench', 'explorer', 'tabs', 'command-palette', 'workspace', 'navigation', 'workbench-keyboard'],
-  authoring: ['authoring', 'outline', 'decorator-shortcuts', 'languages-console', 'source-panels', 'visual-authoring', 'character-plugin', 'animation-plugin', 'animation-scene', 'novel-writer', 'writing-project'],
+  workbench: ['empty-states', 'window', 'settings-dock', 'controls', 'theme', 'context-menu', 'workbench', 'model-assets', 'explorer', 'tabs', 'command-palette', 'workspace', 'navigation', 'workbench-keyboard'],
+  authoring: ['authoring', 'outline', 'decorator-shortcuts', 'languages-console', 'source-panels', 'visual-authoring', 'character-plugin', 'animation-plugin', 'animation-scene', 'voice-effects', 'novel-writer', 'writing-project'],
   tools: ['console-output', 'terminal', 'git', 'marketplace', 'publishing', 'network', 'update', 'project-setup', 'build-project'],
   preview: ['smoke', 'startup-preview', 'preview-tools', 'scene-debugger', 'storage', 'inspector', 'performance'],
   native: ['smoke', 'startup-preview', 'preview-tools', 'storage', 'inspector', 'performance', 'native-embedding'],
@@ -38,6 +38,20 @@ const scenarioEnvironment = { ...process.env }
 const coverageTools = measuring ? await import('./renderer-coverage/report.mjs') : undefined
 const instrumented = await coverageTools?.prepareCoverage(output)
 const results = []
+let nativeEncoder
+async function prepareNativeEncoder() {
+  // The same silent videos are packaged on every native dialogue and image edit.
+  // Only this run's Native smoke processes share a cache and a single encoder.
+  const { resolveQuaLixCliBinary } = await import('@quajs/qualix/quack')
+  const binary = await resolveQuaLixCliBinary()
+  const directory = join(output, 'qualix')
+  const cli = join(directory, 'encoder.mjs')
+  await mkdir(directory)
+  await copyFile(join(scripts, 'e2e-qualix.mjs'), cli)
+  await chmod(cli, 0o700)
+  return { QUALIX_CLI: cli, QUALIX_BIN: binary }
+}
+
 let active
 let stopping
 let interrupted
@@ -74,6 +88,10 @@ for (const id of new Set(selected.flatMap(entry => groups[entry]?.map(name => `$
     if (group === 'native' && name !== 'native-embedding')
       args.push('--native')
     const env = { ...scenarioEnvironment }
+    if (group === 'native' && process.platform === 'darwin') {
+      nativeEncoder ??= await prepareNativeEncoder()
+      Object.assign(env, nativeEncoder)
+    }
     if (instrumented) {
       env.QUA_EDITOR_E2E_APP = instrumented.app
       env.QUA_EDITOR_E2E_SNAPSHOTS = join(output, 'snapshots', group, name)
