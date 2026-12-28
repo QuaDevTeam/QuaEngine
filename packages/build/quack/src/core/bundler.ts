@@ -59,33 +59,28 @@ const COCOS_MOBILE_BUILD_PLATFORMS = new Set([
 const DEFAULT_COCOS_HYBRID_ASSET_BUNDLE = 'qua-hybrid'
 const DEFAULT_COCOS_HYBRID_RESOURCE_ROOT = 'assets/qua-native'
 
+interface BundleRunOptions {
+  manifestName: string
+  startTime: number
+  allowEmpty: boolean
+  versionManager: VersionManager
+  workspaceBundle?: BundleDefinition
+}
+
 export class QuackBundler extends EventEmitter {
   private config: QuackConfig
   private pluginManager: PluginManager
   private assetDetector: AssetDetector
   private metadataGenerator: MetadataGenerator
-  private versionManager: VersionManager
-  private workspaceManager?: WorkspaceManager
-  private isWorkspaceMode: boolean
   private runChain: Promise<void> = Promise.resolve()
 
   constructor(config: QuackConfig) {
     super()
     this.config = config
-    this.isWorkspaceMode = !!(config.workspace || config.workspaceConfig)
 
     this.pluginManager = new PluginManager()
     this.assetDetector = new AssetDetector(config.ignore || [])
     this.metadataGenerator = new MetadataGenerator()
-
-    // Initialize version manager with workspace mode if applicable
-    const outputDir = config.output ? dirname(resolve(config.output)) : process.cwd()
-    this.versionManager = new VersionManager(outputDir, this.isWorkspaceMode)
-
-    // Initialize workspace manager if in workspace mode
-    if (this.isWorkspaceMode) {
-      this.workspaceManager = new WorkspaceManager()
-    }
 
     // Register plugins
     if (config.plugins && config.plugins.length > 0) {
@@ -113,18 +108,11 @@ export class QuackBundler extends EventEmitter {
       try {
         const normalizedConfig = await this.normalizeConfig(this.config)
 
-        if (normalizedConfig.assetTargets.length > 0) {
-          return await this.bundleAssetTargets(normalizedConfig, {
-            manifestName,
-            startTime,
-            allowEmpty,
-          })
-        }
-
-        return await this.bundleNormalizedConfig(normalizedConfig, {
+        return await this.bundleTargets(normalizedConfig, {
           manifestName,
           startTime,
           allowEmpty,
+          versionManager: new VersionManager(dirname(normalizedConfig.output)),
         })
       }
       catch (error) {
@@ -138,85 +126,55 @@ export class QuackBundler extends EventEmitter {
     })
   }
 
-  /**
-   * Bundle all bundles in a workspace
-   */
-  async bundleWorkspace(): Promise<{ bundleStats: Record<string, BundleStats>, totalTime: number }> {
-    return await this.withBundlerLock(async () => {
-      if (!this.isWorkspaceMode || !this.workspaceManager) {
-        throw new Error('Not in workspace mode')
-      }
-
-      const startTime = Date.now()
-      const bundleStats: Record<string, BundleStats> = {}
-
-      try {
-        // Load workspace configuration
-        const workspaceConfig = await this.workspaceManager.loadConfig(this.config.workspace || this.config.workspaceConfig, {
-          projectConfig: this.config.projectConfig,
-        })
-
-        // The workspace owns its artifact directory, including its mutable index.
-        this.versionManager = new VersionManager(resolve(workspaceConfig.output || 'dist'), true)
-
-        // Initialize or update workspace index
-        await this.versionManager.initializeWorkspaceIndex(workspaceConfig.name, workspaceConfig.version || '1.0.0')
-
-        // Get bundles in build order
-        const buildOrder = this.workspaceManager.getBundlesBuildOrder()
-
-        logger.info(`Building ${buildOrder.length} bundles in workspace "${workspaceConfig.name}"`)
-
-        for (const bundleDefinition of buildOrder) {
-          logger.info(`Building bundle: ${bundleDefinition.displayName || bundleDefinition.name}`)
-
-          const stats = await this.bundleWorkspaceBundleInternal(bundleDefinition, workspaceConfig)
-          bundleStats[bundleDefinition.name] = stats
-
-          logger.info(`Bundle "${bundleDefinition.name}" completed successfully`)
-        }
-
-        const totalTime = Date.now() - startTime
-        logger.info(`Workspace build completed in ${totalTime}ms`)
-
-        return { bundleStats, totalTime }
-      }
-      catch (error) {
-        logger.error('Workspace bundle creation failed:', error)
-        throw error
-      }
-    })
+  /** Build in dependency order, or select one bundle from the resolved workspace. */
+  async bundleWorkspace(bundleName?: string): Promise<{ bundleStats: Record<string, BundleStats>, totalTime: number }> {
+    return await this.withBundlerLock(() => this.buildWorkspace(this.config.workspace ?? this.config.workspaceConfig, bundleName))
   }
 
-  /**
-   * Bundle a specific bundle in workspace
-   */
+  /** Build one selected bundle, including its workspace index entry. */
   async bundleWorkspaceBundle(
     bundleDefinition: BundleDefinition,
     workspaceConfig: WorkspaceConfig,
     overrides: Partial<QuackConfig> = {},
   ): Promise<BundleStats> {
-    return await this.withBundlerLock(() => this.bundleWorkspaceBundleInternal(bundleDefinition, workspaceConfig, overrides))
+    return await this.withBundlerLock(async () => {
+      const result = await this.buildWorkspace(workspaceConfig, bundleDefinition.name, overrides)
+      return result.bundleStats[bundleDefinition.name]
+    })
+  }
+
+  private async buildWorkspace(input: WorkspaceConfig | string | undefined, selected?: string, overrides: Partial<QuackConfig> = {}) {
+    const startTime = Date.now()
+    // A bundler may be reused for a different workspace. Keep configuration and
+    // ordering together for this run, including when the first call selects one bundle.
+    const manager = new WorkspaceManager()
+    const workspace = await manager.loadConfig(input, { projectConfig: this.config.projectConfig })
+    const order = manager.getBundlesBuildOrder().filter(bundle => selected === undefined || bundle.name === selected)
+    if (!order.length)
+      throw new Error(`Bundle "${selected}" not found in workspace "${workspace.name}"`)
+
+    const versionManager = new VersionManager(resolve(workspace.output || 'dist'), true)
+    await versionManager.initializeWorkspaceIndex(workspace.name, workspace.version || '1.0.0')
+    logger.info(`Building ${order.length} bundles in workspace "${workspace.name}"`)
+    const bundleStats: Record<string, BundleStats> = {}
+    for (const bundle of order) {
+      logger.info(`Building bundle: ${bundle.displayName || bundle.name}`)
+      bundleStats[bundle.name] = await this.bundleWorkspaceBundleInternal(manager, versionManager, bundle, overrides)
+    }
+    return { bundleStats, totalTime: Date.now() - startTime }
   }
 
   private async bundleWorkspaceBundleInternal(
+    manager: WorkspaceManager,
+    versionManager: VersionManager,
     bundleDefinition: BundleDefinition,
-    workspaceConfig: WorkspaceConfig,
-    overrides: Partial<QuackConfig> = {},
+    overrides: Partial<QuackConfig>,
   ): Promise<BundleStats> {
-    if (!this.workspaceManager) {
-      this.workspaceManager = new WorkspaceManager()
-      await this.workspaceManager.loadConfig(workspaceConfig, {
-        projectConfig: this.config.projectConfig,
-      })
-    }
-    this.versionManager = new VersionManager(resolve(workspaceConfig.output || 'dist'), true)
-
     const startTime = Date.now()
 
     try {
       // Create bundle-specific configuration
-      const bundleConfig = this.workspaceManager.createBundleConfig(bundleDefinition.name, {
+      const bundleConfig = manager.createBundleConfig(bundleDefinition.name, {
         verbose: this.config.verbose,
         ...overrides,
       })
@@ -224,19 +182,11 @@ export class QuackBundler extends EventEmitter {
       // Normalize configuration
       const normalizedConfig = await this.normalizeConfig(bundleConfig)
 
-      if (normalizedConfig.assetTargets.length > 0) {
-        return await this.bundleAssetTargets(normalizedConfig, {
-          manifestName: bundleDefinition.name,
-          startTime,
-          allowEmpty: true,
-          workspaceBundle: bundleDefinition,
-        })
-      }
-
-      return await this.bundleNormalizedConfig(normalizedConfig, {
+      return await this.bundleTargets(normalizedConfig, {
         manifestName: bundleDefinition.name,
         startTime,
         allowEmpty: true,
+        versionManager,
         workspaceBundle: bundleDefinition,
       })
     }
@@ -250,15 +200,10 @@ export class QuackBundler extends EventEmitter {
     }
   }
 
-  private async bundleAssetTargets(
-    baseConfig: BundleOptions,
-    options: {
-      manifestName: string
-      startTime: number
-      allowEmpty: boolean
-      workspaceBundle?: BundleDefinition
-    },
-  ): Promise<BundleStats> {
+  private async bundleTargets(baseConfig: BundleOptions, options: BundleRunOptions): Promise<BundleStats> {
+    if (baseConfig.assetTargets.length === 0)
+      return await this.bundleNormalizedConfig(baseConfig, options)
+
     const targetStats: Record<string, BundleStats> = {}
     let firstStats: BundleStats | undefined
 
@@ -290,15 +235,8 @@ export class QuackBundler extends EventEmitter {
     }
   }
 
-  private async bundleNormalizedConfig(
-    normalizedConfig: BundleOptions,
-    options: {
-      manifestName: string
-      startTime: number
-      allowEmpty: boolean
-      workspaceBundle?: BundleDefinition
-    },
-  ): Promise<BundleStats> {
+  private async bundleNormalizedConfig(normalizedConfig: BundleOptions, options: BundleRunOptions): Promise<BundleStats> {
+    const { versionManager } = options
     logger.info(`Starting bundle creation from: ${normalizedConfig.source}`)
     logger.info(`Output: ${normalizedConfig.output} (${normalizedConfig.format})`)
 
@@ -331,7 +269,7 @@ export class QuackBundler extends EventEmitter {
         }
       }
 
-      assets = this.versionManager.assignAssetVersions(assets, 1)
+      assets = versionManager.assignAssetVersions(assets, 1)
       assets = await this.processAssetsForBundle(assets)
 
       const solidAudioOptions = resolveSolidAudioOptions(normalizedConfig, options.workspaceBundle)
@@ -380,7 +318,7 @@ export class QuackBundler extends EventEmitter {
       manifest.assetTarget = normalizedConfig.assetTarget ? createAssetTargetManifest(normalizedConfig.assetTarget) : undefined
       const { bundleAssets, nativeAssets } = await applyCocosHybridAssetSplit(assets, manifest, normalizedConfig.output)
       const merkleAssets = nativeAssets.length > 0 ? listManifestAssets(manifest) : assets
-      const { tree, root } = this.versionManager.createMerkleTree(merkleAssets)
+      const { tree, root } = versionManager.createMerkleTree(merkleAssets)
       manifest.merkleRoot = root
       manifest.runtimePackage = withRuntimePackageIntegrity(normalizedConfig.runtimePackage, root)
       await this.applyManifestSignature(manifest, normalizedConfig)
@@ -424,7 +362,7 @@ export class QuackBundler extends EventEmitter {
           logger.info(`Wrote ${nativeAssets.length} Cocos hybrid native assets outside the ${normalizedConfig.format.toUpperCase()} payload`)
         }
 
-        const finalBundlePath = this.versionManager.generateBundleFilename(
+        const finalBundlePath = versionManager.generateBundleFilename(
           normalizedConfig.output,
           normalizedConfig.versioning.bundleVersion,
           normalizedConfig.versioning.buildNumber,
@@ -456,9 +394,9 @@ export class QuackBundler extends EventEmitter {
           },
         }
 
-        await this.versionManager.saveBuildLog(buildLog, finalBundlePath, manifest)
+        await versionManager.saveBuildLog(buildLog, finalBundlePath, manifest)
         if (options.workspaceBundle) {
-          await this.versionManager.updateBundleInWorkspace(
+          await versionManager.updateBundleInWorkspace(
             options.workspaceBundle.name,
             buildLog,
             finalBundlePath,

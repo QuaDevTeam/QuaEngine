@@ -53,7 +53,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 | Symbol | Key methods / Responsibility |
 | --- | --- |
 | `defineConfig(config: QuackConfig)` | Typed configuration helper for `quack.config.ts` |
-| `QuackBundler` | `bundle(manifestName?)`, `bundleWorkspace()`, `bundleWorkspaceBundle(def, wsConfig)`, `getConfig()`, `addPlugin(plugin)`, `removePlugin(name)` |
+| `QuackBundler` | `bundle(manifestName?)`, `bundleWorkspace(bundleName?)`, `bundleWorkspaceBundle(def, wsConfig)`, `getConfig()`, `addPlugin(plugin)`, `removePlugin(name)` |
 | `QPKBundler` / `ZipBundler` / `WorkspaceManager` / `PatchGenerator` / `VersionManager` | Binary QPK packaging, ZIP packaging, multi-bundle workspaces, incremental diff patches, and version comparisons |
 | `buildLocalePack(options)` | Builds standalone locale pack Runtime QPKs |
 | Effects on raw recordings | `processAudioEffects`, `processAudioFile`, `defineAudioProcessor`, `AUDIO_EFFECT_PRESETS`; CLI `quack audio process` and `quack audio effects` ([guide](/docs/en/reference/quack#sound-effects-on-raw-files)) |

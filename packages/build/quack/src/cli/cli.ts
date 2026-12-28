@@ -850,52 +850,19 @@ program
   .option('-v, --verbose', 'Verbose output')
   .action(async (options) => {
     try {
-      const workspaceManager = new WorkspaceManager()
-      const workspaceConfig = await workspaceManager.loadConfig(options.config, {
-        projectConfig: options.projectConfig,
-      })
-
       if (!options.bundle && !options.all) {
         console.error('❌ Specify --bundle <name> or --all to build bundles')
         process.exit(1)
       }
 
-      let bundlesToBuild = workspaceConfig.bundles
-      if (options.bundle) {
-        const bundle = workspaceManager.getBundleDefinition(options.bundle)
-        if (!bundle) {
-          console.error(`❌ Bundle "${options.bundle}" not found`)
-          process.exit(1)
-        }
-        bundlesToBuild = [bundle]
-      }
-
-      // Build bundles in dependency order
-      const buildOrder = workspaceManager.getBundlesBuildOrder()
-      const selectedBundles = buildOrder.filter(b => bundlesToBuild.includes(b))
-
-      console.log(`🚀 Building ${selectedBundles.length} bundles in workspace "${workspaceConfig.name}"`)
-
-      const outputDir = resolve(workspaceConfig.output || 'dist')
-      const versionManager = new VersionManager(outputDir, true)
-      await versionManager.initializeWorkspaceIndex(workspaceConfig.name, workspaceConfig.version || '1.0.0')
-
       const bundler = new QuackBundler({
-        source: workspaceManager.getWorkspaceRoot(),
-        output: outputDir,
-        workspace: workspaceConfig,
+        workspaceConfig: options.config,
         projectConfig: options.projectConfig,
         verbose: options.verbose,
       })
-
-      for (const bundle of selectedBundles) {
-        console.log(`\n📦 Building bundle: ${bundle.displayName || bundle.name}`)
-
-        const stats = await bundler.bundleWorkspaceBundle(bundle, workspaceConfig, {
-          verbose: options.verbose,
-        })
-
-        console.log(`✅ Bundle "${bundle.name}" created successfully!`)
+      const { bundleStats } = await bundler.bundleWorkspace(options.bundle)
+      for (const [name, stats] of Object.entries(bundleStats)) {
+        console.log(`✅ Bundle "${name}" created successfully!`)
         console.log(`📊 ${stats.totalFiles} files, ${formatBytes(stats.totalSize)}, ${stats.processingTime}ms`)
       }
     }

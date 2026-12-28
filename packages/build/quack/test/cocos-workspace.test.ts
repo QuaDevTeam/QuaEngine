@@ -124,5 +124,5 @@ describe('creator artifact contracts', () => {
     finally {
       await rm(root, { recursive: true, force: true })
     }
-  })
+  }, 120_000) // Two complete Creator builds plus a failed rebuild that must preserve the workspace.
 })

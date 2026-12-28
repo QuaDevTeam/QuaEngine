@@ -53,7 +53,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 | 符号 | 核心方法 / 职责 |
 | --- | --- |
 | `defineConfig(config: QuackConfig)` | `quack.config.ts` 类型化配置辅助函数 |
-| `QuackBundler` | `bundle(manifestName?)`、`bundleWorkspace()`、`bundleWorkspaceBundle(def, wsConfig)`、`getConfig()`、`addPlugin(plugin)`、`removePlugin(name)` |
+| `QuackBundler` | `bundle(manifestName?)`、`bundleWorkspace(bundleName?)`、`bundleWorkspaceBundle(def, wsConfig)`、`getConfig()`、`addPlugin(plugin)`、`removePlugin(name)` |
 | `QPKBundler` / `ZipBundler` / `WorkspaceManager` / `PatchGenerator` / `VersionManager` | QPK 二进制封包、ZIP 封包、多包工作区管理、增量差分补丁生成与版本对比 |
 | `buildLocalePack(options)` | 构建独立语言包 Runtime QPK |
 | 原始录音音效 | `processAudioEffects`、`processAudioFile`、`defineAudioProcessor`、`AUDIO_EFFECT_PRESETS`；CLI `quack audio process` 与 `quack audio effects`（[使用说明](/docs/reference/quack#为原始录音添加音效)） |

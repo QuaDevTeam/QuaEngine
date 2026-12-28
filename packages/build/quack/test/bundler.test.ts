@@ -57,6 +57,56 @@ describe('quackBundler', () => {
       expect(summary.manifest?.workspaceBundle).toMatchObject({ name: 'chapter-1', displayName: '第一章', loadTrigger: 'lazy' })
     })
 
+    it('loads the selected workspace on the first single-bundle build and on reuse', async () => {
+      const source = join(tempDir, 'source')
+      await mkdir(join(source, 'data'), { recursive: true })
+      await writeFile(join(source, 'data/value.txt'), 'chapter data')
+      const first = {
+        name: 'first',
+        output: join(tempDir, 'first'),
+        bundles: [{ name: 'chapter', source, format: 'qpk' as const }, { name: 'extra', source }],
+      }
+      const builder = new QuackBundler({ workspace: first, projectConfig: false })
+      await builder.bundleWorkspaceBundle(first.bundles[0], first)
+      const second = {
+        name: 'second',
+        output: join(tempDir, 'second'),
+        bundles: [{ name: 'next', source, format: 'qpk' as const }],
+      }
+      await builder.bundleWorkspaceBundle(second.bundles[0], second)
+      for (const workspace of [first, second]) {
+        const index = JSON.parse(await readFile(join(workspace.output, 'workspace-index.json'), 'utf8'))
+        const name = workspace.bundles[0].name
+        expect(Object.keys(index.bundles)).toEqual([name])
+        const summary = await readQpkSummary(join(workspace.output, index.bundles[name].latestBundle.filename))
+        expect(summary.manifest?.workspaceBundle?.name).toBe(name)
+      }
+      await expect(builder.bundleWorkspace('missing')).rejects.toThrow('Bundle "missing" not found')
+      expect(Object.keys((await builder.bundleWorkspace('extra')).bundleStats)).toEqual(['extra'])
+    })
+
+    it('keeps standalone build logs and indexes separate after a workspace build', async () => {
+      const source = join(tempDir, 'source')
+      await mkdir(join(source, 'data'), { recursive: true })
+      await writeFile(join(source, 'data/value.txt'), 'chapter data')
+      const workspace = {
+        name: 'chapters',
+        output: join(tempDir, 'chapters'),
+        bundles: [{ name: 'chapter', source, format: 'qpk' as const }],
+      }
+      const output = join(tempDir, 'standalone')
+      const builder = new QuackBundler({ source, output: join(output, 'main.qpk'), format: 'qpk', projectConfig: false })
+      await builder.bundleWorkspaceBundle(workspace.bundles[0], workspace)
+      const workspaceIndex = join(workspace.output, 'index.json')
+      const before = await readFile(workspaceIndex, 'utf8')
+
+      await builder.bundle('standalone')
+
+      expect(await readFile(workspaceIndex, 'utf8')).toBe(before)
+      expect(await readdir(output)).toContain('index.json')
+      expect(await readdir(join(output, '.quack-logs'))).toHaveLength(1)
+    })
+
     it('should create bundle with default options', async () => {
       // Create test assets
       await mkdir(join(tempDir, 'images'), { recursive: true })

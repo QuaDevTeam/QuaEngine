@@ -731,7 +731,7 @@ jobs:
       - uses: actions/checkout@v6.0.2
       - uses: pnpm/action-setup@v6.0.7
         with:
-          version: 12.3.4
+          version: 12.30.1
       - uses: actions/setup-node@v6.4.0
         with:
           node-version: '22'
