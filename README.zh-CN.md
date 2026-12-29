@@ -13,7 +13,7 @@
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
 
 <p align="center">
-  <a href="#当前进展"><img src="https://img.shields.io/badge/version-0.1.0-b45172?style=flat&amp;labelColor=40363c" alt="版本 0.1.0" /></a>
+  <a href="#当前进展"><img src="https://img.shields.io/badge/version-0.3.0-b45172?style=flat&amp;labelColor=40363c" alt="版本 0.3.0" /></a>
   <a href="https://github.com/QuaDevTeam/QuaEngine/actions/workflows/ci.yml"><img src="https://github.com/QuaDevTeam/QuaEngine/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://quaengine.com/docs/"><img src="https://img.shields.io/badge/文档-quaengine.com-7d9ec0?style=flat&amp;labelColor=40363c" alt="在线文档" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/engine-Apache--2.0-92b8a3?style=flat&amp;labelColor=40363c" alt="引擎许可：Apache 2.0" /></a>
@@ -141,7 +141,7 @@ pnpm --filter demo dev
 
 ## 当前进展
 
-**2026 年 12 月 7 日 · 版本 `0.1.0`。** 公开 API 与包边界仍在演进，正式发布前请在目标平台完成回归验证。详细的里程碑记录与实测边界见 **[项目当前进展](https://quaengine.com/docs/project/status/)**。
+**2026 年 12 月 30 日 · 版本 `0.3.0`。** 公开 API 与包边界仍在演进，正式发布前请在目标平台完成回归验证。详细的里程碑记录与实测边界见 **[项目当前进展](https://quaengine.com/docs/project/status/)**。
 
 | 领域                 | 当前能力                                                                                                                                                                                                |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

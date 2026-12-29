@@ -1,8 +1,21 @@
 ---
 title: "项目当前进展"
-description: "截至 2026 年 12 月 7 日的仓库能力快照，涵盖五大目标平台、QuaUI/QuaAudio/QuaLix 生态、Live2D/Spine、CLI 发布管线与实测边界。"
+description: "截至 2026 年 12 月 30 日的仓库能力快照，涵盖五大目标平台、QuaUI/QuaAudio/QuaLix 生态、Live2D/Spine、CLI 发布管线与实测边界。"
 order: 1
 ---
+
+## 升级到 QuaEngine 0.3.0
+
+将引擎、Quack、渲染器和插件一起升级到 `0.3.0`。QuaUI、QuaAudio 和 QuaLix 的 npm 版本为 `0.2.0`。[QuaUI #1](https://github.com/QuaDevTeam/QuaUI/issues/1) 涉及滑块步长极小或最小值含小数的情况。TypeScript 和 Rust 控件现在都能保留这些数值。
+
+- Native 使用 Hermes 字节码。从 JavaScriptCore 迁移后，请用配套 SDK 重新构建应用及包含可执行模块的运行时 QPK。
+- Godot 和 Unity 默认使用 Hermes。需要直接运行源码时，可将 `build.jsEngine` 设置为 `quickjs`，无需安装 Hermes SDK。两个宿主的 npm 包都提供了生成工程所需的 Rust 源码和依赖锁文件。
+- 使用 `@quajs/plugin-audio` 配置房间声学和实时音效。Web 端处理需要安全上下文，并开启 `webSecurity.csp.allowWebAssembly`。
+- 当前 QuaLix 解码器使用 QLX v9，请用原始素材重新编码旧版视频。
+
+### Rust 包
+
+界面开发使用 [quaui](https://crates.io/crates/quaui)，可按需添加 [quaui-desktop](https://crates.io/crates/quaui-desktop)、[quaui-display](https://crates.io/crates/quaui-display) 和 [quaui-vector](https://crates.io/crates/quaui-vector)。音视频库包括 [quaaudio](https://crates.io/crates/quaaudio)、[qualix](https://crates.io/crates/qualix)、[quajs_audio_effects](https://crates.io/crates/quajs_audio_effects) 和 [quajs_audio_hrtf](https://crates.io/crates/quajs_audio_hrtf)。执行 `cargo install quaaudio --locked` 安装音频工具，执行 `cargo install qualix-cli --locked` 安装[视频工具](https://crates.io/crates/qualix-cli)。
 
 ## 已有实现
 
@@ -67,4 +80,4 @@ Quack 直接基于公开包的构建产物生成独立的 Creator 3.8.8 工作�
 
 接下来重点推进几项工作：缩小各平台间的渲染与排版差异、补充 React/Svelte 内置模板、完成 Unity、Windows/Linux 与移动真机验收、完善第三方插件的发布与审核流程，以及继续补完 Demo 的剧本与演出内容。
 
-目前各公开包版本仍为 `0.1.0`，API 仍在调整中。实际项目请锁定所有依赖版本，并在目标设备上回归验证阅读、分支与存读档流程。
+公开 API 在 `0.x` 阶段仍可能变化。实际项目请锁定所有依赖版本，并在目标设备上回归验证阅读、分支与存读档流程。

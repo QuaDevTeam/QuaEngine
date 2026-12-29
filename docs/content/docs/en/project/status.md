@@ -1,8 +1,21 @@
 ---
 title: "Project status"
-description: "Repository status as of December 7, 2026, covering all five render targets, QuaUI/QuaAudio/QuaLix ecosystem, Live2D/Spine, CLI publishing, and test limits."
+description: "Repository status as of December 30, 2026, covering all five render targets, QuaUI/QuaAudio/QuaLix ecosystem, Live2D/Spine, CLI publishing, and test limits."
 order: 1
 ---
+
+## Upgrading to QuaEngine 0.3.0
+
+Upgrade the engine, Quack, renderers and plugins together to `0.3.0`. QuaUI, QuaAudio and QuaLix use `0.2.0` on npm. [QuaUI #1](https://github.com/QuaDevTeam/QuaUI/issues/1) covers sliders with very small steps or fractional minimum values. Both the TypeScript and Rust controls preserve these values.
+
+- Native runs Hermes bytecode. Rebuild the application and its executable runtime QPKs with the matching SDK after migrating from JavaScriptCore.
+- Godot and Unity use Hermes by default. Set `build.jsEngine` to `quickjs` for source execution without the Hermes SDK. Each npm host supplies its own Rust sources and locked dependencies for the generated project.
+- Use `@quajs/plugin-audio` for rooms and live effects. Web processing requires a secure context and `webSecurity.csp.allowWebAssembly`.
+- Re-encode older QuaLix videos from their original sources for the current QLX v9 decoder.
+
+### Rust packages
+
+Use [quaui](https://crates.io/crates/quaui) for UI, with [quaui-desktop](https://crates.io/crates/quaui-desktop), [quaui-display](https://crates.io/crates/quaui-display) and [quaui-vector](https://crates.io/crates/quaui-vector) as needed. Media libraries include [quaaudio](https://crates.io/crates/quaaudio), [qualix](https://crates.io/crates/qualix), [quajs_audio_effects](https://crates.io/crates/quajs_audio_effects) and [quajs_audio_hrtf](https://crates.io/crates/quajs_audio_hrtf). Install the audio tool with `cargo install quaaudio --locked` and the [video tool](https://crates.io/crates/qualix-cli) with `cargo install qualix-cli --locked`.
 
 ## Implemented capabilities
 
@@ -67,4 +80,4 @@ Three-way comparisons currently cover production Web, Creator Web, and Cocos mac
 
 Current priorities are narrowing rendering and text-layout differences across targets, adding React and Svelte starter templates, finishing verification on Unity, Windows/Linux, and physical mobile devices, refining third-party plugin publishing and review, and expanding the Demo script and staging.
 
-Public packages are still at `0.1.0` and APIs are changing. Pin all dependency versions in production projects and run full reading, branching, and save/load regressions on your target hardware.
+Public APIs may change during the `0.x` series. Pin all dependency versions in production projects and run full reading, branching, and save/load regressions on your target hardware.

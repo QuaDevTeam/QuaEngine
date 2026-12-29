@@ -13,7 +13,7 @@
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 
 <p align="center">
-  <a href="#current-progress"><img src="https://img.shields.io/badge/version-0.1.0-b45172?style=flat&amp;labelColor=40363c" alt="Version 0.1.0" /></a>
+  <a href="#current-progress"><img src="https://img.shields.io/badge/version-0.3.0-b45172?style=flat&amp;labelColor=40363c" alt="Version 0.3.0" /></a>
   <a href="https://github.com/QuaDevTeam/QuaEngine/actions/workflows/ci.yml"><img src="https://github.com/QuaDevTeam/QuaEngine/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://quaengine.com/docs/en/"><img src="https://img.shields.io/badge/docs-quaengine.com-7d9ec0?style=flat&amp;labelColor=40363c" alt="Documentation" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/engine-Apache--2.0-92b8a3?style=flat&amp;labelColor=40363c" alt="Engine license: Apache 2.0" /></a>
@@ -141,7 +141,7 @@ Full tutorials, the **layered system architecture diagram**, platform guides, de
 
 ## Current Progress
 
-**December 7, 2026 · Version `0.1.0`.** Public APIs and package boundaries may still evolve; validate target platforms before shipping. For detailed milestone notes and verification boundaries, see **[Project Status](https://quaengine.com/docs/en/project/status/)**.
+**December 30, 2026 · Version `0.3.0`.** Public APIs and package boundaries may still evolve; validate target platforms before shipping. For detailed milestone notes and verification boundaries, see **[Project Status](https://quaengine.com/docs/en/project/status/)**.
 
 | Area                    | Status Today                                                                                                                                                                                                                                                                         |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
