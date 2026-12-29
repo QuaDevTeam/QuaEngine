@@ -22,14 +22,15 @@ try {
   const page = await context.newPage()
   await openDemoPage(page, url)
   await ready(page)
-  assert.deepEqual(await page.locator('[data-qui-id="demo-title-menu"] button').allTextContents(), ['从头开始', '继续阅读', '读取存档', '章节选择', '设置', '退出游戏'])
+  const actions = page.locator('[data-qui-id="demo-title-actions"] button')
+  assert.deepEqual(await actions.allTextContents(), ['从头开始', '继续阅读', '读取存档', '章节选择', '设置', '制作与鸣谢', '退出游戏'])
   for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['portrait', { width: 900, height: 1440 }]]) {
     await page.setViewportSize(viewport)
     await page.waitForTimeout(250)
     await page.screenshot({ path: `${output}title-${name}.png` })
-    const menu = await page.locator('[data-qui-id="demo-title-menu"]').boundingBox()
+    const lastAction = await actions.last().boundingBox()
     const stage = await page.locator('.qua-stage').first().boundingBox()
-    assert(menu && stage && menu.y >= stage.y && menu.y + menu.height <= stage.y + stage.height, 'title and all six actions fit the stage')
+    assert(lastAction && stage && lastAction.y + lastAction.height <= stage.y + stage.height, 'quit fits below credits inside the stage')
   }
   await page.setViewportSize({ width: 1440, height: 900 })
   await button(page, '退出游戏').click()
@@ -79,7 +80,7 @@ try {
     await popupContext.close()
   }
   assert.deepEqual(errors, [])
-  console.warn('Quit smoke passed: six-row layout, cancel/Esc/backdrop, blocked tab guidance, popup close, and confirmation preference.')
+  console.warn('Quit smoke passed: title layout, cancel/Esc/backdrop, blocked tab guidance, popup close, and confirmation preference.')
 }
 finally {
   await browser.close()

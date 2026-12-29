@@ -13,8 +13,8 @@ import { openDemoPage } from './web-test-helpers.mjs'
 
 const output = resolve('demo/.generated/qa/title-hover')
 const prefix = 'ui:demo-app-shell:'
-const ids = ['start', 'continue', 'load', 'story-tree', 'config', 'quit'].map(id => `native-main-menu-${id}`)
-const labels = ['从头开始', '继续阅读', '读取存档', '章节选择', '设置', '退出游戏']
+const ids = ['start', 'continue', 'load', 'story-tree', 'config', 'credits', 'quit'].map(id => `native-main-menu-${id}`)
+const labels = ['从头开始', '继续阅读', '读取存档', '章节选择', '设置', '制作与鸣谢', '退出游戏']
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const browser = await chromium.launch({
   args: ['--no-proxy-server'],
@@ -29,10 +29,12 @@ try {
   await mkdir(output, { recursive: true })
   await openDemoPage(page, process.env.QUA_PARITY_WEB_URL || 'http://127.0.0.1:5173')
   await page.getByRole('button', { name: '从头开始', exact: true }).waitFor()
+  // The buttons are visible while the loading guard still animates their Y positions.
+  await page.locator('#app:not([inert])').waitFor()
   await page.evaluate(() => document.fonts.ready)
-  const web = await page.locator('[data-qui-id="demo-title-actions"] button').evaluateAll(elements => elements.map(element => {
+  const web = await page.locator('[data-qui-id="demo-title-actions"] button').evaluateAll(elements => elements.map((element) => {
     const bounds = element.getBoundingClientRect()
-    return { text: element.textContent.trim(), bounds: Object.fromEntries(['x', 'y', 'width', 'height'].map(key => [key, bounds[key] * 2])) }
+    return { text: element.textContent.trim(), disabled: element.matches(':disabled, [aria-disabled="true"]'), bounds: Object.fromEntries(['x', 'y', 'width', 'height'].map(key => [key, bounds[key] * 2])) }
   }))
   const { commands } = await client.call('Qua.listCommands')
   const buttons = ids.map(id => commands.find(command => command.id === `${prefix}${id}`))
@@ -41,13 +43,15 @@ try {
   assert.deepEqual(buttons.map(button => button.text), labels)
   for (const [index, button] of buttons.entries()) {
     for (const key of ['x', 'y', 'width', 'height'])
-      assert(Math.abs(button.bounds[key] - web[index].bounds[key]) <= 3, `${button.id}: Web/Native ${key} differs`)
+      assert(Math.abs(button.bounds[key] - web[index].bounds[key]) <= 3, `${button.id}: Web/Native ${key} differs (${web[index].bounds[key]} vs ${button.bounds[key]})`)
     for (const key of ['x', 'width', 'height'])
       assert.equal(button.bounds[key], buttons[0].bounds[key], `Menu rows must share ${key}`)
     if (index > 1)
       assert.equal(button.bounds.y - buttons[index - 1].bounds.y, buttons[1].bounds.y - buttons[0].bounds.y, 'Menu spacing must be uniform')
   }
-  const active = buttons.filter(button => button.interactive)
+  // Native exposes a hit region even for the dimmed Continue button on a fresh profile.
+  const active = buttons.filter((button, index) => button.interactive && !web[index].disabled)
+  assert(active.some(button => button.id === `${prefix}native-main-menu-credits`))
   const points = []
   for (const button of active) {
     const { nodeId } = await client.call('DOM.querySelector', { nodeId: 1, selector: `#${button.id}` })
@@ -71,16 +75,18 @@ try {
       const context = canvas.getContext('2d')
       context.drawImage(bitmap, 0, 0)
       bitmap.close()
-      return buttons.map(({ bounds }) => {
+      return buttons.map(({ bounds, disabled }) => {
+        // A disabled row is still visible at 40% opacity over the light paper.
+        const threshold = disabled ? 225 : 150
         const pixels = context.getImageData(Math.round(bounds.x + 16), Math.round(bounds.y + bounds.height * 0.2), Math.round(bounds.width - 32), Math.round(bounds.height * 0.6)).data
         let count = 0
         for (let i = 0; i < pixels.length; i += 4) {
-          if (pixels[i] < 150 && pixels[i + 1] < 150 && pixels[i + 2] < 150)
+          if (pixels[i] < threshold && pixels[i + 1] < threshold && pixels[i + 2] < threshold)
             count++
         }
         return count
       })
-    }, { data, buttons: active })
+    }, { data, buttons: buttons.map(({ bounds }, index) => ({ bounds, disabled: web[index].disabled })) })
     baseline ||= ink
     const ratios = ink.map((count, index) => count / baseline[index])
     frames.push({ name, ink, ratios })
@@ -116,7 +122,7 @@ try {
   await page.waitForTimeout(200)
   await page.screenshot({ path: resolve(output, 'web-hover.png') })
   await move(5, 5)
-  console.log(`PASS: aligned Web/Native menu; ${frames.length} Native captures retain every enabled label`)
+  console.warn(`PASS: aligned Web/Native menu; ${frames.length} Native captures retain every enabled label`)
 }
 finally {
   client?.close()

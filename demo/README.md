@@ -24,6 +24,8 @@ QuaEngine 的日系近未来科幻悬疑视觉小说 demo，现处于故事重�
 - `assets/data/audio-credits.txt`
 - `scripts/sound/cues.json`
 
+从主菜单的“设置”下方打开“制作与鸣谢”，可以查看制作团队、引擎和字体。含日语配音的版本在面板内显示 **Built with Fish Audio**，含标题曲的版本单独标注配乐渲染工具。音频包中的完整署名保留在 `assets/data/audio-credits.txt`。
+
 配音、配乐、音效、制作资料和含私有音频的包仅保存在本机，沿用 [Demo 的专有内容条款](LICENSE)。请勿提交或发布。媒体测试另用 `pnpm --filter demo media:audio` 在本地生成三个测试音。普通构建不需要运行该命令。
 
 ## 当前状态

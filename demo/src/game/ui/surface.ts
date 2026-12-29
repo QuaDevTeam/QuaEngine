@@ -9,6 +9,7 @@ import { TitleSurface } from './screens/shell'
 
 export type DemoAppScreen
   = | 'backlog'
+    | 'credits'
     | 'opening'
     | 'gallery'
     | 'game'

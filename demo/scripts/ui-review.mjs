@@ -41,7 +41,9 @@ async function contained(selector) {
 try {
   await openDemoPage(page, process.env.QUA_STORY_URL || 'http://127.0.0.1:4178/')
   await button('从头开始').waitFor()
+  await page.locator('#app:not([inert])').waitFor()
   await page.evaluate(() => document.fonts.ready)
+  assert.equal(await page.getByText('Built with Fish Audio', { exact: true }).count(), 0)
   await capture('title-desktop')
   await page.bringToFront()
   await pressGamepad(13, true)
@@ -55,6 +57,42 @@ try {
   await pressGamepad(0)
   await button('从头开始').waitFor()
   assert(await page.locator('[data-qui-id="native-title-background"]').evaluate(el => el.complete && el.naturalWidth > 0))
+  const credits = page.getByRole('dialog', { name: '制作与鸣谢' })
+  for (const exit of ['button', 'gamepad', 'escape', 'backdrop']) {
+    if (exit === 'gamepad') {
+      await button('设置').focus()
+      await pressGamepad(13)
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.quiId), 'native-main-menu-credits')
+      await pressGamepad(0)
+    }
+    else {
+      if (exit === 'escape')
+        await page.setViewportSize({ width: 780, height: 360 })
+      if (exit === 'backdrop')
+        await page.setViewportSize({ width: 360, height: 780 })
+      await button('制作与鸣谢').click()
+    }
+    await credits.waitFor()
+    await contained('[data-qui-id="native-credits-panel"]')
+    if (exit === 'button') {
+      await capture('credits-desktop')
+      assert((await credits.textContent()).includes('QuaDevTeam'))
+      await credits.getByRole('button', { name: '关闭' }).click()
+    }
+    else if (exit === 'gamepad') {
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.quiId), 'native-credits-close')
+      await pressGamepad(0)
+    }
+    else if (exit === 'escape') {
+      await page.keyboard.press('Escape')
+    }
+    else {
+      await page.locator('[data-qui-id="native-credits-backdrop"]').click({ position: { x: 10, y: 10 } })
+    }
+    await button('从头开始').waitFor()
+    await credits.waitFor({ state: 'hidden' })
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   await button('章节选择').click()
   await contained('[data-qui-id="native-story-tree-panel"]')
   assert.equal(await page.locator('[data-qui-id="native-story-tree-panel"] [role="button"]:not([aria-disabled="true"])').count(), 0)

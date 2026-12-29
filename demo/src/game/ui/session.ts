@@ -376,10 +376,19 @@ export async function createDemoUiSession(runtime: Awaited<ReturnType<typeof cre
     if (action === 'block') {
       return true
     }
+    if (appState.screen === 'credits') {
+      if (action === 'close' && target === 'credits')
+        await refreshAppSurface({ screen: 'title' })
+      return true
+    }
     if (action === 'open' && target === 'save' && appState.titleSurface)
       return true
     if (action === 'open' && target) {
       switch (target) {
+        case 'credits':
+          if (appState.screen === 'title')
+            await refreshAppSurface({ screen: 'credits' })
+          return true
         case 'skip-opening':
           await finishOpening?.()
           return true
@@ -605,6 +614,7 @@ function demoUiString(key: string): string {
     'ui.title.storyTree': '章节选择',
     'ui.title.gallery': 'GALLERY',
     'ui.title.config': '设置',
+    'ui.title.credits': '制作与鸣谢',
     'ui.title.quit': '退出游戏',
     'ui.hud.log': '记录',
     'ui.hud.menu': '菜单',

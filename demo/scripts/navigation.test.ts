@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDemoEngineRuntime } from '../src/game/runtime-shared'
 import { DEMO_STORY_ERROR } from '../src/game/story/prologue-state'
 import { createDemoUiSession } from '../src/game/ui/session'
+import { DEMO_APP_ELEMENT_ID, DEMO_ART_ELEMENT_ID } from '../src/game/ui/surface'
 
 describe('shared demo story navigation without a preview capture provider', () => {
   let runtime: Awaited<ReturnType<typeof createDemoEngineRuntime>> | undefined
@@ -15,6 +16,43 @@ describe('shared demo story navigation without a preview capture provider', () =
     clearCharacterRuntime()
     await runtime?.engine.destroy()
     QuaEngine.resetInstance()
+  })
+
+  it('keeps the credits on a separate title page without changing music or starting the story', async () => {
+    runtime = await createDemoEngineRuntime({
+      engine: { assets: { adapter: createMemoryAssetsAdapter() } },
+      systemLocale: 'zh-cn',
+    })
+    const { engine, audio } = runtime
+    ui = await createDemoUiSession(runtime)
+    const pipeline = engine.getPipeline()
+    const intent = (action: string, arg0: string) => pipeline.emit('ui/intent', { action, arg0 })
+    const overlays = () => engine.getViewState().ui.overlays!
+    const shell = () => overlays()[DEMO_APP_ELEMENT_ID]
+    const art = overlays()[DEMO_ART_ELEMENT_ID]
+    const tracks = audio.getProjection().tracks
+    const title = JSON.stringify(shell())
+    expect(title).not.toContain('Built with Fish Audio')
+    expect(title).toContain('native-main-menu-credits')
+    for (const exit of ['button', 'escape']) {
+      await intent('open', 'credits')
+      expect(shell()).toMatchObject({ screen: 'credits', titleSurface: true, surface: { pageTransition: { key: 'credits' } } })
+      const contents = JSON.stringify(shell())
+      expect(contents).not.toContain('native-main-menu-start')
+      expect(contents).toContain('QuaDevTeam')
+      expect(contents.includes('Built with Fish Audio')).toBe(Boolean(import.meta.env.QUA_DEMO_VOICED))
+      expect(contents.includes('Oxitone')).toBe(Boolean(import.meta.env.QUA_DEMO_TITLE_MUSIC))
+      await intent('open', 'story')
+      expect(ui.getInteractionDiagnostics().screen).toBe('credits')
+      if (exit === 'button')
+        await intent('close', 'credits')
+      else
+        await pipeline.emit(RenderToLogicEvents.USER_INPUT_COMMAND, { command: 'ui:cancel', source: 'keyboard' })
+      expect(shell()).toMatchObject({ screen: 'title', titleSurface: true })
+      expect(overlays()[DEMO_ART_ELEMENT_ID]).toEqual(art)
+      expect(audio.getProjection().tracks).toEqual(tracks)
+      expect(await engine.listSaveSlots()).toHaveLength(0)
+    }
   })
 
   it('renders the first line without advance and returns, resumes and restarts promptly', async () => {

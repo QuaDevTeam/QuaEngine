@@ -14,9 +14,9 @@ export function TitleScreen({ view }: { view: DemoAppView }) {
         <Button id="native-main-menu-load" class="title-menu-action" onClick={ui.open('load')}>{view.t('ui.title.load')}</Button>
         <Button id="native-main-menu-story-tree" class="title-menu-action" onClick={ui.open('story-tree')}>{view.t('ui.title.storyTree')}</Button>
         <Button id="native-main-menu-config" class="title-menu-action" onClick={ui.open('settings')}>{view.t('ui.title.config')}</Button>
+        <Button id="native-main-menu-credits" class="title-menu-action" onClick={ui.open('credits')}>{view.t('ui.title.credits')}</Button>
         <Button id="native-main-menu-quit" class="title-menu-action" onClick={ui.open('quit-confirm')}>{view.t('ui.title.quit')}</Button>
       </Column>
-      {import.meta.env.QUA_DEMO_VOICED && <Text id="demo-title-audio-credit" class="title-audio-credit">Built with Fish Audio</Text>}
     </Stack>
   )
 }

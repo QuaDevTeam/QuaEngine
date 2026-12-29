@@ -12,7 +12,9 @@ Run `pnpm --filter demo test:asset-loading` against a production preview on port
 
 ## Shared surfaces
 
-The title painting lives on `demo-title-art` below `demo-app-shell`. Menu, chapters, load, settings and quit use the same 220 ms QuaUI page clock. Show the destination before removing its predecessor, and check both repeated close and quick reversal.
+The title painting lives on `demo-title-art` below `demo-app-shell`. Menu, chapters, load, settings, credits and quit use the same 220 ms QuaUI page clock. Show the destination before removing its predecessor, and check both repeated close and quick reversal.
+
+The title menu places 制作与鸣谢 between 设置 and 退出游戏. `screens/credits.tsx` keeps the title art and music playing while showing the team, engine and fonts. Voiced builds show the full “Built with Fish Audio” credit on the first screen. The title score adds its own credit independently. Keep the panel usable with neither audio source. The close button, backdrop and Escape all return to the title.
 
 Settings keep the underlying scene live with `hostMode: 'none'`. The reading menu stops automatic advance and skip. The UI session blocks dialogue and choice input while a panel is open. Closing settings by button or Escape must leave the same line, voice and music playing without a return jump. The sound column reads the audio plugin's gain and spatial controls. Only a Native host that reports routes adds the output device field.
 

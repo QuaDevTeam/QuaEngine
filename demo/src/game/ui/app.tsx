@@ -3,6 +3,7 @@ import type { ViewLayoutProjection } from '@quajs/render-core'
 import type { DemoAppScreen, DemoAppSurfaceState } from './surface'
 /** @jsxImportSource @quajs/quaui */
 import { Button, Stack, ui } from '@quajs/quaui'
+import { CreditsPanel } from './screens/credits'
 import { GameHud } from './screens/game-hud'
 import { GameMenuOverlay } from './screens/game-menu'
 import { GameOverDialog } from './screens/game-over'
@@ -28,6 +29,7 @@ type ScreenComponent = (props: { view: DemoAppView }) => QuiNode | null
 const SCREEN_REGISTRY: Partial<Record<DemoAppScreen, ScreenComponent>> = {
   'opening': () => <Button id="demo-skip-opening" class="opening-skip" onClick={ui.open('skip-opening')}>跳过片头</Button>,
   'title': TitleScreen,
+  'credits': CreditsPanel,
   'game': GameHud,
   'game-menu': GameMenuOverlay,
   'title-confirm': TitleConfirmDialog,

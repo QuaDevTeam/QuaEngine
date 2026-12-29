@@ -86,6 +86,16 @@ async function run() {
   await openDemoPage(page, process.env.QUA_PARITY_WEB_URL || 'http://127.0.0.1:5173')
   await page.getByRole('button', { name: '从头开始', exact: true }).waitFor()
   await capture('title', ['[data-qui-id="native-main-menu-title"]', '[data-qui-id="demo-title-menu"] button'])
+  assert(!screens.title.native.some(item => item.text?.includes('Built with Fish Audio')))
+  await page.getByRole('button', { name: '制作与鸣谢', exact: true }).click()
+  await click('native-main-menu-credits')
+  await native('wait', 'ui:demo-app-shell:native-credits-close')
+  await capture('credits', ['[data-qui-id="native-credits-panel"]', '[data-qui-id="native-credits-list"] [data-qui-kind="Text"]'])
+  const nativeCredits = screens.credits.native.filter(item => item.id.startsWith('ui:demo-app-shell:')).map(item => item.text).join('')
+  assert.equal(nativeCredits, screens.credits.web['[data-qui-id="native-credits-panel"]'][0].text, 'Web and native must show the same credits')
+  await page.locator('[data-qui-id="native-credits-close"]').click()
+  await click('native-credits-close')
+  await native('wait', 'ui:demo-app-shell:native-main-menu-start')
   await page.getByRole('button', { name: '章节选择', exact: true }).click()
   await click('native-main-menu-story-tree')
   await native('wait', 'ui:demo-app-shell:native-story-tree-close')
@@ -143,6 +153,7 @@ async function run() {
   await nativeReturnToGame()
   const checks = []
   for (const [screen, selector, id] of [
+    ['credits', '[data-qui-id="native-credits-panel"]', 'ui:demo-app-shell:native-credits-panel'],
     ['chapters', '[data-qui-id="native-story-tree-panel"]', 'ui:demo-app-shell:native-story-tree-panel'],
     ['toolbar', '[data-qui-id="native-quick-menu"]', 'ui:demo-app-shell:native-quick-menu'],
     ['menu', '[data-qui-id="native-game-menu-panel"]', 'ui:demo-app-shell:native-game-menu-panel'],
