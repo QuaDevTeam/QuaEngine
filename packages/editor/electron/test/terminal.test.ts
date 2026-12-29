@@ -1,5 +1,5 @@
 import type { EditorTerminalEvent } from '@quajs/editor-core'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -35,6 +35,17 @@ async function until(check: () => boolean | Promise<boolean>): Promise<void> {
     await delay(20)
   }
   throw new Error('Terminal condition timed out')
+}
+function hasExited(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return false
+  }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH')
+      throw error
+    return true
+  }
 }
 describe.skipIf(process.platform === 'win32')('real PTY host', () => {
   it('runs an interactive TTY at project cwd, resizes, preserves ANSI/Unicode and drains final output before exit', async () => {
@@ -78,21 +89,19 @@ describe.skipIf(process.platform === 'win32')('real PTY host', () => {
   it('interrupts foreground jobs and removes separately grouped background children on close', async () => {
     const f = await fixture()
     f.service.acknowledge(f.session.id, 0)
-    f.service.write(f.session.id, 'stty -echo; sleep 120 & echo $! > child.pid; sleep 120\r')
-    await until(async () => Boolean(await readFile(join(f.root, 'child.pid'), 'utf8').catch(() => '')))
-    const child = Number(await readFile(join(f.root, 'child.pid'), 'utf8'))
+    // Let the foreground job report both PIDs once it owns the terminal.
+    f.service.write(f.session.id, `stty -echo; sleep 120 & sh -c 'echo "JOBS:$1,$$"; exec sleep 120' sh $!\r`)
+    const jobs = /JOBS:(\d+),(\d+)/u
+    await until(() => jobs.test(f.output()))
+    const [background, foreground] = jobs.exec(f.output())!.slice(1).map(Number)
     f.service.write(f.session.id, '\x03')
+    await until(() => hasExited(foreground))
     f.service.write(f.session.id, 'printf "INTERRUPT_OK\\n"\r')
     await until(() => f.output().includes('INTERRUPT_OK'))
+    expect(hasExited(background)).toBe(false)
     await f.service.close(f.session.id)
-    await until(() => {
-      try {
-        process.kill(child, 0)
-      }
-      catch { return true }
-      return false
-    })
-    expect(() => process.kill(f.session.pid, 0)).toThrow()
+    // The shell and its background job can be reaped in either order.
+    await until(() => hasExited(background) && hasExited(f.session.pid))
     await f.service.close(f.session.id)
   })
 
