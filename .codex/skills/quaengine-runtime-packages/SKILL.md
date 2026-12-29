@@ -120,6 +120,8 @@ Runtime sprite packages may be expression-only deltas. Renderers look in the pac
 
 ## Version And Import Rules
 
+During an upgrade, removing a retired bundle version must preserve the active replacement, its status and asset routing. For a rollback, promote only a cached version of the same logical bundle. Verify by reading an asset after `upgradeRuntimePackage()`, then run `pnpm --dir demo test:runtime-packages` against a production Web build.
+
 - QuaAssets identifies a bundle by name, bundle version and build number, and rejects different bytes under the same identity. `buildRuntimePackageBuffer` derives `buildNumber` from the content; do not hard-code one shared by several versions.
 - Relative imports may omit extensions and are rewritten to emitted file names. Missing files and modules the host does not declare fail generative verification.
 - Hosts that run compiled `.qs` files must share `@quajs/character` and `@quajs/engine`.

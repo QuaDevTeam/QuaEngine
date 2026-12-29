@@ -41,6 +41,7 @@ describe('player state while runtime packages change', () => {
       await engine.wakeRuntimePackage('a')
       await engine.upgradeRuntimePackage('a', createPackage('a', { version: '2.0.0' }, 2))
       expect(flush()).toEqual(['a:start', 'a:stop:upgrade', 'a:start'])
+      expect(await engine.getAssets().getMountedBundles()).toContainEqual(expect.objectContaining({ runtimePackageId: 'a', version: 2 }))
       await engine.unloadRuntimePackage('a')
       expect(flush()).toEqual(['a:stop:unload', 'a:unload'])
 

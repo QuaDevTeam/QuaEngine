@@ -960,50 +960,46 @@ export class QuaAssets {
         || bundle.runtimePackageId === bundleNameOrPackageId
         || bundle.manifest.runtimePackage?.id === bundleNameOrPackageId,
       )
-      if (targets.length === 0) {
+      // An upgrade retires an exact version. A logical name or package id refers
+      // to the mounted version even when the cached one has a higher priority.
+      const bundle = targets.find(candidate => candidate.versionKey === bundleNameOrPackageId)
+        ?? selectBestStoredBundle(targets.filter(candidate => candidate.active !== false))
+        ?? selectBestStoredBundle(targets)
+      if (!bundle)
         throw new Error(`Dynamic bundle not found: ${bundleNameOrPackageId}`)
-      }
 
-      const bundle = selectBestStoredBundle(targets) || targets[0]
-      if (!bundle) {
-        throw new Error(`Dynamic bundle not found: ${bundleNameOrPackageId}`)
-      }
+      const key = getBundleStorageKey(bundle)
+      await this.adapter.storage.deleteBundle(key)
+      this.assetManager.invalidateBundleIndex()
+      if (key !== bundle.name)
+        this.bundleStatuses.delete(key)
+      // Deleting a retired version must leave the replacement and its status intact.
+      if (bundle.active === false)
+        return
 
-      await this.removeBundleAssets(bundle)
-      const remaining = (await this.adapter.storage.getAllBundles()).filter(candidate =>
-        candidate.logicalName === bundle.logicalName
-        || candidate.name === bundle.logicalName
-        || (bundle.runtimePackageId && candidate.runtimePackageId === bundle.runtimePackageId),
-      )
-      if (options.promotePrevious) {
-        if (bundle.active) {
-          const nextActive = selectBestStoredBundle(remaining)
-          if (nextActive) {
-            this.bundleStatuses.set(nextActive.name, {
-              name: nextActive.name,
-              version: nextActive.version,
-              state: 'loaded',
-              progress: 1,
-              assetCount: nextActive.assetCount,
-              loadedAssets: nextActive.assetCount,
-              lastUpdated: nextActive.lastUpdated,
-            })
-          }
-        }
+      const logicalName = getBundleLogicalName(bundle)
+      this.bundleStatuses.delete(bundle.name)
+      this.bundleStatuses.delete(logicalName)
+      // Storage can promote a cached version of this logical bundle on deletion.
+      // An upgrade can also change the bundle name while keeping the package id.
+      const promoted = (await this.adapter.storage.getAllBundles()).find(candidate =>
+        candidate.active !== false && getBundleLogicalName(candidate) === logicalName)
+      if (promoted && options.promotePrevious) {
+        this.bundleStatuses.set(logicalName, {
+          name: logicalName,
+          version: promoted.version,
+          state: 'loaded',
+          progress: 1,
+          assetCount: promoted.assetCount,
+          loadedAssets: promoted.assetCount,
+          lastUpdated: promoted.lastUpdated,
+        })
       }
-      else {
-        for (const sibling of remaining) {
-          if (sibling.active !== false) {
-            const deactivated: StoredBundle = { ...sibling, active: false }
-            await this.adapter.storage.storeBundle(deactivated)
-            this.assetManager.upsertBundleIndex(deactivated)
-          }
-        }
-        this.bundleStatuses.delete(bundle.name)
-        if (bundle.logicalName) {
-          this.bundleStatuses.delete(bundle.logicalName)
-        }
+      else if (promoted) {
+        await this.adapter.storage.storeBundle({ ...promoted, active: false })
+        this.assetManager.invalidateBundleIndex()
       }
+      this.emitBundleChange('removed', bundle, options.promotePrevious ? [promoted] : [])
       this.emit('dynamic-bundle:unloaded', {
         packageId: bundle.runtimePackageId || bundle.manifest.runtimePackage?.id || bundle.name,
         bundleName: bundle.name,
@@ -1055,15 +1051,6 @@ export class QuaAssets {
     }
 
     return findBestRankedAssetRecord(records, locale, appVersion)
-  }
-
-  private async removeBundleAssets(bundle: StoredBundle): Promise<void> {
-    const lookupKey = bundle.versionKey || bundle.name
-    await this.adapter.storage.deleteBundle(lookupKey)
-    this.assetManager.invalidateBundleIndex()
-    this.bundleStatuses.delete(bundle.name)
-    this.bundleStatuses.delete(lookupKey)
-    this.emitBundleChange('removed', bundle)
   }
 
   /** The mounted version that activating `bundle` takes over from. */

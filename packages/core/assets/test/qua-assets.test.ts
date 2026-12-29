@@ -480,6 +480,53 @@ describe('quaAssets core runtime', () => {
     expect(storedBundles.map(bundle => bundle.versionKey).sort()).toEqual([first.bundleVersionKey, second.bundleVersionKey].sort())
   })
 
+  it('keeps the replacement mounted when retiring a cached version after an upgrade', async () => {
+    const registry = new QuaAssets({ adapter })
+    assets = registry
+    await registry.initialize()
+    const load = async (version: number, priority: number, name = 'story') => {
+      const manifest = createDynamicManifest(name, 'runtime.story', priority, { locales: ['default'], version })
+      manifest.buildNumber = `build-${version}`
+      manifest.bundleVersion = version
+      const bytes = createQpkBundle(manifest, new Map([['assets/data/shared.txt', utf8(`version ${version}`)]]))
+      return await registry.loadDynamicBundleFromBytes(bytes, `story-${version}.qpk`)
+    }
+    const previous = await load(1, 10)
+    const next = await load(2, 1)
+    const unloaded = vi.fn()
+    registry.on('dynamic-bundle:unloaded', unloaded)
+    await registry.unloadDynamicBundle(previous.bundleVersionKey!)
+    expect((await registry.getMountedBundles()).map(item => item.versionKey)).toEqual([next.bundleVersionKey])
+    expect(registry.getBundleStatus('story')).toMatchObject({ state: 'loaded', version: 2 })
+    expect(await registry.getText('data', 'shared.txt', { targetPackageId: 'runtime.story' })).toBe('version 2')
+    expect(await registry.getText('data', 'shared.txt')).toBe('version 2')
+    expect(await adapter.storage.getBundle(previous.bundleVersionKey!)).toBeUndefined()
+    expect(unloaded).not.toHaveBeenCalled()
+
+    const renamed = await load(3, 1, 'new-story')
+    await registry.unloadDynamicBundle(next.bundleVersionKey!)
+    expect((await registry.getMountedBundles()).map(item => item.versionKey)).toEqual([renamed.bundleVersionKey])
+    expect(await registry.getText('data', 'shared.txt')).toBe('version 3')
+    await registry.unloadDynamicBundle('runtime.story')
+    expect(await registry.getMountedBundles()).toEqual([])
+  })
+
+  it('unloads the active version by package id even when an older cache entry has higher priority', async () => {
+    assets = new QuaAssets({ adapter })
+    await assets.initialize()
+    for (const version of [1, 2]) {
+      const manifest = createDynamicManifest('story', 'runtime.story', 3 - version, { locales: ['default'], version })
+      manifest.bundleVersion = version
+      const bytes = createQpkBundle(manifest, new Map([['assets/data/shared.txt', utf8(String(version))]]))
+      await assets.loadDynamicBundleFromBytes(bytes, `story-${version}.qpk`)
+    }
+    await assets.unloadDynamicBundle('runtime.story', { promotePrevious: true })
+    expect(assets.getBundleStatus('story')).toMatchObject({ state: 'loaded', version: 1 })
+    expect(await assets.getText('data', 'shared.txt')).toBe('1')
+    await assets.unloadDynamicBundle('runtime.story')
+    await expect(assets.getText('data', 'shared.txt')).rejects.toThrow('Asset not found')
+  })
+
   it('filters incompatible resource versions but permits compatible downgrade resolution', async () => {
     const compatibleManifest = createDynamicManifest('runtime', 'runtime.story', 1, {
       locales: ['default'],
