@@ -5,6 +5,8 @@ authoring tools, and the native host adapters. Within each package,
 implementation files are grouped by responsibility inside each `src` directory.
 Consumers should use package exports rather than internal source paths.
 
+For standalone Rust audio processing, use [quajs_audio_effects](https://crates.io/crates/quajs_audio_effects) for live effect chains and [quajs_audio_hrtf](https://crates.io/crates/quajs_audio_hrtf) for spatial audio. Both operate on PCM buffers and work without an engine host.
+
 | Package           | Source organization                                                                                                                                                                                                                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `contracts`       | `host/` defines host capabilities and wire protocols; `target/` selects and isolates target cores; `target-bundle/` validates artifact manifests; `compatibility/` checks renderer requirements; `package-guard/` rejects unsafe runtime package content.                              |

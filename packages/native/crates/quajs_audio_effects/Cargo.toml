@@ -5,6 +5,10 @@ edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/QuaDevTeam/QuaEngine"
 description = "Live audio effects of QuaEngine: one implementation for Native, Godot, Unity and, compiled to WASM, for Web"
+homepage = "https://quaengine.com"
+authors = ["QuaDevTeam"]
+keywords = ["audio", "dsp", "effects", "realtime"]
+categories = ["multimedia::audio"]
 
 [lib]
 name = "quajs_audio_effects"
