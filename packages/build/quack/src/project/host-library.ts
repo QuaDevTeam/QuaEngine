@@ -20,10 +20,10 @@ export interface HostLibraryBuildOptions {
  * configuration can overrule the target directory, where an outdated library may then remain.
  */
 export async function buildHostLibrary(options: HostLibraryBuildOptions): Promise<string> {
-  const environment = { ...process.env, ...options.env, CARGO_TARGET_DIR: options.targetDirectory }
+  const environment = { ...process.env, ...options.env }
   const { args, env } = options.release ? hideLocalPaths(options.manifestPath, environment) : { args: [], env: environment }
   const run = buildRunner(process.cwd(), env, options.signal, options.onLog)
-  const output = await run('cargo', ['build', '--locked', '--manifest-path', options.manifestPath, ...(options.release ? ['--release'] : []), '--no-default-features', '--features', options.features.join(','), ...args, '--message-format=json-render-diagnostics'])
+  const output = await run('cargo', ['build', '--locked', '--manifest-path', options.manifestPath, '--target-dir', options.targetDirectory, ...(options.release ? ['--release'] : []), '--no-default-features', '--features', options.features.join(','), ...args, '--message-format=json-render-diagnostics'])
   const files = output.split('\n').flatMap((line): string[] => {
     try {
       const record = JSON.parse(line)

@@ -19,8 +19,7 @@ import { buildHostLibrary } from './host-library'
 import { desktopIconPath, iconPng } from './icons'
 import { buildSceneScriptBundle } from './scene-bundle'
 import { createSceneTargetEntry } from './scene-entry'
-import { compileSceneProgram, resolveSceneVm, vendorSceneVm, writeSceneVmNotices } from './scene-vm'
-import { vendorStandaloneQualixCrate } from './vendor-qualix'
+import { compileSceneProgram, copySceneRuntime, resolveSceneVm } from './scene-vm'
 
 export interface QuaUnityWorkspaceBuildOptions {
   cwd: string
@@ -149,24 +148,8 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
       await cp(join(hostPackage, 'runtime', file), join(packageDir, 'Runtime', file))
     await cp(join(hostPackage, 'Editor'), join(packageDir, 'Editor'), { recursive: true })
     await cp(join(hostPackage, 'unity-package.json'), join(packageDir, 'package.json'))
-    await writeSceneVmNotices(vm, hostPackage, join(packageDir, 'THIRD-PARTY-NOTICES.md'))
-    await mkdir(join(packageDir, 'Native~'), { recursive: true })
-    await vendorStandaloneQualixCrate(resolve(hostPackage, '../../qualix/crates/qualix'), join(packageDir, 'Native~/vendor/qualix'))
-    for (const crate of ['quajs_audio_effects', 'quajs_audio_hrtf']) {
-      await mkdir(join(packageDir, 'Native~/vendor', crate), { recursive: true })
-      for (const file of ['Cargo.toml', 'src'])
-        await cp(resolve(hostPackage, '../../native/crates', crate, file), join(packageDir, 'Native~/vendor', crate, file), { recursive: true })
-    }
-    for (const file of ['Cargo.toml', 'Cargo.lock', 'src']) await cp(join(hostPackage, 'runtime', file), join(packageDir, 'Native~', file), { recursive: true })
-    const unityCargoToml = await readFile(join(packageDir, 'Native~/Cargo.toml'), 'utf8')
-    await writeFile(
-      join(packageDir, 'Native~/Cargo.toml'),
-      unityCargoToml
-        .replaceAll('../../../native/crates/', 'vendor/')
-        .replaceAll('../../../qualix/crates/qualix', 'vendor/qualix'),
-    )
-    await vendorSceneVm(vm, hostPackage, join(packageDir, 'Native~'))
-    await buildNativePlugin(root, hostPackage, packageDir, target.build.profile === 'release', vm, options)
+    const manifestPath = await copySceneRuntime(vm, hostPackage, join(packageDir, 'Native~'))
+    await buildNativePlugin(root, manifestPath, packageDir, target.build.profile === 'release', vm, options)
     await mkdir(join(content, 'qua'), { recursive: true })
     for (const file of await readdir(join(stage, 'qua')))
       await rename(join(stage, 'qua', file), join(content, 'qua', `${file}${file.endsWith('.js') ? '.txt' : '.bytes'}`))
@@ -189,11 +172,11 @@ export async function buildQuaProjectUnityWorkspace(options: QuaUnityWorkspaceBu
   return { target: 'unity', artifact: destination, manifest: join(destination, 'target-bundle-manifest.json'), embeddedPackage: join(destination, 'Packages/com.quajs.unity-host'), contentPrefix: prefix, hostPlatform: `${platform}-${arch}` }
 }
 
-async function buildNativePlugin(root: string, hostPackage: string, packageDir: string, release: boolean, vm: SceneVm, options: QuaUnityWorkspaceBuildOptions): Promise<void> {
+async function buildNativePlugin(root: string, manifestPath: string, packageDir: string, release: boolean, vm: SceneVm, options: QuaUnityWorkspaceBuildOptions): Promise<void> {
   const file = platform === 'darwin' ? 'libquajs_unity_runtime.dylib' : platform === 'win32' ? 'quajs_unity_runtime.dll' : 'libquajs_unity_runtime.so'
   const destination = join(packageDir, 'Runtime/Plugins', `${platform}-${arch}`, file)
   await mkdir(dirname(destination), { recursive: true })
-  await cp(await buildHostLibrary({ manifestPath: join(hostPackage, 'runtime/Cargo.toml'), library: file, targetDirectory: join(root, 'node_modules/.cache/qua-unity-runtime'), release, ...vm.cargo, signal: options.signal, onLog: options.onLog }), destination)
+  await cp(await buildHostLibrary({ manifestPath, library: file, targetDirectory: join(root, 'node_modules/.cache/qua-unity-runtime'), release, ...vm.cargo, signal: options.signal, onLog: options.onLog }), destination)
   const os = platform === 'darwin' ? 'OSX' : platform === 'win32' ? 'Windows' : 'Linux'
   const standalone = platform === 'darwin' ? 'OSXUniversal' : platform === 'win32' ? 'Win64' : 'Linux64'
   const cpu = arch === 'arm64' ? 'ARM64' : 'x86_64'

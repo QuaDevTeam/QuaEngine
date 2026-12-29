@@ -38,7 +38,16 @@ const entries = {
   'plugins/ui': 'src/plugins/ui.ts',
 }
 
+// The shared controller uses these stateless helpers even in games without the
+// corresponding plugins. Keep plugin runtimes external and independently owned.
+function external(id: string): boolean {
+  // The audio contract re-exports an effects helper. Let Vite discard it when unused.
+  if (id === '@quajs/audio-effects')
+    return false
+  return id.startsWith('@quajs/') && !/^@quajs\/plugin-[^/]+\/(?:contracts|animation|form)$/.test(id)
+}
+
 export default defineConfig({
   plugins: [dts({ include: ['src/**/*'], outDir: 'dist', entryRoot: 'src' })],
-  build: { lib: { entry: Object.fromEntries(Object.entries(entries).map(([key, file]) => [key, resolve(import.meta.dirname, file)])), formats: ['es'], fileName: (_format, name) => `${name}.js` }, target: 'es2020', rollupOptions: { external: /^@quajs\// } },
+  build: { lib: { entry: Object.fromEntries(Object.entries(entries).map(([key, file]) => [key, resolve(import.meta.dirname, file)])), formats: ['es'], fileName: (_format, name) => `${name}.js` }, target: 'es2020', rollupOptions: { external } },
 })

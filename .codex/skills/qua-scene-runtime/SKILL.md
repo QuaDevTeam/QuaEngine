@@ -11,6 +11,12 @@ Keep resource leases pinned through media teardown, ordered async input, pending
 
 Run package test/typecheck/build plus Godot/Unity host regressions. Fake bridges are contracts, not SDK/filesystem evidence. Godot native media/embedding and Unity C ABI consumers cover further tiers; Unity C# Editor/Player remains separate. Update this skill and owning target skills for API/capability changes.
 
+## Distribution
+
+The shared renderer bundles only the plugin contract, animation and settings form helpers used by scene projection. Keep plugin registration optional. Build before running `packages/render/scene/test/package.test.ts` so the isolated Node consumer imports the published entry without workspace peers.
+
+The Vite helper in `packages/platform/scene-runtime/scripts/host-runtime.ts` stages the selected host's Cargo project under `dist/runtime`. Keep its source list and Turbo inputs in sync. Include the matching licenses and notices. Exclude Cargo output and local SDKs. The npm hosts must build with the checkout unavailable. Test both archives with `pnpm --filter @quajs/quack exec vitest run test/scene-host-package.test.ts`.
+
 ## Embedded module delivery
 
 Host-specific module adapters forward only embedded_open/embedded_event and embedded-command cancel envelopes. Session authority is in @quajs/plugin-embedded, not scene-runtime, renderer or native projection maps. Preserve ordered ticks and cleanup; no eval or arbitrary host command bus.

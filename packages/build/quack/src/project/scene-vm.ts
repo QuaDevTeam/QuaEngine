@@ -1,6 +1,6 @@
 import type { HermesAotSdk } from '../production/hermes-bytecode'
-import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { cp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import process from 'node:process'
 import { compileHermesBytecode, hostRustTarget, verifyHermesAotSdk } from '../production/hermes-bytecode'
 import { buildRunner } from '../production/process'
@@ -67,39 +67,30 @@ export async function compileSceneProgram(vm: SceneVm, options: { root: string, 
 }
 
 /**
- * Copies the VM crates next to a generated host crate, whose manifest is rewritten to use them,
- * and the Hermes library for this computer when the project uses Hermes.
+ * Copy the complete source shipped by the selected npm host. Compile at the stable
+ * package path so Cargo reuses its cache between atomic project generations.
  */
-export async function vendorSceneVm(vm: SceneVm, hostPackage: string, hostCrate: string): Promise<void> {
-  const sceneVm = resolve(hostPackage, '../scene-runtime/native')
-  const hermes = resolve(hostPackage, '../../native/crates/quajs_hermes')
-  const vendored = { sceneVm: join(hostCrate, 'vendor/quajs_scene_vm'), hermes: join(hostCrate, 'vendor/quajs_hermes') }
-  for (const [from, to, files] of [
-    [sceneVm, vendored.sceneVm, ['Cargo.toml', 'build.rs', 'src']],
-    [hermes, vendored.hermes, ['Cargo.toml', 'build.rs', 'aot-hermes.json', 'include', 'src', 'THIRD-PARTY-NOTICES.md']],
-  ] as const) {
-    await mkdir(to, { recursive: true })
-    for (const file of files)
-      await cp(join(from, file), join(to, file), { recursive: true })
-  }
-  await replaceInFile(join(vendored.sceneVm, 'Cargo.toml'), '../../../native/crates/quajs_hermes', '../quajs_hermes')
-  await replaceInFile(join(hostCrate, 'Cargo.toml'), '../../scene-runtime/native', 'vendor/quajs_scene_vm')
-  if (!vm.sdk)
-    return
+export async function copySceneRuntime(vm: SceneVm, hostPackage: string, hostCrate: string): Promise<string> {
+  const source = join(hostPackage, 'dist/runtime')
+  await cp(source, hostCrate, {
+    recursive: true,
+    filter: path => !['target', 'sdk'].includes(basename(path)),
+  })
+  const crate = vm.engine === 'hermes' ? 'quajs_hermes' : 'quajs_scene_vm'
+  await cp(join(hostCrate, 'vendor', crate, 'THIRD-PARTY-NOTICES.md'), join(dirname(hostCrate), 'THIRD-PARTY-NOTICES.md'))
+  if (vm.sdk)
+    await copyHermesSdk(vm.sdk, hostCrate)
+  return join(source, 'Cargo.toml')
+}
+
+async function copyHermesSdk({ sdkDir, manifest }: HermesAotSdk, hostCrate: string): Promise<void> {
   // Lets `cargo build` in the generated project run the shipped bytecode without this checkout.
   await replaceInFile(join(hostCrate, 'Cargo.toml'), 'default = [ "quickjs" ]', 'default = [ "hermes" ]')
-  const { sdkDir, manifest } = vm.sdk
   const target = hostRustTarget()
-  const sdk = join(vendored.hermes, 'sdk')
+  const sdk = join(hostCrate, 'vendor/quajs_hermes/sdk')
   await cp(join(sdkDir, 'include'), join(sdk, 'include'), { recursive: true })
   await cp(join(sdkDir, 'lib', target), join(sdk, 'lib', target), { recursive: true })
   await writeFile(join(sdk, 'sdk-manifest.json'), `${JSON.stringify({ ...manifest, targets: { [target]: manifest.targets[target] } }, null, 2)}\n`)
-}
-
-/** Licence texts that must accompany the native library. */
-export async function writeSceneVmNotices(vm: SceneVm, hostPackage: string, destination: string): Promise<void> {
-  const file = vm.engine === 'hermes' ? '../../native/crates/quajs_hermes/THIRD-PARTY-NOTICES.md' : '../scene-runtime/native/THIRD-PARTY-NOTICES.md'
-  await cp(resolve(hostPackage, file), destination)
 }
 
 async function replaceInFile(path: string, original: string, replacement: string): Promise<void> {

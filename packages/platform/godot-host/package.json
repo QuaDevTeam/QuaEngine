@@ -45,10 +45,13 @@
   "files": [
     "README.md",
     "addon",
-    "dist",
-    "runtime/Cargo.lock",
-    "runtime/Cargo.toml",
-    "runtime/src"
+    "dist/*.*",
+    "dist/runtime/Cargo.lock",
+    "dist/runtime/Cargo.toml",
+    "dist/runtime/LICENSE",
+    "dist/runtime/NOTICE",
+    "dist/runtime/src",
+    "dist/runtime/vendor"
   ],
   "engines": {
     "node": ">=20"

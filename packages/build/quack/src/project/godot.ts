@@ -19,8 +19,7 @@ import { buildHostLibrary } from './host-library'
 import { desktopIconPath, iconPng, writeWindowsIcon } from './icons'
 import { buildSceneScriptBundle } from './scene-bundle'
 import { createSceneTargetEntry } from './scene-entry'
-import { compileSceneProgram, resolveSceneVm, vendorSceneVm, writeSceneVmNotices } from './scene-vm'
-import { vendorStandaloneQualixCrate } from './vendor-qualix'
+import { compileSceneProgram, copySceneRuntime, resolveSceneVm } from './scene-vm'
 
 export interface QuaGodotWorkspaceBuildOptions {
   cwd: string
@@ -162,33 +161,13 @@ async function generateGodotShell(stage: string, hostPackage: string, project: N
   const target = project.targets.godot!
   const addon = join(stage, 'addons/quaengine')
   await cp(join(hostPackage, 'addon'), addon, { recursive: true })
-  await mkdir(join(addon, 'runtime/vendor/quaaudio'), { recursive: true })
-  for (const file of ['Cargo.toml', 'src'])
-    await cp(resolve(hostPackage, '../../quaaudio/native', file), join(addon, 'runtime/vendor/quaaudio', file), { recursive: true })
-  for (const crate of ['quajs_audio_effects', 'quajs_audio_hrtf']) {
-    await mkdir(join(addon, 'runtime/vendor', crate), { recursive: true })
-    for (const file of ['Cargo.toml', 'src'])
-      await cp(resolve(hostPackage, '../../native/crates', crate, file), join(addon, 'runtime/vendor', crate, file), { recursive: true })
-  }
-  await vendorStandaloneQualixCrate(resolve(hostPackage, '../../qualix/crates/qualix'), join(addon, 'runtime/vendor/qualix'))
-  for (const file of ['Cargo.toml', 'Cargo.lock', 'src'])
-    await cp(join(hostPackage, 'runtime', file), join(addon, 'runtime', file), { recursive: true })
-  const cargoToml = await readFile(join(addon, 'runtime/Cargo.toml'), 'utf8')
-  await writeFile(
-    join(addon, 'runtime/Cargo.toml'),
-    cargoToml
-      .replaceAll('../../../native/crates/', 'vendor/')
-      .replace('../../../quaaudio/native', 'vendor/quaaudio')
-      .replace('../../../qualix/crates/qualix', 'vendor/qualix'),
-  )
-  await vendorSceneVm(vm, hostPackage, join(addon, 'runtime'))
-  await writeSceneVmNotices(vm, hostPackage, join(addon, 'THIRD-PARTY-NOTICES.md'))
+  const manifestPath = await copySceneRuntime(vm, hostPackage, join(addon, 'runtime'))
   await writeFile(join(addon, 'runtime/.gdignore'), '')
   const library = platform === 'darwin' ? 'libquajs_godot_runtime.dylib' : platform === 'win32' ? 'quajs_godot_runtime.dll' : 'libquajs_godot_runtime.so'
   const godotPlatform = platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : 'linux'
   const godotArch = arch === 'arm64' ? 'arm64' : arch === 'x64' ? 'x86_64' : arch
   await mkdir(join(addon, 'bin'), { recursive: true })
-  const built = await buildHostLibrary({ manifestPath: join(hostPackage, 'runtime/Cargo.toml'), library, targetDirectory: join(resolve(options.cwd), 'node_modules/.cache/qua-godot-runtime'), release: target.build.profile === 'release', ...vm.cargo, signal: options.signal, onLog: options.onLog })
+  const built = await buildHostLibrary({ manifestPath, library, targetDirectory: join(resolve(options.cwd), 'node_modules/.cache/qua-godot-runtime'), release: target.build.profile === 'release', ...vm.cargo, signal: options.signal, onLog: options.onLog })
   await cp(built, join(addon, 'bin', library))
   await writeFile(join(addon, 'quaengine.gdextension'), `[configuration]\nentry_symbol = "gdext_rust_init"\ncompatibility_minimum = "4.7"\nreloadable = false\n\n[libraries]\n${godotPlatform}.${godotArch} = "res://addons/quaengine/bin/${library}"\n`)
   let projectIcon = ''

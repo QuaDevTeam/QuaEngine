@@ -45,11 +45,7 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist",
-    "native/Cargo.toml",
-    "native/THIRD-PARTY-NOTICES.md",
-    "native/build.rs",
-    "native/src"
+    "dist"
   ],
   "engines": {
     "node": ">=20"

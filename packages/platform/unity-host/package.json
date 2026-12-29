@@ -2,7 +2,7 @@
   "name": "@quajs/unity-host",
   "type": "module",
   "version": "0.2.1",
-  "description": "Unity native host and QuickJS platform services for QuaEngine",
+  "description": "Unity native host and scene VM services for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",
   "repository": {
@@ -45,14 +45,17 @@
   "files": [
     "Editor",
     "README.md",
-    "dist",
+    "dist/*.*",
+    "dist/runtime/Cargo.lock",
+    "dist/runtime/Cargo.toml",
+    "dist/runtime/LICENSE",
+    "dist/runtime/NOTICE",
+    "dist/runtime/src",
+    "dist/runtime/vendor",
     "package.json",
     "runtime/*.asmdef",
     "runtime/*.cs",
-    "runtime/Cargo.lock",
-    "runtime/Cargo.toml",
     "runtime/Resources",
-    "runtime/src",
     "unity-package.json"
   ],
   "engines": {

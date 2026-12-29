@@ -5,6 +5,8 @@ description: Configure, review, or update @quajs/quack asset bundling. Covers Qu
 
 # Quack Configuration
 
+For Godot and Unity, resolve the selected host through the game's installed packages and use its `dist/runtime/Cargo.toml`. Copy the same Rust sources and VM notices into the generated project. Never resolve Cargo dependencies through siblings of an npm package. Verify both archives in `test/scene-host-package.test.ts` and exercise QuickJS and Hermes generation.
+
 Godot export is `quack project build --target godot --all`, configured by `targets.godot.build.entry`. Its resolver emits a standalone project with exact-hash static QPKs, bundled JS, current-host GDExtension and Rust sources. Video uses cleanroom QuaLix `.qlx` v9 by default in QPK (decoded natively by `QuaLixVideoClip`); explicit `video: { format: ogv, rewriteExtension: false }` (Theora/Vorbis) remains available when targeting custom FFmpeg pipelines. Keep Godot bootstrap adapters out of ordinary Quack plugin lists and Runtime Package dependencies. See [qua-godot-renderer](../qua-godot-renderer/SKILL.md).
 
 Use this skill when creating, reviewing, or changing `@quajs/quack` configuration, Quack CLI usage, runtime QPK manifests, workspace bundles, asset target builds, or Quack plugin integration.

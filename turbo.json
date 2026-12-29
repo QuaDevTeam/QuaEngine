@@ -69,6 +69,51 @@
       "dependsOn": [
         "build"
       ]
+    },
+    "@quajs/scene-runtime#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/LICENSE",
+        "$TURBO_ROOT$/NOTICE",
+        "$TURBO_ROOT$/packages/native/crates/quajs_audio_effects/**",
+        "$TURBO_ROOT$/packages/native/crates/quajs_audio_hrtf/**",
+        "$TURBO_ROOT$/packages/native/crates/quajs_hermes/**",
+        "$TURBO_ROOT$/packages/qualix/Cargo.toml",
+        "$TURBO_ROOT$/packages/qualix/crates/qualix/{Cargo.toml,src/**}",
+        "$TURBO_ROOT$/packages/qualix/{LICENSE,NOTICE,THIRD_PARTY/lz4_flex-MIT.txt}"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "@quajs/godot-host#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/quaaudio/{LICENSE,NOTICE}",
+        "$TURBO_ROOT$/packages/quaaudio/native/{Cargo.toml,src/**}"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "@quajs/quack#test": {
+      "dependsOn": [
+        "build",
+        "@quajs/godot-host#build",
+        "@quajs/unity-host#build"
+      ],
+      "env": [
+        "QUA_HERMES_AOT_SDK_DIR"
+      ],
+      "outputs": [
+        "coverage/**"
+      ]
     }
   }
 }

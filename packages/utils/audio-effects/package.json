@@ -11,6 +11,7 @@
     "directory": "packages/utils/audio-effects"
   },
   "keywords": ["quaengine", "audio", "effects", "dsp"],
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
