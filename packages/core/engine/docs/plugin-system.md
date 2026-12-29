@@ -198,7 +198,9 @@ Unload must remove only state that belongs to or depends on the package. Long-li
 - `@quajs/plugin-fonts`
 - `@quajs/plugin-gallery`
 - `@quajs/plugin-inventory`
+- `@quajs/plugin-live2d`
 - `@quajs/plugin-settings`
+- `@quajs/plugin-spine`
 - `@quajs/plugin-sprite`
 - `@quajs/plugin-story-graph`
 - `@quajs/plugin-ui-surface`

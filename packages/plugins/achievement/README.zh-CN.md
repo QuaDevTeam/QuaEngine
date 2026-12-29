@@ -1,6 +1,6 @@
 # @quajs/plugin-achievement
 
-QuaEngine 的持久化成就插件，提供成就与分组定义、档案进度、解锁条件、奖励机制、通知投影以及预留的成就面板场景。
+QuaEngine 的持久化成就插件，提供成就与分组定义、档案进度、解锁条件、奖励发放、通知投影以及内置的成就面板场景。
 
 本插件负责引擎侧的成就状态与档案持久化；渲染器仅通过对应的渲染器插件入口投影成就面板与通知状态。
 
@@ -20,10 +20,7 @@ engine.use(achievement)
 await engine.init()
 ```
 
-可选的渲染器入口：
-
-- `@quajs/renderer-web/plugins/achievement`
-- `@quajs/renderer-vue/plugins/achievement`
+可选的渲染器与界面入口：`@quajs/renderer-{web,vue,react,svelte}/plugins/achievement`（Web DOM 与框架适配层）、`@quajs/renderer-{cocos,godot,unity}/plugins/achievement`（场景宿主），以及 `@quajs/plugin-achievement/surface`（供 Native 与共享 QuaUI 界面使用的 `createAchievementUiSurfaceFeature`）。
 
 ## 状态模型
 
@@ -31,7 +28,7 @@ await engine.init()
 - 玩家进度保存在 `QuaStore` 的档案快照中，键前缀为 `@quajs/plugin-achievement:profile:<profileId>`。
 - 档案进度独立于剧情存档/读档与回滚流程。
 - 如果已保存的档案无法读取，插件会报告错误并重试，在档案成功加载或调用 `resetProfile()` 之前不会写入。
-- 卸载运行时包会移除该包归属的成就定义，但会保留玩家的档案解锁记录。资源包被禁用或休眠期间定义保持注册，升级时由新版本的定义替换。
+- 卸载运行时包会移除归属该包的成就定义，但保留玩家的档案解锁记录。资源包被禁用或休眠期间定义保持注册，升级时由新版本定义替换。
 - 解锁与进度按成就 id 保存，因此每个成就或分组 id 只有一个所有者。资源包注册的 id 若已属于宿主或其他资源包，会抛出错误，且该次调用不会注册任何内容。要向宿主分组添加成就，请直接引用其 `groupId`，不要重复注册分组。宿主可以重新定义任意 id。
 - 隐藏成就在渲染器投影中默认保持隐藏，除非面板或筛选条件显式请求包含隐藏项。
 
@@ -89,14 +86,14 @@ await achievement.openBoard({ groupId: 'main' })
 
 - `all` / `any` / `not` 逻辑组合
 - 其他成就的解锁状态
-- 画廊条目的解锁状态
+- 图库条目的解锁状态
 - 成就进度阈值
 - 通用计数器
 - 当前已激活的运行时包
 - 剧情点匹配
 - 剧情元数据匹配
 
-内置奖励支持解锁画廊条目、解锁其他成就或打开成就面板。如需自定义奖励行为，可通过 `achievement.registerRewardHandler()` 注册处理函数。
+内置奖励支持解锁图库条目、解锁其他成就或打开成就面板。如需自定义奖励行为，可通过 `achievement.registerRewardHandler()` 注册处理函数。
 
 ## QuaScript 装饰器
 

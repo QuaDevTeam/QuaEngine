@@ -31,7 +31,7 @@ engine and UI session lifecycle.
 | Root                                                                                                                | `QuaCocosRendererController`, renderer actions, projections, plugin contracts and visual-novel preset |
 | `./qui`                                                                                                             | `createQuiCocosRendererPlugin({ surfaceKeys, features })` for shared compiled TSX/QSS surfaces        |
 | `./plugins/core`                                                                                                    | `defineCocosRendererPlugin` and pipeline-based plugin setup                                           |
-| `./plugins/input`, `background`, `sprite`, `character`, `effects`, `fonts`, `dialogue`, `choices`, `audio`, `scene` | Optional narrative projection features, each beneath `./plugins/`                                     |
+| `./plugins/input`, `background`, `sprite`, `character`, `effects`, `fonts`, `dialogue`, `choices`, `audio`, `scene`, `embed`, `live2d`, `spine` | Optional narrative and dynamic 2D/embed projection features, each beneath `./plugins/` |
 | `./plugins/ui`, `settings`, `backlog`, `gallery`, `achievement`, `save-preview`                                     | Optional product and feature projections, each beneath `./plugins/`                                   |
 | `./plugins/preset`                                                                                                  | Visual-novel projection composition                                                                   |
 
@@ -58,7 +58,10 @@ renders and reload only for asset changes that can affect them. See the
 
 Concrete Creator 3.8.8 runtime support is documented in
 [`@quajs/cocos-host`](../../platform/cocos-host/README.md). Audio gain, EQ,
-seek/rate and native video depend on optional host capabilities. Generic hosts
+seek/rate and native video depend on optional host capabilities. 3D/HRTF spatial
+placement runs on WebAudio (`PannerNode`) and macOS (`quajs_audio_hrtf`), while
+room acoustics and live audio effects are unsupported and play dry/clean after a
+one-time warning. Generic hosts
 may warn, no-op or use an authored poster; these fallbacks do not establish media
 parity. The full-screen muted SDR H.264 and numeric image timeline checks do not
 establish arbitrary video composition, non-muted AV sync, HDR or skeletal/particle

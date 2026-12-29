@@ -18,13 +18,13 @@ order: 5
 | 已有原生应用中的库或子视图 | Native C ABI 1 库导出 | 目前支持 macOS；独立 Hermes VM，由父应用提供 `CAMetalLayer` 并驱动 `tick` 与 `poll` |
 | Unity 工程 | 导出的 UPM 包与 `QuaEngineHost` | 初始 6.3 LTS 适配；独立 VM 与父 Canvas，仍待 Unity Editor 与 Player 实测验收 |
 
-**当前 `QuaEngine.getInstance()` 是单例入口。** 同一份引擎模块在同一个 JS 运行域内对应一个活跃会话。多个渲染器可以同时订阅这一个会话，但不能以此同时跑多个彼此独立的剧情。如果确实需要并存多套独立剧情，请使用独立 iframe 或独立的宿主 JS 运行域，并做好存储隔离，不要靠重复打包引擎代码来绕过单例限制。另外，调用 `resetInstance()` 只会清除全局入口引用，不会帮你销毁旧会话。
+**`QuaEngine.getInstance()` 与全局快捷函数（`initEngine`、`loadScene`、`dialogue` 等）共享同一个单例入口。** 多个渲染器可以同时订阅同一个单例会话，但全局快捷函数不能在同一 JS 运行域内并行驱动多套彼此独立的剧情；调用 `resetInstance()` 也只会清除全局单例引用，不会帮你销毁仍在运行的旧会话。如果需要在同一个 JS 运行域内并存多个独立会话，或希望嵌入实例完全不触碰全局单例状态，请通过 `new QuaEngine({ isolated: true, assets: { adapter }, store: { storage }, ... })` 创建隔离实例并只调用实例方法（同时为各实例配置独立的存储命名空间），或者使用独立 iframe / 独立宿主 JS 运行域进行彻底隔离，不要靠重复打包引擎代码来绕过单例。
 
 ## 接入已有 Web 构建
 
 接入时保留宿主原有的 Vite 配置、路由和页面入口，按需引入 `@quajs/vite-plugin` 处理 QuaScript 和 QPK 资源。不要为了嵌入一块剧情区域而覆盖宿主的 `index.html`、打包输出目录或 service worker，同时检查宿主工程里各个 Vite 插件的执行顺序以及 HTML 注入行为。
 
-请通过公开包入口并锁定同一套版本进行接入。仓库内开发使用 workspace 依赖，外部项目可以从同一源码提交构建并打包这些包（接入前先确认所需包是否已发布到 npm，不要默认仓库里有的包都已公开发布）。按需只引入当前用的框架适配器，不必把 Vue、React、Svelte 或其他平台核心一并打进产物。
+请通过公开包入口接入，并将 `@quajs/*` 运行时与插件统一锁定在匹配的发布版本（当前引擎与插件为 `0.3.0`，QuaUI / QuaAudio / QuaLix 为 `0.2.0`；若验证尚未发版的源码改动，则从同一提交统一构建打包）。按需只引入当前使用的框架适配器，不必把 Vue、React、Svelte 或其他平台核心一并打进产物。
 
 在 SSR 应用里，把 Web 资源适配器、引擎和渲染器的创建全部放到客户端挂载之后。服务端不要触碰 `document`、IndexedDB、`AudioContext` 或浏览器存储 API。如果在 React Effect 清理或路由切换期间重建会话，串行等待旧会话彻底退出，避免开发模式的重复挂载制造出并行会话。
 
@@ -103,7 +103,7 @@ Godot 宿主脚本提供 `auto_start`、`standalone`、`content_root`、`storage
 
 生成器交付的是独立工作区结构，父工程仍需负责接入自己的场景、Canvas、Camera、资源导入以及实际 SDK 接线。Unity 通过导出的本地 UPM 包，在父 Canvas 下挂载 `QuaEngineHost` 运行，详情见[Unity 适配与嵌入](/docs/platforms/unity)。
 
-每个发布产物里依然只允许存在一套目标核心。跨平台共用逻辑可复用 `@quajs/renderer-scene` 和 `@quajs/scene-host`，但绝不能混入另一个平台的启动代码。嵌入后，Godot 的静态 QPK 限制也不会改变。独立项目跑通不等于宿主接入就绪，版本范围和当前验证边界见[宿主版本与兼容性](/docs/platforms/compatibility)。
+每个发布产物里依然只允许存在一套目标核心。跨平台共用逻辑可复用 `@quajs/renderer-scene` 和 `@quajs/scene-host`，但绝不能混入另一个平台的启动代码。嵌入后，Godot 与 Unity 仅支持构建时静态 QPK 的限制也不会改变。独立项目跑通不等于宿主接入就绪，版本范围和当前验证边界见[宿主版本与兼容性](/docs/platforms/compatibility)。
 
 ## 集成交付验收
 

@@ -4,13 +4,13 @@ The global API provides a convenient way to interact with the QuaEngine without 
 
 ## Initialization
 
-### `initEngine(config?: any): Promise<void>`
+### `initEngine(config?: EngineConfig): Promise<void>`
 
-Initializes the global QuaEngine instance with optional configuration.
+Initializes the global QuaEngine instance with configuration.
 
 **Parameters:**
 
-- `config` (optional): Configuration object for the engine
+- `config` (optional): `EngineConfig` object for the engine (`assets` is required on first initialization)
 
 **Returns:** Promise that resolves when initialization is complete
 
@@ -20,7 +20,7 @@ Initializes the global QuaEngine instance with optional configuration.
 import { initEngine } from '@quajs/engine'
 
 await initEngine({
-  // engine configuration
+  assets: { adapter },
 })
 ```
 
@@ -156,27 +156,18 @@ Alice: Flow control policy resets here.
 
 Audio playback is no longer an engine-core API. Engine state only carries the plugin projection lane under `view.plugins.audio`, while real Web decoding and playback live in `@quajs/renderer-web/audio` and framework adapters such as `@quajs/renderer-vue/plugins/audio`, `@quajs/renderer-react/plugins/audio`, and `@quajs/renderer-svelte/plugins/audio`.
 
-For chapter-aware BGM, voice playback, SFX, and ambient audio, use `@quajs/plugin-audio` decorators and helpers such as `@AudioChapter`, `@PlayVoice`, `@PlayBGM`, `@PlaySFX`, `@PlayAmbient`, `@SetAudioGain`, and `@SetAudioAutomation`.
+For chapter-aware BGM, voice playback, SFX, ambient audio, spatialization, room acoustics, and live effects, use `@quajs/plugin-audio` decorators and helpers such as `@AudioChapter`, `@PlayVoice`, `@PlayBGM`, `@PlaySFX`, `@PlayAmbient`, `@SetAudioGain`, `@SetAudioEq`, `@SetAudioPlaybackRate`, `@SetAudioAutomation`, `@SetAudioSpatial`, `@SetAudioListener`, `@SetAudioRoom`, `@SetAudioEffect`, and `@ClearAudioEffect`.
 
 **Example:**
 
 ```typescript
-import { setPluginProjection } from '@quajs/engine'
+import { AudioPlugin, playBGMWithEngine } from '@quajs/plugin-audio'
 
-await setPluginProjection('audio', {
-  revision: 1,
-  unlocked: false,
-  buses: {
-    master: { gainDb: 0 },
-    bgm: { gainDb: 0 },
-    voice: { gainDb: 0 },
-    sfx: { gainDb: 0 },
-    ambient: { gainDb: 0 },
-  },
-  voices: [],
-  sfx: [],
-  ambients: [],
-})
+const audio = new AudioPlugin()
+engine.use(audio)
+await engine.init()
+
+await playBGMWithEngine(engine, 'bgm/theme.ogg', { loop: true, fadeInMs: 500 })
 ```
 
 ## Story Graph And Chapter Select
@@ -286,10 +277,10 @@ Additional global save helpers exported by `@quajs/engine` include `quickSave`, 
 `@quajs/engine` also exports global singleton shortcuts for:
 
 - **Scene & Script Modules**: `registerScene`, `registerScriptModule`, `runScriptModule`, `runScriptModuleFrom`
-- **Runtime QPK Packages**: `loadRuntimePackage`, `activateRuntimePackage`, `unloadRuntimePackage`, `getRuntimePackages` (with instance methods `upgradeRuntimePackage`, `wakeRuntimePackage`, `evictDormantPackages`, `disableRuntimeTarget`, `enableRuntimeTarget`, `isRuntimeTargetDisabled`, `getDisabledTargets`, `quarantineRuntimePackage`, `recoverFromFaultedPackage`, `getRuntimePackageFaults` on `QuaEngine`)
+- **Runtime QPK Packages**: `loadRuntimePackage`, `activateRuntimePackage`, `unloadRuntimePackage`, `getRuntimePackages` (with instance methods `loadRuntimePackageFromBytes`, `upgradeRuntimePackage`, `wakeRuntimePackage`, `evictDormantPackages`, `disableRuntimeTarget`, `enableRuntimeTarget`, `isRuntimeTargetDisabled`, `getDisabledTargets`, `quarantineRuntimePackage`, `recoverFromFaultedPackage`, `getRuntimePackageFaults` on `QuaEngine`)
 - **Scoped State, Timers & Extensible Actions**: `QuaEngine` instances expose `defineScope` / `getScopeState` / `getScopeValue` / `setScopeState` / `patchScopeState` / `appendScopeEntry` / `onScopeChange` / `getScopeDescriptors`, `timers` (`setTimeout`/`setInterval`/`clearByOwner`/`advance`), `createScopedRandom`, `registerHostAction` / `requestHostAction`, `registerPackageApi` / `callPackageApi`, and `registerLifecycleHooks`
 - **Story Points, Checkpoints & Jumping**: `getStoryPoint`, `setStoryPoint`, `createCheckpoint`, `getCheckpoint`, `jumpTo`, `jumpToChoice`, `resolveStoryTarget`, `registerStoryTargetResolver`, `resolveStoryAssetRef`
-- **Rollback**: `getRollbackConfig`, `setRollbackConfig`, `getRollbackTargets`, `canRollback`, `canRollForward`, `rollback`, `rollForward`, `createRollbackAnchor`, `fixRollback`, `registerRollbackStore`, `unregisterRollbackStore` (instance method `engine.markRollbackBoundary()` is also available on `QuaEngine`)
+- **Rollback**: `getRollbackConfig`, `setRollbackConfig`, `getRollbackTargets`, `canRollback`, `canRollForward`, `rollback`, `rollForward`, `createRollbackAnchor`, `markRollbackBoundary`, `fixRollback`, `registerRollbackStore`, `unregisterRollbackStore`
 - **Dialogue, Choices & Flow Control**: `showDialogue`, `hideDialogue`, `showChoices`, `clearChoices`, `setDialogueOptions`, `getFlowControlState`, `resetFlowControlPolicy`, `startAuto`/`stopAuto`, `startSkip`/`stopSkip`, `startFastForward`/`stopFastForward`
 - **Localization & Accessors**: `getLocale`, `setLocale`, `ensureLocalePacks`, `translate`, `t`, `getAssets`, `getPipeline`, `getViewState`, `setLayoutProjection`, `setRendererOptions`, `getPluginProjection`, `setPluginProjection`, `waitFor`, `reportError`
 
@@ -340,7 +331,7 @@ All global API functions will throw an error if the engine has not been initiali
 import { initEngine, loadScene } from '@quajs/engine'
 
 try {
-  await initEngine()
+  await initEngine({ assets: { adapter } })
   await loadScene(myScene)
 }
 catch (error) {
@@ -355,7 +346,7 @@ The global API uses several TypeScript interfaces:
 - `Scene`: Scene configuration object
 - `GameStep`: Individual dialogue/game step
 - `ViewPluginProjectionMap`: Plugin-owned view projection map
-- `Audio` behavior: use `@quajs/plugin-audio` and `setPluginProjection('audio', ...)`
+- `Audio` behavior: use `@quajs/plugin-audio`
 - `Story graph` behavior: use `@quajs/plugin-story-graph`
 - `Inventory` behavior: use `@quajs/plugin-inventory`
 - `UI Surface` behavior: use `@quajs/plugin-ui-surface` for logic-layer QuaUI TSX/QSS surface projections

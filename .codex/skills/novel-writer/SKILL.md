@@ -20,7 +20,7 @@ description: Use, review, or modify the editor-integrated SvelteKit multi-agent 
 
 ## Core Systems
 
-- DeepSeek adapter: `deepseek-v4-pro`, thinking enabled, explicit reasoning effort, tool-call transcript handling.
+- DeepSeek adapter: `deepseek-v4-pro` and `deepseek-flash`, thinking enabled, explicit reasoning effort, tool-call transcript handling.
 - Tavily adapter: `tavily_search` tool with normalized references.
 - Tavily search is agent-initiated only. Do not add automatic pre-stage searches; agent prompts should tell experts to search only when external factual grounding is materially needed.
 - Storage: append-only JSONL plus JSON/Markdown artifacts. JSON snapshots use unique temporary files and atomic rename; serialize JSONL reads/appends in the single-writer service so readers never observe truncated or interleaved records. Planner requests and review mutations participate in task busy/shutdown tracking.
@@ -45,6 +45,7 @@ description: Use, review, or modify the editor-integrated SvelteKit multi-agent 
 
 - Also use `novel-writer-development-guardrails` for implementation changes; it owns the detailed UI/API/ReAct runtime guardrails.
 - Follow `packages/editor/novel-writer/docs/architecture.md` for the current directory structure and intended server split.
+- Configure SvelteKit 3 directly in `vite.config.ts` (there is no `svelte.config.js`), and import `src/lib/*` modules via `#lib/*` subpath specifiers with explicit `.js` or `.svelte` extensions.
 - Keep `src/routes/+page.svelte` as a route shell, not a state-heavy page implementation.
 - Keep page/client state in `src/lib/client/workspace-controller.svelte.ts`.
 - Keep derived labels, status descriptors, timeline builders, and other pure UI helpers in `src/lib/client/workspace.ts`.
@@ -121,7 +122,7 @@ description: Use, review, or modify the editor-integrated SvelteKit multi-agent 
 
 ## Models by purpose
 
-- `deepSeekModel` / `defaultReasoningEffort` control writing experts and planner chat. `codeModel` / `codeReasoningEffort` independently control QS adaptation and its repair attempts. Both use the existing server-only DeepSeek connection/key; current supported models are v4-pro and v4-flash. Never mutate the writing configuration when selecting the adapter model.
+- `deepSeekModel` / `defaultReasoningEffort` control writing experts and planner chat. `codeModel` / `codeReasoningEffort` independently control QS adaptation and its repair attempts. Both use the existing server-only DeepSeek connection/key; current supported models are `deepseek-v4-pro` and `deepseek-flash`. Never mutate the writing configuration when selecting the adapter model.
 - Missing code-model settings inherit the existing writing choice on configuration migration and are persisted independently thereafter. Public config exposes choices and key-presence flags only. Model-only API updates and blank key inputs must retain stored credentials. Verify actual provider request model/effort values with the local mock-provider Electron smoke; this is routing coverage, not live model quality.
 
 The writer view now participates in editor docking. Resize/move keeps its WebContents/controller and drafts. Hide native bounds while the workbench is dragging/resizing or displaying a modal; route writer-local menu commands only when its WebContents has focus. Keep the Svelte app isolated from the editor Lit component tree.

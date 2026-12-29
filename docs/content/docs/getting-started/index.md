@@ -1,21 +1,39 @@
 ---
 title: "快速开始"
-description: "从源码启动编辑器，用自带 SDK 创建 Vue + QuaScript 项目，运行第一段对白并验证构建。"
+description: "使用 create-qua-game 或独立编辑器创建 Vue + QuaScript 视觉小说项目，运行第一段对白并验证构建。"
 order: 1
 ---
 
 ## 环境准备
 
-准备 Node.js **22.x（≥22.22.2）** 与 pnpm **12.30.1**。如果要在 macOS 上从源码构建编辑器，还需要安装 Xcode Command Line Tools 以及 Node-API 头文件来编译编辑器嵌入层（缺少头文件时，构建报错会直接给出对应 Electron 版本的安装命令）。如果要运行 Native 或 Godot 游戏目标，另需安装 Rust 和 Cargo。更多环境与构建细节见[工作区开发参考](/docs/editor/workbench)。
+准备 Node.js **`^22.22.2 || ^24.15.0 || >=26.0.0`**（推荐 22.x LTS）与 pnpm **12.30.1**。Web 游戏项目的日常创建与运行只需这两项：
 
 ```bash
 node --version
 pnpm --version
 ```
 
-## 从源码启动编辑器
+如果你还需要从源码构建桌面编辑器或运行原生目标，再按需准备：
 
-在终端运行 `pnpm create qua-game my-game` 即可创建项目。CLI 和 SDK 依赖均已发布到公共 npm，用法见[项目脚手架参考](/docs/reference/create-qua-game)。源码构建的编辑器内置项目模板和便携式 SDK，也可以在工作台中创建项目。
+- **macOS 源码构建编辑器**：Xcode Command Line Tools 与对应 Electron 版本的 Node-API 头文件（缺少头文件时，构建报错会直接给出安装命令）。
+- **Native、Godot 或 Unity 目标**：Rust / Cargo、Python 3、CMake 与 C++ 编译器，并构建一次 Hermes SDK（`python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot`）。更多细节见[工作区开发参考](/docs/editor/workbench)。
+
+## 创建新项目
+
+### 方式一：用命令行脚手架创建（最快）
+
+`create-qua-game` 与 `@quajs/*` SDK 已发布至公共 npm（`0.3.0`），在任意目录执行：
+
+```bash
+pnpm create qua-game my-game
+cd my-game
+```
+
+按提示选择默认的 `visual-novel-vue` 模板并完成依赖安装。完整参数见[项目脚手架参考](/docs/reference/create-qua-game)。
+
+### 方式二：从源码启动独立编辑器创建
+
+如果你想在可视化工作区中编写剧本和预览（或使用便携式本地 SDK），可以[下载编辑器安装包](/docs/editor/downloads)，或直接从源码启动编辑器：
 
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
@@ -27,13 +45,11 @@ pnpm --dir packages/qualix install --frozen-lockfile
 pnpm dev:editor
 ```
 
-`packages/quaui`、`packages/quaaudio` 与 `packages/qualix` 是独立的 Git 子模块，首次克隆后安装各自的依赖，即可确保编辑器、SDK 打包、多媒体编解码与各目标构建正常工作。`dev:editor` 会先构建编辑器依赖、模板和 SDK，随后打开工作区。在菜单里点击「文件 → 新建项目」，选好父目录和项目名称，再选择 Vue / QuaScript 游戏模板。
-
-默认模板为 `visual-novel-vue`，已经配好引擎、Vue 渲染器、QuaScript 编译、开发期资源加载和构建脚本。编辑器会把 SDK 压缩包复制到新项目的 `vendor/quajs` 目录并作为本地依赖引用，所以新项目可以自由移出源码仓库；安装第三方依赖时仍需要连接 npm 源。
+`packages/quaui`、`packages/quaaudio` 与 `packages/qualix` 是独立的 Git 子模块，首次克隆后安装各自依赖，即可确保编辑器、SDK 打包与多媒体编解码正常工作。`dev:editor` 会先构建编辑器依赖、模板和便携式 SDK，随后打开工作台。在菜单中点击「文件 → 新建项目」，选好目录与名称并选择 `visual-novel-vue` 模板；编辑器会把本地 SDK 归档复制到新项目的 `vendor/quajs` 目录，项目可自由移出源码仓库（安装第三方依赖时仍需连接 npm 源）。
 
 ## 运行新项目
 
-在编辑器里打开刚创建的项目并启动 Web 预览，按界面提示完成依赖安装即可。也可以在新项目目录下手动执行：
+在编辑器中打开项目即可直接启动 Web 预览；在终端中则可在项目目录下执行：
 
 ```bash
 pnpm install
@@ -42,7 +58,7 @@ pnpm run project:doctor
 pnpm dev
 ```
 
-浏览器地址以终端输出为准。首次预览会进入示例对白；点击或使用输入插件的推进操作，确认故事能正常继续。
+打开终端输出的浏览器地址，你会看到示例角色 Alice 的开场问候。点击画面（或按空格 / 回车）推进对白，并点选分支选项确认交互链路正常。
 
 ## 找到要修改的文件
 

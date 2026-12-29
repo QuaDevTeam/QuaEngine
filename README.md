@@ -45,7 +45,7 @@ QuaEngine separates **engine-owned narrative state** from **stateless multi-targ
     </td>
     <td width="25%" valign="top">
       <h3>Author</h3>
-      <p>Standalone Editor with Monaco, Character/Animation tools, preview, and Novel Writer.</p>
+      <p>Standalone Editor with Monaco, Character/Animation tools, Voice Studio, preview, and Novel Writer.</p>
       <a href="https://quaengine.com/docs/en/editor/">Editor →</a>
     </td>
     <td width="25%" valign="top">
@@ -57,8 +57,8 @@ QuaEngine separates **engine-owned narrative state** from **stateless multi-targ
 </table>
 
 ```qs
-@SetBackground('images/bg/station-night.png', { transition: { type: 'fade', duration: 400 } })
-@PlayBGM('audio/bgm/night-grid.ogg', { loop: true, fadeInMs: 600 })
+@SetBackground('bg/station-night.png', { transition: { type: 'fade', duration: 400 } })
+@PlayBGM('bgm/night-grid.ogg', { loop: true, fadeInMs: 600 })
 The station lights come back one row at a time.
 ```
 
@@ -83,8 +83,8 @@ Each build activates exactly one mutually exclusive target core family via `targ
 | ---------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | **Web**    | `@quajs/renderer-web` + Vue / React / Svelte thin adapters | Shared DOM & WebAudio runtime, logical stage scaling, hash CSP/SRI, Runtime QPKs                                                                        | [Web guide](https://quaengine.com/docs/en/platforms/web/)       |
 | **Cocos**  | `@quajs/renderer-cocos` + `@quajs/cocos-host`              | Standalone Creator 3.8.8 workspaces, shared QuaUI, QuaLix decoding, Web & macOS verified                                                                | [Cocos guide](https://quaengine.com/docs/en/platforms/cocos/)   |
-| **Godot**  | `@quajs/renderer-godot` + `@quajs/godot-host`              | Standalone Godot 4.7.x projects, Rust GDExtension + Hermes/QuickJS, shared QuaUI & QuaLix; macOS verified, static QPK                                   | [Godot guide](https://quaengine.com/docs/en/platforms/godot/)   |
-| **Unity**  | `@quajs/renderer-unity` + `@quajs/unity-host`              | Unity 6.3 LTS (`6000.3.28f1`) standalone & UPM embedded package, C# uGUI + Hermes/QuickJS + QuaLix; initial integration, real Editor/Player validation pending | [Unity guide](https://quaengine.com/docs/en/platforms/unity/)   |
+| **Godot**  | `@quajs/renderer-godot` + `@quajs/godot-host`              | Standalone & embedded Godot 4.7.x projects, Rust GDExtension + Hermes (optional QuickJS), shared QuaUI & QuaLix; macOS verified, static QPK | [Godot guide](https://quaengine.com/docs/en/platforms/godot/)   |
+| **Unity**  | `@quajs/renderer-unity` + `@quajs/unity-host`              | Unity 6.3 LTS (`6000.3.28f1`) standalone & UPM embedded package, C# uGUI + Hermes (optional QuickJS) + QuaLix; initial integration, Editor/Player validation pending | [Unity guide](https://quaengine.com/docs/en/platforms/unity/)   |
 | **Native** | Rust + Hermes + `wgpu` + QuaUI                             | Desktop, iOS/Android mobile builds, HDR/240 Hz, shaders, Runtime QPKs, and macOS C ABI 1 embedded library                                               | [Native guide](https://quaengine.com/docs/en/platforms/native/) |
 
 Need to embed a visual novel inside an existing app or game? See the [embedding guide](https://quaengine.com/docs/en/guides/embedding/), [exported module guide](https://quaengine.com/docs/en/guides/exported-module/), and [host compatibility matrix](https://quaengine.com/docs/en/platforms/compatibility/).
@@ -103,7 +103,7 @@ pnpm create qua-game my-plugin --template plugin
 
 ### Option 2: Run the Editor or Demo from Source
 
-Requires **Node.js 22.x (≥22.22.2)** and **pnpm 12.30.1** (plus Rust/Cargo for Native/Godot/Unity VM targets, and Xcode CLT + Node-API headers on macOS for Editor builds).
+Requires **Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`** (22.x LTS recommended) and **pnpm 12.30.1**. Native, Godot, and Unity VM targets also require Python 3, CMake, a C++ compiler, Rust/Cargo, and a one-time Hermes SDK build (`python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot`); Editor source builds on macOS require Xcode CLT and Node-API headers.
 
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
@@ -116,8 +116,12 @@ pnpm --dir packages/qualix install --frozen-lockfile
 # Launch the standalone Editor (use File → New Project to create a runnable game):
 pnpm dev:editor
 
-# Or run the cross-target sample story on Web:
+# Or build demo dependencies and run the sample story in your browser:
+pnpm exec turbo run build --filter=demo^...
 pnpm --filter demo dev
+
+# Optional — run once per machine before Native, Godot, Unity, or Quack VM builds:
+# python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 ```
 
 For step-by-step setup, first-scene walkthrough, and multi-target demo commands (Cocos, Godot, Unity, Native), see the **[Quick Start](https://quaengine.com/docs/en/getting-started/)** and **[Sample Story Guide](https://quaengine.com/docs/en/getting-started/demo/)**.
@@ -145,12 +149,12 @@ Full tutorials, the **layered system architecture diagram**, platform guides, de
 
 | Area                    | Status Today                                                                                                                                                                                                                                                                         |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Narrative & plugins** | Scenes, resumable scene stack, dialogue, choices, characters, saves/checkpoints, story graph, background, audio, animation (shaders & dynamic tracks), sprites, Live2D, Spine, backlog, gallery, achievements, inventory, settings, startup orchestration, and `--embedded` sessions |
-| **5 render targets**    | Web (Vue/React/Svelte), Cocos Creator 3.8.8, Godot 4.7.x (macOS verified), Unity 6.3 LTS (initial UPM integration; Editor/Player validation pending), and Native (Rust/Hermes/wgpu desktop, iOS/Android builds, C ABI 1)                                                      |
-| **Shared ecosystem**    | QuaUI (`@quajs/quaui`), QuaAudio (`@quajs/quaaudio`), and QuaLix (`@quajs/qualix`) integrated via Quack and cross-target hosts                                                                                                                                                       |
-| **Dynamic Runtime QPK** | Side-by-side mounting, hash/signature trust verification, dynamic scripts/plugins, graph deltas, migrations, and guarded unload (subject to target capability)                                                                                                                       |
-| **Editor & tooling**    | Electron + Lit/SCSS IDE, Monaco, Character/Animation/Live2D/Spine tools, Web/Native preview, Inspector, plugin marketplace, Novel Writer, QuaScript compiler/LSP, Quack, and `create-qua-game` + npm Trusted Publishing CI                                                           |
-| **Documentation**       | Bilingual Chinese/English svedocs 0.4.0 handbook, architecture diagrams, API Reference, and `llms.txt`                                                                                                                                                                               |
+| **Narrative & plugins** | Resumable scene stack, dialogue, choices, characters, saves/checkpoints, story graph, backgrounds, audio (binaural HRTF room acoustics & live/file effects), animation (shaders & model tracks), QuaUI panels, sprites, Live2D, Spine, backlog, gallery, achievements, inventory, settings, startup loading, and `--embedded` sessions |
+| **5 render targets**    | Web (Vue/React/Svelte), Cocos Creator 3.8.8, Godot 4.7.x (Hermes default, macOS verified), Unity 6.3 LTS (Hermes default, initial UPM integration; Editor/Player validation pending), and Native (Rust/Hermes/wgpu desktop, iOS/Android builds, C ABI 1)                             |
+| **Shared ecosystem**    | QuaUI (`@quajs/quaui`), QuaAudio (`@quajs/quaaudio`), and QuaLix (`@quajs/qualix`) at npm `0.2.0` and crates.io `0.1.0` (alongside `quajs_audio_hrtf` and `quajs_audio_effects`), integrated across Quack and target hosts |
+| **Dynamic Runtime QPK** | Side-by-side mounting, hash/signature trust verification, dynamic scripts/plugins, graph deltas, migrations, guarded unload (subject to target capability), and ACP/MCP Runtime QPK generation (`@quajs/generative`)                                                                 |
+| **Editor & tooling**    | Electron + Lit/SCSS IDE, Monaco, Character/Animation/Live2D/Spine tools, Voice Studio (takes, audio effects & spatial rooms), Web/Native preview, Inspector, Runtime QPK debugger, plugin marketplace, Novel Writer, QuaScript compiler/LSP, Quack, and `create-qua-game` |
+| **Documentation**       | Bilingual Chinese/English svedocs 0.5.0 handbook, architecture diagrams, API Reference, and `llms.txt`                                                                                                                                                                               |
 
 ## Contributing
 
@@ -163,7 +167,7 @@ Contributions across core runtime, target parity, plugins, tooling, and document
 ## Brand & License
 
 - **Engine & core packages:** **[Apache-2.0](LICENSE)** unless stated otherwise.
-- **Standalone Editor (`packages/editor/`):** **[MPL-2.0](packages/editor/LICENSE)** (directory-specific license; covers the IDE, Character Editor, and Novel Writer).
+- **Standalone Editor (`packages/editor/`):** **[MPL-2.0](packages/editor/LICENSE)** (directory-specific license; covers the IDE, Character and Animation Editors, Voice Studio, and Novel Writer).
 - The [Demo license](demo/LICENSE) permits local evaluation and demonstration of *Call Me Again Tomorrow*. The game-specific code, story, characters, audiovisual material, UI, icons, production files and their use in exports have separate proprietary terms. [Bundled fonts](demo/assets/fonts/OFL.txt) and [brand assets](TRADEMARKS.md) have their own terms. See [NOTICE](NOTICE) and [LEGAL.md](LEGAL.md).
 
 <hr />

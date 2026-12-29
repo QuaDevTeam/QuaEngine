@@ -18,13 +18,13 @@ When embedded, QuaEngine owns narrative state, choices, progression, saves, and 
 | Library or subview inside a native app | Native C ABI 1 library export | macOS only today; isolated Hermes VM where the parent app supplies `CAMetalLayer` and drives `tick` and `poll` |
 | Unity project | Exported UPM package and `QuaEngineHost` | Initial 6.3 LTS integration; isolated VM under a parent Canvas, still awaiting Unity Editor and Player verification |
 
-**`QuaEngine.getInstance()` is a singleton entry point.** One engine module instance corresponds to one active session per JS realm. Multiple renderers can subscribe to that session, but you cannot run independent stories in parallel inside the same realm. If you need multiple simultaneous stories, use separate iframes or isolated host JS realms with isolated storage rather than bundling duplicate engine copies. Note that calling `resetInstance()` only clears the global reference—it does not destroy an active session.
+**`QuaEngine.getInstance()` and the global shortcut helpers (`initEngine`, `loadScene`, `dialogue`, etc.) share a singleton entry point.** Multiple renderers can subscribe to that singleton session, whereas global shortcut helpers cannot drive independent stories in parallel inside the same JS realm, and calling `resetInstance()` only clears the global reference without destroying an active session. When you need multiple independent sessions in one JS realm—or an embedded session that never touches global singleton state—construct `new QuaEngine({ isolated: true, assets: { adapter }, store: { storage }, ... })` with per-instance storage namespaces and call instance methods directly (or isolate sessions across separate iframes or host JS realms rather than bundling duplicate engine copies).
 
 ## Integrate into an existing Web build
 
 Keep the host app's Vite config, routing, and entry files, and add `@quajs/vite-plugin` only where you need QuaScript compilation and QPK assets. Do not overwrite the host's `index.html`, build output folder, or service worker for an embedded story region, and verify Vite plugin ordering and HTML injection inside the host project.
 
-Import from public package entry points and pin matching package versions. In-repo development uses workspace dependencies; external projects should build and package those releases from the same commit (check npm availability first—do not assume every package in the repository is published on npm). Pull in only the framework adapter you use instead of bundling Vue, React, Svelte, or other target cores together.
+Import from public package entry points and pin a matching `@quajs/*` release set (currently `0.3.0` for engine, renderers, and plugins, and `0.2.0` for QuaUI, QuaAudio, and QuaLix; if testing unreleased changes from source, build all packages from the same commit). Pull in only the framework adapter you use instead of bundling Vue, React, Svelte, or other target cores together.
 
 In SSR apps, instantiate Web asset adapters, the engine, and the renderer strictly after client mount. Do not touch `document`, IndexedDB, `AudioContext`, or browser storage APIs on the server. If you recreate sessions during React effect cleanup or route transitions, await full teardown of the previous session before creating the next one so development double-mounting never spawns parallel sessions.
 
@@ -103,7 +103,7 @@ Godot host scripts expose `auto_start`, `standalone`, `content_root`, `storage_n
 
 Generators produce standalone workspace layouts; the parent project remains responsible for wiring its own scenes, Canvas, Camera, asset imports, and native SDKs. Unity mounts `QuaEngineHost` from the exported local UPM package under a parent Canvas; see [Unity integration and embedding](/docs/en/platforms/unity).
 
-Every release artifact still allows only one active target core family. Cross-platform logic can share `@quajs/renderer-scene` and `@quajs/scene-host`, never another platform's bootstrap code. Embedding does not lift Godot's static-QPK constraints. A passing standalone build does not mean parent-project integration is done—check version ranges and verification limits in [Host compatibility](/docs/en/platforms/compatibility).
+Every release artifact still allows only one active target core family. Cross-platform logic can share `@quajs/renderer-scene` and `@quajs/scene-host`, never another platform's bootstrap code. Embedding does not lift Godot's or Unity's build-time static-QPK constraints. A passing standalone build does not mean parent-project integration is done—check version ranges and verification limits in [Host compatibility](/docs/en/platforms/compatibility).
 
 ## Integration acceptance checklist
 

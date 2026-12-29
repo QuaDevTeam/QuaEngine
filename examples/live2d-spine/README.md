@@ -23,6 +23,9 @@ Please ensure you follow Live2D's and Esoteric Software's respective SDK/sample 
 ## Commands
 
 ```bash
+# Build workspace dependencies first on a fresh checkout
+pnpm exec turbo run build --filter=@quajs/example-live2d-spine^...
+
 # Download public SDKs & official sample models into .cache/
 pnpm --filter @quajs/example-live2d-spine fetch-assets
 

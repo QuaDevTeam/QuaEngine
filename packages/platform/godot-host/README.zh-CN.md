@@ -2,11 +2,11 @@
 
 使用与 Web 相同的引擎、QuaScript、QPK 资源包和产品 UI，生成原生 Godot 4.7 项目。Hermes 在 Rust GDExtension 中执行平台无关的 JavaScript，Godot 负责绘制共享场景渲染器的投影输出。运行时既不依赖浏览器，也不依赖 Node。
 
-建议先阅读 [Godot 项目指南](../../../docs/content/docs/platforms/godot.md)（中文）。该目标与 wgpu Native 运行时相互独立。共享投影与宿主契约位于 [renderer-scene](../../render/scene/README.md) 和 [scene-host](../scene-host/README.md)，薄适配层位于 [renderer-godot](../../render/godot/README.md)。
+建议先阅读 [Godot 项目指南](../../../docs/content/docs/platforms/godot.md)（中文）。该目标与 wgpu Native 运行时相互独立。共享投影与宿主契约位于 [renderer-scene](../../render/scene/README.zh-CN.md) 和 [scene-host](../scene-host/README.zh-CN.md)，薄适配层位于 [renderer-godot](../../render/godot/README.zh-CN.md)。
 
 ## 构建示例项目
 
-先安装 Godot 4.7+、Rust/Cargo 以及 C 编译器。还需要构建一次 Hermes SDK，参见[选择 JavaScript 引擎](https://quaengine.com/docs/platforms/godot/#选择-javascript-引擎)。视频转码需要带 libtheora/libvorbis 支持的 FFmpeg（macOS 下可执行 `brew install ffmpeg-full`）。构建工作区包后运行：
+先安装 Godot 4.7+、Rust/Cargo 以及 C 编译器。除非在配置中设置 `build.jsEngine: quickjs`，否则还需要构建一次 Hermes SDK，参见[选择 JavaScript 引擎](../../../docs/content/docs/platforms/godot.md#选择-javascript-引擎)。视频转码需要带 libtheora/libvorbis 支持的 FFmpeg（macOS 下可执行 `brew install ffmpeg-full`）。构建工作区包后运行：
 
 ```sh
 pnpm exec turbo run build --filter=demo^...
@@ -15,6 +15,8 @@ pnpm --dir demo run:godot
 pnpm --dir demo edit:godot
 pnpm --dir demo test:godot:native
 pnpm --dir demo test:godot:audio
+pnpm --dir demo test:godot:dynamic2d
+pnpm --dir demo test:godot:embedding
 pnpm --dir demo test:godot:package
 ```
 
@@ -58,7 +60,7 @@ QUI 下拉选择器会打开带主题样式的选项列表，支持指针点选�
 | 领域       | 行为                                                                                                                                                                                                                                              |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 布局       | 共享逻辑舞台、固定宽高比适配、黑边留白（letterboxing）、逻辑坐标命中测试                                                                                                                                                                          |
-| 图像与字体 | PNG/WebP/JPEG 字节流、TTF/OTF 字体、CJK 行高修正                                                                                                                                                                                                  |
+| 图像与字体 | PNG/WebP/JPEG 字节流、QuaLix（`.qlx`）静态与动画纹理、TTF/OTF 字体、CJK 行高修正                                                                                                                                                                                |
 | 视频       | 来自 QPK 资源包的 Theora/Ogg；临时解码文件；支持循环、静音、倍速与跳转                                                                                                                                                                            |
 | 音频       | WAV/MP3/Ogg Vorbis；总线、增益、淡入淡出、自动化控制、原生循环、倍速、暂停/跳转；所有格式都支持带房间的空间定位与实时音效                                                                                                                         |
 | UI         | 共享 QUI/QSS、`<Embed>` 宿主插槽（在 `host.gd` 中通过 `register_embed(key, target)` / `unregister_embed(key)` 注册，`Callable` 工厂或 `Node`，按 `src -> nodeId -> type` 查找，支持运行时原地重挂载）、打字机对话、选项、菜单/设置/回看/画廊/成就 |
@@ -69,11 +71,11 @@ QUI 下拉选择器会打开带主题样式的选项列表，支持指针点选�
 
 与 Web 端尚存的差异：参数化音频均衡器（EQ）、非普通混合模式（non-normal blending）与图像投影阴影（drop-shadow）。没有注册相应字形的粗体与斜体由宿主加粗或倾斜。不支持的图像效果会输出一次告警；音频 EQ 能力声明为 `false`。QSS `filter` 会作用于 UI 节点及其子节点，但模糊总在最后执行，因此写在 `blur()` 之后且会截断颜色的滤镜可能略有差异。旋转后的方框与图片由着色器在边缘一个像素内淡出，无需 MSAA 即可保持平滑；位于模糊节点内部的内容只由模糊本身柔化。原生采样模糊与字体光栅化结果与 CSS/浏览器渲染并非像素级一致。该目标明确不支持动态 Runtime QPK。
 
-生成产物属于可重建的一次性输出。生成器会拒绝写入包含源码/工程文件的目录，并仅在构建成功后替换带有生成标记的输出目录。Rust 构建缓存位于源项目的 `node_modules/.cache/qua-godot-runtime`。游戏文件与玩家存档完全不依赖源码仓库。
+生成产物属于可重建的一次性输出。生成器会拒绝写入包含手写源码的工程目录，并仅在构建成功后替换带有生成标记的输出目录。发布的 `@quajs/godot-host` npm 包在 `dist/runtime` 下内置了自包含的 Rust 桥接与依赖 crate 源码（含 `Cargo.lock`），生成时会复制到 `addons/quaengine/runtime`（使用 `hermes` 时仅附带当前构建平台的 Hermes 库切片），因此在源码单仓之外也能独立编译。Rust 构建缓存位于源项目的 `node_modules/.cache/qua-godot-runtime`，游戏文件与玩家存档完全不依赖源码仓库。
 
 ## 验证与测试证据
 
-`test:godot:native` 会拉起真实的 Godot 渲染器，并验证从生成的 QPK 字节流中提取的媒体测试样本。JSON/PNG 验证产物保存在 `demo/.generated/godot-native-smoke`，它独立于 TypeScript 契约测试与操作系统级产品交互验证。`test:godot:audio` 在无窗口的引擎中检查房间与实时音效。
+`test:godot:native` 会拉起真实的 Godot 渲染器，并验证从生成的 QPK 字节流中提取的媒体测试样本。JSON/PNG 验证产物保存在 `demo/.generated/godot-native-smoke`，它独立于 TypeScript 契约测试与操作系统级产品交互验证。`test:godot:audio` 在无窗口的引擎中检查房间与实时音效。`test:godot:dynamic2d` 与 `test:godot:embedding` 分别在 Godot 中验证 Live2D/Spine 宿主投影以及 `<Embed>` 插槽查找与原地重挂载。
 
 同一套测试样本还会校验 CJK 字体度量、Promise 链的让出与完成行为，以及仅在测试时关闭垂直同步（VSync）下 30/60/120 FPS 的实际绘制帧数。正常游玩仍受显示器刷新率与 VSync 上限约束。调试快照会包含当前 VSync 模式与屏幕刷新率。实际剧情的性能应与这套小型测试样本分开测量。
 

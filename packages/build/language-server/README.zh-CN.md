@@ -10,7 +10,7 @@
 - 通过 TypeScript 语言服务提供 TypeScript 语义诊断、补全、悬停提示与跳转定义
 - 基于与编译器一致的激活装饰器集合，提供装饰器名称补全与悬停提示
 - 基于各包本地 `quajs.language` 元数据提供装饰器参数补全
-- 基于当前文件说话人与 `assets/characters/*` 目录提供角色名称补全
+- 基于角色资料 JSON 文件（`assets/characters/characters.json`、`assets/characters/character-profiles.json`、`src/game/characters.json`）、当前文件说话人与 `assets/characters/*` 目录提供角色名称补全
 - 基于剧情声明（含剧情树所用的 `@ChapterSelect` 元数据）提供项目/剧情级诊断与补全
 
 特定功能模块的补全建议应由对应的功能包提供，而不是硬编码在核心编译器中。
@@ -49,7 +49,7 @@ const highlighter = await createHighlighter({
 
 `editor` 子入口刻意不依赖 Monaco 或 Shiki，仅导出 QuaScript 语言 ID、文件扩展名、Monaco 语言配置、Monaco Monarch 词法规则、TextMate/Shiki 语法定义以及共享代码片段。完整的语义工具链能力仍由 LSP 服务器或根包导出的辅助 API 提供。
 
-根包导出的 `analyzeQuaScript` 辅助函数会在返回诊断信息的同时返回 `dialogueHighlights`。每条高亮记录包含角色标签、说话人源码范围以及来自编译器 AST 的字面量文本范围。所有范围均采用从 0 开始的行/列号与 UTF-16 偏移量，不包含插值表达式及其定界符；旁白、注释与选项不计入对话高亮。宿主负责配色方案以及向各自编辑器坐标体系的转换。
+根包导出的 `analyzeQuaScript` 辅助函数会在返回诊断信息的同时返回 `dialogueHighlights`（在编辑器实时编辑时可调用 `analyzeQuaScript(source, { authoring: true })` 执行轻量级快速分析，跳过完整工程级检查）。根包还导出 `lintQuaScript`（聚合语法解析、代码风格、虚拟 TypeScript 与剧情诊断）、`formatQuaScriptDocumentEdits` 和 `getQuaScriptCodeActions`，用于文档格式化与快速修复。每条高亮记录包含角色标签、说话人源码范围以及来自编译器 AST 的字面量文本范围。所有范围均采用从 0 开始的行/列号与 UTF-16 偏移量，不包含插值表达式及其定界符；旁白、注释与选项不计入对话高亮。宿主负责配色方案以及向各自编辑器坐标体系的转换。
 
 常驻型宿主可以向分析、补全、悬停与跳转定义函数传入 `typescriptSession: new QuaScriptTypeScriptSession()`。该会话会在同一项目的连续请求之间缓存 TypeScript 标准库和依赖的语法树，并同时只维护一个活动虚拟文档。切换工作区或源码索引失效时请释放该会话；未传入会话的辅助调用会自动销毁临时创建的语言服务。分析过程在生成虚拟 TypeScript 文档时也会直接复用已解析的文档。
 

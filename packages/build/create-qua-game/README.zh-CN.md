@@ -5,7 +5,7 @@
 ## 用法
 
 ```bash
-# 发布到 npm 后可直接运行：
+# 通过 npm 直接创建：
 pnpm create qua-game my-game
 # 或
 npx create-qua-game my-game
@@ -38,5 +38,5 @@ node packages/build/create-qua-game/bin/create-qua-game.cjs my-game --no-install
 
 ## 包发布与编辑器说明
 
-- 独立 CLI 生成的项目声明的是带版本号的 `@quajs/*` npm 依赖，因此安装依赖时要求对应包已在当前配置的 npm 源发布可用。
-- npm 包发布流程已通过 GitHub Actions + npm Trusted Publishing（OIDC 与 provenance，见 `.github/workflows/npm-publish.yml`）配置。在首批 `@quajs/*` 与 `create-qua-game` 完成上线前，可[从源码启动 QuaEngine 编辑器](../../../docs/content/docs/getting-started/index.md)并使用 **文件 → 新建项目**，编辑器会自动向新项目的 `vendor/quajs` 注入本地便携式 SDK 压缩包。
+- 独立 CLI 生成的项目默认从当前配置的 npm 源安装已发布的 `@quajs/*` 依赖（`^0.3.0`，配套生态包 `^0.2.0`），发布流水线采用 GitHub Actions + npm Trusted Publishing（OIDC 与 provenance，见 `.github/workflows/npm-publish.yml`）。
+- 若通过 [QuaEngine 编辑器](../../../docs/content/docs/getting-started/index.md) 的 **文件 → 新建项目** 创建工程，编辑器还会向 `vendor/quajs` 注入便携式本地 SDK 压缩包，便于离线环境或直接验证本地源码构建。

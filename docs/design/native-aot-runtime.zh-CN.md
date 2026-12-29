@@ -59,7 +59,7 @@
 
 ## 构建
 
-1. Vite 把项目的 Native 入口打包成一个压缩后的 CommonJS 文件。只要有未打包的导入，构建就会失败。渲染进产物的模块会被记录，用于目标隔离检查。
+1. Vite 把项目的 Native 入口打包成一个压缩后的 CommonJS 文件。只要有未打包的导入，构建就会失败。实际打入产物的模块会被记录下来，用于目标隔离检查。
 2. Quack 用严格模式函数包裹该文件，以模块导出作为脚本的完成值，然后运行 `hermesc -O -emit-async-break-check`。执行时限依赖其中的中断检查。
 3. Cargo 以 `--features hermes-aot` 构建 `quajs_native_app`。`QUA_NATIVE_APP_BYTECODE` 指定 `.hbc` 文件，`build.rs` 将其与 SHA-256 一起嵌入。
 
@@ -111,7 +111,7 @@ python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot --targets aa
 
 ## 动态 Runtime QPK
 
-[Runtime QPK](./dynamic-runtime-qpk.md) 保持 `nativeCode: false`。Quack 会把每个声明的模块及其可达的包内模块编译成一个 `.hbc` 文件，声明为 `variants["hermes-hbc-<version>"]`，并随包一起签名。原始 `.js` 保留给其他目标。Hermes 宿主拒绝没有匹配变体的模块。
+[Runtime QPK](./dynamic-runtime-qpk.zh-CN.md) 保持 `nativeCode: false`。Quack 会把每个声明的模块及其可达的包内模块编译成一个 `.hbc` 文件，声明为 `variants["hermes-hbc-<version>"]`，并随包一起签名。原始 `.js` 保留给其他目标。Hermes 宿主拒绝没有匹配变体的模块。
 
 只要包或其中某个插件通过 `metadata.nativeRenderer` 或 `metadata.renderers.native` 声明支持 Native，就会默认生成字节码。`buildRuntimePackageBuffer`、`QuackBundler` 和语言包遵循同一规则：
 
@@ -154,7 +154,7 @@ for (const file of host.listInstalledPackages())
 - **信任。** 公钥是应用字节码的一部分，由已签名的可执行文件锁定。首次调用后，公钥在进程内不可更改。未签名的包、未知密钥和被修改的文件都会在挂载前被拒绝。
 - **渲染。** 资源适配器把每个包当前生效的版本复制给渲染器，脚本除外。图片和声音归属于包 id，包不能替其他内容覆盖基础游戏的资源。
 - **升级。** 升级会移除该包正在显示的全部内容。请自行重新显示新版本的内容，例如再次运行它的脚本。
-- **共享模块。** 列出包会从应用导入的所有模块。共享整个模块会把它的全部导出保留在应用包中。Vite 无法解析的动态 `import()` 会在运行时以拒绝状态返回。
+- **共享模块。** 列出包会从应用导入的所有模块。共享整个模块会把它的全部导出保留在应用包中。Vite 无法在构建期解析的动态 `import()` 会在运行时返回被拒绝的 Promise。
 
 ### 下载运行时包
 
@@ -187,8 +187,8 @@ await game.loadRuntimePackage(`https://packages.example.com/${index.event}`)
 
 这两个宿主默认运行同样的字节码，也可以用 [`build.jsEngine`](../content/docs/platforms/godot.md#选择-javascript-引擎) 改用 QuickJS。
 
-- **共用一个 VM crate。** [`quajs_scene_vm`](../../packages/platform/scene-runtime/native) 为两个宿主提供同一套 API，可使用任一引擎，并用同一套测试覆盖两者。[`quajs_hermes`](../../packages/native/crates/quajs_hermes) 保存固定版本、SDK 校验和链接逻辑，Native 也使用它。
-- **帧预算。** 每帧最多用 4 ms 执行 Promise 任务，其余留到下一帧。这依赖修改后的 SDK 提供的任务数上限。
+- **共用一个 VM crate。** [`quajs_scene_vm`](../../packages/platform/scene-runtime/native) 为两个宿主提供同一套 API，可使用任一引擎，并用同一套测试覆盖两者。[`quajs_hermes`](../../packages/native/crates/quajs_hermes) 保存固定版本、SDK 校验和链接逻辑，Native 也使用它。发布的 `@quajs/godot-host` 与 `@quajs/unity-host` 包会将 `quajs_scene_vm`、`quajs_hermes` 及配套 crate 归档在 `dist/runtime` 下（生成工程时仅复制当前构建平台的 Hermes 库切片），使生成工程在单仓外部也能独立编译。
+- **帧预算。** 每帧最多用 4 ms 执行 Promise 任务，其余留到下一帧。`quajs_scene_vm` 在两种引擎上均按每轮单步推进一个任务——Hermes 调用修改版 SDK 的 `drainMicrotasks(1)`，QuickJS 调用 `JS_ExecutePendingJob`——并在两轮之间检查已用耗时，以强制执行每帧 4 ms 的任务预算。
 - **没有执行时间限制。** 这些宿主不会中断 JavaScript，因此字节码不包含中断检查。
 - **信任。** 游戏程序与旁边的原生库具有相同的信任级别。两个宿主仍然拒绝运行时 QPK。
 

@@ -4,7 +4,7 @@ The project website and creator handbook, built with **svedocs 0.5.0**, **Svelte
 
 ## Run
 
-Use Node.js **22.17+** (latest Node 22 LTS recommended) and pnpm **12.30.1**. This directory is an independent pnpm workspace: no engine, Electron, or Rust build is required.
+Standalone `pnpm --dir docs` commands support Node.js **22.17+** (latest Node 22 LTS recommended) with pnpm **12.30.1**; dispatching scripts through the root workspace (`pnpm docs:*`) requires the root engine baseline of Node.js **≥22.22.2** (`^22.22.2 || ^24.15.0 || >=26.0.0`). This directory is an independent pnpm workspace: no engine, Electron, or Rust build is required.
 
 ```bash
 pnpm --dir docs install --frozen-lockfile
@@ -16,9 +16,11 @@ pnpm --dir docs preview
 # With preview running, and Chrome or Playwright Chromium available:
 pnpm --dir docs test:smoke
 pnpm --dir docs test:editor
+pnpm --dir docs test:seo
+pnpm --dir docs test:sidebar
 ```
 
-The local server uses `http://127.0.0.1:4173`. Browser QA artifacts are written to the ignored `docs/.generated/qa/` directory. Use `DOCS_TEST_URL` to point the smoke test at another preview, or `CHROME_PATH` to select a browser executable.
+`pnpm --dir docs preview` serves the static build at `http://127.0.0.1:4173` (the default target for the browser test suites); `pnpm docs:dev` prints its dev server URL in the terminal. Browser QA artifacts are written to the ignored `docs/.generated/qa/` directory. Use `DOCS_TEST_URL` to point the smoke test at another preview, or `CHROME_PATH` to select a browser executable.
 
 Restart the preview process after rebuilding: its loaded client manifest must match the new static output. Run `pnpm --dir docs test:sidebar` against the same preview to check previous/next, history and mobile navigation.
 
@@ -35,7 +37,7 @@ QuaScript fences (`qs` / `quascript`) are highlighted at build time through the 
 
 Both Simplified Chinese (`zh`, default unprefixed routes) and English (`en`, `/en` and `/docs/en/*`) are maintained across the entire site and enforced by `checks.translations: true` in `svedocs.config.ts` (`svedocs check --strict` fails if any route lacks a matching locale pair). The theme uses svedocs locale routing, scoped search, and its language selector. Editor has 14 matching routes per language, combining workflow pages with localized package references. `test:editor` checks route pairs, internal anchors, prerendered language/alternates, scoped search, switching, and desktop/mobile light/dark layouts. Add translations at their original content source, never by altering DOM text for a screenshot.
 
-Package references and design docs maintain matched `.zh-CN.md` and `.md` sources; historical reviews remain labeled as historical and keep their original record language. Every generated page links back to its original file on GitHub. Add new packages to the source list (with both `README.md` and `README.zh-CN.md`) rather than maintaining a second copy inside `content/`.
+Every imported page links back to its source file on GitHub. Register new synced packages in `scripts/prepare-content.mjs` with paired `README.md` and `README.zh-CN.md` files (note that `packages/editor/` uses `README.md` for Chinese and `README.en.md` for English) rather than duplicating docs under `content/`.
 
 ## Static hosting
 

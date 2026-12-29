@@ -4,13 +4,13 @@
 
 ## 初始化
 
-### `initEngine(config?: any): Promise<void>`
+### `initEngine(config?: EngineConfig): Promise<void>`
 
-使用可选配置初始化全局 QuaEngine 实例。
+使用引擎配置初始化全局 QuaEngine 实例。
 
 **参数：**
 
-- `config`（可选）：引擎配置对象
+- `config`（可选）：引擎配置对象 `EngineConfig`（首次初始化时必须提供 `assets`）
 
 **返回值：** 初始化完成后 resolve 的 Promise
 
@@ -20,7 +20,7 @@
 import { initEngine } from '@quajs/engine'
 
 await initEngine({
-  // 引擎配置
+  assets: { adapter },
 })
 ```
 
@@ -156,27 +156,18 @@ Alice: Flow control policy resets here.
 
 音频播放已不再属于引擎核心 API。引擎状态仅通过 `view.plugins.audio` 维护插件投影数据，实际的 Web 解码与播放由 `@quajs/renderer-web/audio` 以及框架适配器（如 `@quajs/renderer-vue/plugins/audio`、`@quajs/renderer-react/plugins/audio`、`@quajs/renderer-svelte/plugins/audio`）负责。
 
-如需按章节管理 BGM、语音、音效和环境音，请使用 `@quajs/plugin-audio` 提供的装饰器与辅助函数，例如 `@AudioChapter`、`@PlayVoice`、`@PlayBGM`、`@PlaySFX`、`@PlayAmbient`、`@SetAudioGain` 和 `@SetAudioAutomation`。
+如需按章节管理 BGM、语音、音效、环境音、空间化定位、房间声学与实时音效，请使用 `@quajs/plugin-audio` 提供的装饰器与辅助函数，例如 `@AudioChapter`、`@PlayVoice`、`@PlayBGM`、`@PlaySFX`、`@PlayAmbient`、`@SetAudioGain`、`@SetAudioEq`、`@SetAudioPlaybackRate`、`@SetAudioAutomation`、`@SetAudioSpatial`、`@SetAudioListener`、`@SetAudioRoom`、`@SetAudioEffect` 和 `@ClearAudioEffect`。
 
 **示例：**
 
 ```typescript
-import { setPluginProjection } from '@quajs/engine'
+import { AudioPlugin, playBGMWithEngine } from '@quajs/plugin-audio'
 
-await setPluginProjection('audio', {
-  revision: 1,
-  unlocked: false,
-  buses: {
-    master: { gainDb: 0 },
-    bgm: { gainDb: 0 },
-    voice: { gainDb: 0 },
-    sfx: { gainDb: 0 },
-    ambient: { gainDb: 0 },
-  },
-  voices: [],
-  sfx: [],
-  ambients: [],
-})
+const audio = new AudioPlugin()
+engine.use(audio)
+await engine.init()
+
+await playBGMWithEngine(engine, 'bgm/theme.ogg', { loop: true, fadeInMs: 500 })
 ```
 
 ## 剧情图与章节选择
@@ -286,10 +277,10 @@ await loadFromSlot('slot1', { force: false })
 `@quajs/engine` 还为以下能力导出了全局单例快捷函数：
 
 - **场景与脚本模块**：`registerScene`、`registerScriptModule`、`runScriptModule`、`runScriptModuleFrom`
-- **Runtime QPK 资源包**：`loadRuntimePackage`、`activateRuntimePackage`、`unloadRuntimePackage`、`getRuntimePackages`（`QuaEngine` 实例还提供 `upgradeRuntimePackage`、`wakeRuntimePackage`、`evictDormantPackages`、`disableRuntimeTarget`、`enableRuntimeTarget`、`isRuntimeTargetDisabled`、`getDisabledTargets`、`quarantineRuntimePackage`、`recoverFromFaultedPackage`、`getRuntimePackageFaults`）
+- **Runtime QPK 资源包**：`loadRuntimePackage`、`activateRuntimePackage`、`unloadRuntimePackage`、`getRuntimePackages`（`QuaEngine` 实例还提供 `loadRuntimePackageFromBytes`、`upgradeRuntimePackage`、`wakeRuntimePackage`、`evictDormantPackages`、`disableRuntimeTarget`、`enableRuntimeTarget`、`isRuntimeTargetDisabled`、`getDisabledTargets`、`quarantineRuntimePackage`、`recoverFromFaultedPackage`、`getRuntimePackageFaults`）
 - **作用域状态、计时器与扩展动作**：`QuaEngine` 实例提供 `defineScope` / `getScopeState` / `getScopeValue` / `setScopeState` / `patchScopeState` / `appendScopeEntry` / `onScopeChange` / `getScopeDescriptors`、`timers`（`setTimeout`/`setInterval`/`clearByOwner`/`advance`）、`createScopedRandom`、`registerHostAction` / `requestHostAction`、`registerPackageApi` / `callPackageApi` 与 `registerLifecycleHooks`
 - **剧情节点、检查点与跳转**：`getStoryPoint`、`setStoryPoint`、`createCheckpoint`、`getCheckpoint`、`jumpTo`、`jumpToChoice`、`resolveStoryTarget`、`registerStoryTargetResolver`、`resolveStoryAssetRef`
-- **回退（Rollback）**：`getRollbackConfig`、`setRollbackConfig`、`getRollbackTargets`、`canRollback`、`canRollForward`、`rollback`、`rollForward`、`createRollbackAnchor`、`fixRollback`、`registerRollbackStore`、`unregisterRollbackStore`（`QuaEngine` 实例上还提供了 `engine.markRollbackBoundary()` 方法）
+- **回退（Rollback）**：`getRollbackConfig`、`setRollbackConfig`、`getRollbackTargets`、`canRollback`、`canRollForward`、`rollback`、`rollForward`、`createRollbackAnchor`、`markRollbackBoundary`、`fixRollback`、`registerRollbackStore`、`unregisterRollbackStore`
 - **对话、选项与流程控制**：`showDialogue`、`hideDialogue`、`showChoices`、`clearChoices`、`setDialogueOptions`、`getFlowControlState`、`resetFlowControlPolicy`、`startAuto`/`stopAuto`、`startSkip`/`stopSkip`、`startFastForward`/`stopFastForward`
 - **本地化与运行时访问器**：`getLocale`、`setLocale`、`ensureLocalePacks`、`translate`、`t`、`getAssets`、`getPipeline`、`getViewState`、`setLayoutProjection`、`setRendererOptions`、`getPluginProjection`、`setPluginProjection`、`waitFor`、`reportError`
 
@@ -340,7 +331,7 @@ const currentState = store.getState()
 import { initEngine, loadScene } from '@quajs/engine'
 
 try {
-  await initEngine()
+  await initEngine({ assets: { adapter } })
   await loadScene(myScene)
 }
 catch (error) {
@@ -355,7 +346,7 @@ catch (error) {
 - `Scene`：场景配置对象
 - `GameStep`：单条对话或游戏执行步骤
 - `ViewPluginProjectionMap`：由插件持有的视图投影映射表
-- `Audio` 行为：使用 `@quajs/plugin-audio` 与 `setPluginProjection('audio', ...)`
+- `Audio` 行为：使用 `@quajs/plugin-audio`
 - `Story graph` 行为：使用 `@quajs/plugin-story-graph`
 - `Inventory` 行为：使用 `@quajs/plugin-inventory`
 - `UI Surface` 行为：使用 `@quajs/plugin-ui-surface` 与 QuaUI TSX/QSS 表面投影

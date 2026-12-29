@@ -59,9 +59,9 @@ export class MiniGameScene extends Scene {
   async run() {}
 
   async onRollback(ctx) {
-    // Redirect rollback to the anchor created before entering the minigame
+    // Redirect rollback to the story node reached before entering the minigame
     if (ctx.direction === 'rollback') {
-      return { mode: 'redirect', target: { anchorId: 'before-dice' } }
+      return { mode: 'redirect', target: { point: { sceneId: 'harbor', nodeId: 'before-dice' } } }
     }
     return 'default'
   }

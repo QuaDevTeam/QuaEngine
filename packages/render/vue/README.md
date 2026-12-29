@@ -31,7 +31,7 @@ This example shows the browser renderer talking through a pipeline while loading
 import type { QuaViewProjection } from '@quajs/render-core'
 import { createWebAssetRuntime } from '@quajs/assets-web'
 import { Pipeline } from '@quajs/pipeline'
-import { createFlowControlProjection } from '@quajs/render-core'
+import { createFlowControlProjection, createViewLayoutProjection } from '@quajs/render-core'
 import { QuaRenderer } from '@quajs/renderer-vue'
 import { createVisualNovelRendererPlugins } from '@quajs/renderer-vue/plugins/preset'
 import { createApp, h } from 'vue'
@@ -50,7 +50,7 @@ const assets = await createWebAssetRuntime({
   },
   initialBundles: ['main.qpk', 'shared.qpk'],
   onProgress: ({ bundleIndex, bundleCount, progress }) => {
-    bootProgress = (bundleIndex + progress) / bundleCount
+    bootProgress = (bundleIndex + (progress ?? 0)) / bundleCount
   },
 })
 
@@ -61,6 +61,7 @@ const pipeline = new Pipeline({
 })
 
 const initialView: QuaViewProjection = {
+  layout: createViewLayoutProjection(),
   characters: [],
   dialogue: { visible: false, text: '' },
   choices: [],
@@ -111,33 +112,11 @@ The Vue renderer asks `assets.getAsset('images', 'classroom.png')` or `assets.ge
 
 Vue feature subentries adapt the shared `@quajs/renderer-web/plugins/*` projection layers and add Vue component/composable ergonomics where needed.
 
-Available entries:
+Available subentries under `@quajs/renderer-vue`:
 
-- `@quajs/renderer-vue/plugins/achievement`
-- `@quajs/renderer-vue/plugins/audio`
-- `@quajs/renderer-vue/plugins/background`
-- `@quajs/renderer-vue/plugins/backlog`
-- `@quajs/renderer-vue/plugins/character`
-- `@quajs/renderer-vue/plugins/choices`
-- `@quajs/renderer-vue/plugins/core`
-- `@quajs/renderer-vue/plugins/dialogue`
-- `@quajs/renderer-vue/plugins/effects`
-- `@quajs/renderer-vue/plugins/fonts`
-- `@quajs/renderer-vue/plugins/gallery`
-- `@quajs/renderer-vue/plugins/input`
-- `@quajs/renderer-vue/plugins/shared`
-- `@quajs/renderer-vue/plugins/preset`
-- `@quajs/renderer-vue/plugins/scene`
-- `@quajs/renderer-vue/plugins/settings`
-- `@quajs/renderer-vue/plugins/sprite`
-- `@quajs/renderer-vue/plugins/ui`
-- `@quajs/renderer-vue/save-preview`
-
-`plugins/shared` exposes Vue renderer intent/overlay/animation helper functions, while `save-preview` re-exports the shared Web save slot preview cache/data-source types under the Vue package name. `QuaRenderer` installs Web save-preview capture automatically.
-
-The visual novel preset order is:
-
-`input`, `fonts`, `background`, `sprite`, `character`, `effects`, `dialogue`, `choices`, `audio`, `scene`, `ui`, `settings`, `backlog`, `gallery`, `achievement`.
+- `./plugins/core`, `./plugins/shared`, `./plugins/preset`: plugin contracts, Vue intent/overlay/animation helpers, and the visual-novel preset (`input`, `fonts`, `background`, `sprite`, `character`, `effects`, `dialogue`, `choices`, `audio`, `scene`, `ui`, `settings`, `backlog`, `gallery`, `achievement`).
+- `./plugins/<feature>`: `achievement`, `asset-loading`, `audio`, `background`, `backlog`, `character`, `choices`, `dialogue`, `effects`, `embed`, `fonts`, `gallery`, `input`, `live2d`, `scene`, `settings`, `spine`, `sprite`, `ui`.
+- `./save-preview`: re-exports the shared Web save-slot preview cache and data-source types under the Vue package name (`QuaRenderer` installs Web save-preview capture automatically).
 
 ## Input
 
@@ -203,6 +182,8 @@ The default form uses native browser controls with stable semantic hooks: `.qua-
 - `.qua-stage-subject` renders foreground subject content such as characters. Default character staging uses the resolved safe-area center, while explicit `x/y` remain logical stage coordinates and explicit percent fields remain percent-based authoring values.
 - `.qua-stage-plane` renders full-stage effects and transitions outside camera motion.
 - `.qua-stage-safe` renders dialogue, choices, backlog, and UI overlays inside `ResolvedStageLayout.safeArea`.
+- `.qua-stage-overlay` renders full-stage UI overlays and transitions above `.qua-stage-safe` without safe-area clamping.
+- `.qua-screen-plane` spans the outer viewport container outside the fitted logical stage.
 
 Default landscape layout adapts from 16:10 to 16:9. Default portrait layout uses a 9:19.5 phone reference and adapts from 9:21 to 9:16 so common mobile screens can fill without black bars.
 
@@ -245,12 +226,6 @@ const assets = await createViteDevAssetRuntime({
 
 The Vite plugin at `@quajs/vite-plugin` mounts the dev asset route and forwards file changes as `qua-assets:update`. `QuaRenderer` listens to the local `assets` runtime's `asset:changed` event, so changed images/audio reload without a browser refresh.
 
-## Audio Autoplay
-
-The Vue audio plugin delegates playback to `@quajs/renderer-web/audio`. It attempts WebAudio unlock automatically when `view.plugins.audio` contains a playing BGM, voice, SFX, or ambient projection. If the browser blocks autoplay, playback stays pending without emitting an engine audio error and resumes after the next configured user activation event.
-
-Use `createAudioRendererPlugin({ autoUnlock: false })` to disable the automatic attempt, or pass `unlockEvents` to customize the gesture events.
-
 In `vite.config.ts`:
 
 ```ts
@@ -271,6 +246,12 @@ export default defineConfig({
   ],
 })
 ```
+
+## Audio Autoplay
+
+The Vue audio plugin delegates playback to `@quajs/renderer-web/audio`. It attempts WebAudio unlock automatically when `view.plugins.audio` contains a playing BGM, voice, SFX, or ambient projection. If the browser blocks autoplay, playback stays pending without emitting an engine audio error and resumes after the next configured user activation event.
+
+Use `createAudioRendererPlugin({ autoUnlock: false })` to disable the automatic attempt, or pass `unlockEvents` to customize the gesture events.
 
 ## Manifest/Loose Asset Domain
 
@@ -386,4 +367,5 @@ The renderer does not auto-import visual CSS. Import optional styles explicitly:
 ```ts
 import '@quajs/renderer-vue/styles/base.scss'
 import '@quajs/renderer-vue/styles/default.scss'
+import '@quajs/renderer-vue/styles/story-tree.scss'
 ```

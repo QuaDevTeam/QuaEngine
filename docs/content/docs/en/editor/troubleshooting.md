@@ -6,9 +6,9 @@ order: 12
 
 ## Source startup fails
 
-Run `pnpm install --frozen-lockfile` followed by `pnpm dev:editor` from the repository root so editor dependencies, templates, and the local SDK build cleanly before launch. Launching a stale `dist` folder does not reflect current source.
+Confirm that git submodules are initialized and `pnpm install --frozen-lockfile` has completed in the repository root as well as `packages/quaui`, `packages/quaaudio`, and `packages/qualix` (see [Get the editor](/docs/en/editor/downloads#run-from-source) for the full command sequence), then run `pnpm dev:editor` from the root so editor dependencies, templates, and the local SDK build cleanly before launch. Launching a stale `dist` folder does not reflect current source.
 
-Verify that Node.js is 22.x (≥22.22.2) and pnpm is 12.30.1. On macOS, native embedding build errors usually point to missing Xcode Command Line Tools or the Electron Node-API headers named in the compiler output; running Native game previews also requires Rust/Cargo and system linkers.
+Verify that Node.js is ≥22.22.2 (`^22.22.2 || ^24.15.0 || >=26.0.0`; CI uses 22.x) and pnpm is 12.30.1. On macOS, native embedding build errors usually point to missing Xcode Command Line Tools or the Electron Node-API headers named in the compiler output; running Native game previews or Native builds additionally requires Rust/Cargo, system linkers, Python 3, CMake, and a staged Hermes AOT SDK (`python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot` or `QUA_HERMES_AOT_SDK_DIR`).
 
 ## Installation or downloads stall
 
@@ -22,7 +22,7 @@ Look for disk conflicts, external file deletion, moved paths, or permission issu
 
 | Symptom | Check |
 | --- | --- |
-| Cannot start | Project manifest, `dev:web`/`dev` or `dev:native` script, installed dependencies, and the first runtime error |
+| Cannot start | Project manifest, `dev:web`/`dev` or `dev:native` script, installed dependencies (plus a staged Hermes AOT SDK for Native), and the first error in Debug Console |
 | Native unsupported | Native embedding is macOS-only; Windows and Linux do not fall back to image streaming |
 | To Cursor unavailable | `.qs` compile errors, cursor position, `editor-core/runtime` wiring, and registered script factories |
 | Wrong variables or earlier state | Seeking replays the current file from its development baseline rather than inferring choices from earlier chapters |
@@ -35,6 +35,12 @@ Look for disk conflicts, external file deletion, moved paths, or permission issu
 Character recognition relies on the saved static project index, so dynamically registered characters or complex runtime factories may not be indexed. Also note that renaming character or asset IDs does not automatically rewrite story references.
 
 For animations, click Apply to Source (**应用到源文件**) and then save normally. If there is no static `@PlayAnimation` call for that animation, select a scene manually; choices encountered during seeking must be clicked in the preview. Visual drafts stay in the panel while you resolve any source revision conflicts.
+
+## Voice Studio and audio effects
+
+Previewing and batch-processing effects in Recording Effects (**录音音效**) requires `ffmpeg` on your system `PATH`. After creating or editing rules in `audio.effects.yaml`, save the file to disk before running Process All Recordings (**处理全部录音**); an unsaved empty draft counts as unconfigured.
+
+In Spatial Soundfield / HRTF (**空间声场 / HRTF**), `AudioPlugin` rooms whose parameters are computed dynamically at runtime appear by name for script insertion only and cannot be auditioned in the panel. If Pending Updates (**待更新**) reports duplicate `@LineId` entries, make each base line ID unique across the project before pinning replacement takes or exporting a chapter bank.
 
 ## Plugins, writing, and builds
 

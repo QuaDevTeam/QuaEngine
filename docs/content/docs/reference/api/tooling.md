@@ -1,6 +1,6 @@
 ---
 title: "编译、打包与工具链 API"
-description: "@quajs/script-compiler、@quajs/quack、@quajs/generative、@quajs/vite-plugin、@quajs/project-inspector、@quajs/language-server、create-qua-game 与工具库参考。"
+description: "@quajs/script-compiler、@quajs/quack、@quajs/audio-effects、@quajs/generative、@quajs/vite-plugin、@quajs/project-inspector、@quajs/language-server、create-qua-game 与工具库参考。"
 order: 5
 ---
 
@@ -56,7 +56,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 | `QuackBundler` | `bundle(manifestName?)`、`bundleWorkspace(bundleName?)`、`bundleWorkspaceBundle(def, wsConfig)`、`getConfig()`、`addPlugin(plugin)`、`removePlugin(name)` |
 | `QPKBundler` / `ZipBundler` / `WorkspaceManager` / `PatchGenerator` / `VersionManager` | QPK 二进制封包、ZIP 封包、多包工作区管理、增量差分补丁生成与版本对比 |
 | `buildLocalePack(options)` | 构建独立语言包 Runtime QPK |
-| 原始录音音效 | `processAudioEffects`、`processAudioFile`、`defineAudioProcessor`、`AUDIO_EFFECT_PRESETS`；CLI `quack audio process` 与 `quack audio effects`（[使用说明](/docs/reference/quack#为原始录音添加音效)） |
+| 原始录音音效 | `processAudioEffects`、`processAudioFile`、`defineAudioProcessor`、`AUDIO_EFFECTS_CONFIG_FILE`；CLI `quack audio process` 与 `quack audio effects`（[使用说明](/docs/reference/quack#为原始录音添加音效)） |
 | 媒体与分析工具 | `AssetDetector`、`MediaMetadataExtractor`、`MetadataGenerator`、`EncryptionManager`、`PluginManager` |
 | QPK 签名、内存构建与 Host SDK | `readQpkBundle`、`readQpkSummary`、`readQpkBuffer`、`readQpkBufferSummary`、`buildRuntimePackageBuffer`、`validateRuntimePackage`、`buildHostSdkArtifact`、`generateP384KeyPair`、`signQpkFile`、`verifyQpkFile`、`verifyQpkBuffer`、`signRuntimePackageManifest`、`verifyRuntimePackageSignature`、`QUA_RUNTIME_SIGNATURE_ALGORITHM`（`ecdsa-p384-sha384`）、`createRuntimePackageSignaturePayload`、`stripRuntimePackageSignature`、`canonicalJson`、`base64UrlEncode` / `base64UrlDecode`、`readKeyFile` |
 
@@ -68,9 +68,17 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 
 ### 内置插件与 QPK 读取子路径
 
-- **`@quajs/quack/plugins`**：`QuackPlugin`、`EncryptionPlugin`、`AssetPipelinePlugin`、`BundleAnalyzerPlugin`、`ImageOptimizationPlugin`、`AESEncryptionPlugin`、`MultiLayerEncryptionPlugin`、`SimpleRotationPlugin`。
+- **`@quajs/quack/plugins`**：`QuackPlugin`、`EncryptionPlugin`、`AssetPipelinePlugin`、`BundleAnalyzerPlugin`、`ImageOptimizationPlugin`、`QuaAudioPlugin`、`QuaLixPlugin`、`packAudioAssetsIntoSolidBank`、`packVideoAssetsWithQuaLix`、`transcodeAudioBufferToQaa`、`transcodeVideoBufferToQlx`、`AESEncryptionPlugin`、`MultiLayerEncryptionPlugin`、`SimpleRotationPlugin`。
 - **`@quajs/quack/qpk-reader`**：`readQpkSummary`、`readQpkBundle`、`readQpkEntries`、`readQpkBuffer`、`readQpkBufferSummary`（供构建验证、检查器与内存管线无副作用读取 QPK 内容与头信息）。
-- **`@quajs/audio-effects`**：`AUDIO_EFFECT_PRESETS`、`AUDIO_LIVE_EFFECT_PRESETS`、`AUDIO_EFFECT_STEP_RANGES`、`normalizeAudioEffect()`、`normalizeAudioLiveEffect()` 与 `createAudioEffectsSchema()`（`audio.effects.yaml` 的 JSON Schema）。可在浏览器中运行，供编辑器实现补全与检查。子路径 `./processor` 导出 `createAudioEffectChain()`，即文件渲染与实时音轨共用的处理器。
+
+---
+
+## `@quajs/audio-effects`
+
+- **子路径导出**：`.`、`./processor`
+- **补充阅读**：[音频效果与预设 README](/docs/reference/audio-effects) · [Quack 原始录音音效](/docs/reference/quack#为原始录音添加音效)
+- **预设、校验与 JSON Schema（`.`）**：`AUDIO_EFFECT_PRESETS`、`AUDIO_LIVE_EFFECT_PRESETS`、`AUDIO_EFFECT_STEP_RANGES`、`normalizeAudioEffect(effect)`、`normalizeAudioLiveEffect(effect)`、`createAudioEffectsSchema()`（生成 `audio.effects.yaml` 的 JSON Schema，可在浏览器与编辑器中直接运行，用于配置补全与静态校验）。
+- **DSP 处理链（`./processor`）**：`createAudioEffectChain(steps, options?)`，为构建期录音离线渲染与运行时音轨实时音效提供同一套音频处理链。
 
 ---
 
@@ -80,7 +88,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 - **补充阅读**：[Generative ACP/MCP 生成服务 README](/docs/reference/generative) · [追加章节与 Runtime QPK](/docs/guides/runtime-packages)
 - 面向生成式 Runtime QPK 的标准化 **ACP + MCP** 编排、内存验证与跨版本迁移服务包，支持服务端与玩家侧零源码披露运行。
 - **核心导出**：
-  - **上下文提取与内存验证**：`extractGenerativeContext(options)`（支持 `disclosurePolicy: 'full' | 'player-safe'`）、`verifyDraftInMemory(draft, options?)`（5 阶段离线验证）、`validateUiSurfaceForWgpu(projection)`。
+  - **上下文提取与内存验证**：`extractGenerativeContext(engine, options?)`（支持 `disclosurePolicy: 'full' | 'player-safe'`）、`verifyDraftInMemory(draft, options?)`（5 阶段离线验证）、`validateUiSurfaceForWgpu(projection)`。
   - **ACP 客户端与工作区门禁**：`AcpJsonRpcClient`、`AcpResponseError`、`AcpTurnTimeoutError`、`createScopedWorkspaceFsGatekeeper(rootDir)`。
   - **MCP Server**：`QuaGenerativeMcpServer`、`QUA_MCP_TOOL_DEFINITIONS`（`qua_inspect_context`、`qua_validate_draft`、`qua_generate_asset`、`qua_finalize_package`）。
   - **签名器**：`createLocalDeviceP384Signer`（本地设备 P-384 签名）、`createRemoteAttestationSigner`（远程签名服务证明）。

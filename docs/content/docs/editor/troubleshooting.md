@@ -6,9 +6,9 @@ order: 12
 
 ## 源码启动失败
 
-请确认是从仓库根目录执行 `pnpm install --frozen-lockfile` 和 `pnpm dev:editor`。`dev:editor` 会预先构建编辑器依赖、项目模板和本地 SDK；直接拿某次旧的 `dist` 目录来启动，并不能反映当前源码的状态。
+请确认已初始化全部子模块，并在仓库根目录及 `packages/quaui`、`packages/quaaudio`、`packages/qualix` 三个子模块中执行完 `pnpm install --frozen-lockfile`（完整命令见[获取编辑器](/docs/editor/downloads#当前从源码启动)），再运行 `pnpm dev:editor`。`dev:editor` 会预先构建编辑器依赖、项目模板和本地 SDK；直接拿某次旧的 `dist` 目录来启动，并不能反映当前源码的状态。
 
-核对本机版本是否为 Node.js 22.x（≥22.22.2） 与 pnpm 12.30.1。macOS 上如果编译嵌入层报错，检查一下 Xcode Command Line Tools 以及报错中提示缺少的 Electron Node-API 头文件；只有需要运行 Native 游戏预览时，才额外要求安装 Rust/Cargo 和系统链接器。
+核对本机版本是否为 Node.js ≥22.22.2（`^22.22.2 || ^24.15.0 || >=26.0.0`，CI 使用 22.x）与 pnpm 12.30.1。macOS 上如果编译嵌入层报错，请检查 Xcode Command Line Tools 以及报错信息中提示缺少的 Electron Node-API 头文件；只有运行 Native 游戏预览或 Native 打包时，才额外要求安装 Rust/Cargo、系统链接器、Python 3、CMake 以及预先构建的 Hermes AOT SDK（`python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot` 或 `QUA_HERMES_AOT_SDK_DIR`）。
 
 ## 依赖安装或下载卡住
 
@@ -22,7 +22,7 @@ order: 12
 
 | 常见现象 | 排查方向 |
 | --- | --- |
-| 预览无法启动 | 检查项目根目录的 `qua.project.*`、`dev:web`/`dev` 或 `dev:native` 脚本、依赖是否装齐，以及终端第一条报错 |
+| 预览无法启动 | 检查项目根目录的 `qua.project.*`、`dev:web`/`dev` 或 `dev:native` 脚本、依赖是否装齐（Native 还需已构建 Hermes AOT SDK），以及调试控制台的第一条报错 |
 | 提示 Native 不支持 | 原生图层内嵌目前仅支持 macOS；Windows 和 Linux 暂未接入且不做截图转发回退 |
 | 「到光标」按钮不可用 | 检查 `.qs` 是否有静态编译错误、光标位置是否在当前源文件内，以及项目是否接入了 `editor-core/runtime` 和脚本工厂 |
 | 变量或前几章状态不对 | 源码定位只从开发基线重放当前单个文件，不会自动推演前面章节做过的选择 |
@@ -35,6 +35,12 @@ order: 12
 角色浏览器读取的是已保存文件的静态索引，运行期动态注册的角色或复杂工厂函数可能无法静态解析；另外，修改角色或资源 ID 后不会自动改写剧本里的引用。
 
 使用动画编辑器时，改完关键帧记得先点「应用到源文件」，再按保存。如果剧本里没有静态的 `@PlayAnimation` 调用，需要手动选择预览场景；遇到分支选项时必须在画面里点选才能继续。遇到源码版本冲突时，面板会保留你未应用的视觉草稿，解决完冲突后再重新应用即可。
+
+## 配音导演台与录音音效异常
+
+「录音音效」的试听与批处理依赖系统 `PATH` 中存在可用的 `ffmpeg`；新建或修改 `audio.effects.yaml` 规则草稿后，必须先按保存落盘，才能执行「处理全部录音」（未保存的空文件草稿会被视作尚无配置）。
+
+在「空间声场 / HRTF」里，如果 `AudioPlugin` 的 `rooms` 包含游戏运行时才动态计算的参数，面板只会列出房间名称供写入剧本，不支持在编辑器内直接试听。另外，如果「待更新」提示 `@LineId` 重复，请先让全项目内的基础台词编号保持唯一，再执行重录定稿或章节导出。
 
 ## 插件、写作与生产打包
 

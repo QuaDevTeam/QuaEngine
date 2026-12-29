@@ -35,7 +35,7 @@ pnpm docs:dev
 
 ## 分享卡片与 SEO
 
-每页自动生成 1200×630 PNG，包含页面标题、描述、路径、对应语言的角标以及 QuaEngine 的 樱花剧本册标志。模板位于 `docs/scripts/social-template.html`，生成逻辑在 `docs/scripts/social-images.mjs`；正文可通过 frontmatter `image` 覆盖默认图片，并同时设置 `imageAlt`、`imageWidth`、`imageHeight`、`imageType`。自动图片写入被 Git 忽略的 `docs/static/og`，不修改原始 Markdown。
+每页自动生成 1200×630 PNG，包含页面标题、描述、路径、对应语言的角标以及 QuaEngine 的樱花剧本册标志。模板位于 `docs/scripts/social-template.html`，生成逻辑在 `docs/scripts/social-images.mjs`；正文可通过 frontmatter `image` 覆盖默认图片，并同时设置 `imageAlt`、`imageWidth`、`imageHeight`、`imageType`。自动生成的分享卡片写入被 Git 忽略的 `docs/static/og` 目录，不会修改原始 Markdown。
 
 站点配置维护发布者、组织身份与品牌图标；svedocs 统一输出 canonical、`zh-CN`/`en` 语言标记与互指 `hreflang`、`og:locale`、OG/Twitter 元信息、页面与面包屑结构化数据、`sitemap.xml` 与 `robots.txt`。首页的 `seoTitle` 可独立于视觉标题。错误页输出 `noindex, follow`，不进入 sitemap。
 
@@ -53,7 +53,7 @@ pnpm --dir docs test:sidebar
 pnpm --dir docs test:editor
 ```
 
-`pnpm docs:check` 依次执行内容准备、`svelte-kit sync`、`svelte-check` 与 `svedocs check --strict`（校验资源引用与 `checks.translations: true` 双语完整性；当前工作区使用 **svedocs 0.5.0** 与 **SvelteKit 3**）。内容准备生成 PNG 分享卡片时需要 Chrome 或 Playwright Chromium，可用 `CHROME_PATH` 指定浏览器路径；首次生成后按模板、文案与素材哈希复用图片。Linux CI 使用 `playwright install --with-deps chromium` 安装浏览器及中文字体依赖。浏览器冒烟测试要求 `preview` 服务已启动。
+`pnpm docs:check` 依次执行内容准备、`svelte-kit sync`、`svelte-check` 与 `svedocs check --strict`（校验资源引用与 `checks.translations: true` 双语完整性；当前工作区使用 **svedocs 0.5.0** 与 **SvelteKit 3**）。内容准备生成 PNG 分享卡片时需要 Chrome 或 Playwright Chromium，可用 `CHROME_PATH` 指定浏览器路径；首次生成后按模板、文案与素材哈希复用图片。Linux CI 使用 `playwright install --with-deps chromium` 安装浏览器及中文字体依赖。浏览器冒烟测试默认连接 `preview` 服务（`http://127.0.0.1:4173`）；每次重新执行 `docs:build` 后请重启预览进程，确保客户端清单与最新静态产物一致。
 
 ## 使用 Wrangler 部署
 

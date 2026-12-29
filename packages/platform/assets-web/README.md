@@ -23,6 +23,8 @@ The default IndexedDB cache schema is 3. Its multi-entry `lookupKeys` index reso
 
 Object URL ownership belongs to consumers. Official Web/framework renderers use the shared `WebAssetUrlHandle` lifecycle, bounded read concurrency and idle URL budget in `@quajs/renderer-web`. Custom callers of `createObjectURL` must revoke their URLs when unused. `revokeObjectURL` does not guarantee immediate browser image/GPU reclamation.
 
-Initial QPK download and parsing still materialize the complete archive. For content exceeding the project's startup memory allowance, split it into Quack-built packages and mount/unmount through engine APIs; this adapter does not implement streaming/range QPK parsing.
+Initial QPK download and parsing still materialize the complete archive. QPK bundles compressed with LZMA are decompressed automatically in the browser via `lzma-web`. For content exceeding the project's startup memory allowance, split it into Quack-built packages and mount/unmount through engine APIs; this adapter does not implement streaming/range QPK parsing.
+
+For local Vite development, `createViteDevAssetRuntime`, `createDevVfsProvider`, and `DevVfsAssetProvider` load loose project assets and subscribe to HMR updates, while `@quajs/assets-web/vite` exports the dev VFS manifest and server middleware helpers used by `@quajs/vite-plugin`.
 
 Validation: package tests (including fake-indexeddb), typecheck and build; then actual browser/QPK scene switching and media decoding.

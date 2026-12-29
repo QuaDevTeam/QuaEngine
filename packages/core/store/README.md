@@ -5,7 +5,7 @@ TypeScript-first state management library with pluggable storage backends and mi
 ## Features
 
 - **Redux-like Architecture**: State, mutations, actions, and getters in modular stores
-- **Pluggable Storage Backends**: Ships with an in-memory backend and accepts platform adapters such as `@quajs/store-web`, `@quajs/store-node`, `@quajs/store-cocos`, or custom implementations
+- **Pluggable Storage Backends**: Ships with an in-memory backend and accepts platform adapters such as `@quajs/store-web`, `@quajs/store-node`, `@quajs/store-cocos`, `@quajs/store-native`, or custom implementations
 - **Middleware System**: Hooks for encryption, compression, logging, and validation
 - **Snapshot System**: Save and restore single, scoped, or full-application store snapshots
 - **TypeScript-First**: Typed state, mutations, and serialization hooks
@@ -61,7 +61,7 @@ const gameStore = createStore({
 // Use the store
 gameStore.commit('setPlayerName', 'Alice')
 await gameStore.dispatch('startNewGame', 'Bob')
-const playerInfo = gameStore.getters.playerInfo // "Bob - Level 1"
+const playerInfo = gameStore.getters.playerInfo // "Bob - Level 2"
 ```
 
 ## Storage Backends
@@ -149,7 +149,7 @@ import {
 } from '@quajs/store'
 
 class FileSystemBackend implements StorageBackend {
-  constructor(private basePath: string) {}
+  constructor(private options: { basePath: string }) {}
 
   async saveSnapshot(snapshot: QuaSnapshot): Promise<void> {
     // Implement file system storage
@@ -316,11 +316,20 @@ configureStorage({
 ## Multiple Store Management
 
 ```typescript
-import { commit, dispatch, useStore } from '@quajs/store'
+import { commit, createStore, dispatch, useStore } from '@quajs/store'
 
 // Create multiple stores
-const userStore = createStore({ name: 'user', state: { name: '' } })
-const gameStore = createStore({ name: 'game', state: { level: 1 } })
+const userStore = createStore({
+  name: 'user',
+  state: { name: '' },
+  mutations: { setName: (state, name: string) => { state.name = name } },
+  actions: { async login({ commit }, payload: { username: string }) { commit('setName', payload.username) } },
+})
+const gameStore = createStore({
+  name: 'game',
+  state: { level: 1 },
+  mutations: { levelUp: (state) => { state.level += 1 } },
+})
 
 // Access stores by name
 const store = useStore('user')
@@ -341,21 +350,50 @@ commit('game/levelUp')
 - `dispatch(action, payload)` - Dispatch cross-store actions
 - `commit(mutation, payload)` - Commit cross-store mutations
 - `snapshot(options)` - Snapshot one, selected, or all stores
+- `snapshotStore(storeName, id?)` - Snapshot a single named store
+- `snapshotStores(storeNames, id?)` - Snapshot a selected list of named stores
+- `snapshotAll(id?)` - Snapshot all registered stores
 - `restore(snapshotId, options?)` - Restore one, selected, or all stores
+- `restoreStore(storeName, snapshotId, options?)` - Restore a single named store
+- `restoreStores(snapshotId, options?)` - Restore selected stores from a scoped snapshot
+- `restoreAll(snapshotId, options?)` - Restore all registered stores
+- `jsonStateSerializer` - Default JSON-clone state serializer
+- `assertStateSerializer(serializer)` - Validate that a custom serializer implements `serialize` and `deserialize`
 
-### Store Methods
+### Store Methods (`QuaStore`)
 
+- `store.getState()` - Return the store's current state
+- `store.replaceState(nextState)` - Replace the store's state object directly
 - `store.commit(mutation, payload)` - Commit a mutation
 - `store.dispatch(action, payload)` - Dispatch an action
 - `store.snapshot(id?)` - Create a snapshot
 - `store.restore(snapshotId, options?)` - Restore from snapshot
 - `store.restoreIfExists(snapshotId, options?)` - Restore from snapshot, or return `false` when nothing was saved. Throws when the snapshot exists but cannot be read
+- `store.deleteSnapshot(snapshotId)` - Delete a snapshot for this store
+- `store.saveToSlot(input)` - Persist state, metadata, and optional preview to a game save slot
+- `store.patchSlotPreview(slotId, patch)` - Attach or update preview metadata/image on an existing save slot
+- `store.loadFromSlot(slotId, options?)` - Restore state from a game save slot
+- `store.deleteSlot(slotId)` - Delete a save slot and its associated preview record
+- `store.listSlots()` - List persisted save slot index records
+- `store.getSlot(slotId)` - Read a save slot record by ID
+- `store.getSlotPreview(slotId, options?)` - Read a save slot preview record
+- `store.getSlotPreviews(slotIds, options?)` - Read preview records for multiple save slots
+- `store.hasSlot(slotId)` - Check whether a save slot exists
 - `store.exportSaveData({ includeSnapshot? })` - Export state and snapshots. `includeSnapshot(id)` leaves out snapshots the save does not need
+- `store.importSaveData(data, options?)` - Import previously exported state and snapshots
 - `store.reset()` - Reset to initial state
 
 ### QuaStoreManager Methods
 
 - `QuaStoreManager.createStore(options)` - Create and register a store
+- `QuaStoreManager.register(name, store)` - Register an existing store instance
+- `QuaStoreManager.unregister(name)` - Unregister a store by name
+- `QuaStoreManager.getStore(name)` - Get a registered store by name
+- `QuaStoreManager.listStores()` - List registered store names
+- `QuaStoreManager.hasStore(name)` - Check whether a store name is registered
+- `QuaStoreManager.getStoreCount()` - Return the number of registered stores
+- `QuaStoreManager.resetStore(name)` - Reset one named store to its initial state
+- `QuaStoreManager.resetAllStores()` - Reset all registered stores to their initial state
 - `QuaStoreManager.snapshotStore(storeName, id?)` - Snapshot one store
 - `QuaStoreManager.snapshotStores(storeNames, id?)` - Snapshot selected stores
 - `QuaStoreManager.snapshotAll(id?)` - Snapshot all stores
@@ -364,23 +402,30 @@ commit('game/levelUp')
 - `QuaStoreManager.restoreStores(snapshotId, options?)` - Restore selected stores from a scoped snapshot
 - `QuaStoreManager.restoreAll(snapshotId, options?)` - Restore all stores
 - `QuaStoreManager.restore(snapshotId, options?)` - Restore by explicit scope or auto-detect scoped snapshots
+- `QuaStoreManager.getSnapshot(id)` - Read a raw snapshot record by ID
 - `QuaStoreManager.listSnapshots(storeName?)` - List snapshots
 - `QuaStoreManager.deleteSnapshot(id)` - Delete a snapshot
 - `QuaStoreManager.clearSnapshots(storeName?)` - Clear snapshots
+- `QuaStoreManager.clearAllSnapshots()` - Clear snapshots across all stores
 
 ## Storage Backends
 
-### Included Backends
+### Official Backends
 
 - **MemoryBackend** - In-memory storage, included in `@quajs/store`
 - **IndexedDBBackend** - Browser persistence, provided by `@quajs/store-web`
 - **QuastoreFileBackend** - Encrypted binary `.quastore` file persistence, provided by `@quajs/store-node`
+- **CocosStorageBackend** - Cocos Creator persistence, provided by `@quajs/store-cocos`
+- **NativeStorageBackend** - Rust/Hermes Native file persistence, provided by `@quajs/store-native`
+- **SceneHostStorageBackend** - Godot and Unity scene-host persistence, provided by `@quajs/scene-runtime/store`
 
 ### Backend Interface
 
 ```typescript
 interface StorageBackend {
+  readonly storageInfo?: { driver: string, persistence: 'session' | 'persistent' | 'host-defined', namespace?: string }
   init?: (options?: any) => Promise<void> | void
+  transaction?: <T>(mode: 'readonly' | 'readwrite', action: () => Promise<T>) => Promise<T>
   saveSnapshot: (snapshot: QuaSnapshot) => Promise<void>
   getSnapshot: (id: string) => Promise<QuaSnapshot | undefined>
   deleteSnapshot: (id: string) => Promise<void>
@@ -448,7 +493,7 @@ const typedStore = createStore({
 
 - **Browser**: Use `@quajs/store-web` for IndexedDB persistence or inject a custom browser backend
 - **Node.js**: Use `@quajs/store-node` for encrypted `.quastore` files or inject a custom backend
-- **Electron/Tauri**: Works with any backend, ideal for desktop apps
+- **Embedded Game Runtimes**: Hermes, QuickJS, and Creator JSB via `@quajs/store-native`, `@quajs/scene-runtime/store`, and `@quajs/store-cocos`
 
 ## Error Handling
 

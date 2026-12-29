@@ -1,6 +1,6 @@
 # Production project builds
 
-The editor's application dropdown provides **文件 → 生产打包…**, also available in the macOS global File menu and through **⌘/Ctrl Shift B**. The panel saves open documents through the editor, stops preview, streams bounded logs, supports cancellation, and reveals successful output. The host rejects dirty documents and concurrent project operations. Build failures do not replace an existing native release.
+The editor's application dropdown provides **File → Production Build…** (**文件 → 生产打包…**), also available in the macOS global File menu and through **⌘/Ctrl Shift B**. The panel saves open documents through the editor, stops preview, streams bounded logs, supports cancellation, and reveals successful output. The host rejects dirty documents and concurrent project operations. Build failures do not replace an existing native release.
 
 The editor shows actual target-specific stages, per-stage elapsed time and resource-bundle counts. A stage completes only after its operation succeeds. Unconfigured notarization is marked skipped; failures and cancellation retain the active step. Closing the panel keeps the build running, and reopening restores its progress. Human logs are available in a disclosure and expand on failure. Programmatic callers use `onProgress`; the editor consumes versioned NDJSON through `--progress-fd 3`, separate from stdout/stderr.
 

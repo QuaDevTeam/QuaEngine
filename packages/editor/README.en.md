@@ -6,22 +6,25 @@ Standalone Electron authoring workspace for QuaEngine Web / Native development. 
 
 ## Source setup and project creation
 
-Use Node.js 22.x (≥22.22.2) and pnpm 12.30.1 from the repository root:
+Use Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (CI uses 22.x) and pnpm `12.30.1` from a checkout initialized with submodules:
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm --dir packages/quaui install --frozen-lockfile
+pnpm --dir packages/quaaudio install --frozen-lockfile
+pnpm --dir packages/qualix install --frozen-lockfile
 pnpm dev:editor
 ```
 
-The command builds editor dependencies, templates, SDK, and the writing tool before launch. macOS source builds require Xcode Command Line Tools and the Electron Node-API headers identified by build errors. Native preview additionally requires Rust/Cargo and system linking tools.
+The command builds editor dependencies, templates, the portable SDK, and Novel Writer before launch. macOS source builds of the editor require Xcode Command Line Tools and the Electron Node-API headers named in compiler errors. Running Native game previews or Native builds additionally requires Rust/Cargo, system linkers, Python 3, CMake, and a staged Hermes AOT SDK (`python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot`, or `QUA_HERMES_AOT_SDK_DIR` outside the repository checkout).
 
-File → New Project (**文件 → 新建项目**) creates a normal Vue/QuaScript game or runtime/devtools plugin package in a newly reserved child directory. Templates include source/configuration and local SDK archives under `vendor/quajs`; new projects are portable outside the checkout. Plugin projects use build operations rather than game preview.
+File → New Project (**文件 → 新建项目**) creates a normal Vue/QuaScript game or runtime/devtools plugin package in a newly reserved child directory. Templates include source/configuration and local SDK archives under `vendor/quajs`; new projects are portable outside the checkout. Plugin projects use build operations rather than game preview. When no project is open, the welcome view and command palette list Recent Projects (**最近的项目**) for quick reopening.
 
 Project opening/preview checks dependencies and managed tools, showing progress, cancellation, and retry. Missing Node/npm/pnpm/Rust tools download into the editor profile's `runtimes`, using official SHA-256 checks. Installation does not modify global shell configuration. System SDKs/linkers still need platform setup.
 
 ## Licensing and contribution
 
-First-party code under `packages/editor/`, including core, UI, Electron, character/animation tools, and Novel Writer, uses [MPL-2.0](LICENSE). Other engine packages use their declared licenses. This is directory-specific coverage rather than a choice of MPL or Apache for IDE source.
+First-party code under `packages/editor/`—including all eight workspace packages (`core`, `controls`, `ui`, `electron`, `character`, `animation`, `voice-studio`, and `novel-writer`) plus standalone `release` tooling—uses [MPL-2.0](LICENSE). Other engine packages use their declared licenses. This is directory-specific coverage rather than a choice of MPL or Apache for IDE source.
 
 Commercial use and forks are allowed. Distributed covered files/modifications must remain available as source under MPL, with notices and corresponding-source instructions preserved. Upstream contribution is welcome, not mandatory. See [CONTRIBUTING](CONTRIBUTING.md), [NOTICE](NOTICE), and the repository [LEGAL](../../LEGAL.md). Editor-authored game content is not automatically covered by the editor's license; brand assets and Demo creative content have separate terms.
 
@@ -34,9 +37,9 @@ pnpm --dir packages/editor/release install --frozen-lockfile
 pnpm --filter @quajs/editor-electron build:release
 ```
 
-Release settings include `QUA_EDITOR_CHANNEL`, `QUA_EDITOR_VERSION`, `QUA_EDITOR_TARGET`, and `QUA_EDITOR_ARCH`. Beta versions use prerelease suffixes. Full publication/signing configuration remains in the [release reference (Chinese)](release/README.md). [Get the editor](../../docs/content/docs/en/editor/downloads.md) describes actual artifact availability separately from configured workflows.
+Release settings include `QUA_EDITOR_CHANNEL`, `QUA_EDITOR_VERSION`, `QUA_EDITOR_TARGET`, and `QUA_EDITOR_ARCH`. Beta versions use prerelease suffixes. Manual `workflow_dispatch` runs on both `editor-release.yml` and `editor-components.yml` default to `dry_run: true`: `editor-release.yml` runs `build.mjs --dry-run` per target, inspects staged archives under `dist/release-staging/check`, and executes the macOS packaged update smoke without uploading artifacts or publishing a GitHub Release (channel manifests reject `verificationOnly` dry-run metadata), while `editor-components.yml` verifies both component archive hashes and merges compatible catalog history without writing a release. Full publication/signing configuration remains in the [release reference (Chinese)](release/README.md). [Get the editor](../../docs/content/docs/en/editor/downloads.md) describes actual artifact availability separately from configured workflows.
 
-Update checks run at startup/every six hours and from Help. HTTPS, size/hash, product/version/channel/platform/architecture, and compatibility validation precede staging. Explicit restart saves drafts and respects close guards. The helper retains the original user-data path and previous application; failed startup acknowledgement rolls back. Development Electron is never replaced by the updater.
+Update checks run at startup, every six hours, and from Help → Check for Editor Updates… (**帮助 → 检查编辑器更新…**). HTTPS, size/hash, product/version/channel/platform/architecture, and compatibility validation precede staging. Explicit restart saves drafts and respects close guards. The helper retains the original user-data path and previous application; failed startup acknowledgement rolls back. Development Electron is never replaced by the updater.
 
 macOS distribution requires Developer ID signing, notarization, stapling, and Gatekeeper verification in CI, including the final extracted archive. Windows is currently unsigned; Windows/Linux tests are deferred while builds and integrity checks remain enabled. Local packaging is not CI signing or live release evidence.
 
@@ -44,14 +47,15 @@ Main HTTP uses Chromium's system proxy handling. Owned child tools use the per-d
 
 ## Package responsibilities
 
-| Package                   | Responsibility                                                                                                |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `core`                    | Portable project/document contracts, preview sessions, cancellation/stop, optional game preview runtime       |
-| `ui`                      | Host-neutral Lit/SCSS workbench, Monaco, source drafts, docking, tools                                        |
-| `electron`                | Isolated preload, Node workers, revision-checked atomic saving, files, managed processes, Web/Native adapters |
-| `controls`                | Shared Lit controls, theme tokens, fields, and disclosures                                                    |
-| `character` / `animation` | Built-in authoring tools with guarded source application                                                      |
-| `novel-writer`            | Isolated Svelte writing app and lazy local service                                                            |
+| Package                                    | Responsibility                                                                                                    |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `core`                                     | Portable project/document contracts, preview sessions, cancellation/stop, optional game preview runtime           |
+| `controls`                                 | Shared Lit base, native form controls, theme tokens, fields, and disclosures                                      |
+| `ui`                                       | Host-neutral Lit/SCSS workbench, Monaco, source drafts, docking, tools                                            |
+| `electron`                                 | Isolated preload, Node workers, revision-checked atomic saving, files, managed processes, Web/Native adapters     |
+| `character` / `animation` / `voice-studio` | Built-in character, keyframe animation, and Voice Studio (takes, recording effects, spatial/HRTF) authoring tools |
+| `novel-writer`                             | Isolated SvelteKit writing app, lazy local service, and guarded QS adaptation                                     |
+| `release` (standalone)                     | Independent desktop release packaging, channel manifests, and component catalog tooling                           |
 
 CPU-intensive indexing, language analysis, and ESLint run in workers. Project diagnostics reuse project-inspector, language-server, and script-compiler, rather than evaluating arbitrary game code.
 
@@ -67,13 +71,13 @@ Bounded watching refreshes files, assets, story, targets, and diagnostics withou
 
 Explorer supports natural folder-first sorting, fuzzy filtering, keyboard navigation, create/rename/cut/copy/paste/trash, and internal moves. Paths update for open tabs, but imports/asset references do not. Copy reads disk. Filesystem undo, multi-selection, and external file-drop import are not implemented.
 
-Project search uses bundled ripgrep, saved indexed text, Rust regex, and include/exclude globs. Limits include 2 MB per file and 1000 matches. Assets Browser provides folder/type/name filtering, sorting, grid/list, bounded image previews, media playback, and copy/import. Image metadata is read from source headers, including EXIF orientation. Font/QPK/ZIP content previews and reference-aware asset renaming are not provided.
+Project search uses bundled ripgrep, saved indexed text, Rust regex, and include/exclude globs. Limits include 2 MB per file and 1000 matches. Assets Browser provides folder/type/name filtering (including `model` / **动态模型**), sorting, grid/list, bounded image previews, media playback, Live2D/Spine dynamic model metadata and atlas/texture inspection up to 64 MiB (`.model3.json`, `.moc3`, `.skel`, `.atlas`, and same-directory stem-paired `.json`), standalone double-click popout preview windows for media and models, and copy/import. Image metadata is read from source headers, including EXIF orientation. Font/QPK/ZIP content previews and reference-aware asset renaming are not provided.
 
 ## Workspace, forms, and themes
 
-Explorer/Search/Git/Story form a fixed left navigation area, not draggable dock views. Code, preview, tools, and plugin panels support split/merge/hide/reopen, keyboard alternatives, and locally persisted layout. The sidebar, bottom panel, and preview can each be hidden and return in place; any group can be maximized. `ui/src/app/commands.ts` registers every workbench command for shortcuts, the palette, native menus, and Settings. Quick open and the palette share one input (`>` for commands, `:` for lines). Moving views preserves Monaco, terminals, and plugin instances. Layout restoration does not restore old shell processes.
+Explorer/Search/Git/Story form a fixed left navigation area, not draggable dock views. Code, preview, tools, and plugin panels support split/merge/hide/reopen, keyboard alternatives, and locally persisted layout. The sidebar, bottom panel, and preview can each be hidden and return in place; any group can be maximized. Single-clicking a file in Explorer opens a reusable italic preview tab (pinned on double-click, edit, or context action, and configurable via the Preview tabs setting), while the titlebar back/forward arrows traverse visited files and cursor positions. `ui/src/app/commands.ts` registers every workbench command for shortcuts, the palette, native menus, and Settings. Quick open and the palette share one input (`>` for commands, `:` for lines). Moving views preserves Monaco, terminals, and plugin instances. Layout restoration does not restore old shell processes.
 
-Statement Properties (**语句属性**) is a separate bottom view that follows the source cursor. Old code/split/visual modes were removed. Forms edit current dialogue/speaker, literal/nested command fields, and supported background/audio/character actions. They update ordinary undoable Monaco drafts, never the renderer's game state. Complex expressions/arrays/choices use source editing; invalid syntax suspends forms.
+Statement Properties (**语句属性**) is a separate bottom view that follows the source cursor. Old code/split/visual modes were removed. Forms edit current dialogue/speaker, literal/nested command fields, and presets for scene navigation, `VideoBackground`, background/clear-background, voice/BGM/SFX/ambient, spatial audio/listener, rooms, live effects, and character staging. They update ordinary undoable Monaco drafts, never the renderer's game state. Complex expressions/arrays/choices use source editing; invalid syntax suspends forms.
 
 Settings support search, categories, modified-only filtering, item/all reset, fonts, indentation, formatting, terminal settings, density, motion, and layout. Qua/Graphite each have light/dark palettes with system mode. Monaco/xterm/plugin controls share semantic tokens while the game and Novel Writer retain their own themes. Apply changes to existing instances without discarding drafts or sessions.
 
@@ -116,15 +120,15 @@ Performance samples 5 times/second over 60 seconds and pauses when hidden. Web F
 
 Web Scene Debugging records executed dialogue/audio intent and supports stepping, automatic/manual reading, dialogue replay, and guarded source picking. Literal single-line dialogue editing creates normal drafts with undo/save. Source/version/project/session checks reject stale or unsupported edits. Interpolated/rich/multiline content navigates to source. Audio intent intervals are not decoded waveforms, and arbitrary timeline restoration is not available. The devtools entry is imported only for editor-enabled Vite serve; production builds must exclude tool code and source markers.
 
-**录音音效** in **配音导演台** adds effects to raw recordings with `quack audio process`. `packages/editor/electron/src/runtime/audio-effects.ts` runs the editor's Quack CLI in its own process, because `custom` and `command` steps execute project code; listing effects only reads the configuration. A preview renders into a temporary folder and returns bytes. Processing requires saved documents and never passes `--force`, so it cannot replace assets from elsewhere. Rules reach `audio.effects.yaml` through `applyEdit` as an undoable draft. The JSON Schema from `@quajs/audio-effects` drives completion and checks with the same limits as Quack.
+Recording Effects (**录音音效**) in Voice Studio (**配音导演台**) processes raw recordings through `quack audio process`. `packages/editor/electron/src/runtime/audio-effects.ts` runs the editor's bundled Quack CLI in a separate child process because `custom` and `command` steps execute project code, whereas listing effects only reads static configuration. Audition previews render into a temporary directory and return audio bytes. Batch processing requires saved documents and never passes `--force`, preventing it from overwriting assets outside the effects state ledger. Rules are written to `audio.effects.yaml` via `applyEdit` as undoable drafts, with completions and range checks driven by the `@quajs/audio-effects` JSON Schema.
 
-`packages/editor/voice-studio/src/indexing/audio-plugin.ts` reads `new AudioPlugin({ rooms, effects })` by syntax and never runs project code. Rooms that are computed at runtime are listed by name but cannot be previewed. The spatial preview and offline baking use the node helpers of `@quajs/renderer-web/audio`, so they sound like the Web game. Live effects are listed with the names of their parameters for Statement Properties; they are heard in the Web preview, and Scene Debugging shows their current values.
+`packages/editor/voice-studio/src/indexing/audio-plugin.ts` parses `new AudioPlugin({ rooms, effects })` statically without executing project code. Dynamically computed rooms are listed by name for script insertion but cannot be auditioned. Spatial Soundfield / HRTF (**空间声场 / HRTF**) previews and offline binaural baking reuse the `@quajs/renderer-web/audio` node helpers so they match Web gameplay playback. Live effects and their parameter names feed Statement Properties (**语句属性**), play back in Web preview, and report live parameter values in Scene Debugging (**场景调试**).
 
 ## Terminal, Git, and extensions
 
 The lazy xterm.js/node-pty terminal runs real shells in the project (home without a project), supports up to six sessions and configurable scrollback, and cleans managed children on project switch/shutdown. Detached daemons are outside cleanup guarantees. Terminal input is not a sandbox; sessions/output do not survive restart.
 
-Source Control can initialize a repository for a project without one. Git exposes staged/worktree/conflict groups, read-only diff tabs, staging, commits, and normal local branch switching. Keep Drafts retains revision guards; normal `git switch` refuses overwrites. No automatic stash, force checkout, push, or pull is provided. Diff tabs do not replace document tabs.
+Source Control can initialize a repository (`git init`) for a project without one and displays a changed-file count badge on its activity-bar icon. Git exposes staged/worktree/conflict groups, read-only diff tabs, staging, commits, and normal local branch switching. Keep Drafts retains revision guards; normal `git switch` refuses overwrites. No automatic stash, force checkout, push, or pull is provided. Diff tabs do not replace document tabs.
 
 The marketplace discovers explicit `quajs.extension` runtime/devtools capabilities and installs exact npm/pnpm versions with lifecycle scripts disabled. Devtools enablement does not wire a runtime into game bootstrap. Third-party code runs with user privileges; Registry screening is not a sandbox. See the [marketplace workflow](../../docs/content/docs/en/editor/marketplace.md), [character reference](character/README.md), and [animation reference](animation/README.md).
 
@@ -142,7 +146,7 @@ Identity/icons/signing/notarization belong in `qua.project.*`; credentials stay 
 
 Run `pnpm run test:editor:e2e` from the repository root to build the Editor and Demo dependencies and exercise the real Electron workbench, authoring plugins, desktop tools and Web previews. Each run records per-scenario status, duration and logs in `.codex-tmp/editor-e2e/run-*/`. The command finishes all selected scenarios and fails if any fail.
 
-Select groups with `pnpm run test:editor:e2e workbench authoring tools preview`. Install FFmpeg on PATH for the `authoring/voice-effects` recording, preview and processing checks. Run `pnpm run test:editor:e2e native` for the macOS Native preview and embedding scenarios with Rust and Xcode installed. Native window fullscreen and compositor capture require an unlocked desktop. To reuse an existing build, run `node packages/editor/electron/scripts/e2e.mjs <group>`. Archive installation and packaged update checks run in the Editor release workflow.
+Select groups with `pnpm run test:editor:e2e workbench authoring tools preview`. Install FFmpeg on PATH for the `authoring/voice-effects` recording, preview and processing checks. Run `pnpm run test:editor:e2e native` for the macOS Native preview and embedding scenarios after installing Rust and Xcode Command Line Tools and staging the Hermes AOT SDK (`python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot`). Native window fullscreen and compositor capture require an unlocked desktop. To reuse an existing build, run `node packages/editor/electron/scripts/e2e.mjs <group>`. Archive installation and packaged update checks run in the Editor release workflow.
 
 On macOS the `native` group reuses completed QuaLix encodes within a single run. Changes to the input bytes, file extension or encoder options trigger a fresh encode. Each reload still repacks its QPK. Production builds never use the test cache.
 
@@ -154,4 +158,4 @@ The `workbench/model-assets` scenario uses temporary metadata, binary headers an
 
 For documentation-only changes, check/build the independent docs workspace and exercise localized routes/search/navigation; rebuilding the editor is not required. Runtime changes need affected package tests/typechecks/builds and actual Electron smoke. Useful scripts under `packages/editor/electron/scripts/` include `settings-dock-smoke.mjs`, `theme-smoke.mjs`, `visual-authoring-smoke.mjs`, `scene-debugger-smoke.mjs`, `voice-effects-smoke.mjs` (needs `ffmpeg`), `preview-tools-smoke.mjs`, `terminal-smoke.mjs`, `marketplace-smoke.mjs`, and `packaged-update-smoke.mjs` (which requires an archive).
 
-Smoke artifacts use ignored `.codex-tmp/editor-*/` directories. A macOS development result is not Windows/Linux, Native visual parity, physical input coverage, provider quality, or CI signing/publication evidence. See the Chinese source reference for the complete script inventory and historical implementation details.
+Smoke artifacts use ignored `.codex-tmp/editor-*/` directories. A macOS development result is not Windows/Linux, Native visual parity, physical input coverage, provider quality, or CI signing/publication evidence. See [README.md](README.md) for the full smoke-script command list.

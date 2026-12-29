@@ -5,17 +5,19 @@ Logic-layer QuaUI TSX surface plugin for QuaEngine. It compiles TSX and QSS in t
 ## Installation and setup
 
 ```ts
-import { QuaEngine } from '@quajs/engine'
+import { QuaEngine, UiOverlayPlugin } from '@quajs/engine'
 import { UiSurfacePlugin } from '@quajs/plugin-ui-surface'
 
 const engine = new QuaEngine()
 const uiSurfaces = new UiSurfacePlugin()
 
-engine.use(uiSurfaces)
+// Register UiOverlayPlugin when opening modal surfaces (`hostMode: 'overlay'`),
+// so the engine creates a return checkpoint and hosts them on `@quajs/engine/ui-overlay-host`.
+engine.use(new UiOverlayPlugin()).use(uiSurfaces)
 await engine.init()
 ```
 
-The plugin ID is `ui-surface` (`UI_SURFACE_PLUGIN_ID`). Retrieve the instance with `engine.getPluginById<UiSurfacePlugin>(UI_SURFACE_PLUGIN_ID)`.
+The plugin ID is `ui-surface` (`UI_SURFACE_PLUGIN_ID`). Retrieve the instance with `engine.getPluginById<UiSurfacePlugin>(UI_SURFACE_PLUGIN_ID)`. For persistent HUDs, toasts, or floating panels that should overlay the running scene without entering the overlay host scene or taking a return checkpoint, set `hostMode: 'none'` (or `modal: false` / `slot: 'hud'`).
 
 ## Defining and opening surfaces
 
@@ -74,10 +76,10 @@ Every renderer breaks these lines with the same rules. The native renderer and t
 ```tsx
 <Scroll width={640} height={320}>
   <Table columns="auto 1fr 96px">
-    <TableRow style={{ position: 'sticky', top: 0, backgroundColor: '#1b2030' }}>
-      <TableCell header>Slot</TableCell>
-      <TableCell header>Scene</TableCell>
-      <TableCell header>Played</TableCell>
+    <TableRow header style={{ position: 'sticky', top: 0, backgroundColor: '#1b2030' }}>
+      <TableCell>Slot</TableCell>
+      <TableCell>Scene</TableCell>
+      <TableCell>Played</TableCell>
     </TableRow>
     {saves.map(save => (
       <TableRow id={`save-${save.id}`} onClick={() => load(save.id)}>
@@ -111,6 +113,16 @@ Rows take backgrounds, borders and clicks on every renderer. Give a sticky heade
 - Pointer events carry `metadata.stageX` and `metadata.stageY`, so a menu can open under the pointer.
 - The UI comes before the game's input bindings. A wheel turn, right click or press that a node used does not reach them, and Escape ends a drag before it means `ui:cancel`.
 - Outside the Web, a node with any pointer event, or one that can be dragged, also keeps a click on it from advancing the story.
+- For resizable pane splitters, configure `drag={{ axis: 'x', size: { value, min, max } }}` and read `metadata.size` in `onDrag` (table column headers have a built-in `onResize` + `resize` shorthand on `<TableCell>`). On touch screens, put drag props on a dedicated drag handle rather than an entire scrollable row or card so vertical scrolling and dragging do not compete.
+
+### Form controls and page transitions
+
+QuaUI form controls stay logic-owned across Web, Native, and scene hosts:
+
+- **`Slider`**: `onChange` fires continuously during pointer drag or keyboard stepping for live feedback, while `onCommit` fires once when the interaction ends (use `onCommit` for expensive persistence, preview sounds, or network work).
+- **`TextField`** and **`TextArea`**: project controlled `value` / `placeholder` state from the logic layer and report edits via `onChange` (`metadata.value`); single-line `TextField` also fires `onSubmit` on Enter (whereas Enter inserts a newline in `TextArea`).
+- **`Select`**: takes controlled `selectedIndex` and `options: [{ label, intent }]`; Web mounts a semantic `<select>`, while Native wgpu and scene hosts open QuaUI's transient `SelectPopup` dropdown (up to 8 visible rows, scrollable inside the safe area).
+- **Overlay `pageTransition`**: custom QUI feature-surface overlays (`UiFeatureSurfaceOverlay`) can attach `surface.pageTransition: { key, durationMs }` so Web QUI and Native wgpu crossfade page switches and smoothly reverse from the current opacity if `key` flips back mid-flight.
 
 ### Keyboard and controller focus
 

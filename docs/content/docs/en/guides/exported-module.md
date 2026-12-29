@@ -16,7 +16,7 @@ pnpm exec quack project build --target unity --embedded --all
 pnpm exec quack project build --target native --embedded --all # currently supported on the host macOS architecture
 ```
 
-Module export depends on `@quajs/plugin-embedded`, built alongside the core workspace (the repository `demo` already declares this workspace dependency); build public packages before exporting. Each command builds one target only and defaults to `dist/embedded/<target>`, or a custom destination via `--output <dedicated-dir>` and `--result-file <file>`. Failed or cancelled builds keep the previous valid output and refuse to overwrite authored project directories—**never point `--output` at your parent project**. The Native shared library currently builds on macOS only and uses its own embedded entry separate from the standalone app entry.
+Module export depends on `@quajs/plugin-embedded` (install the matching version in standalone npm projects; inside a QuaEngine monorepo checkout, build public packages first—the repository `demo` already declares this workspace dependency). For Godot and Unity, the `@quajs/godot-host` and `@quajs/unity-host` npm packages ship self-contained Rust runtime sources and `Cargo.lock` files under `dist/runtime`, so exporting requires no QuaEngine repository checkout. Each command builds one target only and defaults to `dist/embedded/<target>`, or a custom destination via `--output <dedicated-dir>` and `--result-file <file>`. Failed or cancelled builds keep the previous valid output and refuse to overwrite authored project directories—**never point `--output` at your parent project**. The Native shared library currently builds on macOS only and uses its own embedded entry separate from the standalone app entry.
 
 Every export directory includes `module.json` (target, identity, protocol version, entry points, and file hashes), `target-bundle-manifest.json`, compatibility metadata, and a standalone README. Exported modules exclude parent startup scenes, `Game` classes, and `ProjectSettings`. Native dynamic libraries for Godot and Unity match the build host's OS and CPU architecture; cross-platform distribution requires rebuilding and verifying on each target OS.
 
@@ -109,7 +109,7 @@ Merge the exported `project-files/` directory into your Godot parent project whi
 ```text
 addons/quaengine/                         # shared addon and host-built native library
 qua_modules/<ID>/module.tscn              # instantiable Control node
-qua_modules/<ID>/content/qua/             # bundled JS and static QPK
+qua_modules/<ID>/content/qua/             # compiled game program (runtime.hbc, or runtime.js under QuickJS) and static QPK
 qua_modules/<ID>/content/target-bundle-manifest.json
 ```
 
@@ -128,7 +128,7 @@ story.open_story("npc-42-attempt-1", {"questId": "npc-42"})
 
 Call all control methods on the main thread, and wait for `module_closed` before freeing the node or starting the next session. Calling `stop_module()` also drives cancellation settlement and resource cleanup. Because the shared addon lives at `res://addons/quaengine`, confirm matching engine versions before merging multiple story modules into one parent project so mismatched native libraries never overwrite one another.
 
-**Merge the exported `export-filter.txt` into your parent export preset's `include_filter`.** It lists the module's JS, QPK, and manifest paths—running in the Godot editor does not guarantee non-`.tres` files are packaged when exporting a Player. Keep your parent project's remaining export settings and install matching export templates. Internally, outcome signals dispatch outside the native tick loop, and `module_closed` emits only after native resources finish releasing.
+**Merge the exported `export-filter.txt` into your parent export preset's `include_filter`.** It lists the module's compiled game program (`runtime.hbc` or `runtime.js`), QPK, and manifest paths—running in the Godot editor does not guarantee non-`.tres` files are packaged when exporting a Player. Keep your parent project's remaining export settings and install matching export templates. Internally, outcome signals dispatch outside the native tick loop, and `module_closed` emits only after native resources finish releasing.
 
 ## Creator parent projects
 
@@ -178,7 +178,7 @@ Running `--target native --embedded` builds dynamic and static libraries for the
 
 ```yaml
 icons:
-  source: assets/images/icon.png # module identity metadata only; parent app keeps its own icon
+  source: assets/app/icon.png # module identity metadata only; parent app keeps its own icon
 targets:
   native:
     enabled: true
@@ -192,7 +192,7 @@ targets:
 
 Your source project must depend on a matching version set of `@quajs/assets-native`, `@quajs/store-native`, `@quajs/engine-native`, and `@quajs/plugin-embedded`. Return `engine`, `destroy`, and outcome hooks as shown above; passed `services` include native `host`, `assets`, `adapter`, `store`, `project`, `layout`, and `embedding`. `store` persists to disk by default. You may return a pure `projectNativeView(view)` function to customize native DTOs, or return `featureSurfaces` to use default projections. In either case, state stays in the engine and input stays on the pipeline.
 
-The export includes `lib/libquajs_native.dylib`, `lib/libquajs_native.a`, `include/qua_native.h`, `runtime.mjs`, `qua/`, `native-module.json`, and manifests. **Ship the complete output together and pin the expected SHA-256 of `module.json` in your parent app's build config.** Pass that expected hash when creating the handle so the library verifies the manifest and all files before startup (never read the expected hash from the same writable directory, which defeats independent verification). Also check the linked SDK version in your parent release pipeline.
+The export includes `lib/libquajs_native.dylib`, `lib/libquajs_native.a`, `include/qua_native.h`, `runtime.hbc`, `qua/`, `native-module.json`, and manifests. **Ship the complete output together and pin the expected SHA-256 of `module.json` in your parent app's build config.** Pass that expected hash when creating the handle so the library verifies the manifest and all files before startup (never read the expected hash from the same writable directory, which defeats independent verification). Also check the linked SDK version in your parent release pipeline.
 
 Follow the lifecycle sequence defined in the C header:
 

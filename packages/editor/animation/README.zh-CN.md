@@ -8,7 +8,7 @@
 
 1. 在编辑器里打开或切到已索引的 `*.animation.json` 文件，底部「动画」面板会自动弹出并加载对应时间轴；也可以直接在面板里点「新建动画」或手动打开文件。如果当前还有未应用的改动，切换动画前会要求你先显式放弃。
 2. 在「预览上下文」选择「自动关联」，面板会检索项目里匹配该动画 ID 的字面量 `@PlayAnimation` 调用，并用项目自己的 Web 渲染器加载背景、角色和对白。存在多处调用时可以下拉切换；「显示对话框」控制对白框显隐，「self 角色」决定 `self` 轨道绑定到哪位角色。如果没有现成调用，也可以直接选一个已索引角色做单独预览，或者切到「场景预览」手动选脚本和等待步骤。
-3. 为 `self` 或 `character:<id>` 添加数值轨道，可视化调整逻辑舞台下的 X/Y 坐标、等比缩放、旋转角度和透明度（预览时选中的测试图片仅保存在编辑器本地）。
+3. 为 `self`、`character:<id>`、`live2dInstance:<id>`、`spineInstance:<id>`、`audioTrack:<id>`、`audioBus:<id>` 或 `audioListener` 添加轨道，编辑角色逻辑舞台变换（`position.x`、`position.y`、`position.z`、`position.scale`、`position.rotation`）与 `opacity`、Live2D/Spine 实例变换（`x`、`y`、`scale`、`scaleX`、`scaleY`、`rotation`、`opacity`）与 `timeScale`、音频增益 `gainDb` 与空间坐标（`spatial.azimuthDeg`、`spatial.elevationDeg`、`spatial.distance`、`spatial.x`、`spatial.y`、`spatial.z`）以及听者朝向（`forward.x`、`forward.y`、`forward.z`），插值模式支持 `number`、`step` 和 `discrete`（独立角色预览时选中的测试图片仅保存在编辑器本地）。
 4. 拖动时间标尺、滑块或菱形关键帧即可编辑毫秒时间、属性值和缓动曲线。双击空白轨道可以按当前插值插入新关键帧；拖动默认按 10 ms 吸附，方向键每次微调 10 ms（按住 `Shift` 为 100 ms），输入框里则可以精确到具体毫秒。同一个轨道在相同时间点不允许存在重复关键帧。
 5. 配好延迟、播放倍速、循环次数、方向和 `fill` 模式后即可就地播放预览（在时间轴上手动拖动 scrub 时固定按编排时间显示，不受倍速等播放参数影响）。独立角色预览跑在隔离的 pipeline 和 Web DOM renderer 上；场景预览则复用项目现有的 Web 会话，通过开发预览协议下发临时暂停动画——两者都基于统一的逻辑舞台坐标做插值。
 6. 编排完成后点击「应用到源文件」，结果会先进入一份可撤销的 Monaco 源码草稿，再按 `Ctrl/Cmd+S` 正常保存。新建路径必须位于当前项目目录内、以 `.animation.json` 结尾且不能覆盖已有文件。遇到磁盘版本冲突或脏缓冲区时，动画草稿会继续保留在面板中；注意面板自己的视觉撤销栈与源码编辑器的撤销栈是分开的。
@@ -38,7 +38,7 @@ await animation.playAnimation(motion.id, {
 
 ## 当前范围与验证
 
-目前面板只支持编辑以绝对毫秒为时间轴的数值型角色轨道。遇到不支持的目标或属性、百分比时间、未知字段或不支持的插值方式时，面板会给出提示而不会强行改写源文件。现有的 TypeScript/QuaScript 动画定义、背景/音频/立绘图层轨道、骨骼动画以及在舞台上直接拖拽角色，目前还不在可视化面板的编辑范围内，这些内容请在源码里编辑。
+目前可视化面板覆盖上述角色、Live2D/Spine 实例与音频增益/空间/听者轨道，采用绝对毫秒关键帧并支持 `number`、`step` 与 `discrete` 插值。遇到不支持的目标或属性、百分比时间、未知字段或不支持的插值方式时，面板会给出提示而不会强行改写源文件。现有的 TypeScript/QuaScript 内联动画定义、`background` / `backgroundLayer` / `spriteLayer` 轨道以及在舞台上直接拖拽对象，仍不在可视化面板的编辑范围内，这些内容请在源码里编辑。
 
 ```sh
 pnpm --filter @quajs/editor-animation test

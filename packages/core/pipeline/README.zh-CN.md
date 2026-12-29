@@ -6,7 +6,7 @@
 
 - **事件总线架构**：连接逻辑层与渲染层的唯一通信通道
 - **Koa 风格中间件**：支持异步洋葱模型中间件链
-- **传输层系统**：支持可插拔的本地、WebSocket 或自定义事件传输实现
+- **传输层系统**：内置本地进程内传输层，并提供可插拔的 `PipelineTransport` 接口以对接 Worker、WebSocket 或原生宿主桥
 - **TypeScript 优先**：提供强类型的事件载荷与上下文对象
 - **跨平台**：支持浏览器、Node.js 及嵌入式 JS 运行时
 - **监听器管理**：支持通配符订阅和按事件类型注册监听器
@@ -202,6 +202,7 @@ const pipeline = new Pipeline(options)
 **中间件管理**
 
 - `addMiddleware(middleware: MiddlewareFunction | Middleware): this` - 添加中间件
+- `removeMiddleware(middleware: MiddlewareFunction | Middleware): this` - 移除指定的中间件
 - `clearMiddlewares(): this` - 清空所有中间件
 
 **插件管理**
@@ -264,6 +265,18 @@ interface PipelineTransportContext {
   getEventTypes: () => string[]
   getListenerCount: (type: string) => number
 }
+```
+
+### LocalPipelineTransport 类
+
+默认的进程内本地传输层（`name = 'local'`），将通过中间件的事件直接分发给当前 `Pipeline` 实例上已注册的监听器。
+
+```typescript
+import { LocalPipelineTransport, Pipeline } from '@quajs/pipeline'
+
+const pipeline = new Pipeline({
+  transport: new LocalPipelineTransport()
+})
 ```
 
 ## 示例
@@ -352,12 +365,13 @@ await pipeline.emit<GameActionPayload>('game:action', {
 })
 ```
 
-## 浏览器与 Node.js 支持
+## 运行环境兼容性
 
-管线同时支持两种运行环境：
+`@quajs/pipeline` 为纯平台中立实现，不依赖任何 DOM 或 Node.js 专有 API：
 
-- **浏览器**：完整支持 WebSocket，可与 DOM 事件集成
-- **Node.js**：通过 `ws` 库支持 WebSocket，可与进程事件集成
+- **浏览器与 Web Worker**：可直接使用默认的 `LocalPipelineTransport`，或接入自定义 `postMessage` / `WebSocket` 传输层
+- **Node.js**：可直接运行于构建工具、无头校验器与自动化测试
+- **嵌入式 JS 虚拟机**：无需修改即可运行在 Hermes、QuickJS 与 Cocos Creator JSB 运行时中
 
 ## 参与贡献
 

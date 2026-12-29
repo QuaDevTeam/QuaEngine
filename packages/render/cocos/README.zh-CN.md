@@ -15,7 +15,7 @@
 | 根入口                                                                                                              | `QuaCocosRendererController`、渲染器操作、投影、插件契约与视觉小说预设                  |
 | `./qui`                                                                                                             | 面向共享预编译 TSX/QSS 界面的 `createQuiCocosRendererPlugin({ surfaceKeys, features })` |
 | `./plugins/core`                                                                                                    | `defineCocosRendererPlugin` 与基于管线的插件接入                                        |
-| `./plugins/input`、`background`、`sprite`、`character`、`effects`、`fonts`、`dialogue`、`choices`、`audio`、`scene` | 可选的叙事投影功能，均位于 `./plugins/` 下                                              |
+| `./plugins/input`、`background`、`sprite`、`character`、`effects`、`fonts`、`dialogue`、`choices`、`audio`、`scene`、`embed`、`live2d`、`spine` | 可选的叙事与动态 2D/嵌入投影功能，均位于 `./plugins/` 下 |
 | `./plugins/ui`、`settings`、`backlog`、`gallery`、`achievement`、`save-preview`                                     | 可选的产品与功能投影，均位于 `./plugins/` 下                                            |
 | `./plugins/preset`                                                                                                  | 视觉小说投影组合                                                                        |
 
@@ -25,9 +25,9 @@ QUI 读取引擎持有并已解析的 UI 界面（surface），负责绘制文�
 
 变换、动画轨道与命中测试均使用逻辑舞台单位，直至由宿主映射到屏幕像素。固定比例舞台通过黑边适配容器，不改变创作坐标；舞台区域外的点击会被拒绝。
 
-资源解析会保留来自投影、立绘/UI 元数据、回看语音与功能资源的逻辑 ID 及 QPK 资源包来源信息。生成的项目通过 Quack 混合输出导入媒体资源，并将结构化内容保留在 QPK 资源包中。其仅静态运行时不会动态导入任意 JS 或渲染器插件。背景、角色与头像会在多次渲染之间保留节点，只有可能影响它们的资源变更才会触发重新加载；自定义视觉需遵循的规则见[场景渲染器](../scene/README.md)。
+资源解析会保留来自投影、立绘/UI 元数据、回看语音与功能资源的逻辑 ID 及 QPK 资源包来源信息。生成的项目通过 Quack 混合输出导入媒体资源，并将结构化内容保留在 QPK 资源包中。生成的运行时仅加载构建期静态产物，不会在运行期动态导入任意 JS 或渲染器插件。背景、角色与头像会在多次渲染之间保留节点，只有可能影响它们的资源变更才会触发重新加载；自定义视觉需遵循的规则见[场景渲染器](../scene/README.zh-CN.md)。
 
-Creator 3.8.8 具体运行时支持情况见 [`@quajs/cocos-host`](../../platform/cocos-host/README.md)。音频增益、EQ、定位/倍速以及原生视频依赖可选的宿主能力。通用宿主可能会告警、空操作或回退到预设封面图（poster）；这些回退行为不代表具备同等的媒体能力。全屏静音 SDR H.264 与数值型图像时间轴检查不能证明对任意视频合成、非静音音画同步、HDR 或骨骼/粒子动画的支持。SDK Web 视频位于 Canvas 下层，不包含在纯 GPU 截图范围内。
+Creator 3.8.8 具体运行时支持情况见 [`@quajs/cocos-host`](../../platform/cocos-host/README.zh-CN.md)。音频增益、EQ、定位/倍速以及原生视频依赖可选的宿主能力；3D/HRTF 空间定位在 WebAudio（`PannerNode`）与 macOS（`quajs_audio_hrtf`）上可用，而房间声学与实时音效不受支持，输出一次告警后按干声/原声播放。通用宿主可能会告警、空操作或回退到预设封面图（poster）；这些回退行为不代表具备同等的媒体能力。全屏静音 SDR H.264 与数值型图像时间轴检查不能证明对任意视频合成、非静音音画同步、HDR 或骨骼/粒子动画的支持。SDK Web 视频位于 Canvas 下层，不包含在纯 GPU 截图范围内。
 
 ## 验证
 

@@ -6,18 +6,18 @@ order: 7
 
 ## 当前基线声明
 
-下表依据仓库配置整理于 **2026-11-30**。这里的版本基线代表代码与生成器目前针对的宿主环境；实际能跑通多少平台，需要结合各自的运行记录来判断。本地安装了更新版本的第三方 SDK，并不自动意味着 QuaEngine 已经兼容该版本。
+下表依据仓库配置整理于 **2026-12-30**。这里的版本基线代表代码与生成器目前针对的宿主环境；实际能跑通多少平台，需要结合各自的运行记录来判断。本地安装了更新版本的第三方 SDK，并不自动意味着 QuaEngine 已经兼容该版本。
 
 | 环境 / 目标 | 版本要求或构建基线 | 当前验证边界 |
 | --- | --- | --- |
 | 源码工具链 | Node.js 22.x（≥22.22.2）、24.x（≥24.15.0）或 ≥26，pnpm **12.30.1** | CI 使用 Node 22。并行构建前，分别在根目录和 QuaUI、QuaAudio、QuaLix 子模块执行冻结安装 |
 | Web | Vite 8、TypeScript 6；Vue 3、React 19、Svelte 5 适配器 | 精确依赖版本见 lockfile；接入其他宿主框架版本需自测，SSR 仅在客户端挂载 |
 | Cocos | **Creator 3.8.8** 生成配置与原生媒体产物 | 当前工程基线，不承诺兼容所有 3.x 或后续大版本；Web/macOS 记录不代表 Android/iOS 已验收 |
-| Godot | **Godot 4.7 API**，godot-rust **0.5.5**，rquickjs **0.15.0** 或[固定版本的 Hermes](/docs/platforms/godot#选择-javascript-引擎) | GDExtension 声明最低 4.7；更高小版本需回归，不支持 Godot 5。首批仅测了 macOS，Windows/Linux 需对应系统构建实测 |
-| Native | `Cargo.lock` 锁定 crate 依赖，`packages/quaui` 独立子模块，macOS 11.0+ / iOS 15.4+ / Android API 28+（Vulkan 1.1） | `.app` 与 C ABI 1 库导出针对 macOS 当前架构；Windows/Linux 与 iOS/Android 独立包仍需目标设备实测 |
+| Godot | **Godot 4.7 API**，godot-rust **0.5.5**，rquickjs **0.15.0** 或[固定版本的 Hermes](/docs/platforms/godot#选择-javascript-引擎) | GDExtension 声明最低 4.7；更高小版本需回归，不支持 Godot 5。`quajs_scene_vm` Hermes 测试在 macOS、Linux 与 Windows CI 运行；Godot 引擎内真机运行已测 macOS arm64，Windows/Linux 游戏窗口需在目标系统实测 |
+| Native | `Cargo.lock` 锁定 crate 依赖，`packages/quaui` 独立子模块，macOS 11.0+ / iOS 15.4+ / Android API 28+（Vulkan 1.1） | `.app` 与 C ABI 1 库导出针对 macOS 当前架构；Hermes SDK 构建与 `quajs_native_runtime` / `quajs_native_app` 测试在 macOS、Linux x64（及 arm64）与 Windows x64 CI 通过，Linux/Windows 桌面窗口及 iOS/Android 真机仍需目标设备实测 |
 | Unity | **6.3 LTS / 6000.3.x**，默认工程固定 **6000.3.28f1** | 初始桌面适配；原生插件与契约测试和 Unity Editor、Player、IL2CPP 验收分开，后者尚未完成 |
 
-Godot、Cocos、Unity 及 Native 库导出目录下都会附带一份 `qua-host-compatibility.json`，用来标明声明的 SDK 系列、当前构建主机信息以及尚未完成的运行验收项。目前 Creator 工作区只接受 3.8.8；Godot 声明支持 4.7.x，4.8 或 5.x 需要单独适配。
+Godot、Cocos、Unity 及 Native 库导出目录下都会附带一份 `qua-host-compatibility.json`，用来标明声明的 SDK 系列、当前构建主机信息以及尚未完成的运行验收项。目前 Creator 工作区只接受 3.8.8；Godot 声明支持 4.7.x，4.8 或 5.x 需要单独适配。发布的 `@quajs/godot-host` 与 `@quajs/unity-host` npm 包均已内置自包含的 Rust 桥接源码与 `Cargo.lock`（`dist/runtime`），在单仓外部即可直接生成并编译原生插件（设为 `build.jsEngine: 'quickjs'` 时无需本地安装 Hermes SDK）。
 
 需要留意的是，Godot `.gdextension` 里的最低版本以及 `project.godot` 中的 feature 标记只是加载基线，不代表所有更高版本都已经测通。生成的原生动态库也只对应当前构建主机的 OS 和 CPU 架构，换平台分发时要重新编译并换上对应版本的 export templates。同理，升级 Cocos 版本时也要连同引擎 profile、原生媒体产物、资源导入 metadata 和 CLI 行为一起重新验证，不能只改配置文件里的版本号。
 

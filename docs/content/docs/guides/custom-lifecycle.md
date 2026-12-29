@@ -59,9 +59,9 @@ export class MiniGameScene extends Scene {
   async run() {}
 
   async onRollback(ctx) {
-    // 禁止在摇骰子阶段直接回退，重定向到开局锚点
+    // 禁止在摇骰子阶段直接回退，重定向到开局剧情节点
     if (ctx.direction === 'rollback') {
-      return { mode: 'redirect', target: { anchorId: 'before-dice' } }
+      return { mode: 'redirect', target: { point: { sceneId: 'harbor', nodeId: 'before-dice' } } }
     }
     return 'default'
   }

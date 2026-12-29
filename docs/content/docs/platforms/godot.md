@@ -12,7 +12,7 @@ Godot 是独立的 `godot-core` 目标：由 Rust GDExtension 中的 [Hermes](#�
 
 ## 先运行仓库 Demo
 
-开始前请准备好 Godot **4.7**、Rust/Cargo 以及 C 编译器。在 macOS 上还需要[构建一次 Hermes SDK](#选择-javascript-引擎)。GDExtension 基于 4.7 API 编译并声明最低要求 4.7；后续 4.x 小版本更新需要回归测试，目前不支持 Godot 5，详见 [宿主版本与兼容性](/docs/platforms/compatibility)。如果需要转换视频，还要准备带 **libtheora/libvorbis** 的 FFmpeg（在 macOS 上可通过 Homebrew 安装 `ffmpeg-full`，Demo 构建脚本会自动优先选用它）。
+开始前请准备好 Godot **4.7**、Rust/Cargo 以及 C 编译器。除非使用 `build.jsEngine: quickjs`，否则还需要[构建一次 Hermes SDK](#选择-javascript-引擎)。GDExtension 基于 4.7 API 编译并声明最低要求 4.7；后续 4.x 小版本更新需要回归测试，目前不支持 Godot 5，详见 [宿主版本与兼容性](/docs/platforms/compatibility)。如果需要转换视频，还要准备带 **libtheora/libvorbis** 的 FFmpeg（在 macOS 上可通过 Homebrew 安装 `ffmpeg-full`，Demo 构建脚本会自动优先选用它）。
 
 在仓库根目录执行：
 
@@ -68,7 +68,7 @@ godot --path dist/godot/workspace
 
 只有 `godot-core-resolver` 负责注入 Godot 目标的启动代码，生成的启动壳统一读取 `target-bundle-manifest.json`；普通插件、共享 preset 和 QPK 不能再夹带 Web、Cocos、Unity 或 Native 的启动代码。共享的 `scene` 相关包属于中立投影层，可以直接在当前目标下复用。
 
-生成器会先在暂存目录中准备 QPK、JavaScript、动态库与清单，全部成功后再替换带生成标记的输出目录；构建失败时会保留上一次的结果，并拒绝覆盖作者自己的源码目录。因为每次成功重建都会替换整个输出目录，建议把剧情、界面和资源改动都留在 QuaEngine 源工程里，改完重新生成即可。
+生成器会先在暂存目录中准备 QPK、JavaScript、动态库与清单，全部成功后再替换带生成标记的输出目录；构建失败时会保留上一次的结果，并拒绝覆盖作者自己的源码目录。发布的 `@quajs/godot-host` npm 包已在 `dist/runtime` 下内置自包含的 Rust 桥接源码与 `Cargo.lock`（生成时复制到 `addons/quaengine/runtime`），在单仓之外独立创建的项目无需检出 QuaEngine 源码仓库。因为每次成功重建都会替换整个输出目录，建议把剧情、界面和资源改动都留在 QuaEngine 源工程里，改完重新生成即可。
 
 ## 选择 JavaScript 引擎
 
@@ -81,13 +81,13 @@ godot --path dist/godot/workspace
 
 同一款游戏的所有目标应使用同一个引擎。两者对部分文本的排序和格式化结果不同：`'a'.localeCompare('B')` 在 QuickJS 中是 `1`，在 Hermes 中是 `-1`，日期格式也不一样。Hermes 自身的文本结果在任何系统和系统语言下都相同。
 
-Hermes 需要 SDK。每台电脑构建一次，QuaEngine 更新 Hermes 版本后需要重新构建，大约需要十分钟：
+使用 Hermes 时每台机器需准备一次 Hermes AOT SDK（QuaEngine 更新固定的 Hermes 版本后需重新构建，耗时约十分钟；可在 QuaEngine 源码仓库中执行下列脚本生成，也可通过 `QUA_HERMES_AOT_SDK_DIR` 指向已准备好的 SDK 目录）：
 
 ```sh
 python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 ```
 
-缺少 SDK 时构建会停止，并提示执行上述命令或设置 `jsEngine: quickjs`。
+未检测到 SDK 时构建会中止，并提示配置 `QUA_HERMES_AOT_SDK_DIR` / `.local/hermes-aot` 或改为设置 `build.jsEngine: quickjs`（直接基于宿主包内置的 Rust 源码编译，无需 Hermes SDK）。
 
 以下是 Demo 发布构建推进 12 步剧情的结果，测试机为 M5 Max，当时还有其他负载：
 
@@ -99,7 +99,7 @@ python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 | 内存 | 1.6 GB | 1.4 GB |
 
 - **错误信息。** 使用 `profile: debug` 时，错误会指向原始文件和行号。发布构建的错误指向 `runtime.js` 中的位置，该文件不会随工程分发。
-- **系统。** 已在 macOS arm64 的 Godot 中测试。Linux arm64 上只运行过 VM 测试，Windows 尚未测试。
+- **系统。** `quajs_scene_vm` 的 Hermes 测试已在 macOS、Linux 与 Windows 的 CI 中运行；在 Godot 引擎内部的实际运行已在 macOS arm64 上完成测试。
 - **重新构建 addon。** Hermes 工程内置生成时所在系统的 Hermes 库，约 12 MB。要支持其他系统，请在该系统上重新生成工程，或使用 `quickjs`。
 - **信任。** Hermes 不校验字节码。请像对待旁边的原生库一样对待 `runtime.hbc`。
 
@@ -132,7 +132,7 @@ module.stop_module()
 | 能力领域             | 当前实现情况                                                                                                                                                                                                                                                                                                         |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 舞台与输入           | 固定比例逻辑舞台、黑边填充、逻辑坐标命中测试、键盘、鼠标（三个按键与滚轮）与触摸输入                                                                                                                                                                                                                                                 |
-| 图片与文字           | PNG/WebP/JPEG、TTF/OTF 字体、CJK 行框修正、对白打字机效果                                                                                                                                                                                                                                                            |
+| 图片与文字           | PNG/WebP/JPEG、QuaLix（`.qlx`）静态与动画纹理、TTF/OTF 字体、CJK 行框修正、混合样式 `<Span>` 文本度量与对白打字机效果                                                                                                                                                                                |
 | 共享界面             | QUI/TSX、QSS、`<Embed>` 自定义槽位、主菜单、设置、回看记录、章节选择、存读档与存档预览                                                                                                                                                                                                                               |
 | 自定义内容与动态立绘 | `QuaEngineHost`（`host.gd`）通过 `register_embed(key, target)` / `unregister_embed(key)`（按 `src -> nodeId -> type` 匹配 `Callable` 工厂或现有 `Node`，支持原地重新挂载切换内容，交互事件通过 `emit_embed_event` / `RenderToLogicEvents.EMBED_EVENT` 回传）接入 `<Embed>` 上屏内容；内置 `GDCubismUserModel` 与 `SpineSprite` 探测及 QPK 资源字节解析，也可挂载自定义工厂接入外部 Live2D / Spine 扩展 |
 | 音频                 | WAV/MP3/Ogg Vorbis、多总线、增益、淡入淡出、循环、变速、暂停与 seek、带房间的空间定位与实时音效                                                                                                                                                                                                                                    |
@@ -148,7 +148,7 @@ module.stop_module()
 
 ## 如何验证
 
-生成当前 Godot 项目后，可以按顺序运行以下两条仓库验证脚本：
+生成当前 Godot 项目后，可以按顺序运行以下仓库验证脚本：
 
 ```sh
 pnpm --dir demo test:godot:native

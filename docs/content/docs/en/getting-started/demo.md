@@ -9,15 +9,17 @@ order: 4
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
-pnpm install
+pnpm install --frozen-lockfile
 pnpm --dir packages/quaui install --frozen-lockfile
+pnpm --dir packages/quaaudio install --frozen-lockfile
+pnpm --dir packages/qualix install --frozen-lockfile
 pnpm exec turbo run build --filter=demo^...
 pnpm --filter demo dev
 ```
 
-*Call Me Again Tomorrow* follows sound archivist Rin Kamishiro, recording engineer Mara, and a broadcast that arrives ahead of schedule. The demo shares the same narrative logic, save/load, settings, and backlog foundation across Web, Cocos, Godot, Unity, and Native. Setting `VITE_QUA_OPENING=1` at launch enables the optional opening video and looping animated title screen.
+*Call Me Again Tomorrow* follows sound archivist Rin Kamishiro, recording engineer Mara, and a broadcast that arrives ahead of schedule. The demo shares the same narrative logic, save/load, settings, and backlog foundation across Web, Cocos, Godot, Unity, and Native; public builds compile and run cleanly without private voice or music files. Setting `VITE_QUA_OPENING=1` at launch enables the optional opening video and looping animated title screen.
 
-The main menu includes Continue, Start from Beginning, Load, Chapters, and Settings. Completed chapters can be replayed from the chapter start, while unread chapters stay hidden. Inspect `demo/src/game/` directly to see the story branches and engine wiring.
+The main menu includes Continue, Start from Beginning, Load, Chapters, Settings, Credits, and Quit. Completed chapters can be replayed from the chapter start, while unread chapters stay hidden. Inspect `demo/src/game/` directly to see the story branches and engine wiring.
 
 ## Open in the standalone editor
 
@@ -25,21 +27,23 @@ The main menu includes Continue, Start from Beginning, Load, Chapters, and Setti
 pnpm dev:editor
 ```
 
-Open the repository's `demo` directory. Once the preview is running, you can read the story beside the script, jump from a source line straight to its step, or select Rehearse Startup (**预演启动流程**) to run through the loading screen, opening video, and title screen in sequence. See [Preview, source seeking, and debugging](/docs/en/editor/preview) and the [workbench development reference](/docs/en/editor/workbench) for details.
+Open the repository's `demo` directory. Once the preview is running, you can read the story beside the script, jump from a source line straight to its step, or select **Rehearse Startup** to run through the loading screen, opening video, and title screen in sequence. See [Preview, source seeking, and debugging](/docs/en/editor/preview) and the [workbench development reference](/docs/en/editor/workbench) for details.
 
 ## Native and other engine targets
 
 ```bash
+# Build the Hermes SDK once per machine before running Native, Godot, or Unity targets:
+python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 pnpm dev:native
 ```
 
-This requires Rust and your OS build toolchain. The native runtime runs scripts on Hermes, whose SDK you build once; see the [Native platform guide](/docs/en/platforms/native) for the command and per-OS dependencies.
+Requires Rust, Python 3, CMake, a C++ compiler, and your OS window/audio dependencies (plus `pnpm exec turbo run build --filter=demo^...` if you skipped the Web step above). See the [Native platform guide](/docs/en/platforms/native) for per-OS packages.
 
 Other engine targets are generated through their own build scripts:
 
-- Godot uses a standalone GDExtension host. On macOS, [build the Hermes SDK](/docs/en/platforms/godot#choose-the-javascript-engine) first. Run `pnpm --dir demo build:godot` followed by `pnpm --dir demo run:godot`; see the [Godot guide](/docs/en/platforms/godot).
-- Cocos Creator workspace generation and builds are covered in the [Cocos guide](/docs/en/platforms/cocos).
-- The initial Unity 6.3 LTS project and UPM package can be generated with `pnpm --dir demo build:unity`; see the [Unity guide](/docs/en/platforms/unity).
+- **Godot**: Uses a standalone GDExtension host. After building the Hermes SDK above, run `pnpm --dir demo build:godot` and then `pnpm --dir demo run:godot`; see the [Godot guide](/docs/en/platforms/godot).
+- **Cocos Creator**: Workspace generation and builds are covered in the [Cocos guide](/docs/en/platforms/cocos).
+- **Unity**: Generate the initial Unity 6.3 LTS project and local UPM package with `pnpm --dir demo build:unity`; see the [Unity guide](/docs/en/platforms/unity).
 
 ## Verification scope and asset rights
 

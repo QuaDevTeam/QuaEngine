@@ -4,9 +4,11 @@
 
 ## 特性
 
+- **统一项目配置与 PWA**：解析 `qua.project.yaml` 并暴露 `virtual:qua-project`（导出 `quaProject` 与 `quaWebRuntime`），注入 HTML 元数据与图标，并按配置输出 Web Manifest / PWA 产物
 - **QuaScript 编译**：转换 `qs` 模板字面量与独立 `.qs` 文件，支持插件装饰器
 - **插件发现**：从 `package.json` 元数据与 `qua.plugins.json` 中自动发现并打包 QuaJS 插件
 - **资源打包**：开发阶段通过开发态 VFS 提供资源，生产构建阶段使用 Quack 打包资源
+- **Web 安全加固**：生成 CSP（`csp.txt`）、Trusted Types 策略与子资源完整性（`sri`）属性，输出到 `dist/qua-security/*`
 - **开发服务器**：针对脚本、资源与插件变更提供 HMR 热更新通知
 - **功能插件扩展槽**：通过 `vitePlugins` 组合外部 Vite 插件，支持特定功能的 HMR 逻辑
 
@@ -42,6 +44,11 @@ import { quaEngine } from '@quajs/vite-plugin'
 export default {
   plugins: [
     ...quaEngine({
+      // 统一项目配置（virtual:qua-project、HTML 元数据、PWA 产物）
+      projectConfig: {
+        enabled: true,
+      },
+
       // 脚本编译选项
       scriptCompiler: {
         autoCollectDecorators: true,
@@ -64,6 +71,13 @@ export default {
         source: 'assets',
         output: 'dist/assets',
         format: 'auto', // 'qpk' | 'zip' | 'auto'
+        devVfs: true,
+        devVfsBase: '/@qua-assets',
+        ignore: ['**/*.tmp'],
+        solidAudio: {
+          enabled: false,
+        },
+        plugins: [],
         compression: {
           algorithm: 'deflate', // 'none' | 'deflate' | 'lzma'
           level: 6
@@ -73,6 +87,21 @@ export default {
           algorithm: 'xor', // 'none' | 'xor' | 'custom'
           key: 'your-encryption-key'
         }
+      },
+
+      // 生产环境 Web 安全产物（dist/qua-security/*）
+      webSecurity: {
+        enabled: true,
+        csp: {
+          mode: 'hash',
+          allowWebAssembly: false, // 使用实时音效时设为 true 以加入 'wasm-unsafe-eval'
+          allowRuntimeBlobModules: false,
+          trustedTypes: true,
+        },
+        sri: {
+          enabled: true,
+          algorithm: 'sha384',
+        },
       },
 
       // 开发服务器选项
@@ -96,19 +125,28 @@ export default {
 
 ```javascript
 import {
+  projectConfigPlugin,
   quackPlugin,
   quaEnginePlugin,
-  quaScriptCompilerPlugin
+  quaScriptCompilerPlugin,
+  webSecurityPlugin,
 } from '@quajs/vite-plugin'
 
 export default {
   plugins: [
+    projectConfigPlugin({ enabled: true }),
     quaScriptCompilerPlugin({ projectRoot: './src' }),
     quaEnginePlugin({ generateVirtualRegistry: true }),
-    quackPlugin({ format: 'qpk', source: './game-assets' })
+    quackPlugin({ format: 'qpk', source: './game-assets' }),
+    webSecurityPlugin({ csp: { allowWebAssembly: true }, sri: { enabled: true } }),
   ]
 }
 ```
+
+## 项目配置与 Web 安全
+
+- **`projectConfig`（`projectConfigPlugin`）**：加载并校验 `qua.project.yaml` / `.yml` / `.json`，提供导出规范化 `quaProject` 元数据与 `quaWebRuntime` 的虚拟模块 `virtual:qua-project`，自动注入 HTML 标题/主题色/图标标签，并按配置生成 Web Manifest 与 PWA 产物。
+- **`webSecurity`（`webSecurityPlugin`）**：计算脚本与样式哈希、可选的子资源完整性（`sri`）属性、`trustedTypes` 指令与 `csp` 策略头（启用实时音效时将 `allowWebAssembly` 设为 `true` 以附加 `'wasm-unsafe-eval'`；仅在显式开启 Blob 模块回退时才将 `allowRuntimeBlobModules` 设为 `true`），并将部署安全产物输出到 `dist/qua-security/*`（含 `csp.txt`）。
 
 ## 插件发现
 

@@ -11,17 +11,21 @@ or republishes submitted packages and never receives an npm credential.
 
 1. Declare `package.json.quajs.extension` schema 1 with `runtime`, `devtools`, or
    both. See [the plugin contract](../../../docs/design/editor-plugins.md).
-2. Open that package directory directly in QuaEngine Editor → 插件 → 发布.
-   A game project manifest is not required. Log into Registry using GitHub.
-3. Generate a claim. The editor creates an undoable `package.json` draft at
-   `quajs.registry.claim`; save it, build your plugin, and log into npm locally.
-4. **打包并检查文件** creates a staged npm/pnpm tarball without lifecycle scripts.
-   Check its exact name/version, file list and SHA-512. **发布 … 到 npm** publishes
-   that same artifact; optional npm OTP stays in the main process only for that
-   operation. Changes to package.json require packing again. Cancelling a publish
+2. Open that package directory directly in QuaEngine Editor (no game manifest is
+   required), open the Plugins (**插件**) view from the activity bar, switch to its
+   Publish (**发布**) tab, and click Sign in with GitHub (**使用 GitHub 登录**).
+3. Click Generate Ownership Claim (**生成认领声明**). The editor creates an undoable
+   `package.json` draft at `quajs.registry.claim`; save it, build your plugin, and
+   log into npm locally.
+4. Pack and Inspect Files (**打包并检查文件**) creates a staged npm/pnpm tarball with
+   lifecycle scripts disabled. Check its exact name/version, file list, and SHA-512,
+   then click Publish `<version>` to npm (**发布 `<version>` 到 npm**) to publish
+   that exact artifact; optional npm OTP stays in the main process only for that
+   operation. Changes to `package.json` require packing again. Cancelling a publish
    may race npm accepting it: inspect npm before retrying. Artifacts are removed
-   on re-pack, project switch, successful publication and editor shutdown.
-5. Submit the already published npm `latest` package. A matching 24-hour claim in
+   on re-pack, project switch, successful publication, and editor shutdown.
+5. Click Submit Published Package (**提交已发布的包**) once the release is live under
+   npm's `latest` tag. A matching 24-hour claim in
    the actual tarball proves npm publishing rights without sharing an npm token.
    Claims are consumed on registration. A package has one registry row; ordinary
    updates never require registration again. Pre-releases publish under `next`;
@@ -82,7 +86,8 @@ QPK verification and engine/renderer ownership are separate systems.
 Official badges derive only from the exact server-owned
 [`official-packages.json`](src/official-packages.json) allowlist after verification.
 An `@quajs` prefix, npm `official` field or custom JSON catalog cannot grant a badge.
-The built-in character browser is also marked official. Keep this list reviewed in
+The four built-in editor extensions (Character Browser, Animation Editor, Voice Studio,
+and Novel Writer) are also marked official. Keep this list reviewed in
 Git; new official packages must explicitly declare the extension schema and pass
 normal npm ownership checks. A listing does not publish a local workspace package.
 
@@ -131,8 +136,8 @@ read:user scope and S256 PKCE. A synthetic invalid authorization code exercised 
 live Worker → GitHub callback exchange and correctly returned 401 without a session.
 This verifies deployment and OAuth wiring, not a completed real-user authorization.
 Remote D1 migration `0001_registry.sql`, custom domain, 15-minute Cron, rate limiter
-and ABUSE_SECRET are configured. No packages are registered yet; system review is
-active and Jev is not enabled.
+and ABUSE_SECRET are configured. At the time of that initial check, no packages had
+been registered yet; system review was active and Jev was not enabled.
 
 From this directory, using Wrangler 4.135.0:
 
@@ -169,7 +174,8 @@ After deployment check `/health`, `/api/catalog`, a complete GitHub device login
 one real npm registration and a scheduled sync. Verify live provider behavior
 separately if enabling Jev.
 
-Editor defaults to the production origin. **目录源** can select another HTTPS
+The editor defaults to the production origin. Catalog Sources (**目录源**) in the
+Plugins view can select another HTTPS
 Registry; a custom JSON discovery catalog is also supported, but installation must
 still pass the selected Registry's review. `QUA_EDITOR_PLUGIN_REGISTRY` is the
 host-level development override; empty disables the service for standalone local

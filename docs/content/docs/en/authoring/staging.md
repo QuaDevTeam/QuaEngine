@@ -10,7 +10,7 @@ order: 4
 @SetBackground('backgrounds/station-night.png', {
   transition: { type: 'fade', duration: 400 }
 })
-@PlayBGM('audio/night.ogg', { loop: true, fadeInMs: 600 })
+@PlayBGM('bgm/night.ogg', { loop: true, fadeInMs: 600 })
 The platform lights flicker on, one by one.
 ```
 
@@ -20,7 +20,7 @@ These asset paths are examples; add your own licensed files before running them.
 
 The background plugin supports static images, video, layered compositions, CG overlays, and transitions. Layer positions, blending, and timeline coordinates all use logical stage units. Full-bleed backgrounds can extend to the stage edges, while interactive elements and critical text should stay inside the safe area.
 
-See the [Background plugin](/docs/en/plugins/background), [Background transitions](/docs/en/design/background-transitions), and [Background composition and animation](/docs/en/design/background-composition-animation) for exact fields and target behavior. Web, Cocos, Godot, Unity, and Native each provide a video background path (for example, Native supports MP4 background video, full-frame crossfades, shader layer composition, and timeline-scoped shaders), but codecs, color management, and fallback behavior still vary across hosts. Test your actual media assets on every target platform before shipping.
+See the [Background plugin](/docs/en/plugins/background), [Background transitions](/docs/en/design/background-transitions), and [Background composition and animation](/docs/en/design/background-composition-animation) for exact fields and target behavior. Web, Cocos, Godot, Unity, and Native all support video backgrounds, though codecs, color management, and fallback behavior differ across hosts—always test your actual media files on every target platform before shipping.
 
 ## Audio buses and autoplay
 
@@ -30,7 +30,7 @@ In browsers, WebAudio may stay suspended under autoplay policy until the player 
 
 ## Give the scene a space
 
-Set a room when the story changes place. Voices with a placement then sound as if they were spoken there, until the next `@SetAudioRoom`:
+Set a room whenever the story moves to a new location. Spatialized voices then pick up that space's acoustics until the next `@SetAudioRoom` (calling `@SetAudioRoom()` with no arguments clears the room):
 
 ```qs
 @SetBackground('backgrounds/corridor.png')
@@ -44,7 +44,7 @@ Haru (phone): Can you hear me?
 @SetAudioRoom()
 ```
 
-Use `defaultSpatial` in the plugin options to let every voice follow its speaker, and `rooms` to name the places of your game. Keep a line dry with `spatial: { enabled: false }` when the listener hears it through a phone or headphones. The presets are subtle so that speech stays clear. See [Space and rooms](/docs/en/plugins/audio#space-and-rooms) for the values and target support.
+Set `defaultSpatial` in the audio plugin options so voices follow their speaker automatically, and use `rooms` to define named spaces for locations in your game. Keep phone or headphone lines dry with `spatial: { enabled: false }`. Built-in room presets stay subtle so dialogue remains clear. See [Space and rooms](/docs/en/plugins/audio#space-and-rooms) for parameters and target support.
 
 A voice that stays the same from start to end, such as a phone, radio, or muffled voice, is part of the recording itself. Render it into the file before the build; see [effects on raw recordings](/docs/en/guides/assets#effects-on-raw-recordings).
 

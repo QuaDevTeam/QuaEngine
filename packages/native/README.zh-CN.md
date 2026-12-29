@@ -2,39 +2,41 @@
 
 本目录包含 Hermes/wgpu 原生目标、引擎侧 UI 编写工具以及原生宿主适配器。各包内部在 `src` 目录下按职责划分实现文件。调用方应通过包的公开导出使用，不要直接引用内部源码路径。
 
-独立的 Rust 项目可用 [quajs_audio_effects](https://crates.io/crates/quajs_audio_effects) 处理实时效果链，用 [quajs_audio_hrtf](https://crates.io/crates/quajs_audio_hrtf) 处理空间音频。两个库都直接读写 PCM 缓冲区，无需启动引擎宿主。
-
 | 包名              | 源码组织                                                                                                                                                                                  |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `contracts`       | `host/` 定义宿主能力与通信协议；`target/` 负责选择并隔离目标核心；`target-bundle/` 校验产物清单；`compatibility/` 检查渲染器要求；`package-guard/` 拒绝不安全的运行时包内容。             |
-| `engine-native`   | `bootstrap/` 校验启动清单并安装适配器；`runtime/` 检查兼容性并加载受限模块；`bridge/` 转发管线与渲染器消息；`renderer/` 负责帧序列化、转发用户意图以及处理预加载/存档预览投影。 |
-| `assets-native`   | `storage/` 负责缓存记录、路径、索引持久化与宿主存储适配器；根入口用于创建 QuaAssets 适配器。                                                                                              |
+| `engine-native`   | `bootstrap/` 校验启动清单并安装适配器（含面向已签名 Runtime QPK 的 `resident` 常驻运行时适配器）；`runtime/` 检查兼容性、验签并通过常驻 Hermes 字节码求值加载受限模块；`bridge/` 转发管线与渲染器消息；`renderer/` 负责帧序列化、转发用户意图以及处理预加载/存档预览投影。 |
+| `assets-native`   | `storage/` 负责缓存记录、路径、索引持久化、固定源站 `downloadOrigins` 资源包拉取以及宿主/常驻存储适配器；根入口用于创建 QuaAssets 适配器。                                                                                              |
 | `store-native`    | `storage/` 负责原生持久化后端、存储键与记录序列化；根入口导出公开 API。                                                                                                                   |
+| `sdk`             | `prepare-hermes-aot.py` 工具链构建脚本，以及 macOS C ABI 1 头文件（`include/qua_native.h`）、CMake 配置与独立 C/Cocoa 宿主示例。                                                          |
 | `language-server` | `language/` 适配编译器的文档操作；`project/` 索引文档、资源与引用；`lsp/` 负责协议转换、代码操作、会话设置与会话协调；`shared/` 包含源码区间转换；`server.ts` 为进程入口。                |
 | `vscode`          | 单一扩展入口，以及语言配置、代码片段、语法高亮定义与扩展打包配置。                                                                                                                        |
 | `vite-plugin`     | 单一插件入口，用于构建期原生 UI 编译。                                                                                                                                                    |
 | `benchmarks`      | `authoring/` 包含确定性测试样本与基准测试定义；`measurement/` 包含计时、内存采样与阈值检查；`bench-smoke.ts` 为 CLI 入口。                                                                |
 | `product-smoke`   | 基于编译后的 QuaScript、QPK 资源包与真实 Rust 桥接的集成测试。                                                                                                                        |
 
-Rust 工作区按领域模块划分：
+Rust 工作区（`crates/`）包含 6 个领域 crate（其中 `quajs_audio_effects` 与 `quajs_audio_hrtf` 已独立发布至 crates.io，可脱离引擎宿主直接处理 PCM 缓冲区）：
 
-- `quajs_native_runtime`：`host/` 负责宿主 API 与元数据；`js/` 负责脚本桥接契约、请求校验与命名空间注册表；`hermes/` 负责运行字节码。
-- `quajs_wgpu_renderer`：包含投影、布局、渲染图、输入、资源与媒体模块，GPU 执行位于 `renderer/backend/wgpu/`。
-- `quajs_native_app`：包含启动与目标清单、产品/窗口协调器、媒体后端与同步机制，以及独立的渲染器/窗口冒烟测试模块。现有子目录存放各模块的辅助代码与测试。
+- `quajs_hermes`：围绕 Hermes 虚拟机的 Rust FFI 绑定与字节码执行封装。
+- [`quajs_audio_effects`](https://crates.io/crates/quajs_audio_effects)：供 Native、Web worklet、Godot 与 Unity 复用的实时零分配 DSP 音效处理链。
+- [`quajs_audio_hrtf`](https://crates.io/crates/quajs_audio_hrtf)：结构化 3D HRTF 双耳空间定位与房间反射/混响处理器。
+- `quajs_native_runtime`：`host/` 负责宿主 API、固定源站 `downloadOrigins` 资源包下载与元数据；`js/` 负责脚本桥接契约、请求校验、已签名 Runtime QPK 常驻字节码求值与命名空间注册表；`hermes/` 负责运行字节码。
+- `quajs_wgpu_renderer`：包含投影、布局、渲染图、输入、资源与媒体模块（含 QuaLix `.qlx` 静态与动画媒体解码），GPU 执行位于 `renderer/backend/wgpu/`。
+- `quajs_native_app`：包含启动与目标清单、产品/窗口协调器、媒体后端（集成 HRTF 与房间反射、实时音效及语音切换无爆音平滑淡出的 Rodio 混音器）与同步机制，以及独立的渲染器/窗口冒烟测试模块。现有子目录存放各模块的辅助代码与测试。
 
-小型入口导向的包应保持扁平目录结构；仅当多个模块共担同一职责时才新建子目录，避免为单个文件建目录。测试文件放在各自包的 `test/` 目录树下，Rust 代码则沿用 Rust 既有的就近测试布局。共享的已解析帧（resolved-frame）测试样本位于 `test-fixtures/renderer/`。
+以单一入口为主的小型包应保持扁平目录结构；仅当多个模块共担同一职责时才划分子目录，不要为单个文件单独建目录。TypeScript 测试统一放在各包的 `test/` 目录下，Rust 测试则沿用模块就近布局；共享的帧解析结果测试样本位于 `test-fixtures/renderer/`。
 
 [QuaUI 子模块](../quaui) 负责 TSX、QSS 子集与逻辑布局、DOM 及场景节点绘制，以及 Rust UI 界面（surface）类型。游戏代码应导入 `@quajs/quaui/runtime`，构建期 Sass 与编写工具使用 `@quajs/quaui/compiler`。原生包兼容性辅助工具由 `@quajs/native-contracts/ui` 提供。wgpu 宿主通过路径依赖消费 `quaui`，并将解析后的 UI 界面转换为绘制命令。引擎、store 与插件保留游戏状态权威，渲染器意图继续通过管线传递。
 
-## 桌面独立窗口的首帧与输出设备
+## 桌面窗口首帧、页面过渡与音频设备路由
 
-Hermes 桌面窗口在启动时保持隐藏。内容或错误画面准备好就可以显示，脚本和 GPU 上传继续运行。通过 `new AssetLoadingPlugin({ nativeStartup: { revealAfterMs: 400, minVisibleMs: 450, handoffGraceMs: 450 } })` 可以调整这三个默认毫秒数。首个完整加载帧开始计算显示延迟，上传完成后开始计算交接时间，只有加载页真正呈现后才计算最短停留时间。编辑器和移动端仍由各自宿主管理显示时机。
+Hermes 桌面独立窗口在启动时保持隐藏，由虚拟机与 GPU 在后台准备首帧，待业务画面或错误页就绪后再显示。可通过 `new AssetLoadingPlugin({ nativeStartup: { revealAfterMs: 400, minVisibleMs: 450, handoffGraceMs: 450 } })` 调整默认时序：首个完整加载帧触发 `revealAfterMs` 显示延迟，GPU 上传完成触发 `handoffGraceMs` 交接宽限期，而 `minVisibleMs` 最短停留时间仅在加载页实际显示后才生效。编辑器预览与移动端由各自宿主自行控制显示时机。
 
-设置 `nativeStartup: 'skip'` 可直接等到内容或错误画面就绪。也可以提供同步的 `nativeStartup.strategy`，返回 `'show'`、`'skip'` 或 `{ waitMs: 100 }`，最后一种会在 100 毫秒后再次判断。用 `emitNativeRendererIntentToPipeline` 转发 `asset-loading/startup-check` 和 `asset-loading/renderer-progress`。插件在最短停留时间结束后向 `prepareRenderer` 的回调传递 `presented`，跳过加载页时也应跳过离场动画。见[策略示例](../../docs/content/docs/plugins/asset-loading.md)。
+将 `nativeStartup` 设为 `'skip'` 可一直等待至业务画面或错误页就绪；也可传入同步回调 `nativeStartup.strategy`，返回 `'show'`、`'skip'` 或 `{ waitMs: 100 }`（100 ms 后重新检查）。请通过 `emitNativeRendererIntentToPipeline` 转发 `asset-loading/startup-check` 与 `asset-loading/renderer-progress`。最短停留时间结束后，插件会向 `prepareRenderer` 回调传入 `presented`，未展示加载页的冷启动可据此跳过退场动画；详见[资源加载插件指南](../../docs/content/docs/plugins/asset-loading.md)。
 
-Web 和 Native 的 QUI 覆盖层可以设置 `surface.pageTransition` 为 `{ key, durationMs }`。相同的键只更新内容。退场页仅参与绘制，持久背景单独挂载。面板遮住当前对白时，投影保留原文和版本号，并设为 `visible: false`。Native 会暂停打字，关闭面板后从原处继续。新的一句即使文字相同，也需要更新版本号。
+Web 与 Native 的 QUI 浮层可将 `surface.pageTransition` 设为 `{ key, durationMs }`：`key` 不变时原地更新内容，`key` 变化时让不可交互的旧页面平滑淡出（持久共享背景应放在独立 surface 上）。当面板遮挡当前对白时，请在投影中保留原文本与 `revision` 并将 `visible` 设为 `false`——Native 会暂停打字机揭示，待面板关闭后从原位置继续；进入下一句对白时即使文本相同也应递增 `revision`。
 
-使用 Rodio 时，通过管线向 `audio/select-output` 发送字符串 `system` 或不透明的设备标识。宿主通过 `audio/outputs` 返回 `devices: [{id, label}]`、`preferred`、`defaultId` 和 `activeId`。后两项可能为 null。保存玩家偏好，另行展示实际回退。游戏和 MP4 音轨共用混音器，切换设备保留播放进度，无可用设备时仍推进时钟。不会修改系统偏好。
+桌面端启用 Rodio 时，可通过管线发送 `audio/select-output`（值为 `'system'` 或不透明设备 ID）动态切换输出设备。宿主通过 `audio/outputs` 上报 `{ devices: [{ id, label }], preferred, defaultId, activeId }`（后两项可能为 `null`）；建议持久化保存玩家的 `preferred` 偏好，并在界面上单独展示当前实际生效的回退设备。游戏音轨与 MP4 视频共用同一混音器，切换设备时保留播放进度，无可用输出设备时仍正常推进时钟，且不会改动操作系统的全局音频设置。
 
 ## 窗口色彩与刷新率
 

@@ -36,13 +36,13 @@ Each file may contain at most one module `<script>` block and one `<script setup
 
 ```qs
 @SetBackground('backgrounds/station.png')
-@PlayBGM('audio/station.ogg', { loop: true })
+@PlayBGM('bgm/station.ogg', { loop: true })
 The radio by the window finally lights up.
 ```
 
 Consecutive decorators attach to the line immediately below them and run in order before that line appears. Inserting a blank line breaks the attachment and turns the decorators into a standalone action step—the Editor's visual statement form follows the same rule. To remove a background, call `@ClearBackground()` explicitly; omitting background decorators keeps the previous background on screen.
 
-Decorators for backgrounds, audio, animation, and other features come from each plugin package's `./script-compiler` entry. Registering a runtime plugin on the engine and enabling decorator parsing in the compiler are separate steps; installing a feature package does not automatically wire its decorators into the compiler.
+Once a feature plugin package (such as background, audio, or animation) is installed, the compiler, Vite plugin, and language server recognize its decorators automatically—no manual import in each `.qs` file is needed. Compile-time discovery does not activate runtime behavior, however: you still need to register the corresponding plugin with `engine.use(new Plugin())` during startup. If auto-collection is disabled or you are defining custom decorators, see the compiler and plugin references below.
 
 ## Choices, targets, and scene navigation
 

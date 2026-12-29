@@ -31,7 +31,7 @@ export async function bootstrap(services) {
 
 v1 协议（`qua-embedded`）仅接受 `open` 和 `cancel` 两类请求消息。`open` 携带 `sessionId`、安全的相对路径 `storageNamespace` 和 `parameters`。响应消息包括 `ready`、`result`、`error` 和 `closed`；终态结果分为 `completed`（含 `value`）、`cancelled`（含 `reason`）或 `error`（含 `code`、`message`）。JSON 输入限制在 24 层深度和 64 KiB 体积上限以内，并会拒绝循环引用、getter、原型链键、非有限数值及非 JSON 对象。协议不暴露 eval、文件系统路径、原始 store 写入、动态模块激活或散装资源推送；导出产物仅包含经过身份与哈希校验的静态 QPK 资源包。
 
-读档和回滚会将当前活跃会话租约重新绑定到宿主本次传入的 `sessionId` 和参数，而不会重放上一次宿主会话的结果。应用层仍应校验读取出的存档状态是否与当前任务或业务请求匹配。
+读档、跳转和回滚会将当前活跃会话租约重新绑定到宿主本次传入的 `sessionId` 和参数，而不会重放上一次宿主会话的结果。应用层仍应校验读取出的存档状态是否与当前任务或业务请求匹配。
 
 ## Web 父页面集成
 
@@ -45,14 +45,14 @@ await story.closed
 // 或者调用 await story.destroy() 请求取消并等待资源清理完成。
 ```
 
-子页面会校验精确配置的父页面 origin 与 `event.source`；父页面则校验子页面 origin、`event.source` 和 `sessionId`。每个 iframe 都运行在独立的 JS realm 中。如果剧情在 `ready` 之前就已结束，`ready` Promise 会 reject，而 `result` 仍会 resolve 为对应的终态结果。同源部署场景仍需按账号隔离 `storageNamespace`。请务必在目标部署环境中验证来源策略、媒体自动播放权限、可见性、样式及 CSP 配置。根入口绝不引入 DOM 全局对象。
+子页面会校验精确配置的父页面 origin 与 `event.source`；父页面则校验子页面 origin、`event.source` 和 `sessionId`。每个 iframe 都运行在独立的 JS realm 中。如果剧情在 `ready` 之前就已结束，`ready` Promise 会 reject，而 `result` 仍会 resolve 为对应的终态结果。同源部署场景仍需按账号隔离 `storageNamespace`。请务必在目标部署环境中验证来源策略、媒体自动播放权限、可见性、样式及 CSP 配置。根包入口不引入任何 DOM 全局对象。
 
 ## 原生与 Creator 宿主适配
 
 - **Godot**：设置 `storage_namespace`，调用 `open_story(sessionId, Dictionary)` 或 `cancel_story()`，并连接 `story_message`、`story_result` 和 `module_closed` 信号。
 - **Unity UPM**：设置 `autoStart = false`、`contentPrefix` 和 `storageNamespace`，调用 `OpenStory(sessionId, parametersJson)` 或 `CancelStory()`，并订阅 `StoryMessage`、`StoryResult` 和 `Closed` 事件。消息会在原生 VM 回调之外派发（Unity Editor、Player 与 C# 编译仍有待实际环境验证）。
-- **Creator**：调用 `start(parent, { request, input, layout, onMessage })` 获取 `{ engine, result, cancel, destroy }`，由调用方提供作用域化的输入、容器布局以及原生父工程媒体接入。单个 JS realm 同一时间只能托管一个活跃会话，重新打开前必须等待 `destroy()` 完成。
+- **Creator**：调用 `start(parent, { request, input, layout, onMessage })` 获取 `{ engine, result, cancel, destroy }`，由调用方传入限定在当前容器内的输入事件、布局尺寸以及父工程原生媒体接入。单个 JS realm 同一时间只能托管一个活跃会话，重新打开前必须等待 `destroy()` 完成。
 
 ## 验证
 
-在 `@quajs/plugin-embedded`、`@quajs/quack`、`@quajs/renderer-scene` 及各目标宿主包中运行构建、类型检查和测试。Rust 的 `cargo fmt`/`test`/`clippy` 以及 protocol-smoke 示例覆盖真实的原生插件运行路径；浏览器、Godot 和 Creator Web 测试夹具用于验证父子边界（记录式绘制桥接测试不能替代真实的 Unity C# 编译、Player/IL2CPP 或真机测试）。完整集成流程参见[把导出产物嵌入父工程](../../../docs/content/docs/guides/exported-module.md)。
+在 `@quajs/plugin-embedded`、`@quajs/quack`、`@quajs/renderer-scene` 及各目标宿主包中运行构建、类型检查和测试。Rust 的 `cargo fmt`/`test`/`clippy` 以及 protocol-smoke 示例覆盖真实的原生插件运行路径；浏览器、Godot 和 Creator Web 测试夹具用于验证父子边界（仅记录绘制指令的桥接替身测试不能替代真实的 Unity C# 编译、Player/IL2CPP 构建或真机验证）。完整集成流程参见[把导出产物嵌入父工程](../../../docs/content/docs/guides/exported-module.md)。

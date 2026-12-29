@@ -1,7 +1,7 @@
 ---
 title: "Runtime and build troubleshooting"
 description: "Diagnose blank previews, unrecognized decorators, branching jumps, silent audio, letterboxing, and target build errors."
-order: 7
+order: 8
 ---
 
 ## Blank preview or stuck on loading
@@ -10,7 +10,7 @@ Open the terminal and browser console first to check whether a startup error is 
 
 ## Unrecognized decorators
 
-Confirm that the feature package exports a `./script-compiler` entry point and that your project's compiler configuration discovers it. Check decorator spelling, argument syntax, and any stray blank lines between a decorator and the following statement. Calling `.use(new Plugin())` at runtime does not register build-time decorators with the script compiler.
+First confirm that the feature package providing the decorator is installed in your project dependencies and that `decorators.autoCollect` is not set to `false` in your QuaScript config (if auto-collection is disabled, import from the package in the current file or configure explicit `decorators.mappings`). Next, check decorator spelling, argument syntax, and any stray blank lines between a decorator and the statement below it. If you are authoring a custom plugin package, verify that it declares `package.json#quajs.decorators` (and `./script-compiler` when custom lowering is needed). Calling `engine.use(new Plugin())` at runtime is separate from build-time discovery and does not register decorators with the compiler.
 
 ## Choices do not jump to the expected branch
 

@@ -25,7 +25,7 @@ await loading.run('正在准备下一章', async (report) => {
 
 ## 失败与重试
 
-加载任务失败后，插件会保留错误状态并等待用户触发重试。由于重试会再次执行同一个任务函数，下载和挂载逻辑最好做成幂等的，能安全处理同一个包的重复请求。一个插件实例同一时间只能运行一个加载场景；如果实例被销毁，当前等待会被取消，旧任务即便晚一步完成也不会把过时结果写回新场景。
+加载任务失败后，插件会保留错误状态并等待用户触发重试。由于重试会再次执行同一个任务函数，下载和挂载逻辑最好做成幂等的，能安全处理同一个包的重复请求。一个插件实例同一时间只能运行一个加载场景；触发 `onBeforeJump()`、`onBeforeRollback()`、`onBeforeLoad()` 或 `destroy()` 时，进行中的加载等待和渲染器预热都会被取消，旧任务即便晚一步完成也不会把过时结果写回新场景。
 
 ## Web 版本化资源
 
@@ -34,6 +34,19 @@ await loading.run('正在准备下一章', async (report) => {
 ## 平台接线
 
 请为当前使用的渲染目标挂载对应的加载画面。渲染器不能因为进度条走到了 100% 就擅自切进下一幕；任务何时真正完成、何时切换场景，必须由引擎宿主来决定。
+
+当目标场景需要先将本地已挂载的 QPK 贴图上传到 GPU 显存时，可调用 `loading.prepareRenderer(title, images, onPrepared?)`。单次调用最多接收 12 张不重复的本地图片（`{ assetType: 'images' | 'characters', assetName, provenance? }`），通过 pipeline 监听宿主的 `asset-loading/renderer-progress` 回执更新进度，并在 GPU 预热及最短停留窗口完成后向可选回调 `onPrepared` 传入 `{ presented: boolean }`：
+
+```ts
+await loading.prepareRenderer('正在预热场景贴图', [
+  { assetType: 'images', assetName: 'bg/station-night.webp' },
+  { assetType: 'characters', assetName: 'alice/base.png' },
+], async ({ presented }) => {
+  if (presented) {
+    // 仅当加载画面实际呈现在屏幕上时播放收尾过渡。
+  }
+})
+```
 
 ## 可选的启动编排
 
@@ -72,7 +85,7 @@ await startup.start(engine)
 | `minVisibleMs` | 450 ms | 加载页首次实际呈现，达到最短停留时间后才允许交接 |
 | `handoffGraceMs` | 450 ms | GPU 完成准备时，给游戏发布目标画面留出的时间 |
 
-三个值都接受非负整数毫秒。只改需要的字段即可。显示前的两个计时可以重叠。将 `revealAfterMs` 和 `handoffGraceMs` 都设为 `0` 可尽早显示完整加载帧。使用 `nativeStartup: 'skip'` 则一直等到内容或错误画面就绪。
+三个字段均接受非负整数毫秒，按需覆盖即可。`revealAfterMs` 与 `handoffGraceMs` 在加载页上屏前可同时生效：若 GPU 预热在 `revealAfterMs` 到期前结束，`handoffGraceMs` 会留出缓冲窗口供游戏直接发布目标画面，避免加载页一闪而过。将 `revealAfterMs` 和 `handoffGraceMs` 都设为 `0` 可尽早显示完整加载帧。使用 `nativeStartup: 'skip'` 则一直等到内容或错误画面就绪。
 
 需要根据实际进度决策时，可提供同步的 `strategy` 函数。下例在 300 毫秒后检查进度，若接近完成就再等 120 毫秒，到 900 毫秒时允许显示。
 

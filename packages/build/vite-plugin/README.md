@@ -4,9 +4,11 @@ Vite integration for QuaEngine projects, handling QuaScript compilation, plugin 
 
 ## Features
 
+- **Project Configuration & PWA**: Resolve `qua.project.yaml` into `virtual:qua-project` (`quaProject`, `quaWebRuntime`), inject HTML metadata/icons, and emit Web manifest/PWA outputs
 - **QuaScript Compilation**: Transform `qs` template literals and standalone `.qs` files with plugin decorator support
 - **Plugin Discovery**: Discover and bundle QuaJS plugins from `package.json` metadata and `qua.plugins.json`
 - **Asset Bundling**: Serve assets through dev VFS during development and bundle them with Quack for production
+- **Web Security**: Generate CSP (`csp.txt`), Trusted Types policies, and Subresource Integrity (`sri`) metadata under `dist/qua-security/*`
 - **Development Server**: HMR notifications for scripts, assets, and plugins
 - **Feature Plugin Slots**: Compose external Vite plugins for feature-specific HMR via `vitePlugins`
 
@@ -42,6 +44,11 @@ import { quaEngine } from '@quajs/vite-plugin'
 export default {
   plugins: [
     ...quaEngine({
+      // Unified project configuration (virtual:qua-project, HTML metadata, PWA outputs)
+      projectConfig: {
+        enabled: true,
+      },
+
       // Script compilation options
       scriptCompiler: {
         autoCollectDecorators: true,
@@ -64,6 +71,13 @@ export default {
         source: 'assets',
         output: 'dist/assets',
         format: 'auto', // 'qpk' | 'zip' | 'auto'
+        devVfs: true,
+        devVfsBase: '/@qua-assets',
+        ignore: ['**/*.tmp'],
+        solidAudio: {
+          enabled: false,
+        },
+        plugins: [],
         compression: {
           algorithm: 'deflate', // 'none' | 'deflate' | 'lzma'
           level: 6
@@ -73,6 +87,21 @@ export default {
           algorithm: 'xor', // 'none' | 'xor' | 'custom'
           key: 'your-encryption-key'
         }
+      },
+
+      // Production Web security outputs (dist/qua-security/*)
+      webSecurity: {
+        enabled: true,
+        csp: {
+          mode: 'hash',
+          allowWebAssembly: false, // set true to add 'wasm-unsafe-eval' when using live audio effects
+          allowRuntimeBlobModules: false,
+          trustedTypes: true,
+        },
+        sri: {
+          enabled: true,
+          algorithm: 'sha384',
+        },
       },
 
       // Development server options
@@ -96,19 +125,28 @@ You can also use individual plugins for more control:
 
 ```javascript
 import {
+  projectConfigPlugin,
   quackPlugin,
   quaEnginePlugin,
-  quaScriptCompilerPlugin
+  quaScriptCompilerPlugin,
+  webSecurityPlugin,
 } from '@quajs/vite-plugin'
 
 export default {
   plugins: [
+    projectConfigPlugin({ enabled: true }),
     quaScriptCompilerPlugin({ projectRoot: './src' }),
     quaEnginePlugin({ generateVirtualRegistry: true }),
-    quackPlugin({ format: 'qpk', source: './game-assets' })
+    quackPlugin({ format: 'qpk', source: './game-assets' }),
+    webSecurityPlugin({ csp: { allowWebAssembly: true }, sri: { enabled: true } }),
   ]
 }
 ```
+
+## Project Config and Web Security
+
+- **`projectConfig` (`projectConfigPlugin`)**: Loads and validates `qua.project.yaml` / `.yml` / `.json`, exposes `virtual:qua-project` exporting normalized `quaProject` metadata and `quaWebRuntime`, injects HTML title/theme/icon tags, and emits Web manifest and PWA assets when configured.
+- **`webSecurity` (`webSecurityPlugin`)**: Computes script/style hashes, optional Subresource Integrity (`sri`) attributes, `trustedTypes` directives, and `csp` policy headers (`allowWebAssembly: true` adds `'wasm-unsafe-eval'` for live audio effects; `allowRuntimeBlobModules: true` adds `blob:` only when Blob module fallback is explicitly enabled), writing deployment metadata under `dist/qua-security/*` (including `csp.txt`).
 
 ## Plugin Discovery
 

@@ -16,6 +16,7 @@ The table below summarizes capabilities implemented and verified by the demo med
 | Seek, loop, pause, fades, crossfade, natural completion | Real playback clock and pipeline ended events | Device-driven clock and ended events | Unsupported capabilities emit a warning and fall back |
 | Gain > 1 and track/bus/master EQ | Handled in the SDK playback chain | Handled in the PCM processing chain | Basic volume clamped to 0–1; unsupported EQ has no effect |
 | 0.25–4x playback rate | Handled in the SDK playback chain | PCM sample interpolation | Warns when unsupported; rate changes also shift pitch |
+| 3D/HRTF spatial placement (rooms & live effects unsupported) | WebAudio `PannerNode`; rooms/live effects warn once and play dry | `quajs_audio_hrtf` ear model with front-voice tone correction; rooms/live effects warn once and play dry | Unsupported requests warn once and play dry |
 | Fullscreen muted SDR H.264 video | SDK `VideoPlayer` layered beneath the Canvas UI | AVFoundation decodes RGBA frames and uploads Cocos textures | Falls back to the authored poster image when no decoder exists |
 | Numeric image timelines | Node transforms in logical coordinates | Node transforms in logical coordinates | Depends on optional node transform support |
 
@@ -39,7 +40,7 @@ Creator Web renders video in a DOM layer, so pure GPU screenshots do not include
 
 ## Reproducible media checks
 
-Because the demo's main story body does not yet use audio or video (only the title screen has an optional video), media QA runs against deterministic generated fixtures (requires `ffmpeg`). Run these commands from the repository root:
+Because the public repository omits private demo audio files (optional local audio is imported separately, and only the title screen includes an optional video), reproducible media QA runs against deterministic generated fixtures (requires `ffmpeg`). Run these commands from the repository root:
 
 ```bash
 pnpm --filter demo media:fixtures

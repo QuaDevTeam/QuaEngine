@@ -20,7 +20,7 @@ QuaEngine's render stack has three layers: target-neutral contracts (`@quajs/ren
 | **Background and dialogue** | `BACKGROUND_SET`, `BACKGROUND_PREPARE`, `BACKGROUND_CLEAR`, `DIALOGUE_SHOW`, `DIALOGUE_HIDE`, `DIALOGUE_UPDATE`, `DIALOGUE_CHOICE` | Background preloading/switching, dialogue text updates, and choice presentation |
 | **Characters and UI** | `CHARACTER_SHOW`, `CHARACTER_HIDE`, `CHARACTER_MOVE`, `CHARACTER_EXPRESSION`, `CHARACTER_SPRITE`, `UI_SHOW`, `UI_HIDE`, `UI_UPDATE` | Sprite enter/exit/move/variant switches and overlay visibility updates |
 | **Effects and saves** | `EFFECT_FADE_IN`, `EFFECT_FADE_OUT`, `EFFECT_SHAKE`, `EFFECT_FLASH`, `GAME_SAVE`, `SLOT_UPDATED`, `SAVE_PREVIEW_CAPTURE_REQUEST`, `GAME_LOAD`, `GAME_PAUSE`, `GAME_RESUME` | Fullscreen transitions, save notifications, save thumbnail capture requests, and pause/resume |
-| **Assets and system** | `ASSET_CHANGED`, `RUNTIME_PACKAGE_PLUGIN`, `RUNTIME_PACKAGE_UNLOAD`, `SYSTEM_MESSAGE`, `SYSTEM_ERROR` | Dev hot-reloads, Runtime QPK renderer plugin load/unload, and error reporting |
+| **Assets and system** | `ASSET_CHANGED`, `RUNTIME_PACKAGE_PLUGIN`, `RUNTIME_PACKAGE_UNLOAD`, `RUNTIME_PACKAGE_FAULT`, `RUNTIME_PACKAGE_UPGRADE_REQUIRED`, `SYSTEM_MESSAGE`, `SYSTEM_ERROR` | Dev hot-reloads, Runtime QPK renderer plugin load/unload/fault/upgrade-required notifications, and error reporting |
 
 ### Render-to-logic events (`RenderToLogicEvents`)
 
@@ -29,7 +29,7 @@ QuaEngine's render stack has three layers: target-neutral contracts (`@quajs/ren
 | **Player input and progression** | `USER_CLICK`, `USER_KEY_PRESS`, `USER_INPUT_COMMAND`, `USER_TEXT_INPUT`, `USER_ADVANCE`, `USER_CHOICE_SELECT` | Pointer clicks, key presses, gamepad/abstract input commands, text input, story advance, and choice selection |
 | **Flow-control requests** | `FLOW_CONTROL_SET_MODE_REQUEST`, `FLOW_CONTROL_START_AUTO_REQUEST`, `FLOW_CONTROL_STOP_AUTO_REQUEST`, `FLOW_CONTROL_START_SKIP_REQUEST`, `FLOW_CONTROL_STOP_SKIP_REQUEST`, `FLOW_CONTROL_START_FAST_FORWARD_REQUEST`, `FLOW_CONTROL_STOP_FAST_FORWARD_REQUEST` | HUD buttons or hotkeys toggling auto-read, skip, and fast-forward modes |
 | **Save and UI intents** | `GAME_SAVE_REQUEST`, `SAVE_PREVIEW_CAPTURE_RESULT`, `SAVE_PREVIEW_CAPTURE_ERROR`, `GAME_LOAD_REQUEST`, `UI_INTENT`, `UI_REQUEST_OPEN`, `UI_REQUEST_CLOSE`, `UI_REQUEST_UPDATE` | Save/load requests, captured thumbnail bytes, and overlay interaction intents |
-| **Window and readiness callbacks** | `WINDOW_FOCUS`, `WINDOW_BLUR`, `ASSET_LOADED`, `ASSET_ERROR`, `RENDER_ERROR`, `RENDER_READY`, `RENDER_DESTROYED`, `SCENE_READY`, `VIDEO_RESULT`, `BACKGROUND_READY` | Focus changes, background/video/scene readiness acknowledgments, and render error reports |
+| **Window and readiness callbacks** | `WINDOW_FOCUS`, `WINDOW_BLUR`, `ASSET_LOADED`, `ASSET_ERROR`, `RENDER_ERROR`, `RENDER_READY`, `RENDER_DESTROYED`, `SCENE_READY`, `VIDEO_RESULT`, `BACKGROUND_READY`, `EMBED_EVENT` | Focus changes, background/video/scene readiness acknowledgments, `<Embed>` slot events, and render error reports |
 
 ### Typed pipeline helpers
 
@@ -69,11 +69,12 @@ All renderers share the same uniform letterboxed scaling math—never cropping t
 
 ### View projections, animation evaluation, overlays, and UI skins
 
-- **Core view type**: `QuaViewProjection` (combines `layout`, `background`, `characters`, `dialogue`, `choices`, `ui`, `effects`, `animations`, `flowControl`, and `plugins`).
+- **Core view and flow-control projections**: `QuaViewProjection` (combines `layout`, `background`, `characters`, `dialogue`, `choices`, `ui`, `effects`, `animations`, `flowControl`, `renderer`, and `plugins`), `createFlowControlProjection`, `QUA_DEFAULT_FLOW_CONTROL_POLICY`, `QUA_DEFAULT_FLOW_CONTROL_TIMINGS`.
 - **Renderer actions and plugin host**: `createRendererActions(getPipeline, options?)`, `RendererPluginHost`, `createNoopSavePreviewCaptureResponder`, `createTestSavePreviewCaptureResponder`.
 - **Frame projection evaluators**: `projectBackground`, `projectCharacter`, `projectCharacters`, `projectDialogue`, `projectChoices`, `projectEffect`, `projectAudioProjection`, `projectLayerShaders`, `projectMotionTarget`, `projectRichText`, `projectStageMotion`, `projectUiOverlay`, `resolveBackgroundLayers`, `applyTrackValues`, `collectTrackValues`, `easeProgress`.
 - **Overlay stacking and default chrome**: `DEFAULT_OVERLAY_STACK_PRIORITIES`, `DEFAULT_UI_OVERLAY_Z_INDEXES`, `OVERLAY_STACK_Z_INDEX_STRIDE`, `resolveActiveUiSceneProjection`, `resolveOverlayStackPlacement`, `resolveUiOverlayStackPlacement`, `compareOverlayStackPlacement`, `uiSceneAllowsDefaultChrome`, `uiSceneAllowsDialogueChrome`, `uiSceneAllowsHudChrome`, `viewAllowsDefaultChrome`, `viewAllowsDialogueChrome`, `viewAllowsHudChrome`.
-- **Rich text and errors**: `isRichTextDocument`, `richTextToPlainText`, `normalizeQuaError`, `createQuaErrorPayload`.
+- **Shared QUI feature surfaces and product UI helpers**: `matchesQuiSurfaceKey`, `createUiFeatureSurfaceOverlays`, `resolveUiFeatureIntent`, `UiFeatureSurfaceOverlay` (including `pageTransition` and `safeAreaAnchor`), `choice` / `save` / `settings` intent builders, `createMenuActionPresentation`, `createSaveSlotGrid`.
+- **Rich text and errors**: `isRichTextDocument`, `richTextToPlainText`, `splitGraphemes`, `normalizeQuaError`, `createQuaErrorPayload`.
 - **Nine-slice UI skin resolution**: `getUiSkinDefaults`, `getUiSkinProjection`, `resolveSpriteSkin`, `resolveUiSkinReference`, `resolveUiChoiceSkinReference`, `resolveUiControlSkinReference`, `resolveUiOverlaySkinReference`, `resolveUiSkinState`, `resolveUiThemeId`.
 
 ---
@@ -90,20 +91,23 @@ import { createQuaWebDomRenderer } from '@quajs/renderer-web'
 import { createVisualNovelWebRendererPlugins } from '@quajs/renderer-web/plugins/preset'
 
 const renderer = createQuaWebDomRenderer({
-  engine,
+  container: document.getElementById('app')!,
+  pipeline: engine.getPipeline(),
+  assets: engine.getAssets(),
+  initialView: engine.getViewState(),
   plugins: createVisualNovelWebRendererPlugins()
 })
-renderer.mount(document.getElementById('app')!)
+await renderer.mount()
 ```
 
 | Symbol | Core methods / purpose |
 | --- | --- |
 | `QuaWebRendererController` / `createQuaWebRendererController(options)` | Framework-neutral state controller: `start()`, `destroy()`, `getSnapshot()`, `subscribe(listener)` (compatible with React `useSyncExternalStore`), `getPipeline()`, `setPipeline()` (async), `getRuntimePlugins()`, `getAssets()`, `getViewState()`, `registerAdvanceInterceptor()`, `actions`, `refresh()`, `reportError()` |
-| `QuaWebDomRenderer` / `createQuaWebDomRenderer(options)` | Native DOM stage renderer: `mount(container)`, `unmount()`, `render()`, `controller` |
+| `QuaWebDomRenderer` / `createQuaWebDomRenderer(options)` | Native DOM stage renderer: async `mount()`, async `unmount()`, `render()`, `controller` |
 | `QuaWebDomRendererHost` / `createQuaWebDomRendererHost(options)` | Shared DOM host wrapper reused by the Vue, React, and Svelte adapters |
 | `createRendererInputController` & default bindings | `createDefaultRendererInputBindings`, `createDefaultKeyboardInputBindings`, `createDefaultPointerInputBindings`, `createDefaultGamepadInputBindings` |
 | Stage CSS and viewport observers | `observeStageViewportEnvironment`, `readCssSafeAreaInsets`, `readDevicePixelRatio`, `rendererRootStyle`, `stageFrameStyle`, `stageViewportStyle`, `stageContentStyle`, `stageSceneStyle`, `stagePlaneStyle`, `stageSafeAreaStyle` |
-| Assets and object URL management | `WebAssetUrlHandle`, `getAssetWithTargetPackages`, `getJSONWithTargetPackages`, `getWebAssetMemoryEntries`, `getWebAssetMemoryStats`, `runtimePackageCandidatesFromMetadata` |
+| Assets, video, and QuaLix URL management | `WebAssetUrlHandle`, `bindWebVideoElementSource`, `detachWebVideoElementSource`, `getQuaLixBytesForAssetUrl`, `isQuaLixAssetUrl`, `getAssetWithTargetPackages`, `getJSONWithTargetPackages`, `getWebAssetMemoryEntries`, `getWebAssetMemoryStats`, `runtimePackageCandidatesFromMetadata` |
 | Staging runtime helpers | `DialogueTypewriterRuntime`, `sliceRichTextContent`, `DialoguePresenceRuntime`, `SceneTransitionStore`, `createSceneTransitionStore` |
 | Platform guard and PWA | `createPlatformGuardWebRendererPlugin`, `classifyWebDevice`, `evaluateWebPlatformSupport`, `mountUnsupportedPlatformUi`, `createPwaWebRendererPlugin` / `pwaWebRendererPlugin` |
 
@@ -111,7 +115,8 @@ renderer.mount(document.getElementById('app')!)
 
 | Subpath | Main exports | Purpose |
 | --- | --- | --- |
-| `@quajs/renderer-web/audio` | `WebAudioRendererController`, `WebAudioAudioRuntime`, `getWebAudioPlaybackEntries`, `createSpatialNodes`, `updateSpatialNodes`, `createRoomImpulse` | WebAudio multi-bus playback, fades, EQ, HRTF placement, rooms, live effects, and autoplay unlock handling. The option `effectsWorkletUrl` replaces the URL of the effects worklet, for a build that does not copy it as an asset. The node helpers let tools preview the same sound as the game |
+| `@quajs/renderer-web/dom`, `/framework-host`, `/input` | `QuaWebDomRenderer`, `QuaWebDomRendererHost`, `createRendererInputController`, and default input bindings | Focused subentries for the native DOM renderer shell, the shared Vue/React/Svelte host, and framework-neutral input bindings |
+| `@quajs/renderer-web/audio` | `WebAudioRendererController`, `WebAudioAudioRuntime`, `getWebAudioPlaybackEntries`, `createSpatialNodes`, `updateSpatialNodes`, `createRoomImpulse` | WebAudio multi-bus playback, fades, EQ, HRTF placement, room acoustics, live effects, and autoplay unlocking; pass `effectsWorkletUrl` when a bundler does not emit the worklet asset automatically, or reuse the spatial node helpers in authoring tools for matching previews. |
 | `@quajs/renderer-web/qui` | `createQuiWebOverlayHost`, `createQuiWebSurface` | Projects QuaUI (TSX/QSS) surfaces onto the Web stage with `embeds`, `resolveEmbed`, and runtime `setEmbed` / `clearEmbeds` slot updates |
 | `@quajs/renderer-web/save-preview` | `WebSaveSlotPreviewCache` | Object URL caching and cleanup for save-slot thumbnails |
 | `@quajs/renderer-web/save-preview-capture` | `createWebSavePreviewCapturePlugin` | Handles `SAVE_PREVIEW_CAPTURE_REQUEST` by capturing the current stage frame |
@@ -143,10 +148,12 @@ Cocos Creator, Godot, and Unity share `@quajs/renderer-scene` and expose target-
 ### `@quajs/renderer-scene`
 
 - **Subpath exports**: `.`, `./controller`, `./defaults`, `./dialogue-typewriter`, `./overlay-placement`, `./projection`, `./qui`, `./types`, `./ui-skin`, `./utils`, plus 23 `./plugins/*` entries.
+- **Standalone bundling**: Published builds inline stateless `@quajs/plugin-*/contracts|animation|form` and `@quajs/audio-effects` helpers while keeping plugin runtimes external, so consumers need not install unused optional `@quajs/plugin-*` packages to load the scene renderer.
 - **Core exports**:
   - `QuaSceneRendererController`: `start()`, `destroy()`, `getSnapshot()`, `subscribe()`, `getPipeline()`, `getAssets()`, `getViewState()`, `registerAdvanceInterceptor()`, `setView()`, `setAssets()`, `refresh()`, `reportError()`.
   - `createSceneRendererActions`, `clientInputToStagePoint`, `emptySceneView`, `defineSceneRendererPlugin`.
-  - `createVisualNovelSceneRendererPlugins`, `createFontsSceneRendererPlugin` / `fontsSceneRendererPlugin`, `createSavePreviewSceneRendererPlugin` / `savePreviewSceneRendererPlugin`.
+  - `createVisualNovelSceneRendererPlugins`, `createEmbedSceneRendererPlugin`, `createFontsSceneRendererPlugin` / `fontsSceneRendererPlugin`, `createSavePreviewSceneRendererPlugin` / `savePreviewSceneRendererPlugin`.
+  - Subentry helpers: `./qui` exports `createQuiSceneRendererPlugin`; `./plugins/projection-task` exports `createSceneProjectionTask` and `subscribeSceneProjection` for asset-tracked incremental projection tasks.
   - Layer projection helpers: `renderSceneAudio`, `renderSceneBackground`, `renderSceneCharacters`, `renderSceneChoices`, `renderSceneDialogue`, `renderSceneEffects`, `renderSceneUi`, `applySceneUiControlSkin`, `runtimePackageCandidatesFromMetadata`.
 
 ### Target-specific wrappers

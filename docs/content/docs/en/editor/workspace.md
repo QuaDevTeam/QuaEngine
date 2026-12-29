@@ -25,7 +25,7 @@ Explorer, Search, Source Control, and Story Outline live in a fixed left sidebar
 
 Code tabs, preview panes, statement properties, and tool panels are freely dockable. Drag a tab to the center of a group to merge it, or to an edge to split; right-click or press `Shift+F10` for the same actions. Closing a panel simply hides it; reopen any view from the titlebar layout icon's View (**视图**) picker by searching its name, English ID, or category.
 
-The three buttons on the right of the titlebar show or hide the sidebar, bottom panel, and preview. A hidden group returns to the same place with the same tab order and active tab. The arrows in a group's top-right corner maximize it temporarily or hide it. Resetting the layout keeps all open drafts and running plugin instances intact.
+The right side of the titlebar provides toggle buttons for the sidebar, bottom panel, and preview alongside the Open Views (**打开视图**) layout picker. A hidden group returns to its previous position with the same tab order and active tab. Each dock group's top-right corner has a Maximize Group (**最大化分组**) button (plus a Hide Panel / **隐藏面板** chevron on tool and preview groups). Running Reset Layout (**重置布局**) from the View picker restores the default arrangement while keeping all open drafts, terminal sessions, and running plugin instances intact.
 
 ## Settings and appearance
 
@@ -34,9 +34,9 @@ Press `Ctrl/Cmd+,` or click the gear icon in the lower-left corner to open Setti
 | Category | Common settings |
 | --- | --- |
 | Appearance | Qua or Graphite theme, system, light, or dark mode |
-| Code editor | Font, size, line height, indentation, wrap, line numbers, minimap, format on save |
+| Code editor | Font family, font size, line height, indentation, word wrap, line numbers, minimap, format QuaScript on save (**保存时格式化 QuaScript**) |
 | Terminal | Font size, scrollback lines, cursor blink |
-| Workspace | Preview tabs, density, reduced motion, restore layout on next launch |
+| Workspace | Preview tabs (**预览标签页**), control density (**控件密度**), reduced motion, restore workspace layout (**恢复工作区布局**) |
 
 Settings are stored in your editor profile. Changing appearance updates the workbench, Monaco, terminal, and official plugin panels, while leaving your game visuals and Novel Writer's theme untouched. Layout restoration does not resurrect old shell processes or replace crash recovery for unsaved buffers.
 
@@ -58,7 +58,7 @@ If the project does not use Git yet, Source Control offers an Initialize Reposit
 
 Source Control groups merge conflicts, staged changes, and working tree changes with tree or list views, read-only diffs, and inline stage/unstage controls. Click the commit button beside the message box (or press `Ctrl/Cmd+Enter`) to commit staged changes. Save your files first, since Git diffs inspect files on disk only.
 
-Switching branches offers Save All (**保存全部**), Keep Drafts (**保留草稿**), or Cancel (**取消**). Normal `git switch` rules determine whether uncommitted disk changes carry over cleanly; if you keep drafts and the target branch modifies the same file, you will be asked to resolve the save conflict afterward. Automatic stash, force checkout, push, and pull are not built in; run those from the integrated terminal.
+Switching branches with unsaved files offers Save All and Switch (**保存全部并切换**), Keep Drafts and Switch (**保留草稿并切换**), or Cancel (**取消**). Normal `git switch` rules determine whether uncommitted disk changes carry over cleanly; if you keep drafts and the target branch modifies the same file, you will be asked to resolve the save conflict afterward. Automatic stash, force checkout, push, and pull are not built in; run those from the integrated terminal.
 
 ## Common shortcuts
 
@@ -74,6 +74,7 @@ Switching branches offers Save All (**保存全部**), Keep Drafts (**保留草�
 | `Ctrl/Cmd+W` / `Ctrl/Cmd+Shift+T` | Close tab / reopen closed tab |
 | `Ctrl/Cmd+B` / `Ctrl/Cmd+J` / `Ctrl/Cmd+Alt+B` | Toggle sidebar / bottom panel / preview |
 | `Ctrl/Cmd+Shift+G` / `Ctrl/Cmd+Shift+M` | Source Control / Problems |
+| `Ctrl/Cmd+Shift+X` / `Ctrl/Cmd+Shift+Y` | Plugins (**插件市场**) / Debug Console (**调试控制台**) |
 | `F5` / `Shift+F5` | Run or restart / stop preview |
 | `F10` | Advance one step |
 | `Ctrl/Cmd+Alt+Enter` | Seek preview from source cursor |

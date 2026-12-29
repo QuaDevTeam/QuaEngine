@@ -1,7 +1,7 @@
 ---
 title: "构建与发布"
 description: "构建各平台产物，配置 CSP 与签名校验，并在目标设备上完成发布前验收。"
-order: 4
+order: 7
 ---
 
 ## Web 模板
@@ -32,7 +32,7 @@ Vue 模板默认生成 hash CSP 与 SRI 信息。把 `dist/qua-security/csp.txt`
 
 对于 Unity，运行 `quack project build --target unity --all` 生成 6.3 LTS 独立工程与本地 UPM 包，再在对应固定版本的 Unity Editor 中完成导入、C# 编译、Play Mode 实测与 Player / IL2CPP 打包验证，详见[Unity 适配与嵌入](/docs/platforms/unity)。
 
-对于 Native，除 macOS 桌面 `.app` 与 C ABI 1 库外，Quack 也支持面向 `ios`、`ios-simulator` 与 `android` 生成带目标专属纹理的移动端应用包；正式分发前仍需完成目标真机验收、签名与公证，详见[Native 平台指南](/docs/platforms/native)与[Native 架构与移动端指南](/docs/reference/native-stack)。
+对于 Native，除 macOS 桌面 `.app` 与 C ABI 1 库外，Quack 还支持输出 Windows 与 Linux 便携桌面目录（可执行文件加相邻 `resources/`），以及面向 `ios`、`ios-simulator` 与 `android` 生成带目标专属纹理的移动端应用包；正式分发前仍需完成目标真机验收、签名与公证，详见[Native 平台指南](/docs/platforms/native)与[Native 架构与移动端指南](/docs/reference/native-stack)。
 
 ## 版本与更新
 

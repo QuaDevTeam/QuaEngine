@@ -9,10 +9,11 @@ QuaEngine 标准化的生成式 Runtime QPK 编排、离线验证与版本迁移
 | 导出符号                            | 职责                                                                                                                                                            |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `extractGenerativeContext`          | 提取当前引擎上下文快照（Host SDK 类型定义、已挂载包契约、作用域、玩家可见进度前沿、禁用目标与故障记录），受 `disclosurePolicy` 约束                             |
-| `verifyDraftInMemory`               | 5 阶段内存验证管线（静态 TS 类型检查、QSS 与 Quack 增量/Native 校验、无头隔离 QuaEngine Dry-Run（运行全部脚本与场景）、wgpu 表面校验、存档/读档/回退/迁移测试） |
+| `verifyDraftInMemory`               | 5 阶段内存验证管线（静态 TS 类型检查、QSS 与 Quack 增量/Native 校验、运行全部脚本与场景的无头隔离 QuaEngine Dry-Run、wgpu 表面校验、存档/读档/回退/迁移测试） |
 | `validateUiSurfaceForWgpu`          | 校验编译后的 `NativeUiSurfaceProjection` 是否满足 wgpu 节点与表面键规范                                                                                         |
 | `QuaGenerativeMcpServer`            | 标准 JSON-RPC 2.0 MCP Server（支持 stdio ndjson 流或进程内 `handleRequest`）                                                                                    |
 | `AcpJsonRpcClient`                  | ACP JSON-RPC 2.0 客户端（`initialize`、`session/new`、`session/prompt`、`session/cancel`、权限请求与受限 `fs/*` 回调）                                          |
+| `AcpResponseError` / `AcpTurnTimeoutError` | ACP 协议错误响应与单轮提示超时的强类型异常类                                                                                                             |
 | `createScopedWorkspaceFsGatekeeper` | 将 ACP 代理的文件读写限制在单次草稿工作区，阻止路径穿越、符号链接逃逸与密钥/游戏源码读取                                                                        |
 | `createLocalDeviceP384Signer`       | 玩家侧本地设备 ECDSA P-384 + SHA-384 签名器                                                                                                                     |
 | `createRemoteAttestationSigner`     | 服务端/远程证明接口签名器（发送草案校验摘要换取 P-384 签名）                                                                                                    |
@@ -43,7 +44,7 @@ Dry-run 在独立的 QuickJS WebAssembly 虚拟机中运行无头引擎和草稿
 
 - 使用 `@quajs/quack` 的 `buildHostSdkArtifact` 在构建期生成公开的 `host-sdk.json`（只包含公共 API `.d.ts`、已注册 Host Actions、公开作用域 Schema、UI Slot 名称与非剧透素材目录）。
 - 调用 `extractGenerativeContext` 或编排器时传入 `disclosurePolicy: 'player-safe'`：
-  - 只暴露 `hostSdk` 公开契约、`playerProgressFrontier`（玩家已解锁节点/场景/角色）及已挂载包的公开 `contract`；
+  - 只暴露 `hostSdk` 公开契约、`playerProgressFrontier`（`currentSceneId`、`currentStepId`、`visitedStoryNodeIds` 与 `locale`）及已挂载包的公开 `contract`；
   - 过滤私有作用域、内部项目路径与未解锁剧情。
 - 签名方式按部署形态二选一：
   - **本地设备签名**：`createLocalDeviceP384Signer({ keyId, privateKey })`，配合客户端信任策略将设备公钥标记为 `trustLevel: 'sandboxed'` 或 `'trusted'`。
@@ -96,7 +97,7 @@ Agent 出错时，`generatePackage` 以 `ok: false` 返回结果。对应诊断�
 
 - **关闭**：Agent 以子进程运行时，传输层的 `close` 应在进程退出后再完成。Agent 停止后，草稿工作区会被删除。如果 Agent 可能仍在写入，目录会保留，结果中附带 `workspace-kept` 警告，并由 `workspaceRoot` 给出路径。
 - **权限**：除非 `onPermissionRequest` 返回要选择的 `optionId`，否则 `session/request_permission` 一律拒绝。Agent 对操作的描述未经验证。该机制只回应主动询问的 Agent，并不能隔离 Agent 进程。
-- **由宿主决定的字段**：包名、版本、构建号和 `priority` 取自请求，源码快照始终包含在内，Agent 无法在草稿中更改。
+- **由宿主决定的字段**：包名、版本、构建号、`priority` 与 `hermesAot`（面向 Native 目标时自动启用，将生成的脚本编译为 Hermes `.hbc` 字节码）均取自请求，源码快照始终包含在内，Agent 无法在草稿中更改。
 
 ## 引擎升级后的批量包迁移
 

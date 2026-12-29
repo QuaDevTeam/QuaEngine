@@ -21,4 +21,4 @@ Get a single scene's dialogue and choices running in plain text first, then laye
 
 Use QuaScript for dialogue, staging directives, and branching choices. Keep numeric logic, project configuration, plugin registration, platform services, and release builds in TypeScript and build config.
 
-Never hardcode local disk paths in scripts, and never mutate story variables directly from renderer UI. Character expressions and audio state belong in engine projections so loading a save or opening the backlog restores the exact same scene state.
+Never hardcode local disk paths in scripts, and never mutate story variables directly from renderer UI. Character expressions and audio state should be recorded through script decorators and engine plugins so loading a save or opening the backlog restores the exact same scene.

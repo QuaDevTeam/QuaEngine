@@ -53,7 +53,7 @@ pnpm --dir docs test:sidebar
 pnpm --dir docs test:editor
 ```
 
-`pnpm docs:check` runs content preparation, `svelte-kit sync`, `svelte-check`, and `svedocs check --strict` (checking asset links and `checks.translations: true` parity; the workspace uses **svedocs 0.5.0** and **SvelteKit 3**). Generating PNG social cards requires Chrome or Playwright Chromium (`CHROME_PATH` overrides the executable path); after the first run, images are reused by template, text, and asset hash. Linux CI installs Chromium and CJK fonts via `playwright install --with-deps chromium`. Browser smoke suites require `preview` to be running.
+`pnpm docs:check` runs content preparation, `svelte-kit sync`, `svelte-check`, and `svedocs check --strict` (checking asset links and `checks.translations: true` parity; the workspace uses **svedocs 0.5.0** and **SvelteKit 3**). Generating PNG social cards requires Chrome or Playwright Chromium (`CHROME_PATH` overrides the executable path); after the first run, images are reused by template, text, and asset hash. Linux CI installs Chromium and CJK fonts via `playwright install --with-deps chromium`. Browser smoke suites connect to the running `preview` server (`http://127.0.0.1:4173` by default); restart `preview` after each `docs:build` so its loaded client manifest matches the fresh output.
 
 ## Deploying with Wrangler
 

@@ -14,9 +14,8 @@ QuaEngine 是一套基于 TypeScript 的视觉小说引擎。你可以用 QuaScr
 | 写对白、旁白和选项 | [第一幕](/docs/getting-started/first-story) · [QuaScript](/docs/authoring/quascript) |
 | 在可视化工具中工作 | [编辑器](/docs/editor) · [角色](/docs/editor/character) · [动画](/docs/editor/animation) |
 | 加背景、音乐与立绘 | [功能插件](/docs/plugins) |
-| 选择平台或运行 Godot 项目 | [平台比较](/docs/platforms) · [Godot 指南](/docs/platforms/godot) |
-| 嵌入已有应用、确认宿主版本 | [嵌入接入](/docs/guides/embedding) · [兼容性](/docs/platforms/compatibility) |
-| 将剧情模块放入 Unity | [Unity 初始适配与嵌入](/docs/platforms/unity) |
+| 选择或接入目标平台 | [平台比较](/docs/platforms) · [Web](/docs/platforms/web) · [Cocos](/docs/platforms/cocos) · [Godot](/docs/platforms/godot) · [Unity](/docs/platforms/unity) · [Native](/docs/platforms/native) |
+| 嵌入已有应用、确认宿主版本 | [嵌入接入](/docs/guides/embedding) · [模块导出](/docs/guides/exported-module) · [兼容性](/docs/platforms/compatibility) |
 | 查具体函数、配置和包 | [API Reference](/docs/reference/api) · [参考手册](/docs/reference) |
 | 分发游戏或增量章节 | [构建与发布](/docs/guides/releasing) · [Runtime QPK](/docs/guides/runtime-packages) |
 

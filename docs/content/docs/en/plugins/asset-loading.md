@@ -25,7 +25,7 @@ In this snippet, `engine` and `downloadChapter` stand for your project's own obj
 
 ## Failures and retries
 
-When a loading task fails, the plugin keeps the error state visible and waits for the player to trigger a retry. Because retrying runs the same task function again, keep download and mount steps idempotent so repeated requests for the same bundle are safe. One plugin instance can run only one loading scene at a time. If the instance is destroyed, pending waits are cancelled, and a late-finishing task will not write stale state back into a new scene.
+When a loading task fails, the plugin keeps the error state visible and waits for the player to trigger a retry. Because retrying runs the same task function again, keep download and mount steps idempotent so repeated requests for the same bundle are safe. One plugin instance can run only one loading scene at a time. Calling `onBeforeJump()`, `onBeforeRollback()`, `onBeforeLoad()`, or `destroy()` cancels pending loading waits and renderer preparations, so a late-finishing task never writes stale state back into a new or restored scene.
 
 ## Versioned Web assets
 
@@ -34,6 +34,19 @@ Keep entry HTML, asset indexes, and QPK bundle versions aligned. When shipping a
 ## Target wiring
 
 Mount the matching loading screen for your active rendering target. A renderer must not jump to the next scene on its own just because a progress bar reached 100%; the engine host always decides when preparation is complete and when to switch scenes.
+
+When a destination scene needs local QPK images decoded into GPU residency before reveal, call `loading.prepareRenderer(title, images, onPrepared?)`. Each batch accepts up to 12 unique local images (`{ assetType: 'images' | 'characters', assetName, provenance? }`), tracks GPU upload acknowledgements over `asset-loading/renderer-progress`, and passes `{ presented: boolean }` to `onPrepared` once preparation and any minimum visible window finish:
+
+```ts
+await loading.prepareRenderer('Warming scene textures', [
+  { assetType: 'images', assetName: 'bg/station-night.webp' },
+  { assetType: 'characters', assetName: 'alice/base.png' },
+], async ({ presented }) => {
+  if (presented) {
+    // Run an outro transition only when the loader actually reached the display.
+  }
+})
+```
 
 ## Optional startup orchestration
 
@@ -72,7 +85,7 @@ Standalone windows prepare resources offscreen. The host starts its clock when t
 | `minVisibleMs` | 450 ms | The first successful loading presentation starts the minimum visible time before handoff. |
 | `handoffGraceMs` | 450 ms | GPU completion gives the game time to publish the destination view. |
 
-Each field accepts whole, non-negative milliseconds. Omit any field to use its default. The two delays before reveal can overlap. Set both `revealAfterMs` and `handoffGraceMs` to `0` to show a complete loading frame as soon as possible. Set `nativeStartup: 'skip'` to wait for content or an error.
+Each field accepts non-negative integer milliseconds; omit any field to keep its default. `revealAfterMs` and `handoffGraceMs` can overlap before the loader is shown: if GPU preparation finishes early, `handoffGraceMs` gives the game a grace window to publish the destination view directly without flashing the loading screen. Set both `revealAfterMs` and `handoffGraceMs` to `0` to show a complete loading frame as soon as possible. Set `nativeStartup: 'skip'` to wait for content or an error.
 
 For decisions based on actual progress, supply a synchronous `strategy`. This example checks after 300 ms and gives a nearly complete task another 120 ms at a time, up to 900 ms.
 

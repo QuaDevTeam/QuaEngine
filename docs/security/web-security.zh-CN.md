@@ -17,8 +17,8 @@ QuaEngine 的 Web 构建应当配套严格的 CSP、静态资源 SRI 以及经�
 签名时需要提供声明了 `runtimePackage` 标识、兼容性以及实际资源/模块条目的配置，详见 [Runtime QPK 配置](../../packages/build/quack/README.zh-CN.md#runtime-qpk-配置)。仅靠普通静态资源包元数据无法完成签名。
 
 ```bash
-quack bundle assets --config ./quack.runtime.config.js --output ./dist/runtime.qpk --format qpk --sign-key ./keys/runtime-private.pem --sign-key-id release-2026-01
-quack verify ./dist/runtime.qpk --public-key ./keys/runtime-public.pem --require-signature --key-id release-2026-01
+quack bundle ./runtime/chapter-2 --config ./quack.runtime.config.js --output ./dist/runtime.chapter-2.qpk --format qpk --sign-key ./keys/runtime-private.pem --sign-key-id release-2026-01
+quack verify ./dist/runtime.chapter-2.qpk --public-key ./keys/runtime-public.pem --require-signature --key-id release-2026-01
 ```
 
 `quack verify` 会检查不安全路径、重复路径、清单边界、资源及变体哈希、清单 `merkleRoot`、运行时完整性元数据、签名算法、`keyId` 以及 ECDSA 签名有效性。

@@ -20,28 +20,31 @@ This page lists the public TypeScript APIs for QuaEngine's five logic-layer core
 ```ts
 import { QuaEngine, initEngine } from '@quajs/engine';
 
-// Standalone instance
+// Standalone isolated instance (does not touch global singleton state)
 const engine = new QuaEngine({
-  assets: myAssets,
-  storage: myStorageConfig,
-  layout: 'landscape',
-  appVersion: '0.1.0',
+  isolated: true,
+  assets: { adapter },
+  store: { storage: myStorageConfig },
+  layout: { orientation: 'landscape' },
+  appVersion: '0.3.0',
   project: { id: 'my-story', name: 'My Story' }
 });
 await engine.init();
 
 // Singleton mode (used by global shortcut helpers)
-await initEngine({ assets: myAssets });
+await initEngine({ assets: { adapter } });
 const singleton = QuaEngine.getInstance();
 ```
 
 | Method / static member | Signature | Notes |
 | --- | --- | --- |
-| `new QuaEngine(config?)` | `(config?: EngineConfig) => QuaEngine` | Creates an engine instance; accepts `assets`, `pipeline`, `store`, `storage`, `layout`, `locale`, `runtimeModuleLoader`, `trustPolicy`, `project`, `appVersion`, and related options |
+| `new QuaEngine(config?)` | `(config?: EngineConfig) => QuaEngine` | Creates an engine instance; `EngineConfig` accepts `isolated`, `assets`, `store` (`{ instance?, storage?, serializer? }`), `pipeline`, `layout`, `plugins`, `lifecycle`, `locale`, `runtimeModuleLoader`, `trustPolicy`, `project`, `appVersion`, and related options |
 | `QuaEngine.getInstance` | `(config?: EngineConfig) => QuaEngine` | Returns or creates the global singleton |
-| `QuaEngine.resetInstance` | `() => void` | Resets the global singleton (commonly used on embedded teardown and test isolation) |
+| `QuaEngine.peekInstance` | `() => QuaEngine \| null` | Inspects the current global singleton without creating one |
+| `QuaEngine.resetInstance` | `() => void` | Resets the global singleton reference (commonly used on embedded teardown and test isolation) |
 | `init()` | `() => Promise<void>` | Initializes storage, asset manager, built-in and registered plugins, and event listeners |
 | `destroy()` | `() => Promise<void>` | Tears down the active scene, all plugins, Runtime QPK resources, and event subscriptions |
+| `hasBeenDestroyed()` | `() => boolean` | Returns whether `destroy()` has completed on this engine instance |
 | `use(plugin)` | `<T extends EnginePlugin>(plugin: T) => this` | Registers an engine plugin before or after initialization |
 | `useRuntimePlugin(plugin)` | `(plugin: EnginePlugin) => Promise<boolean>` | Installs and starts a plugin after the engine is already initialized |
 | `unuse(pluginName)` | `(pluginName: string) => Promise<void>` | Unloads and destroys the named plugin |
@@ -142,7 +145,7 @@ const choices = [
 
 | Group | Methods | Notes |
 | --- | --- | --- |
-| **Runtime QPK** | `loadRuntimePackage(source, options?)`, `activateRuntimePackage(packageId)`, `upgradeRuntimePackage(packageId, nextSource, options?)`, `wakeRuntimePackage(packageId)`, `evictDormantPackages(options?)`, `unloadRuntimePackage(packageId, options?)`, `getRuntimePackages()`, `getRuntimePackageManifest(packageId)`, `getPackageSourceSnapshot(packageId)`, `ensureRuntimePackages(packageIds)`, `getCurrentRuntimePackageId()`, `withRuntimePackageContext(packageId, operation)`, `getRuntimeViewRequiredPackageIds()`, `clearRuntimePackageViewState(packageId)`, `getCompatibilityContext()`, `getCompatibilityShims()` | Handles trust checks, four-tier residency, in-place atomic upgrades, incompatible suspension, provenance tracking, and guarded unloading of dynamic QPKs (rejects unloading referenced packages by default; pass `{ force: true }` only for explicit teardown or eviction) |
+| **Runtime QPK** | `loadRuntimePackage(source, options?)`, `loadRuntimePackageFromBytes(bytes, bundleName?, options?)`, `activateRuntimePackage(packageId)`, `upgradeRuntimePackage(packageId, nextSource, options?)`, `wakeRuntimePackage(packageId)`, `evictDormantPackages(options?)`, `unloadRuntimePackage(packageId, options?)`, `getRuntimePackages()`, `getRuntimePackageManifest(packageId)`, `getPackageSourceSnapshot(packageId)`, `ensureRuntimePackages(packageIds)`, `getCurrentRuntimePackageId()`, `withRuntimePackageContext(packageId, operation)`, `getRuntimeViewRequiredPackageIds()`, `clearRuntimePackageViewState(packageId)`, `getCompatibilityContext()`, `getCompatibilityShims()` | Handles trust checks, four-tier residency, in-place atomic upgrades, incompatible suspension, provenance tracking, and guarded unloading of dynamic QPKs (rejects unloading referenced packages by default; pass `{ force: true }` only for explicit teardown or eviction) |
 | **Reversible disables & Fault Boundary** | `disableRuntimeTarget(directive, options?)`, `enableRuntimeTarget(directive, options?)`, `isRuntimeTargetDisabled(kind, id)`, `getDisabledTargets()`, `quarantineRuntimePackage(packageId, phase, error, metadata?)`, `recoverFromFaultedPackage(packageId)`, `getRuntimePackageFaults()` | Target-scoped reversible disable/enable (`disable ≠ unload`) and per-package fault quarantine/recovery |
 | **Script modules** | `registerScriptModule(record)`, `runScriptModule(moduleId, scope?, options?)`, `runScriptModuleFrom(moduleId, options?)` | Registers and runs compiled QuaScript modules from a given entry point |
 | **Localization (i18n)** | `getLocale()`, `setLocale(locale, options?)`, `ensureLocalePacks(locale, options?)`, `translate(key, options?)` | Switches locale, loads locale packs on demand, and resolves translated strings |
@@ -150,9 +153,7 @@ const choices = [
 
 ### Global shortcuts and built-in core plugins
 
-The `@quajs/engine` root entry also exports singleton shortcut functions: `initEngine`, `loadScene`, `registerScene`, `dialogue`, `rewind`, `showDialogue`, `hideDialogue`, `showChoices`, `clearChoices`, `setDialogueOptions`, `getStoryPoint`, `setStoryPoint`, `createCheckpoint`, `getCheckpoint`, `jumpTo`, `jumpToChoice`, `resolveStoryTarget`, `registerStoryTargetResolver`, `resolveStoryAssetRef`, `saveToSlot`, `loadFromSlot`, `quickSave`, `quickLoad`, `autoSave`, `listSaveSlots`, `deleteSaveSlot`, `getRollbackConfig`, `setRollbackConfig`, `getRollbackTargets`, `canRollback`, `canRollForward`, `rollback`, `rollForward`, `createRollbackAnchor`, `fixRollback`, `registerRollbackStore`, `unregisterRollbackStore`, `getFlowControlState`, `setFlowControlOptions`, `setFlowControlMode`, `setFlowControlPolicy`, `resetFlowControlPolicy`, `startAuto`/`stopAuto`, `startSkip`/`stopSkip`, `startFastForward`/`stopFastForward`, `loadRuntimePackage`, `activateRuntimePackage`, `unloadRuntimePackage`, `getRuntimePackages`, `registerScriptModule`, `runScriptModule`, `runScriptModuleFrom`, `getLocale`, `setLocale`, `ensureLocalePacks`, `translate`, `t`, `getAssets`, `getPipeline`, `getStore`, `getViewState`, `getAssetMetadata`, `setLayoutProjection`, `setRendererOptions`, `getPluginProjection`, `setPluginProjection`, `waitFor`, `reportError`.
-
-> `markRollbackBoundary` is called directly on a `QuaEngine` instance (or via `@RollbackBoundary` / `@NoRollback` in QuaScript); it is not re-exported as a root shortcut function.
+The `@quajs/engine` root entry also exports singleton shortcut functions: `initEngine`, `loadScene`, `registerScene`, `dialogue`, `rewind`, `showDialogue`, `hideDialogue`, `showChoices`, `clearChoices`, `setDialogueOptions`, `getStoryPoint`, `setStoryPoint`, `createCheckpoint`, `getCheckpoint`, `jumpTo`, `jumpToChoice`, `resolveStoryTarget`, `registerStoryTargetResolver`, `resolveStoryAssetRef`, `saveToSlot`, `loadFromSlot`, `quickSave`, `quickLoad`, `autoSave`, `listSaveSlots`, `deleteSaveSlot`, `getRollbackConfig`, `setRollbackConfig`, `getRollbackTargets`, `canRollback`, `canRollForward`, `rollback`, `rollForward`, `createRollbackAnchor`, `markRollbackBoundary`, `fixRollback`, `registerRollbackStore`, `unregisterRollbackStore`, `getFlowControlState`, `setFlowControlOptions`, `setFlowControlMode`, `setFlowControlPolicy`, `resetFlowControlPolicy`, `startAuto`/`stopAuto`, `startSkip`/`stopSkip`, `startFastForward`/`stopFastForward`, `loadRuntimePackage`, `activateRuntimePackage`, `unloadRuntimePackage`, `getRuntimePackages`, `registerScriptModule`, `runScriptModule`, `runScriptModuleFrom`, `getLocale`, `setLocale`, `ensureLocalePacks`, `translate`, `t`, `getAssets`, `getPipeline`, `getStore`, `getViewState`, `getAssetMetadata`, `setLayoutProjection`, `setRendererOptions`, `getPluginProjection`, `setPluginProjection`, `waitFor`, `reportError`.
 
 Built-in plugins and plugin authoring primitives:
 
@@ -173,17 +174,17 @@ Built-in plugins and plugin authoring primitives:
 ```ts
 import { createStore, configureStorage, MemoryBackend } from '@quajs/store';
 
-configureStorage({ backend: new MemoryBackend() });
+configureStorage({ backend: MemoryBackend });
 
 const flags = createStore({
   name: 'flags',
-  state: () => ({ affection: 0, visitedSeaside: false }),
+  state: { affection: 0, visitedSeaside: false },
   getters: {
-    isCloseFriend: (state) => (state.affection as number) >= 5
+    isCloseFriend: (state) => state.affection >= 5
   },
   mutations: {
     addAffection(state, amount: number) {
-      state.affection = (state.affection as number) + amount;
+      state.affection += amount;
     }
   }
 });
@@ -194,14 +195,14 @@ const snapId = await flags.snapshot();
 
 | Category | Methods | Notes |
 | --- | --- | --- |
-| **State and commits** | `state`, `getters`, `commit(key, payload?)`, `dispatch(key, payload?)`, `reset()`, `getName()`, `getState()` | Synchronous `mutation` and asynchronous `action` updates; `getters` exposes a readonly proxy |
-| **Snapshots** | `snapshot(id?)`, `restore(snapshotId, options?)`, `deleteSnapshot(snapshotId)` | Captures, restores, and deletes snapshots for a single store |
+| **State and commits** | `state`, `getters`, `commit(key, payload?)`, `dispatch(key, payload?)`, `replaceState(nextState)`, `reset()`, `getName()`, `getState()` | Synchronous `mutation`, asynchronous `action`, and whole-state replacement; `getters` exposes a readonly proxy |
+| **Snapshots** | `snapshot(id?)`, `restore(snapshotId, options?)`, `restoreIfExists(snapshotId, options?)`, `deleteSnapshot(snapshotId)` | Captures, restores (returning `false` from `restoreIfExists` when absent), and deletes snapshots for a single store |
 | **Save slots and previews** | `saveToSlot(input)`, `patchSlotPreview(slotId, patch)`, `loadFromSlot(slotId, options?)`, `deleteSlot(slotId)`, `listSlots()`, `getSlot(slotId)`, `getSlotPreview(slotId, options?)`, `getSlotPreviews(slotIds, options?)`, `hasSlot(slotId)` | Reads and writes persisted game save slots and thumbnail previews (`Bytes` / `DataUrl`) |
 | **Serialization** | `exportSaveData(options?)`, `importSaveData(data, options?)`, `serializeState()`, `deserializeState(serialized)`, `restoreSerializedState(serialized)`, `getSerializer()` | Custom state serializers (default `jsonStateSerializer`) and raw save import/export |
 
 ### `QuaStoreManager`, `StorageManager`, and global helpers
 
-- **Static manager `QuaStoreManager`**: `configureStorage(config)`, `configureSerialization(serializer)`, `createStore(opts)`, `register(name, store)`, `unregister(name)`, `getStore(name)`, `listStores()`, `hasStore(name)`, `resetStore(name)`, `resetAllStores()`, `snapshot(...)` / `snapshotStore` / `snapshotStores` / `snapshotAll`, `restore(...)` / `restoreStore` / `restoreStores` / `restoreAll`, `getSnapshot`, `listSnapshots`, `deleteSnapshot`, `clearSnapshots`, `clearAllSnapshots`, `getGlobalStorageManager()`, `resetStorageManager()`.
+- **Static manager `QuaStoreManager`**: `configureStorage(config)`, `configureSerialization(serializer)`, `createStore(opts)`, `register(name, store)`, `unregister(name)`, `getStore(name)`, `listStores()`, `hasStore(name)`, `getStoreCount()`, `resetStore(name)`, `resetAllStores()`, `snapshot(...)` / `snapshotStore` / `snapshotStores` / `snapshotAll`, `restore(...)` / `restoreStore` / `restoreStores` / `restoreAll`, `getSnapshot`, `listSnapshots`, `deleteSnapshot`, `clearSnapshots`, `clearAllSnapshots`, `getGlobalStorageManager()`, `resetStorageManager()`.
 - **Shortcut helpers**: `createStore`, `useStore(name)`, `commit('storeName/mutation', payload?)`, `dispatch('storeName/action', payload?)`, `configureStorage`, `configureSerialization`, `snapshot*`, `restore*`, `jsonStateSerializer`, `assertStateSerializer`.
 - **Storage layer**: `StorageManager` (supports `transaction(mode, action)`, middleware via `addMiddleware` / `removeMiddleware`, and separate storage for slot indexes, payloads, and previews) plus the built-in `MemoryBackend`.
 
@@ -220,8 +221,8 @@ pipeline.addMiddleware(async (ctx, next) => {
   // Intercept, log, or block events before dispatch
   await next();
 });
-pipeline.on('user/advance', (event) => {
-  console.log(event.type, event.payload);
+pipeline.on('user/advance', (ctx) => {
+  console.log(ctx.event.type, ctx.event.payload);
 });
 await pipeline.emit('user/advance', { source: 'keyboard' });
 ```
@@ -257,7 +258,7 @@ const bytes = await assets.getBytes('images', 'backgrounds/sunset.png');
 | --- | --- | --- |
 | **Lifecycle** | `initialize()`, `cleanup()` | Initializes storage, runtime adapter, and registered asset plugins |
 | **Static and workspace bundles** | `checkLatest(indexFile?)`, `loadBundle(bundleName, options?)`, `loadWorkspaceBundles(index, names?, options?)`, `getBundleManifest(name)`, `getBundleStatus(name)`, `getAllBundleStatuses()` | Loads and validates standard QPK/ZIP bundles and multi-bundle workspace indexes |
-| **Dynamic Runtime QPK** | `loadDynamicBundle(bundleNameOrUrl, options?)`, `unloadDynamicBundle(bundleNameOrPackageId)`, `getMountedBundles()`, `setAssetAliases(aliases)`, `addAssetAlias(from, to)`, `getAssetAliases()` | Mounts and unmounts side-by-side runtime bundles with an O(1) asset routing index, cache-first lookup, and compatibility aliases. Dynamic bundles stay cached but inactive after a restart |
+| **Dynamic Runtime QPK** | `loadDynamicBundle(bundleNameOrUrl, options?)`, `unloadDynamicBundle(bundleNameOrPackageId, options?)`, `getMountedBundles()`, `setAssetAliases(aliases)`, `addAssetAlias(from, to)`, `getAssetAliases()` | Mounts and unmounts side-by-side runtime bundles (retiring an inactive superseded `versionKey` preserves the active replacement and its asset routing; `{ promotePrevious: true }` promotes a cached version of the same logical bundle) with an O(1) asset routing index, cache-first lookup, and compatibility aliases. Dynamic bundles stay cached but inactive after a restart |
 | **Signing and compatibility helpers** | `QUA_RUNTIME_SIGNATURE_ALGORITHM` (`ecdsa-p384-sha384`), `QUA_RUNTIME_SIGNATURE_RAW_BYTES` (`96`), `createRuntimePackageSignaturePayload`, `createRuntimePackageSignatureBytes`, `createRuntimeSurfaceKey`, `isValidRuntimeSurfaceKey`, `detectAdditiveAssetCollisions`, `evaluateCompatibility`, `satisfiesSemverConstraint` | Shared P-384 canonical payload encoding, colon-free `surfaceKey` checks, `additive` asset collision detection, and semver compatibility evaluation |
 | **Incremental patches** | `applyPatch(patch, targetBundle, options?)`, `previewPatch(patch, targetBundle)`, `getAvailablePatches(bundle, version?)`, `canApplyPatch(patch, targetBundle)` | Applies binary diff patches to existing static bundles |
 | **Byte and structured reads** | `getAsset(type, name, options?)`, `getBytes(type, name, options?)`, `getText(type, name, options?)`, `getJSON<T>(type, name, options?)`, `hasAsset(type, name, options?)`, `getMediaMetadata(type, name, options?)`, `getAssetBatch(type, names, options?)`, `getAssetManifestRecord(type, name, options?)`, `preloadAssets(requests)` | Supports package-scoped resolution via `contentPackageId` and `requiredRuntimePackages` |

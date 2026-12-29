@@ -17,34 +17,17 @@ Framework renderers such as `@quajs/renderer-vue`, `@quajs/renderer-react`, and 
 
 ## Sub-entries
 
-- `@quajs/renderer-web`: framework-neutral controller, actions, projection helpers, asset URL handles, DOM renderer shell, and shared Web runtime helpers.
-- `@quajs/renderer-web/dom`: native DOM renderer shell.
-- `@quajs/renderer-web/input`: framework-neutral input controller and default keyboard/pointer/gamepad bindings.
-- `@quajs/renderer-web/react`: React-compatible store adapter without a React dependency.
-- `@quajs/renderer-web/audio`: `WebAudioAudioRuntime` and `WebAudioRendererController`.
-- `@quajs/renderer-web/plugins/core`: DOM renderer plugin layer contracts/helpers.
-- `@quajs/renderer-web/plugins/achievement`
-- `@quajs/renderer-web/plugins/audio`: WebAudio renderer plugin for framework-neutral Web renderer hosts.
-- `@quajs/renderer-web/plugins/background`
-- `@quajs/renderer-web/plugins/backlog`
-- `@quajs/renderer-web/plugins/sprite`: sprite manifest/expression/atlas/mask/fallback DOM helpers for character projection.
-- `@quajs/renderer-web/plugins/character`
-- `@quajs/renderer-web/plugins/dialogue`
-- `@quajs/renderer-web/plugins/choices`
-- `@quajs/renderer-web/plugins/effects`
-- `@quajs/renderer-web/plugins/embed`
-- `@quajs/renderer-web/plugins/fonts`
-- `@quajs/renderer-web/plugins/gallery`
-- `@quajs/renderer-web/plugins/ui`
-- `@quajs/renderer-web/plugins/input`: optional input plugin that maps physical inputs to semantic renderer commands and existing render-to-logic intents.
-- `@quajs/renderer-web/plugins/live2d`
-- `@quajs/renderer-web/plugins/shared`: DOM helper utilities for styling, UI-scene data attributes, overlay placement, and renderer intent dispatch.
-- `@quajs/renderer-web/plugins/scene`
-- `@quajs/renderer-web/plugins/settings`: schema-driven settings panel projection for `@quajs/plugin-settings`.
-- `@quajs/renderer-web/plugins/spine`
-- `@quajs/renderer-web/plugins/preset`: visual novel DOM preset, including input, fonts, background, sprite, character, effects, dialogue, choices, audio, scene, UI, settings, backlog, gallery, and achievement projection.
-- `@quajs/renderer-web/save-preview`: save slot preview data-source/cache helpers.
-- `@quajs/renderer-web/save-preview-capture`: Web DOM save-preview capture responder installed automatically by the DOM renderer host.
+| Entry | Responsibility |
+| --- | --- |
+| `@quajs/renderer-web` | Framework-neutral controller, actions, projection helpers, asset URL handles, DOM renderer shell, and shared Web runtime utilities |
+| `./dom`, `./framework-host` | Native DOM renderer shell (`QuaWebDomRenderer`) and shared lifecycle host used by the Vue, React, and Svelte adapters |
+| `./input` | Framework-neutral input controller and default keyboard, pointer, and gamepad bindings |
+| `./audio` | `WebAudioAudioRuntime`, `WebAudioRendererController`, `getWebAudioPlaybackEntries`, spatial/room helpers (`createRoomImpulse`, `createSpatialNodes`, `updateSpatialNodes`), and click-free fade-out ramps on detached nodes when an active voice stops or is replaced |
+| `./qui` | Optional shared QuaUI DOM surface and overlay host (`createQuiWebSurface`, `createQuiWebOverlayHost`) |
+| `./skin`, `./react`, `./devtools` | Nine-slice UI skin helpers, React `useSyncExternalStore` bridge (without a React dependency), and Web preview inspector hooks |
+| `./save-preview`, `./save-preview-capture` | Save-slot thumbnail URL cache helpers and DOM stage capture responder (installed automatically by the DOM host) |
+| `./plugins/core`, `./plugins/shared`, `./plugins/preset` | DOM plugin contracts/helpers, shared DOM styling and overlay utilities, and the visual-novel DOM preset (`input`, `fonts`, `background`, `sprite`, `character`, `effects`, `dialogue`, `choices`, `audio`, `scene`, `ui`, `settings`, `backlog`, `gallery`, `achievement`) |
+| `./plugins/<feature>` | Individual DOM projection plugins: `achievement`, `asset-loading` (`mountAssetLoadingScene`), `audio`, `background`, `backlog`, `character`, `choices`, `dialogue`, `effects`, `embed`, `fonts`, `gallery`, `input`, `live2d`, `platform-guard`, `pwa`, `scene`, `settings`, `spine`, `sprite`, `ui` |
 
 The settings DOM plugin renders native browser form controls by default and publishes stable styling hooks: `.qua-settings-field-main`, `.qua-settings-field-copy`, `.qua-settings-field-control`, `.qua-settings-control`, plus field-level `data-settings-control/type/readonly/invalid` attributes. Use `renderCustomControl` for custom controls in framework-neutral DOM hosts; framework adapters can layer slots over the same projection without making the renderer authoritative for settings state. Component-library integrations such as Radix, Reka UI, or project-local design-system controls should live in app code or adapter packages, not as hard dependencies of `@quajs/renderer-web`.
 
@@ -61,7 +44,7 @@ Default keyboard bindings:
 - `ArrowUp` / `ArrowDown`: transient choice navigation command
 - `Escape`: UI cancel command
 
-Default pointer binding maps primary clicks inside `.qua-stage` to `advance`. Clicks on buttons, form controls, links, choices, overlays, settings, backlog, and elements marked with `data-qua-input-ignore` are ignored so UI controls do not accidentally advance the story. A wheel turn or release that a QuaUI node used, for example with `onWheel` or a drag, reaches no binding either. Pointer metadata uses `clientPointToStageLogical()` and carries logical `x/y` coordinates.
+Default pointer binding maps primary clicks inside `.qua-stage` to `advance`. Clicks on buttons, form controls, links, choices, overlays, settings, backlog, and elements marked with `data-qua-input-ignore` are ignored so UI controls do not accidentally advance the story. Wheel events and pointer releases already handled by a QuaUI node (such as `onWheel` or an active drag) are also ignored by input bindings. Pointer metadata uses `clientPointToStageLogical()` and carries logical `x/y` coordinates.
 
 Default gamepad bindings map `A/Cross` to choice confirm or advance, `B/Circle` to UI cancel, D-pad up/down to choice navigation commands, right bumper hold to fast-forward, right trigger hold to skip, and Start/Menu to UI menu. Gamepad polling is renderer-local and stops when the input controller is disposed.
 
@@ -146,6 +129,8 @@ Stage contents are separated by projection plane:
 - `.qua-stage-subject` contains foreground subject content such as characters. Default character staging uses the resolved safe-area center, while explicit `x/y` remain logical stage coordinates and explicit percent fields remain percent-based authoring values.
 - `.qua-stage-plane` contains full-stage screen effects and transitions that are not camera transformed.
 - `.qua-stage-safe` is positioned to `ResolvedStageLayout.safeArea` and contains dialogue, choices, backlog, and UI overlays.
+- `.qua-stage-overlay` spans the full logical stage above `.qua-stage-safe` for full-stage UI surfaces and page transitions outside safe-area bounds.
+- `.qua-screen-plane` spans the outer viewport container outside the fitted logical stage for viewport-wide chrome, backdrops, and guard or loading layers.
 
 Default landscape layout adapts from 16:10 to 16:9. Default portrait layout uses a 9:19.5 phone reference and adapts from 9:21 to 9:16 so common mobile screens can fill without black bars.
 
@@ -183,7 +168,7 @@ Worklets need HTTPS or localhost, and the processor needs [`'wasm-unsafe-eval'`]
 
 The character plugin projects `view.background.characterLighting` as an optional, per-character SVG material. `ambient` contains sRGB channel multipliers; `shade.color` is the far-end multiplier of a gradient from `shade.from` to `shade.to`, in normalized sprite-box coordinates. It grades the composed sprite and restores source alpha once. Absent/identity profiles use no filter. No PNG copies, object URLs, normal maps or rendering loops are created; browser/GPU filter surfaces are additional transient memory, outside the asset URL cache budget.
 
-Author the profile with `@quajs/plugin-background` options. Do not infer it from an asset name or scene ID in a renderer. `characterLightingSvg` and `createCharacterLightingSvgElement`, exported from `./plugins/character`, share implementation with the Vue adapter. React/Svelte DOM plugins reuse Web. Native/Cocos currently render the original colors. This is 2D color/shade grading, not depth lighting or AO. See `demo/.agents/environment-lighting.md` for the reviewed profiles and boundaries.
+Author the profile with `@quajs/plugin-background` options. Do not infer it from an asset name or scene ID in a renderer. `characterLightingSvg` and `createCharacterLightingSvgElement`, exported from `./plugins/character`, share implementation with the Vue adapter. React/Svelte DOM plugins reuse Web. Native, Cocos, Godot, and Unity currently render the original colors. This is 2D color/shade grading, not depth lighting or AO. See `demo/.agents/environment-lighting.md` for the reviewed profiles and boundaries.
 
 ## Optional shared QUI surfaces
 
@@ -207,4 +192,6 @@ ui.update(engine.getViewState())
 
 Author pure components with `@quajs/quaui`; compile using the browser-safe `@quajs/quaui/runtime` and build-time QSS. Publish resolved roots through engine-owned UI overlays. Pure settings/backlog/gallery/achievement factories are exported from their plugin `/surface` entries; allowlisted intent resolution belongs in the logic session. See `demo/src/game/ui` for a complete application.
 
-The DOM adapter supports panels, text, buttons, package-backed images, `<Embed>` host slots, clipping, scroll regions, range/select/switch controls and resolved QSS paint/state styles. It preserves node/focus identity, transient scroll offsets, canonical pipeline payload fields and package-aware asset leases. Use stable unique ids. For `<Embed>` (`@quajs/quaui` `Embed` / `defineQuiEmbed`, plus `Live2DEmbed` from `@quajs/renderer-web/plugins/live2d` and `SpineEmbed` from `@quajs/renderer-web/plugins/spine`), supply static `embeds` or a `resolveEmbed` callback (resolved in `src -> id -> type` order), and call `setEmbed(key, binding)` / `clearEmbeds()` on `createQuiWebSurface`, `createQuiWebOverlayHost`, or `createEmbedWebRendererPlugin` (`@quajs/renderer-web/plugins/embed`) to swap bound on-screen elements dynamically without re-projecting the UI tree. This is the supported shared UI subset, not full arbitrary CSS/HTML or every native media primitive: video, canvas/custom drawing, nine-slice borders and custom shader surfaces need their target-specific plugins. Browser select popups use OS/browser chrome. No native host or target bootstrap is bundled by this entry.
+The DOM adapter supports panels, text with mixed-style `<Span>` runs and inline links, buttons, package-backed images, `<Embed>` host slots, clipping, scroll regions, sticky boxes and tables, text inputs, checkboxes, radio groups, range/select/switch controls, and resolved QSS paint/state styles. It preserves node identity, a shared modal and keyboard focus session, transient scroll offsets, wheel/context-menu/double-click/drag/resize event forwarding, canonical pipeline payload fields, and package-aware asset leases. Use stable unique ids.
+
+For `<Embed>` (`@quajs/quaui` `Embed` / `defineQuiEmbed`, plus `Live2DEmbed` from `@quajs/renderer-web/plugins/live2d` and `SpineEmbed` from `@quajs/renderer-web/plugins/spine`), supply static `embeds` or a `resolveEmbed` callback (resolved in `src -> id -> type` order), and call `setEmbed(key, binding)` / `clearEmbeds()` on `createQuiWebSurface`, `createQuiWebOverlayHost`, or `createEmbedWebRendererPlugin` (`@quajs/renderer-web/plugins/embed`) to swap bound on-screen elements dynamically without re-projecting the UI tree. This is the supported shared UI subset, not full arbitrary CSS/HTML or every native media primitive: video, canvas/custom drawing, nine-slice borders and custom shader surfaces need their target-specific plugins. Browser select popups use OS/browser chrome. No native host or target bootstrap is bundled by this entry.

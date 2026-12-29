@@ -31,7 +31,7 @@ QuaEngine 的无状态 Vue 渲染器。渲染器负责将通过 `@quajs/pipeline
 import type { QuaViewProjection } from '@quajs/render-core'
 import { createWebAssetRuntime } from '@quajs/assets-web'
 import { Pipeline } from '@quajs/pipeline'
-import { createFlowControlProjection } from '@quajs/render-core'
+import { createFlowControlProjection, createViewLayoutProjection } from '@quajs/render-core'
 import { QuaRenderer } from '@quajs/renderer-vue'
 import { createVisualNovelRendererPlugins } from '@quajs/renderer-vue/plugins/preset'
 import { createApp, h } from 'vue'
@@ -50,7 +50,7 @@ const assets = await createWebAssetRuntime({
   },
   initialBundles: ['main.qpk', 'shared.qpk'],
   onProgress: ({ bundleIndex, bundleCount, progress }) => {
-    bootProgress = (bundleIndex + progress) / bundleCount
+    bootProgress = (bundleIndex + (progress ?? 0)) / bundleCount
   },
 })
 
@@ -61,6 +61,7 @@ const pipeline = new Pipeline({
 })
 
 const initialView: QuaViewProjection = {
+  layout: createViewLayoutProjection(),
   characters: [],
   dialogue: { visible: false, text: '' },
   choices: [],
@@ -111,33 +112,11 @@ Vue 渲染器会调用 `assets.getAsset('images', 'classroom.png')` 或 `assets.
 
 Vue 功能子入口适配自共享的 `@quajs/renderer-web/plugins/*` 投影层，并在需要的位置补充 Vue 组件与组合式函数封装。
 
-可用入口：
+`@quajs/renderer-vue` 提供以下子入口：
 
-- `@quajs/renderer-vue/plugins/achievement`
-- `@quajs/renderer-vue/plugins/audio`
-- `@quajs/renderer-vue/plugins/background`
-- `@quajs/renderer-vue/plugins/backlog`
-- `@quajs/renderer-vue/plugins/character`
-- `@quajs/renderer-vue/plugins/choices`
-- `@quajs/renderer-vue/plugins/core`
-- `@quajs/renderer-vue/plugins/dialogue`
-- `@quajs/renderer-vue/plugins/effects`
-- `@quajs/renderer-vue/plugins/fonts`
-- `@quajs/renderer-vue/plugins/gallery`
-- `@quajs/renderer-vue/plugins/input`
-- `@quajs/renderer-vue/plugins/shared`
-- `@quajs/renderer-vue/plugins/preset`
-- `@quajs/renderer-vue/plugins/scene`
-- `@quajs/renderer-vue/plugins/settings`
-- `@quajs/renderer-vue/plugins/sprite`
-- `@quajs/renderer-vue/plugins/ui`
-- `@quajs/renderer-vue/save-preview`
-
-`plugins/shared` 暴露了 Vue 渲染器的意图、浮层与动画辅助函数，`save-preview` 则以 Vue 包名重新导出共享的 Web 存档槽预览缓存与数据源类型。`QuaRenderer` 会自动安装 Web 存档预览截图能力。
-
-视觉小说预设的插件顺序为：
-
-`input`、`fonts`、`background`、`sprite`、`character`、`effects`、`dialogue`、`choices`、`audio`、`scene`、`ui`、`settings`、`backlog`、`gallery`、`achievement`。
+- `./plugins/core`、`./plugins/shared`、`./plugins/preset`：插件契约、Vue 意图/浮层/动画辅助函数，以及视觉小说预设（按 `input`、`fonts`、`background`、`sprite`、`character`、`effects`、`dialogue`、`choices`、`audio`、`scene`、`ui`、`settings`、`backlog`、`gallery`、`achievement` 顺序组装）。
+- `./plugins/<feature>`：`achievement`、`asset-loading`、`audio`、`background`、`backlog`、`character`、`choices`、`dialogue`、`effects`、`embed`、`fonts`、`gallery`、`input`、`live2d`、`scene`、`settings`、`spine`、`sprite`、`ui`。
+- `./save-preview`：以 Vue 包名重新导出共享的 Web 存档槽预览缓存与数据源类型（`QuaRenderer` 会自动安装 Web 存档预览截图能力）。
 
 ## 输入
 
@@ -203,6 +182,8 @@ const plugins = createVisualNovelRendererPlugins({
 - `.qua-stage-subject`：渲染角色等前景主体内容。默认角色站位以解析后的安全区域中心为基准；显式 `x/y` 仍表示逻辑舞台坐标，显式百分比字段仍按百分比创作值处理。
 - `.qua-stage-plane`：渲染不受镜头运动影响的全舞台特效与转场。
 - `.qua-stage-safe`：在 `ResolvedStageLayout.safeArea` 内渲染对白、选项、回看与 UI 浮层。
+- `.qua-stage-overlay`：在 `.qua-stage-safe` 之上渲染不受安全区域裁切限制的全舞台 UI 浮层与过渡。
+- `.qua-screen-plane`：覆盖等比缩放后的逻辑舞台外围视口容器。
 
 默认横屏布局在 16:10 到 16:9 之间自适应。默认竖屏布局以 9:19.5 手机屏幕为基准，在 9:21 到 9:16 之间自适应，使常见移动屏幕可以无黑边铺满。
 
@@ -212,7 +193,7 @@ Vue 渲染器代码应通过 `QuaStage` 和共享组合式函数复用 `@quajs/r
 
 `QuaStage` 还会将移动端 CSS 安全区域内边距和 `devicePixelRatio` 传递给共享的 Web 布局解析器。这些值仅影响导出的安全区域变量和物理像素元数据，DOM 投影依然使用 CSS 像素。
 
-跨包完整设计见 `docs/design/mobile-rendering-adaptation.md` 与 `docs/design/background-composition-animation.md`。
+跨包完整设计见 `docs/design/mobile-rendering-adaptation.zh-CN.md` 与 `docs/design/background-composition-animation.zh-CN.md`。
 
 ## 渐进式资源包加载
 
@@ -245,12 +226,6 @@ const assets = await createViteDevAssetRuntime({
 
 `@quajs/vite-plugin` 会挂载开发期资源路由，并将文件变更转发为 `qua-assets:update`。`QuaRenderer` 会监听本地 `assets` 运行时的 `asset:changed` 事件，修改图片或音频后无需刷新浏览器即可热重载。
 
-## 音频自动播放
-
-Vue 音频插件将实际播放委托给 `@quajs/renderer-web/audio`。当 `view.plugins.audio` 中包含正在播放的 BGM、语音、音效或环境音投影时，它会自动尝试解锁 WebAudio。如果浏览器拦截了自动播放，播放会保持挂起，不会上报引擎音频错误，并在下一次触发已配置的用户交互事件后恢复播放。
-
-可通过 `createAudioRendererPlugin({ autoUnlock: false })` 关闭自动尝试，或传入 `unlockEvents` 自定义触发解锁的手势事件。
-
 在 `vite.config.ts` 中：
 
 ```ts
@@ -271,6 +246,12 @@ export default defineConfig({
   ],
 })
 ```
+
+## 音频自动播放
+
+Vue 音频插件将实际播放委托给 `@quajs/renderer-web/audio`。当 `view.plugins.audio` 中包含正在播放的 BGM、语音、音效或环境音投影时，它会自动尝试解锁 WebAudio。如果浏览器拦截了自动播放，播放会保持挂起，不会上报引擎音频错误，并在下一次触发已配置的用户交互事件后恢复播放。
+
+可通过 `createAudioRendererPlugin({ autoUnlock: false })` 关闭自动尝试，或传入 `unlockEvents` 自定义触发解锁的手势事件。
 
 ## 清单与散文件资源域名
 
@@ -386,4 +367,5 @@ const assets = createWebAssets({
 ```ts
 import '@quajs/renderer-vue/styles/base.scss'
 import '@quajs/renderer-vue/styles/default.scss'
+import '@quajs/renderer-vue/styles/story-tree.scss'
 ```

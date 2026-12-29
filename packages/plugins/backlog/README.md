@@ -24,10 +24,7 @@ engine.use(backlog)
 await engine.init()
 ```
 
-Renderer entries:
-
-- `@quajs/renderer-web/plugins/backlog`
-- `@quajs/renderer-vue/plugins/backlog`
+Renderer entries: `@quajs/renderer-{web,vue,react,svelte}/plugins/backlog` (Web DOM & framework adapters), `@quajs/renderer-{cocos,godot,unity}/plugins/backlog` (scene hosts), and `@quajs/plugin-backlog/surface` (`createBacklogUiSurfaceFeature` for Native and shared QuaUI surfaces).
 
 ## State Model
 
@@ -35,7 +32,7 @@ Renderer entries:
 - Entries live in the engine-owned plugin projection.
 - Rewindable entries store checkpoint ids. View-only entries do not.
 - Voice replay entries store audio references and required runtime packages.
-- Runtime package unload removes backlog entries that depend on the package.
+- Disabling or suspending a runtime package retains recorded backlog history entries in the projection; unloading the package (`onRuntimePackageUnload` / `clearRuntimePackage`) removes entries that depend on it.
 
 ## Policy
 
@@ -65,7 +62,7 @@ await backlog.setVisible(true, {
 const projection = backlog.getProjection()
 ```
 
-Renderer UI sends open, close, jump, and voice replay requests through `BacklogRenderToLogicEvents`.
+Renderer UI sends open, close, jump, and voice replay requests through `BacklogRenderToLogicEvents`. Closing the backlog (`setVisible(false)` or `backlog/close_request`) automatically stops any active backlog voice replay track.
 
 ## QuaScript Decorators
 

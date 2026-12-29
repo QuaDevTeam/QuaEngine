@@ -42,14 +42,14 @@ When enabling Runtime QPK verification or static bundle integrity checks in prod
 ### `@quajs/security-web`
 
 - **Algorithm constants**: `QUA_RUNTIME_SIGNATURE_ALGORITHM` (`ecdsa-p384-sha384`), `QUA_RUNTIME_SIGNATURE_RAW_BYTES` (96 bytes), `QUA_RUNTIME_SIGNATURE_SCHEMA`.
-- **Signature verification and trust policy**: `createWebRuntimeTrustPolicy(options)`, `verifyRuntimePackageSignature`, `createRuntimePackageSignaturePayload`, `stripRuntimePackageSignature`, `canonicalJson` (each key supports `trustLevel: 'trusted' | 'sandboxed'`, `contentPolicy`, `writableExternalScopes`, and `sideEffectLimits`).
+- **Signature verification, key generation, and trust policy**: `createWebRuntimeTrustPolicy(options)`, `generateWebP384KeyPair`, `signRuntimePackageManifestWeb`, `verifyRuntimePackageSignature`, `createRuntimePackageSignaturePayload`, `stripRuntimePackageSignature`, `canonicalJson` (each key supports `trustLevel: 'trusted' | 'sandboxed'`, `contentPolicy`, `writableExternalScopes`, and `sideEffectLimits`).
 - **Dynamic module loading**: `createWebRuntimeModuleLoader(options)`, `createWebRuntimeRendererPluginLoader(options)` (encapsulates browser `Blob`, Object URL, and dynamic `import()` handling; supports `sharedModules` for `direct` packages and `sandboxEvaluator` for isolated `sandboxed` packages).
 - **CSP generation**: `createQuaCspPolicy(options)`, `serializeCspPolicy(policy)`. Set `allowWebAssembly` for games with [live audio effects](/docs/en/security/web-security#live-audio-effects).
 
 ### Static-Bundle Target Trust Policies
 
 - **`@quajs/security-cocos`**: `createCocosStaticOnlyTrustPolicy`, `createUnsupportedCocosRuntimeModuleLoader`, `verifyCocosBundleIntegrity`.
-- **`@quajs/scene-runtime/security`** (re-exported by `@quajs/godot-host/security` and `@quajs/unity-host/security`): `createSceneStaticOnlyTrustPolicy`, `createUnsupportedSceneRuntimeModuleLoader`, `verifySceneBundleIntegrity` (verifies static QPK byte hashes and explicitly rejects dynamic executable script packages).
+- **`@quajs/scene-runtime/security`**: `createSceneStaticOnlyTrustPolicy`, `createUnsupportedSceneRuntimeModuleLoader`, `verifySceneBundleIntegrity` (verifies static QPK byte hashes and explicitly rejects dynamic executable script packages); re-exported under target-prefixed names by `@quajs/godot-host/security` (`createGodot*`, `verifyGodotBundleIntegrity`) and `@quajs/unity-host/security` (`createUnity*`, `verifyUnityBundleIntegrity`).
 
 ---
 
@@ -59,18 +59,21 @@ Cocos, Godot, and Unity share a platform-neutral host contract (`@quajs/scene-ho
 
 ### `@quajs/scene-host`
 
-A TypeScript-only contract package with zero runtime dependencies. The top-level `SceneHost` interface (alias `SceneRuntimeHostBundle`) composes 10 sub-host domains:
+A TypeScript-only contract package with zero runtime dependencies. The top-level `SceneHost` interface (alias `SceneRuntimeHostBundle`) composes 13 sub-host domains:
 
 | Field | Interface | Responsibility |
 | --- | --- | --- |
 | `runtime` | `SceneRuntimeHost` | `now()`, `setTargetFrameRate?`, `warn?`, `error?` |
 | `nodes` | `SceneNodeHost` | Node lifecycle and visibility, logical transforms (`setNodeTransform`), text/rich-text layout and measurement, sprites and nine-slice (`setNodeSprite`), controls (`setNodeControl?`), box styles, metadata, hit testing (`hitTest?`), and container size / safe-area subscriptions |
 | `assets` | `SceneAssetHost` | Byte read/write/delete/list, plus resource creation, loading, and ref-counted release (`createResource`, `retainResource?`, `releaseResource`) |
-| `audio` | `SceneAudioHost` | `createAudioHandle` (play, pause, stop, fade, playback rate, seek), `setBusVolume?`, `setBusEq?` |
+| `audio` | `SceneAudioHost` | `createAudioHandle` (play, pause, stop, fade, playback rate, seek, spatial/room placement, `setEffects?`), `setListener?`, `setBusVolume?`, `setBusEq?` |
 | `fonts?` | `SceneFontHost` | `registerFontFace`, `unregisterFontFace` (optional) |
 | `storage` | `SceneStorageHost` | Text and binary file read/write, delete, directory creation, and atomic move (`move?`) |
 | `input` | `SceneInputHost` | `onInput(listener)` for pointer, wheel, touch, keyboard, and control events |
 | `capture?` | `SceneCaptureHost` | `captureBackdrop?`, `captureNode` (optional, for save thumbnails) |
+| `live2d?` | `SceneLive2DHost` | Optional Live2D model lifecycle, motion/expression playback, and parameter updates |
+| `spine?` | `SceneSpineHost` | Optional Spine skeleton lifecycle, animation track playback, and skin switches |
+| `embed?` | `SceneEmbedHost` | Optional host-mounted `<Embed>` slot binding, bounds updates, and event forwarding |
 | `scheduler` | `SceneSchedulerHost` | `requestFrame`, `cancelFrame`, `setTimeout`, `clearTimeout` |
 | `capabilities?` | `SceneHostCapabilities` | Declares optional host capabilities; missing ones fall back or warn and no-op in the renderer |
 
@@ -84,14 +87,17 @@ A TypeScript-only contract package with zero runtime dependencies. The top-level
   - `./store`: `SceneFileStoreBackend`, `createSceneStoreStorage`
   - `./security`: `createSceneStaticOnlyTrustPolicy`, `createUnsupportedSceneRuntimeModuleLoader`, `verifySceneBundleIntegrity`
   - `./globals`: `installSceneGlobals()`, `onSceneTick(listener)`
+- **Bundled Rust crate (`native/`, `quajs_scene_vm`)**: shared Hermes bytecode and QuickJS VM wrapper for Godot and Unity hosts, stepping one microtask per turn (`drainMicrotasks(1)` / `JS_ExecutePendingJob`) within the 4 ms per-frame job budget.
 
 ### Per-Target Host Packages
 
 | Package | Subpath exports | Key exports |
 | --- | --- | --- |
 | `@quajs/cocos-host` | `.`, `./creator`, `./creator-runtime`, `./testing`, `./creator-effect`, `./creator-preview-storage`, `./creator-native-products` | `CocosHost` type alias, `createCocosCreatorHost`, `createCocosCreatorRuntimeHost`, `FakeCocosHost` / `createFakeCocosHost` (unit-test and replay fixtures), `CREATOR_PROJECTION_EFFECT` |
-| `@quajs/godot-host` | `.`, `./assets`, `./store`, `./security`, `./globals`, `./package.json` | `createGodotHost`, `GodotNativeBridge`, `createGodotAssetsAdapter`, `createGodotAssets`, `GodotFileStoreBackend`, `createGodotStoreStorage`, `installGodotGlobals`, `onGodotTick` |
-| `@quajs/unity-host` | `.`, `./assets`, `./store`, `./security`, `./globals`, `./package.json` | `createUnityHost`, `UnityNativeBridge`, `createUnityAssetsAdapter`, `createUnityAssets`, `UnityFileStoreBackend`, `createUnityStoreStorage`, `installUnityGlobals`, `onUnityTick` |
+| `@quajs/godot-host` | `.`, `./assets`, `./store`, `./security`, `./globals`, `./package.json` | `GodotHost` type alias, `createGodotHost`, `GodotNativeBridge`, `createGodotAssetsAdapter`, `createGodotAssets`, `GodotFileStoreBackend`, `createGodotStoreStorage`, `createGodotStaticOnlyTrustPolicy`, `createUnsupportedGodotRuntimeModuleLoader`, `verifyGodotBundleIntegrity`, `installGodotGlobals`, `onGodotTick` |
+| `@quajs/unity-host` | `.`, `./assets`, `./store`, `./security`, `./globals`, `./package.json` | `UnityHost` type alias, `createUnityHost`, `UnityNativeBridge`, `createUnityAssetsAdapter`, `createUnityAssets`, `UnityFileStoreBackend`, `createUnityStoreStorage`, `createUnityStaticOnlyTrustPolicy`, `createUnsupportedUnityRuntimeModuleLoader`, `verifyUnityBundleIntegrity`, `installUnityGlobals`, `onUnityTick` |
+
+Published `@quajs/godot-host` and `@quajs/unity-host` npm archives bundle self-contained Rust runtime bridge and vendor crate sources (with `Cargo.lock`) under `dist/runtime` so generated projects compile standalone outside the monorepo.
 
 ---
 
@@ -116,9 +122,14 @@ The Native target runs on Rust + Hermes + wgpu + QuaUI (the `packages/quaui` sub
   - Bootstrap and adapters: `createNativeEngineBootstrap`, `createNativeRuntimeAdapters`, `createNativeRuntimeTrustPolicy`, `resolveNativeResidentHost`, `createNativeResidentRuntimeAdapters`, `NativeHostPlugin`, `readNativeHostInfo`.
   - Manifest and compatibility assertions: `assertNativeTargetBootstrap`, `assertNativeTargetBundleManifest`, `checkNativeAppManifestCompatibility`, `checkNativeRendererManifestCompatibility`, `checkNativeRuntimeManifestCompatibility`, `assertNativeRuntimePackageCompatibility`.
   - Frame projection and input bridge: `createNativeRendererViewProjection`, `createNativeRendererJsonFrameInput`, `createNativeAssetPreloadProjection`, `installNativeProductInput`, `installNativeRendererIntentBridge`, `drainNativeRendererIntentsToPipeline`, `emitNativeRendererIntentToPipeline`, `installNativeSavePreviewCaptureResponder`.
-  - Script bridge and dynamic modules: `createNativeRuntimeModuleLoader`, `createNativeHostJsModuleEvaluator`, `installNativeJsPipelineBridge`, `installNativeJsRendererIntentBridge`, `callNativeJs*`, `executeNativeJs*`, `releaseNativeJs*`.
+  - Script bridge and dynamic modules: `createNativeRuntimeModuleLoader`, `createNativeHostJsModuleEvaluator`, `createNativeResidentBytecodeEvaluator`, `installNativeJsPipelineBridge`, `resolveNativeJsPipelineBridge`, `installNativeJsRendererIntentBridge`, `resolveNativeJsRendererIntentBridge`, `callNativeJs*`, `executeNativeJs*`, `releaseNativeJs*`.
 
 ### `@quajs/vite-plugin-native-ui` and Native C ABI 1
 
 - **`@quajs/vite-plugin-native-ui`**: Exports `qssScssPlugin(options?: QssScssPluginOptions)` to wire QSS/SCSS stylesheets into the Native UI asset pipeline at build time.
 - **Native C ABI 1 (`qua_native.h`)**: Shared/static C library interface for embedding QuaEngine in host apps (on macOS, a parent `CAMetalLayer` drives `tick` and `poll` with pointer, wheel, primary touch, keyboard, text, standard gamepad buttons, advance, and focus input). See the [Native C ABI 1 SDK reference](/docs/en/reference/native-sdk) and [Native runtime and mobile stack](/docs/en/reference/native-stack) for the full header and host integration details.
+
+### Standalone Rust Audio Crates (crates.io)
+
+- **[`quajs_audio_effects`](https://crates.io/crates/quajs_audio_effects)**: `Chain`, `EffectRack`, `EffectSpec`, `StepSpec`, `Value`, `STEPS` (real-time zero-allocation mono/multichannel PCM effect chains usable standalone without an engine host).
+- **[`quajs_audio_hrtf`](https://crates.io/crates/quajs_audio_hrtf)**: `HrtfProcessor`, `SpatialParams`, `ListenerParams`, `RoomParams`, `PanningModel`, `DistanceModel`, `render_binaural_f32`, `encode_stereo_wav_pcm16` (structural binaural 3D HRTF spatializer and room reflection/reverb processor).

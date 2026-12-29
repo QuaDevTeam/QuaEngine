@@ -5,17 +5,19 @@ QuaEngine 的逻辑层 QuaUI TSX 界面插件。它在逻辑层将 TSX 与 QSS �
 ## 安装与注册
 
 ```ts
-import { QuaEngine } from '@quajs/engine'
+import { QuaEngine, UiOverlayPlugin } from '@quajs/engine'
 import { UiSurfacePlugin } from '@quajs/plugin-ui-surface'
 
 const engine = new QuaEngine()
 const uiSurfaces = new UiSurfacePlugin()
 
-engine.use(uiSurfaces)
+// 打开模态覆盖层界面（默认 `hostMode: 'overlay'`）时需一并注册 UiOverlayPlugin，
+// 由引擎自动创建返回检查点并切入 `@quajs/engine/ui-overlay-host` 承载界面。
+engine.use(new UiOverlayPlugin()).use(uiSurfaces)
 await engine.init()
 ```
 
-插件 ID 为 `ui-surface`（常量 `UI_SURFACE_PLUGIN_ID`）。运行时可从 `engine.getPluginById<UiSurfacePlugin>(UI_SURFACE_PLUGIN_ID)` 获取实例。
+插件 ID 为 `ui-surface`（常量 `UI_SURFACE_PLUGIN_ID`）。运行时可从 `engine.getPluginById<UiSurfacePlugin>(UI_SURFACE_PLUGIN_ID)` 获取实例。对于不需要创建返回检查点、直接叠在当前运行场景上方的常驻 HUD、轻提示或浮动面板，请设置 `hostMode: 'none'`（或 `modal: false` / `slot: 'hud'`）。
 
 ## 定义与打开界面
 
@@ -65,19 +67,19 @@ await uiSurfaces.openSurface('status-panel')
 </Text>
 ```
 
-所有渲染器都按同一套规则断行。原生渲染器以及 Cocos、Godot、Unity 宿主用各自的字体测量文字。未指定尺寸的 `Text` 仍按共享估算得到边框，因此较长的混排文本请设置宽度。
+所有渲染器都按同一套规则断行。原生渲染器以及 Cocos、Godot、Unity 宿主用各自的字体测量文字。未显式指定宽度的 `Text` 在逻辑层仍按通用字宽估算布局尺寸，因此较长的混排文本建议显式指定 `width`。
 
-### 粘性表头与表格
+### 吸顶表头（Sticky）与表格
 
 `Table`、`TableRow` 与 `TableCell` 让各行共享列宽。在 `Scroll` 中，设置了 `position: sticky` 的表头会保持可见，并绘制在各行之上：
 
 ```tsx
 <Scroll width={640} height={320}>
   <Table columns="auto 1fr 96px">
-    <TableRow style={{ position: 'sticky', top: 0, backgroundColor: '#1b2030' }}>
-      <TableCell header>栏位</TableCell>
-      <TableCell header>场景</TableCell>
-      <TableCell header>时长</TableCell>
+    <TableRow header style={{ position: 'sticky', top: 0, backgroundColor: '#1b2030' }}>
+      <TableCell>栏位</TableCell>
+      <TableCell>场景</TableCell>
+      <TableCell>时长</TableCell>
     </TableRow>
     {saves.map(save => (
       <TableRow id={`save-${save.id}`} onClick={() => load(save.id)}>
@@ -90,7 +92,7 @@ await uiSurfaces.openSurface('status-panel')
 </Scroll>
 ```
 
-在所有渲染器上，表格行都支持背景、边框和点击。各行会从粘性表头下方滚过，因此请为表头设置不透明背景。粘性元素也会接收指针，点击表头不会触发下方的行。
+在所有渲染器上，表格行都支持背景、边框和点击。滚动时表格行会从吸顶表头下方穿行，因此请为表头设置不透明背景。吸顶表头会正常拦截指针点击，不会穿透到下方的表格行。
 
 ### 滚轮、菜单与拖动
 
@@ -111,6 +113,16 @@ await uiSurfaces.openSurface('status-panel')
 - 指针事件带有 `metadata.stageX` 和 `metadata.stageY`，菜单可以据此在指针处打开。
 - 界面先于游戏的输入绑定处理输入。节点已使用的滚轮、右键或按下操作不会再触发绑定；拖动过程中，Escape 先结束拖动，不会触发 `ui:cancel`。
 - 在 Web 以外的渲染器上，点击可拖动或绑定了任何指针事件的节点时，也不会推进剧情。
+- 编写可调整尺寸的分隔条（splitter）时，配置 `drag={{ axis: 'x', size: { value, min, max } }}` 并在 `onDrag` 的 `metadata.size` 中读取逻辑舞台像素尺寸（表格列宽调整也可直接使用 `<TableCell>` 的 `onResize` 与 `resize` 属性）。在触屏设备上，请将拖拽属性挂在独立的拖动手柄节点上，不要直接挂在整行可滚动列表项上，避免垂直滚动与拖拽手势冲突。
+
+### 表单控件规则与页面切换过渡
+
+QuaUI 表单控件在 Web、Native 与场景宿主上共用同一套受控规则：
+
+- **`Slider`**：拖动或按键步进期间持续触发 `onChange`（适合实时预览），交互结束落定数值时触发一次 `onCommit`（适合开销较大的持久化、试听音效或外部请求）。
+- **`TextField`** 与 **`TextArea`**：由逻辑层受控提供 `value` 与 `placeholder`，编辑内容通过 `onChange`（`metadata.value`）回传；单行 `TextField` 按回车会触发 `onSubmit`，多行 `TextArea` 按回车则直接换行。
+- **`Select`**：接收受控的 `selectedIndex` 与 `options: [{ label, intent }]`；Web 端挂载语义化 `<select>`，Native wgpu 与各场景宿主在展开时绘制 QuaUI 的 `SelectPopup` 浮层下拉列表（单屏最多显示 8 行，并在安全区内滚动）。
+- **覆盖层 `pageTransition`**：自定义 QUI 特性界面覆盖层（`UiFeatureSurfaceOverlay`）可在覆盖层记录上设置 `surface.pageTransition: { key, durationMs }`，由 Web QUI 与 Native wgpu 执行页面交叉淡入淡出；若过渡中途切回原 `key`，会从当前插值透明度平滑折返而不会跳变。
 
 ### 键盘与手柄焦点
 
@@ -155,7 +167,7 @@ uiSurfaces.registerSlotContribution('status:badges', {
 - 编译整棵树时，插件会自动合并宿主界面和所有贡献者的 `qss` 与 `requiredRuntimePackages`，并在每个节点上打上 `data-qua-surface-key`、`data-qua-package-id`、`data-qua-slot` 与 `data-qua-action` 溯源属性。
 - 若启用了 `compatibilityShims.slotAliases`，旧槽位名会自动映射到新的规范槽位名。
 
-## Runtime QPK 与 Fault Boundary
+## Runtime QPK 与故障隔离边界（Fault Boundary）
 
 - 运行期包的 `surfaceKey` 必须使用不含冒号的斜杠格式 `runtime/<packageId>/<surfaceId>`（可通过 `@quajs/assets` 的 `createRuntimeSurfaceKey` 生成）。
 - `RuntimeContentManager` 在激活包时调用 `activatePackageSurfaces`。
@@ -166,7 +178,7 @@ uiSurfaces.registerSlotContribution('status:badges', {
 
 ## 存档、读档与回退
 
-当前打开的界面 ID 与 `props` 持久化在插件投影 `view.plugins['ui-surface']`（`UiSurfacePluginProjection`）中。插件实现了 `onAfterLoad`、`onAfterRollback` 与 `onAfterJump`，在读档、回退或跳转后自动将活动运行时表面同步回快照记录。包的剧情打开或更新宿主界面时，界面仍归宿主所有，该包停止后界面继续运行。
+当前打开的界面 ID 与 `props` 持久化在插件投影 `view.plugins['ui-surface']`（`UiSurfacePluginProjection`）中。插件实现了 `onAfterLoad`、`onAfterRollback` 与 `onAfterJump`，在读档、回退或跳转后自动将活动运行时界面同步回快照记录。包的剧情打开或更新宿主界面时，界面仍归宿主所有，该包停止后界面继续运行。
 
 ## QuaScript 装饰器与引擎辅助函数
 

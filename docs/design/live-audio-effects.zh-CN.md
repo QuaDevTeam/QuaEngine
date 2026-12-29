@@ -24,7 +24,7 @@
 | 房间                   | 不支持                          | Web、Native、Godot 与 Unity            |
 | 随时间变化的数值       | 不支持                          | 通过 `automation` 控制增益、EQ 与位置  |
 
-以上是撰写本设计时的状态。Godot 与 Unity 不支持 `eq`，但会用 Rust crate `quajs_audio_hrtf` 处理带方位音轨的采样，Native 也使用同一个 crate。因此这三个平台已经有了用共享 Rust 代码处理音轨的位置。Web 使用 WebAudio 节点处理声音。Cocos 的 Web 构建使用 WebAudio，macOS 构建有自己的 C++ 处理阶段。
+以上是撰写本设计时的状态。Godot 与 Unity 不支持 `eq`，但会用 Rust crate `quajs_audio_hrtf` 处理带方位音轨的采样，Native 也使用同一个 crate。因此这三个平台原本就有可供共享 Rust 代码接入的音轨处理环节。Web 使用 WebAudio 节点处理声音。Cocos 的 Web 构建使用 WebAudio，macOS 构建有自己的 C++ 处理阶段。
 
 ## 方案比较
 
@@ -126,14 +126,14 @@ QPK 可以定义效果。这些效果仅供该包自己的内容使用。数据�
 
 不支持的平台提示一次并播放原声，与 Cocos 对房间的处理相同。目前只有 Cocos 如此。场景宿主通过 `capabilities.audioEffects` 声明支持，并在音频句柄上实现 `setEffects`。
 
-在 Godot 和 Unity 中，只有带效果或方位的音轨走这条处理路径，其他音轨仍由引擎自带的播放器播放。场景运行时把效果打包成一组数字，与 WASM 版本读取的格式相同，因此宿主无需解析效果定义。在使用 Rust 的平台上，`EffectRack` 负责在播放中的音轨上添加、调整和移除效果。
+在 Godot 和 Unity 中，只有带效果或方位的音轨走这条处理路径，其他音轨仍直接交由 Godot 或 Unity 原生音频播放器输出。场景运行时把效果打包成一组数字，与 WASM 版本读取的格式相同，因此宿主无需解析效果定义。在使用 Rust 的平台上，`EffectRack` 负责在播放中的音轨上添加、调整和移除效果。
 
 ## 自定义代码
 
 `custom` 步骤引用游戏自己的 WASM 模块：
 
 ```ts
-const formantShift = { type: 'custom', module: 'audio/formant-shift.wasm', params: { shift: { param: 'signal', from: -0.4, to: 0 } } }
+const formantShift = { type: 'custom', module: 'effects/formant-shift.wasm', params: { shift: { param: 'signal', from: -0.4, to: 0 } } }
 ```
 
 模块导出内存和四个函数：`init(sampleRate, channels)`、`process(frames)`、`reset()` 与 `latency()`。模块没有任何导入，因此无法访问文件、网络、时钟或游戏。可以使用 Rust、C 或 AssemblyScript 编写。Quack 检查导出并打包模块，但不编译源码。
@@ -184,7 +184,7 @@ Wasmtime 的解释器 Pulley 比 `wasmi` 慢 4 到 7 倍；使用 SIMD 指令的
 - **一致性：** 每个步骤与对应的 ffmpeg 滤镜相比，各倍频程的差异不超过 2 dB。
 - **Web：** worklet 输出与 crate 输出相同；无法使用 worklet 的页面播放原声并提示一次。
 - **引擎：** 定义、覆盖、QPK 加载与卸载、参数变化期间存读档，以及跳过台词。
-- **速度：** 四条语音同时使用弱信号效果时，在手机上测量各平台每块的处理时间。在 Apple 芯片的 Mac 上，四条语音在 Rust 和 Chrome 中都约占单核的 1%。在 Godot 中，处理在主线程上运行，四条同时带效果和房间的语音约占 2%。**手机上尚未测量。**[速度测试](#解释器的速度)也会测量这个效果的 Rust 版本。
+- **速度：** 目标指标是在手机上测量各平台同时对四条语音运行弱信号效果时的单块处理耗时（**手机真机尚未测量**）。在 Apple 芯片的 Mac 上，四条语音在 Rust 和 Chrome 中均约占单核的 1%。在 Godot 中，处理在主线程上运行，四条同时带效果和房间的语音约占 2%。[速度测试](#解释器的速度)也会测量这个效果的 Rust 版本。
 - **试听：** 由人比较实时效果与预先渲染的文件。
 
 ## 决定

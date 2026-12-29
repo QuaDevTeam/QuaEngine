@@ -9,15 +9,17 @@ order: 4
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
 cd QuaEngine
-pnpm install
+pnpm install --frozen-lockfile
 pnpm --dir packages/quaui install --frozen-lockfile
+pnpm --dir packages/quaaudio install --frozen-lockfile
+pnpm --dir packages/qualix install --frozen-lockfile
 pnpm exec turbo run build --filter=demo^...
 pnpm --filter demo dev
 ```
 
-《明天，请再一次呼唤我》讲述声音档案员神代凛、录音员 Mara 与一段提前到来的广播。Demo 在 Web、Cocos、Godot、Unity 与 Native 之间共用同一套叙事逻辑、存档、设置和回看基础。启动时设置 `VITE_QUA_OPENING=1` 可开启可选的开场影片与循环动态标题画面。
+《明天，请再一次呼唤我》讲述声音档案员神代凛、录音员 Mara 与一段提前到来的广播。Demo 在 Web、Cocos、Godot、Unity 与 Native 之间共用同一套叙事逻辑、存档、设置和回看基础；公开构建无需私有配音与配乐文件即可干净编译并直接运行。启动时设置 `VITE_QUA_OPENING=1` 可开启可选的开场影片与循环动态标题画面。
 
-主菜单包含继续阅读、从头开始、读档、章节和设置。已读章节可回到章首重读，未读章节默认隐藏内容。需要查看分支结构和引擎接线时，可直接查阅 `demo/src/game/`。
+主菜单包含继续阅读、从头开始、读档、章节、设置、制作与鸣谢以及退出游戏。已读章节可回到章首重读，未读章节默认隐藏内容。需要查看分支结构和引擎接线时，可直接查阅 `demo/src/game/`。
 
 ## 使用独立编辑器
 
@@ -30,16 +32,18 @@ pnpm dev:editor
 ## 原生与其他引擎入口
 
 ```bash
+# 每台机器首次运行 Native / Godot / Unity 目标前构建一次 Hermes SDK：
+python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 pnpm dev:native
 ```
 
-运行前需要安装 Rust 与当前操作系统的构建工具链。原生运行时使用 Hermes，需要先构建一次 SDK，命令和各操作系统的依赖见[Native 平台](/docs/platforms/native)。
+运行前需安装 Rust、Python 3、CMake、C++ 编译器及当前操作系统的窗口/音频依赖（如果跳过了上面的 Web 步骤，还需先执行 `pnpm exec turbo run build --filter=demo^...`）。各操作系统的完整依赖见 [Native 平台](/docs/platforms/native)。
 
-其他引擎目标各自通过独立构建入口生成：
+其他引擎目标各自通过独立脚本生成：
 
-- Godot 使用独立的 GDExtension 宿主。在 macOS 上先[构建 Hermes SDK](/docs/platforms/godot#选择-javascript-引擎)，然后执行 `pnpm --dir demo build:godot` 后运行 `pnpm --dir demo run:godot`，详见[Godot 指南](/docs/platforms/godot)。
-- Cocos Creator 工作区构建见[Cocos 指南](/docs/platforms/cocos)。
-- Unity 6.3 LTS 初始工程与 UPM 包可通过 `pnpm --dir demo build:unity` 生成，详见[Unity 指南](/docs/platforms/unity)。
+- **Godot**：使用独立的 GDExtension 宿主。完成上面的 Hermes SDK 构建后，依次执行 `pnpm --dir demo build:godot` 与 `pnpm --dir demo run:godot`，详见 [Godot 指南](/docs/platforms/godot)。
+- **Cocos Creator**：工作区生成与构建步骤见 [Cocos 指南](/docs/platforms/cocos)。
+- **Unity**：执行 `pnpm --dir demo build:unity` 可生成 Unity 6.3 LTS 初始工程与本地 UPM 包，详见 [Unity 指南](/docs/platforms/unity)。
 
 ## 验证范围与素材权利
 

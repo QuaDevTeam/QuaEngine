@@ -6,7 +6,7 @@ Event pipeline connecting logic and render layers in QuaEngine, with async middl
 
 - **Event Bus Architecture**: Single communication channel connecting logic and render layers
 - **Koa-style Middleware**: Async onion-model middleware chain
-- **Transport System**: Pluggable local, WebSocket, or custom event transport
+- **Transport System**: Built-in local transport with a pluggable `PipelineTransport` contract for worker, WebSocket, or native bridge transports
 - **TypeScript First**: Typed event payloads and context objects
 - **Cross-platform**: Works in browser, Node.js, and embedded JS runtimes
 - **Listener Management**: Wildcard subscriptions and per-event listener registration
@@ -202,6 +202,7 @@ Options:
 **Middleware Management**
 
 - `addMiddleware(middleware: MiddlewareFunction | Middleware): this` - Add middleware
+- `removeMiddleware(middleware: MiddlewareFunction | Middleware): this` - Remove a specific middleware
 - `clearMiddlewares(): this` - Remove all middlewares
 
 **Plugin Management**
@@ -264,6 +265,18 @@ interface PipelineTransportContext {
   getEventTypes: () => string[]
   getListenerCount: (type: string) => number
 }
+```
+
+### LocalPipelineTransport Class
+
+Default in-process transport (`name = 'local'`) that delivers accepted events directly to registered listeners on the same `Pipeline` instance.
+
+```typescript
+import { LocalPipelineTransport, Pipeline } from '@quajs/pipeline'
+
+const pipeline = new Pipeline({
+  transport: new LocalPipelineTransport()
+})
 ```
 
 ## Examples
@@ -352,16 +365,17 @@ await pipeline.emit<GameActionPayload>('game:action', {
 })
 ```
 
-## Browser and Node.js Support
+## Runtime Compatibility
 
-The pipeline works in both environments:
+`@quajs/pipeline` is pure platform-neutral TypeScript with zero DOM or Node.js built-in dependencies:
 
-- **Browser**: Full WebSocket support, DOM event integration
-- **Node.js**: WebSocket support via `ws` library, process event integration
+- **Browsers & Web Workers**: Runs directly with `LocalPipelineTransport` or custom `postMessage` / `WebSocket` transports
+- **Node.js**: Runs directly in build tools, headless verifiers, and tests
+- **Embedded JS VMs**: Runs unchanged inside Hermes, QuickJS, and Cocos Creator JSB runtimes
 
 ## Contributing
 
-Please see the [QuaEngine contribution guide](../../../docs/content/docs/project/contributing.md).
+Please see the [QuaEngine contribution guide](../../../docs/content/docs/en/project/contributing.md).
 
 ## License
 

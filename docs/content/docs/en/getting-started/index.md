@@ -1,21 +1,39 @@
 ---
 title: "Quick start"
-description: "Run the editor from source, create a Vue and QuaScript project with its bundled SDK, and preview your story."
+description: "Scaffold a Vue and QuaScript visual novel with create-qua-game or the standalone Editor, preview your story, and verify the build."
 order: 1
 ---
 
 ## Prerequisites
 
-Use **Node.js 22.x (≥22.22.2)** and **pnpm 12.30.1**. On macOS, building the editor from source also requires Xcode Command Line Tools and Node-API headers for the editor embedding layer (if headers are missing, the build error prints the install command for the matching Electron version). Native and Godot targets additionally require Rust and Cargo. See the [workbench development reference](/docs/en/editor/workbench) for environment and build details.
+Install **Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`** (22.x LTS recommended) and **pnpm 12.30.1**. That is all you need to scaffold and run a Web visual novel:
 
 ```bash
 node --version
 pnpm --version
 ```
 
-## Run the editor from source
+Additional toolchains are only needed for source Editor builds or native targets:
 
-To start a project from the terminal, run `pnpm create qua-game my-game`. The CLI and its SDK dependencies are available on public npm. See the [project scaffolding CLI reference](/docs/en/reference/create-qua-game). The source-built Editor includes templates and portable local SDK archives for creating projects from the workbench.
+- **Building the Editor from source on macOS**: Xcode Command Line Tools and Node-API headers matching the repository's Electron version (if missing, the build error prints the exact install command).
+- **Native, Godot, or Unity targets**: Rust/Cargo, Python 3, CMake, a C++ compiler, and a one-time Hermes SDK build (`python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot`). See the [workbench development reference](/docs/en/editor/workbench) for details.
+
+## Create a new project
+
+### Option 1: Scaffold from the terminal (fastest)
+
+`create-qua-game` and the `@quajs/*` SDK (`0.3.0`) are published on public npm:
+
+```bash
+pnpm create qua-game my-game
+cd my-game
+```
+
+Accept the default `visual-novel-vue` template and dependency installation prompt. See the [project scaffolding CLI reference](/docs/en/reference/create-qua-game) for all CLI flags.
+
+### Option 2: Create from the standalone Editor
+
+To work inside the visual authoring workspace (or scaffold offline-portable SDK projects from source), either [download QuaEngine Editor](/docs/en/editor/downloads) or launch it from a repository checkout:
 
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
@@ -27,13 +45,11 @@ pnpm --dir packages/qualix install --frozen-lockfile
 pnpm dev:editor
 ```
 
-`packages/quaui`, `packages/quaaudio`, and `packages/qualix` are standalone Git submodules—installing their dependencies after cloning keeps the editor, SDK packaging, media codecs, and multi-target builds working. `dev:editor` builds the editor dependencies, templates, and SDK, then opens the workspace. Choose **File → New Project** (the current editor UI uses Chinese labels: **文件 → 新建项目**), pick a parent directory and project name, and select the Vue / QuaScript game template.
-
-The default `visual-novel-vue` template includes the engine, Vue renderer, QuaScript compiler, development asset loading, and build scripts. The editor copies local SDK archives into `vendor/quajs` and references them as local dependencies, so the project can move outside this repository. Installing third-party dependencies still needs npm registry access.
+`packages/quaui`, `packages/quaaudio`, and `packages/qualix` are standalone Git submodules—installing their dependencies after cloning keeps the Editor, SDK packaging, and media codecs working. `dev:editor` builds the Editor dependencies, templates, and portable SDK archives, then opens the workbench. Choose **File → New Project**, pick a folder and name, and select `visual-novel-vue`. The Editor copies local SDK archives into `vendor/quajs` so the project can move outside the monorepo (installing third-party packages still requires npm access).
 
 ## Preview your project
 
-Open the new project in the editor and start its Web preview, following the dependency installation prompts. You can also run these commands directly in the new project's directory:
+In the Editor, open your project and start the Web preview. From a terminal inside the project directory, run:
 
 ```bash
 pnpm install
@@ -42,7 +58,7 @@ pnpm run project:doctor
 pnpm dev
 ```
 
-Open the URL printed in the terminal. Advance through the sample dialogue by clicking or using the input plugin controls to confirm the story progresses.
+Open the URL printed in the terminal to see Alice's sample greeting. Click the stage (or press Space / Enter) to advance the dialogue and pick a choice to confirm story progression works.
 
 ## Find the source files
 

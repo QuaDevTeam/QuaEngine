@@ -8,3 +8,11 @@
 - `Qua Native: Validate Open QSS Documents`：同步编译器设置并打开“问题（Problems）”视图。
 - `Qua Native: Fix All Asset References`：从当前活动样式表中移除引用无效或缺失包资源的 QSS 图像声明。每条诊断信息处同样提供快速修复（Quick Fix）。
 - `Qua Native: Restart Language Server`：重启 QSS 语言服务器。
+
+## 配置项
+
+- `quaNative.lint.strictComponents`（默认 `true`）：当 QSS 选择器引用已注册 QuaUI 内置元素集合之外的组件名时发出警告。
+- `quaNative.lint.allowPreviewFeatures`（默认 `false`）：允许使用已规划但当前 `native-wgpu` UI surface 能力尚未支持的 QSS 属性。
+- `quaNative.lint.maxSelectorDepth`（默认 `3`，范围 `1–8`）：允许的最大选择器组合层级深度（按后代/子代组合符分段），超出时报告错误诊断。
+- `quaNative.format.indentSize`（默认 `2`，范围 `2–8`）：格式化 `.qss` 文档时每级缩进使用的空格数。
+- `quaNative.format.insertFinalNewline`（默认 `true`）：格式化 `.qss` 文档时在文件末尾保留换行符。

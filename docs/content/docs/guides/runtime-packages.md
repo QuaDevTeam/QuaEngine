@@ -10,7 +10,7 @@ order: 3
 
 ## 生命周期与驻留模型
 
-1. 用 Quack（`QuackBundler` 或纯内存 `buildRuntimePackageBuffer`）构建包，生成对应的 `runtimePackage` 清单与合约声明。声明支持 Native 的包还会为每个脚本的每种语言生成 Hermes 字节码，并随包一起签名，构建机需要先准备 [Hermes SDK](/docs/platforms/native)。传入 `hermesAot: false` 可以省略字节码，传入 `true` 则为任意包添加。
+1. 用 Quack（`QuackBundler` 或纯内存 `buildRuntimePackageBuffer`）构建包，生成 `runtimePackage` 清单与合约声明。声明兼容 Native 目标的包还会自动为各脚本及其语言变体编译 Hermes 字节码，并一并纳入签名（构建机需预先准备 [Hermes SDK](/docs/platforms/native)）；也可显式传入 `hermesAot: false` 跳过字节码编译，或传入 `hermesAot: true` 强制生成字节码。
 2. QuaAssets 读取包字节，经 O(1) 资源路由索引注册并校验包身份、哈希与 `ecdsa-p384-sha384` 签名。
 3. 引擎的 `RuntimeContentManager` 按信任级别路由执行模式，解析依赖与版本兼容约束，激活脚本、场景、引擎插件、QuaUI 表面（`@quajs/plugin-ui-surface`）以及故事图增量。
 4. 只执行清单中声明过的幂等数据迁移，不覆写玩家当前进度。
@@ -44,12 +44,12 @@ order: 3
 - 生产环境统一使用 **ECDSA P-384 + SHA-384**（`ecdsa-p384-sha384`，96 字节原始 R‖S 签名）验签。
 - 信任策略（`RuntimeTrustPolicy`）根据签名密钥的 `trustLevel` 自动决定执行模式：
   - `trusted` → `executionMode: 'direct'`（直接运行在常驻 JS 域，复用宿主共享模块）；
-  - `sandboxed` → `executionMode: 'sandboxed'`（交由 `sandboxEvaluator` 隔离执行），配合 `contentPolicy: 'additive'` 与 `sideEffectLimits` 约束副作用（不设置会误杀正常游戏交互的默认执行时长硬上限）。
+  - `sandboxed` → `executionMode: 'sandboxed'`（交由 `sandboxEvaluator` 隔离执行），配合 `contentPolicy: 'additive'` 与 `sideEffectLimits` 限制副作用，默认不设硬性执行时长上限，以免打断正常交互。
 - 浏览器里的 `Blob`、对象 URL、动态 `import()` 和 WebCrypto 细节集中在 `@quajs/security-web` 与 Web 适配器中；引擎核心只接收注入的 `runtimeModuleLoader` 和 `trustPolicy`。
 - 使用严格 CSP 时，清单条目可以用同源的 `module` URL 代替 Blob 模块。只有该文件及其相对导入的每个文件都与已校验资源包内的文件一致时，加载器才会运行它。每个包版本应使用各自的 URL。
 - 一个包可以在元数据里声明多个平台的兼容性，但激活时只校验当前构建目标对应的配置块；运行期包不能跨平台安装其他目标的 core，也不能篡改 Native 宿主的运行时能力声明。
 - 打包后的 Native 应用通过 `resolveNativeResidentHost`、`createNativeResidentAssetsAdapter` 和 `createNativeResidentRuntimeAdapters`，按文件名从数据目录下的 `qua-packages` 加载已签名的包，或按 URL 从服务器下载。每个服务器都要列在 `targets.native.distribution.downloadOrigins` 中。参见[原生字节码运行时](/docs/design/native-aot-runtime)。
-- [Godot 目标](/docs/platforms/godot)目前只支持构建时静态 QPK，会拒绝动态 Runtime Package 和可执行模块；更新剧情或素材后需要重新生成项目。
+- [Godot](/docs/platforms/godot) 与 [Unity](/docs/platforms/unity) 目标目前只支持构建时静态 QPK，会拒绝动态 Runtime Package 和可执行模块；更新剧情或素材后需要重新生成项目。
 
 ## 游戏本体升级与原地热迁移
 
@@ -57,7 +57,7 @@ order: 3
 
 - 加载旧包时传入 `{ suspendIfIncompatible: true }`，不兼容的包会进入 `incompatible-suspended` 挂起状态而不阻断启动。
 - 宿主可在 `EngineConfig.compatibilityShims` 中提供轻量兼容垫片（`assetAliases`、`scopeAdapters`、`apiShims`、`slotAliases`）。
-- 若需对旧包做结构升级，可使用包内打包的 `sourceSnapshot`（`data/<pkg>/source-snapshot.json`）交给 [`@quajs/generative`](/docs/reference/generative) 的 `migrateRuntimePackage` / `migratePackageGraph` 生成新版 QPK，再调用 `engine.upgradeRuntimePackage(packageId, nextBuffer)` 原地原子替换，自动保留作用域数据和原有 `packageId` 依赖。
+- 若需对旧包做结构升级，可将包内打包的 `sourceSnapshot`（`data/<pkg>/source-snapshot.json`）交给 [`@quajs/generative`](/docs/reference/generative) 的 `migrateRuntimePackage` / `migratePackageGraph` 生成新版 QPK，再调用 `engine.upgradeRuntimePackage(packageId, nextBuffer)` 原地原子替换。QuaAssets 按包名、`bundleVersion` 与 `buildNumber` 识别不同版本（`buildRuntimePackageBuffer` 会按内容自动推导 `buildNumber`，请勿在多个版本间硬编码同一构建号）；退役旧版本时会保持新包的挂载状态与资源路由不受影响，回滚时也只会提升同一逻辑包的缓存版本，同时完整保留作用域数据和原有 `packageId` 依赖。
 
 ## 标准化生成管线（ACP + MCP）与零源码披露
 

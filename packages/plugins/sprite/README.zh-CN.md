@@ -2,7 +2,7 @@
 
 QuaEngine 的立绘工具包。它提供立绘清单契约、表情差分解析辅助函数、UI 皮肤清单、Quack 资源生成集成，以及 Vite 开发期 HMR 辅助工具。
 
-该包是一个功能/构建工具包，而非引擎状态插件。角色投影状态归属于引擎和角色 API；Web 渲染器包将立绘清单解析为临时投影资源。
+该包是一个功能/构建工具包，而非引擎状态插件。角色与 UI 皮肤选择状态归属于引擎和角色投影；Web、Native wgpu 以及共享场景渲染器（Cocos、Godot 与 Unity）将立绘差分清单与九宫格 UI 皮肤清单解析为瞬态投影资源。
 
 ## 导出入口
 
@@ -11,12 +11,9 @@ QuaEngine 的立绘工具包。它提供立绘清单契约、表情差分解析�
 | `@quajs/plugin-sprite`           | 契约与辅助函数导出                             |
 | `@quajs/plugin-sprite/contracts` | 立绘清单、表情、图集（atlas）与 UI 皮肤契约    |
 | `@quajs/plugin-sprite/build`     | 用于生成派生立绘资源的 Quack 插件              |
-| `@quajs/plugin-sprite/vite`      | 用于开发期 VFS 合成立绘资源与 HMR 的 Vite 插件 |
+| `@quajs/plugin-sprite/vite`      | 向开发期 VFS 注入动态派生立绘记录并推送 HMR 的 Vite 插件 |
 
-渲染器入口：
-
-- `@quajs/renderer-web/plugins/sprite`
-- `@quajs/renderer-vue/plugins/sprite`
+渲染器入口：`@quajs/renderer-{web,vue,react,svelte}/plugins/sprite`（Web DOM 与框架适配层）及 `@quajs/renderer-{cocos,godot,unity}/plugins/sprite`（场景宿主；Native wgpu 直接从 QPK 字节解析 `sprite.manifest.json` 与九宫格 `ui-skin.manifest.json`）。
 
 ## 立绘目录结构
 
@@ -55,19 +52,19 @@ assets/characters/unit7/
 
 ## UI 皮肤
 
-UI 皮肤存放在 `assets/ui` 目录下，可为按钮、面板和控件定义切片或平铺图像资源。
+UI 皮肤位于 `assets/ui/<theme>/` 目录下（可通过 `ui-skin.json` 搭配状态图层生成，或直接放置 `ui-skin.manifest.json`），用于定义按钮、面板等控件的九宫格切片或平铺图像：
 
 ```json
 {
   "version": 1,
-  "family": "demo",
+  "family": "ui/demo",
   "skins": {
     "button": {
-      "base": { "asset": "ui/button.png" },
+      "base": { "asset": "button/default.png" },
       "slice": { "top": 12, "right": 12, "bottom": 12, "left": 12 },
       "states": {
-        "hover": { "asset": "ui/button-hover.png" },
-        "disabled": { "asset": "ui/button-disabled.png", "opacity": 0.5 }
+        "hover": { "asset": "button/hover.png" },
+        "disabled": { "asset": "button/disabled.png", "opacity": 0.5 }
       }
     }
   }
@@ -105,8 +102,8 @@ export default {
 }
 ```
 
-该 Vite 插件会向开发期 VFS 清单注入合成的立绘记录，并在派生立绘资源变更时发出 `qua-assets:update` HMR 事件。
+该 Vite 插件会在内存中为开发期 VFS 清单动态补充派生的立绘与皮肤记录，并在派生资源变更时发出 `qua-assets:update` 热更新事件。
 
 ## 运行时边界
 
-立绘清单只是资源元数据，不会创建权威的角色状态。角色的可见性、位置、表情选择和过渡效果均属于引擎持有的投影，由渲染器的立绘组件负责消费。
+立绘与 UI 皮肤清单只是资源元数据，不会创建权威的角色或 UI 状态。角色的可见性、位置、表情选择、过渡效果以及当前 UI 主题与控件皮肤覆盖均属于引擎持有的投影，由 Web（`border-image` + `contentInsets`）、共享场景渲染器（Cocos、Godot 与 Unity 共用的 `@quajs/renderer-scene`）以及 Native wgpu 的分层立绘与九宫格绘制管线共同消费。

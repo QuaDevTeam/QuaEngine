@@ -20,17 +20,14 @@ engine.use(achievement)
 await engine.init()
 ```
 
-Optional renderer entries:
-
-- `@quajs/renderer-web/plugins/achievement`
-- `@quajs/renderer-vue/plugins/achievement`
+Renderer entries: `@quajs/renderer-{web,vue,react,svelte}/plugins/achievement` (Web DOM & framework adapters), `@quajs/renderer-{cocos,godot,unity}/plugins/achievement` (scene hosts), and `@quajs/plugin-achievement/surface` (`createAchievementUiSurfaceFeature` for Native and shared QuaUI surfaces).
 
 ## State Model
 
 - Definitions and groups live in plugin runtime state.
 - Player progress lives in `QuaStore` profile snapshots with the `@quajs/plugin-achievement:profile:<profileId>` prefix.
 - Profile progress is independent from story save/load and rollback.
-- If a saved profile cannot be read, the plugin reports it, retries, and does not save until it loads or `resetProfile()` is called.
+- If a saved profile cannot be read, the plugin reports the error, retries loading, and blocks writes until the profile loads or `resetProfile()` is called.
 - Runtime package unload removes definitions owned by the package but preserves profile records. Definitions stay registered while the package is disabled or dormant, and are replaced when it is upgraded.
 - An achievement or group id has one owner, because unlocks and progress are saved under the achievement id. A package that registers an id owned by the host or another package gets an error, and nothing in that call is registered. To add achievements to a host group, reference its `groupId` without registering the group again. The host may redefine any id.
 - Hidden achievements stay hidden in renderer projection unless the board/filter asks to include hidden items.

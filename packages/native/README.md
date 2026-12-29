@@ -5,29 +5,31 @@ authoring tools, and the native host adapters. Within each package,
 implementation files are grouped by responsibility inside each `src` directory.
 Consumers should use package exports rather than internal source paths.
 
-For standalone Rust audio processing, use [quajs_audio_effects](https://crates.io/crates/quajs_audio_effects) for live effect chains and [quajs_audio_hrtf](https://crates.io/crates/quajs_audio_hrtf) for spatial audio. Both operate on PCM buffers and work without an engine host.
-
 | Package           | Source organization                                                                                                                                                                                                                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `contracts`       | `host/` defines host capabilities and wire protocols; `target/` selects and isolates target cores; `target-bundle/` validates artifact manifests; `compatibility/` checks renderer requirements; `package-guard/` rejects unsafe runtime package content.                              |
-| `engine-native`   | `bootstrap/` validates startup manifests and installs adapters; `runtime/` checks compatibility and loads restricted modules; `bridge/` forwards pipeline and renderer messages; `renderer/` serializes frames, forwards intents and handles preload/save-preview projections. |
-| `assets-native`   | `storage/` owns cache records, paths, index persistence and the host storage adapter. The root entry creates the QuaAssets adapter.                                                                                                                                                    |
+| `engine-native`   | `bootstrap/` validates startup manifests and installs adapters (including `resident` runtime adapters for signed Runtime QPKs); `runtime/` checks compatibility, verifies signatures, and loads restricted modules via resident Hermes bytecode evaluation; `bridge/` forwards pipeline and renderer messages; `renderer/` serializes frames, forwards intents and handles preload/save-preview projections. |
+| `assets-native`   | `storage/` owns cache records, paths, index persistence, pinned-origin `downloadOrigins` bundle fetching, and host/resident storage adapters. The root entry creates the QuaAssets adapter.                                                                                                                                                    |
 | `store-native`    | `storage/` owns the native persistence backend, storage keys and record serialization. The root entry exports the public API.                                                                                                                                                          |
+| `sdk`             | `prepare-hermes-aot.py` toolchain builder plus macOS C ABI 1 header (`include/qua_native.h`), CMake config, and standalone C/Cocoa host examples.                                                                                                                                      |
 | `language-server` | `language/` adapts compiler document operations; `project/` indexes documents, assets and references; `lsp/` owns protocol conversion, code actions, session settings and session coordination; `shared/` contains source-range conversion. `server.ts` is the process entry.          |
 | `vscode`          | One extension entry plus language configuration, snippets, grammars and extension packaging.                                                                                                                                                                                           |
 | `vite-plugin`     | One plugin entry for build-time native UI compilation.                                                                                                                                                                                                                                 |
 | `benchmarks`      | `authoring/` contains deterministic fixtures and benchmark definitions; `measurement/` contains timing, memory sampling and threshold checks. `bench-smoke.ts` is the CLI entry.                                                                                                       |
 | `product-smoke`   | Integration tests using compiled QuaScript, QPK assets and the real Rust bridge.                                                                                                                                                                                                   |
 
-The Rust workspace already follows domain modules:
+The Rust workspace (`crates/`) contains 6 domain crates (`quajs_audio_effects` and `quajs_audio_hrtf` are also published independently on crates.io for standalone PCM processing without an engine host):
 
-- `quajs_native_runtime`: `host/` owns host APIs and metadata; `js/` owns the
-  script bridge contract, request validation and namespace registry; `hermes/`
+- `quajs_hermes`: Rust FFI bindings and bytecode execution wrapper around the Hermes VM.
+- [`quajs_audio_effects`](https://crates.io/crates/quajs_audio_effects): zero-allocation real-time DSP audio effect chains shared across Native, Web worklets, Godot, and Unity.
+- [`quajs_audio_hrtf`](https://crates.io/crates/quajs_audio_hrtf): structural 3D HRTF binaural spatializer and room reflection/reverb processor.
+- `quajs_native_runtime`: `host/` owns host APIs, pinned-origin `downloadOrigins` bundle downloads, and metadata; `js/` owns the
+  script bridge contract, request validation, resident signed Runtime QPK bytecode evaluation, and namespace registry; `hermes/`
   runs the bytecode.
 - `quajs_wgpu_renderer`: projection, layout, render graph, input, resource and
-  media modules, with GPU execution under `renderer/backend/wgpu/`.
+  media modules (including QuaLix `.qlx` static and animated media decoding), with GPU execution under `renderer/backend/wgpu/`.
 - `quajs_native_app`: startup and target manifests, product/window coordinators,
-  media backends and synchronization, plus separate renderer/window smoke
+  media backends (Rodio mixer with HRTF + room reflections, live audio effects, and click-free voice fade-outs on detached handles) and synchronization, plus separate renderer/window smoke
   modules. Existing child directories contain each module's helpers and tests.
 
 Keep small entry-oriented packages flat. Add a directory when multiple modules
@@ -37,20 +39,19 @@ layout. Shared resolved-frame fixtures live in `test-fixtures/renderer/`.
 
 The [QuaUI submodule](../quaui) owns TSX, the QSS subset and logical layout, DOM and scene-node painting, and Rust UI surface types. Import `@quajs/quaui/runtime` in game code and `@quajs/quaui/compiler` for build-time Sass and authoring tools. Native package compatibility helpers are available from `@quajs/native-contracts/ui`. The wgpu host consumes the `quaui` path dependency and converts the resolved surface into draw commands. Engine/store/plugins retain game-state authority, and renderer intents continue through the pipeline.
 
-## Standalone desktop presentation
+## Desktop startup, page transitions, and audio routing
 
-A Hermes desktop window starts hidden. Content and errors can appear immediately. The VM and GPU continue working offscreen. Use `new AssetLoadingPlugin({ nativeStartup: { revealAfterMs: 400, minVisibleMs: 450, handoffGraceMs: 450 } })` to customize these default times. The first complete loader starts the reveal delay. GPU completion starts the handoff grace period. Only an actual presentation starts the minimum visible time. Editor and mobile hosts manage their own reveal.
+A standalone Hermes desktop window starts hidden while the VM and GPU prepare the first frame offscreen, revealing immediately once content or an error screen is ready. Customize startup reveal timings with `new AssetLoadingPlugin({ nativeStartup: { revealAfterMs: 400, minVisibleMs: 450, handoffGraceMs: 450 } })`: the first complete loader frame starts `revealAfterMs`, GPU upload completion starts `handoffGraceMs`, and `minVisibleMs` applies only if the loading screen was actually shown. Editor and mobile hosts manage their own reveal lifecycle.
 
-Set `nativeStartup: 'skip'` to wait for content or an error. An optional synchronous `nativeStartup.strategy` can return `'show'`, `'skip'`, or `{ waitMs: 100 }` to check again in 100 ms. Forward `asset-loading/startup-check` and `asset-loading/renderer-progress` through `emitNativeRendererIntentToPipeline`. The plugin reports `presented` to the `prepareRenderer` callback after any visible hold. Use it to skip the outro on a hidden launch. See the [strategy example](../../docs/content/docs/en/plugins/asset-loading.md).
+Set `nativeStartup: 'skip'` to keep the window hidden until content or an error is ready, or supply a synchronous `nativeStartup.strategy` returning `'show'`, `'skip'`, or `{ waitMs: 100 }` (re-checked after 100 ms). Forward `asset-loading/startup-check` and `asset-loading/renderer-progress` through `emitNativeRendererIntentToPipeline`. After any visible hold, the plugin passes `presented` to `prepareRenderer` so hidden launches can skip the loading outro; see the [asset-loading plugin guide](../../docs/content/docs/en/plugins/asset-loading.md).
 
-For Web and Native QUI overlays, set `surface.pageTransition` to `{ key, durationMs }`. A stable key updates in place. Departing pages retain paint only. Keep a shared background on a persistent surface. When a panel masks an active line, keep its text and revision in the projection and set `visible: false`. Native pauses the reveal and resumes the same line when the panel closes. Increment the revision for a new line even if its text repeats.
+For Web and Native QUI overlays, set `surface.pageTransition` to `{ key, durationMs }`: keeping `key` stable updates content in place, while changing `key` crossfades the inert outgoing page without keeping shared persistent backgrounds inside the transitioning surface. When an overlay panel covers an active dialogue line, keep the line's text and `revision` in the projection and set `visible: false`—Native pauses typewriter reveal and resumes from the same character when the panel closes. Increment `revision` whenever a new line starts, even if the text is identical.
 
-With Rodio, send `audio/select-output` on the pipeline with a string value of `system` or an opaque device id. The host reports `audio/outputs` with `devices: [{id, label}]`, `preferred`, `defaultId` and `activeId`. The two actual ids can be null. Persist the preference and display the active fallback separately. The shared game and MP4 mixer survives route changes and keeps time without a device. No system preference is modified.
+On desktop Rodio builds, emit `audio/select-output` on the pipeline with `'system'` or an opaque device ID to switch audio output at runtime. The host emits `audio/outputs` with `{ devices: [{ id, label }], preferred, defaultId, activeId }` (`defaultId` and `activeId` may be `null`). Persist `preferred` separately from displaying the active fallback device. Game audio and MP4 tracks share one mixer, preserve playback position across device switches, keep advancing their clock when no output device is available, and never modify OS-wide audio settings.
 
 ## Window color and refresh rate
 
 Start a desktop game with `--fullscreen`, or press F11 to toggle borderless fullscreen. For the Demo, run `pnpm --dir demo dev:native --fullscreen`. The host keeps the selected FPS cap when the window moves or changes mode. On an opaque DX12 surface, an enabled gaming FreeSync or G-SYNC output on the rendering adapter can use Immediate with DXGI tearing support. Unconfirmed outputs use FIFO. On macOS the pacer reads the active refresh range from AppKit. On Wayland the window requests compositor feedback before presenting. Window reports include `borderlessFullscreen`, `variableRefreshEnabled`, `refreshRangeMillihertz` and `presentMode`. The first three describe the OS window and output. Panel scanout requires a driver indicator or a monitor with live refresh telemetry.
-
 
 Native scene art and CSS colors share an sRGB working space. The PNG, JPEG and
 WebP loader converts supported embedded RGB and grayscale ICC profiles before

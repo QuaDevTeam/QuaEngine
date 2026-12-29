@@ -13,10 +13,11 @@
 - Keep Svelte UI code in `src/lib/components`. Workspace panes belong under `src/lib/components/workspace`, with subfolders such as `workspace/inspector` for tab panels and other cohesive groups.
 - Prefer feature-sized Svelte components instead of large mixed-responsibility files. Split route pages, workspace panes, inspector tabs, artifact viewers, review controls, and Markdown preview into separate components when they grow independently.
 - Follow `docs/architecture.md` for the current structure and the recommended future split of `src/lib/server/workflow.ts`.
+- SvelteKit 3 configuration lives directly in `vite.config.ts` (there is no `svelte.config.js`), and internal imports under `src/lib` use `#lib/*` subpath specifiers with explicit `.js` or `.svelte` file extensions.
 - Store all runtime user data under `~/.quaengine/novel-writer` unless `NOVEL_WRITER_HOME` overrides it.
 - Persist every agent turn and workflow event as append-only JSONL before reporting it as complete.
 - Realtime workflow updates and generated-content previews should go through the SSE stream at `/api/projects/:projectId/events`; workflow events must be broadcast only after JSONL persistence. Streamed model text is a provisional preview and must not be treated as a saved artifact until the final JSON result is normalized and written.
-- Treat DeepSeek and Tavily adapters as replaceable integrations behind local interfaces.
+- Treat DeepSeek (`'deepseek-v4-pro' | 'deepseek-flash'`, with separate writing/planner and QS-adaptation model/reasoning settings) and Tavily adapters as replaceable integrations behind local interfaces.
 - Do not introduce LangChain or another orchestration framework.
 
 ## Agent Rules
@@ -48,5 +49,4 @@
 - Keep API keys redacted in logs, events, and client responses.
 - Store config files with owner-only permissions where the platform supports it.
 - Command execution must go through `SandboxProvider`; do not call shell commands directly from route handlers.
-
-- QS 智能回写由独立 adapter 产生锚点/变量替换方案，支持正文增删和说话人变化。宿主保留脚本、分支与演出结构，复核源码版本并运行项目静态检查；模型不得直接提供任意可执行源码。无法安全对应时报告具体冲突，不能声称静态校验保证所有叙事语义。源稿关联单独保存在任务的 editor-source.json，并在回写后更新。
+- Intelligent QS writeback uses a dedicated server-side adapter to produce source-anchor and variable-restoration plans supporting paragraph additions/removals and speaker changes. The host preserves TypeScript blocks, branches, and staging decorators byte-identically, rechecks buffer/disk revisions, and runs project compiler diagnostics; models never supply arbitrary executable source. Report concrete conflicts when a safe mapping is impossible, never claim static checks guarantee narrative semantics, and persist task source links separately in `editor-source.json` (updating them after each applied writeback).

@@ -13,6 +13,7 @@ The pipeline runs either on a backend service or locally on a player's device us
 | `validateUiSurfaceForWgpu`          | Validate compiled `NativeUiSurfaceProjection` trees against wgpu node and surface-key rules                                                                                                                                                 |
 | `QuaGenerativeMcpServer`            | JSON-RPC 2.0 MCP server supporting both stdio ndjson streams and in-process `handleRequest`                                                                                                                                                 |
 | `AcpJsonRpcClient`                  | ACP JSON-RPC 2.0 client (`initialize`, `session/new`, `session/prompt`, `session/cancel`, permission requests and gated `fs/*` callbacks)                                                                                                   |
+| `AcpResponseError` / `AcpTurnTimeoutError` | Typed error classes for ACP protocol error responses and per-turn prompt timeout expiry                                                                                                                                              |
 | `createScopedWorkspaceFsGatekeeper` | Restrict ACP agent filesystem reads/writes to the per-draft workspace while blocking path traversal, symlink escapes, secrets, and game source files                                                                                        |
 | `createLocalDeviceP384Signer`       | Local-device ECDSA P-384 + SHA-384 signer for client-side generation                                                                                                                                                                        |
 | `createRemoteAttestationSigner`     | Remote signing service client that exchanges a draft digest/attestation for a P-384 signature                                                                                                                                               |
@@ -43,7 +44,7 @@ When generating packages on a player's machine, game source files and unreached 
 
 - Emit `host-sdk.json` at build time with `buildHostSdkArtifact` from `@quajs/quack`. It publishes only public TypeScript declarations, registered Host Actions, public scope schemas, UI slot names, and non-spoiler asset catalog entries.
 - Set `disclosurePolicy: 'player-safe'` on `extractGenerativeContext` and the orchestrator:
-  - Only the public `hostSdk`, `playerProgressFrontier` (already-visited nodes, scenes, and characters), and public contracts of mounted packages are exposed.
+  - Only the public `hostSdk`, `playerProgressFrontier` (`currentSceneId`, `currentStepId`, `visitedStoryNodeIds`, and `locale`), and public contracts of mounted packages are exposed.
   - Private scopes, host source paths, and unvisited narrative content are excluded.
 - Choose a `PackageSigner` that fits your deployment:
   - **Local device key**: `createLocalDeviceP384Signer({ keyId, privateKey })`, paired with a trust policy that grants the device key `trustLevel: 'sandboxed'` or `'trusted'`.
@@ -96,7 +97,7 @@ A package the agent has already finalized is returned with `ok: true`, and the p
 
 - **Closing**: for an agent that runs as a child process, let `close` of the transport resolve after the process has exited. The draft workspace is deleted once the agent has stopped. If it may still be writing, the directory stays, a `workspace-kept` warning is added, and `workspaceRoot` in the result names it.
 - **Permissions**: `session/request_permission` is declined unless `onPermissionRequest` returns the `optionId` to select. The agent's description of what it wants to do is not verified. This does not sandbox the agent process: it only answers agents that ask.
-- **Host-controlled fields**: the bundle name, versions, build number and `priority` come from your request. The source snapshot is always included. The agent cannot change them in its draft.
+- **Host-controlled fields**: the bundle name, versions, build number, `priority`, and `hermesAot` (enabled automatically when targeting Native so generated scripts compile to Hermes `.hbc` bytecode) come from your request. The source snapshot is always included. The agent cannot change them in its draft.
 
 ## Migrating packages across base-game upgrades
 

@@ -8,13 +8,13 @@ order: 3
 
 Choose File → New Project (**文件 → 新建项目**), pick a parent folder and project name, and select a Vue / QuaScript game or plugin template. The editor creates a fresh subdirectory without overwriting existing folders. Source files, configuration, README, and local SDK archives in `vendor/quajs` are copied into the project so it stays portable outside the QuaEngine repository.
 
-To open an existing game, select a folder containing `package.json` and `qua.project.yaml`, `.yml`, or `.json`. To publish a plugin, you can open a package directory that declares `quajs.extension` directly without needing a game manifest. Plugin projects run their own build workflow and do not display a game preview pane.
+To open an existing game, select a folder containing `package.json` and `qua.project.yaml`, `.yml`, or `.json`. To publish a plugin, you can open a package directory that declares `quajs.extension` directly without needing a game manifest. Plugin projects run their own build workflow and do not display a game preview pane. When no project is open, the welcome view lists Recent Projects (**最近的项目**) for one-click reopening, and you can also reopen recent folders from the command palette.
 
 ## Prepare the environment
 
 When you open a project or start a preview, the workbench checks Node.js, npm or pnpm, project dependencies, and any required Rust toolchain. Missing tools are downloaded into `runtimes` inside the editor profile directory, with progress, logs, cancellation, and retry controls in the UI. Your global shell configuration stays untouched.
 
-System SDKs and linkers still need to be installed on the OS. On macOS, source builds require Command Line Tools and the matching Electron Node-API headers. Installing third-party packages requires network access and follows the editor's system proxy settings.
+OS compiler toolchains and the Hermes AOT SDK still need to be installed on the host: Native builds require Apple Command Line Tools on macOS, Visual Studio C++ Build Tools and the Windows SDK on Windows, or `build-essential`, `pkg-config`, and ALSA development headers on Linux, along with the pinned Hermes SDK (`.local/hermes-aot` inside the monorepo, or `QUA_HERMES_AOT_SDK_DIR` for standalone projects; building the editor itself from source on macOS also requires matching Electron Node-API headers). Installing third-party packages requires network access and follows the editor's system proxy settings.
 
 ## Find and edit files
 
@@ -32,9 +32,9 @@ Copying reads the saved file from disk. Deleting asks for confirmation while kee
 
 ## Import and inspect assets
 
-In Assets Browser, pick a target folder and click Import (**导入**) to copy media, fonts, or packages (All Assets / **全部资源** maps to the project root). Existing filenames are skipped rather than overwritten. You can filter by name, path, or type, sort by name, size, or modified time, and switch between grid and list views.
+In Assets Browser (**资源浏览器**), pick a target folder and click Import (**导入**) to copy media, fonts, or packages (All Assets / **全部资源** maps to the project root). Existing filenames are skipped rather than overwritten. You can filter by name, path, or type, sort by name, size, or modified time, and switch between grid and list views.
 
-For images, you can inspect format, original pixel dimensions, file size, and alpha transparency; audio and video files play directly inside the browser. Fonts and QPK/ZIP archives currently show file metadata only rather than font glyph previews or archive contents. Importing assets into folders does not replace Quack asset builds or add references to your scripts automatically.
+For images, you can inspect format, original pixel dimensions, file size, and alpha transparency; audio and video files play directly inside the browser; and Live2D or Spine dynamic model (**动态模型**) entries (`.model3.json`, `.moc3`, `.skel`, `.atlas`, and generic `.json` files paired with a same-stem `.atlas`, `.skel`, or `.moc3` in the same directory) support metadata, atlas region, and texture inspection up to a 64 MiB file-size cap. Double-clicking an image, audio, video, or dynamic model card opens a standalone popout preview window. Fonts and QPK/ZIP archives currently show file metadata only rather than font glyph previews or archive contents. Importing assets into folders does not replace Quack asset builds or add references to your scripts automatically.
 
 ## Save and resolve conflicts
 

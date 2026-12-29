@@ -1,6 +1,6 @@
 # @quajs/renderer-godot
 
-基于 [`@quajs/renderer-scene`](../scene/README.md) 的薄适配层，导出 `QuaGodotRendererController`、`createVisualNovelGodotRendererPlugins`、各功能子入口以及 `createQuiGodotRendererPlugin`。需配合 [`@quajs/godot-host`](../../platform/godot-host/README.md) 使用，项目生成方式见其 README；环境搭建、示例启动及当前平台限制请参阅 [Godot 项目指南](../../../docs/content/docs/platforms/godot.md)。
+基于 [`@quajs/renderer-scene`](../scene/README.zh-CN.md) 的薄适配层，导出 `QuaGodotRendererController`、`createVisualNovelGodotRendererPlugins`、各功能子入口以及 `createQuiGodotRendererPlugin`。需配合 [`@quajs/godot-host`](../../platform/godot-host/README.zh-CN.md) 使用，项目生成方式见其 README；环境搭建、示例启动及当前平台限制请参阅 [Godot 项目指南](../../../docs/content/docs/platforms/godot.md)。
 
 本包只应出现在激活状态的 `godot-core-resolver` 依赖图中，不得放入普通插件列表、共享预设或 Runtime QPK 的可执行依赖中。各功能插件仅投影由引擎持有的状态，并通过管线通信。
 

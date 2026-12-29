@@ -1,6 +1,6 @@
 # Editor controls
 
-`@quajs/editor-controls` provides native controls and Lit Web Components and shared form tokens for
+`@quajs/editor-controls` provides native form controls, Lit Web Components, and shared design tokens for
 the desktop workbench and its editor plugins. Lit is its only runtime UI dependency; it has no engine, host
 or filesystem dependency. MPL-2.0; see LICENSE and NOTICE.
 
@@ -93,9 +93,7 @@ New shared states or variants belong here. See the repository skill
 `.codex/skills/qua-editor-development-guardrails/SKILL.md` for implementation and
 validation rules.
 
-Run `pnpm --filter @quajs/editor-controls test`, `typecheck`, `build`, and `lint`;
-then rebuild consumers and run the affected Electron smoke. Shared form visual
-coverage is in `packages/editor/electron/scripts/controls-smoke.mjs`.
+## Empty states and Lit helpers
 
 `emptyState` returns `{ element, symbol, heading, detail, actions }`. Add the existing
 feature icon to `symbol`; set `element.dataset.compact` for sidebars. Callers own
@@ -107,13 +105,16 @@ surfaces use a compact horizontal layout so descriptions and actions remain visi
 
 `qua-field`, `qua-property-section` and `qua-empty-state` use Lit in light DOM. Factories return initialized elements so imperative feature controllers retain their existing input/event lifecycle. Source styles are SCSS; package builds also emit browser-ready `dist/styles.css`.
 
-`EditorElement` is the shared light-DOM Lit base. The package re-exports `html`,
-`render`, `nothing`, `repeat`, `live`, `ref`, `createRef` and `styleMap` for plugin
-views. Use stable keys for changing lists. The native factories are adapters for
-controllers that retain native input refs; new views should prefer templates.
-`element(template)` accepts exactly one root and is intended for virtualized rows
-or persistent integration hosts. Update a render root only through Lit, and clear
-it with `render(nothing, host)`. Do not replace its child nodes manually.
+`EditorElement` is the shared light-DOM Lit base. The package exports `element` and
+re-exports `html`, `svg`, `render`, `nothing`, `repeat`, `live`, `ref`, `createRef`
+and `styleMap` for plugin views. Use stable keys for changing lists. The native
+factories are adapters for controllers that retain native input refs; new views
+should prefer templates. `element(template)` accepts exactly one root and is intended
+for virtualized rows or persistent integration hosts. Update a render root only
+through Lit, and clear it with `render(nothing, host)`. Do not replace its child
+nodes manually.
+
+## Themes
 
 The host selects the palette with `html[data-color-theme="qua" | "graphite"]`
 and resolves `html[data-theme="light" | "dark"]` from the profile's light/dark/system
@@ -127,3 +128,9 @@ background variants. Keep asset pixels and embedded game/writer documents separa
 Canvas/native integrations resolve computed tokens and repaint on theme changes;
 Monaco and xterm keep their existing instances. `theme-smoke.mjs` checks live mode
 changes, contrast, plugin drafts, terminal identity and popout synchronization.
+
+## Validation
+
+Run `pnpm --filter @quajs/editor-controls test`, `typecheck`, `build`, and `lint`;
+then rebuild consumers and run the affected Electron smoke. Shared form visual
+coverage is in `packages/editor/electron/scripts/controls-smoke.mjs`.

@@ -6,11 +6,11 @@
 
 ## 发布者接入流程
 
-1. 在插件包的 `package.json` 中声明 `quajs.extension`（schema 1）的 `runtime`、`devtools` 或两者，字段定义见[编辑器插件契约](../../../docs/design/editor-plugins.md)。
-2. 在 QuaEngine Editor 里直接打开这个插件包目录（不需要游戏配置），进入「插件 → 发布」使用 GitHub 登录。
-3. 生成所有权声明（claim），编辑器会在 `quajs.registry.claim` 写入一份可撤销草稿。核对保存后构建插件，并在本机登录好 npm。
-4. 点击「打包并检查文件」，编辑器会关闭生命周期脚本并打出一个暂存 tarball；确认包名、版本、文件清单和 SHA-512 哈希无误后，直接发布这份一模一样的产物到 npm。一次性验证码（OTP）只会在主进程内存中保留到本次发布结束；每次修改 `package.json` 都要重新打包。万一在最后关头取消发布，有可能 npm 那边其实已经收下了，重试前先去 npm 看一眼实际结果。重新打包、切换项目、发布成功或退出编辑器时，暂存文件都会自动清理。
-5. 等包在 npm 的 `latest` 标签生效后，回编辑器提交登记。tarball 里附带的 24 小时有效 claim 会证明你的发布权，登记成功后立即消耗（之后的常规版本更新不需要重复登记）。如果先发了带 `next` 标签的预发布版，记得等提升为 `latest` 稳定版后再来提交。
+1. 在插件包的 `package.json` 中声明 `quajs.extension`（schema 1）的 `runtime`、`devtools` 或两者，字段定义见[编辑器插件契约](../../../docs/design/editor-plugins.zh-CN.md)。
+2. 在 QuaEngine Editor 里直接打开这个插件包目录（不需要游戏配置），从左侧活动栏打开「插件」视图并切到「发布」标签页，点击「使用 GitHub 登录」。
+3. 点击「生成认领声明」生成所有权声明（claim），编辑器会在 `package.json` 的 `quajs.registry.claim` 写入一份可撤销草稿；核对保存后构建插件，并在本机登录好 npm。
+4. 点击「打包并检查文件」，编辑器会关闭生命周期脚本并打出一个暂存 tarball；确认包名、版本、文件清单和 SHA-512 哈希无误后，点击「发布 <版本号> 到 npm」直接发布这份一模一样的产物。一次性验证码（OTP）只会在主进程内存中保留到本次发布结束；每次修改 `package.json` 都要重新打包。万一在最后关头取消发布，有可能 npm 那边其实已经收下了，重试前先去 npm 看一眼实际结果。重新打包、切换项目、发布成功或退出编辑器时，暂存文件都会自动清理。
+5. 等包在 npm 的 `latest` 标签生效后，回编辑器点击「提交已发布的包」完成登记。tarball 里附带的 24 小时有效 claim 会证明你的发布权，登记成功后立即消耗（之后的常规版本更新不需要重复登记）。如果先发了带 `next` 标签的预发布版，记得等提升为 `latest` 稳定版后再来提交。
 
 GitHub 登录流程使用绑定浏览器的 OAuth state、PKCE 以及显式设备授权，且要求 GitHub 账号注册满七天。服务端只保存编辑器会话哈希；Electron 客户端通过系统原生的 `safeStorage` 加密存储按 Registry origin 隔离的 bearer 凭据，UI 层只能读取用于展示的账户信息。登录用的 GitHub token 用完即弃、不落盘；如果系统安全存储不可用，客户端会直接拒绝登录，不会退回明文保存。
 
@@ -31,7 +31,7 @@ GitHub 登录流程使用绑定浏览器的 OAuth state、PKCE 以及显式设�
 
 需要强调，静态规则和 Jev 只是上线前的初筛手段，**并不构成恶意代码保证或运行沙箱**，也不会去审计全部传递依赖或证明运行时行为。安装包时依然依赖包管理器的完整性/信任校验并禁用安装脚本；编辑器里的 devtools 和索引器本质上是运行在当前用户权限下的本地代码，而游戏运行期 QPK 校验与引擎状态边界则属于另一套独立系统。
 
-「官方」徽章只根据服务端受控的白名单 [`official-packages.json`](src/official-packages.json) 经过验证后授予。包名里带 `@quajs`、npm 字段自己写 official 或自定义 JSON 目录都无法拿到官方徽章；编辑器内置的角色浏览器也会标记为官方，本地 workspace 包不会仅因为上了白名单就自动发布到 npm。
+「官方」徽章只根据服务端受控的白名单 [`official-packages.json`](src/official-packages.json) 经过验证后授予。包名里带 `@quajs`、npm 字段自己写 official 或自定义 JSON 目录都无法拿到官方徽章；编辑器内置的四项官方扩展（角色浏览器、动画编辑器、配音导演台与 Novel Writer）同样标记为官方，本地 workspace 包不会仅因为上了白名单就自动发布到 npm。
 
 ## 滥用限制与运营保护
 

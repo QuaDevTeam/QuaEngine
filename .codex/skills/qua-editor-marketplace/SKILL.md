@@ -31,7 +31,7 @@ schema, publisher setup, contribution API and lifecycle.
   explicit enable. Changed versions require enable again. Built-in IDs are reserved.
   Disable disposes panels/styles and revokes resource URLs. Game imports do not activate
   editor code; runtime install does not rewrite game bootstrap.
-- Built-in animation tooling reserves package `@quajs/editor-animation` and ID `qua.animation`, alongside the character and writing contributions. Its panel/indexer are explicit built-ins, never game runtime plugins or QPK renderer entries. Official runtime+devtools packages `@quajs/plugin-live2d` and `@quajs/plugin-spine` are listed in the bundled catalog (`packages/editor/electron/src/plugins/catalog.json`) and Registry allowlist (`packages/services/plugin-registry/src/official-packages.json`) with separate runtime entries and Editor `./editor`, `./indexer`, and `./editor.css` contributions.
+- Built-in editor tooling reserves `@quajs/editor-character` (`qua.character`), `@quajs/editor-animation` (`qua.animation`), `@quajs/editor-voice-studio` (`qua.voice-studio`), and `@quajs/editor-novel-writer` (`qua.novel-writer`). Their panels/indexers are explicit built-ins, never game runtime plugins or QPK renderer entries. Official runtime+devtools packages `@quajs/plugin-live2d` and `@quajs/plugin-spine` are listed in the bundled catalog (`packages/editor/electron/src/plugins/catalog.json`) and Registry allowlist (`packages/services/plugin-registry/src/official-packages.json`) with separate runtime entries and Editor `./editor`, `./indexer`, and `./editor.css` contributions.
 - Third-party devtools are trusted code, not a sandbox. Node indexers run in disposable
   workers with a timeout/heap budget. Bound responses, canonical package resources and
   project identity; keep errors local. Never imply that the small plugin context removes
@@ -44,10 +44,10 @@ schema, publisher setup, contribution API and lifecycle.
   and detailed build/install logs stay with their actions.
 - Update catalog/schema documentation and this skill with user-facing changes.
 
-Validation: core/character/Electron tests; all four editor typechecks; UI/Electron builds;
+Validation: core/character/Electron tests; the editor workspace package typechecks; UI/Electron builds;
 editor lint. `marketplace-smoke.mjs` uses real local npm tarballs and an isolated project
-for installation, scripts suppression, dynamic ESM/CSS/indexer, disable/reload and native
-visibility menus. Unit integration covers runtime-only/combined dependency placement,
+for installation, scripts suppression, dynamic ESM/CSS/indexer, disable/reload, and dock
+tab close/reopen through the View Picker. Unit integration covers runtime-only/combined dependency placement,
 metadata validation and symlink/version boundaries. Run `character-plugin-smoke.mjs` if
 changing contribution lifecycle. Public npm publication, arbitrary third-party packages,
 Windows package-manager behavior and signed distribution need their own evidence.

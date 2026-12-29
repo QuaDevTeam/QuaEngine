@@ -62,41 +62,21 @@ function Overlay() {
 </QuaRenderer>
 ```
 
-需要将子节点挂载到特定舞台平面时，可设置 `childrenPlane="scene" | "subject" | "plane" | "safe"`。
+需要将子节点挂载到特定舞台平面时，可设置 `childrenPlane="scene" | "subject" | "stage" | "safe" | "overlay" | "screen"`。
 
 ## 功能插件子入口
 
 React 功能子入口是 `@quajs/renderer-web/plugins/*` 的薄封装，会将插件 ID 重命名为 `@quajs/renderer-react/<feature>`，并重新导出 Web 投影模型辅助工具。
 
-可用入口：
+`@quajs/renderer-react` 提供以下子入口：
 
-- `@quajs/renderer-react/plugins/achievement`
-- `@quajs/renderer-react/plugins/audio`
-- `@quajs/renderer-react/plugins/background`
-- `@quajs/renderer-react/plugins/backlog`
-- `@quajs/renderer-react/plugins/character`
-- `@quajs/renderer-react/plugins/choices`
-- `@quajs/renderer-react/plugins/core`
-- `@quajs/renderer-react/plugins/dialogue`
-- `@quajs/renderer-react/plugins/effects`
-- `@quajs/renderer-react/plugins/fonts`
-- `@quajs/renderer-react/plugins/gallery`
-- `@quajs/renderer-react/plugins/input`
-- `@quajs/renderer-react/plugins/shared`
-- `@quajs/renderer-react/plugins/preset`
-- `@quajs/renderer-react/plugins/scene`
-- `@quajs/renderer-react/plugins/settings`
-- `@quajs/renderer-react/plugins/sprite`
-- `@quajs/renderer-react/plugins/ui`
-- `@quajs/renderer-react/save-preview`
-
-`plugins/shared` 与 `save-preview` 以 React 包名重新导出共享的 Web 辅助 API。DOM 宿主已自动安装 Web 存档预览截图能力。
+- `./plugins/core`、`./plugins/shared`、`./plugins/preset`：插件契约、重导出的共享 Web 辅助 API，以及视觉小说预设（按 `input`、`fonts`、`background`、`sprite`、`character`、`effects`、`dialogue`、`choices`、`audio`、`scene`、`ui`、`settings`、`backlog`、`gallery`、`achievement` 顺序组装）。
+- `./plugins/<feature>`：`achievement`、`asset-loading`、`audio`、`background`、`backlog`、`character`、`choices`、`dialogue`、`effects`、`embed`、`fonts`、`gallery`、`input`、`live2d`、`scene`、`settings`、`spine`、`sprite`、`ui`。
+- `./save-preview`：以 React 包名重新导出共享的 Web 存档槽预览缓存与数据源类型（DOM 宿主已自动安装 Web 存档预览截图能力）。
 
 ## 预设顺序
 
-`createVisualNovelRendererPlugins()` 组合的功能顺序与 Vue 和 Web 一致：
-
-`input`、`fonts`、`background`、`sprite`、`character`、`effects`、`dialogue`、`choices`、`audio`、`scene`、`ui`、`settings`、`backlog`、`gallery`、`achievement`。
+`createVisualNovelRendererPlugins()` 按上文列出的预设顺序组合功能插件（与 Vue 和 Web 一致）。
 
 禁用输入：
 

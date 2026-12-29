@@ -86,6 +86,7 @@ Common decorators:
 | `@Scene`          | Set scene metadata                                  |
 | `@Entry`          | Mark entry metadata                                 |
 | `@Node`           | Set story node metadata                             |
+| `@Interaction`    | Mark interaction metadata on the current story point |
 | `@Label`          | Set label metadata                                  |
 | `@Lane`           | Set lane metadata                                   |
 | `@Route`          | Set route metadata                                  |

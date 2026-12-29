@@ -8,6 +8,9 @@ Platform-agnostic asset runtime core for QuaEngine. This package owns bundle par
 - `@quajs/assets-web`: Fetch, IndexedDB, WebCrypto, Blob/object URL helpers, dev VFS provider, and Vite dev VFS utilities.
 - `@quajs/assets-node`: filesystem/http fetcher, filesystem cache, Node crypto, and Node codecs.
 - `@quajs/assets-memory`: in-memory fetcher/storage/crypto for tests and lightweight runtimes.
+- `@quajs/assets-cocos`: Cocos Creator hybrid and binary QPK asset adapter.
+- `@quajs/assets-native`: Rust/Hermes Native asset adapter.
+- `@quajs/scene-runtime/assets`: shared scene-host asset adapter for Godot and Unity.
 
 ## Quick Start
 
@@ -52,11 +55,12 @@ revokeObjectURL(url)
 ## Core Constructor
 
 ```typescript
-interface QuaAssetsOptions {
+interface QuaAssetsConfig {
   endpoint?: string
   adapter: AssetRuntimeAdapter
   provider?: AssetProvider
   locale?: string
+  appVersion?: string
   enableCache?: boolean
   cacheSize?: number
   retryAttempts?: number
@@ -64,11 +68,11 @@ interface QuaAssetsOptions {
   plugins?: QuaAssetsPlugin[]
 }
 
-const options: QuaAssetsOptions = {
+const config: QuaAssetsConfig = {
   adapter,
 }
 
-const assets = new QuaAssets(options)
+const assets = new QuaAssets(config)
 ```
 
 `adapter` is required. The core package does not create a default browser adapter and does not expose Blob/object URL APIs.
@@ -102,6 +106,8 @@ interface AssetData {
   type: AssetType
   name: string
   bundleName: string
+  logicalBundleName?: string
+  bundleVersionKey?: string
   locale: string
   data: Uint8Array
   mimeType?: string
@@ -110,6 +116,13 @@ interface AssetData {
   version: number
   mtime: number
   fromCache: boolean
+  mediaMetadata?: MediaMetadata
+  bundleVersion?: string
+  path?: string
+  compatibility?: BundleCompatibilityInfo
+  runtimePackageId?: string
+  bundlePriority?: number
+  loadedAt?: number
 }
 ```
 
@@ -157,7 +170,9 @@ assets.on('bundle:loaded', ({ bundleName, status }) => {})
 assets.on('bundle:error', ({ bundleName, error }) => {})
 assets.on('asset:changed', (change) => {})
 assets.on('cache:full', ({ size, limit }) => {})
-assets.on('patch:applied', ({ bundleName }) => {})
+assets.on('patch:applied', ({ bundleName, fromVersion, toVersion }) => {})
+assets.on('dynamic-bundle:loaded', (record) => {})
+assets.on('dynamic-bundle:unloaded', ({ bundleName, runtimePackageId }) => {})
 ```
 
 `asset:changed` is emitted by active providers and forwarded by the engine to the renderer through `@quajs/pipeline`. Mounting, unmounting, patching or switching a bundle emits it once, and `assets` lists the affected files. Check a file with `isAssetAffectedByChange()`:
@@ -173,7 +188,7 @@ assets.on('asset:changed', (change) => {
 
 ## Dynamic Bundles
 
-`loadDynamicBundle()` mounts a bundle next to the others, and `unloadDynamicBundle()` removes it. Dynamic bundles stay in the cache across restarts but become inactive on `initialize()`: their files are not found until the bundle is requested again. `getMountedBundles()` lists active bundles only.
+`loadDynamicBundle()` mounts a bundle next to existing bundles, and `unloadDynamicBundle(bundleNameOrPackageId, options?)` removes a target version or active bundle. Passing a retired `versionKey` during an upgrade deletes that superseded version while keeping the active replacement, its status, and asset routing intact; unloading the active bundle with `{ promotePrevious: true }` promotes a cached version of the same logical bundle. Dynamic bundles remain cached across restarts but start inactive on `initialize()` until requested again, and `getMountedBundles()` lists active bundles only.
 
 ## Notes
 

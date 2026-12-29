@@ -8,7 +8,7 @@ Games do not need this package directly. Use [live effects](../../plugins/audio/
 
 The main entry has no dependencies and runs in browsers:
 
-- `AUDIO_EFFECT_PRESETS`, `AUDIO_LIVE_EFFECT_PRESETS`: the built-in effects for files and for live tracks. They have the same steps; the live ones carry a gain, because a live track cannot be measured ahead.
+- `AUDIO_EFFECT_PRESETS`, `AUDIO_LIVE_EFFECT_PRESETS`: the built-in effects for files and for live tracks. They have the same steps; the live ones carry a gain, because a live track's loudness cannot be measured ahead of time.
 - `AUDIO_EFFECT_STEP_RANGES`, `AUDIO_SHARED_STEP_RANGES`: limits and defaults of each step.
 - `normalizeAudioEffect()`, `normalizeAudioLiveEffect()`: check a definition and fill in its defaults.
 - `createAudioLiveEffectState()`: the complete state of an effect on a track, as it is saved and rendered.

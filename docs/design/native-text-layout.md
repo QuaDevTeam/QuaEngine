@@ -74,6 +74,13 @@ Subsequent frames measure against resident atlases during normal frame building;
 package teardown continues to release fonts through existing resource lifecycle
 hooks. The measurement hook does not fetch fonts or mount loose assets.
 
+### Dialogue rich text vs. QuaUI surface inline runs
+
+Keep the two native text layout paths distinct:
+
+- **Dialogue `RichTextDocumentProjection`**: matches `@quajs/renderer-web/plugins/dialogue`, where each span is an atomic `inline-block` box measured and reflowed via `NativeRenderBackend::measure_text_height`.
+- **QuaUI UI-surface mixed-style `<Text>` / `<Span>` and inline links**: laid out as continuous inline runs rather than atomic `inline-block` boxes. QuaUI's shared line breaker wraps across run boundaries using per-run width and baseline metrics from `TextMeasurer::line` / `NativeRenderBackend::measure_text_line` in `projection/ui/surface/runs.rs`.
+
 ## Library evaluation
 
 | Option | Useful capabilities | Integration implications |

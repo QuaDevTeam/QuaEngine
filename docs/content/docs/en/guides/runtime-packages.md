@@ -48,8 +48,8 @@ When retiring an earlier mechanic, UI panel, or branch in a live or generative g
 - Browser `Blob`, object URL, dynamic `import()`, and WebCrypto handling stays in `@quajs/security-web` and Web adapters; engine core receives `runtimeModuleLoader` and `trustPolicy` by injection.
 - With a strict CSP, a manifest entry can name a same-origin `module` URL instead of using Blob modules. The loader runs it only when that file, and every file it imports relatively, equals the one in the verified package. Use a separate URL for each package version.
 - A manifest may declare compatibility for multiple platforms, but activation evaluates only the block for the active build target. Runtime packages cannot install another target's core or override Native host capability declarations.
-- A packaged Native app loads signed packages with `resolveNativeResidentHost`, `createNativeResidentAssetsAdapter` and `createNativeResidentRuntimeAdapters`, from its `qua-packages` data folder by name or from a server by URL. List each server in `targets.native.distribution.downloadOrigins`. See [Native bytecode runtime](/docs/en/design/native-aot-runtime).
-- The [Godot target](/docs/en/platforms/godot) currently supports build-time static QPKs only and rejects dynamic Runtime Packages and executable modules; regenerate the project after content updates.
+- A packaged Native app uses `resolveNativeResidentHost`, `createNativeResidentAssetsAdapter`, and `createNativeResidentRuntimeAdapters` to load signed packages either by filename from its `qua-packages` data directory or by URL from an HTTPS origin listed in `targets.native.distribution.downloadOrigins`. See [Native bytecode runtime](/docs/en/design/native-aot-runtime).
+- The [Godot](/docs/en/platforms/godot) and [Unity](/docs/en/platforms/unity) targets currently support build-time static QPKs only and reject dynamic Runtime Packages and executable modules; regenerate the project after content updates.
 
 ## Base-game upgrades and in-place hot migration
 
@@ -57,7 +57,7 @@ When a base-game or engine contract update breaks older personalized packages:
 
 - Pass `{ suspendIfIncompatible: true }` to `loadRuntimePackage` so incompatible packages enter `incompatible-suspended` instead of failing startup.
 - Configure lightweight `EngineConfig.compatibilityShims` (`assetAliases`, `scopeAdapters`, `apiShims`, `slotAliases`) for backward-compatible remapping.
-- When code or schema migration is needed, pass the package's embedded `sourceSnapshot` (`data/<pkg>/source-snapshot.json`) to [`@quajs/generative`](/docs/en/reference/generative) (`migrateRuntimePackage` or topological `migratePackageGraph`), then apply the migrated buffer in place with `engine.upgradeRuntimePackage(packageId, nextBuffer)` while preserving scope state and package identity.
+- When code or schema migration is needed, pass the package's embedded `sourceSnapshot` (`data/<pkg>/source-snapshot.json`) to [`@quajs/generative`](/docs/en/reference/generative) (`migrateRuntimePackage` or topological `migratePackageGraph`), then apply the migrated buffer in place with `engine.upgradeRuntimePackage(packageId, nextBuffer)`. QuaAssets identifies bundles by name, `bundleVersion`, and `buildNumber` (`buildRuntimePackageBuffer` derives `buildNumber` from content automatically—never hardcode one shared across versions); retiring the superseded version preserves the active replacement, its mounted status, and its asset routing, while rollbacks promote only a cached version of the same logical bundle and keep scope state and package identity intact.
 
 ## Standardized ACP + MCP pipeline and zero-source disclosure
 

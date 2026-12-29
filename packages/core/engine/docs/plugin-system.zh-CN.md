@@ -111,6 +111,7 @@ export class MyFeaturePlugin extends BaseEnginePlugin {
 - 来自运行时资源包的定义与投影必须携带来源信息（provenance），并在资源包卸载时清理干净。
 - 装饰器定义与编译降级逻辑应放在对应功能包内，通常位于 `./script-compiler` 子入口下。
 - 渲染器可以投影功能状态，但不得直接修改权威游戏状态。
+- 可以在 `setup` 中 `await ctx.pipeline.emit()`，它只会等待当前插件之前安装的插件完成初始化。
 
 ## 自定义插件注册表
 
@@ -197,7 +198,9 @@ CLI、Vite、语言服务器与 VS Code 扩展共用同一套装饰器解析优�
 - `@quajs/plugin-fonts`
 - `@quajs/plugin-gallery`
 - `@quajs/plugin-inventory`
+- `@quajs/plugin-live2d`
 - `@quajs/plugin-settings`
+- `@quajs/plugin-spine`
 - `@quajs/plugin-sprite`
 - `@quajs/plugin-story-graph`
 - `@quajs/plugin-ui-surface`

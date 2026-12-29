@@ -7,7 +7,7 @@ This document defines the project-wide rules for mobile and cross-device stage a
 - `QuaViewProjection.layout` is engine-owned state and carries the orientation, base logical dimensions, fixed scene aspect ratio, content safe-area bounds, and scale mode.
 - Renderers resolve the active viewport, scale, DPR, safe area, and coordinate conversion from `layout` plus their transient container size and browser environment.
 - Resolved viewport size, scale, DPR, DOM measurements, safe areas, CSS env insets, and pointer positions are renderer projection details. They must not be written back to engine/store state.
-- Shared Web layout math and coordinate conversion live in `@quajs/renderer-web`; framework renderers reuse those helpers.
+- Universal stage layout math and coordinate conversion (`resolveStageLayout`, `clientPointToStageLogical`, `stageLogicalToClientPoint`) live in `@quajs/render-core` and are shared across `@quajs/renderer-web` (plus Vue, React, and Svelte adapters) and `@quajs/renderer-scene` (Cocos, Godot, and Unity), with the same algorithm mirrored in Rust by `quajs_wgpu_renderer`.
 
 ## Default Presets
 
@@ -86,8 +86,10 @@ Official Web renderers split the scaled logical stage into stable projection pla
 - `.qua-stage-subject`: full-stage foreground subject content inside `.qua-stage-scene`; default character staging uses the resolved safe-area center, while explicit character `x/y` remain logical stage coordinates and explicit percent fields remain percent-based authoring values.
 - `.qua-stage-plane`: full logical stage, not affected by camera motion; use for screen effects, scene transitions, and implementation nodes that must cover the viewport.
 - `.qua-stage-safe`: positioned to `ResolvedStageLayout.safeArea`; dialogue, choices, menus, backlog, and important UI render here by default.
+- `.qua-stage-overlay`: full logical stage above `.qua-stage-safe`, not affected by camera motion; use for full-stage UI overlays and page transitions that span outside safe-area bounds.
+- `.qua-screen-plane`: outer renderer container outside the fitted logical stage; use for viewport-wide chrome, letterbox/pillarbox backdrops, platform guards, and pre-mount loading overlays.
 
-This means backgrounds can fill the full fixed stage, while primary readable/interactable content defaults to the safe area. CSS `env(safe-area-inset-*)` is still read only by renderer helpers; game projection code should consume the resolved logical safe-area variables or plane structure instead of reading device CSS directly.
+This means backgrounds can fill the full fixed stage, while primary readable/interactable content defaults to the safe area. Registered shared QUI overlays lay out on the full logical stage and can optionally set `surface.safeAreaAnchor` (`[x, y]` normalized to `[0, 1]` within `aspectSafeArea`) to shift the surface so that anchor point tracks `ResolvedStageLayout.safeArea` device insets across Web, scene hosts, and Native. CSS `env(safe-area-inset-*)` is still read only by renderer helpers; game projection code should consume the resolved logical safe-area variables or plane structure instead of reading device CSS directly.
 
 ## Coordinate Space
 
@@ -118,7 +120,7 @@ clientX = containerRect.left + resolved.viewportX + logicalX * resolved.scale
 clientY = containerRect.top + resolved.viewportY + logicalY * resolved.scale
 ```
 
-Use `clientPointToStageLogical()` and `stageLogicalToClientPoint()` from `@quajs/renderer-web` for Web renderers and renderer plugins.
+Use `clientPointToStageLogical()` and `stageLogicalToClientPoint()` from `@quajs/render-core` (re-exported by `@quajs/renderer-web` for Web renderers and plugins, shared by `@quajs/renderer-scene` on Cocos/Godot/Unity, and mirrored in `quajs_wgpu_renderer`).
 
 ## Device Examples
 
@@ -133,12 +135,13 @@ Use `clientPointToStageLogical()` and `stageLogicalToClientPoint()` from `@quajs
 
 ## Package Rules
 
-- `@quajs/render-core` owns the universal layout projection contract and event payload units.
+- `@quajs/render-core` owns the universal layout projection contract, `resolveStageLayout`, `clientPointToStageLogical`, `stageLogicalToClientPoint`, and event payload units.
 - `@quajs/engine` owns the selected layout projection and must not depend on Web APIs or measured screen size.
 - `@quajs/plugin-*` packages must treat numeric position/size/animation values as logical stage pixels unless their API explicitly names another unit.
 - `@quajs/script-compiler` should lower script coordinates into the same logical units and should not infer CSS/device pixels.
-- `@quajs/renderer-web` owns shared Web layout resolving, safe-area math, coordinate conversion, DOM projection, and CSS variable output.
+- `@quajs/renderer-web` owns Web viewport environment observers, CSS safe-area reading, DOM plane projection, and CSS variable output on top of `@quajs/render-core` layout helpers.
 - `@quajs/renderer-vue`, `@quajs/renderer-react`, and `@quajs/renderer-svelte` reuse `@quajs/renderer-web` helpers and expose readonly projections plus intent actions only.
+- `@quajs/renderer-scene` (Cocos, Godot, Unity) reuses `@quajs/render-core` layout and hit-test helpers, and `quajs_wgpu_renderer` mirrors the same fixed-aspect fitting and safe-area intersection in Rust.
 
 ## Test Requirements
 

@@ -44,41 +44,21 @@ await host.mount()
 const snapshot = createQuaRendererStore(host)
 ```
 
-The store exposes framework-neutral `@quajs/renderer-web` snapshots. Use it for readonly UI projection and route mutations through renderer actions or pipeline intents.
+`createQuaRendererStore(host)` (aliased as `createQuaRendererSnapshotStore(host)`) exposes framework-neutral `@quajs/renderer-web` snapshots. Use it for readonly UI projection and route mutations through renderer actions or pipeline intents.
 
 ## Feature Plugin Subentries
 
 Svelte feature subentries are thin wrappers over `@quajs/renderer-web/plugins/*`. They rename plugin ids to `@quajs/renderer-svelte/<feature>` and re-export Web projection model helpers.
 
-Available entries:
+Available subentries under `@quajs/renderer-svelte`:
 
-- `@quajs/renderer-svelte/plugins/achievement`
-- `@quajs/renderer-svelte/plugins/audio`
-- `@quajs/renderer-svelte/plugins/background`
-- `@quajs/renderer-svelte/plugins/backlog`
-- `@quajs/renderer-svelte/plugins/character`
-- `@quajs/renderer-svelte/plugins/choices`
-- `@quajs/renderer-svelte/plugins/core`
-- `@quajs/renderer-svelte/plugins/dialogue`
-- `@quajs/renderer-svelte/plugins/effects`
-- `@quajs/renderer-svelte/plugins/fonts`
-- `@quajs/renderer-svelte/plugins/gallery`
-- `@quajs/renderer-svelte/plugins/input`
-- `@quajs/renderer-svelte/plugins/shared`
-- `@quajs/renderer-svelte/plugins/preset`
-- `@quajs/renderer-svelte/plugins/scene`
-- `@quajs/renderer-svelte/plugins/settings`
-- `@quajs/renderer-svelte/plugins/sprite`
-- `@quajs/renderer-svelte/plugins/ui`
-- `@quajs/renderer-svelte/save-preview`
-
-`plugins/shared` and `save-preview` re-export the shared Web helper APIs under the Svelte package name. The DOM host already installs Web save-preview capture automatically.
+- `./plugins/core`, `./plugins/shared`, `./plugins/preset`: plugin contracts, re-exported Web helper APIs, and the visual-novel preset (`input`, `fonts`, `background`, `sprite`, `character`, `effects`, `dialogue`, `choices`, `audio`, `scene`, `ui`, `settings`, `backlog`, `gallery`, `achievement`).
+- `./plugins/<feature>`: `achievement`, `asset-loading`, `audio`, `background`, `backlog`, `character`, `choices`, `dialogue`, `effects`, `embed`, `fonts`, `gallery`, `input`, `live2d`, `scene`, `settings`, `spine`, `sprite`, `ui`.
+- `./save-preview`: re-exports the shared Web save-slot preview cache and data-source types under the Svelte package name (the DOM host installs Web save-preview capture automatically).
 
 ## Preset Order
 
-`createVisualNovelRendererPlugins()` composes the same feature order as Vue and Web:
-
-`input`, `fonts`, `background`, `sprite`, `character`, `effects`, `dialogue`, `choices`, `audio`, `scene`, `ui`, `settings`, `backlog`, `gallery`, `achievement`.
+`createVisualNovelRendererPlugins()` composes the visual-novel preset in the feature order listed above (matching Vue and Web).
 
 Disable input with:
 

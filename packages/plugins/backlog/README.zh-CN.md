@@ -24,10 +24,7 @@ engine.use(backlog)
 await engine.init()
 ```
 
-渲染器入口：
-
-- `@quajs/renderer-web/plugins/backlog`
-- `@quajs/renderer-vue/plugins/backlog`
+渲染器与界面入口：`@quajs/renderer-{web,vue,react,svelte}/plugins/backlog`（Web DOM 与框架适配层）、`@quajs/renderer-{cocos,godot,unity}/plugins/backlog`（场景宿主），以及 `@quajs/plugin-backlog/surface`（供 Native 与共享 QuaUI 界面使用的 `createBacklogUiSurfaceFeature`）。
 
 ## 状态模型
 
@@ -35,7 +32,7 @@ await engine.init()
 - 所有条目都保存在引擎持有的插件投影中。
 - 可回溯条目会记录检查点 ID，仅查看条目则不会。
 - 支持语音重播的条目会保存音频引用以及所需的运行时资源包。
-- 卸载运行时资源包时，会自动移除依赖该资源包的回看条目。
+- 禁用或休眠运行时资源包期间会保留已记录的回看历史条目；卸载运行时资源包（`onRuntimePackageUnload` / `clearRuntimePackage`）时才会移除依赖该包的回看条目。
 
 ## 策略
 
@@ -65,11 +62,11 @@ await backlog.setVisible(true, {
 const projection = backlog.getProjection()
 ```
 
-渲染器 UI 通过 `BacklogRenderToLogicEvents` 发送打开、关闭、跳转以及语音重播请求。
+渲染器 UI 通过 `BacklogRenderToLogicEvents` 发送打开、关闭、跳转以及语音重播请求。关闭回看面板（`setVisible(false)` 或 `backlog/close_request`）会自动停止仍在播放的回看语音重播音轨。
 
 ## QuaScript 装饰器
 
-该包通过 `@quajs/plugin-backlog/script-compiler` 导出装饰器元数据和编译器 lowering 实现。
+本包通过 `@quajs/plugin-backlog/script-compiler` 导出装饰器元数据与编译降级规则。
 
 ```qs
 @Backlog({ rewindable: true, voiceReplay: true })
@@ -85,4 +82,4 @@ Narrator: This system message will not appear in the backlog.
 
 ## 渲染器边界
 
-渲染器不决定某条记录是否允许回溯。它仅从投影中读取 `entry.rewindable`，并且只对可选条目发出跳转请求。
+渲染器不自行判断某条记录能否回溯，只读取投影中的 `entry.rewindable`，并仅对允许回溯的条目发出跳转请求。

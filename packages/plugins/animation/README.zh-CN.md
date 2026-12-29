@@ -2,7 +2,7 @@
 
 面向引擎侧视觉投影的跨插件时间轴动画 API。该插件可驱动角色、背景、分层背景、UI 及特效目标的动画，同时保持游戏状态归属引擎，不把状态控制权交给渲染器。
 
-各渲染器包消费动画投影数据，并对带坐标的目标在逻辑舞台空间内执行插值。
+各渲染器只读取动画投影数据；涉及位置与尺寸的属性统一在逻辑舞台坐标系内插值。
 
 ## 安装与启用
 
@@ -17,7 +17,7 @@ engine.use(animation)
 await engine.init()
 ```
 
-如果同时安装了 `@quajs/plugin-settings`，可通过动画开发者设置调整默认时长与缓动行为。
+如果同时安装了 `@quajs/plugin-settings`，`ANIMATION_SETTINGS_SCOPE`（`'@quajs/plugin-animation'`）会注册开发者校验开关 `strictAdapters`（默认 `false`，目标或目标适配器缺失时仅告警一次而不抛错）。
 
 ## 时间轴模型
 
@@ -46,19 +46,13 @@ await animation.playTimeline({
 })
 ```
 
-常见目标：
-
-- `background:main`
-- `backgroundLayer:<layerId>`
-- `character:<id>`
-- `ui:<id>`
-- `effect:<id>`
+内置目标选择器包括 `background:main`、`backgroundLayer:<layerId>`、`character:<id>`、`stage:main`、`camera:main`、`dialogue:main`、`choices:main`、`choice:<id>`、`ui:<id>`、`effect:<id>`、`audioBus:<bus>` 与 `audioTrack:<trackId>`（以及 `richText:*` 选择器）。
 
 对于 `fit`、`origin`、`composition.blendMode` 这类离散字段，应使用 `step` 或 `discrete` 插值方式。
 
 ## WGSL 图层着色器动画
 
-可以直接调用 `animation.playLayerShader(shader, timing)`，也可以将可复用的着色器时间轴交给常规播放 API 执行。打包在工程内的 GameStep 模块可直接导入 `playLayerShaderWithEngine` 并传入 `ctx.engine`；如果是外部 QPK 资源包模块，则需在原生宿主的 `jsHelperModules['@quajs/plugin-animation']` 中注册该函数。原生 wgpu 渲染器会在选中子树绘制完成后对像素进行采样，时间轴负责控制延迟、缓动、播放方向、循环次数、跳转进度、暂停与恢复。
+可直接调用 `animation.playLayerShader(shader, timing)`，也可通过 `defineLayerShaderAnimation` 创建可复用的着色器时间轴并交给 `playTimeline` / `playTimelineWithEngine` 执行。在 Native wgpu 渲染器上，着色器会在目标子树绘制完成后采样其像素，并由时间轴统一控制延迟、缓动、播放方向、循环次数、进度跳转、暂停与恢复。（若外部 Runtime QPK 模块需在 Native 宿主调用 `playLayerShaderWithEngine`，请在宿主的 `jsHelperModules['@quajs/plugin-animation']` 中导出该函数。）
 
 ```ts
 import { defineLayerShaderAnimation, playTimelineWithEngine } from '@quajs/plugin-animation'
@@ -100,21 +94,25 @@ await animation.registerAnimation(defineAnimation({
   }],
 }))
 
-await animation.playAnimation('fade-in', {
+const playback = await animation.playAnimation('fade-in', {
   bindings: { self: 'character:heroine' },
 })
 ```
 
-运行时包与宿主可以注册相同的动画 id。调用时优先播放调用方自己的定义，其次是宿主的定义，最后是其他包中最新注册的定义。
+运行时包与宿主可以注册相同的动画 id。调用时优先播放调用方自己的定义，其次是宿主的定义，最后是其他包中最新注册的定义。当运行时包停用（`onRuntimePackageDeactivate`）或卸载（`onRuntimePackageUnload`）时，插件会自动停止并清理归属或依赖该包的活跃播放实例与动画定义。
+
+本包同时导出视觉小说常用动作集 `visualNovelMotionPresets`（`characterEnter`、`characterExit`、`characterHop`、`characterBreath`、`characterBlink`、`stageShake`、`stageFlash`、`stageFade`、`dialogueTransition`、`choicesStagger`、`backgroundCrossfade`）。
 
 ## 播放控制 API
 
 ```ts
-await animation.pause('fade-in')
-await animation.resume('fade-in')
-await animation.seek('fade-in', 180)
-await animation.wait('fade-in')
-await animation.stop('fade-in')
+await animation.pause(playback.id)
+await animation.resume(playback.id)
+await animation.seek(playback.id, 180)
+await animation.wait(playback.id)
+await animation.stop(playback.id)
+// 也可按目标选择器或动画定义 ID 停止/等待：
+// await animation.stop('character:heroine', 'fade-in')
 ```
 
 ## QuaScript 装饰器
@@ -134,4 +132,4 @@ Narrator: Unit-7 steps out of the noise.
 
 `@quajs/plugin-background/animation` 提供了如 `kenBurns()` 等预设，返回标准的动画时间轴。这些辅助函数同样经由本插件执行，不会另建第二套动画系统。
 
-详见 `docs/design/background-composition-animation.md`。
+详见[背景合成与动画](../../../docs/design/background-composition-animation.zh-CN.md)。

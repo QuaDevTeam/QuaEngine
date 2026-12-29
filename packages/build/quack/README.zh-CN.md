@@ -107,7 +107,7 @@ export default defineConfig({
   encryption: {
     enabled: true,
     algorithm: 'xor', // 'none', 'xor', 'custom'
-    key: process.env.ENCRYPTION_KEY
+    key: process.env.QUACK_ENCRYPTION_KEY
   },
 
   versioning: {
@@ -162,7 +162,7 @@ export default {
 
 ### Runtime QPK 配置
 
-运行时资源包属于动态 QPK 资源包，在注入了动态加载器的目标平台上由 `RuntimeContentManager` 消费。Godot 目标当前会拒绝加载动态运行时资源包。执行下方签名命令前，请先将以下示例保存为 `quack.runtime.config.js`：
+运行时资源包属于动态 QPK 资源包，在注入了动态加载器的目标平台上由 `RuntimeContentManager` 消费。Godot 与 Unity 目标当前会拒绝加载动态运行时资源包。执行下方签名命令前，请先将以下示例保存为 `quack.runtime.config.js`：
 
 ```typescript
 import { defineConfig } from '@quajs/quack'
@@ -182,7 +182,7 @@ export default defineConfig({
     },
     dependencies: ['base'],
     scripts: [
-      { id: 'runtime.chapter-2.opening', version: '1.0.0', assetName: 'scripts/opening.js' },
+      { id: 'runtime.chapter-2.opening', version: '1.0.0', assetName: 'opening.js' },
     ],
     storyGraphDeltas: [
       { id: 'chapter-2-graph', graphId: 'main', nodes: [] },
@@ -191,7 +191,7 @@ export default defineConfig({
 })
 ```
 
-QuaScript 的剧情声明（包括 `@Node`、缩略图与 `@ChapterSelect`）会写入运行时脚本元数据，并可用于生成供工具链与运行时激活使用的剧情图增量（story graph delta）。
+QuaScript 的剧情声明（包括 `@Node`、缩略图与 `@ChapterSelect`）会写入运行时脚本元数据，并可用于生成供工具链与运行时激活使用的剧情图增量（story graph delta）。面向 Native 目标构建时，Runtime QPK 与语言包默认将脚本编译为 Hermes 字节码（`.hbc`，即 `hermesAot`）。
 
 ## 资源类型与目录组织
 
@@ -206,15 +206,18 @@ Quack 会自动识别并对资源分类：
 - **角色**（`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.bmp`）
   - 子类型：`sprites`
   - 元数据：宽度、高度、宽高比、是否为动图
-- **音频**（`.mp3`、`.wav`、`.ogg`、`.m4a`、`.flac`、`.aac`）
+- **音频**（`.mp3`、`.wav`、`.ogg`、`.m4a`、`.flac`、`.aac`、`.qaa`）
   - 子类型：`bgm`、`sfx`、`voice`
   - 元数据：时长、格式、比特率、采样率、声道数
 
-- **视频**（`.mp4`、`.webm`、`.avi`、`.mov`、`.mkv`、`.m4v`、`.wmv`、`.flv`）
+- **视频**（`.mp4`、`.webm`、`.avi`、`.mov`、`.mkv`、`.m4v`、`.wmv`、`.flv`、`.qlx`）
   - 子类型：`cutscenes`、`effects`、`intro`
   - 元数据：宽度、高度、宽高比、时长、格式、帧率、编码器、是否含音轨
 
-- **脚本**（`.js`、`.mjs`）
+- **字体**（`.woff2`、`.woff`、`.ttf`、`.otf`、`.ttc`）
+  - 子类型：`typefaces`、`fontFamilies`
+
+- **脚本**（`.qs`、`.js`、`.mjs`）
   - 子类型：`logic`
 - **数据**（`.json`、`.xml`、`.yaml`、`.yml`、`.txt`、`.csv`）
   - 子类型：`config`、`save`
@@ -237,6 +240,7 @@ assets/
 ├── video/
 │   ├── cutscenes/
 │   └── effects/
+├── fonts/
 ├── scripts/
 └── data/
 ```
@@ -266,7 +270,7 @@ assets/
 
 ## CLI 用法
 
-在源码工作区或已包含该包的 SDK 项目中使用 Quack。从包仓库安装前，请先确认对应包已发布可用。在项目终端中运行：
+在项目终端中运行 Quack：
 
 ```bash
 pnpm exec quack --help
@@ -281,17 +285,40 @@ quack bundle ./assets --output ./dist/game.zip
 # 在 quack.config.js 中指定 compression.algorithm
 quack bundle ./assets -o ./dist/game.qpk -f qpk --config ./quack.config.js
 
-# 签名输出 Runtime QPK
+# 打包并签名 Runtime QPK，或对已有 Runtime QPK 单独签名
 quack bundle ./runtime/chapter-2 --config ./quack.runtime.config.js -o ./dist/runtime.chapter-2.qpk -f qpk --sign-key ./keys/runtime-private.pem --sign-key-id release-2026-01
+quack sign ./dist/runtime.chapter-2.qpk --key ./keys/runtime-private.pem --key-id release-2026-01
 
 # 校验 Runtime QPK 签名
 quack verify ./dist/runtime.chapter-2.qpk --public-key ./keys/runtime-public.pem --require-signature --key-id release-2026-01
 
-# 工作区模式打包
-quack workspace:bundle --all
+# 初始化单包或工作区配置
+quack init
+quack workspace:init
 
-# 生成增量补丁
+# 工作区模式打包、状态查看与增量补丁
+quack workspace:bundle --all
+quack workspace:status
+quack workspace:patch --from 1 --to 2
+quack workspace:patches
+
+# 生成、查看与校验单包补丁及构建历史
 quack patch --from 1 --to 2
+quack validate-patch ./dist/patch-1-to-2.qpk
+quack version-info ./dist/game.qpk
+quack builds
+quack patches
+
+# 多语言骨架同步与语言包 Runtime QPK 打包
+quack i18n sync
+quack i18n pack
+
+# 多目标工程配置校验、诊断、独立生产构建与嵌入模块导出
+quack project validate
+quack project doctor
+quack project build --target web
+quack project build --target native --platform macos
+quack project build --target web --embedded --all
 
 # 列出资源包内容
 quack list ./dist/game.qpk
@@ -299,8 +326,6 @@ quack list ./dist/game.qpk
 # 解包资源包
 quack extract ./dist/game.qpk ./extracted
 ```
-
-增量补丁是一个包含新增与变更资源的 ZIP 或 QPK，由 `QuaAssets.applyPatch()` 将已加载的版本更新为目标版本。请保留两个版本的构建日志和目标 bundle：经过编译、优化或打包的资源会从已发布的 bundle 中复制。旧版 Quack 的构建日志缺少资源详情，需要先重新构建对应版本。
 
 ### 进阶 CLI 选项
 
@@ -318,7 +343,7 @@ quack bundle ./assets -o game.qpk --config ./quack.config.js --compression-level
 quack workspace:bundle --bundle core
 ```
 
-`-c` 表示 `--config`，而非压缩算法。忽略规则、压缩算法以及是否开启加密均属于配置字段，不提供 `--ignore` 或 `--encrypt` 命令行参数。补丁版本号为数字形式的归档版本。签名要求具备 `runtimePackage` 元数据及对应资源，普通静态资源包无法签名。
+`-c` 表示 `--config`，而非压缩算法。忽略规则、压缩算法以及开启加密均在配置文件中声明（CLI 仅提供 `--compression-level`、`--no-compress`、`--no-encrypt` 与 `--encryption-key` 覆盖项，不提供 `--ignore` 或 `--encrypt` 参数）。补丁版本号为数字形式的归档版本。签名要求具备 `runtimePackage` 元数据及对应资源，普通静态资源包无法签名。
 
 ### 为原始录音添加音效
 
@@ -429,7 +454,7 @@ quack project build --target cocos --all
 
 公共 API `@quajs/quack/project` 提供了 `buildQuaProjectCocosWorkspace({ cwd, configPath?, workspaceConfig?, signal? })`，返回 `{ target: 'cocos', artifact, manifest }`。其中 `artifact` 是工作区目录，`manifest` 是生成的目标清单路径。Cocos 目标不接受局部 `--bundle`、Creator `--platform` 以及原生 `--progress-fd` 参数。
 
-只有 `cocos-core-resolver` 会注入目标引导逻辑。依赖全部走公开包的 `dist` 入口，`cc` 保持外部化（external），并且保留模块图（retained-module graph）能够验证没有任何 Web/Godot/Native 目标核心、DOM、Node 或开发服务器代码泄漏进运行时。工作区外壳直接读取 `target-bundle-manifest.json`，不会另行声明目标核心列表。混合导入的媒体文件保留 QPK 逻辑名称与包来源信息；QPK 资源包本身使用通用的 Creator `.binary` 资源类型。生成的 macOS 宿主音视频产物会从公开导出 `@quajs/cocos-host/creator-native-products` 复制并在工作区内编译。
+只有 `cocos-core-resolver` 会注入目标引导逻辑。依赖全部走公开包的 `dist` 入口，`cc` 保持外部化（external），并且保留模块图（retained-module graph）能够验证没有任何 Web/Godot/Unity/Native 目标核心、DOM、Node 或开发服务器代码泄漏进运行时。工作区外壳直接读取 `target-bundle-manifest.json`，不会另行声明目标核心列表。混合导入的媒体文件保留 QPK 逻辑名称与包来源信息；QPK 资源包本身使用通用的 Creator `.binary` 资源类型。生成的 macOS 宿主音视频产物会从公开导出 `@quajs/cocos-host/creator-native-products` 复制并在工作区内编译。
 
 生成流程会先在临时目录中暂存，验证通过后才会替换经校验的生成目标目录。构建失败时保留上一次生成的工作区；手工维护的 Creator 项目目录会被拒绝替换。重新生成成功后，会替换整个目标目录，包括旧的平台构建产物。
 
@@ -444,11 +469,25 @@ quack project build --target godot --all
 godot --path dist/godot/workspace
 ```
 
-公共 API `@quajs/quack/project` 提供了 `buildQuaProjectGodotWorkspace({ cwd, configPath?, workspaceConfig?, signal?, onLog? })`，返回 `{ target: 'godot', artifact, manifest, hostPlatform }`。生成前需要先构建好公开包产物，并具备 Rust/Cargo 与 C 编译器，使用 Hermes 时还需要其 SDK。产物包含 Godot 4.7+ 项目、当前宿主平台的 GDExtension 动态库、游戏程序（`runtime.hbc` 或 `runtime.js`）、QPK 资源包、Rust 源码、保留模块图以及目标清单。视频转码需要内置 libtheora/libvorbis 的 FFmpeg。导出独立应用还需要对应版本的 Godot 导出模板与平台导出配置。
+公共 API `@quajs/quack/project` 提供了 `buildQuaProjectGodotWorkspace({ cwd, configPath?, workspaceConfig?, signal?, onLog? })`，返回 `{ target: 'godot', artifact, manifest, hostPlatform }`。`@quajs/godot-host` 的 npm 包在 `dist/runtime` 下自带独立的 Rust 运行时源码与 `Cargo.lock`（无需检出引擎主仓库）；生成过程需要 Rust/Cargo 与 C 编译器，`build.jsEngine` 为 `hermes` 时还需要 Hermes SDK（`build.jsEngine: quickjs` 则无需 Hermes SDK）。产物包含 Godot 4.7+ 项目、当前宿主平台的 GDExtension 动态库、游戏程序（`runtime.hbc` 或 `runtime.js`）、QPK 资源包、Rust 源码、保留模块图以及目标清单。视频转码需要内置 libtheora/libvorbis 的 FFmpeg。导出独立应用还需要对应版本的 Godot 导出模板与平台导出配置。
 
-只有 `godot-core-resolver` 会注入引导逻辑。共享的 `@quajs/renderer-scene` 和 `@quajs/scene-host` 保持平台中立，Web/Cocos/Native 目标核心都会被拦截。运行时不依赖浏览器、Node 服务或源码仓库。宿主会严格校验静态 QPK 哈希，并拒绝动态 Runtime QPK 和可执行模块。
+只有 `godot-core-resolver` 会注入引导逻辑。共享的 `@quajs/renderer-scene` 和 `@quajs/scene-host` 保持平台中立，Web/Cocos/Unity/Native 目标核心都会被拦截。运行时不依赖浏览器、Node 服务或源码仓库。宿主会严格校验静态 QPK 哈希，并拒绝动态 Runtime QPK 和可执行模块。
 
-生成过程会先完整构建并暂存产物，成功后再替换带有标记的输出目录；失败时保留原有工作区，且不会覆盖手工创建的目录。Rust 编译缓存保留在源码项目的 `node_modules/.cache/qua-godot-runtime` 中。每个目标操作系统和架构都需要重新构建并验证实际应用；macOS 上的验证结果不能替代 Windows/Linux 运行时验收。服务契约、媒体与特效差异以及原生测试夹具检查详见 [Godot 宿主文档](../../platform/godot-host/README.md)。
+生成过程会先完整构建并暂存产物，成功后再替换带有标记的输出目录；失败时保留原有工作区，且不会覆盖手工创建的目录。Rust 编译缓存保留在源码项目的 `node_modules/.cache/qua-godot-runtime` 中。每个目标操作系统和架构都需要重新构建并验证实际应用；macOS 上的验证结果不能替代 Windows/Linux 运行时验收。服务契约、媒体与特效差异以及原生测试夹具检查详见 [Godot 宿主文档](../../platform/godot-host/README.zh-CN.md)。
+
+### Unity 工作区
+
+在 `qua.project.yaml` 的 `targets.unity` 中配置 `enabled: true`、指向导出 `bootstrap(services)` 的 `build.entry`、可选的 `editorVersion`（默认 `6000.3.28f1`）以及可选的 `build.jsEngine`（默认 `hermes`，也可设为 `quickjs`）。
+
+```bash
+quack project build --target unity --all
+```
+
+公共 API `@quajs/quack/project` 提供 `buildQuaProjectUnityWorkspace({ cwd, configPath?, workspaceConfig?, signal?, onLog? })`，生成通过 `unity-core-resolver` 隔离的 Unity 6.3 LTS 工作区与本地 `com.quajs.unity-host` UPM 包（Web/Cocos/Godot/Native 目标核心都会被拦截）。`@quajs/unity-host` 在 `dist/runtime` 下自带独立的 Rust 运行时源码与 `Cargo.lock`，构建无需检出引擎主仓库（默认 `hermes` 需准备 Hermes SDK，`quickjs` 则不需要）。Unity 目标当前同样只接受构建时静态 QPK（拒绝动态 Runtime Package 与可执行模块），且仍待真实 Unity Editor、Player 与 IL2CPP 实测验收。
+
+### Web 与 Native 生产构建
+
+执行 `quack project build --target web` 或 `quack project build --target native`（可附加 `--platform macos|windows|linux|ios|ios-simulator|android`，或附加 `--embedded --all` 导出嵌入式模块；编程接口 `buildQuaProjectProduction` 与 `buildQuaProjectEmbeddedModule` 位于 `@quajs/quack/project`）。关于 Native Hermes AOT 打包、移动端签名、桌面纹理压缩与公证流程，请参阅[生产工程构建说明（英文）](./docs/production-build.md)。
 
 ## 插件开发
 
@@ -521,6 +560,13 @@ export default defineConfig({
 
 `AssetPipelinePlugin` 是面向生产打包的目标感知资源管线。Quack 会为配置中的每个 `assetTargets` 条目输出独立的 QPK 资源包，并将目标元数据记录在 `index.json` / `workspace-index.json` 中。图片转码对 PNG/JPEG/WebP/AVIF 使用 `sharp`，对 JPEG XL 调用外部 `cjxl` 命令。启用管线但未显式指定格式时，图片与角色资源默认转为 WebP，音频默认转为 AAC，视频默认转为 WebM。音频与视频转码使用可配置的外部命令（默认 `ffmpeg`），字体子集化与格式转换默认使用 `pyftsubset`。
 
+### QuaAudio（`solidAudio` / `.qaa`）与 QuaLix 视频（`qualixVideo` / `.qlx`）
+
+`@quajs/quack/plugins` 内置专用音视频编码与固实音频库打包插件（也可在单包配置中通过 `solidAudio`、`qualixVideo` 或目标管线的 `format: 'qaa'` / `format: 'qlx'` 启用）：
+
+- **`solidAudio`（`QuaAudioPlugin`、`packAudioAssetsIntoSolidBank`、`transcodeAudioBufferToQaa`）**：将音频转码为 `.qaa` 容器并采用净室实现的 Kaiser-sinc 重采样，支持无损编码以及感知 VBR（按目标压缩比 `targetRatio` 或 `0.0..1.0` 恒定质量 `quality` 控制）。启用 `solidBank` 后会将短音频合并打包为 `.qaab` 固实音频库，同时将时长达到或超过 `streamThresholdSeconds` 的长音轨保留为可独立流式读取的 `.qaa` 条目。
+- **`qualixVideo`（`QuaLixPlugin`、`packVideoAssetsWithQuaLix`、`transcodeVideoBufferToQlx`）**：将视频资源编码为 `.qlx` 容器，供多端 QuaLix 视频解码管线确定性播放。
+
 ## API 参考
 
 ### 核心类
@@ -585,6 +631,8 @@ const patchGen = new PatchGenerator()
 await patchGen.generatePatch(patchOptions)
 ```
 
+增量补丁是一个包含新增与变更资源的 ZIP 或 QPK，由 `QuaAssets.applyPatch()` 将已加载的版本更新为目标版本。请保留两个版本的构建日志和目标 bundle：经过编译、优化或打包的资源会从已发布的 bundle 中复制。旧版 Quack 的构建日志缺少资源详情，需要先重新构建对应版本。
+
 ### 工具类
 
 #### EncryptionManager
@@ -624,7 +672,7 @@ await plugins.processAsset(context)
 
 - **内存封包与读取**：`buildRuntimePackageBuffer(input)` 直接将脚本、TSX/QSS UI 表面、作用域迁移、契约 `.d.ts`、来源快照 `source-snapshot.json` 与媒体字节打包为 QPK `Buffer`；`readQpkBuffer(buffer)` / `readQpkBufferSummary(buffer)` 无需落盘即可读取清单与条目。
 - **静态门禁校验**：`validateRuntimePackage(input)` 检查 `additive` 资产冲突、非法冒号 `surfaceKey`、QSS 原生属性兼容性、跨目标 core 泄漏与语义化版本约束。
-- **ECDSA P-384 + SHA-384 签名**：`generateP384KeyPair()`、`signQpkFile` / `verifyQpkFile`、`verifyQpkBuffer`、`signRuntimePackageManifest` / `verifyRuntimePackageSignature` 统一采用 `ecdsa-p384-sha384`（96 字节原始 R‖S 签名，schema `qua-runtime-package-sig/v1`）。
+- **ECDSA P-384 + SHA-384 签名**：`generateP384KeyPair()`、`signQpkFile` / `verifyQpkFile`、`verifyQpkBuffer`、`signRuntimePackageManifest` / `verifyRuntimePackageSignature` 统一采用 `ecdsa-p384-sha384`（96 字节原始 R‖S 签名，schema `quajs.runtime-package-signature.v2`）。
 - **Host SDK 构建产物**：`buildHostSdkArtifact(options)` 从项目配置与公开契约生成不含游戏源码和未解锁剧情的 `host-sdk.json`，包含公共 `.d.ts`、已注册 Host Actions、公开作用域 Schema、UI Slot 与非剧透素材目录。
 
 ## 资源包格式
@@ -711,8 +759,8 @@ async function buildAssets() {
   console.log(`✅ Bundle created!`)
   console.log(`📁 Files: ${stats.totalFiles}`)
   console.log(`📏 Size: ${(stats.totalSize / 1024 / 1024).toFixed(2)} MB`)
-  console.log(`🗜️ Compressed: ${(stats.compressedSize / 1024 / 1024).toFixed(2)} MB`)
-  console.log(`📉 Ratio: ${(stats.compressionRatio * 100).toFixed(1)}%`)
+  console.log(`🏷️ Version: v${stats.bundleVersion} (${stats.buildNumber})`)
+  console.log(`⏱️ Time: ${stats.processingTime} ms`)
 }
 
 buildAssets().catch(console.error)
@@ -789,5 +837,5 @@ Apache-2.0 © QuaDevTeam
 - [`@quajs/engine`](../../core/engine) - QuaEngine 核心运行时
 - [`@quajs/assets`](../../core/assets) - 运行时资源管理
 - [`@quajs/store`](../../core/store) - 状态管理
-- [`@quajs/logger`](../../utils) - 日志工具
-- [`@quajs/utils`](../../utils) - 通用工具库
+- [`@quajs/logger`](../../utils/logger) - 日志工具
+- [`@quajs/utils`](../../utils/common) - 通用工具库

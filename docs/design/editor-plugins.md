@@ -7,23 +7,26 @@ defines versioned contracts without loading any game runtime.
 ## Package metadata and marketplace
 
 The default marketplace is `https://registry.quaengine.com`, backed by Cloudflare
-Workers + D1. It accepts only already-published npm packages explicitly declaring
-QuaEngine plugin capabilities; npm distributes the tarballs. System review is the
-default, with optional TypeSafe Jev screening. First-time authors publish a one-time
-ownership claim, register once, then Cron synchronizes future `latest` versions.
-Official badges come from the registry's exact package-name allowlist. See
+Workers + D1. It indexes public npm packages that explicitly declare `quajs.extension`
+capabilities, while npm distributes the tarballs. System review is the default, with
+optional TypeSafe Jev screening. Authors can publish a one-time ownership claim and
+submit once—or tag their npm package with `"quaengine-plugin"` in `keywords` for
+scheduled discovery and claim ownership later—after which Cron synchronizes future
+`latest` releases and seeds verified entries from `official-packages.json`, the sole
+source of official badges. See
 [Registry setup and policy](../../packages/services/plugin-registry/README.md).
 
-**插件 → 发布** recognizes standalone plugin package directories without a game
-manifest. It supports GitHub login, a guarded claim draft, staged npm/pnpm packing,
-file/integrity preview, explicit publication using local npm credentials/OTP, and
-registration/status reasons. The editor never uploads npm credentials to Registry.
+The Publish (**发布**) tab inside the Plugins (**插件**) view works directly on
+standalone plugin package directories without requiring a game manifest. It supports
+GitHub login, a guarded claim draft, staged npm/pnpm packing, file/integrity preview,
+explicit publication using local npm credentials/OTP, and registration status feedback.
+The editor never uploads npm credentials to Registry.
 
 The bundled JSON directory at `packages/editor/electron/src/plugins/catalog.json`
-and custom HTTPS JSON directories remain available for discovery. Configure sources
-in **插件 → 目录源**. With Registry enabled, installations require its approved version
-and matching integrity even when discovered through JSON or an exact npm name.
-A custom catalog cannot grant official status. JSON entries look like:
+and custom HTTPS JSON directories remain available for discovery under Catalog Sources
+(**目录源**) in the Plugins view. With Registry enabled, installations require its
+approved version and matching integrity even when discovered through JSON or an exact
+npm name. A custom catalog cannot grant official status. JSON entries look like:
 
 ```json
 {
@@ -86,8 +89,8 @@ runtime-only; Registry registration requires explicit `quajs.extension`. Officia
 feature packages now declare this metadata. Target core
 packages are not ordinary marketplace extensions.
 
-**项目内** lists installed direct project dependencies and the built-in character
-tool. Discovery reads package manifests without importing game/project code. npm
+In Project (**项目内**) lists installed direct project dependencies alongside the four built-in
+editor extensions (`character`, `animation`, `novel-writer`, and `voice-studio`). Discovery reads package manifests without importing game/project code. npm
 and pnpm are supported, including inherited pnpm workspace configuration. Install
 pins the selected version and retains normal lockfile/integrity/trust checks.
 Devtools-only packages go to `devDependencies`; runtime or combined packages go
@@ -97,15 +100,18 @@ changes in place, so the editor refreshes discovery instead of overwriting a use
 manifest or lockfile to roll back. Save dirty source before installation.
 
 Installing compatible devtools enables that exact version in the current project.
-Pre-existing project dependencies need an explicit **启用 Devtools** action. External
+Pre-existing project dependencies need an explicit Enable Devtools (**启用 Devtools**) action. External
 version changes require enabling again. Disable releases panels/styles and revokes
 resource URLs; it does not remove the project dependency. Runtime installation does
 not rewrite game bootstrap or activate an engine plugin: configure the runtime
 entry in the project's normal engine/plugin setup. Runtime QPK delivery and target
 core selection remain unchanged.
 
-The built-in character UI/indexer remain registered explicitly in
-`ui/src/plugins.ts` and `electron/src/project-service/plugins.ts`. External devtools
+The four built-in UI plugins (`character`, `animation`, `novel-writer`, and
+`voice-studio`) remain registered explicitly in
+`packages/editor/ui/src/workbench/plugins/registry.ts`, and the three built-in
+worker indexers (`character`, `animation`, and `voice-studio`) are registered in
+`packages/editor/electron/src/project-service/plugins.ts`. External devtools
 are loaded through versioned descriptors without rebuilding the IDE. Session URLs
 serve canonical files from enabled packages only, with path/size checks and stale
 project rejection. Indexers run in disposable Node workers (10-second timeout,
@@ -120,11 +126,11 @@ arbitrary side effects from a misbehaving package. No game source is executed me
 to discover a plugin. No automatic update, uninstall UI or signed-app distribution
 is claimed by this first version.
 
-As of the implementation check, the public npm registry returned 404 for
-`@quajs/character` and `@quajs/plugin-sprite`; listing a catalog entry does not imply
-that it is already published. The UI surfaces unavailable npm versions and leaves
-installation disabled. Use the publication workflow before public installations.
-Local-registry tests prove the complete installation path without publishing.
+Listing an entry in a JSON discovery catalog does not guarantee that the package or a
+compatible version is published on npm. When a package is unpublished, offline, or
+lacks a Registry-approved release, the UI surfaces the reason and keeps installation
+disabled. Local-registry tests exercise the complete installation path without
+publishing to public npm.
 
 ## Contribution API
 
@@ -195,11 +201,12 @@ must not advertise automatic cross-file refactoring unless they implement it.
 ## Character contribution
 
 `@quajs/editor-character` supplies the first panel and worker indexer. It provides
-static TS/JS character discovery, manifest differences and source editing, using
-the existing asset preview boundary. Its README documents static-analysis limits,
-supported authoring operations and non-composited layer previews.
+static TS/JS character discovery, sprite manifest expression-variant previews, and
+guarded source editing within the host asset preview boundary. Its README documents
+static-analysis limits, supported authoring operations, and non-composited layer
+previews.
 
-Run core/character/Electron tests, all four editor package typechecks, UI/Electron
+Run core/character/Electron tests, the editor workspace package typechecks, UI/Electron
 builds, editor lint, `character-plugin-smoke.mjs`, `marketplace-smoke.mjs` and
 `publishing-smoke.mjs`. Run registry tests and the real workerd smoke for service changes. The smoke uses real Demo
 characters plus isolated fixtures for draft/undo/save protection, CRUD, image
@@ -209,22 +216,24 @@ establish Web/Native runtime sprite composition parity or signed distribution.
 `marketplace-smoke.mjs` uses real local npm tarballs in a temporary project and
 profile. It verifies exact-version installation with scripts suppressed, dynamic
 ESM relative imports, stylesheet and indexer loading, enable/disable/reload, and
-both native navigation menus. Unit integration also installs runtime-only and
+dock tab closing/reopening through the View Picker. Unit integration also installs runtime-only and
 combined packages and checks dependency placement, stale-version activation,
 symlink escapes and invalid metadata. These fixtures do not establish public npm
 publication, Windows installation, arbitrary third-party compatibility, or production
 runtime-package trust.
 
-## Navigation visibility
+## Docking and view discovery
 
-Right-click the bottom tab strip or left activity switcher (also Shift+F10) to
-choose visible entries. Preferences use stable tab IDs in the editor profile's
-local storage, including dynamically contributed panels. Hiding the active entry
-selects a visible fallback; one available entry remains visible. Temporary panel
-availability (such as Inspector without a running preview) is separate from user
-visibility. Keyboard navigation skips hidden entries. Explicit feature shortcuts
-reveal their destination. Novel Writer has its own writing icon; Story Outline
-retains the tree icon.
+Contributed plugin panels register as dockable views in the bottom tools group
+(`DockWorkbench`) while Explorer, Search, Source Control, and Story Outline remain
+fixed in the left navigation sidebar. Users can drag plugin tabs to merge or split
+groups, right-click a tab (or press `Shift+F10`) for native split/move/maximize/close
+actions, and reopen any closed view from the titlebar View Picker (**视图**). Built-in
+Character Browser, Animation Editor, and Voice Studio views appear under Authoring
+(**编辑与创作**), while external contributed panels appear under Resources & Extensions
+(**资源与扩展**). Temporary availability (such as Inspector requiring a running preview)
+is tracked separately from closed tabs, and dock layout state persists in the editor
+profile's local storage.
 
 ## Built-in writing contribution
 

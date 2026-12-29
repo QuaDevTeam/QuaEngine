@@ -1,7 +1,7 @@
 ---
 title: "Building and releasing"
 description: "Build target artifacts, configure CSP and signing checks, and validate releases on target systems."
-order: 4
+order: 7
 ---
 
 ## Web template
@@ -32,7 +32,7 @@ For Godot, run `quack project build --target godot --all` to generate the standa
 
 For Unity, run `quack project build --target unity --all` to generate a Unity 6.3 LTS standalone project and local UPM package, then verify import, C# compilation, Play Mode, and Player or IL2CPP builds in the pinned Unity Editor version; see [Unity integration and embedding](/docs/en/platforms/unity).
 
-For Native, besides macOS `.app` bundles and the C ABI 1 shared library, Quack can package `ios`, `ios-simulator`, and `android` builds with target-specific textures. Real-device testing, code signing, and notarization remain required before distribution; see the [Native platform guide](/docs/en/platforms/native) and [Native runtime and mobile stack](/docs/en/reference/native-stack).
+For Native, besides macOS `.app` bundles and the C ABI 1 shared library, Quack packages portable Windows and Linux desktop directories (executable plus adjacent `resources/`) as well as `ios`, `ios-simulator`, and `android` builds with target-specific textures. Real-device testing, code signing, and notarization remain required before distribution; see the [Native platform guide](/docs/en/platforms/native) and [Native runtime and mobile stack](/docs/en/reference/native-stack).
 
 ## Versioning and updates
 

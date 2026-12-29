@@ -33,7 +33,7 @@ await storyGraph.registerGraph({
 })
 ```
 
-运行时剧情图增量可通过 `storyGraph.registerDelta()` 注册。针对已有节点、边或轨道的增量只会修改其中设置的字段；未提供 `point` 时，节点保持原有的剧情位置。运行时包激活时会直接调用已安装的 `StoryGraphPlugin` 实例，而不会查找全局辅助 API。卸载运行时包会移除该包归属的节点、边、轨道、路线、时间线与章节选择元数据，不会误删同一场景下无关的剧情图内容。读档、回退、跳转和移除运行时包都会保留解锁记录与玩家访问过的章节；只有 `storyGraph.lockNode()` 等显式调用才会移除解锁。
+运行时剧情图增量可通过 `storyGraph.registerDelta()` 注册。针对已有节点、边或轨道的增量只会修改其中设置的字段；未提供 `point` 时，节点保持原有的剧情位置。运行时包激活时会直接调用已安装的 `StoryGraphPlugin` 实例，而不会查找全局辅助 API。卸载运行时包会移除归属该包的节点、边、轨道、路线、时间线与章节选择元数据，不会误删同一场景下无关的剧情图内容。读档、回退、跳转和移除运行时包都会保留解锁记录与玩家访问过的章节；只有 `storyGraph.lockNode()` 等显式调用才会移除解锁。
 
 ## 章节选择
 
@@ -56,9 +56,9 @@ await storyGraph.jumpToChapterSelectNode('opening')
 await storyGraph.lockNode('opening')
 ```
 
-`storyGraph.jumpToChapterSelectNode()` 只会跳转到 `entryLocked` 为 `false` 的可选条目。`force: true` 可以跳过锁定校验，但不会跳过运行时包的依赖校验。
+`storyGraph.jumpToChapterSelectNode()` 只会跳转到 `entryLocked` 为 `false` 的可进入章节条目。`force: true` 可以跳过锁定校验，但不会跳过运行时包的依赖校验。
 
-如果某个外观上仍处于未解锁状态的章节条目需要允许进入（例如无剧透预览路线），可设置 `lockEntryUntilUnlocked: false`。可通过 `lockedTitle`、`lockedSummary` 和 `lockedThumbnail` 自定义解锁前显示的占位内容。
+若希望某个仍显示为未解锁占位的章节允许玩家直接进入（例如无剧透试玩路线），可设置 `lockEntryUntilUnlocked: false`。可通过 `lockedTitle`、`lockedSummary` 和 `lockedThumbnail` 自定义解锁前显示的占位内容。
 
 ## QuaScript 装饰器
 
@@ -86,6 +86,7 @@ Narrator: Morning arrives.
 | `@Scene`          | 设置场景元数据                   |
 | `@Entry`          | 标记入口元数据                   |
 | `@Node`           | 设置剧情节点元数据               |
+| `@Interaction`    | 为当前剧情点标记交互元数据       |
 | `@Label`          | 设置标签元数据                   |
 | `@Lane`           | 设置轨道元数据                   |
 | `@Route`          | 设置路线元数据                   |
@@ -108,4 +109,4 @@ Narrator: Morning arrives.
 - 剧情图增量必须携带包来源信息（provenance）。
 - 如果章节选择的缩略图或元数据引用了运行时包资源，必须保留对应的运行时包依赖。
 - 跳转与加载辅助方法会在进入动态目标前校验并确保包依赖已就绪。
-- 默认卸载流程会清理该包归属的图数据，并通过引擎的运行时包生命周期拦截仍处于活跃依赖状态的包卸载请求。
+- 默认卸载流程会清理归属该包的剧情图数据，并通过引擎的运行时包生命周期拦截仍处于活跃依赖状态的包卸载请求。

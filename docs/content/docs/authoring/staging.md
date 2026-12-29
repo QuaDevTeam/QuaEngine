@@ -10,7 +10,7 @@ order: 4
 @SetBackground('backgrounds/station-night.png', {
   transition: { type: 'fade', duration: 400 }
 })
-@PlayBGM('audio/night.ogg', { loop: true, fadeInMs: 600 })
+@PlayBGM('bgm/night.ogg', { loop: true, fadeInMs: 600 })
 站台的灯，一盏接一盏亮了起来。
 ```
 
@@ -20,17 +20,17 @@ order: 4
 
 背景插件支持图片、视频、分层背景、CG 覆盖和过渡。层的位置、混合与时间轴坐标使用逻辑舞台单位；全屏背景可以延伸到舞台边缘，关键互动区域应在安全区域内。
 
-阅读 [背景 API](/docs/plugins/background)、[转场设计](/docs/design/background-transitions) 和 [合成动画](/docs/design/background-composition-animation) 了解具体字段与当前平台行为。当前 Web、Cocos、Godot、Unity 与 Native 均已提供各自的视频背景路径（例如 Native 已支持 MP4 背景视频、完整画面交叉淡化、着色器图层合成以及动画时间轴作用域着色器），但不同宿主的编码格式、色彩管理与回退策略仍有差异，上线前必须在目标平台实测对应素材。
+具体参数与平台表现见 [背景插件](/docs/plugins/background)、[背景转场](/docs/design/background-transitions) 和 [背景合成与动画](/docs/design/background-composition-animation)。Web、Cocos、Godot、Unity 与 Native 均支持视频背景，但各宿主的编码格式、色彩管理与回退策略存在差异，上线前请务必在目标平台实测实际素材。
 
 ## 音频总线与自动播放
 
-BGM、语音、音效与环境声通过统一的音频意图和总线来组织。音量调节、EQ、渐入渐出、交叉淡化与播放结束回调，都要走插件与 pipeline 契约。
+BGM、语音、音效与环境声按音频总线分别管理。音量调节、EQ、淡入淡出、交叉淡化与播放结束通知均由音频插件和事件管线统一驱动，不要在界面层私自操作媒体元素。
 
 在浏览器里，WebAudio 可能会因为自动播放策略而暂停，等玩家点击页面解锁后再开始播放属于正常现象；只有当 `AudioContext` 真正进入 `running` 状态后，渲染器才会上报已解锁。Cocos、Godot 与 Unity 则按宿主实际声明的能力播放或回退，不会套用 Web 浏览器的解锁策略。例如 Godot 目前不支持参数化 EQ，具体的编码与效果差异见 [Godot 独立项目](/docs/platforms/godot)。
 
 ## 为场景设置空间感
 
-剧情换到新地点时设置一次房间。带方位的配音会像在那里说出来一样，直到下一次 `@SetAudioRoom`：
+剧情切换到新地点时设置一次房间声学，带空间定位的配音就会染上该空间的混响，直到下一次调用 `@SetAudioRoom`（不传参数即清除房间效果）：
 
 ```qs
 @SetBackground('backgrounds/corridor.png')
@@ -44,7 +44,7 @@ BGM、语音、音效与环境声通过统一的音频意图和总线来组织�
 @SetAudioRoom()
 ```
 
-在插件选项中用 `defaultSpatial` 让所有配音跟随说话人，用 `rooms` 为游戏中的地点命名。听者通过电话或耳机听到的台词，用 `spatial: { enabled: false }` 保持干声。预设混响较轻，以保证台词清晰。参数与各平台支持情况见[声源位置与房间](/docs/plugins/audio#声源位置与房间)。
+在音频插件配置中开启 `defaultSpatial` 可让配音自动跟随说话人位置，用 `rooms` 为游戏中的不同场景定义声学参数。通过电话或耳机听到的台词可加上 `spatial: { enabled: false }` 保持干声。内置预设的混响较克制，以保证人声清晰。详细参数与各平台支持范围见[声源位置与房间](/docs/plugins/audio#声源位置与房间)。
 
 电话、收音机或隔门这类从头到尾不变的音色属于录音本身，应在构建前写入文件，见[原始录音音效](/docs/guides/assets#原始录音音效)。
 

@@ -1,6 +1,6 @@
 ---
 title: "Compiler, Bundler, and Tooling API"
-description: "API reference for @quajs/script-compiler, @quajs/quack, @quajs/generative, @quajs/vite-plugin, @quajs/project-inspector, @quajs/language-server, create-qua-game, and utility packages."
+description: "API reference for @quajs/script-compiler, @quajs/quack, @quajs/audio-effects, @quajs/generative, @quajs/vite-plugin, @quajs/project-inspector, @quajs/language-server, create-qua-game, and utility packages."
 order: 5
 ---
 
@@ -26,7 +26,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 
 | Function / Class | Signature and key methods | Description |
 | --- | --- | --- |
-| `compileQuaScript` / `compileQuaScriptAsync` | `(source, options?) => string \| Promise<string>` | Compiles inline scripts or snippets into executable JS/TS; `options` supports `autoCollectDecorators`, `decoratorMappings`, `projectRoot`, `hotReload`, `decoratorCompilers`, and `moduleId`, the name step IDs start with |
+| `compileQuaScript` / `compileQuaScriptAsync` | `(source, options?) => string \| Promise<string>` | Compiles inline scripts or snippets into executable JS/TS; `options` supports `autoCollectDecorators`, `decoratorMappings`, `projectRoot`, `hotReload`, `decoratorCompilers`, and `moduleId` (prefix used for deterministic step IDs) |
 | `compileQuaScriptModuleToTs` / `compileQuaScriptModuleToTsAsync` | `(source, options?) => string \| Promise<string>` | Compiles standalone `.qs` modules (including `<script lang="ts">` and `Scope` declarations) into typed TypeScript modules |
 | `QuaScriptParser` | `parse(source): ParsedQuaScript`, `static scanTemplateText(text)` | Lexer and syntax parser |
 | `QuaScriptTransformer` | `registerDecoratorCompilers`, `transformSource`, `transformSourceWithMap`, `transformModuleSource`, `transformModuleSourceWithMap`, `transformParsedModuleSource` | Transforms ASTs into runtime step code with source maps |
@@ -56,7 +56,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 | `QuackBundler` | `bundle(manifestName?)`, `bundleWorkspace(bundleName?)`, `bundleWorkspaceBundle(def, wsConfig)`, `getConfig()`, `addPlugin(plugin)`, `removePlugin(name)` |
 | `QPKBundler` / `ZipBundler` / `WorkspaceManager` / `PatchGenerator` / `VersionManager` | Binary QPK packaging, ZIP packaging, multi-bundle workspaces, incremental diff patches, and version comparisons |
 | `buildLocalePack(options)` | Builds standalone locale pack Runtime QPKs |
-| Effects on raw recordings | `processAudioEffects`, `processAudioFile`, `defineAudioProcessor`, `AUDIO_EFFECT_PRESETS`; CLI `quack audio process` and `quack audio effects` ([guide](/docs/en/reference/quack#sound-effects-on-raw-files)) |
+| Effects on raw recordings | `processAudioEffects`, `processAudioFile`, `defineAudioProcessor`, `AUDIO_EFFECTS_CONFIG_FILE`; CLI `quack audio process` and `quack audio effects` ([guide](/docs/en/reference/quack#sound-effects-on-raw-files)) |
 | Media and analysis helpers | `AssetDetector`, `MediaMetadataExtractor`, `MetadataGenerator`, `EncryptionManager`, `PluginManager` |
 | QPK signing, in-memory builder, and Host SDK | `readQpkBundle`, `readQpkSummary`, `readQpkBuffer`, `readQpkBufferSummary`, `buildRuntimePackageBuffer`, `validateRuntimePackage`, `buildHostSdkArtifact`, `generateP384KeyPair`, `signQpkFile`, `verifyQpkFile`, `verifyQpkBuffer`, `signRuntimePackageManifest`, `verifyRuntimePackageSignature`, `QUA_RUNTIME_SIGNATURE_ALGORITHM` (`ecdsa-p384-sha384`), `createRuntimePackageSignaturePayload`, `stripRuntimePackageSignature`, `canonicalJson`, `base64UrlEncode` / `base64UrlDecode`, `readKeyFile` |
 
@@ -68,9 +68,17 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 
 ### Built-in Plugins and QPK Reader Subpaths
 
-- **`@quajs/quack/plugins`**: `QuackPlugin`, `EncryptionPlugin`, `AssetPipelinePlugin`, `BundleAnalyzerPlugin`, `ImageOptimizationPlugin`, `AESEncryptionPlugin`, `MultiLayerEncryptionPlugin`, `SimpleRotationPlugin`.
+- **`@quajs/quack/plugins`**: `QuackPlugin`, `EncryptionPlugin`, `AssetPipelinePlugin`, `BundleAnalyzerPlugin`, `ImageOptimizationPlugin`, `QuaAudioPlugin`, `QuaLixPlugin`, `packAudioAssetsIntoSolidBank`, `packVideoAssetsWithQuaLix`, `transcodeAudioBufferToQaa`, `transcodeVideoBufferToQlx`, `AESEncryptionPlugin`, `MultiLayerEncryptionPlugin`, `SimpleRotationPlugin`.
 - **`@quajs/quack/qpk-reader`**: `readQpkSummary`, `readQpkBundle`, `readQpkEntries`, `readQpkBuffer`, `readQpkBufferSummary` (side-effect-free QPK header and entry inspection for build checks, inspectors, and in-memory pipelines).
-- **`@quajs/audio-effects`**: `AUDIO_EFFECT_PRESETS`, `AUDIO_LIVE_EFFECT_PRESETS`, `AUDIO_EFFECT_STEP_RANGES`, `normalizeAudioEffect()`, `normalizeAudioLiveEffect()`, and `createAudioEffectsSchema()` (JSON Schema for `audio.effects.yaml`). Runs in browsers, so editors can use it for completion and checks. The subpath `./processor` exports `createAudioEffectChain()`, the processor that renders steps for files and live tracks.
+
+---
+
+## `@quajs/audio-effects`
+
+- **Subpath exports**: `.`, `./processor`
+- **See also**: [Audio effects and presets README](/docs/en/reference/audio-effects) · [Quack effects on raw files](/docs/en/reference/quack#sound-effects-on-raw-files)
+- **Presets, validation, and JSON Schema (`.`)**: `AUDIO_EFFECT_PRESETS`, `AUDIO_LIVE_EFFECT_PRESETS`, `AUDIO_EFFECT_STEP_RANGES`, `normalizeAudioEffect(effect)`, `normalizeAudioLiveEffect(effect)`, and `createAudioEffectsSchema()` (browser-safe JSON Schema generator for `audio.effects.yaml` completions and validation).
+- **DSP effect chain (`./processor`)**: `createAudioEffectChain(steps, options?)`, the shared audio effect processor used by both offline file rendering and live runtime tracks.
 
 ---
 
@@ -80,7 +88,7 @@ const tsCode = await compileQuaScriptModuleToTsAsync(source, {
 - **See also**: [Generative ACP/MCP pipeline README](/docs/en/reference/generative) · [Runtime QPK packages](/docs/en/guides/runtime-packages)
 - Standardized **ACP + MCP** orchestration, in-memory verification, and cross-version migration service for generative Runtime QPKs, supporting both server-side and zero-source-disclosure player-side runs.
 - **Key exports**:
-  - **Context extraction and verification**: `extractGenerativeContext(options)` (`disclosurePolicy: 'full' | 'player-safe'`), `verifyDraftInMemory(draft, options?)` (five-stage offline verifier), `validateUiSurfaceForWgpu(projection)`.
+  - **Context extraction and verification**: `extractGenerativeContext(engine, options?)` (`disclosurePolicy: 'full' | 'player-safe'`), `verifyDraftInMemory(draft, options?)` (five-stage offline verifier), `validateUiSurfaceForWgpu(projection)`.
   - **ACP client and workspace gatekeeper**: `AcpJsonRpcClient`, `AcpResponseError`, `AcpTurnTimeoutError`, `createScopedWorkspaceFsGatekeeper(rootDir)`.
   - **MCP server**: `QuaGenerativeMcpServer`, `QUA_MCP_TOOL_DEFINITIONS` (`qua_inspect_context`, `qua_validate_draft`, `qua_generate_asset`, `qua_finalize_package`).
   - **Signers**: `createLocalDeviceP384Signer` (local P-384 device signing), `createRemoteAttestationSigner` (remote attestation signing service).

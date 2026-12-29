@@ -12,9 +12,9 @@ Speakers receive consistent dialogue colors, while narration, comments, choices,
 
 ## Edit statement properties
 
-Open Statement Properties (**语句属性**) from the `.qs` document toolbar. The bottom panel follows your cursor, and you can also step through statements with its selector and previous/next buttons. The current workflow pairs Monaco with this standalone property panel (the legacy code/split/visual mode switch has been removed).
+With a `.qs` file open, select the Statement Properties (**语句属性**) bottom tab—or click Open Statement Properties (**打开语句属性**) in the document toolbar. The form follows your cursor automatically, and you can also step through statements with its dropdown and previous/next buttons. The current workflow pairs Monaco with this standalone property panel (the legacy code/split/visual mode switch has been removed).
 
-Use the form to edit dialogue text, speakers, literal strings, numbers, booleans, and nested object fields on existing commands, or add background, clear-background, voice, BGM, character entrance/exit, sprite, expression, and position commands using project candidates.
+Use the form to edit dialogue text, speakers, literal strings, numbers, booleans, and nested object fields on existing commands, or add background, clear-background, voice, BGM, SFX (**音效**), ambient (**环境音**), spatial audio / listener (**空间音频 / 听者朝向 (HRTF)**), room reverb (**房间混响**), live audio effect / clear live audio effect (**实时音效** / **清除实时音效**), character entrance/exit, sprite, expression, and position commands using project candidates.
 
 Omitting a background command inherits the previous state; clearing requires an explicit clear-background command. The form describes only the current statement and does not simulate the accumulated scene state up to that line. Drop back into source editing for complex expressions, arrays, and choices. If the file has syntax errors, the form pauses until you fix them.
 
@@ -22,7 +22,7 @@ Omitting a background command inherits the previous state; clearing requires an 
 
 Expand Startup and Scenes (**启动与场景**) in the Story Outline to open the source for the bootstrap, preparation task, loading UI, entry, or registered scene. The outline indexes `defineBootstrap`, loading surface factories, and literal `registerScene` IDs in project JS/TS. Inspect dynamically chosen destinations directly in the running preview.
 
-Open Statement Properties (**语句属性**) in an empty or existing `.qs` file to add a scene switch, push, or return as a standalone step. A push can open a scene or present an overlay, while the video background command supports one-shot and looping playback alongside the project's own menu UI. Type a scene ID or pick a project suggestion; each change updates the undoable source draft.
+Open Statement Properties (**语句属性**) in an empty or existing `.qs` file and use Add Command (**添加指令…**) to insert Switch Scene (**切换场景**), Push Scene (**压入场景**), or Return to Parent Scene (**返回上层场景**) as a standalone step. A push can open an independent scene or an overlay, while Video Background (**视频背景**) supports one-shot and looping playback beneath your project's menu UI. Type a scene ID or pick a project suggestion to update the undoable source draft.
 
 ## Undo and save
 
@@ -56,29 +56,29 @@ Voice Studio matches QuaTTS recordings against the saved script. Give each spoke
 窓の外に灯台が見えた。
 ```
 
-1. Save the script and open **待更新** in **配音导演台**. A change to the words, pronunciation, speaker or scripted delivery marks the earlier recording as stale. Resolve duplicate IDs first. Each alternative in conditional dialogue has its own take and status.
-2. Listen to the old take and use a single reroll or Best-of-4 to record replacements. Compare the candidates and pin the new take. Earlier versions remain available for listening. Stale takes cannot be pinned again or included in a chapter bank.
-3. Run the project's export workflow. When your exporter writes a `voice-takes.json` receipt at the project root, keep it together with the exported audio in private storage. Voice Studio can then audition the files and check later edits even without the original take database. A matching filename alone cannot establish which script revision was recorded.
+1. Save the script and open Pending Updates (**待更新**) in Voice Studio (**配音导演台**). Editing the dialogue text, pronunciation, speaker, or scripted delivery marks the previous recording as stale (**台词已变更 · 配音待更新**). Fix any duplicate `@LineId` diagnostics first. Conditional dialogue tracks each branch option separately.
+2. Audition the old take, then run Single Reroll (**单抽重录**) or Best-of-4 to generate replacements. Compare candidates and pin the new take. Older takes remain playable for reference, but stale takes cannot be re-pinned or packed into a chapter bank.
+3. Run your project's export workflow. If your exporter writes a `voice-takes.json` receipt at the project root, store that receipt alongside the exported audio in private storage so Voice Studio can audition exported files (**试听导出音频**) and detect later script edits even without the raw take database. Matching filenames alone cannot verify which script revision was recorded.
 
-For a two-way `scope.pick` expression, append `-opt0` and `-opt1` to the base ID from `@LineId`. Use the same condition and option order for the dialogue, audio paths and playback `lineId` values.
+`@LineId` sets the base ID; for a two-way `scope.pick` expression, branch takes use `-opt0` and `-opt1` in order. Keep the condition and option order identical across the dialogue, audio paths, and playback `lineId` arguments.
 
 ## Try effects on raw recordings
 
-Open **配音导演台** and choose **录音音效** to give a recording the sound of a phone, a radio, a tape, or your own effect. This needs the desktop editor and `ffmpeg`.
+Open Recording Effects (**录音音效**) in Voice Studio (**配音导演台**) to process raw voice recordings through phone, radio, tape, or custom effect chains. This workflow requires the desktop editor and `ffmpeg` on `PATH`.
 
-1. If the project has no `audio.effects.yaml`, enter the folder of the raw recordings and the output folder, create the file, and save it.
-2. Choose a recording and an effect. Play **试听原声** and **试听音效**; switching between them keeps the position, so you compare the same moment. A preview writes nothing into the project.
-3. Click **将音效用于所选录音**. This adds a rule to the draft of `audio.effects.yaml`, which you can undo. Save it.
-4. Click **处理全部录音**. The results go to the output folder, and the raw recordings stay as they were.
+1. If the project does not have `audio.effects.yaml` yet, enter your raw recordings folder and output folder, create the file, and save it.
+2. Pick a recording and an effect, then toggle between Preview Raw (**试听原声**) and Preview Effect (**试听音效**). Switching preserves the playhead position so you can A/B compare the exact same phrase without writing files into the project.
+3. Click Apply Effect to Selected Recording (**将音效用于所选录音**) to append an undoable rule draft to `audio.effects.yaml`, then save the file.
+4. Click Process All Recordings (**处理全部录音**) to render processed files into the output folder while leaving your raw recordings untouched.
 
-The cards list the built-in effects and the effects of your game. **复制为 YAML 以便修改** copies a built-in effect as a starting point for your own. While you edit `audio.effects.yaml`, the editor completes and checks step names and value ranges. An effect with a `custom` or `command` step runs code from the project when you preview or process it.
+Effect cards list both built-in presets and project-defined effects; Copy as YAML to Customize (**复制为 YAML 以便修改**) copies a built-in preset as a starting point. While editing `audio.effects.yaml`, Monaco provides autocompletion and range checks for step names and parameters. Note that effects containing `custom` or `command` steps execute project code during preview and batch processing.
 
-## Choose a room for a scene
+## Choose a spatial room for a scene
 
-The **空间声场 / HRTF** tab of **配音导演台** also has a list of rooms: the built-in ones and those from the `rooms` option of your `AudioPlugin`. The preview uses the same audio code as the Web game. **从当前台词起使用** writes `@SetAudioRoom` in front of the selected line; the room then lasts until the next one. Statement Properties (**语句属性**) offers the same rooms. If a room is computed while the game runs, you can insert it but not preview it.
+The Spatial Soundfield / HRTF (**空间声场 / HRTF**) tab in Voice Studio (**配音导演台**) lists built-in rooms alongside rooms declared in your `AudioPlugin` `rooms` option, using the same WebAudio graph code as Web gameplay. Clicking Use from Current Line (**从当前台词起使用**) inserts `@SetAudioRoom` before the selected line, keeping that room active until a later command changes it. The same room list is available in Statement Properties (**语句属性**). Rooms whose acoustic parameters are computed dynamically at runtime can still be inserted by name into scripts, though they cannot be auditioned in the panel.
 
-## Change a voice during a line
+## Apply live audio effects on a line
 
-Statement Properties adds and edits [live effects](/docs/en/plugins/audio#live-effects). Choose **添加指令… → 实时音效**, then the effect, its strength, and the time in which it is reached. The list has the built-in effects and those from the `effects` option of your `AudioPlugin`, with the names of their parameters. The command goes after the other commands of the statement, so that it changes the voice they start. **清除实时音效** removes an effect.
+Statement Properties (**语句属性**) can insert and edit [live audio effects](/docs/en/plugins/audio#live-effects). Choose Add Command… → Live Audio Effect (**添加指令… → 实时音效**), then pick the target channel or track ID (default `voice`), effect preset, wet amount, and transition duration. The dropdown includes built-in presets as well as custom effects and parameter names declared in `AudioPlugin` `effects`. The command is placed after the statement's playback decorators so it immediately affects tracks started on that step; use Clear Live Audio Effect (**清除实时音效**) to remove it.
 
-Set the parameters of your own effects in the code, for example `{ signal: 0.2 }`. Statement Properties then shows a field for each. Play the scene in the Web preview to hear the result.
+When a custom effect call includes parameter fields in source (such as `{ signal: 0.2 }`), Statement Properties renders an input field for each parameter. Run the scene in Web preview to hear the live transition.

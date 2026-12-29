@@ -8,6 +8,9 @@ QuaEngine 的平台无关资源运行时核心。本包负责资源包解析、�
 - `@quajs/assets-web`：提供 Fetch、IndexedDB、WebCrypto、Blob/Object URL 辅助函数、开发期 VFS Provider 以及 Vite 开发期 VFS 工具。
 - `@quajs/assets-node`：提供文件系统/HTTP 拉取器、文件系统缓存、Node 加密实现以及 Node 编解码器。
 - `@quajs/assets-memory`：提供内存版拉取器、存储与加密实现，适用于测试和轻量运行时。
+- `@quajs/assets-cocos`：Cocos Creator 混合媒体与二进制 QPK 资源适配器。
+- `@quajs/assets-native`：Rust/Hermes Native 原生资源适配器。
+- `@quajs/scene-runtime/assets`：供 Godot 与 Unity 共用的场景宿主资源适配器。
 
 ## 快速开始
 
@@ -52,11 +55,12 @@ revokeObjectURL(url)
 ## 核心构造函数
 
 ```typescript
-interface QuaAssetsOptions {
+interface QuaAssetsConfig {
   endpoint?: string
   adapter: AssetRuntimeAdapter
   provider?: AssetProvider
   locale?: string
+  appVersion?: string
   enableCache?: boolean
   cacheSize?: number
   retryAttempts?: number
@@ -64,11 +68,11 @@ interface QuaAssetsOptions {
   plugins?: QuaAssetsPlugin[]
 }
 
-const options: QuaAssetsOptions = {
+const config: QuaAssetsConfig = {
   adapter,
 }
 
-const assets = new QuaAssets(options)
+const assets = new QuaAssets(config)
 ```
 
 `adapter` 为必填项。核心包不会默认创建浏览器适配器，也不对外暴露 Blob 或 Object URL 相关 API。
@@ -102,6 +106,8 @@ interface AssetData {
   type: AssetType
   name: string
   bundleName: string
+  logicalBundleName?: string
+  bundleVersionKey?: string
   locale: string
   data: Uint8Array
   mimeType?: string
@@ -110,6 +116,13 @@ interface AssetData {
   version: number
   mtime: number
   fromCache: boolean
+  mediaMetadata?: MediaMetadata
+  bundleVersion?: string
+  path?: string
+  compatibility?: BundleCompatibilityInfo
+  runtimePackageId?: string
+  bundlePriority?: number
+  loadedAt?: number
 }
 ```
 
@@ -157,7 +170,9 @@ assets.on('bundle:loaded', ({ bundleName, status }) => {})
 assets.on('bundle:error', ({ bundleName, error }) => {})
 assets.on('asset:changed', (change) => {})
 assets.on('cache:full', ({ size, limit }) => {})
-assets.on('patch:applied', ({ bundleName }) => {})
+assets.on('patch:applied', ({ bundleName, fromVersion, toVersion }) => {})
+assets.on('dynamic-bundle:loaded', (record) => {})
+assets.on('dynamic-bundle:unloaded', ({ bundleName, runtimePackageId }) => {})
 ```
 
 `asset:changed` 由当前激活的 Provider 发出，并由引擎通过 `@quajs/pipeline` 转发给渲染器。挂载、卸载、打补丁或切换 bundle 时也会触发一次，`assets` 列出受影响的文件。可以用 `isAssetAffectedByChange()` 判断某个文件是否受影响：
@@ -173,7 +188,7 @@ assets.on('asset:changed', (change) => {
 
 ## 动态 Bundle
 
-`loadDynamicBundle()` 将 bundle 与其他 bundle 并存挂载，`unloadDynamicBundle()` 将其移除。动态 bundle 在重启后仍保留在缓存中，但会在 `initialize()` 时变为未激活状态：再次请求该 bundle 之前，无法查到其中的文件。`getMountedBundles()` 只列出已激活的 bundle。
+`loadDynamicBundle()` 将 bundle 与其他 bundle 并存挂载，`unloadDynamicBundle(bundleNameOrPackageId, options?)` 移除指定版本或当前活跃的动态 bundle。升级过程中传入已退役的旧 `versionKey` 只会清理旧版本，保持当前活跃新包的状态与资源路由不受影响；卸载当前活跃包并传入 `{ promotePrevious: true }` 时，会回退提升同一逻辑 bundle 的已缓存版本。动态 bundle 在重启后仍保留在缓存中，但会在 `initialize()` 时置为未激活状态，直到再次请求挂载；`getMountedBundles()` 只列出已激活的 bundle。
 
 ## 注意事项
 

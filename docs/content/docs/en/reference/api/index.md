@@ -6,7 +6,7 @@ order: 0
 
 This section documents the public TypeScript APIs of QuaEngine across the core runtime, render contracts and target renderers, all 16 official feature plugins and QuaScript decorators, platform adapters and the Native stack, and the compiler, generative, and bundler toolchain.
 
-> Public packages are currently at `0.1.0` and still evolving. Symbol names, subpath exports, and parameter types are verified against each package's `package.json` and TypeScript source. For installation and build limits, read [Host versions and compatibility](/docs/en/platforms/compatibility) and [Project status](/docs/en/project/status).
+> Public packages are currently on the `0.x` track (`0.3.0` on public npm for engine, renderers, plugins, and tooling; `0.2.0` for QuaUI, QuaAudio, and QuaLix) and still evolving. Symbol names, subpath exports, and parameter types are verified against each package's `package.json` and TypeScript source. For installation and build limits, read [Host versions and compatibility](/docs/en/platforms/compatibility) and [Project status](/docs/en/project/status).
 
 ## Sections
 
@@ -16,7 +16,7 @@ This section documents the public TypeScript APIs of QuaEngine across the core r
 | [Render contracts and renderer API](/docs/en/reference/api/render) | `@quajs/render-core` events and logical stage, `@quajs/renderer-web`, Vue/React/Svelte adapters, shared scene renderer, and Cocos/Godot/Unity adapters | UI customization, custom renderers, cross-target integration |
 | [Feature plugins and QuaScript decorators API](/docs/en/reference/api/plugins) | All 16 official feature plugins, `@quajs/character`, and QuaScript decorators | Script writers, staging systems, and feature extensions |
 | [Platform adapters and Native API](/docs/en/reference/api/platforms-native) | Web/Node/Memory/Cocos/Native asset and storage adapters, trust policies, shared `SceneHost` / `scene-runtime`, Cocos/Godot/Unity/Native hosts, and C ABI 1 | Multi-target builds, host bridges, native embedding |
-| [Compiler, bundler, and tooling API](/docs/en/reference/api/tooling) | `@quajs/script-compiler`, `@quajs/quack`, `@quajs/generative`, `@quajs/vite-plugin`, `@quajs/project-inspector`, `@quajs/language-server`, `create-qua-game`, `@quajs/utils`, `@quajs/logger` | Custom build pipelines, generative QPK pipelines, editor integration, CI automation |
+| [Compiler, bundler, and tooling API](/docs/en/reference/api/tooling) | `@quajs/script-compiler`, `@quajs/quack`, `@quajs/audio-effects`, `@quajs/generative`, `@quajs/vite-plugin`, `@quajs/project-inspector`, `@quajs/language-server`, `create-qua-game`, `@quajs/utils`, `@quajs/logger` | Custom build pipelines, generative QPK pipelines, editor integration, CI automation |
 
 ## Architectural boundaries
 
@@ -57,7 +57,7 @@ Keep four boundaries intact when calling QuaEngine APIs:
 
 | Package | Plugin ID / kind | QuaScript decorators | Documentation |
 | --- | --- | --- | --- |
-| `@quajs/character` | Character runtime | Character staging decorators | [Plugins API](/docs/en/reference/api/plugins#quajscharacter) |
+| `@quajs/character` | Character runtime | 12 (`@ShowCharacter`, `@SetExpression`, `@CharacterEnter`, etc.) | [Plugins API](/docs/en/reference/api/plugins#quajscharacter) · [Package README](/docs/en/reference/character) |
 | `@quajs/plugin-achievement` | `achievement` | 2 (`@UnlockAchievement`, `@OpenAchievementBoard`) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-achievement) · [Plugin guide](/docs/en/plugins/achievement) |
 | `@quajs/plugin-animation` | `animation` | 4 (`@DefineAnimation`, `@AnimationTimeline`, `@Key`, `@PlayAnimation`) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-animation) · [Plugin guide](/docs/en/plugins/animation) |
 | `@quajs/plugin-asset-loading` | `asset-loading` | None (driven by `defineBootstrap` or instance methods) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-asset-loading) · [Plugin guide](/docs/en/plugins/asset-loading) |
@@ -68,9 +68,9 @@ Keep four boundaries intact when calling QuaEngine APIs:
 | `@quajs/plugin-fonts` | `fonts` | None (runtime font-face registration) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-fonts) · [Plugin guide](/docs/en/plugins/fonts) |
 | `@quajs/plugin-gallery` | `gallery` | 2 (`@UnlockGallery`, `@OpenGalleryScene`) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-gallery) · [Plugin guide](/docs/en/plugins/gallery) |
 | `@quajs/plugin-inventory` | `inventory` | 3 (`@GrantInventoryItem`, `@ConsumeInventoryItem`, `@SetInventoryItemQuantity`) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-inventory) · [Plugin guide](/docs/en/plugins/inventory) |
-| `@quajs/plugin-live2d` | `live2d` | 11 (`@ShowLive2D`, `@BindCharacterLive2D`, `@PlayLive2DMotion`, etc.) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-live2d) |
+| `@quajs/plugin-live2d` | `live2d` | 11 (`@ShowLive2D`, `@BindCharacterLive2D`, `@PlayLive2DMotion`, etc.) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-live2d) · [Plugin guide](/docs/en/plugins/live2d) |
 | `@quajs/plugin-settings` | `settings` | None (schema-based settings scope registration) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-settings) · [Plugin guide](/docs/en/plugins/settings) |
-| `@quajs/plugin-spine` | `spine` | 11 (`@ShowSpine`, `@BindCharacterSpine`, `@PlaySpineAnimation`, etc.) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-spine) |
+| `@quajs/plugin-spine` | `spine` | 11 (`@ShowSpine`, `@BindCharacterSpine`, `@PlaySpineAnimation`, etc.) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-spine) · [Plugin guide](/docs/en/plugins/spine) |
 | `@quajs/plugin-sprite` | `sprite` (build and contract package) | None (PSD and nine-slice skin manifests plus Vite/Quack plugins) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-sprite) · [Plugin guide](/docs/en/plugins/sprite) |
 | `@quajs/plugin-story-graph` | `storyGraph` | 12 (`@Chapter`, `@Scene`, `@Node`, `@ChapterSelect`, etc.) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-story-graph) · [Package README](/docs/en/reference/story-graph) |
 | `@quajs/plugin-ui-surface` | `ui-surface` | 3 (`@OpenUiSurface`, `@UpdateUiSurface`, `@CloseUiSurface`) | [Plugins API](/docs/en/reference/api/plugins#quajsplugin-ui-surface) · [Plugin guide](/docs/en/plugins/ui-surface) |
@@ -79,4 +79,4 @@ Keep four boundaries intact when calling QuaEngine APIs:
 
 - **Asset, storage, and security adapters**: `@quajs/assets-web`, `@quajs/assets-node`, `@quajs/assets-memory`, `@quajs/assets-cocos`, `@quajs/assets-native`; `@quajs/store-web`, `@quajs/store-node`, `@quajs/store-cocos`, `@quajs/store-native`; `@quajs/security-web`, `@quajs/security-cocos` — see [Platform adapters and Native API](/docs/en/reference/api/platforms-native).
 - **Target hosts and Native stack**: `@quajs/scene-host`, `@quajs/scene-runtime`, `@quajs/cocos-host`, `@quajs/godot-host`, `@quajs/unity-host`, `@quajs/native-contracts`, `@quajs/engine-native`, `@quajs/vite-plugin-native-ui`, and Native C ABI 1 (`qua_native.h`) — see [Platform adapters and Native API](/docs/en/reference/api/platforms-native).
-- **Compiler, bundler, generative pipeline, and utilities**: `@quajs/script-compiler`, `@quajs/quack`, `@quajs/generative`, `@quajs/vite-plugin`, `@quajs/project-inspector`, `@quajs/language-server`, `create-qua-game`, `@quajs/utils`, and `@quajs/logger` — see [Compiler, bundler, and tooling API](/docs/en/reference/api/tooling).
+- **Compiler, bundler, generative pipeline, and utilities**: `@quajs/script-compiler`, `@quajs/quack`, `@quajs/audio-effects` ([Package README](/docs/en/reference/audio-effects)), `@quajs/generative`, `@quajs/vite-plugin`, `@quajs/project-inspector`, `@quajs/language-server`, `create-qua-game`, `@quajs/utils`, and `@quajs/logger` — see [Compiler, bundler, and tooling API](/docs/en/reference/api/tooling).

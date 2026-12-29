@@ -10,7 +10,7 @@ order: 2
 
 仓库开发使用 **pnpm 12.30.1**，Node.js 版本范围为 `^22.22.2 || ^24.15.0 || >=26.0.0`。CI 使用 22.x 的最新版本。
 
-- 如需改动 **Native、Godot、Unity 原生 VM 或 QuaLix**：另需安装 Rust / Cargo、CMake 与 C++ 编译器，并[构建一次 Hermes SDK](/docs/platforms/native)，Quack 的测试也需要它；运行 QuaLix 媒体集成测试需准备 FFmpeg 9。
+- 如需改动 **Native、Godot、Unity 原生 VM 或 QuaLix**：另需安装 Rust / Cargo、Python 3、CMake 与 C++ 编译器，并[构建一次 Hermes SDK](/docs/platforms/native)（Quack 测试同样依赖该 SDK）。编辑器配音导演台（Voice Studio）的录音音效试听与处理需在 `PATH` 中安装 FFmpeg；QuaLix 视频集成测试则需准备 FFmpeg 9。
 - 如需在 macOS 上从源码构建 **QuaEngine Editor**：另需 Xcode Command Line Tools 及对应 Electron 版本的 Node-API 头文件。
 
 首次克隆请拉取全部子模块，并安装主工作区与三个生态子模块依赖：
@@ -34,11 +34,14 @@ pnpm --dir packages/qualix install --frozen-lockfile
 | `packages/game/`、`packages/plugins/`                    | 角色 API 与可组合游戏功能插件（背景、音频、动画、立绘、Live2D、Spine、故事图、嵌入会话等）                                                                                                                           |
 | `packages/render/`、`packages/platform/`                 | 渲染契约、Web/Vue/React/Svelte、共享场景投影，以及 Cocos / Godot / Unity 适配器与宿主                                                                                                                                |
 | `packages/native/`                                       | Rust + Hermes + wgpu 原生运行时、移动端构建、C ABI 1 与语言工具                                                                                                                                              |
+| `packages/services/`                                     | 生成式 Runtime QPK 管线（`@quajs/generative`，支持 ACP/MCP）与插件市场 Registry Worker                                                                                                                               |
+| `packages/utils/`                                        | 共享工具与音频效果基础包（日志、`@quajs/audio-effects` DSP 与配置契约等）                                                                                                                                            |
 | `packages/build/`                                        | Quack、QuaScript 编译器、Vite 插件、`create-qua-game` 脚手架、项目检查与语言服务                                                                                                                                     |
-| `packages/editor/`                                       | Electron 创作工作区、角色/动画工具与 Novel Writer（**MPL-2.0**）                                                                                                                                                     |
+| `packages/editor/`                                       | Electron 创作工作区、角色/动画工具、配音导演台（Voice Studio）与 Novel Writer（**MPL-2.0**）                                                                                                                          |
 | `packages/quaui`、`packages/quaaudio`、`packages/qualix` | 独立 Git 子模块（[QuaUI](https://github.com/QuaDevTeam/QuaUI)、[QuaAudio](https://github.com/QuaDevTeam/QuaAudio)、[QuaLix](https://github.com/QuaDevTeam/QuaLix)）；请直接向对应仓库提 PR，再在主仓库更新子模块指针 |
 | `docs/`                                                  | 基于 svedocs 的中英文双语文档站（独立 pnpm 工作区）                                                                                                                                                                  |
-| `demo/`                                                  | 跨 Web / Cocos / Godot / Unity / Native 的共享示例工程（游戏专用代码和内容适用专有许可）                                                                                                                                     |
+| `demo/`                                                  | 跨 Web / Cocos / Godot / Unity / Native 的共享示例工程（游戏专用代码和内容适用专有许可）                                                                                                                             |
+| `examples/`                                              | 聚焦特定能力的可运行示例工程（如 `examples/live2d-spine` 中的 Live2D Cubism 5 与 Spine 4.2 WebGL 示例）                                                                                                              |
 
 ## 3. 架构约定与硬性边界
 
@@ -56,7 +59,7 @@ pnpm --dir packages/qualix install --frozen-lockfile
 日常改动优先使用 `--filter` 只运行受影响的包，提交前再补全相关检查：
 
 ```bash
-# 全仓构建、类型检查、测试与代码规范检查
+# 工作区构建、类型检查、测试与代码规范检查
 pnpm run build
 pnpm run typecheck
 pnpm run test
@@ -66,8 +69,9 @@ pnpm run lint
 pnpm --filter @quajs/engine test -- --run
 pnpm --filter create-qua-game exec vitest run
 
-# 端到端验证 create-qua-game 脚手架与两套模板
+# 端到端验证 create-qua-game 脚手架与两套模板（附加 --browser 可运行真实浏览器冒烟检查）
 pnpm run verify:create-qua-game
+pnpm run verify:create-qua-game -- --browser
 
 # 文档站检查与构建（仅编辑 docs/content/ 或包 README，不要手动修改 docs/.generated/）
 pnpm --dir docs install --frozen-lockfile
@@ -94,20 +98,20 @@ pnpm docs:build
 ### 提交 Pull Request
 
 1. **分支与聚焦**：从最新的 `main` 切出特性或修复分支，尽量让一个 PR 聚焦解决一个清晰的问题；较大的架构或公共 API 变更请先通过 Issue 讨论。
-2. **PR 标题格式（CI 强制检查）**：遵循 [Conventional Commits](https://www.conventionalcommits.org/) 规范，例如：
+2. **PR 标题格式（CI 强制检查）**：遵循 [Conventional Commits](https://www.conventionalcommits.org/) 规范，且标题末尾不要加句号，例如：
    - `feat(unity): bind dynamic scene nodes`
    - `fix(create-qua-game): load production QPK manifest in bootstrap`
    - `docs(design): add layered system architecture diagram`
    - 允许类型：`feat`、`fix`、`docs`、`chore`、`refactor`、`test`、`perf`、`ci`、`build`、`style`、`revert`。
 3. **文档与 Skill 同步**：改动面向用户的能力时，请在同一个 PR 中同步更新对应包的中英文文档（`README.md` / `README.zh-CN.md`、`docs/content/`）以及 `.codex/skills/` 下的项目技能说明。
-4. **填写 PR 清单**：完整填写 PR 模板中的改动说明、已执行的验证命令，以及尚未覆盖的平台或真机测试范围。
-5. **通过 PR Checks**：CI 会自动校验 PR 标题规范、Lint（零警告）、TypeScript 类型检查、相关单元/集成测试、`create-qua-game` 模板端到端构建以及文档检查（如涉及文档改动）。
+4. **填写 PR 清单**：完整填写 PR 模板中的改动说明（PR 检查会拒绝空白 PR 描述）、已执行的验证命令，以及尚未覆盖的平台或真机测试范围。
+5. **通过 PR Checks**：CI 会自动校验 PR 标题规范（含禁止末尾句号）与非空描述、Lint（零警告）、TypeScript 类型检查、工作区构建与可移植测试集、`create-qua-game` 模板端到端构建以及文档检查（如涉及文档改动）。
 
 ## 6. 开源许可与品牌边界
 
 - **引擎与核心包**：`packages/editor/` 之外的第一方源码默认采用 **Apache-2.0** 许可。
 - **独立编辑器**：`packages/editor/` 下的第一方源码采用 **MPL-2.0** 许可；修改编辑器前请阅读[编辑器贡献指南](https://github.com/QuaDevTeam/QuaEngine/blob/main/packages/editor/CONTRIBUTING.md)。
-- **Demo 与品牌**。游戏专用代码、素材及制作资料适用 [Demo 专有许可](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/LICENSE)。贡献前请核实权属，另行书面约定使用与分发权限。请勿将游戏内容或[保留品牌资产](https://github.com/QuaDevTeam/QuaEngine/blob/main/TRADEMARKS.md)复制到插件、模板或测试样本中。
+- **Demo 与品牌**：游戏专用代码、素材及制作资料适用 [Demo 专有许可](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/LICENSE)。贡献前请核实权属，另行书面约定使用与分发权限。请勿将游戏内容或[保留品牌资产](https://github.com/QuaDevTeam/QuaEngine/blob/main/TRADEMARKS.md)复制到插件、模板或测试样本中。
 
 ## 7. 维护者发布说明（npm Trusted Publishing）
 
@@ -119,4 +123,4 @@ pnpm docs:build
 - 每个包都要在 npm 绑定其源码仓库的 `npm-publish.yml`。QuaUI、QuaAudio 和 QuaLix 在各自仓库发布，通过 `npm-v<version>` 标签触发。
 - 手动启用 QuaEngine 的 `verify_oidc`，或在独立仓库选择 `verify-oidc`，可核对 npm 是否接受对应 GitHub Actions 的身份。新绑定仍需在两天内完成首次 OIDC 发布。参见 [npm Trusted Publishing 文档](https://docs.npmjs.com/trusted-publishers/)。
 
-手动运行 npm 预演会构建所有选中的包。对 npm 上已有的版本，工作流通过 `npm pack --dry-run` 检查新打出的归档。对新版本则运行 `npm publish --dry-run`。预演不发布包，也不验证发布身份。编辑器和组件工作流默认同样执行预演，macOS 只有完成签名与公证的归档才能进入正式发布清单。
+手动触发 npm 预演（`dry_run`）会完整构建所选包：若目标版本已在 npm 发布，工作流会改用 `npm pack --dry-run` 校验新生成的归档；若为尚未发布的新版本，则执行 `npm publish --dry-run`。预演不会实际发包，也不会校验发布者身份（验证 OIDC 绑定请勾选 `verify_oidc`）。编辑器与组件发布工作流默认同样以预演模式运行，且 macOS 构建只有完成签名与公证后才会写入正式发布清单。

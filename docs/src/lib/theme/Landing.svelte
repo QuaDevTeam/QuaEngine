@@ -48,7 +48,7 @@
     examples: [
       { label: 'Write dialogue', title: 'Every story begins with a meeting.', lines: ['// opening.qs', '', 'The afternoon breeze turns an unfinished page.', 'Aoi: There you are.', 'Aoi: What kind of story shall we write today?'], dialogue: 'What kind of story shall we write today?' },
       { label: 'Add choices', title: 'Every choice leaves an echo.', lines: ['// choices.qs', '', 'Aoi: Where should we go next?', '', '- Walk down to the shore -> seaside', '- Stay at the bookshop -> bookshop'], dialogue: 'Where should we go next?' },
-      { label: 'Stage the scene', title: 'Give the moment room to breathe.', lines: ['// atmosphere.qs · background & audio plugins', '', "@SetBackground('backgrounds/sunset.png')", "@PlayBGM('audio/evening.ogg', { loop: true })", 'Sunset settles slowly across the town.'], dialogue: 'Sunset settles slowly across the town.' }
+      { label: 'Stage the scene', title: 'Give the moment room to breathe.', lines: ['// atmosphere.qs · background & audio plugins', '', "@SetBackground('backgrounds/sunset.png')", "@PlayBGM('evening.ogg', { loop: true })", 'Sunset settles slowly across the town.'], dialogue: 'Sunset settles slowly across the town.' }
     ],
     features: [
       { icon: PencilLine, number: '01', title: 'Write games like scripts', text: 'Dialogue, branches, and staging cues stay clean in QuaScript. Drop into TypeScript whenever logic gets complex.', href: '/docs/authoring/quascript', label: 'Learn QuaScript', tone: 'pink' },
@@ -57,12 +57,12 @@
     ],
     tools: [
       ['Script & code', 'Monaco language service · Statement properties'],
-      ['Characters & staging', 'Character catalog · Animation timeline · Asset browser'],
+      ['Characters & staging', 'Character catalog · Animation timeline · Voice Studio'],
       ['Preview & debugging', 'Web / Native preview · Source seeking · Store inspector'],
       ['Writing companion', 'Built-in Novel Writer · Project context · Draft review']
     ],
     paths: [
-      { icon: BookOpen, title: 'New here?', text: 'Go from source checkout to your first playable line.', href: '/docs/getting-started', label: 'Quick start' },
+      { icon: BookOpen, title: 'New here?', text: 'Scaffold a project in seconds and run your first playable line.', href: '/docs/getting-started', label: 'Quick start' },
       { icon: Braces, title: 'Ready to write?', text: 'Characters, branching, audio, and story graphs.', href: '/docs/authoring', label: 'Authoring guide' },
       { icon: Package, title: 'Extending the engine?', text: 'Plugins, QPK bundles, and full API reference.', href: '/docs/reference', label: 'Reference' }
     ]
@@ -105,7 +105,7 @@
     examples: [
       { label: '写下对白', title: '故事，始于一次相遇。', lines: ['// opening.qs', '', '午后的风，翻过还没写完的一页。', '小葵: 终于等到你啦。', '小葵: 今天，我们来写一个怎样的故事？'], dialogue: '今天，我们来写一个怎样的故事？' },
       { label: '做出选择', title: '每个选择，都有回声。', lines: ['// choices.qs', '', '小葵: 接下来，要去哪里呢？', '', '- 去海边听风 -> seaside', '- 在书店停留 -> bookshop'], dialogue: '接下来，要去哪里呢？' },
-      { label: '编排演出', title: '让字句，拥有温度。', lines: ['// atmosphere.qs · 启用背景与音频插件', '', "@SetBackground('backgrounds/sunset.png')", "@PlayBGM('audio/evening.ogg', { loop: true })", '整座小城，慢慢染上了晚霞。'], dialogue: '整座小城，慢慢染上了晚霞。' }
+      { label: '编排演出', title: '让字句，拥有温度。', lines: ['// atmosphere.qs · 启用背景与音频插件', '', "@SetBackground('backgrounds/sunset.png')", "@PlayBGM('evening.ogg', { loop: true })", '整座小城，慢慢染上了晚霞。'], dialogue: '整座小城，慢慢染上了晚霞。' }
     ],
     features: [
       { icon: PencilLine, number: '01', title: '像写故事一样写游戏', text: '对白、分支和演出指令留在 QuaScript 里，保持纸面节奏；复杂逻辑交给 TypeScript。', href: '/docs/authoring/quascript', label: '认识 QuaScript', tone: 'pink' },
@@ -114,12 +114,12 @@
     ],
     tools: [
       ['剧本与代码', 'Monaco 语言服务 · 语句属性编辑'],
-      ['角色与演出', '角色面板 · 动画时间轴 · 资源浏览'],
+      ['角色与演出', '角色面板 · 动画时间轴 · 配音导演台'],
       ['预览与调试', 'Web / Native 预览 · 源码定位 · 存储检查'],
       ['创作伙伴', '内置 Novel Writer · 项目上下文 · 草稿审核']
     ],
     paths: [
-      { icon: BookOpen, title: '第一次见面？', text: '从拉取源码到跑通第一段可玩的对白。', href: '/docs/getting-started', label: '快速开始' },
+      { icon: BookOpen, title: '第一次见面？', text: '几步创建第一个项目，跑通你的第一段可玩对白。', href: '/docs/getting-started', label: '快速开始' },
       { icon: Braces, title: '带着灵感来写作', text: '角色、分支、音画与故事图。', href: '/docs/authoring', label: '创作指南' },
       { icon: Package, title: '想把引擎再拓展一点', text: '插件、QPK 与各包参考文档。', href: '/docs/reference', label: '参考手册' }
     ]

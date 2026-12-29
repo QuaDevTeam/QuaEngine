@@ -20,28 +20,31 @@ order: 1
 ```ts
 import { QuaEngine, initEngine } from '@quajs/engine';
 
-// 独立实例模式
+// 独立隔离实例模式（不写入全局单例）
 const engine = new QuaEngine({
-  assets: myAssets,
-  storage: myStorageConfig,
-  layout: 'landscape',
-  appVersion: '0.1.0',
+  isolated: true,
+  assets: { adapter },
+  store: { storage: myStorageConfig },
+  layout: { orientation: 'landscape' },
+  appVersion: '0.3.0',
   project: { id: 'my-story', name: 'My Story' }
 });
 await engine.init();
 
 // 单例模式（配合全局 API）
-await initEngine({ assets: myAssets });
+await initEngine({ assets: { adapter } });
 const singleton = QuaEngine.getInstance();
 ```
 
 | 方法 / 静态成员 | 签名 | 说明 |
 | --- | --- | --- |
-| `new QuaEngine(config?)` | `(config?: EngineConfig) => QuaEngine` | 创建引擎实例；可注入 `assets`、`pipeline`、`store`、`storage`、`layout`、`locale`、`runtimeModuleLoader`、`trustPolicy`、`project`、`appVersion` 等 |
+| `new QuaEngine(config?)` | `(config?: EngineConfig) => QuaEngine` | 创建引擎实例；`EngineConfig` 支持 `isolated`、`assets`、`store`（`{ instance?, storage?, serializer? }`）、`pipeline`、`layout`、`plugins`、`lifecycle`、`locale`、`runtimeModuleLoader`、`trustPolicy`、`project`、`appVersion` 等 |
 | `QuaEngine.getInstance` | `(config?: EngineConfig) => QuaEngine` | 获取或创建全局单例 |
-| `QuaEngine.resetInstance` | `() => void` | 重置全局单例（嵌入卸载与测试隔离常用） |
+| `QuaEngine.peekInstance` | `() => QuaEngine \| null` | 查看当前全局单例而不触发创建 |
+| `QuaEngine.resetInstance` | `() => void` | 重置全局单例引用（嵌入卸载与测试隔离常用） |
 | `init()` | `() => Promise<void>` | 初始化存储、资源管理器、内置与已注册插件及事件监听 |
 | `destroy()` | `() => Promise<void>` | 销毁当前场景、所有插件、Runtime QPK 资源与事件订阅 |
+| `hasBeenDestroyed()` | `() => boolean` | 判断当前引擎实例是否已完成销毁 |
 | `use(plugin)` | `<T extends EnginePlugin>(plugin: T) => this` | 在初始化前或运行期注册引擎插件 |
 | `useRuntimePlugin(plugin)` | `(plugin: EnginePlugin) => Promise<boolean>` | 在引擎已初始化后动态安装并启动插件 |
 | `unuse(pluginName)` | `(pluginName: string) => Promise<void>` | 卸载并销毁指定名称的插件 |
@@ -142,7 +145,7 @@ const choices = [
 
 | 分组 | 方法 | 说明 |
 | --- | --- | --- |
-| **Runtime QPK** | `loadRuntimePackage(source, options?)`、`activateRuntimePackage(packageId)`、`upgradeRuntimePackage(packageId, nextSource, options?)`、`wakeRuntimePackage(packageId)`、`evictDormantPackages(options?)`、`unloadRuntimePackage(packageId, options?)`、`getRuntimePackages()`、`getRuntimePackageManifest(packageId)`、`getPackageSourceSnapshot(packageId)`、`ensureRuntimePackages(packageIds)`、`getCurrentRuntimePackageId()`、`withRuntimePackageContext(packageId, operation)`、`getRuntimeViewRequiredPackageIds()`、`clearRuntimePackageViewState(packageId)`、`getCompatibilityContext()`、`getCompatibilityShims()` | 管理动态 QPK 的信任校验、四级驻留、原地热升级、兼容挂起、依赖归属与受保护卸载（默认拒绝卸载仍被引用的包；仅在明确清理时传入 `{ force: true }`） |
+| **Runtime QPK** | `loadRuntimePackage(source, options?)`、`loadRuntimePackageFromBytes(bytes, bundleName?, options?)`、`activateRuntimePackage(packageId)`、`upgradeRuntimePackage(packageId, nextSource, options?)`、`wakeRuntimePackage(packageId)`、`evictDormantPackages(options?)`、`unloadRuntimePackage(packageId, options?)`、`getRuntimePackages()`、`getRuntimePackageManifest(packageId)`、`getPackageSourceSnapshot(packageId)`、`ensureRuntimePackages(packageIds)`、`getCurrentRuntimePackageId()`、`withRuntimePackageContext(packageId, operation)`、`getRuntimeViewRequiredPackageIds()`、`clearRuntimePackageViewState(packageId)`、`getCompatibilityContext()`、`getCompatibilityShims()` | 管理动态 QPK 的信任校验、四级驻留、原地热升级、兼容挂起、依赖归属与受保护卸载（默认拒绝卸载仍被引用的包；仅在明确清理时传入 `{ force: true }`） |
 | **可逆禁用与 Fault Boundary** | `disableRuntimeTarget(directive, options?)`、`enableRuntimeTarget(directive, options?)`、`isRuntimeTargetDisabled(kind, id)`、`getDisabledTargets()`、`quarantineRuntimePackage(packageId, phase, error, metadata?)`、`recoverFromFaultedPackage(packageId)`、`getRuntimePackageFaults()` | 按目标粒度可逆禁用/恢复（`disable ≠ unload`），以及运行期包异常隔离与恢复 |
 | **脚本模块** | `registerScriptModule(record)`、`runScriptModule(moduleId, scope?, options?)`、`runScriptModuleFrom(moduleId, options?)` | 注册并从指定入口执行编译后的 QuaScript 模块 |
 | **本地化（i18n）** | `getLocale()`、`setLocale(locale, options?)`、`ensureLocalePacks(locale, options?)`、`translate(key, options?)` | 切换语言、按需加载语言包并解析翻译文案 |
@@ -150,9 +153,7 @@ const choices = [
 
 ### 全局快捷函数与内置核心插件
 
-`@quajs/engine` 根入口同时导出面向全局单例的快捷函数：`initEngine`、`loadScene`、`registerScene`、`dialogue`、`rewind`、`showDialogue`、`hideDialogue`、`showChoices`、`clearChoices`、`setDialogueOptions`、`getStoryPoint`、`setStoryPoint`、`createCheckpoint`、`getCheckpoint`、`jumpTo`、`jumpToChoice`、`resolveStoryTarget`、`registerStoryTargetResolver`、`resolveStoryAssetRef`、`saveToSlot`、`loadFromSlot`、`quickSave`、`quickLoad`、`autoSave`、`listSaveSlots`、`deleteSaveSlot`、`getRollbackConfig`、`setRollbackConfig`、`getRollbackTargets`、`canRollback`、`canRollForward`、`rollback`、`rollForward`、`createRollbackAnchor`、`fixRollback`、`registerRollbackStore`、`unregisterRollbackStore`、`getFlowControlState`、`setFlowControlOptions`、`setFlowControlMode`、`setFlowControlPolicy`、`resetFlowControlPolicy`、`startAuto`/`stopAuto`、`startSkip`/`stopSkip`、`startFastForward`/`stopFastForward`、`loadRuntimePackage`、`activateRuntimePackage`、`unloadRuntimePackage`、`getRuntimePackages`、`registerScriptModule`、`runScriptModule`、`runScriptModuleFrom`、`getLocale`、`setLocale`、`ensureLocalePacks`、`translate`、`t`、`getAssets`、`getPipeline`、`getStore`、`getViewState`、`getAssetMetadata`、`setLayoutProjection`、`setRendererOptions`、`getPluginProjection`、`setPluginProjection`、`waitFor`、`reportError`。
-
-> `markRollbackBoundary` 目前直接在 `QuaEngine` 实例上调用（或在 QuaScript 中使用 `@RollbackBoundary` / `@NoRollback`），没有从根入口作为全局快捷函数二次导出。
+`@quajs/engine` 根入口同时导出面向全局单例的快捷函数：`initEngine`、`loadScene`、`registerScene`、`dialogue`、`rewind`、`showDialogue`、`hideDialogue`、`showChoices`、`clearChoices`、`setDialogueOptions`、`getStoryPoint`、`setStoryPoint`、`createCheckpoint`、`getCheckpoint`、`jumpTo`、`jumpToChoice`、`resolveStoryTarget`、`registerStoryTargetResolver`、`resolveStoryAssetRef`、`saveToSlot`、`loadFromSlot`、`quickSave`、`quickLoad`、`autoSave`、`listSaveSlots`、`deleteSaveSlot`、`getRollbackConfig`、`setRollbackConfig`、`getRollbackTargets`、`canRollback`、`canRollForward`、`rollback`、`rollForward`、`createRollbackAnchor`、`markRollbackBoundary`、`fixRollback`、`registerRollbackStore`、`unregisterRollbackStore`、`getFlowControlState`、`setFlowControlOptions`、`setFlowControlMode`、`setFlowControlPolicy`、`resetFlowControlPolicy`、`startAuto`/`stopAuto`、`startSkip`/`stopSkip`、`startFastForward`/`stopFastForward`、`loadRuntimePackage`、`activateRuntimePackage`、`unloadRuntimePackage`、`getRuntimePackages`、`registerScriptModule`、`runScriptModule`、`runScriptModuleFrom`、`getLocale`、`setLocale`、`ensureLocalePacks`、`translate`、`t`、`getAssets`、`getPipeline`、`getStore`、`getViewState`、`getAssetMetadata`、`setLayoutProjection`、`setRendererOptions`、`getPluginProjection`、`setPluginProjection`、`waitFor`、`reportError`。
 
 内置插件与插件开发基础设施：
 
@@ -173,17 +174,17 @@ const choices = [
 ```ts
 import { createStore, configureStorage, MemoryBackend } from '@quajs/store';
 
-configureStorage({ backend: new MemoryBackend() });
+configureStorage({ backend: MemoryBackend });
 
 const flags = createStore({
   name: 'flags',
-  state: () => ({ affection: 0, visitedSeaside: false }),
+  state: { affection: 0, visitedSeaside: false },
   getters: {
-    isCloseFriend: (state) => (state.affection as number) >= 5
+    isCloseFriend: (state) => state.affection >= 5
   },
   mutations: {
     addAffection(state, amount: number) {
-      state.affection = (state.affection as number) + amount;
+      state.affection += amount;
     }
   }
 });
@@ -194,14 +195,14 @@ const snapId = await flags.snapshot();
 
 | 类别 | 方法 | 说明 |
 | --- | --- | --- |
-| **状态与提交** | `state`、`getters`、`commit(key, payload?)`、`dispatch(key, payload?)`、`reset()`、`getName()`、`getState()` | 同步 `mutation` 与异步 `action` 变更；`getters` 为只读代理 |
-| **快照** | `snapshot(id?)`、`restore(snapshotId, options?)`、`deleteSnapshot(snapshotId)` | 捕获、恢复与删除单个 Store 的快照 |
+| **状态与提交** | `state`、`getters`、`commit(key, payload?)`、`dispatch(key, payload?)`、`replaceState(nextState)`、`reset()`、`getName()`、`getState()` | 同步 `mutation`、异步 `action` 与状态整体替换；`getters` 为只读代理 |
+| **快照** | `snapshot(id?)`、`restore(snapshotId, options?)`、`restoreIfExists(snapshotId, options?)`、`deleteSnapshot(snapshotId)` | 捕获、恢复（含不存在时返回 `false` 的 `restoreIfExists`）与删除单个 Store 的快照 |
 | **存档槽与预览** | `saveToSlot(input)`、`patchSlotPreview(slotId, patch)`、`loadFromSlot(slotId, options?)`、`deleteSlot(slotId)`、`listSlots()`、`getSlot(slotId)`、`getSlotPreview(slotId, options?)`、`getSlotPreviews(slotIds, options?)`、`hasSlot(slotId)` | 读写持久化游戏存档槽及缩略图预览（`Bytes` / `DataUrl`） |
 | **序列化** | `exportSaveData(options?)`、`importSaveData(data, options?)`、`serializeState()`、`deserializeState(serialized)`、`restoreSerializedState(serialized)`、`getSerializer()` | 自定义序列化器（默认 `jsonStateSerializer`）与纯数据导入导出 |
 
 ### `QuaStoreManager`、`StorageManager` 与全局函数
 
-- **静态管理类 `QuaStoreManager`**：`configureStorage(config)`、`configureSerialization(serializer)`、`createStore(opts)`、`register(name, store)`、`unregister(name)`、`getStore(name)`、`listStores()`、`hasStore(name)`、`resetStore(name)`、`resetAllStores()`、`snapshot(...)` / `snapshotStore` / `snapshotStores` / `snapshotAll`、`restore(...)` / `restoreStore` / `restoreStores` / `restoreAll`、`getSnapshot`、`listSnapshots`、`deleteSnapshot`、`clearSnapshots`、`clearAllSnapshots`、`getGlobalStorageManager()`、`resetStorageManager()`。
+- **静态管理类 `QuaStoreManager`**：`configureStorage(config)`、`configureSerialization(serializer)`、`createStore(opts)`、`register(name, store)`、`unregister(name)`、`getStore(name)`、`listStores()`、`hasStore(name)`、`getStoreCount()`、`resetStore(name)`、`resetAllStores()`、`snapshot(...)` / `snapshotStore` / `snapshotStores` / `snapshotAll`、`restore(...)` / `restoreStore` / `restoreStores` / `restoreAll`、`getSnapshot`、`listSnapshots`、`deleteSnapshot`、`clearSnapshots`、`clearAllSnapshots`、`getGlobalStorageManager()`、`resetStorageManager()`。
 - **快捷函数**：`createStore`、`useStore(name)`、`commit('storeName/mutation', payload?)`、`dispatch('storeName/action', payload?)`、`configureStorage`、`configureSerialization`、`snapshot*`、`restore*`、`jsonStateSerializer`、`assertStateSerializer`。
 - **存储层**：`StorageManager`（支持 `transaction(mode, action)`、中间件 `addMiddleware` / `removeMiddleware`、快照与槽位索引/载荷/预览分离存取）与内置内存实现 `MemoryBackend`。
 
@@ -220,8 +221,8 @@ pipeline.addMiddleware(async (ctx, next) => {
   // 可在事件分发前拦截、记录日志或阻断
   await next();
 });
-pipeline.on('user/advance', (event) => {
-  console.log(event.type, event.payload);
+pipeline.on('user/advance', (ctx) => {
+  console.log(ctx.event.type, ctx.event.payload);
 });
 await pipeline.emit('user/advance', { source: 'keyboard' });
 ```
@@ -257,7 +258,7 @@ const bytes = await assets.getBytes('images', 'backgrounds/sunset.png');
 | --- | --- | --- |
 | **生命周期** | `initialize()`、`cleanup()` | 初始化存储、适配器与已注册处理插件 |
 | **静态与工作区包** | `checkLatest(indexFile?)`、`loadBundle(bundleName, options?)`、`loadWorkspaceBundles(index, names?, options?)`、`getBundleManifest(name)`、`getBundleStatus(name)`、`getAllBundleStatuses()` | 加载并校验标准 QPK/ZIP 资源包及多包工作区索引 |
-| **动态 Runtime QPK** | `loadDynamicBundle(bundleNameOrUrl, options?)`、`unloadDynamicBundle(bundleNameOrPackageId)`、`getMountedBundles()`、`setAssetAliases(aliases)`、`addAssetAlias(from, to)`、`getAssetAliases()` | 并列挂载与卸载动态资源包，内置 O(1) 资源路由索引、缓存优先查找与兼容别名映射；重启后动态包保留在缓存中但处于未激活状态 |
+| **动态 Runtime QPK** | `loadDynamicBundle(bundleNameOrUrl, options?)`、`unloadDynamicBundle(bundleNameOrPackageId, options?)`、`getMountedBundles()`、`setAssetAliases(aliases)`、`addAssetAlias(from, to)`、`getAssetAliases()` | 并列挂载与卸载动态资源包（升级退役旧 `versionKey` 时保留当前活跃新包及资源路由，回滚传入 `{ promotePrevious: true }` 时仅提升同一逻辑包的缓存版本），内置 O(1) 资源路由索引、缓存优先查找与兼容别名映射；重启后动态包保留在缓存中但处于未激活状态 |
 | **签名与兼容性工具** | `QUA_RUNTIME_SIGNATURE_ALGORITHM`（`ecdsa-p384-sha384`）、`QUA_RUNTIME_SIGNATURE_RAW_BYTES`（`96`）、`createRuntimePackageSignaturePayload`、`createRuntimePackageSignatureBytes`、`createRuntimeSurfaceKey`、`isValidRuntimeSurfaceKey`、`detectAdditiveAssetCollisions`、`evaluateCompatibility`、`satisfiesSemverConstraint` | 跨目标统一的 P-384 规范载荷构造、斜杠式 `surfaceKey` 校验、`additive` 资产冲突检测与语义化版本兼容性求值 |
 | **增量补丁** | `applyPatch(patch, targetBundle, options?)`、`previewPatch(patch, targetBundle)`、`getAvailablePatches(bundle, version?)`、`canApplyPatch(patch, targetBundle)` | 对已有静态包应用差分补丁 |
 | **字节与结构化读取** | `getAsset(type, name, options?)`、`getBytes(type, name, options?)`、`getText(type, name, options?)`、`getJSON<T>(type, name, options?)`、`hasAsset(type, name, options?)`、`getMediaMetadata(type, name, options?)`、`getAssetBatch(type, names, options?)`、`getAssetManifestRecord(type, name, options?)`、`preloadAssets(requests)` | 支持按 `contentPackageId` / `requiredRuntimePackages` 精确归属读取 |

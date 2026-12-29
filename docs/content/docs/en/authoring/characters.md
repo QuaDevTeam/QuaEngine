@@ -12,7 +12,7 @@ Having a line of dialogue does not automatically place a character on stage. Nar
 
 ## Showing a character
 
-The asset path below must exist in the project's asset bundle, and character decorators must be enabled in your compiler configuration.
+Once `@quajs/character` is installed, character decorators such as `@ShowCharacter` and `@SetExpression` work in `.qs` files automatically; accompanying runtime plugins for sprites or animations still need to be registered on the engine with `engine.use(...)`. In the example below, `'alice/base.svg'` refers to `assets/characters/alice/base.svg` (the top-level `characters/` directory prefix is stripped from asset keys):
 
 ```qs
 @ShowCharacter('Alice', {
@@ -35,4 +35,4 @@ See the [Sprite and UI skin plugin](/docs/en/plugins/sprite) and [PSD sprite and
 
 Character position and visibility come strictly from engine projections. Expressions, avatars, and sprites supplied by a Runtime QPK must preserve their source package metadata so the engine knows which QPKs to preload when restoring a save or replaying voice lines. Never treat temporary styling attached to a DOM element as authoritative character state.
 
-For full TypeScript definitions, see the [`@quajs/character` source](https://github.com/QuaDevTeam/QuaEngine/blob/main/packages/game/character/src/index.ts). For renderer integration, see [Web renderer](/docs/en/reference/renderer-web) or [Vue renderer adapter](/docs/en/reference/renderer-vue).
+For full TypeScript definitions and API details, see the [Character runtime reference](/docs/en/reference/character) and [`@quajs/character` source](https://github.com/QuaDevTeam/QuaEngine/blob/main/packages/game/character/src/index.ts). For renderer integration, see [Web renderer](/docs/en/reference/renderer-web) or [Vue renderer adapter](/docs/en/reference/renderer-vue).

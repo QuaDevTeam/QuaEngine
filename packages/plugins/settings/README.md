@@ -20,10 +20,9 @@ engine.use(settings)
 await engine.init()
 ```
 
-Renderer entries:
+Renderer entries: `@quajs/renderer-{web,vue,react,svelte}/plugins/settings` (Web DOM & framework adapters), `@quajs/renderer-{cocos,godot,unity}/plugins/settings` (scene hosts), and `@quajs/plugin-settings/surface` (`createSettingsUiSurfaceFeature({ resolvePanelBounds? })` for Native and shared QuaUI surfaces).
 
-- `@quajs/renderer-web/plugins/settings`
-- `@quajs/renderer-vue/plugins/settings`
+When `builtin` is `true` (the default) or a `BaseSettingsScopeOptions` object, `SettingsPlugin` registers `BASE_SETTINGS_SCOPE` (`'@quajs/plugin-settings'`) with player fields `locale`, `textSpeedCps`, `autoAdvanceDelayMs`, `skipMode` (`'read' | 'all'`), `confirmBeforeQuit`, and `frameRateLimit` (`'auto' | 30 | 60 | 120`), plus developer fields `defaultLocale`, `supportedLocales`, `systemLocale`, and `allowUnsafeRendererSettings`.
 
 ## Developer And Player Settings
 
@@ -66,8 +65,8 @@ const unregister = settings.registerScope({
       },
     },
   },
-  apply: async ({ values, engine }) => {
-    await engine.setPluginProjection('camera', { shakeEnabled: values.shakeEnabled })
+  apply: async ({ player, engine }) => {
+    await engine.setPluginProjection('camera', { shakeEnabled: player.shakeEnabled })
   },
 })
 ```
@@ -84,6 +83,7 @@ await settings.updatePlayerSettings('@example/plugin-camera', {
 })
 
 await settings.resetPlayerSettings('@example/plugin-camera')
+await settings.resetAllPlayerSettings()
 ```
 
 ## Schema And UI Hints
@@ -94,9 +94,9 @@ Use UI hints for control preference and layout metadata. Renderer implementation
 
 ## Storage
 
-`SettingsPlugin` accepts a storage adapter. If none is provided, it uses in-memory storage. Web projects should provide a persistent storage adapter when settings must survive reloads.
+`SettingsPlugin` accepts a `SettingsStorageAdapter` via `options.storage` and defaults to in-memory storage when omitted. Supply a platform persistence adapter on Web, Native, or scene hosts whenever player preferences must survive page reloads or app restarts.
 
-If stored settings cannot be read, the plugin reports it, retries, and does not overwrite them until they load or the player resets all values.
+If stored settings cannot be read, the plugin reports the error, retries loading, and does not overwrite stored values until they load or the player resets all values.
 
 ## Runtime Packages
 

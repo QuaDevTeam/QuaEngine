@@ -19,13 +19,7 @@ engine.use(gallery)
 await engine.init()
 ```
 
-Renderer entries:
-
-- `@quajs/renderer-web/plugins/gallery`
-- `@quajs/renderer-vue/plugins/gallery`
-- `@quajs/renderer-react/plugins/gallery`
-- `@quajs/renderer-svelte/plugins/gallery`
-- `@quajs/renderer-cocos/plugins/gallery`
+Renderer entries: `@quajs/renderer-{web,vue,react,svelte}/plugins/gallery` (Web DOM & framework adapters), `@quajs/renderer-{cocos,godot,unity}/plugins/gallery` (scene hosts), and `@quajs/plugin-gallery/surface` (`createGalleryUiSurfaceFeature` for Native and shared QuaUI surfaces, supporting `'grid' | 'split'` layouts).
 
 ## Register Catalogs And Entries
 
@@ -74,7 +68,7 @@ const projection = gallery.getProjection()
 - Definitions live in plugin runtime state.
 - Unlock state lives in `QuaStore` profile snapshots using `@quajs/plugin-gallery:profile:<profileId>`.
 - Profile unlocks are independent from story save/load and rollback.
-- If a saved profile cannot be read, the plugin reports it, retries, and does not save until it loads or `resetProfile()` is called.
+- If a saved profile cannot be read, the plugin reports the error, retries loading, and blocks writes until the profile loads or `resetProfile()` is called.
 - Runtime package unload removes definitions owned by the package and rebuilds projection. Definitions stay registered while the package is disabled or dormant, and are replaced when it is upgraded.
 - A catalog or entry id has one owner, because unlocks are saved under the entry id. A package that registers an id owned by the host or another package gets an error, and nothing in that call is registered. To add entries to a host catalog, reference its `catalogId` without registering the catalog again. The host may redefine any id.
 
@@ -92,8 +86,8 @@ Narrator: The gallery opens.
 
 ## Settings
 
-When `@quajs/plugin-settings` is installed, gallery contributes developer/player settings used by its profile and scene projection.
+When `@quajs/plugin-settings` is installed, `GALLERY_SETTINGS_SCOPE` (`'@quajs/plugin-gallery'`) registers the developer setting `defaultProfileId`. It does not register player UI settings.
 
 ## Renderer Boundary
 
-Renderer components do not decide unlock state. They receive `GalleryProjection`, render locked/unlocked entries, and emit selection or filter intents. Lightbox/detail browsing is renderer-local and transient across Web/Vue/React/Svelte/Cocos, and it must use only projected entry fields.
+Renderer components do not decide unlock state. They receive `GalleryProjection`, render locked/unlocked entries, and emit selection or filter intents. Lightbox/detail browsing is renderer-local and transient across Web, Vue, React, Svelte, Cocos, Godot, Unity, and Native surfaces, and it must use only projected entry fields.

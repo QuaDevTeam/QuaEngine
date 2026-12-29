@@ -45,20 +45,20 @@ QuaEngine 将 **引擎持有的叙事状态** 与 **无状态的多目标渲染�
     </td>
     <td width="25%" valign="top">
       <h3>创作工作区</h3>
-      <p>独立编辑器内置 Monaco、角色/动画工具、预览与 Novel Writer。</p>
+      <p>独立编辑器内置 Monaco、角色/动画工具、Voice Studio、预览与 Novel Writer。</p>
       <a href="https://quaengine.com/docs/editor/">编辑器手册 →</a>
     </td>
     <td width="25%" valign="top">
       <h3>持续扩展</h3>
-      <p>可组合插件、<code>--embedded</code> 嵌入模块与可信校验 Runtime QPK。</p>
+      <p>可组合插件、<code>--embedded</code> 嵌入模块与经签名校验的 Runtime QPK。</p>
       <a href="https://quaengine.com/docs/guides/runtime-packages/">Runtime QPK →</a>
     </td>
   </tr>
 </table>
 
 ```qs
-@SetBackground('images/bg/station-night.png', { transition: { type: 'fade', duration: 400 } })
-@PlayBGM('audio/bgm/night-grid.ogg', { loop: true, fadeInMs: 600 })
+@SetBackground('bg/station-night.png', { transition: { type: 'fade', duration: 400 } })
+@PlayBGM('bgm/night-grid.ogg', { loop: true, fadeInMs: 600 })
 电台的灯，一排一排重新亮了起来。
 ```
 
@@ -83,8 +83,8 @@ QuaEngine 围绕叙事核心配套了三个独立维护、跨引擎复用的生�
 | ---------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | **Web**    | `@quajs/renderer-web` + Vue / React / Svelte 薄适配器 | 共用 DOM 与 WebAudio 运行时、逻辑舞台适配、Hash CSP/SRI 与 Runtime QPK                                                   | [Web 指南](https://quaengine.com/docs/platforms/web/)       |
 | **Cocos**  | `@quajs/renderer-cocos` + `@quajs/cocos-host`         | 独立 Creator 3.8.8 工作区、共享 QuaUI、QuaLix 解码，已验证 Web 与 macOS                                                  | [Cocos 指南](https://quaengine.com/docs/platforms/cocos/)   |
-| **Godot**  | `@quajs/renderer-godot` + `@quajs/godot-host`         | 独立 Godot 4.7.x 工程、Rust GDExtension + Hermes/QuickJS、共享 QuaUI 与 QuaLix；已完成 macOS 验证，静态 QPK                     | [Godot 指南](https://quaengine.com/docs/platforms/godot/)   |
-| **Unity**  | `@quajs/renderer-unity` + `@quajs/unity-host`         | Unity 6.3 LTS（`6000.3.28f1`）独立工程与本地 UPM 嵌入包、C# uGUI + Hermes/QuickJS + QuaLix；初始适配，待真实 Editor/Player 验收 | [Unity 指南](https://quaengine.com/docs/platforms/unity/)   |
+| **Godot**  | `@quajs/renderer-godot` + `@quajs/godot-host`         | Godot 4.7.x 独立工程与嵌入场景、Rust GDExtension + 默认 Hermes（可选 QuickJS）、共享 QuaUI 与 QuaLix；已完成 macOS 验证，静态 QPK | [Godot 指南](https://quaengine.com/docs/platforms/godot/)   |
+| **Unity**  | `@quajs/renderer-unity` + `@quajs/unity-host`         | Unity 6.3 LTS（`6000.3.28f1`）独立工程与本地 UPM 嵌入包、C# uGUI + 默认 Hermes（可选 QuickJS）+ QuaLix；初始适配，待真实 Editor/Player 验收 | [Unity 指南](https://quaengine.com/docs/platforms/unity/)   |
 | **Native** | Rust + Hermes + `wgpu` + QuaUI                        | 桌面端、iOS/Android 移动构建、HDR/240 Hz、着色器、Runtime QPK 与 macOS C ABI 1 嵌入库                                    | [Native 指南](https://quaengine.com/docs/platforms/native/) |
 
 如需把视觉小说作为子模块嵌入已有游戏或应用，请参阅[嵌入已有应用](https://quaengine.com/docs/guides/embedding/)、[模块导出指南](https://quaengine.com/docs/guides/exported-module/)与[宿主版本兼容性](https://quaengine.com/docs/platforms/compatibility/)。
@@ -103,7 +103,7 @@ pnpm create qua-game my-plugin --template plugin
 
 ### 方式二：从源码启动编辑器或运行 Demo
 
-需准备 **Node.js 22.x（≥22.22.2）** 与 **pnpm 12.30.1**（Native / Godot / Unity VM 目标另需 Rust 与 Cargo；macOS 源码构建编辑器另需 Xcode CLT 与 Node-API 头文件）。
+需准备 **Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`**（推荐 22.x LTS）与 **pnpm 12.30.1**。Native、Godot 与 Unity VM 目标另需 Python 3、CMake、C++ 编译器、Rust/Cargo，并执行一次 Hermes SDK 构建（`python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot`）；macOS 源码构建编辑器另需 Xcode CLT 与 Node-API 头文件。
 
 ```bash
 git clone --recurse-submodules https://github.com/QuaDevTeam/QuaEngine.git
@@ -116,8 +116,12 @@ pnpm --dir packages/qualix install --frozen-lockfile
 # 启动独立编辑器（通过「文件 → 新建项目」创建可运行工程）：
 pnpm dev:editor
 
-# 或在浏览器运行跨平台示例故事 Demo：
+# 或构建 Demo 依赖并在浏览器中运行示例故事：
+pnpm exec turbo run build --filter=demo^...
 pnpm --filter demo dev
+
+# 可选 —— 运行 Native、Godot、Unity 或 Quack VM 测试前，每台机器构建一次：
+# python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 ```
 
 完整的上手步骤、第一幕教程以及 Cocos / Godot / Unity / Native 示例构建命令，请参阅 **[快速开始](https://quaengine.com/docs/getting-started/)** 与 **[运行示例故事](https://quaengine.com/docs/getting-started/demo/)**。
@@ -145,12 +149,12 @@ pnpm --filter demo dev
 
 | 领域                 | 当前能力                                                                                                                                                                                                |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **叙事与功能插件**   | 场景与可恢复场景栈、对白、选择、角色、存档/检查点、故事图、背景、音频、动画（着色器与动态模型轨道）、立绘、Live2D、Spine、回看、图库、成就、物品、设置、启动编排与 `--embedded` 嵌入会话                |
-| **五大渲染目标**     | Web（Vue/React/Svelte）、Cocos Creator 3.8.8、Godot 4.7.x（macOS 已验证）、Unity 6.3 LTS（初始 UPM 适配，待 Editor/Player 实测）、Native（Rust/Hermes/wgpu 桌面端、iOS/Android 构建与 C ABI 1） |
-| **共享生态组件**     | QuaUI（`@quajs/quaui`）、QuaAudio（`@quajs/quaaudio`）与 QuaLix（`@quajs/qualix`）已接入 Quack 与各目标宿主                                                                                             |
-| **动态 Runtime QPK** | 并列挂载、哈希/签名信任校验、动态脚本与插件、故事图增量、幂等迁移与受保护卸载（视宿主能力开放）                                                                                                         |
-| **编辑器与工具链**   | Electron + Lit/SCSS IDE、Monaco、角色/动画与 Live2D/Spine 工具、Web/Native 预览、Inspector、插件市场、Novel Writer、QuaScript 编译器/LSP、Quack，以及 `create-qua-game` 与 npm Trusted Publishing CI    |
-| **文档站**           | 中英文双语 svedocs 0.4.0 手册、分层架构图、API Reference 与 `llms.txt`                                                                                                                                  |
+| **叙事与功能插件**   | 可恢复场景栈、对白、选择、角色、存档/检查点、故事图、背景、音频（双耳 HRTF 房间声学与实时/文件音效）、动画（着色器与动态模型轨道）、QuaUI 界面面板、立绘、Live2D、Spine、回看、图库、成就、物品、设置、启动加载与 `--embedded` 嵌入会话 |
+| **五大渲染目标**     | Web（Vue/React/Svelte）、Cocos Creator 3.8.8、Godot 4.7.x（默认 Hermes，macOS 已验证）、Unity 6.3 LTS（默认 Hermes，初始 UPM 适配，待 Editor/Player 实测）、Native（Rust/Hermes/wgpu 桌面端、iOS/Android 构建与 C ABI 1） |
+| **共享生态组件**     | QuaUI（`@quajs/quaui`）、QuaAudio（`@quajs/quaaudio`）与 QuaLix（`@quajs/qualix`）同步发布 npm `0.2.0` 与 crates.io `0.1.0`（含 `quajs_audio_hrtf`、`quajs_audio_effects`），统一接入 Quack 与各目标宿主 |
+| **动态 Runtime QPK** | 并列挂载、哈希/签名信任校验、动态脚本与插件、故事图增量、幂等迁移、受保护卸载（视宿主能力开放），以及 ACP/MCP Runtime QPK 生成管线（`@quajs/generative`）                                               |
+| **编辑器与工具链**   | Electron + Lit/SCSS IDE、Monaco、角色/动画与 Live2D/Spine 工具、配音导演台（Voice Studio，含台词配音、录音音效与空间声场试听）、Web/Native 预览、Inspector、Runtime QPK 调试器、插件市场、Novel Writer、QuaScript 编译器/LSP、Quack 与 `create-qua-game` |
+| **文档站**           | 中英文双语 svedocs 0.5.0 手册、分层架构图、API Reference 与 `llms.txt`                                                                                                                                  |
 
 ## 参与共建
 
@@ -163,13 +167,13 @@ pnpm --filter demo dev
 ## 品牌与许可
 
 - **引擎与核心包**：除特别说明外均采用 **[Apache-2.0](LICENSE)** 许可。
-- **独立编辑器（`packages/editor/`）**：采用 **[MPL-2.0](packages/editor/LICENSE)** 目录专属许可（涵盖 IDE、角色编辑器与 Novel Writer）。
+- **独立编辑器（`packages/editor/`）**：采用 **[MPL-2.0](packages/editor/LICENSE)** 目录专属许可（涵盖 IDE、角色与动画编辑器、Voice Studio 及 Novel Writer）。
 - 《明天，请再一次呼唤我》可用于本地评估与演示。游戏专用代码、剧情、角色、视听内容、界面、图标、制作资料及导出包中的这些内容适用 [Demo 专有许可](demo/LICENSE)。[随附字体](demo/assets/fonts/OFL.txt)与[品牌资产](TRADEMARKS.md)各有独立条款。详见 [NOTICE](NOTICE) 和 [LEGAL.md](LEGAL.md)。
 
 <hr />
 
 <p align="center">
   <img src="assets/brand/quaengine-favicon.png" alt="" width="40" height="40" /><br />
-  <strong>为你的下一个视觉小说准备的家。</strong><br />
+  <strong>为你的下一部视觉小说准备的家。</strong><br />
   <a href="https://github.com/QuaDevTeam">由 QuaDevTeam 用心打造</a>
 </p>

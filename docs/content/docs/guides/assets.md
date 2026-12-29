@@ -12,14 +12,21 @@ order: 1
 
 ```text
 assets/
-  backgrounds/
+  images/
+    backgrounds/
+    cg/
   characters/
   audio/
+    bgm/
+    voice/
+    sfx/
+  video/
   fonts/
+  data/
   app/
 ```
 
-目录名称只是项目约定，不是硬编码路径。剧本使用资源 ID，Quack 配置决定打包范围。不要把 `.generated` 中未审核的候选文件或本地凭据一起打包。
+`images/`、`characters/`、`audio/`、`video/`、`fonts/`、`scripts/` 与 `data/` 是资源类型顶层目录：开发期 VFS 与 Quack 打包器都会按这些顶层目录归类资源，并在生成剧本所用的资源键时自动去掉这一层前缀。例如 `assets/images/backgrounds/station.png` 在 `@SetBackground` 中写作 `'backgrounds/station.png'`，`assets/characters/alice/base.svg` 写作 `'alice/base.svg'`，`assets/audio/bgm/night.ogg` 在 `@PlayBGM` 中写作 `'bgm/night.ogg'`。`assets/app/` 存放 `qua.project.yaml` 引用的应用图标。不要把 `.generated` 中未审核的草稿或本地凭据打入资源包。
 
 ## 原始录音音效
 
@@ -51,6 +58,6 @@ files:
 
 更新已有资源包时，走 patch 补丁流程；追加新章节、脚本、插件或新资产能力时，使用并列挂载的 Runtime QPK。不要为 AI 生成的内容另建散装单资源注入通道。
 
-动态挂载依赖当前宿主平台的支持。例如 Godot 目前只接受构建时打入的静态 QPK，内容更新后需要重新生成项目，详情见[Godot 平台限制](/docs/platforms/godot)。
+动态挂载依赖当前宿主平台的支持。Godot 与 Unity 目前只接受构建时打入的静态 QPK，内容更新后需要重新生成工程，详情见 [Godot](/docs/platforms/godot) 与 [Unity](/docs/platforms/unity) 平台指南。
 
 接口与构建配置见 [QuaAssets](/docs/reference/assets)、[Quack](/docs/reference/quack) 和 [资源加载场景](/docs/plugins/asset-loading)。

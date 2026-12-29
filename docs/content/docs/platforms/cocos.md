@@ -129,7 +129,7 @@ Creator CLI 成功时的退出码是 **36**，自动化脚本需要显式兼容�
 | 注入服务 | `host`、`assets`、`adapter`、`store`、`project`、`runtimeModuleLoader`、`trustPolicy`、`review` |
 | 业务返回值 | `engine`、`features`、`surfaceKeys`、`characterBoxSize`、`renderDialogue`、`renderChoices`、`getDiagnostics`、`destroy`；开启 debug 媒体检查时可返回 `mediaReview` |
 
-完整实现可以参考 [Demo 业务入口](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/cocos/main.ts) 和 [Vite 编译配置](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/vite.cocos.config.ts)（当前相关包处于 `0.1.0` 阶段）。
+完整实现可以参考 [Demo 业务入口](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/cocos/main.ts) 和 [Vite 编译配置](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/vite.cocos.config.ts)（当前相关包处于 `0.x` 阶段，引擎与渲染器公开 npm 版本为 `0.3.0`，配套 QuaUI / QuaAudio / QuaLix 为 `0.2.0`）。
 
 打包时 QuaEngine 依赖从公开的 `dist` 入口导入，`cc` 模块保持 external 由 Creator 提供。打包工具会记录最终保留下来的模块图并输出 `target-bundle-manifest.json`，确认产物里没有混入 Web/Godot/Native 核心、DOM、Node 或开发服务器依赖。
 
@@ -139,7 +139,7 @@ QSS `filter` 会作用于 UI 节点及其子节点。宿主总是最后才做模
 
 ### 自定义内容（`<Embed>`）、Live2D 与 Spine
 
-- **`<Embed>` 宿主绑定与动态切换**：`@quajs/cocos-host`（`createCocosCreatorHost` / `__QUA_COCOS__.host`）提供 `registerEmbed(key, target)`、`unregisterEmbed(key)` 与 `emitEmbedEvent(mountId, event, payload)`，搭配 `@quajs/renderer-cocos/plugins/embed`（`createEmbedCocosRendererPlugin`）与 QUI `<Embed />` 支持页面内、舞台 `embedLayers` 以及 `character.metadata.embed` 的任意 `cc.Node` 或工厂回调挂载，并在绑定变化时原地重挂载，交互事件通过 `RenderToLogicEvents.EMBED_EVENT`（`embed/event`）回传给引擎逻辑。
+- **`<Embed>` 宿主绑定与动态切换**：`@quajs/cocos-host`（`createCocosCreatorRuntimeHost` / `createCocosCreatorHost` / `__QUA_COCOS__.host`）提供 `registerEmbed(key, target)`、`unregisterEmbed(key)` 与 `emitEmbedEvent(mountId, event, payload)`，搭配 `@quajs/renderer-cocos/plugins/embed`（`createEmbedCocosRendererPlugin`）与 QUI `<Embed />` 支持页面内、舞台 `embedLayers` 以及 `character.metadata.embed` 的任意 `cc.Node` 或工厂回调挂载，并在绑定变化时原地重挂载，交互事件通过 `RenderToLogicEvents.EMBED_EVENT`（`embed/event`）回传给引擎逻辑。
 - **动态 2D 与 QPK 字节桥**：`@quajs/renderer-cocos/plugins/live2d` 与 `@quajs/renderer-cocos/plugins/spine` 从 QPK 校验资源与包来源加载模型字节与纹理；`@quajs/cocos-host` 默认通过 `cc.sp?.Skeleton` 接入 Spine，也支持通过 `live2d` / `spine` 宿主扩展（`CocosLive2DHost` / `CocosSpineHost`）替换或接入 Cubism SDK。可在仓库根目录执行 `pnpm --dir demo test:cocos:dynamic2d`，使用真实的 Creator 3.8.8 构建并验证上述链路。
 
 ## 资源与存储

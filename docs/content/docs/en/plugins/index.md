@@ -24,10 +24,12 @@ Follow your target platform template for registration order, renderer presets, a
 | Capability | Package / docs |
 | --- | --- |
 | Backgrounds, video, layers, and CG overlays | [Background](/docs/en/plugins/background) |
-| BGM, voice, SFX, and audio buses | [Audio](/docs/en/plugins/audio) |
+| BGM, voice, SFX, ambient, spatial rooms, and live effects | [Audio](/docs/en/plugins/audio) |
 | Timelines and keyframes | [Animation](/docs/en/plugins/animation) |
 | Character sprites, expressions, and UI skins | [Sprite](/docs/en/plugins/sprite) |
-| Font loading and fallbacks | [Fonts](/docs/en/plugins/fonts) |
+| Live2D Cubism models, motions, expressions, and lip sync | [Live2D](/docs/en/plugins/live2d) |
+| Spine 2D skeletons, multi-track mixing, and skins | [Spine](/docs/en/plugins/spine) |
+| Font registration and typography | [Fonts](/docs/en/plugins/fonts) |
 | Dialogue history, rollback, and voice replay | [Backlog](/docs/en/plugins/backlog) |
 | Galleries and CG unlocks | [Gallery](/docs/en/plugins/gallery) |
 | Achievements, rewards, and notifications | [Achievement](/docs/en/plugins/achievement) |
@@ -36,6 +38,7 @@ Follow your target platform template for registration order, renderer presets, a
 | Loading progress and retries | [Asset loading](/docs/en/plugins/asset-loading) |
 | QuaUI TSX/QSS surfaces and cross-package slots | [UI surface](/docs/en/plugins/ui-surface) |
 | Story routes and chapter selection | [Story graph](/docs/en/reference/story-graph) |
+| Embedded story sessions and terminal result protocol | [Embedded session](/docs/en/reference/embedded) |
 
 ## Build your own plugin
 

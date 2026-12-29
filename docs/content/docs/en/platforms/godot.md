@@ -12,7 +12,7 @@ Godot is a standalone `godot-core` target: a Rust GDExtension runs the engine an
 
 ## Run the repository demo first
 
-Install Godot **4.7**, Rust/Cargo, and a C compiler before starting. On macOS, also [build the Hermes SDK](#choose-the-javascript-engine) once. The GDExtension compiles against the 4.7 API and declares 4.7 as its minimum version; newer 4.x minor releases require regression testing, and Godot 5 is not supported—see [Host versions and compatibility](/docs/en/platforms/compatibility). If your project transcodes video, also install FFmpeg with **libtheora/libvorbis** (on macOS, Homebrew `ffmpeg-full` is picked up automatically by the demo build script).
+Install Godot **4.7**, Rust/Cargo, and a C compiler before starting. Also [build the Hermes SDK](#choose-the-javascript-engine) once (unless you set `build.jsEngine: quickjs`). The GDExtension compiles against the 4.7 API and declares 4.7 as its minimum version; newer 4.x minor releases require regression testing, and Godot 5 is not supported—see [Host versions and compatibility](/docs/en/platforms/compatibility). If your project transcodes video, also install FFmpeg with **libtheora/libvorbis** (on macOS, Homebrew `ffmpeg-full` is picked up automatically by the demo build script).
 
 From the repository root:
 
@@ -68,7 +68,7 @@ godot --path dist/godot/workspace
 
 Only `godot-core-resolver` injects Godot startup code, and the generated startup shell reads `target-bundle-manifest.json`. Ordinary plugins, shared presets, and QPKs must never include Web, Cocos, Unity, or Native core code. The shared `scene` packages are target-neutral projection layers and are reused directly under the active target.
 
-The generator stages QPKs, JavaScript, the dynamic library, and manifests in a temporary directory before swapping the marked output folder. Failed builds keep the previous output, and the generator refuses to overwrite an authored source directory. Because every successful rebuild replaces the output folder, keep story, UI, and asset edits in your QuaEngine source project and regenerate.
+The generator stages QPKs, JavaScript, the dynamic library, and manifests in a temporary directory before swapping the marked output folder. Failed builds keep the previous output, and the generator refuses to overwrite an authored source directory. Published `@quajs/godot-host` packages bundle self-contained Rust sources and `Cargo.lock` under `dist/runtime` (copied into `addons/quaengine/runtime`), so projects outside the monorepo need no QuaEngine source checkout. Because every successful rebuild replaces the output folder, keep story, UI, and asset edits in your QuaEngine source project and regenerate.
 
 ## Choose the JavaScript engine
 
@@ -81,13 +81,13 @@ The generator stages QPKs, JavaScript, the dynamic library, and manifests in a t
 
 Keep one engine for all targets of a game. The two sort and format some text differently: in QuickJS `'a'.localeCompare('B')` is `1`, in Hermes it is `-1`, and dates look different too. Hermes itself gives the same text results on every system and in every system language.
 
-Hermes needs an SDK, which you build once per computer and again when QuaEngine updates its Hermes version. This takes about ten minutes:
+Hermes requires a prebuilt Hermes AOT SDK once per machine (and again when QuaEngine updates its pinned Hermes revision; building takes about ten minutes from a QuaEngine checkout, or point `QUA_HERMES_AOT_SDK_DIR` at an existing SDK directory):
 
 ```sh
 python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 ```
 
-Without the SDK, the build stops and tells you to run this command or to set `jsEngine: quickjs`.
+Without the SDK, the build stops and prompts you either to supply `QUA_HERMES_AOT_SDK_DIR` / `.local/hermes-aot` or to set `build.jsEngine: quickjs` (which compiles directly from the bundled Rust sources with no SDK).
 
 In release builds of the demo on an M5 Max that was busy with other work, playing 12 story steps gave:
 
@@ -99,7 +99,7 @@ In release builds of the demo on an M5 Max that was busy with other work, playin
 | Memory | 1.6 GB | 1.4 GB |
 
 - **Errors.** With `profile: debug`, errors name your original file and line. Release errors point into `runtime.js`, which is not shipped.
-- **Systems.** Tested in Godot on macOS arm64. On Linux arm64, only the VM tests have run. Windows is untested.
+- **Systems.** `quajs_scene_vm` Hermes tests run in CI on macOS, Linux, and Windows; running inside Godot itself is tested on macOS arm64.
 - **Rebuilding the addon.** A Hermes project contains the Hermes library for the system that generated it, about 12 MB. To support another system, generate the project there or use `quickjs`.
 - **Trust.** Hermes does not validate bytecode. Treat `runtime.hbc` like the native library next to it.
 
@@ -132,7 +132,7 @@ Running `pnpm --dir demo test:godot:embedding` launches a real window with two i
 | Area | Current support |
 | --- | --- |
 | Stage and input | Fixed-aspect logical stage, letterbox bars, logical hit testing, keyboard, mouse (all three buttons and the wheel) and touch input |
-| Images and text | PNG/WebP/JPEG, TTF/OTF fonts, CJK line-box adjustment, typewriter dialogue |
+| Images and text | PNG/WebP/JPEG, QuaLix (`.qlx`) static and animated textures, TTF/OTF fonts, CJK line-box adjustment, mixed-style `<Span>` text measurement, and typewriter dialogue |
 | Shared UI | QUI/TSX, QSS, `<Embed>` custom slots, main menu, settings, backlog, chapter select, save/load, and save previews |
 | Custom content and dynamic 2D | `QuaEngineHost` (`host.gd`) registers `<Embed>` content via `register_embed(key, target)` / `unregister_embed(key)` (matching `Callable` factories or existing `Node`s by `src -> nodeId -> type`, supporting in-place remounting and returning events via `emit_embed_event` / `RenderToLogicEvents.EMBED_EVENT`); includes `GDCubismUserModel` and `SpineSprite` detection with QPK byte resolution, or custom factories for external Live2D / Spine extensions |
 | Audio | WAV/MP3/Ogg Vorbis, multiple buses, gain, fades, looping, playback rate, pause, seek, 3D placement with rooms, and live effects |

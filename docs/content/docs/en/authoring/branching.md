@@ -35,7 +35,7 @@ This expects `hasKey` on the script's `Scope`. When you need a disabled reason, 
 
 ## Chapter select and read progress
 
-The chapter list is built from nodes carrying `chapterSelect` metadata together with engine-tracked unlock records. Do not store a separate UI-owned copy of chapter unlocks. During development, test at least one full pass covering first-time reading, finishing a chapter, reloading the page or app, jumping to the chapter start, and verifying that locked entries remain locked.
+With `@quajs/plugin-story-graph` installed and registered, the chapter list is derived from nodes carrying `chapterSelect` metadata together with engine-tracked unlock records. Do not store a separate UI-owned copy of chapter unlocks. During development, test at least one full pass covering first-time reading, finishing a chapter, reloading the page or app, jumping to the chapter start, and verifying that locked entries remain locked.
 
 ## Extending chapters at runtime
 

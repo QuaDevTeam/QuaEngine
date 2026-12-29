@@ -1,8 +1,8 @@
 # @quajs/plugin-gallery
 
-QuaEngine 的画廊插件。它提供画廊目录与条目定义、按档案持久化的解锁状态、筛选能力，以及预留的画廊场景壳层。
+QuaEngine 的图库（Gallery）插件，提供图库目录与条目定义、跨存档的档案解锁持久化、筛选能力以及内置的图库鉴赏场景。
 
-插件持有解锁状态与场景投影。渲染器插件负责渲染画廊界面，并通过管线事件发送选择、筛选和关闭请求。
+插件持有解锁状态与场景投影；渲染器插件负责绘制图库界面，并通过管线事件回传选中、筛选与关闭请求。
 
 ## 安装
 
@@ -19,13 +19,7 @@ engine.use(gallery)
 await engine.init()
 ```
 
-渲染器入口：
-
-- `@quajs/renderer-web/plugins/gallery`
-- `@quajs/renderer-vue/plugins/gallery`
-- `@quajs/renderer-react/plugins/gallery`
-- `@quajs/renderer-svelte/plugins/gallery`
-- `@quajs/renderer-cocos/plugins/gallery`
+渲染器与界面入口：`@quajs/renderer-{web,vue,react,svelte}/plugins/gallery`（Web DOM 与框架适配层）、`@quajs/renderer-{cocos,godot,unity}/plugins/gallery`（场景宿主），以及 `@quajs/plugin-gallery/surface`（供 Native 与共享 QuaUI 界面使用的 `createGalleryUiSurfaceFeature`，支持 `'grid' | 'split'` 布局）。
 
 ## 注册目录与条目
 
@@ -80,7 +74,7 @@ const projection = gallery.getProjection()
 
 ## QuaScript 装饰器
 
-该包通过 `@quajs/plugin-gallery/script-compiler` 导出装饰器元数据和编译器 lowering 实现。
+本包通过 `@quajs/plugin-gallery/script-compiler` 导出装饰器元数据与编译降级规则。
 
 ```qs
 @UnlockGallery('cg/unit7-arrival')
@@ -92,8 +86,8 @@ Narrator: The gallery opens.
 
 ## 设置
 
-安装 `@quajs/plugin-settings` 后，画廊插件会注册供档案和场景投影使用的开发者设置与玩家设置。
+安装 `@quajs/plugin-settings` 后，`GALLERY_SETTINGS_SCOPE`（`'@quajs/plugin-gallery'`）会注册开发者设置项 `defaultProfileId`，不注册面向玩家的 UI 设置。
 
 ## 渲染器边界
 
-渲染器组件不决定解锁状态。它们接收 `GalleryProjection`，渲染已解锁/未解锁条目，并发出选择或筛选意图。在 Web/Vue/React/Svelte/Cocos 中，灯箱和详情浏览属于渲染器本地的临时状态，且只能使用投影后的条目字段。
+渲染器组件不决定解锁状态。它们接收 `GalleryProjection`，渲染已解锁/未解锁条目，并发出选择或筛选意图。在各平台渲染器与 QuaUI 界面中，大图预览（Lightbox）和详情浏览均为渲染器本地的临时交互状态，且只能读取投影后的条目字段。

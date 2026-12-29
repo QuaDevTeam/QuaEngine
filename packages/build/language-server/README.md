@@ -10,7 +10,7 @@ The server reuses `@quajs/script-compiler` document parsing so editor diagnostic
 - TypeScript semantic diagnostics, completions, hover, and go-to-definition through the TypeScript language service
 - decorator completions and hover from the same active decorator set used by the compiler
 - decorator argument completions from package-local `quajs.language` metadata
-- character completions from current-file speakers and `assets/characters/*`
+- character completions from profile JSON files (`assets/characters/characters.json`, `assets/characters/character-profiles.json`, `src/game/characters.json`) as well as current-file speakers and `assets/characters/*`
 - project/story diagnostics and completions from story declarations, including `@ChapterSelect` metadata used by the story tree
 
 Feature-specific completions should be contributed by the owning feature package instead of being hardcoded in the core compiler.
@@ -49,7 +49,7 @@ const highlighter = await createHighlighter({
 
 The editor sub-entry intentionally does not depend on Monaco or Shiki. It only publishes QuaScript language ids, file extensions, Monaco language configuration, Monaco Monarch rules, TextMate/Shiki grammar, and shared snippets. Full semantic tooling still comes from the LSP server or helper APIs exported by the root package.
 
-The root `analyzeQuaScript` helper returns `dialogueHighlights` alongside diagnostics. Each highlight contains a character label, its speaker range, and literal text ranges from the compiler AST. Ranges use zero-based line/column and UTF-16 offsets. Interpolation expressions and their delimiters are excluded; narration, comments and choices are not dialogue highlights. Hosts choose colors and convert ranges to their editor coordinate convention.
+The root `analyzeQuaScript` helper returns `dialogueHighlights` alongside diagnostics (and accepts `analyzeQuaScript(source, { authoring: true })` for fast authoring-time editor passes without full project checks). The root package also exports `lintQuaScript` (combining parser, style, virtual TypeScript, and story diagnostics), `formatQuaScriptDocumentEdits`, and `getQuaScriptCodeActions` for document formatting and quick fixes. Each highlight contains a character label, its speaker range, and literal text ranges from the compiler AST. Ranges use zero-based line/column and UTF-16 offsets. Interpolation expressions and their delimiters are excluded; narration, comments and choices are not dialogue highlights. Hosts choose colors and convert ranges to their editor coordinate convention.
 
 Long-lived hosts may pass `typescriptSession: new QuaScriptTypeScriptSession()` to analysis, completion, hover and definition helpers. This retains TypeScript library/dependency syntax trees across sequential requests within one project; it holds one active virtual document at a time. Dispose the session when replacing a workspace or invalidating its source index. Helpers without a supplied session dispose their temporary language service automatically. Analysis also reuses its parsed document when generating virtual TypeScript.
 

@@ -21,15 +21,18 @@ characters/alice/happy.png
 characters/alice/sprite.manifest.json
 ```
 
-磁盘上已存在的 `characters/<family>/sprite.manifest.json` 具有最高优先级。当该文件存在时，导入器仍会导出 PSD 图层，但不会生成新的清单将其覆盖。
+磁盘上已存在的 `assets/characters/<family>/sprite.manifest.json` 具有最高优先级。当该文件存在时，导入器仍会导出 PSD 图层，但不会生成新的清单将其覆盖。
 
 ## UI 皮肤
 
-将 UI 皮肤 PSD/PSB 源文件放在以下任一路径：
+UI 皮肤源文件同时支持 `.psd` 与 `.psb`，既可直接放在主题目录下，也可放在单控件子目录中并命名为 `source`、`skin`、`sprite` 或 `states`：
 
 ```text
+assets/ui/<theme>/<skin>.psd
 assets/ui/<theme>/<skin>.psb
+assets/ui/<theme>/<skin>/source.psd
 assets/ui/<theme>/<skin>/source.psb
+assets/ui/<theme>/<skin>/{skin,sprite,states}.{psd,psb}
 ```
 
 命名为 `default`、`hover`、`pressed`、`disabled` 和 `selected` 的可见图层会导出为对应的皮肤状态 PNG：
@@ -40,26 +43,19 @@ ui/default/button/hover.png
 ui/default/button/pressed.png
 ```
 
-在皮肤同级目录或主题根目录下显式添加 `ui-skin.json`：
+推荐每个主题维护一份 `assets/ui/<theme>/ui-skin.json`（也支持单控件级 `assets/ui/<theme>/<skin>/ui-skin.json`，按主题集中维护可将同一主题下的所有控件汇总生成为包内的 `ui/<theme>/ui-skin.manifest.json`）：
 
 ```text
-ui/default/button/ui-skin.json
-ui/default/ui-skin.json
+assets/ui/default/ui-skin.json
 ```
 
-示例：
+当 `assets/ui/<theme>/<skin>/` 下存在标准状态 PNG（`default.png` 或 `base.png`，以及 `hover.png`、`pressed.png`、`disabled.png`、`selected.png`）时，导入器会自动推断 `base` 与 `states`；`ui-skin.json` 中只需声明 `slice`（及可选的 `mode`、`fill`、`contentInsets` 或局部资源覆盖）：
 
 ```json
 {
   "family": "default",
   "skins": {
     "button": {
-      "base": { "asset": "button/default.png" },
-      "states": {
-        "hover": { "asset": "button/hover.png" },
-        "pressed": { "asset": "button/pressed.png" },
-        "disabled": { "asset": "button/disabled.png" }
-      },
       "slice": { "top": 4, "right": 4, "bottom": 4, "left": 4 },
       "mode": "sliced",
       "fill": true,
@@ -75,7 +71,7 @@ ui/default/ui-skin.json
 ui/<theme>/ui-skin.manifest.json
 ```
 
-`slice` 在设计上要求显式声明，导入器不会根据图像像素自动推断九宫格边距。磁盘上已存在的 `ui/<theme>/ui-skin.manifest.json` 优先级高于自动生成的输出。
+`slice` 在设计上要求显式声明，导入器不会根据图像像素自动推断九宫格边距。磁盘上已存在的 `assets/ui/<theme>/ui-skin.manifest.json` 优先级高于自动生成的输出。
 
 ## 运行时投影
 
@@ -103,10 +99,10 @@ view.ui.overlays = {
 }
 ```
 
-Web 渲染使用 `border-image` 搭配 `contentInsets` 内边距进行绘制。悬停（hover）、按下（pressed）、聚焦（focus）、禁用（disabled）和选中（selected）状态仅作为渲染器内的瞬态状态存在，绝不构成权威引擎状态。
+Web 渲染使用 CSS `border-image` 搭配 `contentInsets` 内边距绘制；Native wgpu 渲染器与共享场景渲染器（供 Cocos、Godot 与 Unity 共用的 `@quajs/renderer-scene`）则读取同一份 `ui-skin.manifest.json` 投影直接绘制九宫格几何切片并应用 `contentInsets`。悬停（hover）、按下（pressed）、聚焦（focus）、禁用（disabled）与选中（selected）仅作为渲染器本地的临时交互状态，不写入引擎游戏状态。
 
 ## PSD 支持边界
 
-首版导入器支持栅格图层、图层组、层级顺序、不透明度、偏移、混合模式和蒙版。文字图层、智能对象和调整图层应在导入前栅格化，或改用已导出的栅格图层表达。运行时图集九宫格以及对 Photoshop 全特性的逐像素复刻不在支持范围内。
+当前导入器支持栅格图层、图层组、层级顺序、不透明度、偏移、混合模式和蒙版。文字图层、智能对象和调整图层应在导入前栅格化，或改用已导出的栅格图层表达。运行时图集九宫格以及对 Photoshop 全特性的逐像素复刻不在支持范围内。
 
 所有生成的资源都必须继续走 Quack/QPK 打包流程，不得通过散装运行时资源推送下发生成的 PSD 立绘或 UI 皮肤。

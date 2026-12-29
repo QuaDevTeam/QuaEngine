@@ -20,7 +20,7 @@ pnpm install --frozen-lockfile
 pnpm --dir packages/quaui install --frozen-lockfile
 pnpm --dir packages/quaaudio install --frozen-lockfile
 pnpm --dir packages/qualix install --frozen-lockfile
-# Once per computer, for Native, Godot, Unity and Quack tests. Needs Python 3, CMake and a C++ compiler.
+# Once per machine for Native, Godot, Unity, and Quack tests (requires Rust/Cargo, Python 3, CMake, and a C++ compiler; QuaLix media tests also use FFmpeg 9):
 python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 
 pnpm run build
@@ -39,7 +39,7 @@ The following packages are maintained in their own repositories and linked here 
 
 ## Pull Request Checklist
 
-- **PR title** follows [Conventional Commits](https://www.conventionalcommits.org/) (enforced by CI), e.g. `feat(engine): ...`, `fix(create-qua-game): ...`, `docs(design): ...`.
+- **PR title** follows [Conventional Commits](https://www.conventionalcommits.org/) (enforced by CI), e.g. `feat(engine): ...`, `fix(create-qua-game): ...`, `docs(design): ...`, with no trailing period. PR checks also reject empty PR descriptions.
 - **Architecture boundaries** from [AGENTS.md](AGENTS.md) are respected (engine owns state, `@quajs/pipeline` is the sole bus, target cores stay mutually exclusive).
 - **Verification** commands you actually ran (and any untested target platforms) are listed clearly in the PR description.
 - **Docs & skills** are updated together for user-facing changes (edit `docs/content/` or package READMEs; never edit `docs/.generated/`).

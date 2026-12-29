@@ -187,8 +187,8 @@ await game.loadRuntimePackage(`https://packages.example.com/${index.event}`)
 
 Both hosts run the same bytecode by default. [`build.jsEngine`](../content/docs/en/platforms/godot.md#choose-the-javascript-engine) can select QuickJS instead.
 
-- **One VM crate.** [`quajs_scene_vm`](../../packages/platform/scene-runtime/native) gives both hosts one API over either engine, and one test suite runs on both. [`quajs_hermes`](../../packages/native/crates/quajs_hermes) holds the pin, SDK checks and linking that Native uses too.
-- **Frame budget.** Promise jobs run for up to 4 ms per frame, then continue in the next frame. This needs the job limit from the patched SDK.
+- **One VM crate.** [`quajs_scene_vm`](../../packages/platform/scene-runtime/native) gives both hosts one API over either engine, and one test suite runs on both. [`quajs_hermes`](../../packages/native/crates/quajs_hermes) holds the pin, SDK checks and linking that Native uses too. Published `@quajs/godot-host` and `@quajs/unity-host` archives stage `quajs_scene_vm`, `quajs_hermes`, and companion crates under `dist/runtime` (vendoring only the active build host's Hermes library slice at generation time), so generated projects compile standalone outside the monorepo.
+- **Frame budget.** Promise jobs run for up to 4 ms per frame, then continue in the next frame. `quajs_scene_vm` steps one job per turn on both engines—calling patched `drainMicrotasks(1)` on Hermes and `JS_ExecutePendingJob` on QuickJS—checking elapsed time between turns to enforce the 4 ms per-frame job budget.
 - **No time limits.** These hosts never interrupt JavaScript, so their bytecode has no break checks.
 - **Trust.** The program is trusted like the native library shipped next to it. Both hosts still refuse runtime QPKs.
 

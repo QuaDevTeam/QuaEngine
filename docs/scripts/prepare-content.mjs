@@ -37,6 +37,7 @@ const packages = [
   ['core/assets', 'assets', 'QuaAssets 资源系统', 'QuaAssets resource runtime', '字节级资源读取、QPK 资源包加载、增量补丁与平台适配器接口。', 'Byte-first asset loading, QPK bundles, patches, and platform storage/fetcher contracts.'],
   ['core/store', 'store', 'Store 状态与持久化', 'Store state and persistence', '响应式状态容器、快照、存档槽元数据与存储后端接口。', 'Reactive state container, snapshots, save slot metadata, and persistence backends.'],
   ['core/pipeline', 'pipeline', 'Pipeline 事件管线', 'Pipeline event bus', '逻辑层与渲染层之间的唯一事件总线、中间件与传输层接口。', 'Single event pipeline, middleware, transports, and wildcard listeners between logic and renderers.'],
+  ['game/character', 'character', '角色注册与立绘编排', 'Character profiles and staging', '角色档案注册、说话人样式、立绘位置与表情动作、动画预设与 QuaScript 装饰器参考。', 'Character profile registry, speaker styling, stage transforms, motion presets, and QuaScript decorators.'],
   ['plugins/story-graph', 'story-graph', '故事图与章节选择', 'Story graph and chapters', '章节、场景、路线节点、分支跳转与已读进度插件说明。', 'Chapters, scenes, route nodes, jump resolution, and read-progress tracking plugin.'],
   ['build/script-compiler', 'quascript', 'QuaScript 语法与编译器', 'QuaScript syntax and compiler', 'QuaScript 剧本语法、装饰器解析、嵌入式 TypeScript 与编译选项。', 'QuaScript syntax, decorator parsing, embedded TypeScript, and compiler options.'],
   ['build/quack', 'quack', 'Quack 打包参考', 'Quack bundler reference', '资源打包、平台目标解析、项目生成、嵌入导出与补丁命令说明。', 'QPK asset bundling, target resolvers, project generation, embedded exports, and patching.'],
@@ -64,7 +65,7 @@ const packages = [
   ['native', 'native-stack', 'Native 架构与移动端指南', 'Native runtime and mobile stack', 'Rust + wgpu + Hermes 原生运行时的架构、依赖与移动端接入说明。', 'Rust + wgpu + Hermes native stack architecture, dependencies, and mobile host notes.'],
   ['native/sdk', 'native-sdk', 'Native C ABI 1 开发套件', 'Native C ABI 1 SDK', '将 QuaEngine 原生运行时作为共享库嵌入外部宿主应用的 C ABI 1 接口。', 'C ABI 1 shared-library interface for embedding the native QuaEngine runtime in host apps.'],
   ['native/vscode', 'native-vscode', 'Native UI 编辑扩展', 'Native UI VS Code extension', '在 VS Code 中编辑 QuaUI TSX/QSS 文件的语法支持与调试工具。', 'VS Code extension for authoring QuaUI TSX and QSS files.'],
-  ['services/generative', 'generative', 'Generative ACP/MCP 生成服务', 'Generative ACP/MCP pipeline', '面向生成式 Runtime QPK 的 ACP + MCP 编排、内存验证、零源码 Host SDK 与版本迁移管线。', 'Standardized ACP + MCP orchestration, in-memory verification, zero-source Host SDK, and migration pipeline for generative Runtime QPKs.'],
+  ['services/generative', 'generative', '生成式 Runtime QPK 服务（ACP/MCP）', 'Generative ACP/MCP pipeline', '面向生成式 Runtime QPK 的 ACP + MCP 编排、内存验证、零源码 Host SDK 与版本迁移管线。', 'Standardized ACP + MCP orchestration, in-memory verification, zero-source Host SDK, and migration pipeline for generative Runtime QPKs.'],
 ];
 
 for (const [dir, slug, zhTitle, enTitle, zhDesc, enDesc] of packages) {
@@ -75,15 +76,17 @@ for (const [dir, slug, zhTitle, enTitle, zhDesc, enDesc] of packages) {
 const featurePlugins = [
   ['achievement', '成就插件', 'Achievement plugin', '成就目录、解锁状态、进度追踪、QuaScript 装饰器与渲染投影接口。', 'Achievement catalog, unlock state, progress tracking, QuaScript decorators, and render projection.'],
   ['animation', '动画插件', 'Animation plugin', '逻辑舞台数值轨道、关键帧时间轴、缓动曲线与 QuaScript 装饰器说明。', 'Logical-stage numeric tracks, keyframe timelines, easing curves, and QuaScript decorators.'],
-  ['audio', '音频插件', 'Audio plugin', '背景音乐、音效、语音轨、章节音频状态与 WebAudio / 宿主投影约定。', 'BGM, SFX, voice tracks, chapter audio intent, and WebAudio/host projection contracts.'],
+  ['audio', '音频插件', 'Audio plugin', '背景音乐、语音、音效、环境音、3D 方位与房间声学、实时音效及跨平台投影约定。', 'BGM, voice, SFX, ambient tracks, 3D spatial and room acoustics, live effects, and host projection contracts.'],
   ['background', '背景插件', 'Background plugin', '静图、视频、合成背景、转场动画与 CG 叠加层的配置与装饰器参考。', 'Static image, video, layered backgrounds, transitions, and CG overlays with decorators.'],
   ['backlog', '回看插件', 'Backlog plugin', '对白历史记录、语音重放、来源包追踪与回看列表投影接口。', 'Dialogue history records, voice replay, runtime package provenance, and backlog projections.'],
-  ['fonts', '字体插件', 'Fonts plugin', '从资源包按需注册字体面、字体族映射与跨平台回退策略说明。', 'Loading font faces from QPK assets, family mapping, and cross-target fallback rules.'],
+  ['fonts', '字体插件', 'Fonts plugin', 'QPK 字体按需注册、排版描述符、运行时包字体覆盖恢复与多平台渲染加载说明。', 'QPK font face registration, typography descriptors, runtime-package override stacks, and per-target font loading.'],
   ['gallery', '图库插件', 'Gallery plugin', 'CG / 场景解锁记录、分类筛选、鉴赏模式与持久化存储说明。', 'CG and scene unlock tracking, category filtering, gallery viewer intents, and persistence.'],
   ['inventory', '物品插件', 'Inventory plugin', '物品定义、增减数量、条件判定与 QuaScript 道具装饰器参考。', 'Item definitions, quantity mutations, conditions, and QuaScript inventory decorators.'],
-  ['settings', '设置插件', 'Settings plugin', '基于 Schema 的用户设置作用域、文字速度、音量与持久化同步接口。', 'Schema-driven settings scopes, text speed, audio volume controls, and persisted state.'],
+  ['live2d', 'Live2D 模型插件', 'Live2D model plugin', 'Live2D Cubism 模型实例、角色绑定、动作表情、口型同步与跨平台渲染投影接口。', 'Live2D Cubism model instances, character bindings, motions, expressions, lip sync, and renderer projections.'],
+  ['settings', '设置插件', 'Settings plugin', '基于 Schema 的开发者与玩家设置作用域、内置基础偏好（语言、文字速度、快进与帧率）及档案持久化桥接。', 'Schema-driven developer and player settings scopes, built-in preferences (locale, text speed, skip mode, frame rate), and profile persistence.'],
+  ['spine', 'Spine 骨骼插件', 'Spine skeleton plugin', 'Spine 2D 骨骼实例、角色绑定、多轨道动画混合、换肤与跨平台渲染投影接口。', 'Spine 2D skeleton instances, character bindings, multi-track animation mixing, skins, and renderer projections.'],
   ['sprite', '立绘与 UI 皮肤插件', 'Sprite and UI skin plugin', 'PSD 立绘差分、九宫格 UI 皮肤清单以及 Vite / Quack 构建管线集成。', 'PSD sprite layers, nine-slice UI skin manifests, and Vite/Quack build integration.'],
-  ['ui-surface', 'UI 表面与 QuaUI 插件', 'UI surface plugin', '逻辑层 QuaUI TSX/QSS 界面编译、响应式作用域投影、跨包 UiSlot 组合与 Fault Boundary。', 'Logic-layer QuaUI TSX/QSS surface compilation, reactive scope projections, cross-package UiSlot composition, and Fault Boundary.'],
+  ['ui-surface', 'QuaUI 界面插件', 'QuaUI surface plugin', '逻辑层 QuaUI TSX/QSS 界面编译、响应式作用域订阅、跨包 UiSlot 组合与故障隔离边界。', 'Logic-layer QuaUI TSX/QSS surface compilation, reactive scope subscriptions, cross-package UiSlot composition, and fault isolation.'],
 ];
 
 for (const [feature, zhTitle, enTitle, zhDesc, enDesc] of featurePlugins) {
@@ -114,9 +117,9 @@ const translatedDocsMeta = {
     'Layered background composition, track interpolation, and playback projections across engine and renderers.'
   ],
   'design/background-transitions': [
-    '背景转场', 'Background transitions',
-    '淡入淡出、遮罩与裁切等背景切换效果的逻辑坐标与生命周期约定。',
-    'Fade, wipe, and mask background transition contracts in logical stage coordinates.'
+    '背景过渡与转场着色器', 'Background transitions',
+    '背景替换的资源预备握手机制、可复用进退场数值轨道以及自定义 GLSL / WGSL 转场着色器规范。',
+    'Asset-prepared background handoff, reusable incoming/outgoing numeric tracks, and custom GLSL/WGSL transition shaders.'
   ],
   'design/cocos-integration-audit': [
     'Cocos 集成审查', 'Cocos integration audit',
@@ -160,8 +163,8 @@ const translatedDocsMeta = {
   ],
   'guides/psd-sprite-ui-skin': [
     'PSD 立绘与 UI 皮肤制作', 'PSD sprite and UI skin authoring',
-    'PSD 图层命名规范、九宫格切片导出以及立绘/皮肤清单校验步骤。',
-    'PSD layer naming rules, nine-slice export, and sprite/UI skin manifest validation steps.'
+    'PSD/PSB 图层命名约定、九宫格皮肤配置、立绘与皮肤清单生成及 view.plugins.ui 运行时主题投影。',
+    'PSD/PSB layer naming conventions, nine-slice skin configuration, manifest generation, and view.plugins.ui runtime theme projection.'
   ],
   'security/web-security': [
     'Web 安全指南', 'Web security guide',

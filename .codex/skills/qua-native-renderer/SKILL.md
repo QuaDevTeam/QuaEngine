@@ -5,7 +5,7 @@ description: Use, implement, or review QuaEngine native renderer work under pack
 
 # Qua Native Renderer
 
-Godot is an independent target, documented in [qua-godot-renderer](../qua-godot-renderer/SKILL.md). Its GDExtension host and shared scene projection runtime must not import this wgpu target's bootstrap, capability metadata or adapters. Shared isolation validation must cover all four families symmetrically.
+Godot is an independent target, documented in [qua-godot-renderer](../qua-godot-renderer/SKILL.md). Its GDExtension host and shared scene projection runtime must not import this wgpu target's bootstrap, capability metadata or adapters. Shared isolation validation must cover all five families (`web`, `cocos`, `native`, `godot`, `unity`) symmetrically.
 
 Use this skill for `packages/native/*`, Rust native runtime/renderer crates, native host contracts, native asset/store adapters, QUI/QSS native authoring, and native packaging.
 
@@ -14,7 +14,7 @@ application. Standalone storage belongs to the signed game VM and uses the app's
 private data directory. Keep atomic slot commits and the isolated runtime-package
 VMs when changing this integration.
 
-The shared TSX/QSS renderer lives in the `packages/quaui` submodule. Read its `AGENTS.md` for the CSS subset, surface types, and cross-platform drawing boundaries. Wgpu consumes the submodule's Rust crate. Engine pipeline, asset leases, QPK compatibility and native GPU commands belong in QuaEngine. In a fresh checkout, run `pnpm install --frozen-lockfile` followed by `pnpm --dir packages/quaui install --frozen-lockfile` before parallel build and typecheck tasks. This installs the submodule's independent lockfile once. Build the QuaUI workspace package before testing a consumer directly.
+The shared TSX/QSS renderer lives in the `packages/quaui` submodule. Read its `AGENTS.md` for the CSS subset, surface types, and cross-platform drawing boundaries. Wgpu consumes the submodule's Rust crate. Engine pipeline, asset leases, QPK compatibility and native GPU commands belong in QuaEngine. In a fresh checkout, run `pnpm install --frozen-lockfile` followed by `pnpm --dir packages/quaui install --frozen-lockfile`, `pnpm --dir packages/quaaudio install --frozen-lockfile`, and `pnpm --dir packages/qualix install --frozen-lockfile` before parallel build and typecheck tasks. This installs each submodule's independent lockfile once. Build the QuaUI workspace package before testing a consumer directly.
 
 ## JavaScript engine
 

@@ -62,41 +62,21 @@ Hooks expose readonly projections and renderer intent actions only.
 </QuaRenderer>
 ```
 
-Use `childrenPlane="scene" | "subject" | "plane" | "safe"` when a child must mount into a specific stage plane.
+Use `childrenPlane="scene" | "subject" | "stage" | "safe" | "overlay" | "screen"` when a child must mount into a specific stage plane.
 
 ## Feature Plugin Subentries
 
 React feature subentries are thin wrappers over `@quajs/renderer-web/plugins/*`. They rename plugin ids to `@quajs/renderer-react/<feature>` and re-export Web projection model helpers.
 
-Available entries:
+Available subentries under `@quajs/renderer-react`:
 
-- `@quajs/renderer-react/plugins/achievement`
-- `@quajs/renderer-react/plugins/audio`
-- `@quajs/renderer-react/plugins/background`
-- `@quajs/renderer-react/plugins/backlog`
-- `@quajs/renderer-react/plugins/character`
-- `@quajs/renderer-react/plugins/choices`
-- `@quajs/renderer-react/plugins/core`
-- `@quajs/renderer-react/plugins/dialogue`
-- `@quajs/renderer-react/plugins/effects`
-- `@quajs/renderer-react/plugins/fonts`
-- `@quajs/renderer-react/plugins/gallery`
-- `@quajs/renderer-react/plugins/input`
-- `@quajs/renderer-react/plugins/shared`
-- `@quajs/renderer-react/plugins/preset`
-- `@quajs/renderer-react/plugins/scene`
-- `@quajs/renderer-react/plugins/settings`
-- `@quajs/renderer-react/plugins/sprite`
-- `@quajs/renderer-react/plugins/ui`
-- `@quajs/renderer-react/save-preview`
-
-`plugins/shared` and `save-preview` re-export the shared Web helper APIs under the React package name. The DOM host already installs Web save-preview capture automatically.
+- `./plugins/core`, `./plugins/shared`, `./plugins/preset`: plugin contracts, re-exported Web helper APIs, and the visual-novel preset (`input`, `fonts`, `background`, `sprite`, `character`, `effects`, `dialogue`, `choices`, `audio`, `scene`, `ui`, `settings`, `backlog`, `gallery`, `achievement`).
+- `./plugins/<feature>`: `achievement`, `asset-loading`, `audio`, `background`, `backlog`, `character`, `choices`, `dialogue`, `effects`, `embed`, `fonts`, `gallery`, `input`, `live2d`, `scene`, `settings`, `spine`, `sprite`, `ui`.
+- `./save-preview`: re-exports the shared Web save-slot preview cache and data-source types under the React package name (the DOM host installs Web save-preview capture automatically).
 
 ## Preset Order
 
-`createVisualNovelRendererPlugins()` composes the same feature order as Vue and Web:
-
-`input`, `fonts`, `background`, `sprite`, `character`, `effects`, `dialogue`, `choices`, `audio`, `scene`, `ui`, `settings`, `backlog`, `gallery`, `achievement`.
+`createVisualNovelRendererPlugins()` composes the visual-novel preset in the feature order listed above (matching Vue and Web).
 
 Disable input with:
 

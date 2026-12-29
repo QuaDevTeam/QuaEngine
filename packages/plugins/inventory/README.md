@@ -26,7 +26,7 @@ If `@quajs/plugin-settings` is installed, the inventory plugin registers a devel
 - Item and category definitions live in plugin runtime state.
 - Player item quantities live in `QuaStore` profile snapshots using `@quajs/plugin-inventory:profile:<profileId>`.
 - Profile inventory is independent from story save/load/rollback, matching gallery and achievement profile semantics.
-- If a saved profile cannot be read, the plugin reports it, retries, and does not save until it loads or `resetProfile()` is called.
+- If a saved profile cannot be read, the plugin reports the error, retries loading, and blocks writes until the profile loads or `resetProfile()` is called.
 - Runtime package unload removes definitions/categories owned by or dependent on the package but keeps profile records. Definitions stay registered while the package is disabled or dormant, and are replaced when it is upgraded.
 - An item or category id has one owner, because quantities are saved under the item id. A package that registers an id owned by the host or another package gets an error, and nothing in that call is registered. The host may redefine any id.
 - Missing definitions are kept in profile data and appear in projections as `available: false`.
@@ -64,6 +64,7 @@ Runtime package provenance is inherited when definitions are registered during p
 
 ```ts
 await inventory.grantItem('old-key')
+// Assuming 'coin' and 'potion' are also registered:
 await inventory.grantItem('coin', 3, { source: 'quest:opening' })
 await inventory.consumeItem('coin', 1)
 await inventory.setItemQuantity('potion', 2)
@@ -106,11 +107,11 @@ Narrator: Your purse is empty.
 
 Decorator mappings:
 
-| Decorator                                               | Runtime helper                       |
-| ------------------------------------------------------- | ------------------------------------ |
-| `@GrantInventoryItem(itemId, options?)`                 | `grantInventoryItemWithEngine`       |
-| `@ConsumeInventoryItem(itemId, options?)`               | `consumeInventoryItemWithEngine`     |
-| `@SetInventoryItemQuantity(itemId, quantity, options?)` | `setInventoryItemQuantityWithEngine` |
+| Decorator                                                | Runtime helper                       |
+| -------------------------------------------------------- | ------------------------------------ |
+| `@GrantInventoryItem(itemId, quantityOrOptions?)`        | `grantInventoryItemWithEngine`       |
+| `@ConsumeInventoryItem(itemId, quantityOrOptions?)`      | `consumeInventoryItemWithEngine`     |
+| `@SetInventoryItemQuantity(itemId, quantity, options?)`  | `setInventoryItemQuantityWithEngine` |
 
 ## Pipeline Events
 

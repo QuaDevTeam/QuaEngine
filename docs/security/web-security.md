@@ -18,8 +18,8 @@ Signing requires a config declaring `runtimePackage` identity, compatibility and
 actual asset/module entries; see [Runtime QPK configuration](../../packages/build/quack/README.md#runtime-qpk-configuration). Plain static bundle metadata is insufficient.
 
 ```bash
-quack bundle assets --config ./quack.runtime.config.js --output ./dist/runtime.qpk --format qpk --sign-key ./keys/runtime-private.pem --sign-key-id release-2026-01
-quack verify ./dist/runtime.qpk --public-key ./keys/runtime-public.pem --require-signature --key-id release-2026-01
+quack bundle ./runtime/chapter-2 --config ./quack.runtime.config.js --output ./dist/runtime.chapter-2.qpk --format qpk --sign-key ./keys/runtime-private.pem --sign-key-id release-2026-01
+quack verify ./dist/runtime.chapter-2.qpk --public-key ./keys/runtime-public.pem --require-signature --key-id release-2026-01
 ```
 
 `quack verify` checks unsafe paths, duplicate paths, manifest bounds, asset and variant hashes, manifest `merkleRoot`, runtime integrity metadata, signature algorithm, keyId, and ECDSA signature validity.

@@ -12,7 +12,7 @@ order: 3
 
 ## 显示一个角色
 
-下面的资源路径必须存在于项目资源包中，且编译器配置已启用角色装饰器。
+安装 `@quajs/character` 后，即可在 `.qs` 中直接使用 `@ShowCharacter`、`@SetExpression` 等角色装饰器；配套的立绘或动画运行时插件仍需在引擎启动时通过 `engine.use(...)` 注册。下面示例中的 `'alice/base.svg'` 对应项目里的 `assets/characters/alice/base.svg`（顶层 `characters/` 目录名在资源键中会自动省去）：
 
 ```qs
 @ShowCharacter('Alice', {
@@ -35,4 +35,4 @@ Sprite manifest 可以组织基础立绘、表情差分、图层与 UI 皮肤。
 
 角色的位置和显隐状态完全来自引擎投影。由动态资源包提供的表情、头像和立绘，必须保留来源包信息，恢复存档或回放语音时引擎才能提前加载对应的 QPK。不要把只挂在某个 DOM 元素上的临时样式当成角色的真实状态。
 
-TypeScript 完整类型见 [`@quajs/character` 源码](https://github.com/QuaDevTeam/QuaEngine/blob/main/packages/game/character/src/index.ts)，渲染接线见 [Web](/docs/reference/renderer-web) 或 [Vue](/docs/reference/renderer-vue)。
+TypeScript 完整类型与公开 API 见[角色与对白运行时](/docs/reference/character)及 [`@quajs/character` 源码](https://github.com/QuaDevTeam/QuaEngine/blob/main/packages/game/character/src/index.ts)，渲染接线见 [Web](/docs/reference/renderer-web) 或 [Vue](/docs/reference/renderer-vue)。

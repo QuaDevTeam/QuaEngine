@@ -1,6 +1,6 @@
-# QuaScript VSCode 扩展
+# QuaScript VS Code 扩展
 
-面向 QuaScript `.qs` 文件的 VSCode 扩展包。
+面向 QuaScript `.qs` 文件的 VS Code 扩展包。
 
 Visual Studio Marketplace 扩展 ID：`quajs.quascript`。
 
@@ -10,14 +10,14 @@ Visual Studio Marketplace 扩展 ID：`quajs.quascript`。
 - 覆盖对话、选项、装饰器、TypeScript 脚本块以及 `${...}` TypeScript 表达式的 TextMate 语法高亮
 - QuaScript 代码片段
 - 内置 LSP 客户端与语言服务器，提供 Lint 诊断、格式化、代码补全、悬停提示、跳转定义与快速修复
-- 剧情树与剧情图查看，包括由 `@ChapterSelect` 标记的可选章节节点
-- QPK 资源包与运行时资源包浏览
+- 五个 QuaEngine 项目检查视图：**Story Tree**（含由 `@ChapterSelect` 标记的可选章节节点）、**QPK Explorer**、**Asset Lineage**、**Story Point Inspector** 与 **Package Health**
+- 项目检查与工作区命令，支持刷新项目分析、跳转剧情节点、检查 QPK 资源包与资源血缘、执行 `QuaScript: Fix All Auto-fixable Problems` 以及执行 `QuaScript: Restart Language Server`
 
 独立 `.qs` 文件采用 TypeScript 优先设计：在 `<script lang="ts">` 中编写导入与类型定义，在 `<script setup lang="ts">` 中编写工厂函数局部绑定。
 
 装饰器参数补全由已安装的 Qua 功能包通过 `package.json#quajs.language` 提供，由各个功能包自行维护对应的资源路径和参数候选值。
 
-安装对应功能包或显式配置映射后，当前可用的包自有装饰器元数据覆盖剧情图、章节选择、背景、动画、音频、回看、画廊、成就、背包、角色及角色动画装饰器。
+安装对应功能包或显式配置映射后，当前可用的包自有装饰器元数据覆盖剧情图、章节选择、背景、动画、音频、回看、画廊、成就、背包、UI 表面（ui-surface）、Live2D（live2d）、Spine（spine）、角色及角色动画装饰器。
 
 ## Lint 检查与格式化
 
@@ -98,7 +98,7 @@ QuaScript 工具链按优先级从以下首个命中的配置源读取设置：
 }
 ```
 
-同样的配置项也可以在 VS Code 设置中通过 `quascript.decorators.*`、`quascript.lint.*`、`quascript.format.*` 和 `quascript.files.*` 进行调整。
+同样的配置项也可以在 VS Code 设置中通过 `quascript.decorators.*`、`quascript.lint.*`、`quascript.format.*` 和 `quascript.files.*` 进行调整。未显式配置时，`quascript.files.include` 默认值为 `["**/*.qs"]`（上例中收窄为 `["src/**/*.qs"]`）。
 
 ## 打包
 

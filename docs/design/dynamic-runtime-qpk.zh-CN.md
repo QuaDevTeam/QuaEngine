@@ -2,7 +2,7 @@
 
 本文档定义了 QuaEngine 中 AI 生成增量内容的开发规范。运行时内容以 Quack 构建的已签名 QPK 资源包形式分发，由 QuaAssets 挂载，并由引擎通过 `RuntimeContentManager` 激活。
 
-激活流程依赖当前活动目标注入的运行时加载器与信任策略。[Godot 目标](../content/docs/platforms/godot.md)目前仅接受构建期静态 QPK 资源包，拒绝动态 Runtime QPK 和可执行模块。引擎 API 可用本身并不意味着每个宿主都启用了动态加载。
+激活流程依赖当前活动目标注入的运行时加载器与信任策略。[Godot](../content/docs/platforms/godot.md) 与 [Unity](../content/docs/platforms/unity.md) 目标目前仅接受构建期静态 QPK 资源包，拒绝动态 Runtime QPK 和可执行模块。引擎 API 可用本身并不意味着每个宿主都启用了动态加载。
 
 ## 目标
 
@@ -15,7 +15,7 @@
 ## 术语
 
 - **Runtime Package（运行时资源包）**：包含 `manifest.runtimePackage` 的动态 QPK 资源包。其内容可包括资源、编译后的 QuaScript 模块、场景模块、引擎/渲染器/编译器插件模块、剧情图增量（story graph delta）以及状态库迁移。
-- **Bundle（资源包单元）**：QuaAssets 的挂载单位。Runtime QPK 以并列（side-by-side）方式作为独立 bundle 挂载，除非显式请求强制替换，否则不会对已有 bundle 执行补丁更新。
+- **Bundle（资源包单元）**：QuaAssets 的挂载单位。Runtime QPK 以并列（side-by-side）方式作为独立 bundle 挂载；除非显式请求强制替换，否则不会覆盖已挂载的 bundle。
 - **内容来源（Content provenance）**：`contentPackageId` 记录创建某个剧情点或投影的主资源包；`requiredRuntimePackages` 记录安全恢复或维持该投影所需的全部资源包。
 - **视图投影（View projection）**：引擎持有的渲染相关状态，例如角色、背景、选项、特效、UI 浮层、动画和插件投影。
 
@@ -35,11 +35,16 @@ Runtime QPK 采用追加式并列挂载。旧的补丁（patch）流程仅用于
 `manifest.runtimePackage` 是激活流程的权威来源：
 
 - `id`、`version`，以及可选的 `sequence`、`priority` 和 `dependencies`
+- `compatibility`（`minGameVersion`、`maxGameVersion` 及语义化版本约束）、`contentMode`（`'additive'` 或 `'override'`）与 `activationMode`（`'eager'` 或 `'on-demand'`）
+- `localePack`：当 QPK 为面向基础包的多语言叠加包时声明语言包元数据
 - `scripts[]`：编译后的 QuaScript 模块
 - `scenes[]`：由 `RuntimeContentManager` 注册的场景模块
 - `plugins[]`：引擎、渲染器或编译器插件模块
+- `uiSurfaces[]`：编译后的 QuaUI TSX/QSS 界面表面定义与插槽（Slot）贡献
 - `storyGraphDeltas[]`：图、节点、边、叙事线、路线及时间轴增量
 - `storeMigrations[]`：幂等的运行时状态/结构默认值迁移
+- `disables[]` 与 `enables[]`：只追加的可逆目标禁用/恢复指令
+- `contract`（供下游依赖包与生成式上下文读取的公开 `.d.ts` 接口契约）、`sourceSnapshotAssetName`（内嵌 `data/<pkg>/source-snapshot.json`）与 `migrationLineage`（前置版本及摘要谱系元数据）
 - `integrity` 和 `signature`：用于生产环境信任策略校验
 
 动态 QuaScript 模块必须使用稳定的 ID。不要为运行时内容生成随机步骤 UUID。编译器根据模块 ID 与该步骤自身的源码（或其 `@LineId`）生成步骤 ID：`qs:<moduleId>:<hash>`，其中不包含包版本和步骤位置。因此新版本可以新增、移动或删除其他步骤，存档、回退和已读进度仍能找到保留下来的步骤。修改过的台词会得到新的 ID，除非它从发布起就带有 `@LineId`；事后再添加同样会改变 ID。内容完全相同的步骤按顺序编号（`:2`、`:3`）。如果正在运行的版本已没有存档所在的步骤，恢复操作会明确报错。
@@ -72,15 +77,17 @@ Provider 记录和持久化 bundle 记录必须遵循同一套排序规则。开
 
 `RuntimeContentManager` 在 `@quajs/engine` 中负责 Runtime QPK 的生命周期管理：
 
-- `loadRuntimePackage(source, options)`
-- `activateRuntimePackage(packageId)`
-- `unloadRuntimePackage(packageId, options)`
-- `getRuntimePackages()`
+- `loadRuntimePackage(source, options)` 与 `loadRuntimePackageFromBytes(bytes, bundleName?, options?)`
+- `activateRuntimePackage(packageId)` 与 `upgradeRuntimePackage(packageId, nextSource, options?)`
+- `wakeRuntimePackage(packageId)` 与 `evictDormantPackages(options?)`：在四级驻留层级（`indexed`、`dormant`、`loaded`、`active`）之间流转，并与可用性状态（`disabled`、`incompatible-suspended`）正交维护
+- `unloadRuntimePackage(packageId, options)` 与 `getRuntimePackages()`
+- `ensureRuntimePackages(packageIds)` 与 `ensureLocalePacks(locale, options?)`
+- `disableRuntimeTarget(directive, options?)` 与 `enableRuntimeTarget(directive, options?)`
+- `quarantineRuntimePackage(packageId, phase, error, metadata?)` 与 `recoverFromFaultedPackage(packageId)`
 - `registerScriptModule(record)`
 - `runScriptModule(moduleId, scope?)`
 - `runScriptModuleFrom(moduleId, { nodeId?, labelId?, entryId?, stepId?, packageId?, scope? })`
 - 基于 `runtimePackage.scenes[]` 激活运行时场景工厂
-- `ensureRuntimePackages(packageIds)`
 
 引擎核心保持平台中立。JS 字节加载和 `import()` 通过注入的运行时模块加载器提供。引擎核心不得使用 `Blob`、object URL、DOM API 或浏览器全局变量。
 
@@ -206,11 +213,11 @@ Runtime QPK 只能通过声明式、幂等的迁移变更状态。
 
 ## 资源包版本与导入
 
-QuaAssets 以名称、bundle 版本和构建号标识 bundle，绝不会用不同的字节覆盖已存储的 bundle。`buildRuntimePackageBuffer` 根据包内容推导 `buildNumber`，因此新版本无需额外选项即可与运行中的旧版本并存挂载。仅当发布流程自行分配版本时，才需要传入 `bundleVersion` 或 `buildNumber`。
+QuaAssets 以名称、bundle 版本和构建号标识 bundle，绝不会用不同的字节覆盖已存储的 bundle。`buildRuntimePackageBuffer` 根据包内容推导 `buildNumber`，因此新版本无需额外选项即可与运行中的旧版本并存挂载；切勿在不同版本间硬编码同一个 `buildNumber`。仅当发布流程自行分配版本时，才需要传入 `bundleVersion` 或 `buildNumber`。升级过程中移除已退役的旧 bundle 版本时，必须保留当前活跃替换包及其状态与资源路由；回滚（`promotePrevious: true`）时，仅提升同一逻辑 bundle 的已缓存版本。
 
 QPK 压缩仅作用于清单，采用 Node 与浏览器都能读取的 `.lzma` 格式。Cocos、Godot、Unity 与 Native 没有解码器，因此这些目标的构建不压缩清单。
 
-包内文件之间的相对导入可以省略扩展名，Quack 会将其指向实际产出的文件。编译后的 `.qs` 文件会导入 `@quajs/character`，因此运行它们的宿主必须共享该模块以及 `@quajs/engine`。同一个已挂载资源包的各入口模块，共用其所导入文件的同一个实例。
+包内文件之间的相对导入可以省略扩展名，Quack 会将其指向实际产出的文件。编译后的 `.qs` 文件会导入 `@quajs/character`，因此运行它们的宿主必须共享该模块以及 `@quajs/engine`。同一个已挂载资源包的各入口模块，共用其所导入文件的同一个实例。面向 Native 目标构建时，Quack 默认将 Runtime QPK 与语言包中的脚本编译为 Hermes 字节码（`.hbc`，即 `hermesAot`），供内嵌 Hermes 运行时直接执行预编译字节码。
 
 QuaScript 入口以其在 `scripts/` 下的路径标识，默认 ID 包含文件夹名。语言包沿用基础包的步骤 ID；语言包可以重复请求，并在基础包升级后继续生效。
 
@@ -237,14 +244,14 @@ QuaScript 入口以其在 `scripts/` 下的路径标识，默认 ID 包含文件
 
 ## 生成式 Runtime QPK 扩展
 
-QuaEngine 将 Runtime QPK 扩展为支持“千人千面”生成式玩法体验的完整载体，同时严格保持渲染层无状态与 `@quajs/pipeline` 单一事件总线边界：
+QuaEngine 将 Runtime QPK 扩展为面向每位玩家的个性化生成式玩法载体，同时严格保持渲染层无状态与 `@quajs/pipeline` 单一事件总线边界：
 
 - **全局统一签名标准（`ecdsa-p384-sha384`）**：所有签名 Runtime QPK 统一采用 NIST P-384（`secp384r1`）+ SHA-384 与 96 字节 IEEE P1363 base64url 签名（`QUA_RUNTIME_SIGNATURE_ALGORITHM = 'ecdsa-p384-sha384'`）。`@quajs/quack`、`@quajs/security-web`、`@quajs/engine-native` 与 Rust `quajs_native_runtime` 均拒绝旧版 P-256 与 Ed25519 签名。
 - **基于信任等级的执行路由（默认不做硬执行时间强杀）**：通过 P-384 验签的可信包/本机设备签名包直接在宿主常驻 JS 引擎（`executionMode: 'direct'`）执行，零 JSON 序列化开销，并通过零拷贝能力门面约束副作用上限（`allowSaveMutations`、`allowDisableTargets`、`maxActiveOverlays`、`maxActiveTimers`、`maxEventListeners`、`maxScopeBytes`）；仅不可信/UGC 包路由至 `executionMode: 'sandboxed'`。Native 默认 `maxExecutionTimeMs: 0`（无硬超时）。
 - **完整 QuaUI TSX + QSS 动态界面（`@quajs/plugin-ui-surface`）**：动态包可声明 `uiSurfaces[]`，TSX 中的回调（如 `onClick={() => ...}`）在逻辑层经 `createQuiActions()` 降级为纯 JSON `{ event: 'ui/intent', action: 'cb.<scope>.<nodeId>.<slot>' }`，表面键采用无冒号斜杠格式 `runtime/<packageId>/<surfaceId>`。跨包界面组合通过 `<UiSlot id/name="..." />` 实现，自动合并 `requiredRuntimePackages` 溯源并提供逐贡献者的 Fault Boundary。
 - **一等自定义 Save / Load / Rewind 生命周期钩子（常规开发与动态包通用）**：支持通过 `EngineConfig.lifecycle`、`engine.registerLifecycleHooks(...)`、`Scene.rollbackPolicy`/`onRollback`/`onBeforeSave`/`onAfterSave`/`onBeforeLoad`/`onRestore`、`EnginePlugin` 钩子及按 Scope 定义的 `lifecycle` 定制回退与存读档策略；玩家主权原则保证 `loadFromSlot(..., { force: true })` 始终可强制覆盖动态包发起的 `block`。
 - **增量可逆禁用（`disable ≠ unload`）与四层 Fault Boundary**：支持通过 `disables[]` / `enables[]` 可逆禁用过往包、脚本、场景、插件、UI 表面、Slot 贡献或剧情节点，保留历史与存档兼容性；渲染/回调/定时器/API 等运行期异常会自动隔离故障包（`quarantineRuntimePackage`、`RUNTIME_PACKAGE_FAULT`）而不击穿游戏本体。
-- **海量包性能与本体升级迁移**：`QuaAssets` 提供 O(1) `AssetRoutingIndex` 与缓存优先加载；`RuntimeContentManager` 支持 4 级驻留态（`dormant`/`active`/`disabled`/`incompatible-suspended`）、按需唤醒（`activationMode: 'on-demand'`、`wakeRuntimePackage`、`evictDormantPackages`）、`compatibilityShims` 以及保留玩家作用域数据的原子同 ID 升级 `upgradeRuntimePackage`。
+- **海量包性能与本体升级迁移**：`QuaAssets` 提供 O(1) `AssetRoutingIndex` 与缓存优先加载；`RuntimeContentManager` 将四级驻留层级（`indexed` / `dormant` / `loaded` / `active`）与可用性状态（`disabled` / `incompatible-suspended`）分别维护，配合按需唤醒（`activationMode: 'on-demand'`、`wakeRuntimePackage`、`evictDormantPackages`）、`compatibilityShims` 以及保留玩家作用域数据的原子同 ID 升级 `upgradeRuntimePackage`。
 - **标准化 ACP + MCP 生成与迁移管线（`@quajs/generative`）**：不自研私有 Agent Harness，基于标准 ACP JSON-RPC 2.0 + QuaEngine MCP Server（`qua_inspect_context`、`qua_validate_draft`、`qua_generate_asset`、`qua_finalize_package`）；玩家侧零源码披露依赖构建期 `.d.ts` 专用 `host-sdk.json`（`buildHostSdkArtifact`）与受限 `fs/*` 沙盒门卫；提供 5 阶段内存 Dry-Run（含 wgpu 投影校验）、双模式 P-384 签名与拓扑 DAG 迁移（`migratePackageGraph` 先迁 `A@1->2` 再向 `B@1->2` 注入更新后的 `contract.d.ts`）。
 
 ## 审查清单

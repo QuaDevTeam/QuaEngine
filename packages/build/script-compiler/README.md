@@ -62,6 +62,21 @@ function scene1() {
 }
 ```
 
+### Choices and Branching
+
+```qs
+- Visit the harbor -> harbor if scope.hasTicket
+- Stay at the station -> station
+
+@Choice('Inspect the locked gate', node('gate'), {
+  id: 'inspect-gate',
+  disabled: !scope.hasKey,
+  disabledReason: 'Requires the brass key',
+})
+```
+
+Choice lines use `- Option -> target` with an optional `if <condition>` guard, or omit `-> target` to record the selection and continue to the next step. `@Choice(text, target?, options?)` accepts structured options such as `id`, `disabled`, `disabledReason`, `thumbnail`, and typed targets (`node(...)`, `label(...)`, `scene(...)`, `script(...)`, `packageNode(...)`).
+
 ### Standalone `.qs` Files
 
 ```qs
@@ -89,7 +104,7 @@ dialogue(intro)
 dialogue(intro, { playerName: 'Hero' })
 ```
 
-Standalone `.qs` compilation targets TypeScript, not JavaScript. The generated factory is typed as `GameStep[]`; if the module script exports `interface Scope` or `type Scope`, that type is used for the `scope` parameter. QuaScript expressions are normal TypeScript expressions, so standalone files should reference scope values explicitly, for example `scope.playerName`.
+Standalone `.qs` compilation targets TypeScript, not JavaScript. The generated factory is typed as `GameStep[]`; if the module script exports `interface Scope` or `type Scope`, that type is used for the `scope` parameter. QuaScript expressions are normal TypeScript expressions: read external inputs through `scope` (for example `scope.playerName`), while local bindings declared in `<script setup>` (such as `displayName` above) can be referenced directly.
 
 ### Decorator Resolution
 
@@ -148,12 +163,14 @@ export default defineConfig({
 qua-script compile scene1.qs
 qua-script compile scene1.ts
 
-# Specify output file
+# Specify output file or explicit decorator mappings
 qua-script compile -i scene1.ts -o scene1.compiled.ts
 qua-script compile scene1.qs --no-auto-collect-decorators
+qua-script compile scene1.qs --decorator-mappings '{"CustomAction":{"function":"runCustomAction","module":"./actions"}}'
 
-# Generate a TypeScript arbitrary-extension declaration
+# Generate a TypeScript arbitrary-extension declaration (.d.qs.ts), or emit declarations only
 qua-script compile scene1.qs --declaration
+qua-script compile scene1.qs --declaration-only
 
 # Lint and format QuaScript files
 qua-script lint "src/**/*.qs"
@@ -162,6 +179,8 @@ qua-script lint "src/**/*.qs" --fix
 qua-script format "src/**/*.qs" --check
 qua-script format "src/**/*.qs" --write
 ```
+
+`--declaration` emits a `.d.qs.ts` declaration file alongside each `.qs` module (compatible with TypeScript `allowArbitraryExtensions`), while `--declaration-only` writes `.d.qs.ts` files without emitting compiled runtime code. `--decorator-mappings <json>` merges inline JSON decorator mappings on top of project configuration.
 
 `qua-script lint` always runs parser/document and style lint. When `@quajs/language-server` is resolvable from the current project it also runs virtual TypeScript diagnostics and project/story diagnostics. If the language server cannot be loaded, the CLI prints a warning and falls back to parser/style lint only instead of silently omitting project diagnostics.
 
@@ -199,7 +218,7 @@ QuaScript tooling reads configuration from `quascript.config.json`, `qua.config.
 }
 ```
 
-`decorators.autoCollect` and `decorators.mappings` are shared by the CLI, Vite compilation, language server, and VS Code extension so editor semantics stay aligned with build-time compilation.
+`decorators.autoCollect` and `decorators.mappings` are shared by the CLI, Vite compilation, language server, and VS Code extension so editor semantics stay aligned with build-time compilation. When `files.include` is omitted, it defaults to `["**/*.qs"]` (narrowed to `["src/**/*.qs"]` in the example above).
 
 ### Programmatic Usage
 
@@ -238,7 +257,7 @@ function part1() {
 }
 ```
 
-**Output:**
+**Output (with `moduleId: 'scenes/part1.ts'`):**
 
 ```typescript
 import { speakWithEngine, spriteWithEngine } from '@quajs/character'
@@ -248,7 +267,7 @@ function part1() {
   const time = 'minutes ago'
   dialogue([
     {
-      uuid: '550e8400-e29b-41d4-a716-446655440000',
+      uuid: 'qs:scenes/part1.ts:8f3a1c92',
       run: async (ctx) => {
         await configureAudioChapterWithEngine(ctx.engine, 'chapter-1', { voiceMap: { 'chapter-1:1': 'voice/page.wav' } })
         await playVoiceWithEngine(ctx.engine, 'voice/page.wav', { lineId: 'chapter-1:1', chapterId: 'chapter-1', characterId: 'Jack' })
@@ -256,13 +275,13 @@ function part1() {
       }
     },
     {
-      uuid: '550e8400-e29b-41d4-a716-446655440001',
+      uuid: 'qs:scenes/part1.ts:4b7e2d10',
       run: async (ctx) => {
         await speakWithEngine(ctx.engine, 'John', 'That\'s not what we talked about before.')
       }
     },
     {
-      uuid: '550e8400-e29b-41d4-a716-446655440002',
+      uuid: 'qs:scenes/part1.ts:c5190e4a',
       run: async (ctx) => {
         await spriteWithEngine(ctx.engine, 'Jack', 'xx.png')
         await speakWithEngine(ctx.engine, 'Jack', `Yes, but I said it ${time}.`)
@@ -284,6 +303,22 @@ Decorators are discovered from package metadata and package-local compiler suben
 
 | Decorator                                                                              | Function                              | Module                       |
 | -------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------- |
+| `@GotoScene(target, options?)`                                                         | `gotoScene`                           | `@quajs/engine`              |
+| `@PushScene(target, options?)`                                                         | `pushScene`                           | `@quajs/engine`              |
+| `@PopScene()`                                                                          | `popScene`                            | `@quajs/engine`              |
+| `@Choice(text, target?, options?)`                                                     | `showChoices` / choice step           | `@quajs/engine`              |
+| `@SaveToSlot(slotId, metadata?, options?)`                                             | `saveToSlot`                          | `@quajs/engine`              |
+| `@LoadFromSlot(slotId, options?)`                                                      | `loadFromSlot`                        | `@quajs/engine`              |
+| `@QuickSave(metadata?, options?)`                                                      | `quickSave`                           | `@quajs/engine`              |
+| `@QuickLoad()`                                                                         | `quickLoad`                           | `@quajs/engine`              |
+| `@AutoSave(metadata?, options?)`                                                       | `autoSave`                            | `@quajs/engine`              |
+| `@FlowControl(mode)` / `@FlowControlPolicy(policy)` / `@ResetFlowControlPolicy()`      | `setFlowControlMode` / `setFlowControlPolicy` / `resetFlowControlPolicy` | `@quajs/engine` |
+| `@Skippable(enabled?)` / `@NoSkip()`                                                   | `setFlowControlPolicy`                | `@quajs/engine`              |
+| `@Forwardable(enabled?)` / `@NoForward()`                                             | `setFlowControlPolicy`                | `@quajs/engine`              |
+| `@AutoAdvanceable(enabled?)` / `@NoAutoAdvance()`                                      | `setFlowControlPolicy`                | `@quajs/engine`              |
+| `@RollbackAnchor(reason?, metadata?)`                                                  | `createRollbackAnchor`                | `@quajs/engine`              |
+| `@RollbackBoundary(reason?, metadata?)` / `@NoRollback(reason?, metadata?)`            | `markRollbackBoundary`                | `@quajs/engine`              |
+| `@FixRollback(metadata?)`                                                              | `fixRollback`                         | `@quajs/engine`              |
 | `@Chapter(value, options?)`                                                            | `setStoryMetadataWithEngine`          | `@quajs/plugin-story-graph`  |
 | `@Scene(value, options?)`                                                              | `setStoryMetadataWithEngine`          | `@quajs/plugin-story-graph`  |
 | `@Entry(value, options?)`                                                              | `setStoryMetadataWithEngine`          | `@quajs/plugin-story-graph`  |
@@ -305,6 +340,8 @@ Decorators are discovered from package metadata and package-local compiler suben
 | `@ClearBackgroundLayers(options?)`                                                     | `clearBackgroundLayersWithEngine`     | `@quajs/plugin-background`   |
 | `@BackgroundTransition(type?, duration?, easing?)`                                     | `transitionBackgroundWithEngine`      | `@quajs/plugin-background`   |
 | `@BackgroundLayerTransition(layerId, type?, duration?, easing?)`                       | `transitionBackgroundLayerWithEngine` | `@quajs/plugin-background`   |
+| `@ShowCgOverlay(asset, options?)`                                                      | `showCgOverlayWithEngine`             | `@quajs/plugin-background`   |
+| `@HideCgOverlay(options?)`                                                             | `hideCgOverlayWithEngine`             | `@quajs/plugin-background`   |
 | `@AudioChapter(chapterId, options?)`                                                   | `configureAudioChapterWithEngine`     | `@quajs/plugin-audio`        |
 | `@LineId(id)`                                                                          | `lineIdDirective`                     | `@quajs/plugin-audio`        |
 | `@PlayVoice(asset?, options?)`                                                         | `playVoiceWithEngine`                 | `@quajs/plugin-audio`        |
@@ -313,7 +350,13 @@ Decorators are discovered from package metadata and package-local compiler suben
 | `@PlayAmbient(asset, options?)`                                                        | `playAmbientWithEngine`               | `@quajs/plugin-audio`        |
 | `@SetAudioGain(target, gainDbOrCurve, options?)`                                       | `setAudioGainWithEngine`              | `@quajs/plugin-audio`        |
 | `@SetAudioEq(target, bands, options?)`                                                 | `setAudioEqWithEngine`                | `@quajs/plugin-audio`        |
+| `@SetAudioPlaybackRate(target, rate)`                                                  | `setAudioPlaybackRateWithEngine`      | `@quajs/plugin-audio`        |
 | `@SetAudioAutomation(target, propertyPath, curve, options?)`                           | `setAudioAutomationWithEngine`        | `@quajs/plugin-audio`        |
+| `@SetAudioSpatial(target, spatial, options?)`                                          | `setAudioSpatialWithEngine`           | `@quajs/plugin-audio`        |
+| `@SetAudioListener(listener, options?)`                                                | `setAudioListenerWithEngine`          | `@quajs/plugin-audio`        |
+| `@SetAudioRoom(room?)`                                                                 | `setAudioRoomWithEngine`              | `@quajs/plugin-audio`        |
+| `@SetAudioEffect(target, name, params?, options?)`                                     | `setAudioEffectWithEngine`            | `@quajs/plugin-audio`        |
+| `@ClearAudioEffect(target, name?)`                                                     | `clearAudioEffectWithEngine`          | `@quajs/plugin-audio`        |
 | `@StopAudio(target?, options?)`                                                        | `stopAudioWithEngine`                 | `@quajs/plugin-audio`        |
 | `@StopVoice(options?)`                                                                 | `stopVoiceWithEngine`                 | `@quajs/plugin-audio`        |
 | `@StopBGM(options?)`                                                                   | `stopBGMWithEngine`                   | `@quajs/plugin-audio`        |
@@ -321,22 +364,23 @@ Decorators are discovered from package metadata and package-local compiler suben
 | `@StopAmbient(options?)`                                                               | `stopAmbientWithEngine`               | `@quajs/plugin-audio`        |
 | `@PauseAudio(target?, options?)`                                                       | `pauseAudioWithEngine`                | `@quajs/plugin-audio`        |
 | `@ResumeAudio(target?, options?)`                                                      | `resumeAudioWithEngine`               | `@quajs/plugin-audio`        |
-| `@SeekAudio(target?, positionMs, options?)`                                            | `seekAudioWithEngine`                 | `@quajs/plugin-audio`        |
+| `@SeekAudio(target, positionMs, options?)`                                             | `seekAudioWithEngine`                 | `@quajs/plugin-audio`        |
 | `@Speaker(idOrAlias)`                                                                  | speaker context                       | `@quajs/character`           |
 | `@SpeakerName(value)`                                                                  | `speakWithEngine` options             | `@quajs/character`           |
 | `@SpeakerStyle(style)`                                                                 | `speakWithEngine` options             | `@quajs/character`           |
 | `@SetSprite(asset, character?)`                                                        | `spriteWithEngine`                    | `@quajs/character`           |
 | `@ShowCharacter()` / `@ShowCharacter(options)` / `@ShowCharacter(character, options?)` | `showWithEngine`                      | `@quajs/character`           |
 | `@HideCharacter(character?)`                                                           | `hideWithEngine`                      | `@quajs/character`           |
+| `@HideAllCharacters()`                                                                 | `hideAllCharactersWithEngine`         | `@quajs/character`           |
 | `@MoveCharacter(character, x?, y?, scale?, rotation?, anchor?)`                        | `moveWithEngine`                      | `@quajs/character`           |
 | `@SetExpression(expression, character?)`                                               | `expressionWithEngine`                | `@quajs/character`           |
-| `@CharacterFade(character, options?)`                                                  | `playCharacterFadeWithEngine`         | `@quajs/character/animation` |
-| `@CharacterEnter(character, options?)`                                                 | `playCharacterEnterWithEngine`        | `@quajs/character/animation` |
-| `@CharacterExit(character, options?)`                                                  | `playCharacterExitWithEngine`         | `@quajs/character/animation` |
-| `@DefineAnimation(animationId, definition?)`                                           | `registerAnimationWithEngine`         | `@quajs/plugin-animation`    |
-| `@AnimationTimeline(durationOrOptions, tracks?)`                                       | `playTimelineWithEngine`              | `@quajs/plugin-animation`    |
-| `@Key(targetOrProperty, property?, value?)`                                            | `defineAnimationKeyframe`             | `@quajs/plugin-animation`    |
-| `@PlayAnimation(animationId, options?)`                                                | `playAnimationWithEngine`             | `@quajs/plugin-animation`    |
+| `@CharacterFade(character, from, to, duration?, optionsOrWait?, wait?)`                | `playCharacterFadeWithEngine`         | `@quajs/character/animation` |
+| `@CharacterEnter(character, direction, durationOrOptions?, optionsOrWait?, wait?)`     | `playCharacterEnterWithEngine`        | `@quajs/character/animation` |
+| `@CharacterExit(character, direction, durationOrOptions?, optionsOrWait?, wait?)`      | `playCharacterExitWithEngine`         | `@quajs/character/animation` |
+| `@DefineAnimation(id, duration)`                                                       | `registerAnimationWithEngine`         | `@quajs/plugin-animation`    |
+| `@AnimationTimeline(duration, wait?)`                                                  | `playTimelineWithEngine`              | `@quajs/plugin-animation`    |
+| `@Key(property, at, value, easing?)` / `@Key(target, property, at, value, easing?)`    | `defineAnimationKeyframe`             | `@quajs/plugin-animation`    |
+| `@PlayAnimation(id, ...bindings, wait?)`                                               | `playAnimationWithEngine`             | `@quajs/plugin-animation`    |
 | `@Backlog(options)`                                                                    | `setBacklogPolicyWithEngine`          | `@quajs/plugin-backlog`      |
 | `@NoBacklog()`                                                                         | `setBacklogPolicyWithEngine`          | `@quajs/plugin-backlog`      |
 | `@UnlockGallery(entryId, options?)`                                                    | `unlockGalleryEntryWithEngine`        | `@quajs/plugin-gallery`      |
@@ -346,6 +390,11 @@ Decorators are discovered from package metadata and package-local compiler suben
 | `@GrantInventoryItem(itemId, options?)`                                                | `grantInventoryItemWithEngine`        | `@quajs/plugin-inventory`    |
 | `@ConsumeInventoryItem(itemId, options?)`                                              | `consumeInventoryItemWithEngine`      | `@quajs/plugin-inventory`    |
 | `@SetInventoryItemQuantity(itemId, quantity, options?)`                                | `setInventoryItemQuantityWithEngine`  | `@quajs/plugin-inventory`    |
+| `@OpenUiSurface(surfaceKey, props?, options?)`                                         | `openUiSurfaceWithEngine`             | `@quajs/plugin-ui-surface`   |
+| `@UpdateUiSurface(surfaceKey, propsPatch, options?)`                                   | `updateUiSurfaceWithEngine`           | `@quajs/plugin-ui-surface`   |
+| `@CloseUiSurface(surfaceKey, options?)`                                                | `closeUiSurfaceWithEngine`            | `@quajs/plugin-ui-surface`   |
+| `@ShowLive2D` / `@HideLive2D` / `@ClearLive2D` / `@BindCharacterLive2D` / `@UnbindCharacterLive2D` / `@PlayLive2DMotion` / `@SetLive2DExpression` / `@SetLive2DParameters` / `@SetLive2DLookAt` / `@SetLive2DLipSync` / `@MoveLive2D` | `*WithEngine` Live2D staging helpers | `@quajs/plugin-live2d` |
+| `@ShowSpine` / `@HideSpine` / `@ClearSpine` / `@BindCharacterSpine` / `@UnbindCharacterSpine` / `@PlaySpineAnimation` / `@QueueSpineAnimation` / `@ClearSpineTrack` / `@SetSpineSkin` / `@SetSpineTimeScale` / `@MoveSpine` | `*WithEngine` Spine staging helpers | `@quajs/plugin-spine` |
 
 ## Configuration
 
@@ -364,11 +413,32 @@ const transformer = new QuaScriptTransformer(customMappings)
 
 ## API Reference
 
+### Compiler & Transformer Functions
+
+- **`compileQuaScript(source, options?)` / `compileQuaScriptAsync(source, options?)`**: Compiles inline or snippet QuaScript source into executable JS/TS code
+- **`compileQuaScriptModuleToTs(source, options?)` / `compileQuaScriptModuleToTsAsync(source, options?)`**: Compiles standalone `.qs` files (including `<script lang="ts">` and `Scope` exports) into typed TypeScript modules
+- **`createPluginAwareTransformer(mappings?, options?)` / `createPluginAwareTransformerAsync(mappings?, options?)`**: Creates a `QuaScriptTransformer` preloaded with discovered plugin decorator metadata and compilers
+- **`quaScriptPlugin(options?)`**: Vite plugin for automatic `.qs` and `qs` template compilation
+
+### Metadata, Declarations, Formatting & Linting
+
+- **`extractQuaScriptStoryDeclaration(source, options?)`**: Extracts story graph nodes, choices, and `@ChapterSelect` metadata from `.qs` source
+- **`collectQuaScriptOutline(source)`**: Produces document outline symbols for scenes, nodes, labels, and choices
+- **`generateQuaScriptModuleDeclaration(source, options?)`**: Generates `.d.qs.ts` TypeScript declaration output for standalone `.qs` modules
+- **`formatQuaScriptDocument(source, options?)`**: Formats a `.qs` document while preserving `<script>` blocks byte-for-byte
+- **`lintQuaScriptSource(source, options?)`**: Runs parser, document structure, and style lint checks on `.qs` source
+
+### Localization Helpers
+
+- **`extractQuaScriptLocalizableUnits(source, options?)`**: Extracts translatable dialogue, narration, and choice units with stable step/line keys
+- **`createQuaScriptLocaleSkeleton(units, locale)` / `syncQuaScriptLocale(existing, units)`**: Generates and updates locale translation files as script lines evolve
+- **`applyQuaScriptLocaleOverlay(source, overlay)`**: Applies translated units onto base `.qs` source while preserving base step IDs
+- **`compileLocalizedQuaScriptModuleToTs(source, overlay, options?)` / `compileLocalizedQuaScriptModuleToTsAsync(source, overlay, options?)`**: Compiles localized `.qs` modules aligned to base-package step IDs
+
 ### Classes
 
 - **QuaScriptParser**: Parses QuaScript DSL into AST
 - **QuaScriptTransformer**: Transforms parsed AST to host code and standalone `.qs` TypeScript modules
-- **quaScriptPlugin**: Vite plugin for automatic compilation
 
 ### Types
 

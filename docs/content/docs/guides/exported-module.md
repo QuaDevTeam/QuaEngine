@@ -16,7 +16,7 @@ pnpm exec quack project build --target unity --embedded --all
 pnpm exec quack project build --target native --embedded --all # 目前支持在 macOS 本机架构构建
 ```
 
-导出机制依赖 `@quajs/plugin-embedded`，该包随主源码一并构建（仓库 `demo` 已配好 workspace 依赖）；执行导出前先构建公开包产物。每次命令只导出当前指定的目标平台，默认输出到 `dist/embedded/<target>`，也可通过 `--output <专用目录>` 和 `--result-file <文件>` 自定义输出路径。构建失败或中途取消时，工具会保留上一次的完整产物，并拒绝覆盖作者自己的工程目录，**不要把输出路径直接指向父工程**。Native 原生库目前只在 macOS 构建，入口与主应用分开配置。
+导出机制依赖 `@quajs/plugin-embedded`（独立 npm 项目直接安装同版本的该包；在 QuaEngine 源码工作区内开发时，导出前需先构建公开包产物，仓库 `demo` 已配好 workspace 依赖）。对于 Godot 与 Unity 目标，`@quajs/godot-host` 和 `@quajs/unity-host` 的 npm 包已自带生成宿主动态库所需的独立 Rust 源码与锁文件，无需检出引擎主仓库。每次命令只导出当前指定的目标平台，默认输出到 `dist/embedded/<target>`，也可通过 `--output <专用目录>` 和 `--result-file <文件>` 自定义输出路径。构建失败或中途取消时，工具会保留上一次的完整产物，并拒绝覆盖作者自己的工程目录，**不要把输出路径直接指向父工程**。Native 原生库目前只在 macOS 构建，入口与主应用分开配置。
 
 每个导出目录都会附带 `module.json`（记录目标平台、项目身份、协议版本、入口和文件哈希），以及 `target-bundle-manifest.json`、适用的兼容性声明和独立 README。模块不会打包父应用的启动场景、Game 类或 ProjectSettings。Godot 和 Unity 的原生动态库匹配本次构建主机的系统与 CPU 架构，换平台分发时需在对应系统重新编译并验证。
 
@@ -109,7 +109,7 @@ await story.closed
 ```text
 addons/quaengine/                         # 共享 addon 与当前构建主机的原生库
 qua_modules/<ID>/module.tscn              # 可实例化的 Control 节点
-qua_modules/<ID>/content/qua/             # 编译后的 JS 与静态 QPK
+qua_modules/<ID>/content/qua/             # 编译后的游戏程序（runtime.hbc，QuickJS 下为 runtime.js）与静态 QPK
 qua_modules/<ID>/content/target-bundle-manifest.json
 ```
 
@@ -128,7 +128,7 @@ story.open_story("npc-42-attempt-1", {"questId": "npc-42"})
 
 所有控制接口都在主线程调用；离开时等 `module_closed` 信号发出后再销毁节点或开启下一段会话。调用 `stop_module()` 同样按取消流程结算并清理资源。由于 addon 固定放在 `res://addons/quaengine`，父工程同时接入多个剧情模块时，合入前务必核对引擎版本一致，避免用不匹配的原生库互相覆盖。
 
-**务必把导出的 `export-filter.txt` 合并进父工程导出预设的 `include_filter` 中。** 里面列出了模块所需的 JS、QPK 和清单路径：在 Godot 编辑器里能运行，不代表导出成 Player 时这些非 `.tres` 文件会自动打进去。保留父工程原有导出设置，并安装对应版本的 export templates。内部调度上，业务结果信号在原生 tick 循环之外派发，关闭通知在原生资源清理完成后发出。
+**务必把导出的 `export-filter.txt` 合并进父工程导出预设的 `include_filter` 中。** 里面列出了模块所需的已编译游戏程序（`runtime.hbc` 或 `runtime.js`）、QPK 和清单路径：在 Godot 编辑器里能运行，不代表导出成 Player 时这些非 `.tres` 文件会自动打进去。保留父工程原有导出设置，并安装对应版本的 export templates。内部调度上，业务结果信号在原生 tick 循环之外派发，关闭通知在原生资源清理完成后发出。
 
 ## Creator 父项目
 
@@ -178,7 +178,7 @@ module.OpenStory("npc-42-attempt-1", "{\"questId\":\"npc-42\"}");
 
 ```yaml
 icons:
-  source: assets/images/icon.png # 仅作为模块身份元数据，父应用保留自己的图标
+  source: assets/app/icon.png # 仅作为模块身份元数据，父应用保留自己的图标
 targets:
   native:
     enabled: true
@@ -192,7 +192,7 @@ targets:
 
 源工程需依赖同一版本集合的 `@quajs/assets-native`、`@quajs/store-native`、`@quajs/engine-native` 和 `@quajs/plugin-embedded`。业务工厂按前述约定返回 `engine`、`destroy` 与结果钩子，传入的 `services` 包含原生 `host`、`assets`、`adapter`、`store`、`project`、`layout` 和 `embedding`。`store` 默认落盘存储；你也可以返回纯函数 `projectNativeView(view)` 定制 native DTO，或返回 `featureSurfaces` 使用默认投影。无论哪种方式，状态依然归引擎管理，输入依然走 pipeline。
 
-导出产物包含 `lib/libquajs_native.dylib`、`lib/libquajs_native.a`、`include/qua_native.h`、`runtime.mjs`、`qua/`、`native-module.json` 以及完整清单。**请将整份产物打包交付，并在父应用的构建配置里写死 `module.json` 的预期 SHA-256**，创建 handle 时把预期哈希传进去，库会在启动前校验清单与所有文件（不要从同一个可写目录里读取预期哈希，那样起不到独立信任校验的作用）。父应用发布流程里也应核对实际链接进去的 SDK 版本。
+导出产物包含 `lib/libquajs_native.dylib`、`lib/libquajs_native.a`、`include/qua_native.h`、`runtime.hbc`、`qua/`、`native-module.json` 以及完整清单。**请将整份产物打包交付，并在父应用的构建配置里写死 `module.json` 的预期 SHA-256**，创建 handle 时把预期哈希传进去，库会在启动前校验清单与所有文件（不要从同一个可写目录里读取预期哈希，那样起不到独立信任校验的作用）。父应用发布流程里也应核对实际链接进去的 SDK 版本。
 
 父应用按 C 头文件里的生命周期顺序接入：
 

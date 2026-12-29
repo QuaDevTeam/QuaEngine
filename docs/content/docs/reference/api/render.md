@@ -20,7 +20,7 @@ order: 2
 | **背景与对白** | `BACKGROUND_SET`、`BACKGROUND_PREPARE`、`BACKGROUND_CLEAR`、`DIALOGUE_SHOW`、`DIALOGUE_HIDE`、`DIALOGUE_UPDATE`、`DIALOGUE_CHOICE` | 背景预备/切换、对白展示更新与选项弹出 |
 | **角色与 UI** | `CHARACTER_SHOW`、`CHARACTER_HIDE`、`CHARACTER_MOVE`、`CHARACTER_EXPRESSION`、`CHARACTER_SPRITE`、`UI_SHOW`、`UI_HIDE`、`UI_UPDATE` | 立绘出场/退场/移动/换装与覆盖层显隐 |
 | **特效与存档** | `EFFECT_FADE_IN`、`EFFECT_FADE_OUT`、`EFFECT_SHAKE`、`EFFECT_FLASH`、`GAME_SAVE`、`SLOT_UPDATED`、`SAVE_PREVIEW_CAPTURE_REQUEST`、`GAME_LOAD`、`GAME_PAUSE`、`GAME_RESUME` | 全屏过渡特效、存档通知、存档缩略图抓取请求与暂停恢复 |
-| **资源与系统** | `ASSET_CHANGED`、`RUNTIME_PACKAGE_PLUGIN`、`RUNTIME_PACKAGE_UNLOAD`、`SYSTEM_MESSAGE`、`SYSTEM_ERROR` | 开发期热更新、动态 QPK 渲染插件加载/卸载与错误广播 |
+| **资源与系统** | `ASSET_CHANGED`、`RUNTIME_PACKAGE_PLUGIN`、`RUNTIME_PACKAGE_UNLOAD`、`RUNTIME_PACKAGE_FAULT`、`RUNTIME_PACKAGE_UPGRADE_REQUIRED`、`SYSTEM_MESSAGE`、`SYSTEM_ERROR` | 开发期热更新、动态 QPK 渲染插件加载/卸载/故障/需升级通知与错误广播 |
 
 ### 渲染层 → 逻辑层事件（`RenderToLogicEvents`）
 
@@ -29,7 +29,7 @@ order: 2
 | **玩家输入与推进** | `USER_CLICK`、`USER_KEY_PRESS`、`USER_INPUT_COMMAND`、`USER_TEXT_INPUT`、`USER_ADVANCE`、`USER_CHOICE_SELECT` | 上报点击、按键、手柄/抽象输入指令、文本输入、推进剧情与选择分支 |
 | **流控请求** | `FLOW_CONTROL_SET_MODE_REQUEST`、`FLOW_CONTROL_START_AUTO_REQUEST`、`FLOW_CONTROL_STOP_AUTO_REQUEST`、`FLOW_CONTROL_START_SKIP_REQUEST`、`FLOW_CONTROL_STOP_SKIP_REQUEST`、`FLOW_CONTROL_START_FAST_FORWARD_REQUEST`、`FLOW_CONTROL_STOP_FAST_FORWARD_REQUEST` | 由 HUD 或快捷键触发自动播放、跳过与快进模式切换 |
 | **存档与 UI 意图** | `GAME_SAVE_REQUEST`、`SAVE_PREVIEW_CAPTURE_RESULT`、`SAVE_PREVIEW_CAPTURE_ERROR`、`GAME_LOAD_REQUEST`、`UI_INTENT`、`UI_REQUEST_OPEN`、`UI_REQUEST_CLOSE`、`UI_REQUEST_UPDATE` | 请求存读档、回传抓取的预览图字节以及覆盖层交互意图 |
-| **窗口与就绪回执** | `WINDOW_FOCUS`、`WINDOW_BLUR`、`ASSET_LOADED`、`ASSET_ERROR`、`RENDER_ERROR`、`RENDER_READY`、`RENDER_DESTROYED`、`SCENE_READY`、`VIDEO_RESULT`、`BACKGROUND_READY` | 窗口焦点切换、背景/视频/场景就绪回执与渲染异常上报 |
+| **窗口与就绪回执** | `WINDOW_FOCUS`、`WINDOW_BLUR`、`ASSET_LOADED`、`ASSET_ERROR`、`RENDER_ERROR`、`RENDER_READY`、`RENDER_DESTROYED`、`SCENE_READY`、`VIDEO_RESULT`、`BACKGROUND_READY`、`EMBED_EVENT` | 窗口焦点切换、背景/视频/场景就绪回执、`<Embed>` 插槽事件与渲染异常上报 |
 
 ### 类型安全管线辅助函数
 
@@ -69,11 +69,12 @@ dispose()
 
 ### 视图投影、动画求值、叠加层与皮肤工具
 
-- **核心视图类型**：`QuaViewProjection`（聚合 `layout`、`background`、`characters`、`dialogue`、`choices`、`ui`、`effects`、`animations`、`flowControl`、`plugins`）。
+- **核心视图与流控投影**：`QuaViewProjection`（聚合 `layout`、`background`、`characters`、`dialogue`、`choices`、`ui`、`effects`、`animations`、`flowControl`、`renderer`、`plugins`）、`createFlowControlProjection`、`QUA_DEFAULT_FLOW_CONTROL_POLICY`、`QUA_DEFAULT_FLOW_CONTROL_TIMINGS`。
 - **渲染器动作与插件宿主**：`createRendererActions(getPipeline, options?)`、`RendererPluginHost`、`createNoopSavePreviewCaptureResponder`、`createTestSavePreviewCaptureResponder`。
 - **帧投影求值**：`projectBackground`、`projectCharacter`、`projectCharacters`、`projectDialogue`、`projectChoices`、`projectEffect`、`projectAudioProjection`、`projectLayerShaders`、`projectMotionTarget`、`projectRichText`、`projectStageMotion`、`projectUiOverlay`、`resolveBackgroundLayers`、`applyTrackValues`、`collectTrackValues`、`easeProgress`。
 - **叠加层与默认 Chrome 控制**：`DEFAULT_OVERLAY_STACK_PRIORITIES`、`DEFAULT_UI_OVERLAY_Z_INDEXES`、`OVERLAY_STACK_Z_INDEX_STRIDE`、`resolveActiveUiSceneProjection`、`resolveOverlayStackPlacement`、`resolveUiOverlayStackPlacement`、`compareOverlayStackPlacement`、`uiSceneAllowsDefaultChrome`、`uiSceneAllowsDialogueChrome`、`uiSceneAllowsHudChrome`、`viewAllowsDefaultChrome`、`viewAllowsDialogueChrome`、`viewAllowsHudChrome`。
-- **富文本与错误处理**：`isRichTextDocument`、`richTextToPlainText`、`normalizeQuaError`、`createQuaErrorPayload`。
+- **共享 QUI 功能界面与产品 UI 辅助函数**：`matchesQuiSurfaceKey`、`createUiFeatureSurfaceOverlays`、`resolveUiFeatureIntent`、`UiFeatureSurfaceOverlay`（支持 `pageTransition` 与 `safeAreaAnchor`）、`choice` / `save` / `settings` 意图构造器、`createMenuActionPresentation`、`createSaveSlotGrid`。
+- **富文本与错误处理**：`isRichTextDocument`、`richTextToPlainText`、`splitGraphemes`、`normalizeQuaError`、`createQuaErrorPayload`。
 - **UI 九宫格皮肤解析**：`getUiSkinDefaults`、`getUiSkinProjection`、`resolveSpriteSkin`、`resolveUiSkinReference`、`resolveUiChoiceSkinReference`、`resolveUiControlSkinReference`、`resolveUiOverlaySkinReference`、`resolveUiSkinState`、`resolveUiThemeId`。
 
 ---
@@ -90,20 +91,23 @@ import { createQuaWebDomRenderer } from '@quajs/renderer-web'
 import { createVisualNovelWebRendererPlugins } from '@quajs/renderer-web/plugins/preset'
 
 const renderer = createQuaWebDomRenderer({
-  engine,
+  container: document.getElementById('app')!,
+  pipeline: engine.getPipeline(),
+  assets: engine.getAssets(),
+  initialView: engine.getViewState(),
   plugins: createVisualNovelWebRendererPlugins()
 })
-renderer.mount(document.getElementById('app')!)
+await renderer.mount()
 ```
 
 | 符号 | 核心方法 / 用途 |
 | --- | --- |
 | `QuaWebRendererController` / `createQuaWebRendererController(options)` | 框架无关状态订阅控制器：`start()`、`destroy()`、`getSnapshot()`、`subscribe(listener)`（可直接接入 React `useSyncExternalStore`）、`getPipeline()`、`setPipeline()`（异步）、`getRuntimePlugins()`、`getAssets()`、`getViewState()`、`registerAdvanceInterceptor()`、`actions`、`refresh()`、`reportError()` |
-| `QuaWebDomRenderer` / `createQuaWebDomRenderer(options)` | 原生 DOM 舞台渲染器：`mount(container)`、`unmount()`、`render()`、`controller` |
+| `QuaWebDomRenderer` / `createQuaWebDomRenderer(options)` | 原生 DOM 舞台渲染器：异步 `mount()`、异步 `unmount()`、`render()`、`controller` |
 | `QuaWebDomRendererHost` / `createQuaWebDomRendererHost(options)` | 供 Vue / React / Svelte 适配层复用的 DOM 宿主封装 |
 | `createRendererInputController` & 默认绑定 | `createDefaultRendererInputBindings`、`createDefaultKeyboardInputBindings`、`createDefaultPointerInputBindings`、`createDefaultGamepadInputBindings` |
 | 舞台 CSS 与视口监听 | `observeStageViewportEnvironment`、`readCssSafeAreaInsets`、`readDevicePixelRatio`、`rendererRootStyle`、`stageFrameStyle`、`stageViewportStyle`、`stageContentStyle`、`stageSceneStyle`、`stagePlaneStyle`、`stageSafeAreaStyle` |
-| 资源与对象 URL 管理 | `WebAssetUrlHandle`、`getAssetWithTargetPackages`、`getJSONWithTargetPackages`、`getWebAssetMemoryEntries`、`getWebAssetMemoryStats`、`runtimePackageCandidatesFromMetadata` |
+| 资源、视频与 QuaLix 对象 URL 管理 | `WebAssetUrlHandle`、`bindWebVideoElementSource`、`detachWebVideoElementSource`、`getQuaLixBytesForAssetUrl`、`isQuaLixAssetUrl`、`getAssetWithTargetPackages`、`getJSONWithTargetPackages`、`getWebAssetMemoryEntries`、`getWebAssetMemoryStats`、`runtimePackageCandidatesFromMetadata` |
 | 演出运行辅助 | `DialogueTypewriterRuntime`、`sliceRichTextContent`、`DialoguePresenceRuntime`、`SceneTransitionStore`、`createSceneTransitionStore` |
 | 平台守卫与 PWA | `createPlatformGuardWebRendererPlugin`、`classifyWebDevice`、`evaluateWebPlatformSupport`、`mountUnsupportedPlatformUi`、`createPwaWebRendererPlugin` / `pwaWebRendererPlugin` |
 
@@ -111,7 +115,8 @@ renderer.mount(document.getElementById('app')!)
 
 | 子路径 | 主要导出 | 用途 |
 | --- | --- | --- |
-| `@quajs/renderer-web/audio` | `WebAudioRendererController`、`WebAudioAudioRuntime`、`getWebAudioPlaybackEntries`、`createSpatialNodes`、`updateSpatialNodes`、`createRoomImpulse` | WebAudio 多总线、淡入淡出、EQ、HRTF 方位、房间混响、实时音效与自动播放解锁处理。如果构建工具没有把音效 worklet 作为资源复制，可用选项 `effectsWorkletUrl` 指定其地址。工具可用其中的节点函数试听与游戏一致的声音 |
+| `@quajs/renderer-web/dom`、`/framework-host`、`/input` | `QuaWebDomRenderer`、`QuaWebDomRendererHost`、`createRendererInputController` 与默认输入绑定 | 按子入口单独引入原生 DOM 渲染器外壳、Vue/React/Svelte 共享宿主或框架无关输入绑定 |
+| `@quajs/renderer-web/audio` | `WebAudioRendererController`、`WebAudioAudioRuntime`、`getWebAudioPlaybackEntries`、`createSpatialNodes`、`updateSpatialNodes`、`createRoomImpulse` | WebAudio 多总线播放、淡入淡出、EQ、HRTF 空间定位、房间混响、实时音效与自动播放解锁；打包器未自动输出音效 worklet 资源时可通过 `effectsWorkletUrl` 指定地址，编辑器等工具也可复用空间节点函数实现一致的试听效果。 |
 | `@quajs/renderer-web/qui` | `createQuiWebOverlayHost`、`createQuiWebSurface` | 在 Web 舞台中投影 QuaUI（TSX/QSS）界面表面，支持 `embeds`、`resolveEmbed` 与运行时 `setEmbed` / `clearEmbeds` 动态槽位切换 |
 | `@quajs/renderer-web/save-preview` | `WebSaveSlotPreviewCache` | 存档槽缩略图的对象 URL 缓存与生命周期回收 |
 | `@quajs/renderer-web/save-preview-capture` | `createWebSavePreviewCapturePlugin` | 响应引擎 `SAVE_PREVIEW_CAPTURE_REQUEST` 截取当前舞台画面 |
@@ -143,10 +148,12 @@ Cocos Creator、Godot 与 Unity 共用 `@quajs/renderer-scene`，并通过各自
 ### `@quajs/renderer-scene`
 
 - **子路径导出**：`.`、`./controller`、`./defaults`、`./dialogue-typewriter`、`./overlay-placement`、`./projection`、`./qui`、`./types`、`./ui-skin`、`./utils`，以及 23 个 `./plugins/*`。
+- **独立打包边界**：构建产物已内联无状态的 `@quajs/plugin-*/contracts|animation|form` 与 `@quajs/audio-effects` 辅助模块（各插件运行时仍保持外部独立），消费方无需额外安装未使用的可选 `@quajs/plugin-*` 包即可加载场景渲染器。
 - **核心导出**：
   - `QuaSceneRendererController`：`start()`、`destroy()`、`getSnapshot()`、`subscribe()`、`getPipeline()`、`getAssets()`、`getViewState()`、`registerAdvanceInterceptor()`、`setView()`、`setAssets()`、`refresh()`、`reportError()`。
   - `createSceneRendererActions`、`clientInputToStagePoint`、`emptySceneView`、`defineSceneRendererPlugin`。
-  - `createVisualNovelSceneRendererPlugins`、`createFontsSceneRendererPlugin` / `fontsSceneRendererPlugin`、`createSavePreviewSceneRendererPlugin` / `savePreviewSceneRendererPlugin`。
+  - `createVisualNovelSceneRendererPlugins`、`createEmbedSceneRendererPlugin`、`createFontsSceneRendererPlugin` / `fontsSceneRendererPlugin`、`createSavePreviewSceneRendererPlugin` / `savePreviewSceneRendererPlugin`。
+  - 子路径导出函数：`./qui` 导出 `createQuiSceneRendererPlugin`；`./plugins/projection-task` 导出 `createSceneProjectionTask` 与 `subscribeSceneProjection`，用于按读取资源增量重跑的场景投影任务。
   - 分层投影函数：`renderSceneAudio`、`renderSceneBackground`、`renderSceneCharacters`、`renderSceneChoices`、`renderSceneDialogue`、`renderSceneEffects`、`renderSceneUi`、`applySceneUiControlSkin`、`runtimePackageCandidatesFromMetadata`。
 
 ### 目标专属薄封装包

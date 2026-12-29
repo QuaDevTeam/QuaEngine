@@ -80,8 +80,8 @@ const unregister = settings.registerScope({
       },
     },
   },
-  apply: async ({ values, engine }) => {
-    await engine.setPluginProjection('camera', { shakeEnabled: values.shakeEnabled })
+  apply: async ({ player, engine }) => {
+    await engine.setPluginProjection('camera', { shakeEnabled: player.shakeEnabled })
   },
 })
 ```

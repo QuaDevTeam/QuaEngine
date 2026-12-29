@@ -31,7 +31,7 @@ Both `services.embedding` and the `onEmbeddedOpen` `story` context expose `sessi
 
 Protocol v1 (`qua-embedded`) accepts only `open` and `cancel` messages. `open` carries `sessionId`, a safe relative `storageNamespace`, and `parameters`. Responses are `ready`, `result`, `error`, and `closed`; outcomes take the form `completed` (`value`), `cancelled` (`reason`), or `error` (`code`, `message`). JSON inputs are bounded to depth 24 and a 64 KiB budget, rejecting cycles, getters, prototype keys, non-finite numbers, and non-JSON objects. No eval, filesystem paths, raw store writes, dynamic module activation, or loose asset pushes are exposed; exports remain static QPK-only with verified identities and hashes.
 
-Save/load and rollback rebind the active session lease to the current host `sessionId` and parameters rather than replaying a previous host's result. Applications should still verify that loaded save state matches the current quest or business request.
+Save/load, jump, and rollback rebind the active session lease to the current host `sessionId` and parameters rather than replaying a previous host's result. Applications should still verify that loaded save state matches the current quest or business request.
 
 ## Web parent
 
@@ -55,4 +55,4 @@ The child page checks the configured exact parent origins and `event.source`; th
 
 ## Validation
 
-Run package builds, typechecks, and tests across `@quajs/plugin-embedded`, `@quajs/quack`, `@quajs/renderer-scene`, and target hosts. Rust `cargo fmt`/`test`/`clippy` and the protocol-smoke example run the real native plugin; browser, Godot, and Creator Web fixtures verify the parent boundary (recording drawing bridges do not replace real Unity C# compilation, Player/IL2CPP, or device testing). For the full integration workflow, see [Exported module integration](../../../docs/content/docs/guides/exported-module.md).
+Run package builds, typechecks, and tests across `@quajs/plugin-embedded`, `@quajs/quack`, `@quajs/renderer-scene`, and target hosts. Rust `cargo fmt`/`test`/`clippy` and the protocol-smoke example run the real native plugin; browser, Godot, and Creator Web fixtures verify the parent boundary (recording drawing bridges do not replace real Unity C# compilation, Player/IL2CPP, or device testing). For the full integration workflow, see [Exported module integration](../../../docs/content/docs/en/guides/exported-module.md).

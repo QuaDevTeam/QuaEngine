@@ -17,7 +17,7 @@ engine.use(animation)
 await engine.init()
 ```
 
-If `@quajs/plugin-settings` is installed, animation developer settings can tune default duration/easing behavior.
+If `@quajs/plugin-settings` is installed, `ANIMATION_SETTINGS_SCOPE` (`'@quajs/plugin-animation'`) registers the `strictAdapters` developer validation setting (default `false`, warning once instead of throwing when a target adapter or target is missing).
 
 ## Timeline Model
 
@@ -46,19 +46,13 @@ await animation.playTimeline({
 })
 ```
 
-Common targets:
-
-- `background:main`
-- `backgroundLayer:<layerId>`
-- `character:<id>`
-- `ui:<id>`
-- `effect:<id>`
+Built-in target selectors include `background:main`, `backgroundLayer:<layerId>`, `character:<id>`, `stage:main`, `camera:main`, `dialogue:main`, `choices:main`, `choice:<id>`, `ui:<id>`, `effect:<id>`, `audioBus:<bus>`, and `audioTrack:<trackId>` (plus `richText:*` selectors).
 
 Discrete fields such as `fit`, `origin`, and `composition.blendMode` should use `step` or `discrete` interpolation.
 
 ## WGSL layer animation
 
-Call `animation.playLayerShader(shader, timing)` directly or pass a reusable shader timeline to the normal playback API. Bundled GameStep modules can import `playLayerShaderWithEngine` and pass `ctx.engine`. For an external QPK module, register the same function in the native host’s `jsHelperModules['@quajs/plugin-animation']`. The native wgpu renderer samples the selected pixels after their subtree paints. The timeline controls delay, easing, direction, repetition, seeking, pause and resume.
+Call `animation.playLayerShader(shader, timing)` directly or pass a reusable shader timeline from `defineLayerShaderAnimation` to `playTimeline` / `playTimelineWithEngine`. On the Native wgpu renderer, the shader samples the selected subtree's pixels after it paints, while the timeline drives delay, easing, direction, loops, seeking, pause, and resume. (When an external Runtime QPK module calls `playLayerShaderWithEngine` on Native, expose `@quajs/plugin-animation` in the host's `jsHelperModules`.)
 
 ```ts
 import { defineLayerShaderAnimation, playTimelineWithEngine } from '@quajs/plugin-animation'
@@ -100,21 +94,25 @@ await animation.registerAnimation(defineAnimation({
   }],
 }))
 
-await animation.playAnimation('fade-in', {
+const playback = await animation.playAnimation('fade-in', {
   bindings: { self: 'character:heroine' },
 })
 ```
 
-Runtime packages and the host may register the same animation id. A call plays the caller's own definition, then the host's, then the newest one of another package.
+Runtime packages and the host may register the same animation id. A call plays the caller's own definition, then the host's, then the newest one of another package. When a runtime package is deactivated (`onRuntimePackageDeactivate`) or unloaded (`onRuntimePackageUnload`), active playbacks and registered definitions owned by or dependent on that package are stopped and removed automatically.
+
+The package also exports `visualNovelMotionPresets` (`characterEnter`, `characterExit`, `characterHop`, `characterBreath`, `characterBlink`, `stageShake`, `stageFlash`, `stageFade`, `dialogueTransition`, `choicesStagger`, `backgroundCrossfade`) for common stage and UI motions.
 
 ## Playback API
 
 ```ts
-await animation.pause('fade-in')
-await animation.resume('fade-in')
-await animation.seek('fade-in', 180)
-await animation.wait('fade-in')
-await animation.stop('fade-in')
+await animation.pause(playback.id)
+await animation.resume(playback.id)
+await animation.seek(playback.id, 180)
+await animation.wait(playback.id)
+await animation.stop(playback.id)
+// Or stop/wait by target selector or definition ID:
+// await animation.stop('character:heroine', 'fade-in')
 ```
 
 ## QuaScript Decorators
@@ -134,4 +132,4 @@ Decorators include `@DefineAnimation`, `@AnimationTimeline`, `@Key`, and `@PlayA
 
 `@quajs/plugin-background/animation` provides presets such as `kenBurns()` that return animation timelines. Those helpers still use this animation plugin and do not create a second animation system.
 
-See `docs/design/background-composition-animation.md`.
+See [Background composition and animation](../../../docs/design/background-composition-animation.md).

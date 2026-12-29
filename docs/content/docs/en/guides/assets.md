@@ -12,14 +12,21 @@ During development, Vite VFS serves raw source files directly so edits appear im
 
 ```text
 assets/
-  backgrounds/
+  images/
+    backgrounds/
+    cg/
   characters/
   audio/
+    bgm/
+    voice/
+    sfx/
+  video/
   fonts/
+  data/
   app/
 ```
 
-These directory names are project conventions rather than hardcoded paths. Scripts reference asset IDs, and Quack configuration controls which files enter each bundle. Do not bundle unreviewed drafts under `.generated` or local credentials.
+`images/`, `characters/`, `audio/`, `video/`, `fonts/`, `scripts/`, and `data/` are top-level asset-domain directories: both the dev VFS and Quack classify assets by these folders and strip the top-level domain prefix from script-facing asset keys. For example, `assets/images/backgrounds/station.png` is referenced as `'backgrounds/station.png'` in `@SetBackground`, `assets/characters/alice/base.svg` as `'alice/base.svg'`, and `assets/audio/bgm/night.ogg` as `'bgm/night.ogg'` in `@PlayBGM`. `assets/app/` holds application icons referenced by `qua.project.yaml`. Never bundle unreviewed drafts under `.generated` or local credentials.
 
 ## Effects on raw recordings
 
@@ -51,6 +58,6 @@ Preloading cuts wait times, but do not keep every object URL, decoded image, or 
 
 Use the patch flow when updating an existing bundle. Use side-by-side Runtime QPK packages when adding new chapters, scripts, plugins, or dynamic asset capabilities. Do not add a loose single-resource push path for AI-generated content.
 
-Dynamic mounting also depends on target host support. Godot currently accepts build-time static QPKs only, so content changes require regenerating the project; see [Godot standalone projects](/docs/en/platforms/godot).
+Dynamic mounting also depends on target host support. Godot and Unity currently accept build-time static QPKs only, so content changes require regenerating the project; see [Godot standalone projects](/docs/en/platforms/godot) and [Unity integration and embedding](/docs/en/platforms/unity).
 
 For APIs and bundler configuration, see [QuaAssets](/docs/en/reference/assets), [Quack](/docs/en/reference/quack), and [Asset loading scene](/docs/en/plugins/asset-loading).

@@ -17,34 +17,17 @@ QuaEngine 的框架无关 Web 渲染器运行时。
 
 ## 子入口
 
-- `@quajs/renderer-web`：框架无关控制器、动作、投影辅助函数、资源 URL 句柄、DOM 渲染器外壳以及共享的 Web 运行时工具。
-- `@quajs/renderer-web/dom`：原生 DOM 渲染器外壳。
-- `@quajs/renderer-web/input`：框架无关输入控制器与默认键盘/指针/手柄绑定。
-- `@quajs/renderer-web/react`：不引入 React 依赖的 React 兼容 store 适配器。
-- `@quajs/renderer-web/audio`：`WebAudioAudioRuntime` 与 `WebAudioRendererController`。
-- `@quajs/renderer-web/plugins/core`：DOM 渲染器插件层契约与辅助工具。
-- `@quajs/renderer-web/plugins/achievement`
-- `@quajs/renderer-web/plugins/audio`：面向框架无关 Web 渲染器宿主的 WebAudio 渲染器插件。
-- `@quajs/renderer-web/plugins/background`
-- `@quajs/renderer-web/plugins/backlog`
-- `@quajs/renderer-web/plugins/sprite`：用于角色投影的立绘清单、差分表情、图集、遮罩与回退 DOM 辅助工具。
-- `@quajs/renderer-web/plugins/character`
-- `@quajs/renderer-web/plugins/dialogue`
-- `@quajs/renderer-web/plugins/choices`
-- `@quajs/renderer-web/plugins/effects`
-- `@quajs/renderer-web/plugins/embed`
-- `@quajs/renderer-web/plugins/fonts`
-- `@quajs/renderer-web/plugins/gallery`
-- `@quajs/renderer-web/plugins/ui`
-- `@quajs/renderer-web/plugins/input`：可选输入插件，将物理输入映射为语义化渲染器命令及既有的渲染到逻辑意图。
-- `@quajs/renderer-web/plugins/live2d`
-- `@quajs/renderer-web/plugins/shared`：用于样式处理、UI 场景 data 属性、浮层定位和渲染器意图派发的 DOM 辅助工具。
-- `@quajs/renderer-web/plugins/scene`
-- `@quajs/renderer-web/plugins/settings`：对应 `@quajs/plugin-settings` 的 Schema 驱动设置面板投影。
-- `@quajs/renderer-web/plugins/spine`
-- `@quajs/renderer-web/plugins/preset`：视觉小说 DOM 预设，包含输入、字体、背景、立绘、角色、特效、对白、选项、音频、场景、UI、设置、回看、画廊与成就投影。
-- `@quajs/renderer-web/save-preview`：存档槽预览数据源与缓存辅助工具。
-- `@quajs/renderer-web/save-preview-capture`：Web DOM 存档预览截图响应器，由 DOM 渲染器宿主自动安装。
+| 入口 | 职责 |
+| --- | --- |
+| `@quajs/renderer-web` | 框架无关控制器、意图动作、投影辅助函数、资源 URL 句柄、DOM 渲染器外壳及共享 Web 运行时工具 |
+| `./dom`、`./framework-host` | 原生 DOM 渲染器外壳（`QuaWebDomRenderer`），以及供 Vue、React、Svelte 适配层复用的生命周期宿主 |
+| `./input` | 框架无关输入控制器及默认键盘、指针与手柄绑定 |
+| `./audio` | `WebAudioAudioRuntime`、`WebAudioRendererController`、`getWebAudioPlaybackEntries`、空间与房间声学辅助函数（`createRoomImpulse`、`createSpatialNodes`、`updateSpatialNodes`），并在当前语音停止或被替换时将旧音源脱离主链平滑淡出，避免截断爆音 |
+| `./qui` | 可选的共享 QuaUI DOM surface 与浮层宿主（`createQuiWebSurface`、`createQuiWebOverlayHost`） |
+| `./skin`、`./react`、`./devtools` | 九宫格 UI 皮肤样式辅助函数、无 React 依赖的 `useSyncExternalStore` 适配桥接，以及编辑器预览检查器钩子 |
+| `./save-preview`、`./save-preview-capture` | 存档槽缩略图 URL 缓存辅助工具，以及由 DOM 宿主自动安装的舞台截图响应器 |
+| `./plugins/core`、`./plugins/shared`、`./plugins/preset` | DOM 插件契约、共享样式与浮层定位工具，以及视觉小说 DOM 预设（`input`、`fonts`、`background`、`sprite`、`character`、`effects`、`dialogue`、`choices`、`audio`、`scene`、`ui`、`settings`、`backlog`、`gallery`、`achievement`） |
+| `./plugins/<feature>` | 独立 DOM 投影插件：`achievement`、`asset-loading`（`mountAssetLoadingScene`）、`audio`、`background`、`backlog`、`character`、`choices`、`dialogue`、`effects`、`embed`、`fonts`、`gallery`、`input`、`live2d`、`platform-guard`、`pwa`、`scene`、`settings`、`spine`、`sprite`、`ui` |
 
 设置 DOM 插件默认渲染浏览器原生表单控件，并提供稳定的样式钩子：`.qua-settings-field-main`、`.qua-settings-field-copy`、`.qua-settings-field-control`、`.qua-settings-control`，以及字段级的 `data-settings-control/type/readonly/invalid` 属性。在框架无关的 DOM 宿主中，可通过 `renderCustomControl` 渲染自定义控件；各框架适配器可以在同一份投影之上叠加插槽，同时不会让渲染器成为设置状态的权威持有者。Radix、Reka UI 或项目内设计系统控件等组件库集成应放在应用代码或适配器包中，而不是作为 `@quajs/renderer-web` 的硬依赖。
 
@@ -61,7 +44,7 @@ QuaEngine 的框架无关 Web 渲染器运行时。
 - `ArrowUp` / `ArrowDown`：瞬态选项导航命令
 - `Escape`：UI 取消命令
 
-默认指针绑定会将 `.qua-stage` 内的主按键点击映射为 `advance`。点击按钮、表单控件、链接、选项、浮层、设置、回看以及标记了 `data-qua-input-ignore` 的元素会被忽略，避免操作 UI 控件时误触剧情推进。QuaUI 节点已使用的滚轮或松开操作（例如 `onWheel` 或拖动）也不会触发绑定。指针元数据通过 `clientPointToStageLogical()` 计算，携带逻辑 `x/y` 坐标。
+默认指针绑定会将 `.qua-stage` 内的主按键点击映射为 `advance`。点击按钮、表单控件、链接、选项、浮层、设置、回看以及标记了 `data-qua-input-ignore` 的元素会被忽略，避免操作 UI 控件时误触剧情推进。已被 QuaUI 节点消费的滚轮事件或指针松开操作（例如 `onWheel` 或拖拽结束）同样不会触发输入绑定。指针元数据通过 `clientPointToStageLogical()` 计算，携带逻辑 `x/y` 坐标。
 
 默认手柄绑定将 `A/Cross` 映射为确认选项或推进，`B/Circle` 映射为 UI 取消，方向键上/下映射为选项导航命令，按住右肩键映射为快进，按住右扳机键映射为跳过，Start/Menu 键映射为打开 UI 菜单。手柄轮询仅在渲染器本地运行，并在输入控制器销毁时停止。
 
@@ -146,6 +129,8 @@ await engine.showUI('rainScene', {
 - `.qua-stage-subject`：承载角色等前景主体内容。默认角色站位以解析后的安全区域中心为基准；显式 `x/y` 仍表示逻辑舞台坐标，显式百分比字段仍按百分比创作值处理。
 - `.qua-stage-plane`：承载不随镜头变换的全舞台屏幕特效与转场。
 - `.qua-stage-safe`：定位到 `ResolvedStageLayout.safeArea`，承载对白、选项、回看与 UI 浮层。
+- `.qua-stage-overlay`：位于 `.qua-stage-safe` 之上并覆盖整个逻辑舞台，承载不受安全区域裁切限制的全舞台 UI 界面与页面过渡。
+- `.qua-screen-plane`：覆盖等比缩放后的逻辑舞台外围视口容器，用于视口级外壳、黑边背景、运行环境守卫与加载层。
 
 默认横屏布局在 16:10 到 16:9 之间自适应。默认竖屏布局以 9:19.5 手机屏幕为基准，在 9:21 到 9:16 之间自适应，使常见移动屏幕可以无黑边铺满。
 
@@ -155,7 +140,11 @@ await engine.showUI('rainScene', {
 
 背景投影辅助工具支持图片、视频及分层背景，并统一处理适应模式（fit）、原点（origin）、变换（transform）、透明度、混合模式（blend）、滤镜（filter）和遮罩（mask）语义。运行中的背景动画由渲染器瞬态动画帧驱动刷新，而资源 Object URL 仍绑定于完整投影更新。
 
-跨包完整设计见 `docs/design/mobile-rendering-adaptation.md` 与 `docs/design/background-composition-animation.md`。
+跨包完整设计见 `docs/design/mobile-rendering-adaptation.zh-CN.md` 与 `docs/design/background-composition-animation.zh-CN.md`。
+
+## 页面过渡
+
+在已注册的 QUI 浮层上将 `surface.pageTransition` 设为 `{ key: 'settings', durationMs: 220 }`。更新数值时保持 `key` 不变，页面跳转时切换 `key`。退场页面在过渡结束前处于不可交互状态并保留绘制画面；若在退场中途重新打开同一页面，淡出动画会反向恢复。宿主在首次显示、跨越加载场景或开启减少动态效果（reduced motion）时会跳过过渡动画。请将共享美术放在各自稳定的 surface 上，并将遮罩背景与面板置于透明布局容器下。
 
 ## WebAudio 自动播放
 
@@ -179,9 +168,11 @@ worklet 需要 HTTPS 或 localhost，处理器还需要在内容安全策略中�
 
 角色插件会将 `view.background.characterLighting` 投影为可选的逐角色 SVG 材质效果。`ambient` 表示 sRGB 通道乘数；`shade.color` 表示在归一化立绘包围盒坐标下，从 `shade.from` 过渡到 `shade.to` 的渐变远端乘数。该效果会对合成后的立绘做调色，并统一还原源 alpha。配置缺失或为单位参数时不会挂载滤镜。整个过程不产生 PNG 副本、Object URL、法线贴图或渲染循环；浏览器/GPU 的滤镜离屏表面属于额外的瞬态内存，不计入资源 URL 缓存预算。
 
-该配置应通过 `@quajs/plugin-background` 的选项进行编写，不要在渲染器里根据资源名或场景 ID 自行推断。`./plugins/character` 导出的 `characterLightingSvg` 与 `createCharacterLightingSvgElement` 同时供 Vue 适配器复用，React/Svelte 的 DOM 插件也直接复用 Web 实现。Native 和 Cocos 当前按原始色彩渲染。这属于 2D 色彩/明暗分级调色，而非深度光照或环境光遮蔽（AO）。经评审的参数档位与边界说明见 `demo/.agents/environment-lighting.md`。
+该配置应通过 `@quajs/plugin-background` 的选项进行编写，不要在渲染器里根据资源名或场景 ID 自行推断。`./plugins/character` 导出的 `characterLightingSvg` 与 `createCharacterLightingSvgElement` 同时供 Vue 适配器复用，React/Svelte 的 DOM 插件也直接复用 Web 实现。Native、Cocos、Godot 和 Unity 当前按原始色彩渲染。这属于 2D 色彩/明暗分级调色，而非深度光照或环境光遮蔽（AO）。经评审的参数档位与边界说明见 `demo/.agents/environment-lighting.md`。
 
 ## 可选的共享 QUI Surface
+
+若需要在框架挂载前展示加载场景，可在应用根节点之外调用 `@quajs/renderer-web/plugins/asset-loading` 的 `mountAssetLoadingScene({ container, pipeline, getViewState, surface, assets })`。当共享界面包含来自独立挂载启动包的美术资源时，请传入 `assets`；在该资源包尚未就绪时保持进度与重试操作可用。挂载无关资源包不会重置已有图片 URL。隐藏加载场景时会释放其资源租约并恢复输入与焦点；销毁时请调用返回句柄的清理方法。
 
 使用可选 QUI 入口时需安装 `@quajs/quaui`，它提供 DOM 渲染器与 surface 类型。`@quajs/renderer-web/qui` 投影的逻辑舞台 TSX/QSS 解析树与原生 WGPU 所消费的完全一致。该入口需显式按需启用，默认的 Web 插件以及自定义 Vue/React/Svelte 组件仍可正常使用。
 
@@ -201,4 +192,6 @@ ui.update(engine.getViewState())
 
 使用 `@quajs/quaui` 编写纯组件，结合浏览器安全的 `@quajs/quaui/runtime` 和构建期 QSS 进行编译，再通过引擎持有的 UI 浮层发布解析后的根节点。设置、回看、画廊与成就的纯工厂函数从各自插件的 `/surface` 子入口导出；白名单意图解析由逻辑会话负责。完整应用示例见 `demo/src/game/ui`。
 
-DOM 适配器支持面板、文本、按钮、资源包图片、`<Embed>` 宿主插槽、裁剪、滚动区域、滑动条/下拉选择/开关控件，以及解析后的 QSS 绘制与状态样式。它会保留节点与焦点标识、瞬态滚动偏移、规范的管线载荷字段，以及包感知的资源租约。请为节点使用稳定且唯一的 ID。对于 `<Embed>`（`@quajs/quaui` 的 `Embed` / `defineQuiEmbed`，以及 `@quajs/renderer-web/plugins/live2d` 的 `Live2DEmbed` 和 `@quajs/renderer-web/plugins/spine` 的 `SpineEmbed`），可提供静态 `embeds` 映射或 `resolveEmbed` 回调（按 `src -> id -> type` 顺序解析），并在 `createQuiWebSurface`、`createQuiWebOverlayHost` 或 `createEmbedWebRendererPlugin`（`@quajs/renderer-web/plugins/embed`）上调用 `setEmbed(key, binding)` / `clearEmbeds()`，从而在不重新投影 UI 树的情况下动态切换屏幕上已绑定的元素。以上构成受支持的共享 UI 子集，而非任意完整的 CSS/HTML 或全部原生媒体原语：视频、Canvas/自定义绘制、九宫格边框与自定义着色器 surface 仍需使用各自目标平台对应的插件。浏览器的下拉选择弹窗采用系统/浏览器原生样式。本入口不会打包任何原生宿主或目标引导代码。
+DOM 适配器支持面板、含混合样式 `<Span>` 片段与行内链接的文本、按钮、资源包图片、`<Embed>` 宿主插槽、裁剪、滚动区域、吸顶容器（sticky）与表格、文本输入框、复选框、单选框组、滑动条/下拉选择/开关控件，以及解析后的 QSS 绘制与状态样式。它会保留节点标识、共享模态与键盘焦点会话、瞬态滚动偏移、滚轮/右键菜单/双击/拖拽/尺寸变化事件转发、规范的管线载荷字段，以及带资源包来源（package-aware）的资源租约。请为节点使用稳定且唯一的 ID。
+
+对于 `<Embed>`（`@quajs/quaui` 的 `Embed` / `defineQuiEmbed`，以及 `@quajs/renderer-web/plugins/live2d` 的 `Live2DEmbed` 和 `@quajs/renderer-web/plugins/spine` 的 `SpineEmbed`），可提供静态 `embeds` 映射或 `resolveEmbed` 回调（按 `src -> id -> type` 顺序解析），并在 `createQuiWebSurface`、`createQuiWebOverlayHost` 或 `createEmbedWebRendererPlugin`（`@quajs/renderer-web/plugins/embed`）上调用 `setEmbed(key, binding)` / `clearEmbeds()`，从而在不重新投影 UI 树的情况下动态切换屏幕上已绑定的元素。以上构成受支持的共享 UI 子集，而非任意完整的 CSS/HTML 或全部原生媒体原语：视频、Canvas/自定义绘制、九宫格边框与自定义着色器 surface 仍需使用各自目标平台对应的插件。浏览器的下拉选择弹窗采用系统/浏览器原生样式。本入口不会打包任何原生宿主或目标引导代码。

@@ -53,12 +53,12 @@ pnpm run project:doctor
 
 ## Cocos、Godot、Unity 与 Native 目标
 
-在 `targets` 中显式开启需要发布的平台。对于 Native 目标，构建平台（支持桌面 `macos` / `windows` / `linux` 及移动 `ios` / `ios-simulator` / `android`）、debug/release 模式、版本号与 `buildNumber` 共同决定输出目录；通过 `targets.native.build.startupAssets` 可以区分首屏启动包与按需加载的验证包。已有 release 清单时，构建工具会拒绝用不同产物原地覆盖。
+在 `targets` 中显式开启需要发布的平台。对于 Native 目标，`qua.project.yaml` 中的 `targets.native.platforms` 接受 `macos`、`windows`、`linux`、`ios` 与 `android`（配置了 `ios` 时，CLI 构建阶段可额外传入 `--platform ios-simulator`）；构建平台、debug/release 模式、版本号与 `buildNumber` 共同决定输出目录，通过 `targets.native.build.startupAssets` 可以区分首屏启动包与按需加载的验证包。已有 release 清单时，构建工具会拒绝用不同产物原地覆盖。
 
 Cocos 配置需要提供 `creatorVersion`、`projectDir`、`platforms` 和 `build.entry`，其中业务入口导出 `bootstrap(services)`。注意区分两条命令：`quack project sync --target cocos` 只更新平台配置和图标，而 `quack project build --target cocos --all` 才会生成可独立打开的完整 Creator 工作区。Hybrid 媒体、静态资源与 Demo 配置详见[Cocos 与 Creator 工作区](/docs/platforms/cocos)。
 
 Godot 配置写在 `targets.godot` 下，至少需要指定 `build.entry`；可按需配置 `projectDir`、`layout`、`build.viteConfig`、`build.profile`（`debug` 或 `release`）、[`build.jsEngine`](/docs/platforms/godot#选择-javascript-引擎)（默认 `hermes`，也可选 `quickjs`）以及 `assetTarget`。执行 `quack project build --target godot --all` 会生成本机 GDExtension、编译后的游戏程序、QPK 资源和完整 Godot 工程。该目标使用独立的 `godot-core-resolver`，目前仅支持构建时静态 QPK，详细配置和前提条件见[Godot 独立项目](/docs/platforms/godot)。
 
-Unity 配置写在 `targets.unity` 下，需提供稳定的 `editorVersion`（`6000.3.NfN`）与 `build.entry`，同样支持 `build.jsEngine`；执行 `quack project build --target unity --all` 会生成独立工程与本地 UPM 嵌入包，详见[Unity 适配与嵌入](/docs/platforms/unity)。
+Unity 配置写在 `targets.unity` 下，需提供 `build.entry`，`editorVersion`（`6000.3.NfN`）为可选项（默认 `6000.3.28f1`），同样支持 `build.jsEngine`；执行 `quack project build --target unity --all` 会生成独立工程与本地 UPM 嵌入包，详见[Unity 适配与嵌入](/docs/platforms/unity)。
 
 完整字段与构建 API 见[Quack 参考](/docs/reference/quack)与[编译、打包与工具链 API](/docs/reference/api/tooling)，目标原则见[平台概览](/docs/platforms)。

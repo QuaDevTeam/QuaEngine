@@ -129,7 +129,7 @@ Creator CLI exits with code **36** on success, so automation scripts must handle
 | Injected services | `host`, `assets`, `adapter`, `store`, `project`, `runtimeModuleLoader`, `trustPolicy`, `review` |
 | Return values | `engine`, `features`, `surfaceKeys`, `characterBoxSize`, `renderDialogue`, `renderChoices`, `getDiagnostics`, `destroy`; optionally `mediaReview` when debug media checks are enabled |
 
-See the [demo Cocos entry](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/cocos/main.ts) and [Cocos Vite config](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/vite.cocos.config.ts) for complete examples (related packages are currently at `0.1.0`).
+See the [demo Cocos entry](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/cocos/main.ts) and [Cocos Vite config](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/vite.cocos.config.ts) for complete examples (packages are on the `0.x` line, with QuaEngine packages at `0.3.0` on npm and companion QuaUI / QuaAudio / QuaLix packages at `0.2.0`).
 
 During bundling, QuaEngine dependencies are imported from their public `dist` entry points while `cc` stays external for Creator to supply. The bundler records the final retained module graph and emits `target-bundle-manifest.json`, verifying that no Web, Godot, or Native cores, DOM APIs, Node APIs, or dev-server dependencies leaked into the output.
 
@@ -139,7 +139,7 @@ QSS `filter` applies to a UI node together with its children. The host always bl
 
 ### Custom content (`<Embed>`), Live2D, and Spine
 
-- **`<Embed>` host bindings and runtime switching**: `@quajs/cocos-host` (`createCocosCreatorHost` / `__QUA_COCOS__.host`) provides `registerEmbed(key, target)`, `unregisterEmbed(key)`, and `emitEmbedEvent(mountId, event, payload)`. Paired with `@quajs/renderer-cocos/plugins/embed` (`createEmbedCocosRendererPlugin`) and QUI `<Embed />`, you can mount arbitrary `cc.Node` instances or factory callbacks inside pages, stage `embedLayers`, or `character.metadata.embed`. Changing bindings remounts in place, and interactive events return to engine logic via `RenderToLogicEvents.EMBED_EVENT` (`embed/event`).
+- **`<Embed>` host bindings and runtime switching**: `@quajs/cocos-host` (`createCocosCreatorRuntimeHost` / `createCocosCreatorHost` / `__QUA_COCOS__.host`) provides `registerEmbed(key, target)`, `unregisterEmbed(key)`, and `emitEmbedEvent(mountId, event, payload)`. Paired with `@quajs/renderer-cocos/plugins/embed` (`createEmbedCocosRendererPlugin`) and QUI `<Embed />`, you can mount arbitrary `cc.Node` instances or factory callbacks inside pages, stage `embedLayers`, or `character.metadata.embed`. Changing bindings remounts in place, and interactive events return to engine logic via `RenderToLogicEvents.EMBED_EVENT` (`embed/event`).
 - **Dynamic 2D and QPK byte bridges**: `@quajs/renderer-cocos/plugins/live2d` and `@quajs/renderer-cocos/plugins/spine` load model bytes and textures from QPK with asset and package provenance checks. `@quajs/cocos-host` integrates Spine through `cc.sp?.Skeleton` by default and accepts custom `live2d` / `spine` host extensions (`CocosLive2DHost` / `CocosSpineHost`) to plug in Cubism SDK or custom runtimes. Run `pnpm --dir demo test:cocos:dynamic2d` from the repository root to build and test this pipeline with real Creator 3.8.8.
 
 ## Assets and persistence

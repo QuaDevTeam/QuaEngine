@@ -1,6 +1,6 @@
-# QuaScript VSCode Extension
+# QuaScript VS Code Extension
 
-VSCode extension package for QuaScript `.qs` files.
+VS Code extension package for QuaScript `.qs` files.
 
 Marketplace extension id: `quajs.quascript`.
 
@@ -10,14 +10,14 @@ It contributes:
 - TextMate grammar for dialogue, choices, decorators, TypeScript script blocks, and `${...}` TypeScript expressions
 - QuaScript snippets
 - a bundled LSP client/server for lint diagnostics, formatting, completions, hover, go-to-definition, and quick fixes
-- story tree and graph inspection, including chapter-selectable nodes marked from `@ChapterSelect`
-- QPK/runtime package exploration
+- five QuaEngine project inspector views: **Story Tree** (including chapter-selectable nodes marked with `@ChapterSelect`), **QPK Explorer**, **Asset Lineage**, **Story Point Inspector**, and **Package Health**
+- inspector and workspace commands for refreshing project analysis, jumping to story points, inspecting QPK bundles and asset provenance, running `QuaScript: Fix All Auto-fixable Problems`, and running `QuaScript: Restart Language Server`
 
 Standalone `.qs` files are TypeScript-first: use `<script lang="ts">` for imports/types and `<script setup lang="ts">` for factory-local bindings.
 
 Decorator argument completions are contributed by installed Qua packages through `package.json#quajs.language`, so feature packages own their own asset/value suggestions.
 
-Current package-owned decorator metadata includes story graph, chapter select, background, animation, audio, backlog, gallery, achievement, inventory, character, and character animation decorators when those packages are installed or explicitly mapped.
+Current package-owned decorator metadata includes story graph, chapter select, background, animation, audio, backlog, gallery, achievement, inventory, ui-surface, live2d, spine, character, and character animation decorators when those packages are installed or explicitly mapped.
 
 ## Lint And Format
 
@@ -98,7 +98,7 @@ Example:
 }
 ```
 
-The same settings are available in VS Code under `quascript.decorators.*`, `quascript.lint.*`, `quascript.format.*`, and `quascript.files.*`.
+The same settings are available in VS Code under `quascript.decorators.*`, `quascript.lint.*`, `quascript.format.*`, and `quascript.files.*`. When omitted, `quascript.files.include` defaults to `["**/*.qs"]` (narrowed to `["src/**/*.qs"]` in the example above).
 
 ## Packaging
 

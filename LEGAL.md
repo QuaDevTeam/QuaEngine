@@ -15,7 +15,10 @@ unless a file, package, or directory states otherwise.
 | `packages/game/**` | Apache-2.0 |
 | `packages/platform/**` | Apache-2.0 |
 | `packages/render/**` | Apache-2.0 |
+| `packages/native/**` (JS packages and Rust crates including `quajs_audio_effects`, `quajs_audio_hrtf`, `quajs_hermes`, `quajs_native_app`, `quajs_native_runtime`, `quajs_wgpu_renderer`) | Apache-2.0 |
+| `packages/services/**` (`@quajs/generative` and Registry Worker) | Apache-2.0 |
 | `packages/utils/**` | Apache-2.0 |
+| `packages/quaui`, `packages/quaaudio`, `packages/qualix` (companion Git submodules) | Apache-2.0 |
 | `packages/editor/**` (first-party IDE source, including built-in plugins) | [MPL-2.0](packages/editor/LICENSE) |
 | `packages/build/script-compiler` | Apache-2.0 |
 | `packages/plugins/**` | Apache-2.0 |
@@ -26,12 +29,14 @@ unless a file, package, or directory states otherwise.
 | `packages/build/quack` | Apache-2.0 |
 | `packages/build/vite-plugin` | Apache-2.0 |
 | `packages/build/vscode-quascript` | Apache-2.0 |
+| `examples/**` (first-party example code; third-party SDKs and models fetched on demand retain vendor terms) | Apache-2.0 |
 
 ### Standalone IDE
 
 The first-party source files under `packages/editor/` are covered by MPL-2.0,
-including `core`, `ui`, `electron`, `character`, and `novel-writer`, their tests,
-build scripts, configuration, documentation, and bundled agent instructions.
+including `core`, `ui`, `controls`, `electron`, `character`, `animation`,
+`novel-writer`, `voice-studio`, and `release`, their tests, build scripts,
+configuration, documentation, and bundled agent instructions.
 See [the IDE notice](packages/editor/NOTICE) and
 [licensing guide](packages/editor/README.md#开源许可与社区共建).
 The repository-root Apache license is not an alternative license for this code.

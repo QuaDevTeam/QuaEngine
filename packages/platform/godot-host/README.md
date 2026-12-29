@@ -2,11 +2,11 @@
 
 Generate a native Godot 4.7 project from the same engine, QuaScript, QPK assets and product UI used by Web. Hermes runs platform-neutral JavaScript in a Rust GDExtension; Godot draws the shared scene renderer's projections. Runtime needs neither a browser nor Node.
 
-Start with the Chinese [Godot project guide](../../../docs/content/docs/platforms/godot.md). This target is separate from the wgpu Native runtime. Shared projection and host contracts live in [renderer-scene](../../render/scene/README.md) and [scene-host](../scene-host/README.md); the thin adapter is [renderer-godot](../../render/godot/README.md).
+Start with the [Godot project guide](../../../docs/content/docs/en/platforms/godot.md). This target is separate from the wgpu Native runtime. Shared projection and host contracts live in [renderer-scene](../../render/scene/README.md) and [scene-host](../scene-host/README.md); the thin adapter is [renderer-godot](../../render/godot/README.md).
 
 ## Build the demo
 
-Install Godot 4.7+, Rust/Cargo and a C compiler. Also build the Hermes SDK once; see [Choose the JavaScript engine](https://quaengine.com/docs/en/platforms/godot/#choose-the-javascript-engine). Video conversion requires FFmpeg with libtheora/libvorbis (macOS: `brew install ffmpeg-full`). Build the workspace packages, then:
+Install Godot 4.7+, Rust/Cargo, and a C compiler. Unless you set `build.jsEngine: quickjs`, also build the Hermes SDK once; see [Choose the JavaScript engine](../../../docs/content/docs/en/platforms/godot.md#choose-the-javascript-engine). Video conversion requires FFmpeg with libtheora/libvorbis (macOS: `brew install ffmpeg-full`). Build the workspace packages, then:
 
 ```sh
 pnpm exec turbo run build --filter=demo^...
@@ -15,6 +15,8 @@ pnpm --dir demo run:godot
 pnpm --dir demo edit:godot
 pnpm --dir demo test:godot:native
 pnpm --dir demo test:godot:audio
+pnpm --dir demo test:godot:dynamic2d
+pnpm --dir demo test:godot:embedding
 pnpm --dir demo test:godot:package
 ```
 
@@ -58,7 +60,7 @@ The engine's frame-rate setting drives Godot's frame limit. Both JavaScript engi
 | Area         | Behavior                                                                                                                                                                                                                                                                       |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Layout       | Shared logical stage, fixed aspect fit, letterboxing, logical hit tests                                                                                                                                                                                                        |
-| Images/fonts | PNG/WebP/JPEG bytes, TTF/OTF fonts, CJK line-height correction                                                                                                                                                                                                                 |
+| Images/fonts | PNG/WebP/JPEG bytes, QuaLix (`.qlx`) static and animated textures, TTF/OTF fonts, CJK line-height correction                                                                                                                                                   |
 | Video        | Theora/Ogg from QPK; temporary decoder file; loop/mute/rate/seek                                                                                                                                                                                                               |
 | Audio        | WAV/MP3/Ogg Vorbis; buses, gain, fades, automation, native loop, rate, pause/seek; placement with rooms and live effects for every format                                                                                                                                      |
 | UI           | Shared QUI/QSS, `<Embed>` host slots (`register_embed(key, target)` / `unregister_embed(key)` in `host.gd`, `Callable` factory or `Node`, `src -> nodeId -> type` lookup, live in-place remounting), typewriter dialogue, choices, menus/settings/backlog/gallery/achievements |
@@ -69,11 +71,11 @@ The engine's frame-rate setting drives Godot's frame limit. Both JavaScript engi
 
 Remaining Web differences: parametric audio EQ, non-normal blending and image drop-shadow. Bold and italic text without a registered face of that style is emboldened or slanted by the host. Unsupported image effects warn once; audio EQ capability is false. QSS `filter` works on UI nodes together with their children, but blur always comes last, so a colour filter that clips after a `blur()` can differ slightly. Edges of rotated boxes and images fade over one pixel in the shader, so they are smooth without MSAA; content inside a blurred node is only softened by its blur. Native sampled blur and font rasterization are not pixel-identical to CSS/browser output. Dynamic Runtime Packages are explicitly unsupported in this target.
 
-Generated output is disposable. The generator refuses authored/source directories and replaces marked output only after success. Rust build cache lives under the source project's node_modules/.cache/qua-godot-runtime. Game files and saves never depend on the source checkout.
+Generated output is disposable. The generator refuses authored/source directories and replaces marked output only after success. Published `@quajs/godot-host` packages bundle self-contained Rust bridge and vendor crates (with `Cargo.lock`) under `dist/runtime` and copy them into `addons/quaengine/runtime` (vendoring only the active build host's Hermes slice when `jsEngine` is `hermes`), so projects build standalone outside the monorepo. Rust build cache lives under the source project's `node_modules/.cache/qua-godot-runtime`. Game files and saves never depend on the source checkout.
 
 ## Evidence
 
-`test:godot:native` launches a real Godot renderer and verifies media fixtures extracted from generated QPK bytes. JSON/PNG evidence lives under demo/.generated/godot-native-smoke; it is separate from TypeScript contract tests and OS-level product interaction. `test:godot:audio` checks rooms and live effects without a window.
+`test:godot:native` launches a real Godot renderer and verifies media fixtures extracted from generated QPK bytes. JSON/PNG evidence lives under demo/.generated/godot-native-smoke; it is separate from TypeScript contract tests and OS-level product interaction. `test:godot:audio` checks rooms and live effects without a window. `test:godot:dynamic2d` and `test:godot:embedding` verify Live2D/Spine host projection and `<Embed>` slot lookup/remounting in Godot.
 
 The same fixture checks CJK metrics, promise-chain yielding/completion and actual drawn frames at 30/60/120 with vsync disabled only for the test. Normal gameplay remains subject to the display refresh/vsync ceiling. Debug snapshots include the active VSync mode and screen refresh rate. Measure the actual story separately from this small fixture.
 

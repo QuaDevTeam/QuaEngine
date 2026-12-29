@@ -7,7 +7,7 @@ This design defines how QuaEngine fits a fixed logical stage into different cont
 - Engine view projection owns layout and background state.
 - `@quajs/plugin-background` writes background projection state through engine APIs.
 - `@quajs/plugin-animation` owns timeline playback and active animation projection.
-- Renderers read projected state and active animations, then draw. They may keep DOM refs, object URL handles, `ResizeObserver`, and `requestAnimationFrame` handles only as transient implementation state.
+- Renderers read projected state and active animations, then draw. They may hold only transient platform resources—such as DOM refs, object URLs, `ResizeObserver`, and `requestAnimationFrame` handles on Web, or GPU texture caches and host node leases on Native and scene hosts.
 
 ## Adaptive Stage
 
@@ -28,13 +28,13 @@ Single image, video, and layered backgrounds share the same projection language:
 
 - `fit`: CSS object-fit behavior.
 - `origin`: transform origin.
-- `width` / `height`: logical px when numeric, raw CSS length when string.
+- `width` / `height`: logical stage px when numeric across all targets; raw CSS length strings apply only to Web DOM renderers.
 - `x` / `y` / `scale` / `rotation` / `opacity`: stage logical-space transform.
 - `composition.blendMode`: CSS `mix-blend-mode`.
 - `composition.filter`: CSS filter projection.
 - `composition.mask`: CSS mask projection resolved through the asset runtime when an asset name is present.
 
-Layered backgrounds default each layer to a full-stage box. Image and video layers use the same sizing and transform behavior.
+Layered backgrounds default each layer to a full-stage box. Image and video layers use the same sizing and transform behavior. For incoming/outgoing transition tracks and custom GLSL/WGSL transition shaders when replacing backgrounds, see [Background transitions](background-transitions.md).
 
 ## Animation Targets
 
@@ -47,6 +47,8 @@ Common numeric paths:
 
 - `x`
 - `y`
+- `width`
+- `height`
 - `scale`
 - `rotation`
 - `opacity`
@@ -57,6 +59,7 @@ Common numeric paths:
 - `composition.filter.hueRotate`
 - `composition.filter.grayscale`
 - `composition.filter.sepia`
+- `composition.filter.invert`
 
 Discrete paths such as `fit`, `origin`, `composition.blendMode`, and `composition.mask.*` should use `step` or `discrete` interpolation.
 

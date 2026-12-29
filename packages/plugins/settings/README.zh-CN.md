@@ -1,6 +1,6 @@
 # @quajs/plugin-settings
 
-面向 QuaEngine 插件的分作用域设置桥接层。它负责汇总开发者与玩家设置作用域、校验玩家修改补丁、持久化档案级偏好设置、通过功能钩子应用设置，并投影可供渲染器安全消费的设置 UI 数据。
+QuaEngine 的通用设置中心插件。它按作用域（Scope）汇总开发者默认配置与玩家偏好设置，统一完成补丁校验、档案级持久化与变更应用钩子，并向渲染器输出只读的设置界面数据。
 
 该插件是共享的配置桥接层。各功能插件应当注册设置作用域，而不是各自引入特定功能的渲染器状态。
 
@@ -20,10 +20,9 @@ engine.use(settings)
 await engine.init()
 ```
 
-渲染器入口：
+渲染器与界面入口：`@quajs/renderer-{web,vue,react,svelte}/plugins/settings`（Web DOM 与框架适配层）、`@quajs/renderer-{cocos,godot,unity}/plugins/settings`（场景宿主），以及 `@quajs/plugin-settings/surface`（供 Native 与共享 QuaUI 界面使用的 `createSettingsUiSurfaceFeature({ resolvePanelBounds? })`）。
 
-- `@quajs/renderer-web/plugins/settings`
-- `@quajs/renderer-vue/plugins/settings`
+当 `builtin` 为 `true`（默认值）或传入 `BaseSettingsScopeOptions` 时，`SettingsPlugin` 会自动注册内置基础作用域 `BASE_SETTINGS_SCOPE`（`'@quajs/plugin-settings'`），包含玩家字段 `locale`、`textSpeedCps`、`autoAdvanceDelayMs`、`skipMode`（`'read' | 'all'`）、`confirmBeforeQuit` 与 `frameRateLimit`（`'auto' | 30 | 60 | 120`），以及开发者字段 `defaultLocale`、`supportedLocales`、`systemLocale` 与 `allowUnsafeRendererSettings`。
 
 ## 开发者设置与玩家设置
 
@@ -66,8 +65,8 @@ const unregister = settings.registerScope({
       },
     },
   },
-  apply: async ({ values, engine }) => {
-    await engine.setPluginProjection('camera', { shakeEnabled: values.shakeEnabled })
+  apply: async ({ player, engine }) => {
+    await engine.setPluginProjection('camera', { shakeEnabled: player.shakeEnabled })
   },
 })
 ```
@@ -84,6 +83,7 @@ await settings.updatePlayerSettings('@example/plugin-camera', {
 })
 
 await settings.resetPlayerSettings('@example/plugin-camera')
+await settings.resetAllPlayerSettings()
 ```
 
 ## Schema 与 UI 提示
@@ -94,7 +94,7 @@ UI 提示用于声明控件偏好和布局元数据。渲染器实现可以提�
 
 ## 存储
 
-`SettingsPlugin` 可接收存储适配器；未提供时默认使用内存存储。如果 Web 项目需要设置项在刷新页面后依然保留，应传入持久化存储适配器。
+`SettingsPlugin` 通过 `options.storage` 接收存储适配器，省略时默认使用内存存储。若希望玩家偏好在刷新页面或重启应用后依然保留，请在 Web、Native 或各场景宿主中传入对应的持久化存储适配器。
 
 如果已保存的设置无法读取，插件会报告错误并重试，在设置成功加载或玩家重置全部设置之前不会覆盖它们。
 

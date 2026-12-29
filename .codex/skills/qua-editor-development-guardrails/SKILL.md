@@ -5,7 +5,7 @@ description: Develop or review QuaEngine Editor workbench and plugin UI under pa
 
 # Editor development guardrails
 
-Use with `qua-editor` for `packages/editor/{controls,ui,animation,character,electron,core}`.
+Use with `qua-editor` for `packages/editor/{controls,ui,animation,character,voice-studio,electron,core}`.
 For the isolated Svelte Novel Writer, use `novel-writer` and its development
 guardrails; keep its shadcn components and document boundary.
 
@@ -158,7 +158,7 @@ render(html`${section('动画',
 
 ## Presentation ownership
 
-- All workbench and official plugin presentation uses Lit templates and SCSS. The isolated Novel Writer remains Svelte and is excluded from this migration. Shared exports in `editor-controls/src/view.ts` include `EditorElement`, `html`, `render`, `repeat`, `live`, `ref` and `styleMap`. External plugin starters bundle Lit and Sass with Vite, declare the emitted stylesheet in devtools metadata and never depend on the host resolving bare browser imports.
+- All workbench and official plugin presentation uses Lit templates and SCSS. The isolated Novel Writer remains Svelte and is excluded from this migration. Shared exports in `packages/editor/controls/src/view.ts` include `EditorElement`, `element`, `html`, `svg`, `render`, `nothing`, `repeat`, `live`, `ref`, `createRef` and `styleMap`. External plugin starters bundle Lit and Sass with Vite, declare the emitted stylesheet in devtools metadata and never depend on the host resolving bare browser imports.
 - Prefer declarative `LitElement` components for new feature views and `repeat` with stable identity for lists. Existing source/lifecycle controllers can call `render(template, host)`. `element(template)` creates one owned root only for native integration refs, virtual rows or the native form adapters; do not build a second generic tag/string DOM factory.
 - Give each render root one owner. Never call `replaceChildren` or assign `textContent` on a root after calling Lit `render`; clear with `render(nothing, host)`. First render does not remove pre-existing manual content. Initialize empty hosts or hand them over explicitly once. Do not mix a parent template's child part with a second render owner.
 - DOM movement remains intentional at integration boundaries: dock hosts, Monaco/xterm, browser/native previews, lazy plugin mounts and bounded virtualization retain their original elements and resource owners. Avoid a fresh component or editor instance on each data refresh. Model edits, validation, async generation checks and cleanup remain controller responsibilities.

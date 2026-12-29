@@ -24,18 +24,21 @@ engine.use(new BackgroundPlugin()).use(new AudioPlugin())
 | 功能 | 包 / 文档 |
 | --- | --- |
 | 背景、视频、分层和 CG | [Background](/docs/plugins/background) |
-| BGM、语音、音效与总线 | [Audio](/docs/plugins/audio) |
+| BGM、语音、音效、环境音、空间房间与实时音效 | [Audio](/docs/plugins/audio) |
 | 时间轴与关键帧 | [Animation](/docs/plugins/animation) |
 | 立绘、表情与 UI 皮肤 | [Sprite](/docs/plugins/sprite) |
-| 字体与回退 | [Fonts](/docs/plugins/fonts) |
+| Live2D Cubism 模型、动作表情与口型同步 | [Live2D](/docs/plugins/live2d) |
+| Spine 2D 骨骼、多轨道混合与换肤 | [Spine](/docs/plugins/spine) |
+| 字体按需注册与排版 | [Fonts](/docs/plugins/fonts) |
 | 回看、回溯和语音重放 | [Backlog](/docs/plugins/backlog) |
 | 图库与内容解锁 | [Gallery](/docs/plugins/gallery) |
 | 成就、奖励与提示 | [Achievement](/docs/plugins/achievement) |
 | 道具、分类与数量 | [Inventory](/docs/plugins/inventory) |
 | 玩家与开发者设置 | [Settings](/docs/plugins/settings) |
 | 资源等待与重试 | [Asset loading](/docs/plugins/asset-loading) |
-| QuaUI TSX/QSS 表面与跨包槽位 | [UI surface](/docs/plugins/ui-surface) |
+| QuaUI TSX/QSS 界面与跨包槽位 | [UI surface](/docs/plugins/ui-surface) |
 | 故事路线与章节选择 | [Story graph](/docs/reference/story-graph) |
+| 导出模块的嵌入会话与终态结果协议 | [Embedded session](/docs/reference/embedded) |
 
 ## 编写自己的插件
 

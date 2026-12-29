@@ -107,7 +107,7 @@ export default defineConfig({
   encryption: {
     enabled: true,
     algorithm: 'xor', // 'none', 'xor', 'custom'
-    key: process.env.ENCRYPTION_KEY
+    key: process.env.QUACK_ENCRYPTION_KEY
   },
 
   versioning: {
@@ -162,7 +162,7 @@ export default {
 
 ### Runtime QPK Configuration
 
-Runtime packages are dynamic QPKs consumed by `RuntimeContentManager` on targets with an injected dynamic loader. Godot currently rejects them. Save this example as `quack.runtime.config.js` before using the signing command below:
+Runtime packages are dynamic QPKs consumed by `RuntimeContentManager` on targets with an injected dynamic loader. Godot and Unity currently reject them. Save this example as `quack.runtime.config.js` before using the signing command below:
 
 ```typescript
 import { defineConfig } from '@quajs/quack'
@@ -182,7 +182,7 @@ export default defineConfig({
     },
     dependencies: ['base'],
     scripts: [
-      { id: 'runtime.chapter-2.opening', version: '1.0.0', assetName: 'scripts/opening.js' },
+      { id: 'runtime.chapter-2.opening', version: '1.0.0', assetName: 'opening.js' },
     ],
     storyGraphDeltas: [
       { id: 'chapter-2-graph', graphId: 'main', nodes: [] },
@@ -191,7 +191,7 @@ export default defineConfig({
 })
 ```
 
-QuaScript story declarations, including `@Node`, thumbnails, and `@ChapterSelect`, are written into runtime script metadata and can generate story graph deltas for tooling/runtime activation.
+QuaScript story declarations, including `@Node`, thumbnails, and `@ChapterSelect`, are written into runtime script metadata and can generate story graph deltas for tooling/runtime activation. When targeting Native, Runtime QPKs and locale packs compile scripts to Hermes bytecode (`.hbc`) by default (`hermesAot`).
 
 ## Asset Types and Organization
 
@@ -206,15 +206,18 @@ Quack automatically detects and categorizes assets:
 - **Characters** (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.bmp`)
   - Subtypes: `sprites`
   - Metadata: width, height, aspect ratio, animated flag
-- **Audio** (`.mp3`, `.wav`, `.ogg`, `.m4a`, `.flac`, `.aac`)
+- **Audio** (`.mp3`, `.wav`, `.ogg`, `.m4a`, `.flac`, `.aac`, `.qaa`)
   - Subtypes: `bgm`, `sfx`, `voice`
   - Metadata: duration, format, bitrate, sample rate, channels
 
-- **Video** (`.mp4`, `.webm`, `.avi`, `.mov`, `.mkv`, `.m4v`, `.wmv`, `.flv`)
+- **Video** (`.mp4`, `.webm`, `.avi`, `.mov`, `.mkv`, `.m4v`, `.wmv`, `.flv`, `.qlx`)
   - Subtypes: `cutscenes`, `effects`, `intro`
   - Metadata: width, height, aspect ratio, duration, format, frame rate, codec, audio-track presence
 
-- **Scripts** (`.js`, `.mjs`)
+- **Fonts** (`.woff2`, `.woff`, `.ttf`, `.otf`, `.ttc`)
+  - Subtypes: `typefaces`, `fontFamilies`
+
+- **Scripts** (`.qs`, `.js`, `.mjs`)
   - Subtypes: `logic`
 - **Data** (`.json`, `.xml`, `.yaml`, `.yml`, `.txt`, `.csv`)
   - Subtypes: `config`, `save`
@@ -237,6 +240,7 @@ assets/
 ├── video/
 │   ├── cutscenes/
 │   └── effects/
+├── fonts/
 ├── scripts/
 └── data/
 ```
@@ -266,7 +270,7 @@ Step IDs come from the module ID and the text of each step, not from the package
 
 ## CLI Usage
 
-Use Quack from a source workspace or an SDK project containing the package. Confirm package availability before installing it from a registry. In a project terminal, run:
+Run Quack from your project terminal:
 
 ```bash
 pnpm exec quack --help
@@ -281,17 +285,40 @@ quack bundle ./assets --output ./dist/game.zip
 # Choose compression.algorithm in quack.config.js
 quack bundle ./assets -o ./dist/game.qpk -f qpk --config ./quack.config.js
 
-# Sign runtime QPK output
+# Sign an existing runtime QPK or sign during bundling
 quack bundle ./runtime/chapter-2 --config ./quack.runtime.config.js -o ./dist/runtime.chapter-2.qpk -f qpk --sign-key ./keys/runtime-private.pem --sign-key-id release-2026-01
+quack sign ./dist/runtime.chapter-2.qpk --key ./keys/runtime-private.pem --key-id release-2026-01
 
 # Verify runtime QPK signature
 quack verify ./dist/runtime.chapter-2.qpk --public-key ./keys/runtime-public.pem --require-signature --key-id release-2026-01
 
-# Workspace mode
-quack workspace:bundle --all
+# Initialize single-bundle or multi-bundle workspace configs
+quack init
+quack workspace:init
 
-# Generate patch
+# Workspace bundling, status, and incremental patches
+quack workspace:bundle --all
+quack workspace:status
+quack workspace:patch --from 1 --to 2
+quack workspace:patches
+
+# Generate, inspect, and validate single-bundle patches and build history
 quack patch --from 1 --to 2
+quack validate-patch ./dist/patch-1-to-2.qpk
+quack version-info ./dist/game.qpk
+quack builds
+quack patches
+
+# Localization skeleton sync and locale-pack Runtime QPK packaging
+quack i18n sync
+quack i18n pack
+
+# Multi-target project validation, doctor checks, standalone builds, and embedded module export
+quack project validate
+quack project doctor
+quack project build --target web
+quack project build --target native --platform macos
+quack project build --target web --embedded --all
 
 # List bundle contents
 quack list ./dist/game.qpk
@@ -316,10 +343,7 @@ quack bundle ./assets -o game.qpk --config ./quack.config.js --compression-level
 quack workspace:bundle --bundle core
 ```
 
-`-c` means `--config`, not a compression algorithm. Ignore patterns, compression
-algorithm and encryption enablement are configuration fields, not `--ignore` /
-`--encrypt` flags. Patch versions are numeric archive versions. Signing requires
-`runtimePackage` metadata and matching assets; a plain static bundle is insufficient.
+`-c` means `--config`, not a compression algorithm. Ignore patterns, compression algorithm, and enabling encryption are configured in the config file (the CLI provides `--compression-level`, `--no-compress`, `--no-encrypt`, and `--encryption-key` overrides, not `--ignore` or `--encrypt` flags). Patch versions are numeric archive versions. Signing requires `runtimePackage` metadata and matching assets; a plain static bundle is insufficient.
 
 ### Sound Effects on Raw Files
 
@@ -441,7 +465,7 @@ directory; `manifest` is its emitted target manifest path. Cocos rejects partial
 
 Only `cocos-core-resolver` injects target bootstrap. Dependencies use public
 package `dist` entries, `cc` remains external, and the retained-module graph
-proves no Web/Godot/Native target cores, DOM, Node or development server leaked into
+proves no Web/Godot/Unity/Native target cores, DOM, Node or development server leaked into
 the runtime. The workspace shell consumes `target-bundle-manifest.json` rather
 than declaring another target core list. Hybrid imported media preserves QPK
 logical names/package provenance; QPK itself uses generic Creator `.binary`
@@ -469,7 +493,7 @@ Configure `targets.godot` with `enabled: true`, `build.entry` exporting
 `build.profile: debug|release`, `build.jsEngine: hermes|quickjs` and
 `assetTarget`. Godot uses static QPKs; video
 conversion should use `video: { format: ogv, rewriteExtension: false }` in the
-asset target pipeline. The [Godot project guide](../../../docs/content/docs/platforms/godot.md)
+asset target pipeline. The [Godot project guide](../../../docs/content/docs/en/platforms/godot.md)
 includes the configuration and demo commands.
 
 ```bash
@@ -479,15 +503,13 @@ godot --path dist/godot/workspace
 
 The public `@quajs/quack/project` API provides
 `buildQuaProjectGodotWorkspace({ cwd, configPath?, workspaceConfig?, signal?, onLog? })`,
-returning `{ target: 'godot', artifact, manifest, hostPlatform }`. Generation
-requires built public package entries, Rust/Cargo, a C compiler and, for Hermes,
-its SDK. The output contains a Godot 4.7+ project, current-host GDExtension
+returning `{ target: 'godot', artifact, manifest, hostPlatform }`. `@quajs/godot-host` ships self-contained Rust runtime sources and `Cargo.lock` under `dist/runtime` (no QuaEngine monorepo checkout is needed); generation requires Rust/Cargo, a C compiler, and—when `build.jsEngine` is `hermes`—the Hermes SDK (`build.jsEngine: quickjs` requires no Hermes SDK). The output contains a Godot 4.7+ project, current-host GDExtension
 library, game program (`runtime.hbc` or `runtime.js`), QPKs, Rust source, retained-module graph and target manifest. Video
 conversion requires FFmpeg with libtheora/libvorbis. Application export also
 requires matching Godot export templates and platform export configuration.
 
 Only `godot-core-resolver` injects bootstrap. The shared `@quajs/renderer-scene`
-and `@quajs/scene-host` are neutral; Web/Cocos/Native target cores are rejected.
+and `@quajs/scene-host` are neutral; Web/Cocos/Unity/Native target cores are rejected.
 Runtime requires no browser, Node service or source checkout. The host verifies
 exact static QPK hashes and rejects dynamic Runtime Packages/executable modules.
 
@@ -498,6 +520,20 @@ project's `node_modules/.cache/qua-godot-runtime`. Rebuild on each target OS and
 architecture and validate its actual application; macOS evidence does not prove
 Windows/Linux runtime acceptance. See the [Godot host](../../platform/godot-host/README.md)
 for service contracts, media/effect differences and native fixture checks.
+
+### Unity Workspace
+
+Configure `targets.unity` in `qua.project.yaml` with `enabled: true`, `build.entry` exporting `bootstrap(services)`, optional `editorVersion` (defaulting to `6000.3.28f1`), and optional `build.jsEngine` (defaulting to `hermes`, or `quickjs`).
+
+```bash
+quack project build --target unity --all
+```
+
+The public `@quajs/quack/project` API provides `buildQuaProjectUnityWorkspace({ cwd, configPath?, workspaceConfig?, signal?, onLog? })`, emitting a Unity 6.3 LTS workspace and local `com.quajs.unity-host` UPM package isolated through `unity-core-resolver` (Web/Cocos/Godot/Native target cores are rejected). `@quajs/unity-host` ships self-contained Rust runtime sources and `Cargo.lock` under `dist/runtime` so building requires no QuaEngine repository checkout—default `hermes` uses the Hermes SDK while `quickjs` does not. Like Godot, the Unity target currently accepts build-time static QPKs only (rejecting dynamic Runtime Packages and executable modules) and still awaits real Unity Editor, Player, and IL2CPP verification.
+
+### Web and Native Production Builds
+
+Run `quack project build --target web` or `quack project build --target native` (with optional `--platform macos|windows|linux|ios|ios-simulator|android`, or `--embedded --all` for exportable embedded modules; programmatic entries `buildQuaProjectProduction` and `buildQuaProjectEmbeddedModule` live under `@quajs/quack/project`). See [Production project builds](./docs/production-build.md) for Native Hermes AOT packaging, mobile signing, desktop texture compression, and notarization.
 
 ## Plugin Development
 
@@ -569,6 +605,13 @@ export default defineConfig({
 The built-in image optimizer updates the bundle manifest size/hash after compression. It uses `sharp` for PNG/JPEG/WebP/AVIF when available, falls back to safe PNG IDAT recompression for PNG files, and can call an installed `pngquant` binary for palette quantization.
 
 `AssetPipelinePlugin` is the target-aware pipeline for production packaging. Quack writes one QPK per configured `assetTargets` entry and records target metadata in `index.json` / `workspace-index.json`. Image conversion uses `sharp` for PNG/JPEG/WebP/AVIF and an external `cjxl` command for JPEG XL. When a pipeline is enabled without an explicit format, images/characters default to WebP, audio defaults to AAC, and video defaults to WebM. Audio/video use configurable external commands, defaulting to `ffmpeg`, and font subsetting/conversion defaults to `pyftsubset`.
+
+### QuaAudio (`solidAudio` / `.qaa`) and QuaLix Video (`qualixVideo` / `.qlx`)
+
+Quack includes dedicated media codecs and solid bank packers in `@quajs/quack/plugins` (also configurable via `solidAudio` and `qualixVideo` on bundle configs or `format: 'qaa'` / `format: 'qlx'` in target pipelines):
+
+- **`solidAudio` (`QuaAudioPlugin`, `packAudioAssetsIntoSolidBank`, `transcodeAudioBufferToQaa`)**: Transcodes audio into `.qaa` containers with cleanroom Kaiser-sinc resampling, supporting lossless coding as well as perceptual VBR (`targetRatio` or Constant-Quality `quality` in `0.0..1.0`). Enabling `solidBank` packs short clips together into `.qaab` solid audio banks while keeping tracks at or above `streamThresholdSeconds` as individually streamable `.qaa` entries.
+- **`qualixVideo` (`QuaLixPlugin`, `packVideoAssetsWithQuaLix`, `transcodeVideoBufferToQlx`)**: Encodes video assets into `.qlx` containers for deterministic cross-target QuaLix video playback.
 
 ## API Reference
 
@@ -675,7 +718,7 @@ await plugins.processAsset(context)
 
 - **In-memory packaging & inspection**: `buildRuntimePackageBuffer(input)` packs scripts, TSX/QSS UI surfaces, migrations, contract `.d.ts`, `source-snapshot.json`, and asset bytes directly into a QPK `Buffer`; `readQpkBuffer(buffer)` and `readQpkBufferSummary(buffer)` inspect manifests and entries without touching disk.
 - **Static validation gate**: `validateRuntimePackage(input)` checks `additive` asset collisions, colon-free `runtime/<packageId>/<surfaceId>` surface keys, QSS compatibility, target-core isolation, and semver constraints.
-- **ECDSA P-384 + SHA-384 signing**: `generateP384KeyPair()`, `signQpkFile` / `verifyQpkFile`, `verifyQpkBuffer`, and `signRuntimePackageManifest` / `verifyRuntimePackageSignature` standardize on `ecdsa-p384-sha384` (96-byte raw R‖S signatures under schema `qua-runtime-package-sig/v1`).
+- **ECDSA P-384 + SHA-384 signing**: `generateP384KeyPair()`, `signQpkFile` / `verifyQpkFile`, `verifyQpkBuffer`, and `signRuntimePackageManifest` / `verifyRuntimePackageSignature` standardize on `ecdsa-p384-sha384` (96-byte raw R‖S signatures under schema `quajs.runtime-package-signature.v2`).
 - **Host SDK artifact**: `buildHostSdkArtifact(options)` emits a `host-sdk.json` artifact containing public `.d.ts` declarations, registered Host Actions, public scope schemas, UI slots, and non-spoiler asset catalogs without exposing game source files.
 
 ## Bundle Formats
@@ -719,7 +762,7 @@ runtime cache validation. They do not guarantee that unchanged assets skip proce
 
 ## Error Handling
 
-Quack includes comprehensive error handling:
+Quack throws descriptive errors when bundling or validation fails:
 
 ```typescript
 try {
@@ -767,8 +810,8 @@ async function buildAssets() {
   console.log(`✅ Bundle created!`)
   console.log(`📁 Files: ${stats.totalFiles}`)
   console.log(`📏 Size: ${(stats.totalSize / 1024 / 1024).toFixed(2)} MB`)
-  console.log(`🗜️ Compressed: ${(stats.compressedSize / 1024 / 1024).toFixed(2)} MB`)
-  console.log(`📉 Ratio: ${(stats.compressionRatio * 100).toFixed(1)}%`)
+  console.log(`🏷️ Version: v${stats.bundleVersion} (${stats.buildNumber})`)
+  console.log(`⏱️ Time: ${stats.processingTime} ms`)
 }
 
 buildAssets().catch(console.error)
@@ -809,7 +852,7 @@ jobs:
 
 ## Contributing
 
-See the [contribution guide](../../../docs/content/docs/project/contributing.md).
+See the [contribution guide](../../../docs/content/docs/en/project/contributing.md).
 
 ### Development Setup
 
@@ -845,5 +888,5 @@ Version history is recorded in the [repository commits](https://github.com/QuaDe
 - [`@quajs/engine`](../../core/engine) - QuaEngine core runtime
 - [`@quajs/assets`](../../core/assets) - Runtime asset management
 - [`@quajs/store`](../../core/store) - State management
-- [`@quajs/logger`](../../utils) - Logging utilities
-- [`@quajs/utils`](../../utils) - Common utilities
+- [`@quajs/logger`](../../utils/logger) - Logging utilities
+- [`@quajs/utils`](../../utils/common) - Common utilities

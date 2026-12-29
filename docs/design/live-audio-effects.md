@@ -126,14 +126,14 @@ The first version supports tracks only. Native applies bus stages to each track 
 
 A target without support warns once and plays the clean track, as Cocos does for rooms. Today that is only Cocos. A scene host reports `capabilities.audioEffects` and implements `setEffects` on its audio handles.
 
-Godot and Unity use the placed path only for tracks that have effects or a placement. All other tracks stay with the player of the engine. The scene runtime packs effects into the numbers that the WASM build reads as well, so no host parses effect definitions. In the Rust targets, `EffectRack` adds, moves and removes effects on a playing track.
+Godot and Unity use the placed path only for tracks that have effects or a placement. All other tracks play directly through Godot's or Unity's native audio player. The scene runtime packs effects into the numbers that the WASM build reads as well, so no host parses effect definitions. In the Rust targets, `EffectRack` adds, moves and removes effects on a playing track.
 
 ## Custom code
 
 A `custom` step names a WASM module of the game:
 
 ```ts
-const formantShift = { type: 'custom', module: 'audio/formant-shift.wasm', params: { shift: { param: 'signal', from: -0.4, to: 0 } } }
+const formantShift = { type: 'custom', module: 'effects/formant-shift.wasm', params: { shift: { param: 'signal', from: -0.4, to: 0 } } }
 ```
 
 The module exports its memory and four functions: `init(sampleRate, channels)`, `process(frames)`, `reset()` and `latency()`. It imports nothing, so it has no access to files, the network, the clock or the game. It can be written in Rust, C or AssemblyScript. Quack checks the exports and packs the module; it does not compile sources.
@@ -166,7 +166,7 @@ The result on a phone leads to one of two designs:
 
 ## Editor
 
-- **录音音效** marks the effects that can run live and offers a slider for each parameter during preview.
+- **Recording Effects** (in Voice Studio) marks the effects that can run live and offers a slider for each parameter during preview.
 - The preview uses the worklet of the Web runtime, as it does for rooms.
 - Done in phase 1: Statement Properties offers `@SetAudioEffect` with the effects of the game and the names of their parameters.
 - Done in phase 1: Scene Debugging shows the effects of each playing track with their current values.
@@ -174,7 +174,7 @@ The result on a phone leads to one of two designs:
 ## Phases
 
 1. **Shared steps on Web and Native (done).** The data package, the crate, the plugin API, decorators, saves, the worklet and the content security policy. The result is the weak-signal example above.
-2. **Godot and Unity (done), Cocos Web and the preview in 录音音效 (open).**
+2. **Godot and Unity (done), Cocos Web and the preview in Recording Effects (open).**
 3. **Custom WASM steps.** The [speed test](#speed-of-an-interpreter) is ready and has to run on a phone. Its result decides between an interpreter and modules that Quack compiles.
 4. **Bus effects**, after Native has a mix bus.
 
@@ -184,7 +184,7 @@ The result on a phone leads to one of two designs:
 - **Agreement:** each step differs from the matching ffmpeg filter by at most 2 dB in every octave band.
 - **Web:** the worklet output equals the crate output, and a page without a worklet plays the clean track and warns once.
 - **Engine:** definition, override, QPK load and unload, save and load during a parameter change, and skipping a line.
-- **Speed:** time per block for four voices with the weak-signal effect, measured on a phone for each target. On an Apple silicon Mac, four voices take about 1 % of one core, both in Rust and in Chrome. In Godot, the work runs on the main thread, where four voices with an effect and a room take about 2 %. **Phones have not been measured.** The [speed test](#speed-of-an-interpreter) also measures this effect as Rust.
+- **Speed:** target metric is the per-block processing time for four voices running `weak-signal` on a phone for each target (**phone benchmarks are still pending**). On an Apple silicon Mac, four voices take about 1 % of one core, both in Rust and in Chrome. In Godot, the work runs on the main thread, where four voices with an effect and a room take about 2 %. The [speed test](#speed-of-an-interpreter) also measures this effect as Rust.
 - **By ear:** a person compares the live effect with the rendered file.
 
 ## Decisions

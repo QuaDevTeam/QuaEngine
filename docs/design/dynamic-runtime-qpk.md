@@ -2,7 +2,7 @@
 
 This document defines the development standard for AI generated incremental content in QuaEngine. Runtime content is delivered as signed QPK packages produced by Quack, mounted by QuaAssets, and activated by the engine through `RuntimeContentManager`.
 
-Activation requires the active target's injected runtime loader and trust policy. The [Godot target](../content/docs/platforms/godot.md) currently accepts build-time static QPKs only and rejects dynamic Runtime Packages and executable modules. Engine API availability alone does not enable dynamic loading on every host.
+Activation requires the active target's injected runtime loader and trust policy. The [Godot](../content/docs/en/platforms/godot.md) and [Unity](../content/docs/en/platforms/unity.md) targets currently accept build-time static QPKs only and reject dynamic Runtime Packages and executable modules. Engine API availability alone does not enable dynamic loading on every host.
 
 ## Goals
 
@@ -35,11 +35,16 @@ Runtime packages are additive side-by-side mounts. Use the old patch flow only t
 `manifest.runtimePackage` is the source of truth for activation:
 
 - `id`, `version`, optional `sequence`, `priority`, and `dependencies`
+- `compatibility` (`minGameVersion`, `maxGameVersion`, and semver constraints), `contentMode` (`'additive'` or `'override'`), and `activationMode` (`'eager'` or `'on-demand'`)
+- `localePack` metadata when the QPK is a locale overlay targeting a base package
 - `scripts[]` for compiled QuaScript modules
 - `scenes[]` for scene modules registered by `RuntimeContentManager`
 - `plugins[]` for engine, renderer, or compiler plugin modules
+- `uiSurfaces[]` for compiled QuaUI TSX/QSS surface definitions and slot contributions
 - `storyGraphDeltas[]` for graph, node, edge, lane, route, and timeline increments
 - `storeMigrations[]` for idempotent runtime state/schema defaults
+- `disables[]` and `enables[]` for append-only reversible target disable/enable directives
+- `contract` (public `.d.ts` interface exposed to downstream packages and generative context), `sourceSnapshotAssetName` (embedded `data/<pkg>/source-snapshot.json`), and `migrationLineage` (prior package version and digest lineage)
 - `integrity` and `signature` for production trust policy
 
 Dynamic QuaScript modules must use stable IDs. Do not generate random step UUIDs for runtime content. The compiler derives a step ID from the module ID and the step's own source, or its `@LineId`: `qs:<moduleId>:<hash>`. The package version and the position of the step are not part of it. A new version may therefore add, move or remove other steps, and saves, rewind and read progress still find the ones that stayed. An edited line gets a new ID unless it was released with a `@LineId`; adding one later changes the ID as well. Identical steps are numbered in order (`:2`, `:3`). Restoring a save fails clearly when the running version no longer has the saved step.
@@ -72,15 +77,17 @@ Story tree presentation assets are stored as structural refs, not URLs. Engine m
 
 `RuntimeContentManager` owns runtime package lifecycle in `@quajs/engine`:
 
-- `loadRuntimePackage(source, options)`
-- `activateRuntimePackage(packageId)`
-- `unloadRuntimePackage(packageId, options)`
-- `getRuntimePackages()`
+- `loadRuntimePackage(source, options)` and `loadRuntimePackageFromBytes(bytes, bundleName?, options?)`
+- `activateRuntimePackage(packageId)` and `upgradeRuntimePackage(packageId, nextSource, options?)`
+- `wakeRuntimePackage(packageId)` and `evictDormantPackages(options?)` across the four residency tiers (`indexed`, `dormant`, `loaded`, `active`), tracked separately from availability states (`disabled`, `incompatible-suspended`)
+- `unloadRuntimePackage(packageId, options)` and `getRuntimePackages()`
+- `ensureRuntimePackages(packageIds)` and `ensureLocalePacks(locale, options?)`
+- `disableRuntimeTarget(directive, options?)` and `enableRuntimeTarget(directive, options?)`
+- `quarantineRuntimePackage(packageId, phase, error, metadata?)` and `recoverFromFaultedPackage(packageId)`
 - `registerScriptModule(record)`
 - `runScriptModule(moduleId, scope?)`
 - `runScriptModuleFrom(moduleId, { nodeId?, labelId?, entryId?, stepId?, packageId?, scope? })`
 - runtime scene factory activation from `runtimePackage.scenes[]`
-- `ensureRuntimePackages(packageIds)`
 
 Engine core stays platform neutral. JS byte loading and `import()` are supplied through injected runtime module loaders. Engine core must not use `Blob`, object URLs, DOM APIs, or browser globals.
 
@@ -206,11 +213,11 @@ Rules:
 
 ## Package Versions And Imports
 
-QuaAssets stores a bundle under its name, bundle version and build number, and never replaces a stored bundle with different bytes. `buildRuntimePackageBuffer` derives `buildNumber` from the package content, so a new version mounts next to the running one without extra options. Pass `bundleVersion` or `buildNumber` only when a release process assigns them.
+QuaAssets stores a bundle under its name, bundle version and build number, and never replaces a stored bundle with different bytes. `buildRuntimePackageBuffer` derives `buildNumber` from the package content, so a new version mounts next to the running one without extra options; never hardcode a shared `buildNumber` across distinct versions. Pass `bundleVersion` or `buildNumber` only when a release process assigns them. During an upgrade, removing a retired bundle version must preserve the active replacement, its status, and its asset routing; on rollback (`promotePrevious: true`), QuaAssets promotes only a cached version of the same logical bundle.
 
 QPK compression covers the manifest only and uses the `.lzma` format, which Node and browsers both read. Cocos, Godot, Unity and Native have no decoder, so their builds leave it uncompressed.
 
-Relative imports between package files may leave out the extension. Quack points them at the emitted files. Compiled `.qs` files import `@quajs/character`, so a host that runs them must share that module along with `@quajs/engine`. Entry modules of one mounted package share a single instance of each file they import.
+Relative imports between package files may leave out the extension. Quack points them at the emitted files. Compiled `.qs` files import `@quajs/character`, so a host that runs them must share that module along with `@quajs/engine`. Entry modules of one mounted package share a single instance of each file they import. When targeting Native, Quack compiles Runtime QPK and locale-pack scripts to Hermes bytecode (`.hbc`) by default (`hermesAot`) so the embedded Hermes runtime executes precompiled bytecode directly.
 
 QuaScript entries are identified by their path below `scripts/`, and default IDs include the folders. Locale packs keep the base package's step IDs. They can be requested repeatedly and stay in effect when the base package is upgraded.
 
@@ -244,7 +251,7 @@ QuaEngine extends Runtime QPK packages to serve as the full delivery container f
 - **Full QuaUI TSX + QSS Surfaces (`@quajs/plugin-ui-surface`)**: Dynamic packages may ship `uiSurfaces[]` written in TSX (`onClick={() => ...}` lowered on the logic layer via `createQuiActions()` into pure JSON `{ event: 'ui/intent', action: 'cb.<scope>.<nodeId>.<slot>' }` and slash-formatted surface keys `runtime/<packageId>/<surfaceId>` with no colons). Cross-package UI composition uses `<UiSlot id/name="..." />` with automatic `requiredRuntimePackages` provenance merging and per-contribution Fault Boundaries.
 - **First-Class Custom Save / Load / Rewind Lifecycle Hooks (Regular & Dynamic)**: Both regular base-game development and dynamic packages can customize rollback, save, and load via `EngineConfig.lifecycle`, `engine.registerLifecycleHooks(...)`, `Scene.rollbackPolicy` / `onRollback` / `onBeforeSave` / `onAfterSave` / `onBeforeLoad` / `onRestore`, `EnginePlugin` hooks, and per-scope `defineScope(..., { lifecycle })`. Player Sovereignty guarantees `loadFromSlot(..., { force: true })` always overrides dynamic package-owned `block` resolutions.
 - **Append-Only Reversible Disable (`disable ≠ unload`) & 4-Layer Fault Boundary**: Packages may declare `disables[]` / `enables[]` (for packages, scripts, scenes, plugins, UI surfaces, slot contributions, or story nodes) without deleting history or breaking saves. Runtime exceptions in `ui-render`, `ui-intent`, `timer`, `scope-listener`, `api`, or lifecycle hooks automatically quarantine only the offending package (`quarantineRuntimePackage`, `RUNTIME_PACKAGE_FAULT`) and keep the base game alive.
-- **Scale & Base-Game Upgrade Migration**: `QuaAssets` uses an O(1) `AssetRoutingIndex` and cache-first loading; `RuntimeContentManager` supports 4-tier residency (`dormant` / `active` / `disabled` / `incompatible-suspended`), `activationMode: 'on-demand'`, `wakeRuntimePackage`, `evictDormantPackages`, `compatibilityShims`, and atomic same-ID `upgradeRuntimePackage(packageId, nextBytes)` preserving player scopes.
+- **Scale & Base-Game Upgrade Migration**: `QuaAssets` uses an O(1) `AssetRoutingIndex` and cache-first loading; `RuntimeContentManager` tracks four residency tiers (`indexed` / `dormant` / `loaded` / `active`) separately from availability states (`disabled` / `incompatible-suspended`), alongside `activationMode: 'on-demand'`, `wakeRuntimePackage`, `evictDormantPackages`, `compatibilityShims`, and atomic same-ID `upgradeRuntimePackage(packageId, nextBytes)` preserving player scopes.
 - **Standardized ACP + MCP Generation & Migration Pipeline (`@quajs/generative`)**: Uses standard ACP JSON-RPC 2.0 + QuaEngine MCP Server (`qua_inspect_context`, `qua_validate_draft`, `qua_generate_asset`, `qua_finalize_package`), zero-source-disclosure `host-sdk.json` (`buildHostSdkArtifact`) + scoped `fs/*` workspace gatekeeper for player-side generation, 5-stage in-memory Dry-Run verification (including every script step, scene and wgpu projection), dual-mode P-384 signing, and topological DAG `migratePackageGraph` (`A@1->2` feeding updated `contract.d.ts` into `B@1->2`).
 
 ## Review Checklist

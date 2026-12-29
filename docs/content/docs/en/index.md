@@ -14,9 +14,8 @@ QuaEngine is a TypeScript visual novel engine with a standalone Electron editor.
 | Write dialogue, narration, and choices | [Your first scene](/docs/en/getting-started/first-story) · [QuaScript](/docs/en/authoring/quascript) |
 | Work in visual authoring tools | [Editor](/docs/en/editor) · [Character editor](/docs/en/editor/character) · [Animation editor](/docs/en/editor/animation) |
 | Add backgrounds, music, and sprites | [Feature plugins](/docs/en/plugins) |
-| Compare platforms or run Godot | [Platform comparison](/docs/en/platforms) · [Godot guide](/docs/en/platforms/godot) |
-| Embed in an existing app or check host versions | [Embedding guide](/docs/en/guides/embedding) · [Compatibility](/docs/en/platforms/compatibility) |
-| Mount a story module in Unity | [Unity integration and embedding](/docs/en/platforms/unity) |
+| Choose or target a platform | [Platform comparison](/docs/en/platforms) · [Web](/docs/en/platforms/web) · [Cocos](/docs/en/platforms/cocos) · [Godot](/docs/en/platforms/godot) · [Unity](/docs/en/platforms/unity) · [Native](/docs/en/platforms/native) |
+| Embed in an existing app or check host versions | [Embedding guide](/docs/en/guides/embedding) · [Exported modules](/docs/en/guides/exported-module) · [Compatibility](/docs/en/platforms/compatibility) |
 | Look up functions, options, and packages | [API Reference](/docs/en/reference/api) · [Reference index](/docs/en/reference) |
 | Ship a game or incremental chapters | [Building and releasing](/docs/en/guides/releasing) · [Runtime QPK](/docs/en/guides/runtime-packages) |
 
