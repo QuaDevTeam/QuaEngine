@@ -1,7 +1,7 @@
 {
   "name": "@quajs/generative",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Standardized ACP + MCP generative runtime QPK orchestration, verification, and migration pipeline for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",
