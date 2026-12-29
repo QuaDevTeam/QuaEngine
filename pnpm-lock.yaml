@@ -769,12 +769,18 @@ importers:
 
   packages/build/quack:
     dependencies:
+      '@babel/generator':
+        specifier: 'catalog:'
+        version: 7.29.14
       '@babel/parser':
         specifier: 'catalog:'
         version: 7.29.14
       '@babel/traverse':
         specifier: 'catalog:'
         version: 7.29.14(supports-color@8.1.1)
+      '@babel/types':
+        specifier: 7.29.14
+        version: 7.29.14
       '@quajs/assets':
         specifier: workspace:*
         version: link:../../core/assets
@@ -839,6 +845,9 @@ importers:
         specifier: 'catalog:'
         version: 3.3.1
     devDependencies:
+      '@types/babel__generator':
+        specifier: 'catalog:'
+        version: 7.27.0
       '@types/babel__traverse':
         specifier: 'catalog:'
         version: 7.28.0

@@ -4,18 +4,32 @@ import { join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
-import { assertCocosRuntimeCode, buildQuaProjectCocosWorkspace, protectCocosIterableSpreads } from '../src/project/cocos'
+import { assertCocosRuntimeCode, buildQuaProjectCocosWorkspace, prepareCocosRuntimeCode } from '../src/project/cocos'
 import { readQpkSummary } from '../src/qpk-reader'
 
 describe('creator artifact contracts', () => {
   it('preserves Map, Set, strings, generators and call spreads before Creator loose transpilation', () => {
     const code = `const values = [...new Map([['a',1]]).values()]; const set = [...new Set([2,3])]; const text = [...'你好']; function* g(){yield 4;yield 5} const result = Math.max(...g()); const nested = [...[...new Set([6])]]; const object = {...{x: 1}}; return {values,set,text,result,nested,object}`
-    const transformed = protectCocosIterableSpreads(`function run(){${code}}`)
+    const transformed = prepareCocosRuntimeCode(`function run(){${code}}`)
     // Creator loose spread uses concat/apply; all their operands now are real arrays.
     const value = runInNewContext(`${transformed}; run()`)
     expect(value).toEqual({ values: [1], set: [2, 3], text: ['你', '好'], result: 5, nested: [6], object: { x: 1 } })
     expect(transformed).toContain('Math.max(...Array.from(g()))')
-    expect(transformed).toContain('const object = {...{x: 1}}')
+    expect(transformed).toMatch(/\.\.\.\{\s*x: 1\s*\}/u)
+  })
+
+  it('keeps module bindings intact when Creator hoists loop counters into its System.register wrapper', () => {
+    const code = `
+      function e(value) { return value }
+      const seen = []
+      for (let e = 0; e < 2; e++) seen.push({ e })
+      for (const [e] of [[2]]) seen.push({ e })
+      for (const e in { done: true }) seen.push({ e })
+      e(seen)
+    `
+    // The editor hoists loop declarations even though it keeps function bodies intact.
+    const imported = prepareCocosRuntimeCode(code).replace(/for \((?:let|const) /gu, 'for (var ')
+    expect(runInNewContext(imported)).toEqual([{ e: 0 }, { e: 1 }, { e: 2 }, { e: 'done' }])
   })
 
   it('rejects browser globals in the retained artifact while accepting locally bound names', () => {

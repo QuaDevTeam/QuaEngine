@@ -73,8 +73,10 @@
     }
   },
   "dependencies": {
+    "@babel/generator": "catalog:",
     "@babel/parser": "catalog:",
     "@babel/traverse": "catalog:",
+    "@babel/types": "catalog:",
     "@quajs/assets": "workspace:*",
     "@quajs/audio-effects": "workspace:*",
     "@quajs/native-contracts": "workspace:*",
@@ -94,6 +96,7 @@
     "yazl": "catalog:"
   },
   "devDependencies": {
+    "@types/babel__generator": "catalog:",
     "@types/babel__traverse": "catalog:"
   }
 }

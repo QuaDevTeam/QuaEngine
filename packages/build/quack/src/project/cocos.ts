@@ -5,8 +5,10 @@ import { access, mkdir, readdir, readFile, realpath, rename, rm, writeFile } fro
 import { createRequire } from 'node:module'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { generate } from '@babel/generator'
 import { parse } from '@babel/parser'
 import traverseImport from '@babel/traverse'
+import { callExpression, identifier, memberExpression } from '@babel/types'
 import { assertTargetBundleManifest, createTargetCoreSelection } from '@quajs/native-contracts'
 import { QuackBundler } from '../core/bundler'
 import { assertStandaloneRuntimeCode } from '../isolation/standalone-runtime-validation'
@@ -331,7 +333,7 @@ async function startSession(rootNode, options = {}) {
               throw new Error(`Unbundled Cocos runtime import: ${id}`)
           }
           assertCocosRuntimeCode(chunk.code)
-          chunk.code = protectCocosIterableSpreads(chunk.code)
+          chunk.code = prepareCocosRuntimeCode(chunk.code)
         }
       },
     }],
@@ -345,25 +347,32 @@ export function assertCocosRuntimeCode(code: string): void {
   assertStandaloneRuntimeCode(code, 'Cocos')
 }
 
-/**
- * Creator's loose Babel spread assumes arrays. Materialize arbitrary iterables
- * before that pass, preserving Map/Set/generator semantics across all packages.
- */
-export function protectCocosIterableSpreads(code: string): string {
+/** Account for Creator 3.8.8's separate editor and player transforms. */
+export function prepareCocosRuntimeCode(code: string): string {
   const traverse = (traverseImport as unknown as { default?: typeof traverseImport }).default || traverseImport
-  const insertions: [number, string][] = []
-  traverse(parse(code, { sourceType: 'module' }), {
+  const ast = parse(code, { sourceType: 'module' })
+  traverse(ast, {
+    For(path) {
+      // The editor hoists module-level loop bindings into System.register.
+      // A minified counter can then overwrite a plugin factory of the same name.
+      const scope = path.scope
+      if (scope.path !== path || scope.getFunctionParent())
+        return
+      for (const [name, binding] of Object.entries(scope.bindings)) {
+        if (binding.kind === 'let' || binding.kind === 'const')
+          scope.rename(name, scope.generateUid(name))
+      }
+    },
     SpreadElement(path) {
+      // The player's loose spread assumes arrays even for Map, Set and generators.
       if (path.parentPath.isObjectExpression())
         return
       if (path.scope.getBinding('Array'))
         throw new Error('Cocos runtime shadows Array at an iterable spread.')
-      insertions.push([path.node.argument.start!, 'Array.from('], [path.node.argument.end!, ')'])
+      path.node.argument = callExpression(memberExpression(identifier('Array'), identifier('from')), [path.node.argument])
     },
   })
-  for (const [position, text] of insertions.sort((a, b) => b[0] - a[0]))
-    code = code.slice(0, position) + text + code.slice(position)
-  return code
+  return generate(ast).code
 }
 
 async function renamePngAssets(root: string): Promise<void> {
