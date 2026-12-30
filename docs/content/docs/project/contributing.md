@@ -124,3 +124,12 @@ pnpm docs:build
 - 手动启用 QuaEngine 的 `verify_oidc`，或在独立仓库选择 `verify-oidc`，可核对 npm 是否接受对应 GitHub Actions 的身份。新绑定仍需在两天内完成首次 OIDC 发布。参见 [npm Trusted Publishing 文档](https://docs.npmjs.com/trusted-publishers/)。
 
 手动触发 npm 预演（`dry_run`）会完整构建所选包：若目标版本已在 npm 发布，工作流会改用 `npm pack --dry-run` 校验新生成的归档；若为尚未发布的新版本，则执行 `npm publish --dry-run`。预演不会实际发包，也不会校验发布者身份（验证 OIDC 绑定请勾选 `verify_oidc`）。编辑器与组件发布工作流默认同样以预演模式运行，且 macOS 构建只有完成签名与公证后才会写入正式发布清单。
+
+## 8. 发布 VS Code 扩展
+
+维护者从 `main` 运行 [Publish VS Code extensions](https://github.com/QuaDevTeam/QuaEngine/actions/workflows/vscode-publish.yml)，发布 `quajs.quascript` 和 `quajs.qua-native-authoring`。在发布者 `quajs` 的 [Trusted Publishing 设置](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing)里，将仓库所有者、仓库名、工作流文件名依次设为 `QuaDevTeam`、`QuaEngine`、`vscode-publish.yml`，Environment 留空。
+
+1. 运行 `pnpm --filter quascript vscode:package` 和 `pnpm --filter qua-native-authoring vscode:package`。在全新的 VS Code 配置中安装两份 VSIX，检查 `.qs` 和 `.qss` 文件的语言服务与格式化。
+2. 将通过验证的两份 VSIX 和 `quaengine-<version>-packages.json` 附到 GitHub Release。逐项核对清单中 `vscode` 的记录与本地文件，在 `vscode-publish.yml` 中提交发布版本和清单的 SHA-256。
+3. 保持 `dry_run` 开启并运行工作流。预演会核对哈希、扩展身份与包内文件，无需发布凭据。通过后关闭 `dry_run`，通过 OIDC 上传同一批文件。部分发布失败时可单选一个扩展重试。
+4. 在全新的配置中从 Marketplace 安装这两个版本，再次验证语言服务。

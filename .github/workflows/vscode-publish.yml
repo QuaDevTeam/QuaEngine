@@ -1,0 +1,96 @@
+name: Publish VS Code extensions
+
+on:
+  workflow_dispatch:
+    inputs:
+      extension:
+        description: Extension to publish
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - quascript
+          - qua-native-authoring
+      dry_run:
+        description: Verify the release without requesting Marketplace credentials
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vscode-publish
+  cancel-in-progress: false
+
+# Pin the reviewed release inventory independently of the downloadable assets.
+env:
+  RELEASE_VERSION: '0.3.0'
+  MANIFEST_SHA256: f7d995451a3134c093afb0936bd3e7345d665243da4159b2615a09184c4be0cf
+
+jobs:
+  verify:
+    if: github.repository == 'QuaDevTeam/QuaEngine' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      extensions: ${{ steps.verify.outputs.extensions }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Download release inventory and VSIX files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" \
+            --pattern "quaengine-$RELEASE_VERSION-packages.json" --pattern '*.vsix' \
+            --dir "$RUNNER_TEMP/release"
+      - name: Check inventory, VSIX hashes and extension identities
+        id: verify
+        env:
+          EXTENSION: ${{ inputs.extension }}
+        run: |
+          python3 scripts/vscode/verify.py "$RUNNER_TEMP/release" "$RELEASE_VERSION" \
+            "$MANIFEST_SHA256" "$EXTENSION" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: verify
+    if: inputs.dry_run == false
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.verify.outputs.extensions) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 22.x
+      - name: Install the locked publishing tool without lifecycle scripts
+        env:
+          EXTENSION: ${{ matrix.name }}
+        run: pnpm --filter "$EXTENSION" install --frozen-lockfile --ignore-scripts
+      - name: Download and recheck the exact verified archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE: ${{ matrix.archive }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          gh release download "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$ARCHIVE" --output "$RUNNER_TEMP/extension.vsix"
+          printf '%s  %s\n' "$SHA256" "$RUNNER_TEMP/extension.vsix" | sha256sum --check
+      - name: Publish to Visual Studio Marketplace via GitHub OIDC
+        env:
+          PACKAGE_DIR: ${{ matrix.directory }}
+        run: '"$PACKAGE_DIR/node_modules/.bin/vsce" publish --oidc --packagePath "$RUNNER_TEMP/extension.vsix"'

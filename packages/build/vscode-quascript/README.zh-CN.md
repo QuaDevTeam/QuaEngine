@@ -2,7 +2,7 @@
 
 面向 QuaScript `.qs` 文件的 VS Code 扩展包。
 
-Visual Studio Marketplace 扩展 ID：`quajs.quascript`。
+在 VS Code 的扩展面板中搜索 [`quajs.quascript`](https://marketplace.visualstudio.com/items?itemName=quajs.quascript)，或运行 `code --install-extension quajs.quascript`。
 
 该扩展提供以下能力：
 
@@ -108,8 +108,4 @@ pnpm --filter quascript vscode:package
 
 该命令会构建 Node.js 扩展客户端和独立语言服务器 `server/server.cjs`。构建时会启动打包后的服务器，验证补全、签名提示、悬停和定义跳转，然后在 `dist/` 下生成 VSIX 安装包。
 
-发布到 Visual Studio Marketplace 使用相同的构建链路：
-
-```bash
-pnpm --filter quascript vscode:publish
-```
+维护者用 [GitHub Actions](https://github.com/QuaDevTeam/QuaEngine/actions/workflows/vscode-publish.yml) 通过 OIDC 把 GitHub Release 中已核验的 VSIX 发布到 Visual Studio Marketplace。

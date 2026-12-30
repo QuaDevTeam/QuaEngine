@@ -120,3 +120,12 @@ Public npm releases for `@quajs/*` and `create-qua-game` run through `.github/wo
 - Run the workflow with `verify_oidc` enabled in QuaEngine or select `verify-oidc` in an independent repository to check that npm accepts the GitHub Actions identity. A new binding still needs its first OIDC publish within two days. See the [npm Trusted Publishing documentation](https://docs.npmjs.com/trusted-publishers/).
 
 Manual npm dry runs build every selected package, running `npm pack --dry-run` for versions already published on npm and `npm publish --dry-run` for unpublished versions. Dry runs neither publish packages nor test OIDC publisher authentication (use `verify_oidc` for that). Editor and component release workflows likewise default to dry runs, and macOS archives enter the release manifest only after code signing and notarization.
+
+## 8. VS Code Marketplace releases
+
+The [Publish VS Code extensions](https://github.com/QuaDevTeam/QuaEngine/actions/workflows/vscode-publish.yml) workflow publishes `quajs.quascript` and `quajs.qua-native-authoring` from `main`. In the `quajs` publisher's [Trusted Publishing settings](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing), bind owner `QuaDevTeam`, repository `QuaEngine` and workflow `vscode-publish.yml`. Leave Environment empty.
+
+1. Package both extensions with `pnpm --filter quascript vscode:package` and `pnpm --filter qua-native-authoring vscode:package`. Install the VSIX files in a clean VS Code profile. Check language features and formatting on `.qs` and `.qss` files.
+2. Attach the tested files and `quaengine-<version>-packages.json` to the GitHub release. Check the inventory's `vscode` entries against the local archives. Commit the release version and inventory SHA-256 in `vscode-publish.yml`.
+3. Run the workflow with `dry_run` enabled. It checks the hashes, package identities and bundled files without requesting credentials. After it passes, turn off `dry_run` to upload the same archives via OIDC. Select one extension to retry a partial release.
+4. Install both versions from the Marketplace in a clean profile and repeat the language checks.

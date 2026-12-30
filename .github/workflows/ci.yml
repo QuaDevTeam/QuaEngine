@@ -49,6 +49,9 @@ jobs:
       - name: Check npm release planning with isolated CLI fixtures
         run: node --test scripts/npm-packages.test.mjs
 
+      - name: Check VS Code release verification with local VSIX fixtures
+        run: python3 -B -m unittest discover -s scripts/vscode
+
       - name: Run linting
         run: pnpm exec turbo run lint -- --max-warnings=0
 

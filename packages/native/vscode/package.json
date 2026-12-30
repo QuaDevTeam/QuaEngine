@@ -149,8 +149,7 @@
     "lint:fix": "eslint . --fix",
     "test": "vitest",
     "typecheck": "tsc --noEmit",
-    "vscode:package": "pnpm run build && node scripts/run-vsce.mjs package --no-dependencies --out dist",
-    "vscode:publish": "pnpm run build && node scripts/run-vsce.mjs publish --no-dependencies"
+    "vscode:package": "pnpm run build && node scripts/run-vsce.mjs package --no-dependencies --out dist"
   },
   "devDependencies": {
     "@quajs/native-language-server": "workspace:*",

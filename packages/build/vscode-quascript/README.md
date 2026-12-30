@@ -2,7 +2,7 @@
 
 VS Code extension package for QuaScript `.qs` files.
 
-Marketplace extension id: `quajs.quascript`.
+Find [`quajs.quascript`](https://marketplace.visualstudio.com/items?itemName=quajs.quascript) in the Extensions view or run `code --install-extension quajs.quascript`.
 
 It contributes:
 
@@ -108,8 +108,4 @@ pnpm --filter quascript vscode:package
 
 This builds the Node.js client and a standalone language server at `server/server.cjs`. The build checks completions, signature help, hover and definitions against that bundle before creating the VSIX under `dist/`.
 
-Publishing to Visual Studio Marketplace uses the same build path:
-
-```bash
-pnpm --filter quascript vscode:publish
-```
+Maintainers use [GitHub Actions](https://github.com/QuaDevTeam/QuaEngine/actions/workflows/vscode-publish.yml) with OIDC to publish the verified VSIX from the GitHub release to Visual Studio Marketplace.
