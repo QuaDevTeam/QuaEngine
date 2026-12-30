@@ -550,6 +550,7 @@ The shared `analyzeQuaScript` result includes AST-derived `previewSteps` for wai
 
 ## Source outline tooling
 
+- When packaging the QuaScript extension, keep both bundles on the Node.js platform and run the language-server protocol smoke test against `server/server.cjs`. Install the VSIX in a clean VS Code profile and verify that opening and formatting a `.qs` file works outside the monorepo.
 - `extractQuaScriptStoryDeclaration(source, { includeOutline: true }).outline` returns compiler-derived static chapter/scene/entry/node/label/choice symbols; `collectQuaScriptOutline(parsed)` reuses an existing AST. Each symbol carries its original zero-based UTF-16 `SourceRange` and optional parent index. Literal ids/titles are read without evaluating metadata expressions; TypeScript blocks and comments never become story declarations.
 - Preserve multiline and indented decorator locations, including CRLF source. Decorator ranges begin at `@`, not at the start of indentation. The inspector uses these ranges for definition destinations, including repeated ids and choice options, instead of line-based regular expressions.
 - Project-inspector exposes source documents through `storyTree.outline` and accepts an explicit `files` index to share host scan limits. Parse failures are reported as `story.source_parse_failed`; do not silently equate a failed parse with an empty story. Source hierarchy does not establish runtime execution order or infer branches controlled by host TypeScript.

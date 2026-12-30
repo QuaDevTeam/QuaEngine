@@ -45,7 +45,7 @@ interface QuaScriptClientSettings {
 let client: LanguageClient | undefined
 
 export function activate(context: ExtensionContext): void {
-  const serverModule = context.asAbsolutePath('server/server.js')
+  const serverModule = context.asAbsolutePath('server/server.cjs')
   const projectRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
 
   client = startQuaScriptLanguageClient(serverModule, projectRoot)

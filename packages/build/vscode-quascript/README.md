@@ -106,7 +106,7 @@ The same settings are available in VS Code under `quascript.decorators.*`, `quas
 pnpm --filter quascript vscode:package
 ```
 
-This builds the extension client and a standalone bundled language server into `server/server.js`, then emits a VSIX under `dist/`.
+This builds the Node.js client and a standalone language server at `server/server.cjs`. The build checks completions, signature help, hover and definitions against that bundle before creating the VSIX under `dist/`.
 
 Publishing to Visual Studio Marketplace uses the same build path:
 

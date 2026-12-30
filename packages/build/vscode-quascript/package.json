@@ -32,7 +32,7 @@
   "extensionKind": [
     "workspace"
   ],
-  "main": "./dist/extension.js",
+  "main": "./dist/extension.cjs",
   "engines": {
     "node": ">=20",
     "vscode": "^1.118.0"
@@ -318,7 +318,7 @@
     }
   },
   "scripts": {
-    "build": "vite build && vite build --config vite.server.config.ts",
+    "build": "vite build && vite build --config vite.server.config.ts && node ../language-server/test/lsp-smoke.mjs server/server.cjs",
     "dev": "vite build --watch",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

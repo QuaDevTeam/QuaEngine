@@ -55,6 +55,15 @@
         "^build"
       ]
     },
+    "quascript#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        "dist/**",
+        "server/**"
+      ]
+    },
     "@quajs/editor-novel-writer#build": {
       "outputs": [
         "build/**",

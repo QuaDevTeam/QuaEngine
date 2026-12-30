@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-// Run after building: node packages/build/language-server/test/lsp-smoke.mjs
+// Pass the VS Code server entry to exercise the same protocol against its bundle.
 async function main() {
   const root = await mkdtemp(join(tmpdir(), 'qua-lsp-protocol-'))
   const uri = pathToFileURL(join(root, 'scene.qs')).href
@@ -16,7 +16,8 @@ async function main() {
     decorators: { Mood: { function: 'mood', module: './helper' } },
     language: { decorators: { Mood: { description: 'Mood help', args: [{ name: 'value' }, { name: 'options' }] } } },
   }] }))
-  const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url)), '--stdio'], { cwd: root, stdio: ['pipe', 'pipe', 'inherit'] })
+  const server = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL('../dist/server.js', import.meta.url))
+  const child = spawn(process.execPath, [server, '--stdio'], { cwd: root, stdio: ['pipe', 'pipe', 'inherit'] })
   const pending = new Map()
   let buffer = Buffer.alloc(0)
   let sequence = 0

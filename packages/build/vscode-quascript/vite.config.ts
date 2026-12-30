@@ -31,12 +31,14 @@ export default defineConfig({
   build: {
     lib: {
       entry: resolve(import.meta.dirname, 'src/extension.ts'),
-      formats: ['es'],
-      fileName: 'extension',
+      formats: ['cjs'],
+      fileName: () => 'extension.cjs',
     },
-    rollupOptions: {
+    rolldownOptions: {
+      platform: 'node',
       external: [
         'vscode',
+        'vite',
         'lzma-native',
         ...nodeBuiltins,
       ],
@@ -65,8 +67,10 @@ function copyNativeExtensionDeps() {
   return {
     name: 'copy-native-extension-deps',
     async writeBundle() {
-      const { cp, mkdir, rm } = await import('node:fs/promises')
+      const { copyFile, cp, mkdir, rm } = await import('node:fs/promises')
       const { dirname, join } = await import('node:path')
+      const helper = require.resolve('vscode-languageclient/lib/node/terminateProcess.sh')
+      await copyFile(helper, resolve(import.meta.dirname, 'dist/terminateProcess.sh'))
       const outDir = resolve(import.meta.dirname, 'dist/node_modules')
       await rm(outDir, { force: true, recursive: true })
 

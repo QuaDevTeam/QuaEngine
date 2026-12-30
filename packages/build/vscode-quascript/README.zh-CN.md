@@ -106,7 +106,7 @@ QuaScript 工具链按优先级从以下首个命中的配置源读取设置：
 pnpm --filter quascript vscode:package
 ```
 
-该命令会构建扩展客户端以及独立打包的语言服务器（输出至 `server/server.js`），并在 `dist/` 目录下生成 VSIX 安装包。
+该命令会构建 Node.js 扩展客户端和独立语言服务器 `server/server.cjs`。构建时会启动打包后的服务器，验证补全、签名提示、悬停和定义跳转，然后在 `dist/` 下生成 VSIX 安装包。
 
 发布到 Visual Studio Marketplace 使用相同的构建链路：
 
