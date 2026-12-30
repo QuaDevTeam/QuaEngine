@@ -233,7 +233,9 @@ async function main() {
       'dist/index.js',
       'dist/index.d.ts',
       'templates/visual-novel-vue/package.json',
+      'templates/visual-novel-vue/_pnpm-workspace.yaml',
       'templates/plugin/package.json',
+      'templates/plugin/_pnpm-workspace.yaml',
     ]) {
       if (!packedFiles.has(required))
         throw new Error(`create-qua-game npm pack is missing required file: ${required}`)

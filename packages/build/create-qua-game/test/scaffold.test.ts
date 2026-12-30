@@ -97,6 +97,38 @@ describe('create-qua-game scaffold', () => {
     expect(await readFile(join(root, 'vite.config.ts'), 'utf8')).toContain('entry: { index: \'src/index.ts\', editor: \'src/editor.ts\' }')
   })
 
+  it.each(['plugin', 'visual-novel-vue'])('sets version-specific pnpm approvals before installing %s', async (template) => {
+    const cwd = await createTempDir()
+    const config = join(cwd, template, 'pnpm-workspace.yaml')
+    const expected = [
+      'allowBuilds:',
+      '  \'@parcel/watcher@2.6.0\': true',
+      ...(template === 'plugin' ? [] : ['  \'lzma-native@8.0.6\': true']),
+      '',
+    ].join('\n')
+    const runCommand = vi.fn(async () => {
+      expect(await readFile(config, 'utf8')).toBe(expected)
+    })
+    const result = await scaffoldProject({
+      projectName: template,
+      template,
+      cwd,
+      packageManager: 'pnpm',
+      install: true,
+      stdout: createLogger(),
+      runCommand,
+    })
+    expect(result.installed).toBe(true)
+    expect(result.files).toContain(config)
+    expect(runCommand).toHaveBeenCalledWith('pnpm', ['install'], { cwd: result.targetDirectory })
+  })
+
+  it.each(['npm', 'yarn'] as const)('omits pnpm approvals for %s', async (packageManager) => {
+    const cwd = await createTempDir()
+    const result = await scaffoldProject({ projectName: 'game', cwd, packageManager, stdout: createLogger() })
+    expect(result.files.some(file => file.endsWith('pnpm-workspace.yaml'))).toBe(false)
+  })
+
   it('normalizes and rejects project names', () => {
     expect(normalizeProjectName('My VN Game!')).toBe('my-vn-game')
     expect(inferProjectName('/tmp/Qua Starter')).toBe('qua-starter')
@@ -120,10 +152,13 @@ describe('create-qua-game scaffold', () => {
   it('force writes template files while preserving unknown files', async () => {
     const cwd = await createTempDir()
     await writeFile(join(cwd, 'keep.txt'), 'keep me', 'utf8')
+    const policy = 'allowBuilds:\n  \'@parcel/watcher\': false\n'
+    await writeFile(join(cwd, 'pnpm-workspace.yaml'), policy)
     await writeFile(join(cwd, 'package.json'), '{"name":"old"}', 'utf8')
 
     await scaffoldProject({
       projectName: 'Forced Game',
+      packageManager: 'pnpm',
       targetDirectory: '.',
       cwd,
       force: true,
@@ -132,6 +167,7 @@ describe('create-qua-game scaffold', () => {
     })
 
     expect(await readFile(join(cwd, 'keep.txt'), 'utf8')).toBe('keep me')
+    expect(await readFile(join(cwd, 'pnpm-workspace.yaml'), 'utf8')).toBe(policy)
     const packageJson = JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8')) as { name: string }
     expect(packageJson.name).toBe('forced-game')
   })

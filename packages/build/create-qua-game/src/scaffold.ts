@@ -94,9 +94,10 @@ export async function scaffoldProject(options: ScaffoldProjectOptions): Promise<
   const stdout = options.stdout || console
   const stderr = options.stderr || console
   const variables = createTemplateVariables(projectName, projectTitle)
-  const files = await collectTemplateFiles(template.directory, targetDirectory)
-
-  await validateTargetDirectory(targetDirectory, Boolean(options.force))
+  const existing = await validateTargetDirectory(targetDirectory, Boolean(options.force))
+  // A forced scaffold must preserve the project's existing build approvals.
+  const includePnpmConfig = packageManager === 'pnpm' && !existing.includes('pnpm-workspace.yaml')
+  const files = await collectTemplateFiles(template.directory, targetDirectory, includePnpmConfig)
 
   if (options.dryRun) {
     stdout.log(`Dry run: would create ${projectTitle} in ${targetDirectory}`)
@@ -188,12 +189,12 @@ export function createTemplateVariables(projectName: string, projectTitle = crea
   }
 }
 
-async function validateTargetDirectory(targetDirectory: string, force: boolean): Promise<void> {
+async function validateTargetDirectory(targetDirectory: string, force: boolean): Promise<string[]> {
   try {
     await access(targetDirectory, constants.F_OK)
   }
   catch {
-    return
+    return []
   }
 
   const target = await stat(targetDirectory)
@@ -205,9 +206,10 @@ async function validateTargetDirectory(targetDirectory: string, force: boolean):
   if (entries.length > 0 && !force) {
     throw new Error(`Target directory is not empty: ${targetDirectory}. Use --force to write into it.`)
   }
+  return entries
 }
 
-async function collectTemplateFiles(templateDirectory: string, targetDirectory: string): Promise<TemplateFile[]> {
+async function collectTemplateFiles(templateDirectory: string, targetDirectory: string, includePnpmConfig: boolean): Promise<TemplateFile[]> {
   const files: TemplateFile[] = []
 
   async function visit(directory: string): Promise<void> {
@@ -221,10 +223,15 @@ async function collectTemplateFiles(templateDirectory: string, targetDirectory: 
       if (!entry.isFile()) {
         continue
       }
-      const relativePath = relative(templateDirectory, source)
+      let relativePath = relative(templateDirectory, source)
         .split(/[\\/]/)
         .map(part => part === '_gitignore' ? '.gitignore' : part)
         .join('/')
+      if (relativePath === '_pnpm-workspace.yaml') {
+        if (!includePnpmConfig)
+          continue
+        relativePath = 'pnpm-workspace.yaml'
+      }
       files.push({
         source,
         destination: join(targetDirectory, relativePath),

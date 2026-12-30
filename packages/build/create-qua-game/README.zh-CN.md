@@ -15,6 +15,8 @@ pnpm --filter create-qua-game build
 node packages/build/create-qua-game/bin/create-qua-game.cjs my-game --no-install
 ```
 
+选择 pnpm 时，两个模板都会在安装前写入 `pnpm-workspace.yaml`，使用 `--no-install` 也会生成。两个模板都允许 `@parcel/watcher@2.6.0` 执行安装脚本，Vue 游戏模板还允许 `lzma-native@8.0.6`。升级依赖后若 pnpm 提示需要审批，请用 `pnpm approve-builds` 审核新版本。即使指定 `--force`，脚手架也会保留已有的工作区配置。
+
 ### 命令行选项
 
 | 选项                         | 说明                                                                 |

@@ -77,6 +77,8 @@ Use local `icons.source` for mobile. Desktop builds prefer `icons.desktop` when 
 
 `create-qua-game` exposes `visual-novel-vue` and `plugin` templates to both CLI and IDE. The plugin template declares `quajs.extension` with independent runtime/editor entries, TypeScript build scripts, and no game manifest or preview. Keep its CLI next steps as build/typecheck instead of game asset commands. Non-force scaffolding uses exclusive text and binary copies; retain PNG bytes. IDE-owned SDK archives are authoring dependencies, not Runtime QPK activation. The game starter opens directly into dialogue without an empty HUD overlay or stale startup message; keep explicit renderer CSS imports and typed runtime trust keys. Validate an installed standalone starter with both typecheck and an actual Web preview.
 
+For pnpm starters, keep each template's `_pnpm-workspace.yaml` approvals specific to reviewed registry versions. Validate a fresh install of both templates outside the repository when changing native dependencies. Preserve existing pnpm settings under `--force` and omit this file for npm and Yarn.
+
 Prefer targeted checks after changes:
 
 ```bash

@@ -15,6 +15,8 @@ pnpm --filter create-qua-game build
 node packages/build/create-qua-game/bin/create-qua-game.cjs my-game --no-install
 ```
 
+When you select pnpm, both starters write `pnpm-workspace.yaml` before installation, including with `--no-install`. They allow the install script for `@parcel/watcher@2.6.0`. The Vue starter also allows `lzma-native@8.0.6`. Review new versions with `pnpm approve-builds` if pnpm prompts after an upgrade. The CLI preserves an existing workspace file even with `--force`.
+
 ### Options
 
 | Option                       | Description                                                                        |
