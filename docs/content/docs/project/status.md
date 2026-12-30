@@ -8,6 +8,7 @@ order: 1
 
 请将引擎、Quack、各平台渲染器与功能插件统一升级至 `0.3.0`，配套生态包 `@quajs/quaui`、`@quajs/quaaudio` 与 `@quajs/qualix` 同步使用 npm `0.2.0`（其中 QuaUI `0.2.0` 修复了极小步长或含小数最小值的滑块精度问题，TypeScript 与 Rust 控件现均完整保留原始数值，详见 [QuaUI #1](https://github.com/QuaDevTeam/QuaUI/issues/1)）。
 
+- 新项目请运行 `pnpm create qua-game@0.3.1 my-game`。两个模板都已为 pnpm 指定可执行安装脚本的原生依赖版本，现有项目沿用自己的审批配置。
 - **Native 字节码迁移**：Native 现统一运行 Hermes 字节码。从旧版 JavaScriptCore 升级后，请使用配套 Hermes SDK 重新构建宿主应用，以及所有包含可执行模块的 Runtime QPK。
 - **Godot 与 Unity 脚本引擎**：两端默认均采用 Hermes；如需在未安装 Hermes SDK 的环境下直接运行源码，可将 `build.jsEngine` 设为 `'quickjs'`。两个宿主 npm 包均已内置生成工程所需的 Rust 源码与 `Cargo.lock`。
 - **Web 空间音频与实时音效**：房间声学与实时音效统一通过 `@quajs/plugin-audio` 配置；Web 端音频处理要求运行在安全上下文（HTTPS 或 `localhost`）下，并在安全策略中开启 `webSecurity.csp.allowWebAssembly`。

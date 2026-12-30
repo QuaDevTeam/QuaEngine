@@ -6,11 +6,11 @@
 
 ## 子路径导出与渲染器入口
 
-| 子路径 | 用途 |
-| --- | --- |
-| `@quajs/plugin-asset-loading` | `AssetLoadingPlugin`（别名 `Plugin`）、`defineBootstrap` 及契约重导出 |
-| `@quajs/plugin-asset-loading/contracts` | `AssetLoadingProjection`、`NativeStartupOptions` 与管线事件常量 |
-| `@quajs/plugin-asset-loading/surface` | 供 Web QUI、Native 与场景宿主共用的 `createAssetLoadingUiSurfaceFeature(options?)` 界面工厂 |
+| 子路径                                  | 用途                                                                                        |
+| --------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `@quajs/plugin-asset-loading`           | `AssetLoadingPlugin`（别名 `Plugin`）、`defineBootstrap` 及契约重导出                       |
+| `@quajs/plugin-asset-loading/contracts` | `AssetLoadingProjection`、`NativeStartupOptions` 与管线事件常量                             |
+| `@quajs/plugin-asset-loading/surface`   | 供 Web QUI、Native 与场景宿主共用的 `createAssetLoadingUiSurfaceFeature(options?)` 界面工厂 |
 
 渲染器接线：Web DOM 与框架适配层使用 `@quajs/renderer-{web,vue,react,svelte}/plugins/asset-loading`；Web QUI、Native wgpu 与场景宿主（`@quajs/renderer-{cocos,godot,unity}/qui`）共用 `@quajs/plugin-asset-loading/surface` 导出的 `createAssetLoadingUiSurfaceFeature()`。
 

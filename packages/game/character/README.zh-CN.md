@@ -6,11 +6,11 @@
 
 ## 子路径导出与渲染器入口
 
-| 子路径 | 用途 |
-| --- | --- |
-| `@quajs/character` | 角色档案、注册表、`QuaCharacter` 实例、对白与舞台站位辅助函数 |
-| `@quajs/character/animation` | 面向 `@quajs/plugin-animation` 的动作时间轴、预设与 `*WithEngine` 播放函数 |
-| `@quajs/character/script-compiler` | QuaScript 装饰器元数据与编译降级规则 |
+| 子路径                             | 用途                                                                       |
+| ---------------------------------- | -------------------------------------------------------------------------- |
+| `@quajs/character`                 | 角色档案、注册表、`QuaCharacter` 实例、对白与舞台站位辅助函数              |
+| `@quajs/character/animation`       | 面向 `@quajs/plugin-animation` 的动作时间轴、预设与 `*WithEngine` 播放函数 |
+| `@quajs/character/script-compiler` | QuaScript 装饰器元数据与编译降级规则                                       |
 
 渲染器入口：`@quajs/renderer-{web,vue,react,svelte}/plugins/character`（Web DOM 与框架适配层）及 `@quajs/renderer-{cocos,godot,unity}/plugins/character`（场景宿主）。
 
@@ -79,18 +79,18 @@ const canonicalId = resolveCharacterId('A.') // 'alice'
 
 `QuaCharacter` 实例方法（`alice.speak(...)`、`alice.show(...)`、`alice.hide()`、`alice.move(...)`、`alice.expression(...)`、`alice.sprite(...)`、`alice.configure(...)`、`alice.getDefaults()`、`alice.getSpriteAssets(...)`）与顶层动作函数行为一致：
 
-| 单例辅助函数 | 显式引擎辅助函数 | 作用 |
-| --- | --- | --- |
-| `speak(character, text, options?)` | `speakWithEngine(engine, character, text, options?)` | 输出角色台词（`say` 或 `narration`），默认等待 `USER_ADVANCE`（除非 `wait: false`） |
-| `narrate(text, options?)` | `narrateWithEngine(engine, text, options?)` | 输出无说话人的旁白文本 |
-| `show(character, options?)` | `showWithEngine(engine, character, options?)` | 让角色上场或更新局部展示属性，未传字段保持原状 |
-| `hide(character)` | `hideWithEngine(engine, character)` | 隐藏单个角色投影 |
-| `hideAllCharacters()` | `hideAllCharactersWithEngine(engine)` | 隐藏当前场上所有可见角色，同时保留其立绘、表情、站位与包元数据 |
-| `move(character, position)` | `moveWithEngine(engine, character, position)` | 更新逻辑舞台坐标 `{ x, y, scale, rotation, anchor }`（角色未上场且有默认立绘时自动上场） |
-| `stageCharacters(characters, options?)` | `stageCharactersWithEngine(engine, characters, options?)` | 按 `view.layout` 自动横向排布多名角色（支持 `centerX`、`y`、`spacing`、`autoScale`、`scaleByCount`、`positions`） |
-| `expression(character, nextExpression?)` | `expressionWithEngine(engine, character, nextExpression?)` | 切换角色表情（若 `expressions` 映射了立绘则同步切换） |
-| `sprite(character, nextSprite?)` | `spriteWithEngine(engine, character, nextSprite?)` | 切换立绘资源或映射的立绘/表情项 |
-| `setCurrentSprite(spriteAsset, character?)` | *（仅单例版）* | 更新指定角色的立绘；省略 `character` 时回退到 `view.dialogue` 当前说话人 |
+| 单例辅助函数                                | 显式引擎辅助函数                                           | 作用                                                                                                              |
+| ------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `speak(character, text, options?)`          | `speakWithEngine(engine, character, text, options?)`       | 输出角色台词（`say` 或 `narration`），默认等待 `USER_ADVANCE`（除非 `wait: false`）                               |
+| `narrate(text, options?)`                   | `narrateWithEngine(engine, text, options?)`                | 输出无说话人的旁白文本                                                                                            |
+| `show(character, options?)`                 | `showWithEngine(engine, character, options?)`              | 让角色上场或更新局部展示属性，未传字段保持原状                                                                    |
+| `hide(character)`                           | `hideWithEngine(engine, character)`                        | 隐藏单个角色投影                                                                                                  |
+| `hideAllCharacters()`                       | `hideAllCharactersWithEngine(engine)`                      | 隐藏当前场上所有可见角色，同时保留其立绘、表情、站位与包元数据                                                    |
+| `move(character, position)`                 | `moveWithEngine(engine, character, position)`              | 更新逻辑舞台坐标 `{ x, y, scale, rotation, anchor }`（角色未上场且有默认立绘时自动上场）                          |
+| `stageCharacters(characters, options?)`     | `stageCharactersWithEngine(engine, characters, options?)`  | 按 `view.layout` 自动横向排布多名角色（支持 `centerX`、`y`、`spacing`、`autoScale`、`scaleByCount`、`positions`） |
+| `expression(character, nextExpression?)`    | `expressionWithEngine(engine, character, nextExpression?)` | 切换角色表情（若 `expressions` 映射了立绘则同步切换）                                                             |
+| `sprite(character, nextSprite?)`            | `spriteWithEngine(engine, character, nextSprite?)`         | 切换立绘资源或映射的立绘/表情项                                                                                   |
+| `setCurrentSprite(spriteAsset, character?)` | _（仅单例版）_                                             | 更新指定角色的立绘；省略 `character` 时回退到 `view.dialogue` 当前说话人                                          |
 
 `setCurrentSprite` 在省略 `character` 时依赖已绑定运行时的当前对白状态，因此仅提供单例版本；QuaScript 编译产物与多引擎实例场景统一使用 `spriteWithEngine(engine, character, asset)`。
 
@@ -137,20 +137,20 @@ await playCharacterExitWithEngine(engine, 'alice', 'right', { duration: 350 })
 
 `@quajs/character/script-compiler` 提供 12 个装饰器的编译降级规则。在对白行上省略 `character` 参数时，默认作用于该行说话人。
 
-| 装饰器 | 参数签名 | 降级目标 / 行为 |
-| --- | --- | --- |
-| `@Speaker` | `(character)` | 仅限对白行；按角色 ID 或别名解析当前说话人档案 |
-| `@SpeakerName` | `(speaker)` | 仅限对白行；覆写当前台词显示的说话人名称或富文本 |
-| `@SpeakerStyle` | `(style)` | 仅限对白行；覆写当前台词的说话人样式 `speakerStyle` |
-| `@SetSprite` | `(asset, character?)` | `spriteWithEngine` |
-| `@ShowCharacter` | `() \| (options) \| (character) \| (character, options)` | `showWithEngine` |
-| `@HideCharacter` | `(character?)` | `hideWithEngine` |
-| `@HideAllCharacters` | `()` | `hideAllCharactersWithEngine` |
-| `@MoveCharacter` | `(character?, x?, y?, scale?, rotation?, anchor?)` | `moveWithEngine` |
-| `@SetExpression` | `(expression?, character?)` | `expressionWithEngine` |
-| `@CharacterFade` | `(character, from, to, duration?, optionsOrWait?)` | `playCharacterFadeWithEngine` |
-| `@CharacterEnter` | `(character, direction, duration?, optionsOrWait?, wait?)` | `playCharacterEnterWithEngine`（`direction`：`'left' \| 'right' \| 'top' \| 'bottom'`） |
-| `@CharacterExit` | `(character, direction, duration?, optionsOrWait?, wait?)` | `playCharacterExitWithEngine`（`direction`：`'left' \| 'right' \| 'top' \| 'bottom'`） |
+| 装饰器               | 参数签名                                                   | 降级目标 / 行为                                                                         |
+| -------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `@Speaker`           | `(character)`                                              | 仅限对白行；按角色 ID 或别名解析当前说话人档案                                          |
+| `@SpeakerName`       | `(speaker)`                                                | 仅限对白行；覆写当前台词显示的说话人名称或富文本                                        |
+| `@SpeakerStyle`      | `(style)`                                                  | 仅限对白行；覆写当前台词的说话人样式 `speakerStyle`                                     |
+| `@SetSprite`         | `(asset, character?)`                                      | `spriteWithEngine`                                                                      |
+| `@ShowCharacter`     | `() \| (options) \| (character) \| (character, options)`   | `showWithEngine`                                                                        |
+| `@HideCharacter`     | `(character?)`                                             | `hideWithEngine`                                                                        |
+| `@HideAllCharacters` | `()`                                                       | `hideAllCharactersWithEngine`                                                           |
+| `@MoveCharacter`     | `(character?, x?, y?, scale?, rotation?, anchor?)`         | `moveWithEngine`                                                                        |
+| `@SetExpression`     | `(expression?, character?)`                                | `expressionWithEngine`                                                                  |
+| `@CharacterFade`     | `(character, from, to, duration?, optionsOrWait?)`         | `playCharacterFadeWithEngine`                                                           |
+| `@CharacterEnter`    | `(character, direction, duration?, optionsOrWait?, wait?)` | `playCharacterEnterWithEngine`（`direction`：`'left' \| 'right' \| 'top' \| 'bottom'`） |
+| `@CharacterExit`     | `(character, direction, duration?, optionsOrWait?, wait?)` | `playCharacterExitWithEngine`（`direction`：`'left' \| 'right' \| 'top' \| 'bottom'`）  |
 
 ```qs
 @ShowCharacter('alice', { expression: 'calm', position: { x: 640, y: 648 } })

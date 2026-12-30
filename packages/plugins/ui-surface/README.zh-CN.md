@@ -24,8 +24,8 @@ await engine.init()
 使用 `defineUiSurface` 声明常规或运行期界面。交互回调（`onClick`、`onChange`、`onFocus`、`onKeyDown` 等）通过 QuaUI 的 `createQuiActions` 自动绑定为语义化 `ui/intent` 事件，由插件在逻辑层派发回组件回调：
 
 ```tsx
-import { Button, Column, Text } from '@quajs/quaui'
 import { defineUiSurface, UiSlot } from '@quajs/plugin-ui-surface'
+import { Button, Column, Text } from '@quajs/quaui'
 
 const statusPanel = defineUiSurface({
   id: 'status-panel',
@@ -63,7 +63,18 @@ await uiSurfaces.openSurface('status-panel')
 
 ```tsx
 <Text>
-  已将 <Span class="strong">{count} 个文件</Span> 保存到 <Span onClick={openFolder}>存档目录</Span>。
+  已将
+  {' '}
+  <Span class="strong">
+    {count}
+    {' '}
+    个文件
+  </Span>
+  {' '}
+  保存到
+  {' '}
+  <Span onClick={openFolder}>存档目录</Span>
+  。
 </Text>
 ```
 
@@ -99,14 +110,16 @@ await uiSurfaces.openSurface('status-panel')
 `onWheel`、`onContextMenu`、`onDoubleClick` 和拖放在所有渲染器上都可用：
 
 ```tsx
-<Box id="map" onWheel={zoom} onContextMenu={openMenu}>
-  {items.map(item => (
-    <Row id={`item-${item.id}`} drag={{ data: item.id }} onDrag={carry} onDragEnd={putDown}>
-      <Text>{item.name}</Text>
-    </Row>
-  ))}
-</Box>
-<Box id="weapon-slot" onDrop={({ metadata }) => equip(metadata.data)} />
+<Column>
+  <Box id="map" onWheel={zoom} onContextMenu={openMenu}>
+    {items.map(item => (
+      <Row id={`item-${item.id}`} drag={{ data: item.id }} onDrag={carry} onDragEnd={putDown}>
+        <Text>{item.name}</Text>
+      </Row>
+    ))}
+  </Box>
+  <Box id="weapon-slot" onDrop={({ metadata }) => equip(metadata.data)} />
+</Column>
 ```
 
 - 可以拖放到另一个覆盖层，例如从背包拖到角色界面。`metadata.source` 是被拖动节点的 ID，`metadata.data` 是它的 `drag.data`。
@@ -129,7 +142,9 @@ QuaUI 表单控件在 Web、Native 与场景宿主上共用同一套受控规则
 在对话框的根元素上设置 QuaUI 的 `modal`，并在初始控件上设置 `autoFocus`。这样在所有渲染器上焦点都会留在对话框内，关闭后回到原先的控件，即使该控件位于另一个覆盖层：
 
 ```tsx
-render(ctx) {
+import type { UiSurfaceRenderContext } from '@quajs/plugin-ui-surface'
+
+function render(ctx: UiSurfaceRenderContext) {
   return (
     <Stack id="quit" modal role="dialog" ariaLabel="退出游戏？" onKeyDown={onKey}>
       <Backdrop onDismiss={() => ctx.close()} />
@@ -182,11 +197,11 @@ uiSurfaces.registerSlotContribution('status:badges', {
 
 ## QuaScript 装饰器与引擎辅助函数
 
-| 装饰器 | 辅助函数 | 参数 | 说明 |
-| --- | --- | --- | --- |
-| `@OpenUiSurface` | `openUiSurfaceWithEngine` | `(surfaceId, props?)` | 打开已注册界面并传入初始 `props` |
+| 装饰器             | 辅助函数                    | 参数                      | 说明                                    |
+| ------------------ | --------------------------- | ------------------------- | --------------------------------------- |
+| `@OpenUiSurface`   | `openUiSurfaceWithEngine`   | `(surfaceId, props?)`     | 打开已注册界面并传入初始 `props`        |
 | `@UpdateUiSurface` | `updateUiSurfaceWithEngine` | `(surfaceId, propsPatch)` | 增量合并已打开界面的 `props` 并重新投影 |
-| `@CloseUiSurface` | `closeUiSurfaceWithEngine` | `(surfaceId)` | 关闭界面并清理绑定与订阅 |
+| `@CloseUiSurface`  | `closeUiSurfaceWithEngine`  | `(surfaceId)`             | 关闭界面并清理绑定与订阅                |
 
 ```qs
 @OpenUiSurface("status-panel", { tab: "overview" })

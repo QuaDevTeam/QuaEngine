@@ -107,11 +107,11 @@ Narrator: Your purse is empty.
 
 Decorator mappings:
 
-| Decorator                                                | Runtime helper                       |
-| -------------------------------------------------------- | ------------------------------------ |
-| `@GrantInventoryItem(itemId, quantityOrOptions?)`        | `grantInventoryItemWithEngine`       |
-| `@ConsumeInventoryItem(itemId, quantityOrOptions?)`      | `consumeInventoryItemWithEngine`     |
-| `@SetInventoryItemQuantity(itemId, quantity, options?)`  | `setInventoryItemQuantityWithEngine` |
+| Decorator                                               | Runtime helper                       |
+| ------------------------------------------------------- | ------------------------------------ |
+| `@GrantInventoryItem(itemId, quantityOrOptions?)`       | `grantInventoryItemWithEngine`       |
+| `@ConsumeInventoryItem(itemId, quantityOrOptions?)`     | `consumeInventoryItemWithEngine`     |
+| `@SetInventoryItemQuantity(itemId, quantity, options?)` | `setInventoryItemQuantityWithEngine` |
 
 ## Pipeline Events
 

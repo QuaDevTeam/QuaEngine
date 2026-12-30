@@ -10,14 +10,14 @@
 
 ## 公开入口
 
-| 入口                                                                                                                | 职责                                                                                    |
-| ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| 根入口                                                                                                              | `QuaCocosRendererController`、渲染器操作、投影、插件契约与视觉小说预设                  |
-| `./qui`                                                                                                             | 面向共享预编译 TSX/QSS 界面的 `createQuiCocosRendererPlugin({ surfaceKeys, features })` |
-| `./plugins/core`                                                                                                    | `defineCocosRendererPlugin` 与基于管线的插件接入                                        |
-| `./plugins/input`、`background`、`sprite`、`character`、`effects`、`fonts`、`dialogue`、`choices`、`audio`、`scene`、`embed`、`live2d`、`spine` | 可选的叙事与动态 2D/嵌入投影功能，均位于 `./plugins/` 下 |
-| `./plugins/ui`、`settings`、`backlog`、`gallery`、`achievement`、`save-preview`                                     | 可选的产品与功能投影，均位于 `./plugins/` 下                                            |
-| `./plugins/preset`                                                                                                  | 视觉小说投影组合                                                                        |
+| 入口                                                                                                                                            | 职责                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 根入口                                                                                                                                          | `QuaCocosRendererController`、渲染器操作、投影、插件契约与视觉小说预设                  |
+| `./qui`                                                                                                                                         | 面向共享预编译 TSX/QSS 界面的 `createQuiCocosRendererPlugin({ surfaceKeys, features })` |
+| `./plugins/core`                                                                                                                                | `defineCocosRendererPlugin` 与基于管线的插件接入                                        |
+| `./plugins/input`、`background`、`sprite`、`character`、`effects`、`fonts`、`dialogue`、`choices`、`audio`、`scene`、`embed`、`live2d`、`spine` | 可选的叙事与动态 2D/嵌入投影功能，均位于 `./plugins/` 下                                |
+| `./plugins/ui`、`settings`、`backlog`、`gallery`、`achievement`、`save-preview`                                                                 | 可选的产品与功能投影，均位于 `./plugins/` 下                                            |
+| `./plugins/preset`                                                                                                                              | 视觉小说投影组合                                                                        |
 
 QUI 读取引擎持有并已解析的 UI 界面（surface），负责绘制文本、图片、控件、裁剪区和滚动内容，并通过管线发送控件意图。悬停状态、滚动偏移、节点与清理句柄均属于临时状态；存档槽、设置、章节解锁、回看以及成就/图库状态仍由各自插件持有。通用功能面板与共享产品 QUI 是不同的组合方式，Demo 解析器会选用共享 QUI 并排除重复的通用面板。
 

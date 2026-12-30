@@ -94,9 +94,9 @@ QuaEngine 围绕叙事核心配套了三个独立维护、跨引擎复用的生�
 ### 方式一：使用项目脚手架（`create-qua-game`）
 
 ```bash
-pnpm create qua-game my-game
-# 或创建 QuaEngine 插件项目：
-pnpm create qua-game my-plugin --template plugin
+pnpm create qua-game@0.3.1 my-game
+# 创建 QuaEngine 插件项目
+pnpm create qua-game@0.3.1 my-plugin --template plugin
 ```
 
 `create-qua-game` 和 QuaEngine SDK 已在公共 npm 发布。CLI 内置经过验证的 `visual-novel-vue` 和 `plugin` 模板。源码构建的编辑器也可以使用 `vendor/quajs` 中的便携式 SDK 创建项目。参见 [npm 包页面](https://www.npmjs.com/package/create-qua-game)和[脚手架参考](packages/build/create-qua-game/README.zh-CN.md)。

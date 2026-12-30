@@ -22,10 +22,10 @@ pnpm --version
 
 ### 方式一：用命令行脚手架创建（最快）
 
-`create-qua-game` 与 `@quajs/*` SDK 已发布至公共 npm（`0.3.0`），在任意目录执行：
+使用 npm 上的 `create-qua-game@0.3.1` 创建 QuaEngine `0.3.0` 项目。指定脚手架版本可以避免 pnpm 在新版本发布初期选中旧版。
 
 ```bash
-pnpm create qua-game my-game
+pnpm create qua-game@0.3.1 my-game
 cd my-game
 ```
 

@@ -6,15 +6,15 @@ Engine-owned Live2D Cubism projection plugin for QuaEngine. It manages standalon
 
 ## Subpath Exports And Renderer Entries
 
-| Subpath | Purpose |
-| --- | --- |
-| `@quajs/plugin-live2d` | `Live2DPlugin`, `*Live2D*WithEngine` helpers, singleton wrappers, and `LIVE2D_SETTINGS_SCOPE` |
-| `@quajs/plugin-live2d/contracts` | Projection types, `.model3.json` manifest helpers, and `Live2DRenderToLogicEvents` |
-| `@quajs/plugin-live2d/animation` | `live2dInstance` target adapter for `@quajs/plugin-animation` |
-| `@quajs/plugin-live2d/script-compiler` | QuaScript decorator metadata and compiler lowering |
-| `@quajs/plugin-live2d/editor` | `live2dEditorPlugin` inspector panel for QuaEngine Editor |
-| `@quajs/plugin-live2d/indexer` | `live2dEditorIndexer` background `.model3.json` and script usage indexer |
-| `@quajs/plugin-live2d/editor.css` | Stylesheet for the Editor Live2D panel |
+| Subpath                                | Purpose                                                                                       |
+| -------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `@quajs/plugin-live2d`                 | `Live2DPlugin`, `*Live2D*WithEngine` helpers, singleton wrappers, and `LIVE2D_SETTINGS_SCOPE` |
+| `@quajs/plugin-live2d/contracts`       | Projection types, `.model3.json` manifest helpers, and `Live2DRenderToLogicEvents`            |
+| `@quajs/plugin-live2d/animation`       | `live2dInstance` target adapter for `@quajs/plugin-animation`                                 |
+| `@quajs/plugin-live2d/script-compiler` | QuaScript decorator metadata and compiler lowering                                            |
+| `@quajs/plugin-live2d/editor`          | `live2dEditorPlugin` inspector panel for QuaEngine Editor                                     |
+| `@quajs/plugin-live2d/indexer`         | `live2dEditorIndexer` background `.model3.json` and script usage indexer                      |
+| `@quajs/plugin-live2d/editor.css`      | Stylesheet for the Editor Live2D panel                                                        |
 
 Renderer entries: `@quajs/renderer-{web,vue,react,svelte}/plugins/live2d` (Web DOM & framework adapters) and `@quajs/renderer-{cocos,godot,unity}/plugins/live2d` (scene hosts).
 
@@ -42,21 +42,21 @@ The plugin ID is `'live2d'` (`LIVE2D_PLUGIN_ID`). State projects to `view.plugin
 
 Call instance methods on `Live2DPlugin` in game setup, or use the exported `*WithEngine` helpers in compiled steps and multi-engine utilities:
 
-| `Live2DPlugin` method | `*WithEngine` helper | Purpose |
-| --- | --- | --- |
-| `getProjection()` | `getLive2DProjection(engine)` | Read a cloned `Live2DViewProjection` snapshot |
-| `showInstance(id, modelOrOptions, options?)` | `showLive2DWithEngine(engine, id, modelOrOptions, options?)` | Create or update a visible standalone stage instance |
-| `updateInstance(id, patch)` | `updateLive2DWithEngine(engine, id, patch)` | Patch transform, model, expression, parameters, or flags on an existing instance |
-| `hideInstance(id)` | `hideLive2DWithEngine(engine, id)` | Set `visible: false` while retaining instance state |
-| `removeInstance(id)` | `removeLive2DWithEngine(engine, id)` | Delete a standalone instance and settle pending motion waiters |
-| `clear()` | `clearLive2DWithEngine(engine)` | Clear all Live2D instances, character bindings, and pending motion waiters |
-| `bindCharacter(characterId, modelOrOptions, options?)` | `bindCharacterLive2DWithEngine(engine, characterId, modelOrOptions, options?)` | Bind a `.model3.json` asset to render an `@quajs/character` entity |
-| `unbindCharacter(characterId)` | `unbindCharacterLive2DWithEngine(engine, characterId)` | Remove a character's Live2D binding |
-| `playMotion(target, group, options?)` | `playLive2DMotionWithEngine(engine, target, group, options?)` | Trigger a motion group (`index`, `name`, `priority`, `loop`, `fadeInMs`, `fadeOutMs`, `speed`, `wait`, `timeoutMs`) |
-| `setExpression(target, expression?, options?)` | `setLive2DExpressionWithEngine(engine, target, expression?, options?)` | Set active expression (also syncs `engine.setCharacterExpression` for visible characters) |
-| `setParams(target, params, options?)` | `setLive2DParamsWithEngine(engine, target, params, options?)` | Merge parameter overrides (`{ id, value, weight?, blend? }`), or replace all with `{ replace: true }` |
-| `setLipSync(target, config, options?)` | `setLive2DLipSyncWithEngine(engine, target, config, options?)` | Configure `'audio'`, `'dialogue'`, `'manual'`, or `'off'` lip sync |
-| `removeRuntimePackage(packageId)` | `removeRuntimePackageLive2DWithEngine(engine, packageId)` | Remove instances and bindings owned by or dependent on a runtime package |
+| `Live2DPlugin` method                                  | `*WithEngine` helper                                                           | Purpose                                                                                                             |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `getProjection()`                                      | `getLive2DProjection(engine)`                                                  | Read a cloned `Live2DViewProjection` snapshot                                                                       |
+| `showInstance(id, modelOrOptions, options?)`           | `showLive2DWithEngine(engine, id, modelOrOptions, options?)`                   | Create or update a visible standalone stage instance                                                                |
+| `updateInstance(id, patch)`                            | `updateLive2DWithEngine(engine, id, patch)`                                    | Patch transform, model, expression, parameters, or flags on an existing instance                                    |
+| `hideInstance(id)`                                     | `hideLive2DWithEngine(engine, id)`                                             | Set `visible: false` while retaining instance state                                                                 |
+| `removeInstance(id)`                                   | `removeLive2DWithEngine(engine, id)`                                           | Delete a standalone instance and settle pending motion waiters                                                      |
+| `clear()`                                              | `clearLive2DWithEngine(engine)`                                                | Clear all Live2D instances, character bindings, and pending motion waiters                                          |
+| `bindCharacter(characterId, modelOrOptions, options?)` | `bindCharacterLive2DWithEngine(engine, characterId, modelOrOptions, options?)` | Bind a `.model3.json` asset to render an `@quajs/character` entity                                                  |
+| `unbindCharacter(characterId)`                         | `unbindCharacterLive2DWithEngine(engine, characterId)`                         | Remove a character's Live2D binding                                                                                 |
+| `playMotion(target, group, options?)`                  | `playLive2DMotionWithEngine(engine, target, group, options?)`                  | Trigger a motion group (`index`, `name`, `priority`, `loop`, `fadeInMs`, `fadeOutMs`, `speed`, `wait`, `timeoutMs`) |
+| `setExpression(target, expression?, options?)`         | `setLive2DExpressionWithEngine(engine, target, expression?, options?)`         | Set active expression (also syncs `engine.setCharacterExpression` for visible characters)                           |
+| `setParams(target, params, options?)`                  | `setLive2DParamsWithEngine(engine, target, params, options?)`                  | Merge parameter overrides (`{ id, value, weight?, blend? }`), or replace all with `{ replace: true }`               |
+| `setLipSync(target, config, options?)`                 | `setLive2DLipSyncWithEngine(engine, target, config, options?)`                 | Configure `'audio'`, `'dialogue'`, `'manual'`, or `'off'` lip sync                                                  |
+| `removeRuntimePackage(packageId)`                      | `removeRuntimePackageLive2DWithEngine(engine, packageId)`                      | Remove instances and bindings owned by or dependent on a runtime package                                            |
 
 ```ts
 await live2d.bindCharacter('haru', 'live2d/haru/haru.model3.json', {
@@ -74,19 +74,19 @@ When `playMotion` runs with `{ wait: true }` on a non-looping motion, the plugin
 
 `@quajs/plugin-live2d/script-compiler` provides 11 decorators. Character and mutation decorators omit `character` / `target` on dialogue lines to target the active speaker.
 
-| Decorator | Signature | Lowered helper |
-| --- | --- | --- |
-| `@ShowLive2D` | `(id, modelOrOptions, options?)` | `showLive2DWithEngine` |
-| `@UpdateLive2D` | `(id, patch)` | `updateLive2DWithEngine` |
-| `@HideLive2D` | `(id)` | `hideLive2DWithEngine` |
-| `@RemoveLive2D` | `(id)` | `removeLive2DWithEngine` |
-| `@ClearLive2D` | `()` | `clearLive2DWithEngine` |
-| `@BindCharacterLive2D` | `([character,] modelOrOptions, options?)` | `bindCharacterLive2DWithEngine` |
-| `@UnbindCharacterLive2D` | `([character])` | `unbindCharacterLive2DWithEngine` |
-| `@PlayLive2DMotion` | `([target,] group, options?)` | `playLive2DMotionWithEngine` |
-| `@SetLive2DExpression` | `([target,] expression?)` | `setLive2DExpressionWithEngine` |
-| `@SetLive2DParams` | `([target,] params, options?)` | `setLive2DParamsWithEngine` |
-| `@SetLive2DLipSync` | `([target,] config)` | `setLive2DLipSyncWithEngine` |
+| Decorator                | Signature                                 | Lowered helper                    |
+| ------------------------ | ----------------------------------------- | --------------------------------- |
+| `@ShowLive2D`            | `(id, modelOrOptions, options?)`          | `showLive2DWithEngine`            |
+| `@UpdateLive2D`          | `(id, patch)`                             | `updateLive2DWithEngine`          |
+| `@HideLive2D`            | `(id)`                                    | `hideLive2DWithEngine`            |
+| `@RemoveLive2D`          | `(id)`                                    | `removeLive2DWithEngine`          |
+| `@ClearLive2D`           | `()`                                      | `clearLive2DWithEngine`           |
+| `@BindCharacterLive2D`   | `([character,] modelOrOptions, options?)` | `bindCharacterLive2DWithEngine`   |
+| `@UnbindCharacterLive2D` | `([character])`                           | `unbindCharacterLive2DWithEngine` |
+| `@PlayLive2DMotion`      | `([target,] group, options?)`             | `playLive2DMotionWithEngine`      |
+| `@SetLive2DExpression`   | `([target,] expression?)`                 | `setLive2DExpressionWithEngine`   |
+| `@SetLive2DParams`       | `([target,] params, options?)`            | `setLive2DParamsWithEngine`       |
+| `@SetLive2DLipSync`      | `([target,] config)`                      | `setLive2DLipSyncWithEngine`      |
 
 ```qs
 @BindCharacterLive2D('haru', 'live2d/haru/haru.model3.json')

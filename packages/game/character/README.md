@@ -6,11 +6,11 @@ Character profile registry, speaker styling, dialogue helpers, logical-stage pos
 
 ## Subpath Exports And Renderer Entries
 
-| Subpath | Purpose |
-| --- | --- |
-| `@quajs/character` | Character profiles, registry, `QuaCharacter`, dialogue, and staging helpers |
-| `@quajs/character/animation` | Motion timelines, presets, and `*WithEngine` playback helpers for `@quajs/plugin-animation` |
-| `@quajs/character/script-compiler` | QuaScript decorator metadata and compiler lowering |
+| Subpath                            | Purpose                                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------------------------- |
+| `@quajs/character`                 | Character profiles, registry, `QuaCharacter`, dialogue, and staging helpers                 |
+| `@quajs/character/animation`       | Motion timelines, presets, and `*WithEngine` playback helpers for `@quajs/plugin-animation` |
+| `@quajs/character/script-compiler` | QuaScript decorator metadata and compiler lowering                                          |
 
 Renderer entries: `@quajs/renderer-{web,vue,react,svelte}/plugins/character` (Web DOM & framework adapters) and `@quajs/renderer-{cocos,godot,unity}/plugins/character` (scene hosts).
 
@@ -79,18 +79,18 @@ Within each tier, exact `id` matches win first, followed by `displayName`, `name
 
 `QuaCharacter` methods (`alice.speak(...)`, `alice.show(...)`, `alice.hide()`, `alice.move(...)`, `alice.expression(...)`, `alice.sprite(...)`, `alice.configure(...)`, `alice.getDefaults()`, `alice.getSpriteAssets(...)`) share the same behavior as the top-level action helpers:
 
-| Singleton helper | Explicit-engine helper | Purpose |
-| --- | --- | --- |
-| `speak(character, text, options?)` | `speakWithEngine(engine, character, text, options?)` | Project a character line (`say` or `narration`) and wait for `USER_ADVANCE` unless `wait: false` |
-| `narrate(text, options?)` | `narrateWithEngine(engine, text, options?)` | Project narration dialogue without a speaker |
-| `show(character, options?)` | `showWithEngine(engine, character, options?)` | Show or update a character on stage while preserving unspecified fields |
-| `hide(character)` | `hideWithEngine(engine, character)` | Hide one character projection |
-| `hideAllCharacters()` | `hideAllCharactersWithEngine(engine)` | Hide every currently visible character while keeping sprites, expressions, positions, and package metadata |
-| `move(character, position)` | `moveWithEngine(engine, character, position)` | Update logical stage `{ x, y, scale, rotation, anchor }` (auto-shows if off-stage with a default sprite) |
-| `stageCharacters(characters, options?)` | `stageCharactersWithEngine(engine, characters, options?)` | Distribute multiple characters across `view.layout` (`centerX`, `y`, `spacing`, `autoScale`, `scaleByCount`, `positions`) |
-| `expression(character, nextExpression?)` | `expressionWithEngine(engine, character, nextExpression?)` | Switch expression (and mapped sprite when configured in `expressions`) |
-| `sprite(character, nextSprite?)` | `spriteWithEngine(engine, character, nextSprite?)` | Switch sprite asset or mapped sprite/expression entry |
-| `setCurrentSprite(spriteAsset, character?)` | *(singleton only)* | Update the sprite of `character`, or fall back to the active speaker in `view.dialogue` |
+| Singleton helper                            | Explicit-engine helper                                     | Purpose                                                                                                                   |
+| ------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `speak(character, text, options?)`          | `speakWithEngine(engine, character, text, options?)`       | Project a character line (`say` or `narration`) and wait for `USER_ADVANCE` unless `wait: false`                          |
+| `narrate(text, options?)`                   | `narrateWithEngine(engine, text, options?)`                | Project narration dialogue without a speaker                                                                              |
+| `show(character, options?)`                 | `showWithEngine(engine, character, options?)`              | Show or update a character on stage while preserving unspecified fields                                                   |
+| `hide(character)`                           | `hideWithEngine(engine, character)`                        | Hide one character projection                                                                                             |
+| `hideAllCharacters()`                       | `hideAllCharactersWithEngine(engine)`                      | Hide every currently visible character while keeping sprites, expressions, positions, and package metadata                |
+| `move(character, position)`                 | `moveWithEngine(engine, character, position)`              | Update logical stage `{ x, y, scale, rotation, anchor }` (auto-shows if off-stage with a default sprite)                  |
+| `stageCharacters(characters, options?)`     | `stageCharactersWithEngine(engine, characters, options?)`  | Distribute multiple characters across `view.layout` (`centerX`, `y`, `spacing`, `autoScale`, `scaleByCount`, `positions`) |
+| `expression(character, nextExpression?)`    | `expressionWithEngine(engine, character, nextExpression?)` | Switch expression (and mapped sprite when configured in `expressions`)                                                    |
+| `sprite(character, nextSprite?)`            | `spriteWithEngine(engine, character, nextSprite?)`         | Switch sprite asset or mapped sprite/expression entry                                                                     |
+| `setCurrentSprite(spriteAsset, character?)` | _(singleton only)_                                         | Update the sprite of `character`, or fall back to the active speaker in `view.dialogue`                                   |
 
 `setCurrentSprite` is intentionally singleton-only because it reads the configured runtime's active dialogue state when `character` is omitted. Compiled QuaScript and multi-engine code use `spriteWithEngine(engine, character, asset)` instead.
 
@@ -137,20 +137,20 @@ await playCharacterExitWithEngine(engine, 'alice', 'right', { duration: 350 })
 
 `@quajs/character/script-compiler` lowers 12 decorators. On dialogue lines, `character` defaults to the line's speaker when omitted.
 
-| Decorator | Signature | Lowered target / behavior |
-| --- | --- | --- |
-| `@Speaker` | `(character)` | Dialogue line only; resolves the speaker profile by ID or alias |
-| `@SpeakerName` | `(speaker)` | Dialogue line only; overrides the displayed speaker string or rich text for that line |
-| `@SpeakerStyle` | `(style)` | Dialogue line only; overrides `speakerStyle` for that line |
-| `@SetSprite` | `(asset, character?)` | `spriteWithEngine` |
-| `@ShowCharacter` | `() \| (options) \| (character) \| (character, options)` | `showWithEngine` |
-| `@HideCharacter` | `(character?)` | `hideWithEngine` |
-| `@HideAllCharacters` | `()` | `hideAllCharactersWithEngine` |
-| `@MoveCharacter` | `(character?, x?, y?, scale?, rotation?, anchor?)` | `moveWithEngine` |
-| `@SetExpression` | `(expression?, character?)` | `expressionWithEngine` |
-| `@CharacterFade` | `(character, from, to, duration?, optionsOrWait?)` | `playCharacterFadeWithEngine` |
-| `@CharacterEnter` | `(character, direction, duration?, optionsOrWait?, wait?)` | `playCharacterEnterWithEngine` (`direction`: `'left' \| 'right' \| 'top' \| 'bottom'`) |
-| `@CharacterExit` | `(character, direction, duration?, optionsOrWait?, wait?)` | `playCharacterExitWithEngine` (`direction`: `'left' \| 'right' \| 'top' \| 'bottom'`) |
+| Decorator            | Signature                                                  | Lowered target / behavior                                                              |
+| -------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `@Speaker`           | `(character)`                                              | Dialogue line only; resolves the speaker profile by ID or alias                        |
+| `@SpeakerName`       | `(speaker)`                                                | Dialogue line only; overrides the displayed speaker string or rich text for that line  |
+| `@SpeakerStyle`      | `(style)`                                                  | Dialogue line only; overrides `speakerStyle` for that line                             |
+| `@SetSprite`         | `(asset, character?)`                                      | `spriteWithEngine`                                                                     |
+| `@ShowCharacter`     | `() \| (options) \| (character) \| (character, options)`   | `showWithEngine`                                                                       |
+| `@HideCharacter`     | `(character?)`                                             | `hideWithEngine`                                                                       |
+| `@HideAllCharacters` | `()`                                                       | `hideAllCharactersWithEngine`                                                          |
+| `@MoveCharacter`     | `(character?, x?, y?, scale?, rotation?, anchor?)`         | `moveWithEngine`                                                                       |
+| `@SetExpression`     | `(expression?, character?)`                                | `expressionWithEngine`                                                                 |
+| `@CharacterFade`     | `(character, from, to, duration?, optionsOrWait?)`         | `playCharacterFadeWithEngine`                                                          |
+| `@CharacterEnter`    | `(character, direction, duration?, optionsOrWait?, wait?)` | `playCharacterEnterWithEngine` (`direction`: `'left' \| 'right' \| 'top' \| 'bottom'`) |
+| `@CharacterExit`     | `(character, direction, duration?, optionsOrWait?, wait?)` | `playCharacterExitWithEngine` (`direction`: `'left' \| 'right' \| 'top' \| 'bottom'`)  |
 
 ```qs
 @ShowCharacter('alice', { expression: 'calm', position: { x: 640, y: 648 } })

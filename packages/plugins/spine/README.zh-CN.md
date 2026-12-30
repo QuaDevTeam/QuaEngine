@@ -6,15 +6,15 @@ QuaEngine 的引擎侧 Spine 2D 骨骼动画投影插件，支持独立舞台骨
 
 ## 子路径导出与渲染器入口
 
-| 子路径 | 用途 |
-| --- | --- |
-| `@quajs/plugin-spine` | `SpinePlugin`、`*Spine*WithEngine` 辅助函数、单例包装函数与 `SPINE_SETTINGS_SCOPE` |
-| `@quajs/plugin-spine/contracts` | 投影类型定义、`.atlas` 解析与路径推断工具及 `SpineRenderToLogicEvents` |
-| `@quajs/plugin-spine/animation` | 面向 `@quajs/plugin-animation` 的 `spineInstance` 目标适配器 |
-| `@quajs/plugin-spine/script-compiler` | QuaScript 装饰器元数据与编译降级规则 |
-| `@quajs/plugin-spine/editor` | QuaEngine Editor 的 `spineEditorPlugin` 骨骼与图集检查器面板 |
-| `@quajs/plugin-spine/indexer` | 后台扫描 `.atlas`/`.json`/`.skel` 与脚本引用位置的 `spineEditorIndexer` |
-| `@quajs/plugin-spine/editor.css` | Editor Spine 面板样式表 |
+| 子路径                                | 用途                                                                               |
+| ------------------------------------- | ---------------------------------------------------------------------------------- |
+| `@quajs/plugin-spine`                 | `SpinePlugin`、`*Spine*WithEngine` 辅助函数、单例包装函数与 `SPINE_SETTINGS_SCOPE` |
+| `@quajs/plugin-spine/contracts`       | 投影类型定义、`.atlas` 解析与路径推断工具及 `SpineRenderToLogicEvents`             |
+| `@quajs/plugin-spine/animation`       | 面向 `@quajs/plugin-animation` 的 `spineInstance` 目标适配器                       |
+| `@quajs/plugin-spine/script-compiler` | QuaScript 装饰器元数据与编译降级规则                                               |
+| `@quajs/plugin-spine/editor`          | QuaEngine Editor 的 `spineEditorPlugin` 骨骼与图集检查器面板                       |
+| `@quajs/plugin-spine/indexer`         | 后台扫描 `.atlas`/`.json`/`.skel` 与脚本引用位置的 `spineEditorIndexer`            |
+| `@quajs/plugin-spine/editor.css`      | Editor Spine 面板样式表                                                            |
 
 渲染器入口：`@quajs/renderer-{web,vue,react,svelte}/plugins/spine`（Web DOM 与框架适配层）及 `@quajs/renderer-{cocos,godot,unity}/plugins/spine`（场景宿主）。
 
@@ -42,21 +42,21 @@ await engine.init()
 
 业务初始化代码可直接调用 `SpinePlugin` 实例方法；编译产物与多引擎工具函数则调用导出的 `*WithEngine` 辅助函数：
 
-| `SpinePlugin` 方法 | `*WithEngine` 辅助函数 | 作用 |
-| --- | --- | --- |
-| `getProjection()` | `getSpineProjection(engine)` | 读取克隆后的 `SpineViewProjection` 快照 |
-| `showInstance(id, skeletonOrOptions, options?)` | `showSpineWithEngine(engine, id, skeletonOrOptions, options?)` | 创建或更新独立骨骼实例（省略 `atlas` 时通过 `inferSpineAtlasPath` 自动推断 `.atlas` 路径） |
-| `updateInstance(id, patch)` | `updateSpineWithEngine(engine, id, patch)` | 增量更新已有实例的变换、骨骼/图集、皮肤、轨道或播放参数 |
-| `hideInstance(id)` | `hideSpineWithEngine(engine, id)` | 将实例设为 `visible: false` 并保留轨道与皮肤状态 |
-| `removeInstance(id)` | `removeSpineWithEngine(engine, id)` | 删除独立实例并结束挂起的轨道等待 |
-| `clear()` | `clearSpineWithEngine(engine)` | 清空全部 Spine 实例、角色绑定与挂起的动画等待 |
-| `bindCharacter(characterId, skeletonOrOptions, options?)` | `bindCharacterSpineWithEngine(engine, characterId, skeletonOrOptions, options?)` | 为 `@quajs/character` 角色绑定 `.skel` 或 `.json` 骨骼资源 |
-| `unbindCharacter(characterId)` | `unbindCharacterSpineWithEngine(engine, characterId)` | 解除角色的 Spine 骨骼绑定 |
-| `playAnimation(target, animation, options?)` | `playSpineAnimationWithEngine(engine, target, animation, options?)` | 在 `trackIndex`（默认 `0`）上播放或排队（`queue: true`）动画，支持 `loop`、`delay`、`mixDuration`、`timeScale`、`alpha`、`wait`、`timeoutMs` |
-| `clearTrack(target, trackIndex?, options?)` | `clearSpineTrackWithEngine(engine, target, trackIndex?, options?)` | 清除指定动画轨道（默认 `trackIndex = 0`）并结束对应等待 |
-| `setSkin(target, skinOrSkins?, options?)` | `setSpineSkinWithEngine(engine, target, skinOrSkins?, options?)` | 设置单个皮肤名或 `readonly string[]` 组合皮肤列表 |
-| `setLipSync(target, config, options?)` | `setSpineLipSyncWithEngine(engine, target, config, options?)` | 配置 `'audio'`、`'dialogue'`、`'manual'` 或 `'off'` 口型同步 |
-| `removeRuntimePackage(packageId)` | `removeRuntimePackageSpineWithEngine(engine, packageId)` | 移除归属或依赖指定运行时包的实例与角色绑定 |
+| `SpinePlugin` 方法                                        | `*WithEngine` 辅助函数                                                           | 作用                                                                                                                                         |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getProjection()`                                         | `getSpineProjection(engine)`                                                     | 读取克隆后的 `SpineViewProjection` 快照                                                                                                      |
+| `showInstance(id, skeletonOrOptions, options?)`           | `showSpineWithEngine(engine, id, skeletonOrOptions, options?)`                   | 创建或更新独立骨骼实例（省略 `atlas` 时通过 `inferSpineAtlasPath` 自动推断 `.atlas` 路径）                                                   |
+| `updateInstance(id, patch)`                               | `updateSpineWithEngine(engine, id, patch)`                                       | 增量更新已有实例的变换、骨骼/图集、皮肤、轨道或播放参数                                                                                      |
+| `hideInstance(id)`                                        | `hideSpineWithEngine(engine, id)`                                                | 将实例设为 `visible: false` 并保留轨道与皮肤状态                                                                                             |
+| `removeInstance(id)`                                      | `removeSpineWithEngine(engine, id)`                                              | 删除独立实例并结束挂起的轨道等待                                                                                                             |
+| `clear()`                                                 | `clearSpineWithEngine(engine)`                                                   | 清空全部 Spine 实例、角色绑定与挂起的动画等待                                                                                                |
+| `bindCharacter(characterId, skeletonOrOptions, options?)` | `bindCharacterSpineWithEngine(engine, characterId, skeletonOrOptions, options?)` | 为 `@quajs/character` 角色绑定 `.skel` 或 `.json` 骨骼资源                                                                                   |
+| `unbindCharacter(characterId)`                            | `unbindCharacterSpineWithEngine(engine, characterId)`                            | 解除角色的 Spine 骨骼绑定                                                                                                                    |
+| `playAnimation(target, animation, options?)`              | `playSpineAnimationWithEngine(engine, target, animation, options?)`              | 在 `trackIndex`（默认 `0`）上播放或排队（`queue: true`）动画，支持 `loop`、`delay`、`mixDuration`、`timeScale`、`alpha`、`wait`、`timeoutMs` |
+| `clearTrack(target, trackIndex?, options?)`               | `clearSpineTrackWithEngine(engine, target, trackIndex?, options?)`               | 清除指定动画轨道（默认 `trackIndex = 0`）并结束对应等待                                                                                      |
+| `setSkin(target, skinOrSkins?, options?)`                 | `setSpineSkinWithEngine(engine, target, skinOrSkins?, options?)`                 | 设置单个皮肤名或 `readonly string[]` 组合皮肤列表                                                                                            |
+| `setLipSync(target, config, options?)`                    | `setSpineLipSyncWithEngine(engine, target, config, options?)`                    | 配置 `'audio'`、`'dialogue'`、`'manual'` 或 `'off'` 口型同步                                                                                 |
+| `removeRuntimePackage(packageId)`                         | `removeRuntimePackageSpineWithEngine(engine, packageId)`                         | 移除归属或依赖指定运行时包的实例与角色绑定                                                                                                   |
 
 ```ts
 await spine.bindCharacter('sentinel', 'spine/sentinel/sentinel.skel', {
@@ -79,19 +79,19 @@ await spine.clearTrack('sentinel', 1)
 
 `@quajs/plugin-spine/script-compiler` 提供 11 个装饰器。在对白行上调用角色绑定或轨道/皮肤控制装饰器时，省略 `character` / `target` 默认作用于当前说话人。
 
-| 装饰器 | 参数签名 | 降级辅助函数 |
-| --- | --- | --- |
-| `@ShowSpine` | `(id, skeletonOrOptions, options?)` | `showSpineWithEngine` |
-| `@UpdateSpine` | `(id, patch)` | `updateSpineWithEngine` |
-| `@HideSpine` | `(id)` | `hideSpineWithEngine` |
-| `@RemoveSpine` | `(id)` | `removeSpineWithEngine` |
-| `@ClearSpine` | `()` | `clearSpineWithEngine` |
-| `@BindCharacterSpine` | `([character,] skeletonOrOptions, options?)` | `bindCharacterSpineWithEngine` |
-| `@UnbindCharacterSpine` | `([character])` | `unbindCharacterSpineWithEngine` |
-| `@PlaySpineAnimation` | `([target,] animation, options?)` | `playSpineAnimationWithEngine` |
-| `@ClearSpineTrack` | `([target,] trackIndex?)` | `clearSpineTrackWithEngine` |
-| `@SetSpineSkin` | `([target,] skinOrSkins?)` | `setSpineSkinWithEngine` |
-| `@SetSpineLipSync` | `([target,] config)` | `setSpineLipSyncWithEngine` |
+| 装饰器                  | 参数签名                                     | 降级辅助函数                     |
+| ----------------------- | -------------------------------------------- | -------------------------------- |
+| `@ShowSpine`            | `(id, skeletonOrOptions, options?)`          | `showSpineWithEngine`            |
+| `@UpdateSpine`          | `(id, patch)`                                | `updateSpineWithEngine`          |
+| `@HideSpine`            | `(id)`                                       | `hideSpineWithEngine`            |
+| `@RemoveSpine`          | `(id)`                                       | `removeSpineWithEngine`          |
+| `@ClearSpine`           | `()`                                         | `clearSpineWithEngine`           |
+| `@BindCharacterSpine`   | `([character,] skeletonOrOptions, options?)` | `bindCharacterSpineWithEngine`   |
+| `@UnbindCharacterSpine` | `([character])`                              | `unbindCharacterSpineWithEngine` |
+| `@PlaySpineAnimation`   | `([target,] animation, options?)`            | `playSpineAnimationWithEngine`   |
+| `@ClearSpineTrack`      | `([target,] trackIndex?)`                    | `clearSpineTrackWithEngine`      |
+| `@SetSpineSkin`         | `([target,] skinOrSkins?)`                   | `setSpineSkinWithEngine`         |
+| `@SetSpineLipSync`      | `([target,] config)`                         | `setSpineLipSyncWithEngine`      |
 
 ```qs
 @BindCharacterSpine('sentinel', 'spine/sentinel/sentinel.skel', { animation: 'idle' })

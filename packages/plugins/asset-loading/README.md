@@ -6,11 +6,11 @@ Engine-owned asset loading scenes, retry lifecycle, GPU image prewarming, and st
 
 ## Subpath Exports And Renderer Entries
 
-| Subpath | Purpose |
-| --- | --- |
-| `@quajs/plugin-asset-loading` | `AssetLoadingPlugin` (alias `Plugin`), `defineBootstrap`, and contract re-exports |
-| `@quajs/plugin-asset-loading/contracts` | `AssetLoadingProjection`, `NativeStartupOptions`, and pipeline event constants |
-| `@quajs/plugin-asset-loading/surface` | `createAssetLoadingUiSurfaceFeature(options?)` shared QuaUI surface for Web QUI, Native, and scene hosts |
+| Subpath                                 | Purpose                                                                                                  |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `@quajs/plugin-asset-loading`           | `AssetLoadingPlugin` (alias `Plugin`), `defineBootstrap`, and contract re-exports                        |
+| `@quajs/plugin-asset-loading/contracts` | `AssetLoadingProjection`, `NativeStartupOptions`, and pipeline event constants                           |
+| `@quajs/plugin-asset-loading/surface`   | `createAssetLoadingUiSurfaceFeature(options?)` shared QuaUI surface for Web QUI, Native, and scene hosts |
 
 Renderer wiring: `@quajs/renderer-{web,vue,react,svelte}/plugins/asset-loading` for Web DOM/framework adapters, or `createAssetLoadingUiSurfaceFeature()` (`@quajs/plugin-asset-loading/surface`) for Web QUI, Native wgpu, and scene hosts (`@quajs/renderer-{cocos,godot,unity}/qui`).
 

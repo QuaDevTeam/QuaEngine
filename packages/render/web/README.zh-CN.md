@@ -17,17 +17,17 @@ QuaEngine 的框架无关 Web 渲染器运行时。
 
 ## 子入口
 
-| 入口 | 职责 |
-| --- | --- |
-| `@quajs/renderer-web` | 框架无关控制器、意图动作、投影辅助函数、资源 URL 句柄、DOM 渲染器外壳及共享 Web 运行时工具 |
-| `./dom`、`./framework-host` | 原生 DOM 渲染器外壳（`QuaWebDomRenderer`），以及供 Vue、React、Svelte 适配层复用的生命周期宿主 |
-| `./input` | 框架无关输入控制器及默认键盘、指针与手柄绑定 |
-| `./audio` | `WebAudioAudioRuntime`、`WebAudioRendererController`、`getWebAudioPlaybackEntries`、空间与房间声学辅助函数（`createRoomImpulse`、`createSpatialNodes`、`updateSpatialNodes`），并在当前语音停止或被替换时将旧音源脱离主链平滑淡出，避免截断爆音 |
-| `./qui` | 可选的共享 QuaUI DOM surface 与浮层宿主（`createQuiWebSurface`、`createQuiWebOverlayHost`） |
-| `./skin`、`./react`、`./devtools` | 九宫格 UI 皮肤样式辅助函数、无 React 依赖的 `useSyncExternalStore` 适配桥接，以及编辑器预览检查器钩子 |
-| `./save-preview`、`./save-preview-capture` | 存档槽缩略图 URL 缓存辅助工具，以及由 DOM 宿主自动安装的舞台截图响应器 |
-| `./plugins/core`、`./plugins/shared`、`./plugins/preset` | DOM 插件契约、共享样式与浮层定位工具，以及视觉小说 DOM 预设（`input`、`fonts`、`background`、`sprite`、`character`、`effects`、`dialogue`、`choices`、`audio`、`scene`、`ui`、`settings`、`backlog`、`gallery`、`achievement`） |
-| `./plugins/<feature>` | 独立 DOM 投影插件：`achievement`、`asset-loading`（`mountAssetLoadingScene`）、`audio`、`background`、`backlog`、`character`、`choices`、`dialogue`、`effects`、`embed`、`fonts`、`gallery`、`input`、`live2d`、`platform-guard`、`pwa`、`scene`、`settings`、`spine`、`sprite`、`ui` |
+| 入口                                                     | 职责                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@quajs/renderer-web`                                    | 框架无关控制器、意图动作、投影辅助函数、资源 URL 句柄、DOM 渲染器外壳及共享 Web 运行时工具                                                                                                                                                                                            |
+| `./dom`、`./framework-host`                              | 原生 DOM 渲染器外壳（`QuaWebDomRenderer`），以及供 Vue、React、Svelte 适配层复用的生命周期宿主                                                                                                                                                                                        |
+| `./input`                                                | 框架无关输入控制器及默认键盘、指针与手柄绑定                                                                                                                                                                                                                                          |
+| `./audio`                                                | `WebAudioAudioRuntime`、`WebAudioRendererController`、`getWebAudioPlaybackEntries`、空间与房间声学辅助函数（`createRoomImpulse`、`createSpatialNodes`、`updateSpatialNodes`），并在当前语音停止或被替换时将旧音源脱离主链平滑淡出，避免截断爆音                                       |
+| `./qui`                                                  | 可选的共享 QuaUI DOM surface 与浮层宿主（`createQuiWebSurface`、`createQuiWebOverlayHost`）                                                                                                                                                                                           |
+| `./skin`、`./react`、`./devtools`                        | 九宫格 UI 皮肤样式辅助函数、无 React 依赖的 `useSyncExternalStore` 适配桥接，以及编辑器预览检查器钩子                                                                                                                                                                                 |
+| `./save-preview`、`./save-preview-capture`               | 存档槽缩略图 URL 缓存辅助工具，以及由 DOM 宿主自动安装的舞台截图响应器                                                                                                                                                                                                                |
+| `./plugins/core`、`./plugins/shared`、`./plugins/preset` | DOM 插件契约、共享样式与浮层定位工具，以及视觉小说 DOM 预设（`input`、`fonts`、`background`、`sprite`、`character`、`effects`、`dialogue`、`choices`、`audio`、`scene`、`ui`、`settings`、`backlog`、`gallery`、`achievement`）                                                       |
+| `./plugins/<feature>`                                    | 独立 DOM 投影插件：`achievement`、`asset-loading`（`mountAssetLoadingScene`）、`audio`、`background`、`backlog`、`character`、`choices`、`dialogue`、`effects`、`embed`、`fonts`、`gallery`、`input`、`live2d`、`platform-guard`、`pwa`、`scene`、`settings`、`spine`、`sprite`、`ui` |
 
 设置 DOM 插件默认渲染浏览器原生表单控件，并提供稳定的样式钩子：`.qua-settings-field-main`、`.qua-settings-field-copy`、`.qua-settings-field-control`、`.qua-settings-control`，以及字段级的 `data-settings-control/type/readonly/invalid` 属性。在框架无关的 DOM 宿主中，可通过 `renderCustomControl` 渲染自定义控件；各框架适配器可以在同一份投影之上叠加插槽，同时不会让渲染器成为设置状态的权威持有者。Radix、Reka UI 或项目内设计系统控件等组件库集成应放在应用代码或适配器包中，而不是作为 `@quajs/renderer-web` 的硬依赖。
 

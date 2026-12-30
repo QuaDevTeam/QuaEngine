@@ -24,8 +24,8 @@ The plugin ID is `ui-surface` (`UI_SURFACE_PLUGIN_ID`). Retrieve the instance wi
 Use `defineUiSurface` for host or runtime-package UI surfaces. Callback props (`onClick`, `onChange`, `onFocus`, `onKeyDown`, etc.) are bound through QuaUI's `createQuiActions` into `ui/intent` events and dispatched back in the logic layer:
 
 ```tsx
-import { Button, Column, Text } from '@quajs/quaui'
 import { defineUiSurface, UiSlot } from '@quajs/plugin-ui-surface'
+import { Button, Column, Text } from '@quajs/quaui'
 
 const statusPanel = defineUiSurface({
   id: 'status-panel',
@@ -63,7 +63,18 @@ A `Span` styles part of a `Text`. With `onClick` it becomes a link that pointer,
 
 ```tsx
 <Text>
-  Saved <Span class="strong">{count} files</Span> to <Span onClick={openFolder}>the save folder</Span>.
+  Saved
+  {' '}
+  <Span class="strong">
+    {count}
+    {' '}
+    files
+  </Span>
+  {' '}
+  to
+  {' '}
+  <Span onClick={openFolder}>the save folder</Span>
+  .
 </Text>
 ```
 
@@ -99,14 +110,16 @@ Rows take backgrounds, borders and clicks on every renderer. Give a sticky heade
 `onWheel`, `onContextMenu`, `onDoubleClick` and drag and drop work on every renderer:
 
 ```tsx
-<Box id="map" onWheel={zoom} onContextMenu={openMenu}>
-  {items.map(item => (
-    <Row id={`item-${item.id}`} drag={{ data: item.id }} onDrag={carry} onDragEnd={putDown}>
-      <Text>{item.name}</Text>
-    </Row>
-  ))}
-</Box>
-<Box id="weapon-slot" onDrop={({ metadata }) => equip(metadata.data)} />
+<Column>
+  <Box id="map" onWheel={zoom} onContextMenu={openMenu}>
+    {items.map(item => (
+      <Row id={`item-${item.id}`} drag={{ data: item.id }} onDrag={carry} onDragEnd={putDown}>
+        <Text>{item.name}</Text>
+      </Row>
+    ))}
+  </Box>
+  <Box id="weapon-slot" onDrop={({ metadata }) => equip(metadata.data)} />
+</Column>
 ```
 
 - An item can be dropped on another overlay, for example from a bag onto a character sheet. `metadata.source` is the dragged node's ID and `metadata.data` its `drag.data`.
@@ -129,7 +142,9 @@ QuaUI form controls stay logic-owned across Web, Native, and scene hosts:
 Put QuaUI's `modal` on the root element of a dialog, and `autoFocus` on the control to start from. Focus then stays inside the dialog on every renderer and returns to the previous control when it closes, even when that control is in another overlay:
 
 ```tsx
-render(ctx) {
+import type { UiSurfaceRenderContext } from '@quajs/plugin-ui-surface'
+
+function render(ctx: UiSurfaceRenderContext) {
   return (
     <Stack id="quit" modal role="dialog" ariaLabel="Quit?" onKeyDown={onKey}>
       <Backdrop onDismiss={() => ctx.close()} />
@@ -182,11 +197,11 @@ Open surface IDs and serializable `props` live in `view.plugins['ui-surface']` (
 
 ## QuaScript decorators and engine helpers
 
-| Decorator | Helper | Arguments | Purpose |
-| --- | --- | --- | --- |
-| `@OpenUiSurface` | `openUiSurfaceWithEngine` | `(surfaceId, props?)` | Open a registered surface with initial `props` |
+| Decorator          | Helper                      | Arguments                 | Purpose                                         |
+| ------------------ | --------------------------- | ------------------------- | ----------------------------------------------- |
+| `@OpenUiSurface`   | `openUiSurfaceWithEngine`   | `(surfaceId, props?)`     | Open a registered surface with initial `props`  |
 | `@UpdateUiSurface` | `updateUiSurfaceWithEngine` | `(surfaceId, propsPatch)` | Patch `props` on an open surface and re-project |
-| `@CloseUiSurface` | `closeUiSurfaceWithEngine` | `(surfaceId)` | Close the surface and clean up subscriptions |
+| `@CloseUiSurface`  | `closeUiSurfaceWithEngine`  | `(surfaceId)`             | Close the surface and clean up subscriptions    |
 
 ```qs
 @OpenUiSurface("status-panel", { tab: "overview" })

@@ -6,15 +6,15 @@ Engine-owned Spine 2D skeletal animation projection plugin for QuaEngine. It man
 
 ## Subpath Exports And Renderer Entries
 
-| Subpath | Purpose |
-| --- | --- |
-| `@quajs/plugin-spine` | `SpinePlugin`, `*Spine*WithEngine` helpers, singleton wrappers, and `SPINE_SETTINGS_SCOPE` |
-| `@quajs/plugin-spine/contracts` | Projection types, `.atlas` parser/path helpers, and `SpineRenderToLogicEvents` |
-| `@quajs/plugin-spine/animation` | `spineInstance` target adapter for `@quajs/plugin-animation` |
-| `@quajs/plugin-spine/script-compiler` | QuaScript decorator metadata and compiler lowering |
-| `@quajs/plugin-spine/editor` | `spineEditorPlugin` skeleton and atlas inspector panel for QuaEngine Editor |
-| `@quajs/plugin-spine/indexer` | `spineEditorIndexer` background `.atlas`/`.json`/`.skel` and script usage indexer |
-| `@quajs/plugin-spine/editor.css` | Stylesheet for the Editor Spine panel |
+| Subpath                               | Purpose                                                                                    |
+| ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `@quajs/plugin-spine`                 | `SpinePlugin`, `*Spine*WithEngine` helpers, singleton wrappers, and `SPINE_SETTINGS_SCOPE` |
+| `@quajs/plugin-spine/contracts`       | Projection types, `.atlas` parser/path helpers, and `SpineRenderToLogicEvents`             |
+| `@quajs/plugin-spine/animation`       | `spineInstance` target adapter for `@quajs/plugin-animation`                               |
+| `@quajs/plugin-spine/script-compiler` | QuaScript decorator metadata and compiler lowering                                         |
+| `@quajs/plugin-spine/editor`          | `spineEditorPlugin` skeleton and atlas inspector panel for QuaEngine Editor                |
+| `@quajs/plugin-spine/indexer`         | `spineEditorIndexer` background `.atlas`/`.json`/`.skel` and script usage indexer          |
+| `@quajs/plugin-spine/editor.css`      | Stylesheet for the Editor Spine panel                                                      |
 
 Renderer entries: `@quajs/renderer-{web,vue,react,svelte}/plugins/spine` (Web DOM & framework adapters) and `@quajs/renderer-{cocos,godot,unity}/plugins/spine` (scene hosts).
 
@@ -42,21 +42,21 @@ The plugin ID is `'spine'` (`SPINE_PLUGIN_ID`). State projects to `view.plugins.
 
 Call instance methods on `SpinePlugin` in game setup, or use the exported `*WithEngine` helpers in compiled steps and multi-engine utilities:
 
-| `SpinePlugin` method | `*WithEngine` helper | Purpose |
-| --- | --- | --- |
-| `getProjection()` | `getSpineProjection(engine)` | Read a cloned `SpineViewProjection` snapshot |
-| `showInstance(id, skeletonOrOptions, options?)` | `showSpineWithEngine(engine, id, skeletonOrOptions, options?)` | Create or update a standalone skeleton instance (auto-infers `.atlas` via `inferSpineAtlasPath` when omitted) |
-| `updateInstance(id, patch)` | `updateSpineWithEngine(engine, id, patch)` | Patch transform, skeleton/atlas, skin, tracks, or playback flags on an existing instance |
-| `hideInstance(id)` | `hideSpineWithEngine(engine, id)` | Set `visible: false` while retaining track and skin state |
-| `removeInstance(id)` | `removeSpineWithEngine(engine, id)` | Delete a standalone instance and settle pending track waiters |
-| `clear()` | `clearSpineWithEngine(engine)` | Clear all Spine instances, character bindings, and pending animation waiters |
-| `bindCharacter(characterId, skeletonOrOptions, options?)` | `bindCharacterSpineWithEngine(engine, characterId, skeletonOrOptions, options?)` | Bind a `.skel` or `.json` skeleton to render an `@quajs/character` entity |
-| `unbindCharacter(characterId)` | `unbindCharacterSpineWithEngine(engine, characterId)` | Remove a character's Spine binding |
-| `playAnimation(target, animation, options?)` | `playSpineAnimationWithEngine(engine, target, animation, options?)` | Play or queue (`queue: true`) an animation on `trackIndex` (default `0`) with `loop`, `delay`, `mixDuration`, `timeScale`, `alpha`, `wait`, `timeoutMs` |
-| `clearTrack(target, trackIndex?, options?)` | `clearSpineTrackWithEngine(engine, target, trackIndex?, options?)` | Clear a track entry (default `trackIndex = 0`) and settle its waiter |
-| `setSkin(target, skinOrSkins?, options?)` | `setSpineSkinWithEngine(engine, target, skinOrSkins?, options?)` | Apply a single skin name or a composite `readonly string[]` skin list |
-| `setLipSync(target, config, options?)` | `setSpineLipSyncWithEngine(engine, target, config, options?)` | Configure `'audio'`, `'dialogue'`, `'manual'`, or `'off'` lip sync |
-| `removeRuntimePackage(packageId)` | `removeRuntimePackageSpineWithEngine(engine, packageId)` | Remove instances and bindings owned by or dependent on a runtime package |
+| `SpinePlugin` method                                      | `*WithEngine` helper                                                             | Purpose                                                                                                                                                 |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getProjection()`                                         | `getSpineProjection(engine)`                                                     | Read a cloned `SpineViewProjection` snapshot                                                                                                            |
+| `showInstance(id, skeletonOrOptions, options?)`           | `showSpineWithEngine(engine, id, skeletonOrOptions, options?)`                   | Create or update a standalone skeleton instance (auto-infers `.atlas` via `inferSpineAtlasPath` when omitted)                                           |
+| `updateInstance(id, patch)`                               | `updateSpineWithEngine(engine, id, patch)`                                       | Patch transform, skeleton/atlas, skin, tracks, or playback flags on an existing instance                                                                |
+| `hideInstance(id)`                                        | `hideSpineWithEngine(engine, id)`                                                | Set `visible: false` while retaining track and skin state                                                                                               |
+| `removeInstance(id)`                                      | `removeSpineWithEngine(engine, id)`                                              | Delete a standalone instance and settle pending track waiters                                                                                           |
+| `clear()`                                                 | `clearSpineWithEngine(engine)`                                                   | Clear all Spine instances, character bindings, and pending animation waiters                                                                            |
+| `bindCharacter(characterId, skeletonOrOptions, options?)` | `bindCharacterSpineWithEngine(engine, characterId, skeletonOrOptions, options?)` | Bind a `.skel` or `.json` skeleton to render an `@quajs/character` entity                                                                               |
+| `unbindCharacter(characterId)`                            | `unbindCharacterSpineWithEngine(engine, characterId)`                            | Remove a character's Spine binding                                                                                                                      |
+| `playAnimation(target, animation, options?)`              | `playSpineAnimationWithEngine(engine, target, animation, options?)`              | Play or queue (`queue: true`) an animation on `trackIndex` (default `0`) with `loop`, `delay`, `mixDuration`, `timeScale`, `alpha`, `wait`, `timeoutMs` |
+| `clearTrack(target, trackIndex?, options?)`               | `clearSpineTrackWithEngine(engine, target, trackIndex?, options?)`               | Clear a track entry (default `trackIndex = 0`) and settle its waiter                                                                                    |
+| `setSkin(target, skinOrSkins?, options?)`                 | `setSpineSkinWithEngine(engine, target, skinOrSkins?, options?)`                 | Apply a single skin name or a composite `readonly string[]` skin list                                                                                   |
+| `setLipSync(target, config, options?)`                    | `setSpineLipSyncWithEngine(engine, target, config, options?)`                    | Configure `'audio'`, `'dialogue'`, `'manual'`, or `'off'` lip sync                                                                                      |
+| `removeRuntimePackage(packageId)`                         | `removeRuntimePackageSpineWithEngine(engine, packageId)`                         | Remove instances and bindings owned by or dependent on a runtime package                                                                                |
 
 ```ts
 await spine.bindCharacter('sentinel', 'spine/sentinel/sentinel.skel', {
@@ -79,19 +79,19 @@ When `playAnimation` runs with `{ wait: true }` on a non-looping track (`loop` d
 
 `@quajs/plugin-spine/script-compiler` provides 11 decorators. Character and track/skin decorators omit `character` / `target` on dialogue lines to target the active speaker.
 
-| Decorator | Signature | Lowered helper |
-| --- | --- | --- |
-| `@ShowSpine` | `(id, skeletonOrOptions, options?)` | `showSpineWithEngine` |
-| `@UpdateSpine` | `(id, patch)` | `updateSpineWithEngine` |
-| `@HideSpine` | `(id)` | `hideSpineWithEngine` |
-| `@RemoveSpine` | `(id)` | `removeSpineWithEngine` |
-| `@ClearSpine` | `()` | `clearSpineWithEngine` |
-| `@BindCharacterSpine` | `([character,] skeletonOrOptions, options?)` | `bindCharacterSpineWithEngine` |
-| `@UnbindCharacterSpine` | `([character])` | `unbindCharacterSpineWithEngine` |
-| `@PlaySpineAnimation` | `([target,] animation, options?)` | `playSpineAnimationWithEngine` |
-| `@ClearSpineTrack` | `([target,] trackIndex?)` | `clearSpineTrackWithEngine` |
-| `@SetSpineSkin` | `([target,] skinOrSkins?)` | `setSpineSkinWithEngine` |
-| `@SetSpineLipSync` | `([target,] config)` | `setSpineLipSyncWithEngine` |
+| Decorator               | Signature                                    | Lowered helper                   |
+| ----------------------- | -------------------------------------------- | -------------------------------- |
+| `@ShowSpine`            | `(id, skeletonOrOptions, options?)`          | `showSpineWithEngine`            |
+| `@UpdateSpine`          | `(id, patch)`                                | `updateSpineWithEngine`          |
+| `@HideSpine`            | `(id)`                                       | `hideSpineWithEngine`            |
+| `@RemoveSpine`          | `(id)`                                       | `removeSpineWithEngine`          |
+| `@ClearSpine`           | `()`                                         | `clearSpineWithEngine`           |
+| `@BindCharacterSpine`   | `([character,] skeletonOrOptions, options?)` | `bindCharacterSpineWithEngine`   |
+| `@UnbindCharacterSpine` | `([character])`                              | `unbindCharacterSpineWithEngine` |
+| `@PlaySpineAnimation`   | `([target,] animation, options?)`            | `playSpineAnimationWithEngine`   |
+| `@ClearSpineTrack`      | `([target,] trackIndex?)`                    | `clearSpineTrackWithEngine`      |
+| `@SetSpineSkin`         | `([target,] skinOrSkins?)`                   | `setSpineSkinWithEngine`         |
+| `@SetSpineLipSync`      | `([target,] config)`                         | `setSpineLipSyncWithEngine`      |
 
 ```qs
 @BindCharacterSpine('sentinel', 'spine/sentinel/sentinel.skel', { animation: 'idle' })

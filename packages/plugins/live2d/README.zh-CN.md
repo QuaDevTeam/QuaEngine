@@ -6,15 +6,15 @@ QuaEngine 的引擎侧 Live2D Cubism 投影插件，负责独立舞台实例、`
 
 ## 子路径导出与渲染器入口
 
-| 子路径 | 用途 |
-| --- | --- |
-| `@quajs/plugin-live2d` | `Live2DPlugin`、`*Live2D*WithEngine` 辅助函数、单例包装函数与 `LIVE2D_SETTINGS_SCOPE` |
-| `@quajs/plugin-live2d/contracts` | 投影类型定义、`.model3.json` 清单解析工具与 `Live2DRenderToLogicEvents` |
-| `@quajs/plugin-live2d/animation` | 面向 `@quajs/plugin-animation` 的 `live2dInstance` 目标适配器 |
-| `@quajs/plugin-live2d/script-compiler` | QuaScript 装饰器元数据与编译降级规则 |
-| `@quajs/plugin-live2d/editor` | QuaEngine Editor 的 `live2dEditorPlugin` 检查器面板 |
-| `@quajs/plugin-live2d/indexer` | 后台扫描 `.model3.json` 与脚本引用位置的 `live2dEditorIndexer` |
-| `@quajs/plugin-live2d/editor.css` | Editor Live2D 面板样式表 |
+| 子路径                                 | 用途                                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------------------- |
+| `@quajs/plugin-live2d`                 | `Live2DPlugin`、`*Live2D*WithEngine` 辅助函数、单例包装函数与 `LIVE2D_SETTINGS_SCOPE` |
+| `@quajs/plugin-live2d/contracts`       | 投影类型定义、`.model3.json` 清单解析工具与 `Live2DRenderToLogicEvents`               |
+| `@quajs/plugin-live2d/animation`       | 面向 `@quajs/plugin-animation` 的 `live2dInstance` 目标适配器                         |
+| `@quajs/plugin-live2d/script-compiler` | QuaScript 装饰器元数据与编译降级规则                                                  |
+| `@quajs/plugin-live2d/editor`          | QuaEngine Editor 的 `live2dEditorPlugin` 检查器面板                                   |
+| `@quajs/plugin-live2d/indexer`         | 后台扫描 `.model3.json` 与脚本引用位置的 `live2dEditorIndexer`                        |
+| `@quajs/plugin-live2d/editor.css`      | Editor Live2D 面板样式表                                                              |
 
 渲染器入口：`@quajs/renderer-{web,vue,react,svelte}/plugins/live2d`（Web DOM 与框架适配层）及 `@quajs/renderer-{cocos,godot,unity}/plugins/live2d`（场景宿主）。
 
@@ -42,21 +42,21 @@ await engine.init()
 
 业务初始化代码可直接调用 `Live2DPlugin` 实例方法；编译产物与多引擎工具函数则调用导出的 `*WithEngine` 辅助函数：
 
-| `Live2DPlugin` 方法 | `*WithEngine` 辅助函数 | 作用 |
-| --- | --- | --- |
-| `getProjection()` | `getLive2DProjection(engine)` | 读取克隆后的 `Live2DViewProjection` 快照 |
-| `showInstance(id, modelOrOptions, options?)` | `showLive2DWithEngine(engine, id, modelOrOptions, options?)` | 创建或更新可见的独立舞台模型实例 |
-| `updateInstance(id, patch)` | `updateLive2DWithEngine(engine, id, patch)` | 增量更新已有实例的变换、模型、表情、参数或开关 |
-| `hideInstance(id)` | `hideLive2DWithEngine(engine, id)` | 将实例设为 `visible: false` 并保留其状态 |
-| `removeInstance(id)` | `removeLive2DWithEngine(engine, id)` | 删除独立实例并结束挂起的动作等待 |
-| `clear()` | `clearLive2DWithEngine(engine)` | 清空全部 Live2D 实例、角色绑定与挂起的动作等待 |
-| `bindCharacter(characterId, modelOrOptions, options?)` | `bindCharacterLive2DWithEngine(engine, characterId, modelOrOptions, options?)` | 为 `@quajs/character` 角色绑定 `.model3.json` 模型资源 |
-| `unbindCharacter(characterId)` | `unbindCharacterLive2DWithEngine(engine, characterId)` | 解除角色的 Live2D 模型绑定 |
-| `playMotion(target, group, options?)` | `playLive2DMotionWithEngine(engine, target, group, options?)` | 播放动作组（支持 `index`、`name`、`priority`、`loop`、`fadeInMs`、`fadeOutMs`、`speed`、`wait`、`timeoutMs`） |
-| `setExpression(target, expression?, options?)` | `setLive2DExpressionWithEngine(engine, target, expression?, options?)` | 切换表情（角色在场时同步调用 `engine.setCharacterExpression`） |
-| `setParams(target, params, options?)` | `setLive2DParamsWithEngine(engine, target, params, options?)` | 合并参数覆写（`{ id, value, weight?, blend? }`），传 `{ replace: true }` 时整表替换 |
-| `setLipSync(target, config, options?)` | `setLive2DLipSyncWithEngine(engine, target, config, options?)` | 配置 `'audio'`、`'dialogue'`、`'manual'` 或 `'off'` 口型同步 |
-| `removeRuntimePackage(packageId)` | `removeRuntimePackageLive2DWithEngine(engine, packageId)` | 移除归属或依赖指定运行时包的实例与角色绑定 |
+| `Live2DPlugin` 方法                                    | `*WithEngine` 辅助函数                                                         | 作用                                                                                                          |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `getProjection()`                                      | `getLive2DProjection(engine)`                                                  | 读取克隆后的 `Live2DViewProjection` 快照                                                                      |
+| `showInstance(id, modelOrOptions, options?)`           | `showLive2DWithEngine(engine, id, modelOrOptions, options?)`                   | 创建或更新可见的独立舞台模型实例                                                                              |
+| `updateInstance(id, patch)`                            | `updateLive2DWithEngine(engine, id, patch)`                                    | 增量更新已有实例的变换、模型、表情、参数或开关                                                                |
+| `hideInstance(id)`                                     | `hideLive2DWithEngine(engine, id)`                                             | 将实例设为 `visible: false` 并保留其状态                                                                      |
+| `removeInstance(id)`                                   | `removeLive2DWithEngine(engine, id)`                                           | 删除独立实例并结束挂起的动作等待                                                                              |
+| `clear()`                                              | `clearLive2DWithEngine(engine)`                                                | 清空全部 Live2D 实例、角色绑定与挂起的动作等待                                                                |
+| `bindCharacter(characterId, modelOrOptions, options?)` | `bindCharacterLive2DWithEngine(engine, characterId, modelOrOptions, options?)` | 为 `@quajs/character` 角色绑定 `.model3.json` 模型资源                                                        |
+| `unbindCharacter(characterId)`                         | `unbindCharacterLive2DWithEngine(engine, characterId)`                         | 解除角色的 Live2D 模型绑定                                                                                    |
+| `playMotion(target, group, options?)`                  | `playLive2DMotionWithEngine(engine, target, group, options?)`                  | 播放动作组（支持 `index`、`name`、`priority`、`loop`、`fadeInMs`、`fadeOutMs`、`speed`、`wait`、`timeoutMs`） |
+| `setExpression(target, expression?, options?)`         | `setLive2DExpressionWithEngine(engine, target, expression?, options?)`         | 切换表情（角色在场时同步调用 `engine.setCharacterExpression`）                                                |
+| `setParams(target, params, options?)`                  | `setLive2DParamsWithEngine(engine, target, params, options?)`                  | 合并参数覆写（`{ id, value, weight?, blend? }`），传 `{ replace: true }` 时整表替换                           |
+| `setLipSync(target, config, options?)`                 | `setLive2DLipSyncWithEngine(engine, target, config, options?)`                 | 配置 `'audio'`、`'dialogue'`、`'manual'` 或 `'off'` 口型同步                                                  |
+| `removeRuntimePackage(packageId)`                      | `removeRuntimePackageLive2DWithEngine(engine, packageId)`                      | 移除归属或依赖指定运行时包的实例与角色绑定                                                                    |
 
 ```ts
 await live2d.bindCharacter('haru', 'live2d/haru/haru.model3.json', {
@@ -74,19 +74,19 @@ await live2d.setParams('haru', [{ id: 'ParamAngleX', value: 12, blend: 'add' }])
 
 `@quajs/plugin-live2d/script-compiler` 提供 11 个装饰器。在对白行上调用角色绑定或模型控制装饰器时，省略 `character` / `target` 默认作用于当前说话人。
 
-| 装饰器 | 参数签名 | 降级辅助函数 |
-| --- | --- | --- |
-| `@ShowLive2D` | `(id, modelOrOptions, options?)` | `showLive2DWithEngine` |
-| `@UpdateLive2D` | `(id, patch)` | `updateLive2DWithEngine` |
-| `@HideLive2D` | `(id)` | `hideLive2DWithEngine` |
-| `@RemoveLive2D` | `(id)` | `removeLive2DWithEngine` |
-| `@ClearLive2D` | `()` | `clearLive2DWithEngine` |
-| `@BindCharacterLive2D` | `([character,] modelOrOptions, options?)` | `bindCharacterLive2DWithEngine` |
-| `@UnbindCharacterLive2D` | `([character])` | `unbindCharacterLive2DWithEngine` |
-| `@PlayLive2DMotion` | `([target,] group, options?)` | `playLive2DMotionWithEngine` |
-| `@SetLive2DExpression` | `([target,] expression?)` | `setLive2DExpressionWithEngine` |
-| `@SetLive2DParams` | `([target,] params, options?)` | `setLive2DParamsWithEngine` |
-| `@SetLive2DLipSync` | `([target,] config)` | `setLive2DLipSyncWithEngine` |
+| 装饰器                   | 参数签名                                  | 降级辅助函数                      |
+| ------------------------ | ----------------------------------------- | --------------------------------- |
+| `@ShowLive2D`            | `(id, modelOrOptions, options?)`          | `showLive2DWithEngine`            |
+| `@UpdateLive2D`          | `(id, patch)`                             | `updateLive2DWithEngine`          |
+| `@HideLive2D`            | `(id)`                                    | `hideLive2DWithEngine`            |
+| `@RemoveLive2D`          | `(id)`                                    | `removeLive2DWithEngine`          |
+| `@ClearLive2D`           | `()`                                      | `clearLive2DWithEngine`           |
+| `@BindCharacterLive2D`   | `([character,] modelOrOptions, options?)` | `bindCharacterLive2DWithEngine`   |
+| `@UnbindCharacterLive2D` | `([character])`                           | `unbindCharacterLive2DWithEngine` |
+| `@PlayLive2DMotion`      | `([target,] group, options?)`             | `playLive2DMotionWithEngine`      |
+| `@SetLive2DExpression`   | `([target,] expression?)`                 | `setLive2DExpressionWithEngine`   |
+| `@SetLive2DParams`       | `([target,] params, options?)`            | `setLive2DParamsWithEngine`       |
+| `@SetLive2DLipSync`      | `([target,] config)`                      | `setLive2DLipSyncWithEngine`      |
 
 ```qs
 @BindCharacterLive2D('haru', 'live2d/haru/haru.model3.json')

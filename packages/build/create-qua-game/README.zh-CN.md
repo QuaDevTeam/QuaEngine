@@ -6,9 +6,9 @@
 
 ```bash
 # 通过 npm 直接创建：
-pnpm create qua-game my-game
+pnpm create qua-game@0.3.1 my-game
 # 或
-npx create-qua-game my-game
+npx create-qua-game@0.3.1 my-game
 
 # 从源码仓库本地运行：
 pnpm --filter create-qua-game build

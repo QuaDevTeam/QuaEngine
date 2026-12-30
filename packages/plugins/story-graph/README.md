@@ -80,20 +80,20 @@ Narrator: Morning arrives.
 
 Common decorators:
 
-| Decorator         | Purpose                                             |
-| ----------------- | --------------------------------------------------- |
-| `@Chapter`        | Set chapter metadata on the current story point     |
-| `@Scene`          | Set scene metadata                                  |
-| `@Entry`          | Mark entry metadata                                 |
-| `@Node`           | Set story node metadata                             |
+| Decorator         | Purpose                                              |
+| ----------------- | ---------------------------------------------------- |
+| `@Chapter`        | Set chapter metadata on the current story point      |
+| `@Scene`          | Set scene metadata                                   |
+| `@Entry`          | Mark entry metadata                                  |
+| `@Node`           | Set story node metadata                              |
 | `@Interaction`    | Mark interaction metadata on the current story point |
-| `@Label`          | Set label metadata                                  |
-| `@Lane`           | Set lane metadata                                   |
-| `@Route`          | Set route metadata                                  |
-| `@StoryTimeline`  | Set timeline metadata                               |
-| `@Protagonist`    | Set protagonist metadata                            |
-| `@EmitStoryEvent` | Append a story event record                         |
-| `@ChapterSelect`  | Mark the current node for chapter select projection |
+| `@Label`          | Set label metadata                                   |
+| `@Lane`           | Set lane metadata                                    |
+| `@Route`          | Set route metadata                                   |
+| `@StoryTimeline`  | Set timeline metadata                                |
+| `@Protagonist`    | Set protagonist metadata                             |
+| `@EmitStoryEvent` | Append a story event record                          |
+| `@ChapterSelect`  | Mark the current node for chapter select projection  |
 
 ## Tooling
 

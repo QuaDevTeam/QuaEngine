@@ -94,9 +94,9 @@ Need to embed a visual novel inside an existing app or game? See the [embedding 
 ### Option 1: Project Scaffolding CLI (`create-qua-game`)
 
 ```bash
-pnpm create qua-game my-game
-# Or scaffold a QuaEngine plugin:
-pnpm create qua-game my-plugin --template plugin
+pnpm create qua-game@0.3.1 my-game
+# Scaffold a QuaEngine plugin
+pnpm create qua-game@0.3.1 my-plugin --template plugin
 ```
 
 `create-qua-game` and the QuaEngine SDK are available on public npm. The CLI includes verified `visual-novel-vue` and `plugin` templates. The source-built Editor also scaffolds projects with its portable SDK archives in `vendor/quajs`. See [create-qua-game on npm](https://www.npmjs.com/package/create-qua-game) and the [CLI reference](packages/build/create-qua-game/README.md).

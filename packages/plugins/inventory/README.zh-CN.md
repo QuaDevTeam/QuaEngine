@@ -107,11 +107,11 @@ Narrator: Your purse is empty.
 
 装饰器映射：
 
-| 装饰器                                                   | 运行时辅助函数                       |
-| -------------------------------------------------------- | ------------------------------------ |
-| `@GrantInventoryItem(itemId, quantityOrOptions?)`        | `grantInventoryItemWithEngine`       |
-| `@ConsumeInventoryItem(itemId, quantityOrOptions?)`      | `consumeInventoryItemWithEngine`     |
-| `@SetInventoryItemQuantity(itemId, quantity, options?)`  | `setInventoryItemQuantityWithEngine` |
+| 装饰器                                                  | 运行时辅助函数                       |
+| ------------------------------------------------------- | ------------------------------------ |
+| `@GrantInventoryItem(itemId, quantityOrOptions?)`       | `grantInventoryItemWithEngine`       |
+| `@ConsumeInventoryItem(itemId, quantityOrOptions?)`     | `consumeInventoryItemWithEngine`     |
+| `@SetInventoryItemQuantity(itemId, quantity, options?)` | `setInventoryItemQuantityWithEngine` |
 
 ## 管线事件
 

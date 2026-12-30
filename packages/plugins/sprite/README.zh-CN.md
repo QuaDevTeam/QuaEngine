@@ -6,11 +6,11 @@ QuaEngine 的立绘工具包。它提供立绘清单契约、表情差分解析�
 
 ## 导出入口
 
-| 入口                             | 用途                                           |
-| -------------------------------- | ---------------------------------------------- |
-| `@quajs/plugin-sprite`           | 契约与辅助函数导出                             |
-| `@quajs/plugin-sprite/contracts` | 立绘清单、表情、图集（atlas）与 UI 皮肤契约    |
-| `@quajs/plugin-sprite/build`     | 用于生成派生立绘资源的 Quack 插件              |
+| 入口                             | 用途                                                     |
+| -------------------------------- | -------------------------------------------------------- |
+| `@quajs/plugin-sprite`           | 契约与辅助函数导出                                       |
+| `@quajs/plugin-sprite/contracts` | 立绘清单、表情、图集（atlas）与 UI 皮肤契约              |
+| `@quajs/plugin-sprite/build`     | 用于生成派生立绘资源的 Quack 插件                        |
 | `@quajs/plugin-sprite/vite`      | 向开发期 VFS 注入动态派生立绘记录并推送 HMR 的 Vite 插件 |
 
 渲染器入口：`@quajs/renderer-{web,vue,react,svelte}/plugins/sprite`（Web DOM 与框架适配层）及 `@quajs/renderer-{cocos,godot,unity}/plugins/sprite`（场景宿主；Native wgpu 直接从 QPK 字节解析 `sprite.manifest.json` 与九宫格 `ui-skin.manifest.json`）。

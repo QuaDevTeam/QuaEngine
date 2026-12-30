@@ -6,9 +6,9 @@ Project scaffolding CLI for QuaEngine visual novel games and plugins.
 
 ```bash
 # From npm:
-pnpm create qua-game my-game
+pnpm create qua-game@0.3.1 my-game
 # or
-npx create-qua-game my-game
+npx create-qua-game@0.3.1 my-game
 
 # From a source checkout:
 pnpm --filter create-qua-game build

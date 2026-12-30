@@ -8,6 +8,7 @@ order: 1
 
 Upgrade the engine, Quack, target renderers, and feature plugins together to `0.3.0`, paired with npm `0.2.0` of `@quajs/quaui`, `@quajs/quaaudio`, and `@quajs/qualix` (QuaUI `0.2.0` fixes slider precision for very small steps and fractional minimums across both TypeScript and Rust controls; see [QuaUI #1](https://github.com/QuaDevTeam/QuaUI/issues/1)).
 
+- For new projects, run `pnpm create qua-game@0.3.1 my-game`. Both starters now declare the native dependencies that pnpm can build. Existing projects keep their own approvals.
 - **Native bytecode migration**: Native now runs Hermes bytecode exclusively. When upgrading from JavaScriptCore, rebuild your application and any executable Runtime QPKs with the matching Hermes SDK.
 - **Godot and Unity JS engine**: Both targets default to Hermes. Set `build.jsEngine: 'quickjs'` to run JS source directly without installing the Hermes SDK. Each npm host package ships the Rust sources and `Cargo.lock` needed for generated projects.
 - **Web spatial audio and live effects**: Configure room acoustics and live effects through `@quajs/plugin-audio`. Web DSP requires a secure context (HTTPS or `localhost`) and `webSecurity.csp.allowWebAssembly`.
