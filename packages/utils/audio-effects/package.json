@@ -1,7 +1,7 @@
 {
   "name": "@quajs/audio-effects",
   "type": "module",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Audio effect steps, limits and presets for QuaEngine, with the shared processor for live effects",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

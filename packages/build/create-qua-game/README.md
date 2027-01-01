@@ -6,9 +6,9 @@ Project scaffolding CLI for QuaEngine visual novel games and plugins.
 
 ```bash
 # From npm:
-pnpm create qua-game@0.3.1 my-game
+pnpm create qua-game@0.4.0 my-game
 # or
-npx create-qua-game@0.3.1 my-game
+npx create-qua-game@0.4.0 my-game
 
 # From a source checkout:
 pnpm --filter create-qua-game build
@@ -40,5 +40,5 @@ Official renderer packages also include `@quajs/renderer-react` and `@quajs/rend
 
 ## Registry & Editor Notes
 
-- Standalone CLI projects install published `@quajs/*` packages (`^0.3.0`, with `^0.2.0` companion packages) from your configured npm registry, published via GitHub Actions and npm Trusted Publishing (OIDC + provenance, `.github/workflows/npm-publish.yml`).
+- Standalone CLI projects install published `@quajs/*` packages (`^0.4.0`, with QuaUI `0.3.0` and QuaAudio and QuaLix `0.2.0`) from your configured npm registry, published via GitHub Actions and npm Trusted Publishing (OIDC + provenance, `.github/workflows/npm-publish.yml`).
 - Creating a project from **File → New Project** in [QuaEngine Editor](../../../docs/content/docs/en/getting-started/index.md) instead vendors portable local SDK archives into `vendor/quajs`, which is useful for offline setups or testing unpublished workspace builds.

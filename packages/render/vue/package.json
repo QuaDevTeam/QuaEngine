@@ -1,7 +1,7 @@
 {
   "name": "@quajs/renderer-vue",
   "type": "module",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Stateless Vue renderer components for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",

@@ -1,7 +1,7 @@
 {
   "name": "@quajs/godot-host",
   "type": "module",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Godot native host and platform services for QuaEngine",
   "author": "QuaDevTeam",
   "license": "Apache-2.0",
