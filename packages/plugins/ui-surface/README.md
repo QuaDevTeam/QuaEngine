@@ -1,6 +1,6 @@
 # @quajs/plugin-ui-surface
 
-Logic-layer QuaUI TSX surface plugin for QuaEngine. It compiles TSX and QSS in the logic layer into immutable `NativeUiSurfaceProjection` records written to `view.ui.overlays`, allowing Web, Native (wgpu), Cocos, Godot, and Unity renderers to draw from the same pipeline-driven projection without owning game state.
+Logic-layer QuaUI TSX surface plugin for QuaEngine. It compiles TSX and QSS in the logic layer into an immutable node tree at `view.ui.overlays[overlayId].surface.root`, allowing Web, Native (wgpu), Cocos, Godot, and Unity renderers to draw from the same pipeline-driven projection without owning game state.
 
 ## Installation and setup
 
@@ -16,6 +16,8 @@ const uiSurfaces = new UiSurfacePlugin()
 engine.use(new UiOverlayPlugin()).use(uiSurfaces)
 await engine.init()
 ```
+
+On the Web, surfaces are drawn by `createQuiWebOverlayHost` from `@quajs/renderer-web/qui`. With no key filter it shows them all. A host that sets `surfaceKeys` also needs `surfaceKeyPrefixes: ['surface/']` to show the surfaces your game registers. Surfaces from runtime packages (`runtime/...`) show either way unless `allowRuntimeSurfaces` is `false`.
 
 The plugin ID is `ui-surface` (`UI_SURFACE_PLUGIN_ID`). Retrieve the instance with `engine.getPluginById<UiSurfacePlugin>(UI_SURFACE_PLUGIN_ID)`. For persistent HUDs, toasts, or floating panels that should overlay the running scene without entering the overlay host scene or taking a return checkpoint, set `hostMode: 'none'` (or `modal: false` / `slot: 'hud'`).
 
@@ -55,7 +57,7 @@ await uiSurfaces.openSurface('status-panel')
 ### Reactive scope subscriptions
 
 - Surfaces can declare scope dependencies via `watchScopes`, or automatically track scopes read through `ctx.getScope(scopeId)` and `ctx.getScopeValue(scopeId, path)` during `render(ctx)`.
-- Whenever a watched scope mutates, locale assets change, slot contributions change, or load/rollback completes, the plugin re-compiles the projection and swaps the callback table atomically only after compilation succeeds.
+- Whenever a watched scope mutates, locale assets change, slot contributions change, the logical stage size changes (`setLayoutProjection`), or load/rollback completes, the plugin re-compiles the projection and swaps the callback table atomically only after compilation succeeds.
 
 ### Mixed styles and links in text
 

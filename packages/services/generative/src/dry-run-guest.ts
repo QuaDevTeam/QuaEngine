@@ -170,14 +170,14 @@ export async function run(input: DryRunGuestInput, bytes: DryRunPackageBytes<Arr
             if (!Array.isArray(overlay.requiredRuntimePackages) || !overlay.requiredRuntimePackages.includes(draft.id))
               continue
             contributed = true
-            const surf = (overlay as any)?.surface
-            const proj = surf?.projection as NativeUiSurfaceProjection | undefined
-            const key = surf?.key as string | undefined
-            if (!proj || !key)
+            const published = overlay.surface
+            if (!published?.key)
               continue
-            diagnostics.push(...validateUiSurfaceForWgpu(proj, key))
+            const { key } = published
+            const root = published.root as NativeUiSurfaceProjection['root']
+            diagnostics.push(...validateUiSurfaceForWgpu({ root }, key))
             if (options.probeCallbacks !== false) {
-              for (const probe of createCallbackProbes(proj.root, key)) {
+              for (const probe of createCallbackProbes(root, key)) {
                 await engine.getPipeline().emit(RenderToLogicEvents.UI_INTENT, probe)
                 callbacksProbed += 1
               }
@@ -193,9 +193,8 @@ export async function run(input: DryRunGuestInput, bytes: DryRunPackageBytes<Arr
         surfacesTested.push(surface.id)
         const expectedKey = `runtime/${draft.id}/${surface.id}`
         const overlays = Object.values(engine.getViewState().ui?.overlays || {})
-        const overlay = overlays.find((item: any) => item?.surface?.key === expectedKey)
-        const projection = (overlay as any)?.surface?.projection as NativeUiSurfaceProjection | undefined
-        if (!projection) {
+        const overlay = overlays.find(item => item.surface?.key === expectedKey)
+        if (!overlay?.surface) {
           diagnostics.push({
             stage: 'dry-run',
             severity: 'error',
@@ -204,12 +203,13 @@ export async function run(input: DryRunGuestInput, bytes: DryRunPackageBytes<Arr
           })
         }
         else {
-          diagnostics.push(...validateUiSurfaceForWgpu(projection, (overlay as any)?.surface?.key || expectedKey, draft.id, {
-            contentPackageId: (overlay as any)?.contentPackageId,
-            requiredRuntimePackages: (overlay as any)?.requiredRuntimePackages,
+          const root = overlay.surface.root as NativeUiSurfaceProjection['root']
+          diagnostics.push(...validateUiSurfaceForWgpu({ root }, expectedKey, draft.id, {
+            contentPackageId: overlay.contentPackageId as string | undefined,
+            requiredRuntimePackages: overlay.requiredRuntimePackages as readonly string[] | undefined,
           }))
           if (options.probeCallbacks !== false) {
-            for (const probe of createCallbackProbes(projection.root, expectedKey)) {
+            for (const probe of createCallbackProbes(root, expectedKey)) {
               await engine.getPipeline().emit(RenderToLogicEvents.UI_INTENT, probe)
               callbacksProbed += 1
             }

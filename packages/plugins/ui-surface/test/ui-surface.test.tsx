@@ -186,7 +186,7 @@ describe('@quajs/plugin-ui-surface', () => {
     const overlay1 = engine.getViewState().ui.overlays?.['ui-surface-status-hud'] as any
     expect(overlay1.surface.key).toBe('runtime/pkg-a/status-hud')
     expect(overlay1.contentPackageId).toBe('pkg-a')
-    const buttonNode = overlay1.surface.projection.root.children.find((n: any) => n.id === 'add-gold')
+    const buttonNode = overlay1.surface.root.children.find((n: any) => n.id === 'add-gold')
     expect(buttonNode.intent.event).toBe('ui/intent')
     expect(buttonNode.intent.action).toMatch(/^cb\./)
     expect(buttonNode.intent.action).not.toContain(':')
@@ -204,7 +204,7 @@ describe('@quajs/plugin-ui-surface', () => {
     await new Promise(resolve => setTimeout(resolve, 10))
     expect(engine.getScopeValue('player:stats', 'gold')).toBe(60)
     const overlay2 = engine.getViewState().ui.overlays?.['ui-surface-status-hud'] as any
-    expect(overlay2.surface.projection.root.children.find((n: any) => n.id === 'gold-label').text).toBe('Gold: 60')
+    expect(overlay2.surface.root.children.find((n: any) => n.id === 'gold-label').text).toBe('Gold: 60')
 
     // Cross-package UiSlot contribution from pkg-b merges provenance into requiredRuntimePackages
     await engine.loadRuntimePackageFromBytes(pkgBBytes, 'pkg-b.qpk')
@@ -223,7 +223,7 @@ describe('@quajs/plugin-ui-surface', () => {
     const overlay3 = engine.getViewState().ui.overlays?.['ui-surface-status-hud'] as any
     expect(overlay3.requiredRuntimePackages).toContain('pkg-a')
     expect(overlay3.requiredRuntimePackages).toContain('pkg-b')
-    expect(overlay3.surface.projection.root.children.some((n: any) => n.id === 'vip-badge')).toBe(true)
+    expect(overlay3.surface.root.children.some((n: any) => n.id === 'vip-badge')).toBe(true)
 
     // Fault Boundary for <UiSlot>: pkg-b throws during render -> ONLY pkg-b quarantined, pkg-a HUD stays alive!
     throwInSlot = true
@@ -234,7 +234,7 @@ describe('@quajs/plugin-ui-surface', () => {
 
     // Fault Boundary for ui/intent callback: pkg-a button throws -> pkg-a quarantined & overlay hidden!
     throwInCallback = true
-    const latestBtn = (engine.getViewState().ui.overlays?.['ui-surface-status-hud'] as any).surface.projection.root.children.find((n: any) => n.id === 'add-gold')
+    const latestBtn = (engine.getViewState().ui.overlays?.['ui-surface-status-hud'] as any).surface.root.children.find((n: any) => n.id === 'add-gold')
     await engine.getPipeline().receive({
       type: RenderToLogicEvents.UI_INTENT,
       payload: {
@@ -276,9 +276,9 @@ describe('@quajs/plugin-ui-surface', () => {
     })
     await uiSurface.openSurface('saved')
     const { surface } = engine.getViewState().ui.overlays?.['ui-surface-saved'] as any
-    const { runs, text } = surface.projection.root
+    const { runs, text } = surface.root
     expect(text).toBe('Saved 3 files to the save folder')
-    expect(() => structuredClone(surface.projection)).not.toThrow()
+    expect(() => structuredClone(surface.root)).not.toThrow()
     await engine.getPipeline().receive({
       type: RenderToLogicEvents.UI_INTENT,
       payload: { surfaceKey: surface.key, action: runs.find((run: any) => run.id === 'folder').intent.action },
@@ -315,8 +315,8 @@ describe('@quajs/plugin-ui-surface', () => {
     })
     await uiSurface.openSurface('saves')
     const { surface } = engine.getViewState().ui.overlays?.['ui-surface-saves'] as any
-    expect(() => structuredClone(surface.projection)).not.toThrow()
-    const rows = surface.projection.root.children[0].children
+    expect(() => structuredClone(surface.root)).not.toThrow()
+    const rows = surface.root.children[0].children
     expect(rows.map((row: any) => row.id)).toEqual(['head', 'save-1', 'save-2'])
     expect(rows[0].sticky).toMatchObject({ top: 0 })
     await engine.getPipeline().receive({
@@ -386,10 +386,10 @@ describe('@quajs/plugin-ui-surface', () => {
     await engine.setLocale('ja-JP')
     await new Promise(resolve => setTimeout(resolve, 10))
     const locOverlay = engine.getViewState().ui.overlays?.['ui-surface-host-panel'] as any
-    expect(locOverlay.surface.projection.root.children.find((n: any) => n.id === 'loc-text').text).toBe('Locale: ja-jp')
+    expect(locOverlay.surface.root.children.find((n: any) => n.id === 'loc-text').text).toBe('Locale: ja-jp')
 
     // Top-level spread metadata on ui/intent (Web/WGPU style) reaches TSX callback as payload.metadata.
-    const metaBtn = locOverlay.surface.projection.root.children.find((n: any) => n.id === 'meta-btn')
+    const metaBtn = locOverlay.surface.root.children.find((n: any) => n.id === 'meta-btn')
     await engine.getPipeline().receive({
       type: RenderToLogicEvents.UI_INTENT,
       payload: {
@@ -421,7 +421,7 @@ describe('@quajs/plugin-ui-surface', () => {
     })
     await new Promise(resolve => setTimeout(resolve, 10))
     const withSlotOverlay = engine.getViewState().ui.overlays?.['ui-surface-host-panel'] as any
-    const crashBtn = withSlotOverlay.surface.projection.root.children.find((n: any) => n.id === 'crash-btn')
+    const crashBtn = withSlotOverlay.surface.root.children.find((n: any) => n.id === 'crash-btn')
     expect(crashBtn).toBeDefined()
 
     await engine.getPipeline().receive({

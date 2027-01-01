@@ -134,6 +134,50 @@ describe('surfaces of the host and of runtime packages', () => {
     expect(texts(engine, 'host-hud')).toEqual(['Gold 1', 'gen-a'])
   })
 
+  it('lays out open surfaces again when the stage changes, and only then', async () => {
+    const { engine, surfaces } = await createGame()
+    const renders: Record<string, string[]> = { menu: [], broken: [] }
+    surfaces.registerSurface(defineUiSurface({
+      id: 'menu',
+      qss: '#menu { width: 50%; height: 10vh } @media (orientation: portrait) { #menu { width: 100% } }',
+      render: (ctx) => {
+        renders.menu.push(`${ctx.viewport.width}x${ctx.viewport.height}`)
+        return <Column id="menu" />
+      },
+    }))
+    surfaces.registerSurface(defineUiSurface({
+      id: 'broken',
+      render: (ctx) => {
+        renders.broken.push(`${ctx.viewport.width}x${ctx.viewport.height}`)
+        if (ctx.viewport.width < ctx.viewport.height)
+          throw new Error('landscape only')
+        return <Text id="label">ok</Text>
+      },
+    }))
+    await surfaces.openSurface('menu')
+    await surfaces.openSurface('broken')
+    const bounds = () => overlay(engine, 'menu')?.surface.root.bounds
+    expect(bounds()).toMatchObject({ width: 960, height: 108 })
+
+    await engine.setLayoutProjection('portrait')
+    await settle()
+    expect(bounds()).toMatchObject({ width: 1080, height: 234 })
+
+    // Other view updates, and a surface that cannot render for this stage, cause no further work.
+    await engine.setUiVisible(false)
+    await engine.setUiVisible(true)
+    await settle()
+    expect(renders).toEqual({ menu: ['1920x1080', '1080x2340'], broken: ['1920x1080', '1080x2340'] })
+    expect(texts(engine, 'broken')).toEqual(['ok'])
+
+    await surfaces.closeSurface('menu')
+    await engine.setLayoutProjection('landscape')
+    await settle()
+    expect(overlay(engine, 'menu')).toBeUndefined()
+    expect(renders.menu).toHaveLength(2)
+    expect(renders.broken).toEqual(['1920x1080', '1080x2340', '1920x1080'])
+  })
+
   it('closes a modal surface that opened the overlay host', async () => {
     const { engine, surfaces } = await createGame()
     surfaces.registerSurface(labelSurface('notes', 'Notes'))
@@ -203,7 +247,7 @@ function texts(engine: QuaEngine, surfaceId: string): string[] {
   const collect = (node: any): string[] => node
     ? [...(typeof node.text === 'string' ? [node.text] : []), ...(node.children || []).flatMap(collect)]
     : []
-  return collect(overlay(engine, surfaceId)?.surface.projection.root)
+  return collect(overlay(engine, surfaceId)?.surface.root)
 }
 
 function createAdapter(): AssetRuntimeAdapter {

@@ -8,7 +8,7 @@ description: Use when building, opening, composing, or debugging logic-layer Qua
 ## Responsibility
 - Compiles full QuaUI TSX (`@quajs/quaui`) + QSS on the **logic layer** into pure JSON `NativeUiSurfaceProjection` payloads published via `@quajs/engine` (`showUI` / `updateUI` / `hideUI`) and `@quajs/pipeline`.
 - Lowers direct TSX callbacks (`onClick`, `onChange`, `onCommit`, `onSubmit`, `onPointerMove`, `onWheel`, `onContextMenu`, `onDoubleClick`, `onDrag`, `onDrop`, `onKeyDown`, `onFocus`, `onBlur`, `onMount`, etc.; every callback prop must be listed in `QUI_ACTION_PROP_KEYS`) via `createQuiActions()` from `@quajs/quaui/runtime` so callbacks NEVER cross the pipeline boundary.
-- Reactively re-projects open surfaces when watched `state.engine.scopes` change (microtask-batched), on rollback, load, jump, or locale change.
+- Reactively re-projects open surfaces when watched `state.engine.scopes` change (microtask-batched), on rollback, load, jump, or locale change, and when the logical stage size differs from the one a surface was compiled for. QSS percentages, viewport units and `@media` see that logical stage (`ctx.viewport`), never the device size.
 - Supports cross-package UI composition via `<UiSlot id="..." />` / `registerSlotContribution`, automatically merging `requiredRuntimePackages` provenance and wrapping each slot contribution and intent callback in a per-package Fault Boundary.
 
 ## Setup
@@ -31,7 +31,8 @@ await engine.init()
 
 ## Renderer & State Boundary
 - On Web, retain a QUI node's asset lease across unrelated QPK mounts. Use `isAssetAffectedByChange` on the node's type and name and refresh the affected handle in place. Verify a newly mounted destination pack does not clear an existing loading image, and that a replacement of that image still reaches the node.
-- Renderers receive only pure JSON `NativeUiSurfaceProjection` overlays with canonical slash keys (`runtime/<packageId>/<surfaceId>`, never colons so Rust wgpu validation passes).
+- A Web overlay host that sets `surfaceKeys` also needs `surfaceKeyPrefixes: ['surface/']` to show host surfaces. `runtime/` surfaces show unless `allowRuntimeSurfaces` is `false`.
+- Publish the compiled tree at `overlay.surface.root`, the only field renderers read. Renderers receive pure JSON overlays with canonical slash keys (`runtime/<packageId>/<surfaceId>`, never colons so Rust wgpu validation passes).
 - Non-modal HUD surfaces (`slot: 'hud'` or `modal: false` or `hostMode: 'none'`) do not hijack the active scene into `UiOverlayHostSceneShell`.
 - For dialogs, put QuaUI's `modal` on the root element that contains the `Backdrop` and `autoFocus` on the starting control. The `modal` option of `defineUiSurface` only selects the host scene and does not hold focus. `native-ui/focus` (`elementId`, `nodeId`) moves focus later.
 - A numeric `Slider` (`value`, `min`, `max`, `step`) sends a number in `metadata.value` through `onChange` for each step of a drag and `onCommit` at rest. Do expensive work, such as persistence, in `onCommit`. `TextField` takes `type`, `readOnly`, `min`, `max` and `step`; a number field still sends text.

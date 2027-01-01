@@ -111,6 +111,8 @@ interface ActiveSurfaceRuntime {
   scopeDisposers: Array<() => void>
   watchedScopes: Set<string>
   lastProjection?: NativeUiSurfaceProjection
+  /** The logical stage the surface was last compiled for. */
+  viewport?: { readonly width: number, readonly height: number }
   reprojectScheduled: boolean
   pendingSlotIds: Set<string>
   requiredRuntimePackages: string[]
@@ -298,6 +300,15 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
         return
       }
       await this.syncWithProjectionState()
+    }))
+
+    // Percentages, viewport units and media queries resolve when a surface compiles.
+    this.disposers.push(onLogicToRender(ctx.pipeline, LogicToRenderEvents.VIEW_UPDATE, ({ view }) => {
+      for (const { surfaceId, viewport } of this.activeSurfaces.values()) {
+        if (viewport && (viewport.width !== view.layout.width || viewport.height !== view.layout.height)) {
+          this.scheduleReproject(surfaceId)
+        }
+      }
     }))
   }
 
@@ -754,6 +765,8 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
 
     const layout = engine.getViewState().layout
     const viewport = { width: layout.width, height: layout.height }
+    // Record it before rendering, so a surface that fails for this stage is not retried on every view update.
+    runtime.viewport = viewport
     const nextActionOwnerPackages = new Map<string, string>()
     const nextActions = createOwnerTrackingActionsBinder(
       createQuiActions({ scope: runtime.surfaceKey }),
@@ -852,7 +865,7 @@ export class UiSurfacePlugin extends BaseEnginePlugin {
     const overlayConfig: Record<string, unknown> = {
       surface: {
         key: runtime.surfaceKey,
-        projection,
+        root: projection.root,
       },
       hostMode: definition.hostMode ?? (isNonModalHud ? 'none' : 'overlay'),
       overlayStack: definition.overlayStack ?? (definition.slot === 'hud' ? 'hud' : isNonModalHud ? 'hud' : 'modal'),

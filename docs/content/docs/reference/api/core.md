@@ -102,7 +102,7 @@ export abstract class Scene {
 | `setAnimationProjection` / `removeAnimationProjection` / `clearAnimationProjections` | `(animation: ActiveAnimationProjection)` / `(id: string)` / `()` | 更新活动动画投影（通常由 `@quajs/plugin-animation` 调用） |
 | `showUI` / `hideUI` / `updateUI` / `setUiVisible` | `(elementId, config?)` / `(visible: boolean)` | 管理覆盖层与整体 UI 可见性 |
 | `applyEffect(effect)` / `clearEffect(id)` | `(effect: EffectIntent)` / `(id: string)` | 写入或清除全屏演出效果（淡入淡出、震动、闪白等） |
-| `setLayoutProjection(layout)` | `(layout: ViewLayoutInput) => Promise<void>` | 设置引擎持有的逻辑舞台布局（`'landscape'`、`'portrait'` 或自定义宽高比/安全区） |
+| `setLayoutProjection(layout)` | `(layout: ViewLayoutInput) => Promise<void>` | 设置引擎持有的逻辑舞台布局（`'landscape'`、`'portrait'` 或自定义宽高比/安全区）。已打开的 `@quajs/plugin-ui-surface` 界面会按新舞台重新编译 |
 | `setRendererOptions(options)` | `(options: { targetFrameRate?: number }) => Promise<void>` | 下发渲染器帧率上限等运行提示 |
 | `getPluginProjection<T>(pluginId)` / `setPluginProjection<T>(pluginId, projection?)` | 读写 `view.plugins[pluginId]` | 功能插件读写自有投影的标准接口 |
 

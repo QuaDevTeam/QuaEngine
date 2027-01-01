@@ -279,4 +279,4 @@ QuaEngine 将非内核叙事功能拆分为独立的官方插件。基于 `BaseE
   - 运行期包集成：`activatePackageSurfaces(...)`、`deactivatePackageSurfaces(packageId)`、`clearRuntimePackage(packageId)`
   - 引擎辅助函数：`openUiSurfaceWithEngine`、`updateUiSurfaceWithEngine`、`closeUiSurfaceWithEngine`
 - **管线事件与生命周期**：监听 `RenderToLogicEvents.UI_INTENT` 并按界面动作绑定表派发回逻辑层回调；实现 `onRuntimePackageDisable`、`onRuntimePackageEnable`、`onAfterLoad`、`onAfterRollback`、`onAfterJump` 与自动故障隔离边界（Fault Boundary）。
-- **投影位置**：界面打开状态与 `props` 持久化在 `view.plugins['ui-surface']`（`UiSurfacePluginProjection`），编译后的 `NativeUiSurfaceProjection` 写入 `view.ui.overlays[openRecord.overlayId]`。
+- **投影位置**：界面打开状态与 `props` 持久化在 `view.plugins['ui-surface']`（`UiSurfacePluginProjection`），编译后的节点树写入 `view.ui.overlays[openRecord.overlayId].surface.root`，各渲染器都从这里读取。

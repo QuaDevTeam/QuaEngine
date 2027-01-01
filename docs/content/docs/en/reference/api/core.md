@@ -102,7 +102,7 @@ export abstract class Scene {
 | `setAnimationProjection` / `removeAnimationProjection` / `clearAnimationProjections` | `(animation: ActiveAnimationProjection)` / `(id: string)` / `()` | Updates active animation projections (normally called by `@quajs/plugin-animation`) |
 | `showUI` / `hideUI` / `updateUI` / `setUiVisible` | `(elementId, config?)` / `(visible: boolean)` | Controls UI overlays and overall UI visibility |
 | `applyEffect(effect)` / `clearEffect(id)` | `(effect: EffectIntent)` / `(id: string)` | Adds or clears fullscreen effects (fade, shake, flash, etc.) |
-| `setLayoutProjection(layout)` | `(layout: ViewLayoutInput) => Promise<void>` | Sets engine-owned logical stage layout (`'landscape'`, `'portrait'`, or custom aspect ratio / safe area) |
+| `setLayoutProjection(layout)` | `(layout: ViewLayoutInput) => Promise<void>` | Sets engine-owned logical stage layout (`'landscape'`, `'portrait'`, or custom aspect ratio / safe area). Open `@quajs/plugin-ui-surface` surfaces compile again for the new stage |
 | `setRendererOptions(options)` | `(options: { targetFrameRate?: number }) => Promise<void>` | Sends runtime hints such as target frame rate cap to renderers |
 | `getPluginProjection<T>(pluginId)` / `setPluginProjection<T>(pluginId, projection?)` | Reads/writes `view.plugins[pluginId]` | Standard contract for feature plugins to publish readonly view projections |
 

@@ -279,4 +279,4 @@ QuaEngine splits non-core narrative features into standalone official plugins. E
   - Runtime QPK integration: `activatePackageSurfaces(...)`, `deactivatePackageSurfaces(packageId)`, `clearRuntimePackage(packageId)`
   - Helpers: `openUiSurfaceWithEngine`, `updateUiSurfaceWithEngine`, `closeUiSurfaceWithEngine`
 - **Pipeline events and lifecycle**: Subscribes to `RenderToLogicEvents.UI_INTENT` and dispatches bound callbacks in the logic layer; implements `onRuntimePackageDisable`, `onRuntimePackageEnable`, `onAfterLoad`, `onAfterRollback`, `onAfterJump`, and Fault Boundary isolation.
-- **Projection location**: Open surface records and `props` live in `view.plugins['ui-surface']` (`UiSurfacePluginProjection`); compiled `NativeUiSurfaceProjection` trees are written to `view.ui.overlays[openRecord.overlayId]`.
+- **Projection location**: Open surface records and `props` live in `view.plugins['ui-surface']` (`UiSurfacePluginProjection`); each compiled node tree is written to `view.ui.overlays[openRecord.overlayId].surface.root`, where every renderer reads it.

@@ -1,6 +1,6 @@
 # @quajs/plugin-ui-surface
 
-QuaEngine 的逻辑层 QuaUI TSX 界面插件。它在逻辑层将 TSX 与 QSS 编译为不可变的 `NativeUiSurfaceProjection` 并写入 `view.ui.overlays`，让 Web、Native（wgpu）、Cocos、Godot 与 Unity 五类渲染器以同一套管线事件驱动绘制，不在渲染器侧引入额外状态。
+QuaEngine 的逻辑层 QuaUI TSX 界面插件。它在逻辑层将 TSX 与 QSS 编译为不可变的节点树并写入 `view.ui.overlays[overlayId].surface.root`，让 Web、Native（wgpu）、Cocos、Godot 与 Unity 五类渲染器以同一套管线事件驱动绘制，不在渲染器侧引入额外状态。
 
 ## 安装与注册
 
@@ -16,6 +16,8 @@ const uiSurfaces = new UiSurfacePlugin()
 engine.use(new UiOverlayPlugin()).use(uiSurfaces)
 await engine.init()
 ```
+
+在 Web 上，界面由 `@quajs/renderer-web/qui` 的 `createQuiWebOverlayHost` 绘制。不设键过滤时会显示全部界面；如果设置了 `surfaceKeys`，还需传入 `surfaceKeyPrefixes: ['surface/']` 才会显示游戏自己注册的界面。运行时包的界面（`runtime/...`）不受此影响，除非 `allowRuntimeSurfaces` 为 `false`。
 
 插件 ID 为 `ui-surface`（常量 `UI_SURFACE_PLUGIN_ID`）。运行时可从 `engine.getPluginById<UiSurfacePlugin>(UI_SURFACE_PLUGIN_ID)` 获取实例。对于不需要创建返回检查点、直接叠在当前运行场景上方的常驻 HUD、轻提示或浮动面板，请设置 `hostMode: 'none'`（或 `modal: false` / `slot: 'hud'`）。
 
@@ -55,7 +57,7 @@ await uiSurfaces.openSurface('status-panel')
 ### 响应式作用域订阅
 
 - 界面可以通过 `watchScopes` 显式声明依赖的作用域，或在 `render(ctx)` 内调用 `ctx.getScope(scopeId)` / `ctx.getScopeValue(scopeId, path)` 自动建立依赖追踪。
-- 当依赖的 `state.engine.scopes` 变化，或语言包切换、槽位贡献增减、读档/回退完成时，插件自动重新编译投影并原子替换回调绑定表（渲染报错不会破坏上一次有效绑定）。
+- 当依赖的 `state.engine.scopes` 变化，或语言包切换、槽位贡献增减、逻辑舞台尺寸改变（`setLayoutProjection`）、读档/回退完成时，插件自动重新编译投影并原子替换回调绑定表（渲染报错不会破坏上一次有效绑定）。
 
 ### 文本中的混排样式与链接
 
