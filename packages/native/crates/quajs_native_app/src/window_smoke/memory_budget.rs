@@ -95,10 +95,10 @@ impl MemoryBudgetMonitor {
         let latest = monitor.latest.clone();
         let (stop, receiver) = mpsc::channel();
         let worker = std::thread::Builder::new().name("qua-memory-budget".into()).spawn(move || {
-            let mut system = System::new();
+            let mut system = System::new().ok();
             let mut policy = BudgetRecovery::default();
             loop {
-                let sample = sample_memory(&mut system);
+                let sample = system.as_mut().and_then(sample_memory);
                 let previous = policy.current;
                 let budget = policy.update(sample.map_or(ImageBudget::default(), MemorySample::budget));
                 if previous != budget {
@@ -260,7 +260,8 @@ mod tests {
     }
     #[test]
     fn memory_budget_live_os_sample_is_valid() {
-        let memory = sample_memory(&mut System::new()).expect("self process memory");
+        let memory = sample_memory(&mut System::new().expect("system information"))
+            .expect("self process memory");
         eprintln!(
             "Live memory policy sample: {memory:?}; budget={:?}",
             memory.budget()

@@ -33,8 +33,8 @@ Every system needs the Hermes SDK and Rust. Building the SDK also takes Python 3
 | macOS | Xcode Command Line Tools (deployment target 11.0+) | Tested in the demo and CI (`quajs_native_runtime`, `quajs_native_app`, `quajs_scene_vm`) |
 | Linux | ALSA, libudev and window system development packages | Hermes SDK builds and `quajs_native_runtime`, `quajs_native_app`, and `quajs_scene_vm` tests pass in CI on x64 (and on arm64); interactive desktop window/audio playtests remain pending |
 | Windows x64 | MSVC toolchain | Hermes SDK builds, `quajs_native_runtime`, `quajs_native_app`, and `quajs_scene_vm` tests pass in CI, and `native-window` + `native-audio-rodio` compile; interactive desktop window/audio playtests remain pending |
-| iOS / iOS Simulator | Xcode and iOS 15.4+ SDK; built via Quack `ios` / `ios-simulator` platforms | Compiles in CI; physical-device testing still pending |
-| Android | Android NDK, API 28+ (Vulkan 1.1+); built via Quack `android` platform | Compiles in CI; physical-device testing still pending |
+| iOS / iOS Simulator | Xcode and iOS 15.4+ SDK; built via Quack `ios` / `ios-simulator` platforms | Compiles in CI and the demo runs in the simulator; physical-device testing still pending |
+| Android | Android NDK, API 28+ (Vulkan 1.1+); built via Quack `android` platform | Compile check passes; physical-device testing still pending |
 
 `nativeRuntime.jsEngineVersion` in `target-bundle-manifest.json` names the engine a bundle was built for, and the host refuses a different one. See [Native bytecode runtime](/docs/en/design/native-aot-runtime) for startup checks, execution limits, and runtime packages. See [Native runtime and mobile stack](/docs/en/reference/native-stack) for desktop and mobile build instructions.
 

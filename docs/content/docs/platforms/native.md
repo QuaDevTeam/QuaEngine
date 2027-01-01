@@ -33,7 +33,7 @@ python3 packages/native/sdk/prepare-hermes-aot.py .local/hermes-aot
 | macOS | Xcode Command Line Tools（deployment target 11.0+） | 已在 Demo 与 CI（`quajs_native_runtime`、`quajs_native_app`、`quajs_scene_vm`）中测试 |
 | Linux | ALSA、libudev 与窗口系统开发包 | Hermes SDK 构建及 `quajs_native_runtime`、`quajs_native_app`、`quajs_scene_vm` 测试已在 x64 CI（及 arm64）通过；交互式桌面窗口与音频游玩尚待实测 |
 | Windows x64 | MSVC 工具链 | Hermes SDK 构建及 `quajs_native_runtime`、`quajs_native_app`、`quajs_scene_vm` 测试已在 CI 通过，且 `native-window` + `native-audio-rodio` 编译通过；交互式桌面窗口与音频游玩尚待实测 |
-| iOS / iOS Simulator | Xcode 与 iOS 15.4+ SDK；通过 Quack `ios` / `ios-simulator` 平台构建 | 已通过编译校验，真机运行尚待实测 |
+| iOS / iOS Simulator | Xcode 与 iOS 15.4+ SDK；通过 Quack `ios` / `ios-simulator` 平台构建 | 已在 CI 中编译，Demo 可在模拟器中运行，真机运行尚待实测 |
 | Android | Android NDK、API 28+（Vulkan 1.1+）；通过 Quack `android` 平台构建 | 已通过编译校验，真机运行尚待实测 |
 
 `target-bundle-manifest.json` 中的 `nativeRuntime.jsEngineVersion` 记录资源包对应的引擎，宿主会拒绝不匹配的引擎。启动校验、执行限制与运行时包见[原生字节码运行时](/docs/design/native-aot-runtime)。完整的桌面与移动端构建细节见 [Native 架构与移动端指南](/docs/reference/native-stack)。

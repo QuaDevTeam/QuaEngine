@@ -128,15 +128,21 @@ impl PerformanceMonitor {
                 .at
                 .is_some_and(|at| now.duration_since(at) < Duration::from_secs(2));
             let pid = Pid::from_u32(std::process::id());
-            let system = process.system.get_or_insert_with(System::new);
-            system.refresh_processes_specifics(
-                ProcessesToUpdate::Some(&[pid]),
-                true,
-                ProcessRefreshKind::nothing().with_cpu().with_memory(),
-            );
-            let (cpu, memory) = system
-                .process(pid)
-                .map(|p| (warmed.then(|| p.cpu_usage()), Some(p.memory())))
+            if process.system.is_none() {
+                process.system = System::new().ok();
+            }
+            let (cpu, memory) = process
+                .system
+                .as_mut()
+                .and_then(|system| {
+                    system.refresh_processes_specifics(
+                        ProcessesToUpdate::Some(&[pid]),
+                        true,
+                        ProcessRefreshKind::nothing().with_cpu().with_memory(),
+                    );
+                    let process = system.process(pid)?;
+                    Some((warmed.then(|| process.cpu_usage()), Some(process.memory())))
+                })
                 .unwrap_or_default();
             process.cpu = cpu;
             process.memory = memory;

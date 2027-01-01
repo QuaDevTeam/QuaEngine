@@ -72,7 +72,7 @@ ureq = { version = "3.4", optional = true, default-features = false, features = 
 winit = { version = "0.30.12", optional = true }
 wuff = { version = "0.2.6", optional = true }
 
-sysinfo = { version = "0.37", optional = true, default-features = false, features = ["system"] }
+sysinfo = { version = "0.40", optional = true, default-features = false, features = ["system"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 gilrs = { version = "0.11", optional = true }

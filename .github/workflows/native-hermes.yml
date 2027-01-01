@@ -28,5 +28,10 @@ jobs:
       - name: Build the Windows window and audio integration
         if: runner.os == 'Windows'
         run: cargo build --locked --manifest-path packages/native/Cargo.toml -p quajs_native_app --features native-window,native-audio-rodio,hermes-aot
+      - name: Check the iOS window and audio integration
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-ios-sim
+          cargo check --locked --manifest-path packages/native/Cargo.toml -p quajs_native_app --target aarch64-apple-ios-sim --features native-window,native-audio-rodio
       - name: Test the VM that Godot and Unity share
         run: cargo test --locked --manifest-path packages/platform/scene-runtime/native/Cargo.toml --no-default-features --features hermes
