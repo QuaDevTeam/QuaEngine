@@ -19,6 +19,8 @@ await engine.init()
 
 On the Web, surfaces are drawn by `createQuiWebOverlayHost` from `@quajs/renderer-web/qui`. With no key filter it shows them all. A host that sets `surfaceKeys` also needs `surfaceKeyPrefixes: ['surface/']` to show the surfaces your game registers. Surfaces from runtime packages (`runtime/...`) show either way unless `allowRuntimeSurfaces` is `false`.
 
+Projects that Quack generates for Cocos, Godot and Unity draw these surfaces automatically. If you create the renderer yourself, add its QUI plugin with `surfaceKeyPrefixes: ['surface/']` (for example `createQuiCocosRendererPlugin`) and pass `ui: { handledSurfaceKeyPrefixes: ['surface/', 'runtime/'] }` to the visual novel preset, so the built-in UI doesn't draw them too.
+
 The plugin ID is `ui-surface` (`UI_SURFACE_PLUGIN_ID`). Retrieve the instance with `engine.getPluginById<UiSurfacePlugin>(UI_SURFACE_PLUGIN_ID)`. For persistent HUDs, toasts, or floating panels that should overlay the running scene without entering the overlay host scene or taking a return checkpoint, set `hostMode: 'none'` (or `modal: false` / `slot: 'hud'`).
 
 ## Defining and opening surfaces

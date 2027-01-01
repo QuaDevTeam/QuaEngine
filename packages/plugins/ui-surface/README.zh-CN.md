@@ -19,6 +19,8 @@ await engine.init()
 
 在 Web 上，界面由 `@quajs/renderer-web/qui` 的 `createQuiWebOverlayHost` 绘制。不设键过滤时会显示全部界面；如果设置了 `surfaceKeys`，还需传入 `surfaceKeyPrefixes: ['surface/']` 才会显示游戏自己注册的界面。运行时包的界面（`runtime/...`）不受此影响，除非 `allowRuntimeSurfaces` 为 `false`。
 
+Quack 为 Cocos、Godot 与 Unity 生成的工程会自动绘制这些界面。如果自行创建渲染器，请加入对应的 QUI 插件（如 `createQuiCocosRendererPlugin`）并传入 `surfaceKeyPrefixes: ['surface/']`，同时向视觉小说预设传入 `ui: { handledSurfaceKeyPrefixes: ['surface/', 'runtime/'] }`，避免内置 UI 重复绘制。
+
 插件 ID 为 `ui-surface`（常量 `UI_SURFACE_PLUGIN_ID`）。运行时可从 `engine.getPluginById<UiSurfacePlugin>(UI_SURFACE_PLUGIN_ID)` 获取实例。对于不需要创建返回检查点、直接叠在当前运行场景上方的常驻 HUD、轻提示或浮动面板，请设置 `hostMode: 'none'`（或 `modal: false` / `slot: 'hud'`）。
 
 ## 定义与打开界面

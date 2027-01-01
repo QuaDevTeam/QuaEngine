@@ -32,6 +32,7 @@ await engine.init()
 ## Renderer & State Boundary
 - On Web, retain a QUI node's asset lease across unrelated QPK mounts. Use `isAssetAffectedByChange` on the node's type and name and refresh the affected handle in place. Verify a newly mounted destination pack does not clear an existing loading image, and that a replacement of that image still reaches the node.
 - A Web overlay host that sets `surfaceKeys` also needs `surfaceKeyPrefixes: ['surface/']` to show host surfaces. `runtime/` surfaces show unless `allowRuntimeSurfaces` is `false`.
+- Generated Cocos, Godot and Unity projects install the QUI plugin for `surface/` and `runtime/` keys in every game (`SCENE_QUI_SETUP` in Quack). The default UI skips those keys through `handledSurfaceKeyPrefixes`. Check changes with `pnpm --dir demo test:godot:surfaces` and `test:cocos:plugin-surfaces`.
 - Publish the compiled tree at `overlay.surface.root`, the only field renderers read. Renderers receive pure JSON overlays with canonical slash keys (`runtime/<packageId>/<surfaceId>`, never colons so Rust wgpu validation passes).
 - Non-modal HUD surfaces (`slot: 'hud'` or `modal: false` or `hostMode: 'none'`) do not hijack the active scene into `UiOverlayHostSceneShell`.
 - For dialogs, put QuaUI's `modal` on the root element that contains the `Backdrop` and `autoFocus` on the starting control. The `modal` option of `defineUiSurface` only selects the host scene and does not hold focus. `native-ui/focus` (`elementId`, `nodeId`) moves focus later.

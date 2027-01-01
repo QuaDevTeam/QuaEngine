@@ -55,7 +55,9 @@ targets:
         video: {format: ogv, rewriteExtension: false}
 ```
 
-`build.entry` 需要导出异步的 `bootstrap(services)` 函数。传入的 `services` 包含 `host`、`assets`、`adapter`、持久化 `store`、规范化后的 `project`、`layout`、静态包信任策略以及默认拒绝动态模块的 loader。工厂应返回初始化完成的 `engine` 和 `destroy()`，并可按需返回 `surfaceKeys`、`features`、`renderDialogue`、`renderChoices` 与 `characterBoxSize`，以便接入共享 QUI 或自定义投影。
+`build.entry` 需要导出异步的 `bootstrap(services)` 函数。传入的 `services` 包含 `host`、`assets`、`adapter`、持久化 `store`、规范化后的 `project`、`layout`、静态包信任策略以及默认拒绝动态模块的 loader。工厂应返回初始化完成的 `engine` 和 `destroy()`，并可按需返回 `surfaceKeys`、`surfaceKeyPrefixes`、`features`、`renderDialogue`、`renderChoices` 与 `characterBoxSize`，以便接入共享 QUI 或自定义投影。
+
+生成的工程会自动绘制 `UiSurfacePlugin` 与 Runtime QPK 的界面。只有游戏用 QuaUI 自绘 UI 时才需要返回 `surfaceKeys`：它列出其余要绘制的覆盖层键，并关闭内置 UI 面板。`surfaceKeyPrefixes` 默认为 `['surface/']`。
 
 具体写法可以参考 [Demo 目标入口](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/godot/main.ts)、[共享业务初始化](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/scene/main.ts)以及 [Vite 配置](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/vite.godot.config.ts)。Vite 在编译 QuaScript 和 QUI/QSS 时，应导入各个公开包的 `dist` 入口。
 

@@ -1,3 +1,4 @@
+import type { Expression } from '@babel/types'
 import type { TargetBundleManifest } from '@quajs/native-contracts'
 import type { NormalizedQuaProjectConfig } from './config'
 import { createHash, randomUUID } from 'node:crypto'
@@ -20,6 +21,7 @@ import { createQuaProjectAssetTargets, loadQuaProjectConfig, syncQuaProjectCocos
 import { assertGeneratedProjectPath } from './generated-project'
 import { createQuaHostCompatibility } from './host-compatibility'
 import { creatorMacIconCommands, desktopIconPath, iconPng, isExternalAssetPath, writeWindowsIcon } from './icons'
+import { SCENE_QUI_SETUP } from './scene-entry'
 
 export interface QuaCocosWorkspaceBuildOptions {
   cwd: string
@@ -281,8 +283,10 @@ async function startSession(rootNode, options = {}) {
   if(!deferred)await prepareStartupAssets();
   app = await business.bootstrap({prepareStartupAssets:deferred?prepareStartupAssets:undefined, embedding: embeddedSession?.context, host, assets, adapter, review: ${JSON.stringify(project.targets.cocos!.buildOptions.debug === true)}, store: createCocosStoreStorage({ host }), project: ${JSON.stringify({ name: project.name, bundleId: project.bundleId, version: project.version })}, trustPolicy: createCocosStaticOnlyTrustPolicy(), runtimeModuleLoader: createUnsupportedCocosRuntimeModuleLoader() });
   if(embeddedSession)await embeddedSession.attach(app.engine,{beforeResult:outcome=>app.beforeEmbeddedResult?.(outcome),onResult:()=>{void Promise.resolve().then(()=>session?.destroy()).then(()=>options.onClose?.());}});
-  const plugins = createVisualNovelCocosRendererPlugins({ ui: app.surfaceKeys ? false : undefined, character: { boxSize: app.characterBoxSize } }).filter(plugin => !app.surfaceKeys || !['settings','backlog','gallery','achievement','dialogue','choices'].some(name => plugin.name.endsWith('/' + name)));
-  if (app.surfaceKeys) plugins.push(createDialogueCocosRendererPlugin({ render: app.renderDialogue }), createChoicesCocosRendererPlugin({ render: app.renderChoices }), createQuiCocosRendererPlugin({ features: app.features, surfaceKeys: app.surfaceKeys }));
+  ${SCENE_QUI_SETUP}
+  const plugins = createVisualNovelCocosRendererPlugins({ ui: defaultUi, character: { boxSize: app.characterBoxSize } }).filter(plugin => !app.surfaceKeys || !['settings','backlog','gallery','achievement','dialogue','choices'].some(name => plugin.name.endsWith('/' + name)));
+  if (app.surfaceKeys) plugins.push(createDialogueCocosRendererPlugin({ render: app.renderDialogue }), createChoicesCocosRendererPlugin({ render: app.renderChoices }));
+  plugins.push(createQuiCocosRendererPlugin(quiOptions));
   if (Array.isArray(app.rendererPlugins)) plugins.push(...app.rendererPlugins);
   renderer = new QuaCocosRendererController({ host, assets, pipeline: app.engine.getPipeline(), initialView: app.engine.getViewState(), plugins });
   await renderer.start();
@@ -347,11 +351,45 @@ export function assertCocosRuntimeCode(code: string): void {
   assertStandaloneRuntimeCode(code, 'Cocos')
 }
 
+/** `**` for operands that may be BigInts, which `Math.pow` rejects. */
+const POWER_HELPER = `
+function NAME(base, exponent) {
+  if (typeof base !== 'bigint' || typeof exponent !== 'bigint')
+    return Math.pow(base, exponent);
+  if (exponent < 0n)
+    throw new RangeError('Exponent must be non-negative');
+  let result = 1n;
+  for (; exponent > 0n; exponent >>= 1n) {
+    if (exponent & 1n)
+      result *= base;
+    base *= base;
+  }
+  return result;
+}
+`
+
 /** Account for Creator 3.8.8's separate editor and player transforms. */
 export function prepareCocosRuntimeCode(code: string): string {
   const traverse = (traverseImport as unknown as { default?: typeof traverseImport }).default || traverseImport
   const ast = parse(code, { sourceType: 'module' })
+  let power: string | undefined
   traverse(ast, {
+    BinaryExpression(path) {
+      // The player compiles every `**` to Math.pow. A number on either side rules out BigInts.
+      const { left, operator, right } = path.node
+      if (operator !== '**' || left.type === 'NumericLiteral' || right.type === 'NumericLiteral')
+        return
+      power ??= path.scope.getProgramParent().generateUid('power')
+      path.replaceWith(callExpression(identifier(power), [left as Expression, right]))
+    },
+    AssignmentExpression(path) {
+      const { left, operator, right } = path.node
+      if (operator !== '**=' || left.type !== 'Identifier' || right.type === 'NumericLiteral')
+        return
+      power ??= path.scope.getProgramParent().generateUid('power')
+      path.node.operator = '='
+      path.node.right = callExpression(identifier(power), [identifier(left.name), right])
+    },
     For(path) {
       // The editor hoists module-level loop bindings into System.register.
       // A minified counter can then overwrite a plugin factory of the same name.
@@ -372,7 +410,8 @@ export function prepareCocosRuntimeCode(code: string): string {
       path.node.argument = callExpression(memberExpression(identifier('Array'), identifier('from')), [path.node.argument])
     },
   })
-  return generate(ast).code
+  const prepared = generate(ast).code
+  return power ? prepared + POWER_HELPER.replace('NAME', power) : prepared
 }
 
 async function renamePngAssets(root: string): Promise<void> {

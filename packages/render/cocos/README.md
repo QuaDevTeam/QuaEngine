@@ -17,8 +17,11 @@ lists or re-declare bootstrap in the generated startup shell.
 The business entry exports `bootstrap(services)`. It receives `host`, `assets`,
 the asset `adapter`, `store`, `project`, `runtimeModuleLoader`, `trustPolicy` and
 debug `review`. The current generator consumes the returned `engine`,
-`features`, `surfaceKeys`, `characterBoxSize`, `renderDialogue`, `renderChoices`,
-`getDiagnostics` and async `destroy`; debug media QA may return `mediaReview`.
+`features`, `surfaceKeys`, `surfaceKeyPrefixes`, `characterBoxSize`,
+`renderDialogue`, `renderChoices`, `getDiagnostics` and async `destroy`; debug
+media QA may return `mediaReview`. `UiSurfacePlugin` and Runtime QPK surfaces are
+drawn without `surfaceKeys`, which lists other QUI overlays and turns off the
+built-in UI panels.
 Use the [demo entry](../../../demo/src/targets/cocos/main.ts) and its
 [Vite config](../../../demo/vite.cocos.config.ts) as the complete working example.
 The resolver creates and destroys the renderer; the business entry owns its

@@ -31,6 +31,8 @@ targets:
 
 业务入口导出异步的 `bootstrap(services)` 函数，返回初始化好的 `engine` 与 `destroy()`。传入的 `services` 包含 `host`、`assets`、`adapter`、`store`、`project`、`layout`、静态包信任策略以及拒绝动态模块的 loader。共享的 QUI surfaces、features 以及对白和选项投影都可以与 Godot、Cocos 共用，具体示例见 [Demo Unity 入口](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/unity/main.ts) 和 [共享业务入口](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/scene/main.ts)。注意不要在普通插件里再次引入目标核心。
 
+生成的工程会自动绘制 `UiSurfacePlugin` 与 Runtime QPK 的界面。只有游戏用 QuaUI 自绘 UI 时才需要返回 `surfaceKeys`：它列出其余要绘制的覆盖层键，并关闭内置 UI 面板。`surfaceKeyPrefixes` 默认为 `['surface/']`。
+
 ```sh
 pnpm exec quack project build --target unity --all
 ```

@@ -6,7 +6,7 @@
 
 在 `qua.project.yaml` 中配置 `targets.cocos.build.entry`，并在游戏源码项目中运行 `quack project build --target cocos --all`。Quack 的 `cocos-core-resolver` 是唯一的目标启动注入点：它会打包公开的 `dist` 入口，输出保留模块图与校验通过的 `target-bundle-manifest.json`，随后生成独立的 Creator 场景与启动组件。请勿将 Cocos/Web/Native 目标核心加入普通插件列表，也不要在生成的启动壳中重复声明启动引导。
 
-业务入口需导出 `bootstrap(services)`，参数包含 `host`、`assets`、资源 `adapter`、`store`、`project`、`runtimeModuleLoader`、`trustPolicy` 以及调试用的 `review`。当前生成器会消费返回的 `engine`、`features`、`surfaceKeys`、`characterBoxSize`、`renderDialogue`、`renderChoices`、`getDiagnostics` 与异步 `destroy`；媒体调试 QA 还可返回 `mediaReview`。完整可运行示例请参考 [Demo 入口](../../../demo/src/targets/cocos/main.ts) 及其 [Vite 配置](../../../demo/vite.cocos.config.ts)。渲染器的创建与销毁由解析器负责，引擎与 UI 会话生命周期由业务入口持有。
+业务入口需导出 `bootstrap(services)`，参数包含 `host`、`assets`、资源 `adapter`、`store`、`project`、`runtimeModuleLoader`、`trustPolicy` 以及调试用的 `review`。当前生成器会消费返回的 `engine`、`features`、`surfaceKeys`、`surfaceKeyPrefixes`、`characterBoxSize`、`renderDialogue`、`renderChoices`、`getDiagnostics` 与异步 `destroy`；媒体调试 QA 还可返回 `mediaReview`。`UiSurfacePlugin` 与 Runtime QPK 的界面无需 `surfaceKeys` 即可绘制；该字段用于列出其他 QUI 覆盖层，并关闭内置 UI 面板。完整可运行示例请参考 [Demo 入口](../../../demo/src/targets/cocos/main.ts) 及其 [Vite 配置](../../../demo/vite.cocos.config.ts)。渲染器的创建与销毁由解析器负责，引擎与 UI 会话生命周期由业务入口持有。
 
 ## 公开入口
 

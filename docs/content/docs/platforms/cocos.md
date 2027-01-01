@@ -127,7 +127,7 @@ Creator CLI 成功时的退出码是 **36**，自动化脚本需要显式兼容�
 | 契约部分 | 生成器使用的字段 |
 | --- | --- |
 | 注入服务 | `host`、`assets`、`adapter`、`store`、`project`、`runtimeModuleLoader`、`trustPolicy`、`review` |
-| 业务返回值 | `engine`、`features`、`surfaceKeys`、`characterBoxSize`、`renderDialogue`、`renderChoices`、`getDiagnostics`、`destroy`；开启 debug 媒体检查时可返回 `mediaReview` |
+| 业务返回值 | `engine`、`features`、`surfaceKeys`、`surfaceKeyPrefixes`、`characterBoxSize`、`renderDialogue`、`renderChoices`、`getDiagnostics`、`destroy`；开启 debug 媒体检查时可返回 `mediaReview` |
 
 完整实现可以参考 [Demo 业务入口](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/cocos/main.ts) 和 [Vite 编译配置](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/vite.cocos.config.ts)（当前相关包处于 `0.x` 阶段，引擎与渲染器公开 npm 版本为 `0.3.0`，配套 QuaUI / QuaAudio / QuaLix 为 `0.2.0`）。
 

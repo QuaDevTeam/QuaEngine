@@ -55,7 +55,9 @@ targets:
         video: {format: ogv, rewriteExtension: false}
 ```
 
-`build.entry` must export an async `bootstrap(services)` function. `services` provides `host`, `assets`, `adapter`, persistent `store`, normalized `project`, `layout`, static-bundle trust policy, and a module loader that rejects dynamic modules. Return the initialized `engine` and `destroy()`, plus optional `surfaceKeys`, `features`, `renderDialogue`, `renderChoices`, and `characterBoxSize` for shared QUI or custom projection.
+`build.entry` must export an async `bootstrap(services)` function. `services` provides `host`, `assets`, `adapter`, persistent `store`, normalized `project`, `layout`, static-bundle trust policy, and a module loader that rejects dynamic modules. Return the initialized `engine` and `destroy()`, plus optional `surfaceKeys`, `surfaceKeyPrefixes`, `features`, `renderDialogue`, `renderChoices`, and `characterBoxSize` for shared QUI or custom projection.
+
+The generated project draws `UiSurfacePlugin` surfaces and Runtime QPK surfaces for you. Return `surfaceKeys` only when your game draws its own UI with QuaUI: it lists the other overlay keys to draw and turns off the built-in UI panels. `surfaceKeyPrefixes` defaults to `['surface/']`.
 
 See the [demo Godot entry](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/godot/main.ts), [shared scene bootstrap](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/scene/main.ts), and [Godot Vite config](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/vite.godot.config.ts) for reference. When Vite compiles QuaScript and QUI/QSS, resolve public packages from their `dist` entry points.
 

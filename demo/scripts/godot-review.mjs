@@ -4,16 +4,16 @@ import { fileURLToPath } from 'node:url'
 
 export const reviewDir = process.env.QUA_GODOT_REVIEW_DIR || resolve(dirname(fileURLToPath(import.meta.url)), '../.generated/godot-parity')
 
-export async function requestGodot(request, timeout = 15000) {
+export async function requestGodot(request, timeout = 15000, directory = reviewDir) {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2)}.json`
-  const target = resolve(reviewDir, 'requests', id)
+  const target = resolve(directory, 'requests', id)
   await mkdir(dirname(target), { recursive: true })
   await writeFile(`${target}.tmp`, JSON.stringify(request))
   await rename(`${target}.tmp`, target)
   const started = Date.now()
   while (Date.now() - started < timeout) {
     try {
-      const result = JSON.parse(await readFile(resolve(reviewDir, 'responses', id), 'utf8'))
+      const result = JSON.parse(await readFile(resolve(directory, 'responses', id), 'utf8'))
       if (result.error)
         throw new Error(result.error)
       return result

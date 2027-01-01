@@ -47,7 +47,7 @@ targets:
 
 在项目目录中执行 `quack project build --target godot --all`。Godot 的 Vite 配置只需编译 QuaScript 和 QUI/QSS，不要引入其他目标的启动引导代码，并应消费各包的公开 dist 入口。
 
-业务入口需导出 `async bootstrap(services)`。`services` 包含 `host`、`assets`、`adapter`、持久化 `store`、规范化后的 `project`、`layout`、静态信任策略以及一律拒绝加载的运行时模块加载器。该函数需返回已初始化的 `engine` 和 `destroy()`。可选的 `surfaceKeys`、`features`、`renderDialogue`、`renderChoices` 与 `characterBoxSize` 可用于复用产品级 QUI 界面或自定义投影。完整入口示例见 `demo/src/targets/scene/main.ts`。解析器负责启动渲染器并处理管线的 `app/quit` 意图。
+业务入口需导出 `async bootstrap(services)`。`services` 包含 `host`、`assets`、`adapter`、持久化 `store`、规范化后的 `project`、`layout`、静态信任策略以及一律拒绝加载的运行时模块加载器。该函数需返回已初始化的 `engine` 和 `destroy()`。可选的 `surfaceKeys`、`surfaceKeyPrefixes`、`features`、`renderDialogue`、`renderChoices` 与 `characterBoxSize` 可用于复用产品级 QUI 界面或自定义投影；`UiSurfacePlugin` 与 Runtime QPK 的界面无需这些字段即可绘制。完整入口示例见 `demo/src/targets/scene/main.ts`。解析器负责启动渲染器并处理管线的 `app/quit` 意图。
 
 `@quajs/renderer-godot` 暴露可选的 `plugins/*` 和 `qui` 入口，共享插件通过 `context.scene` 运作。引擎/store 与管线仍是回放、分支、存读档和输入的唯一权威来源，原生节点仅持有临时投影资源。现有 QuaScript 装饰器可直接工作，无需 Godot 专属语法。
 

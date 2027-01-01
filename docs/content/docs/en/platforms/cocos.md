@@ -127,7 +127,7 @@ Creator CLI exits with code **36** on success, so automation scripts must handle
 | Contract section | Fields consumed by the generator |
 | --- | --- |
 | Injected services | `host`, `assets`, `adapter`, `store`, `project`, `runtimeModuleLoader`, `trustPolicy`, `review` |
-| Return values | `engine`, `features`, `surfaceKeys`, `characterBoxSize`, `renderDialogue`, `renderChoices`, `getDiagnostics`, `destroy`; optionally `mediaReview` when debug media checks are enabled |
+| Return values | `engine`, `features`, `surfaceKeys`, `surfaceKeyPrefixes`, `characterBoxSize`, `renderDialogue`, `renderChoices`, `getDiagnostics`, `destroy`; optionally `mediaReview` when debug media checks are enabled |
 
 See the [demo Cocos entry](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/cocos/main.ts) and [Cocos Vite config](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/vite.cocos.config.ts) for complete examples (packages are on the `0.x` line, with QuaEngine packages at `0.3.0` on npm and companion QuaUI / QuaAudio / QuaLix packages at `0.2.0`).
 

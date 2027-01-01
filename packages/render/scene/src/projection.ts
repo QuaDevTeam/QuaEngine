@@ -85,6 +85,8 @@ export interface RenderSceneCharactersOptions {
 
 export interface RenderSceneUiOptions {
   handledElementIds?: readonly string[]
+  /** Leave overlays whose surface key starts with one of these to another plugin, such as the QuaUI one. */
+  handledSurfaceKeyPrefixes?: readonly string[]
   renderOnlySurfaces?: Readonly<Record<string, SceneRenderOnlyOverlaySurfaceFactory>>
 }
 
@@ -687,8 +689,10 @@ function placeUi(context: SceneRendererHostContext, options: RenderSceneUiOption
   const view = context.getViewState()
   const now = context.host.runtime.now()
   const handled = new Set(options.handledElementIds || [])
+  const isHandled = (elementId: string, overlay: ViewUiOverlayProjection) => handled.has(elementId)
+    || options.handledSurfaceKeyPrefixes?.some(prefix => overlay.surface?.key.startsWith(prefix))
   const overlayEntries = Object.entries(view.ui.overlays || {})
-    .filter(([elementId, overlay]) => !handled.has(elementId) && uiOverlayIsVisible(overlay))
+    .filter(([elementId, overlay]) => !isHandled(elementId, overlay) && uiOverlayIsVisible(overlay))
     .sort(compareSceneUiOverlayEntries)
   const topEntry = overlayEntries[overlayEntries.length - 1]
   const layerZIndex = resolveSceneUiOverlayZIndex(topEntry?.[1], defaultSceneUiOverlayPlacement(topEntry?.[0]))

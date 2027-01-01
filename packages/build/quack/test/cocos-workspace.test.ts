@@ -32,6 +32,19 @@ describe('creator artifact contracts', () => {
     expect(runInNewContext(imported)).toEqual([{ e: 0 }, { e: 1 }, { e: 2 }, { e: 'done' }])
   })
 
+  it('keeps BigInt powers working when the player compiles ** to Math.pow', () => {
+    const code = `function run() {
+      const places = 3, root = value => value ** (1 / 2.4)
+      let total = 3n
+      total **= 2n
+      return [25n * 10n ** BigInt(places), 2n ** 70n, 7n ** 0n, places ** places, 2 ** -2, root(1), total, (2n ** 3n) ** 2n]
+    }`
+    const player = prepareCocosRuntimeCode(code).replace(/([\w.]+) \*\* (-?[\w.]+)/gu, 'Math.pow($1, $2)')
+    expect(player).not.toContain('**')
+    expect(runInNewContext(`${player}; run()`)).toEqual([25000n, 2n ** 70n, 1n, 27, 0.25, 1, 9n, 64n])
+    expect(() => runInNewContext(`${prepareCocosRuntimeCode('function run(a, b) { return a ** b }')}; run(2n, -1n)`)).toThrow('non-negative')
+  })
+
   it('rejects browser globals in the retained artifact while accepting locally bound names', () => {
     expect(() => assertCocosRuntimeCode('export const x = document.createElement("div")')).toThrow('browser global document')
     expect(() => assertCocosRuntimeCode('export const x = new Blob([])')).toThrow('browser global Blob')

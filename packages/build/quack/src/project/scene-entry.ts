@@ -1,3 +1,12 @@
+/**
+ * Draw the surfaces of `UiSurfacePlugin` with QuaUI in every game. With its own
+ * `surfaceKeys` a game draws the rest of its UI with QuaUI too. Without them the
+ * default UI stays, and leaves those surfaces alone.
+ */
+export const SCENE_QUI_SETUP = `const surfaceKeyPrefixes=app.surfaceKeyPrefixes??['surface/'];
+  const defaultUi=app.surfaceKeys?false:{handledSurfaceKeyPrefixes:[...surfaceKeyPrefixes,'runtime/']};
+  const quiOptions={features:app.surfaceKeys?app.features:undefined,surfaceKeys:app.surfaceKeys??[],surfaceKeyPrefixes};`
+
 export function createSceneTargetEntry(target: 'godot' | 'unity', businessEntry: string, bundles: unknown[], project: unknown, layout: unknown, debug: boolean, embedded = false): string {
   const name = target === 'godot' ? 'Godot' : 'Unity'
   return `
@@ -39,8 +48,10 @@ async function start(){
   ${debug ? 'globalThis.__quaInspect=()=>({view:app.engine.getViewState(),point:app.engine.getStoryPoint()});' : ''}
   if(embeddedSession)await embeddedSession.attach(app.engine,{beforeResult:outcome=>app.beforeEmbeddedResult?.(outcome),onResult:()=>{void Promise.resolve().then(()=>globalThis.__quaShutdown()).then(()=>globalThis.__quaCall('quit','{}'));}});
   if(closing)return;
-  const plugins=createVisualNovel${name}RendererPlugins({ui:app.surfaceKeys?false:undefined,character:{boxSize:app.characterBoxSize}}).filter(plugin=>!app.surfaceKeys||!['settings','backlog','gallery','achievement','dialogue','choices'].some(name=>plugin.name.endsWith('/'+name)));
-  if(app.surfaceKeys)plugins.push(createDialogue${name}RendererPlugin({render:app.renderDialogue}),createChoices${name}RendererPlugin({render:app.renderChoices}),createQui${name}RendererPlugin({features:app.features,surfaceKeys:app.surfaceKeys}));
+  ${SCENE_QUI_SETUP}
+  const plugins=createVisualNovel${name}RendererPlugins({ui:defaultUi,character:{boxSize:app.characterBoxSize}}).filter(plugin=>!app.surfaceKeys||!['settings','backlog','gallery','achievement','dialogue','choices'].some(name=>plugin.name.endsWith('/'+name)));
+  if(app.surfaceKeys)plugins.push(createDialogue${name}RendererPlugin({render:app.renderDialogue}),createChoices${name}RendererPlugin({render:app.renderChoices}));
+  plugins.push(createQui${name}RendererPlugin(quiOptions));
   if(Array.isArray(app.rendererPlugins))plugins.push(...app.rendererPlugins);
   ${debug ? 'globalThis.__quaHost=host;' : ''}
   renderer=new Qua${name}RendererController({host,assets,pipeline:app.engine.getPipeline(),initialView:app.engine.getViewState(),plugins});

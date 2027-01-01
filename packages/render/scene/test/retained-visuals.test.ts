@@ -594,6 +594,19 @@ describe('choices and panels', () => {
     expect(host.nodesById.has(node('ui-title')!.id)).toBe(true)
   })
 
+  it('leaves QuaUI surfaces to the plugin that draws them', async () => {
+    const { assets } = createAssets(skin)
+    const view = menu()
+    const overlays = { ...view.ui.overlays, status: { visible: true, surface: { key: 'surface/status' } } }
+    const shown = { ...view, ui: { ...view.ui, overlays } } as unknown as QuaViewProjection
+    const names = (found: { name?: string }[]) => found.map(item => item.name)
+    const { nodes } = await start(shown, [createUiSceneRendererPlugin({ handledSurfaceKeyPrefixes: ['surface/'] })], assets)
+    await vi.waitFor(() => expect(names(nodes('ui-overlay'))).toEqual(['menu']))
+
+    const { nodes: all } = await start(shown, [createUiSceneRendererPlugin()], assets)
+    await vi.waitFor(() => expect(names(all('ui-overlay')).sort()).toEqual(['menu', 'status']))
+  })
+
   it('draw a panel again when an animation changes more than its place', async () => {
     const { assets } = createAssets(skin)
     const { renderer, node } = await start(menu({ width: 400 }), [createUiSceneRendererPlugin()], assets)

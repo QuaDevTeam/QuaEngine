@@ -47,7 +47,7 @@ targets:
 
 Run `quack project build --target godot --all` from the project. A Godot Vite config should compile QuaScript and QUI/QSS, without adding another target's bootstrap. Consume public package dist entries.
 
-The business entry exports `async bootstrap(services)`. Services include `host`, `assets`, `adapter`, durable `store`, normalized `project`, `layout`, static trust policy and a rejecting runtime-module loader. Return an initialized `engine` and `destroy()`. Optional `surfaceKeys`, `features`, `renderDialogue`, `renderChoices` and `characterBoxSize` reuse product QUI surfaces/custom projections. See `demo/src/targets/scene/main.ts` for a complete entry. The resolver starts the renderer and handles the `app/quit` pipeline intent.
+The business entry exports `async bootstrap(services)`. Services include `host`, `assets`, `adapter`, durable `store`, normalized `project`, `layout`, static trust policy and a rejecting runtime-module loader. Return an initialized `engine` and `destroy()`. Optional `surfaceKeys`, `surfaceKeyPrefixes`, `features`, `renderDialogue`, `renderChoices` and `characterBoxSize` reuse product QUI surfaces/custom projections. `UiSurfacePlugin` and Runtime QPK surfaces are drawn without them. See `demo/src/targets/scene/main.ts` for a complete entry. The resolver starts the renderer and handles the `app/quit` pipeline intent.
 
 `@quajs/renderer-godot` exposes optional `plugins/*` and `qui` entries. Shared plugins use `context.scene`. Engine/store and pipeline remain authoritative for replay, branching, save/load and input; native nodes hold transient projection resources only. Existing QuaScript decorators work without Godot-specific syntax.
 

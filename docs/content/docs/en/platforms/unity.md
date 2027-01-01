@@ -31,6 +31,8 @@ targets:
 
 Your entry module must export an async `bootstrap(services)` function returning the initialized `engine` and `destroy()`. `services` supplies `host`, `assets`, `adapter`, `store`, `project`, `layout`, static-bundle trust policy, and a loader that rejects dynamic modules. Shared QUI surfaces, features, dialogue, and choice projections are reused alongside Godot and Cocos—see the [demo Unity entry](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/unity/main.ts) and [shared scene bootstrap](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/scene/main.ts). Do not import target cores inside ordinary plugins.
 
+The generated project draws `UiSurfacePlugin` surfaces and Runtime QPK surfaces for you. Return `surfaceKeys` only when your game draws its own UI with QuaUI: it lists the other overlay keys to draw and turns off the built-in UI panels. `surfaceKeyPrefixes` defaults to `['surface/']`.
+
 ```sh
 pnpm exec quack project build --target unity --all
 ```
