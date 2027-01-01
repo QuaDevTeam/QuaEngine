@@ -111,6 +111,7 @@ await setLive2DExpressionWithEngine(engine, 'mascot', 'happy')
 
 - Coordinates (`x`, `y`, `width`, `height`, `offsetX`, `offsetY`) use logical stage units (`QuaViewProjection.layout`).
 - Web/Vue renderers delegate character rendering through `registerWebCharacterVisualRenderer` and `characterLightingSvg`, reusing `<canvas data-qua-live2d-key="...">` elements across `VIEW_UPDATE` re-renders so WebGL contexts and playing motions do not reset.
+- On the Web, `Live2DWebMountManager` owns canvas density for characters, stage instances and embeds. Its frame loop reads the stage scale times DPR, resizes the bitmap, calls `resize`, then draws in the same frame. `devicePixelRatio` in the driver contract is that combined ratio, and `width`/`height` stay logical. Never size a model canvas from `window.devicePixelRatio` alone.
 - Scene renderers (`@quajs/renderer-scene/plugins/live2d` and `@quajs/renderer-{cocos,godot,unity}/plugins/live2d`) delegate character takeover through `registerSceneCharacterVisualRenderer` and invoke optional `SceneHost.live2d.mountModel` (Creator `CocosLive2DHost`, Godot `host.gd` `GDCubismUserModel` / `register_embed('live2d', ...)`, Unity `QuaEngineHost.cs` `live2d_*` hooks — Unity C#/Editor runtime checks require an installed Unity Editor and are not implied by Rust/JS tests).
 - QuaUI embed tags and stage layers: use `Live2DEmbed` / `createLive2DQuiEmbed` in `@quajs/renderer-web/plugins/live2d` (with `embeds` / `resolveEmbed` on `createQuiWebOverlayHost` or `createEmbedWebRendererPlugin`), `presentEmbed` / `createEmbedSceneRendererPlugin` in Scene, Godot, Cocos (`@quajs/renderer-cocos/plugins/embed`, `CocosEmbedHost`), and Unity (`RegisterEmbed` + `RenderToLogicEvents.EMBED_EVENT`), and `NativeEmbedRenderProvider` (`embed_type: Some("live2d")`) in `quajs_wgpu_renderer` for zero-copy GPU rendering inside styled `<Embed />`, `view.embedLayers`, and `character.embed`. `quajs_native_runtime` registers `@quajs/plugin-live2d`'s `*WithEngine` script helpers for Hermes.
 - `wait: true` on non-looping motions resolves via `Live2DRenderToLogicEvents.MOTION_ENDED` over `@quajs/pipeline` (correlated by `playbackId`). Host embed interactions forward to `RenderToLogicEvents.EMBED_EVENT` (`'embed/event'`).
@@ -135,6 +136,7 @@ pnpm --filter @quajs/renderer-scene exec vitest run test/live2d-spine.test.ts
 
 - Does `@quajs/plugin-live2d` avoid installing any third-party Cubism SDK dependency in `package.json` or `pnpm-lock.yaml`?
 - Do `<canvas>` nodes survive unrelated `VIEW_UPDATE` renders without tearing down WebGL handles?
+- Does each canvas bitmap match its on-screen size at several stage scales and DPRs, with no blank frame while resizing?
 - Are character bindings merged cleanly with `character.metadata.live2d` without requiring a static `sprite`?
 - Are `wait: true` motions correlated strictly by `playbackId` over `@quajs/pipeline`?
 - Do runtime QPK saves, loads, rollbacks, and `{ force: true }` evictions preserve base items and clean up unloaded package items?

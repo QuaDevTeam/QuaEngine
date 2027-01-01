@@ -104,6 +104,8 @@ await setSpineSkinWithEngine(engine, 'knight', ['armor', 'cape'], { targetKind: 
 - Coordinates use logical stage units (`QuaViewProjection.layout`).
 - `loadSpineSkeletonBundle` loads `.skel` binary bytes or `.json` text, resolves `.atlas`, and parses official Spine 3.x/4.x `.atlas` pages via `parseSpineAtlasPages` + `QuaAssets` package provenance.
 - Track queues promote server/engine-side in `@quajs/plugin-spine` upon `SpineRenderToLogicEvents.ANIMATION_ENDED` so saves/loads/rollbacks restore exact track and queue state consistently.
+- On the Web, `SpineWebMountManager` owns canvas density for characters, stage instances and embeds. Its frame loop reads the stage scale times DPR, resizes the bitmap, calls `resize`, then draws in the same frame. `devicePixelRatio` in the driver contract is that combined ratio, and `width`/`height` stay logical. Never size a model canvas from `window.devicePixelRatio` alone.
+- Drawing without fitted bounds (the 2D `SkeletonRenderer`, or a skeleton without `getBounds` in WebGL) keeps one skeleton unit per logical pixel.
 - Web/Vue reuse `<canvas data-qua-spine-key="...">` elements across renders; Scene adapters delegate character takeover via `registerSceneCharacterVisualRenderer` (Cocos `@quajs/cocos-host` supplies a default `cc.sp?.Skeleton` bridge with optional `CocosSpineHost` override; Godot `host.gd` probes `SpineSprite` / `register_embed('spine', ...)`; Unity `QuaEngineHost.cs` provides `spine_*` hooks — Unity C#/Editor runtime checks require an installed Unity Editor).
 - QuaUI embed tags and stage layers: use `SpineEmbed` / `createSpineQuiEmbed` in `@quajs/renderer-web/plugins/spine` (`embeds` / `resolveEmbed` on `createQuiWebOverlayHost` or `createEmbedWebRendererPlugin`), `presentEmbed` / `createEmbedSceneRendererPlugin` in Scene, Godot, Cocos (`@quajs/renderer-cocos/plugins/embed`, `CocosEmbedHost`), and Unity (`RegisterEmbed` + `RenderToLogicEvents.EMBED_EVENT`), and `NativeEmbedRenderProvider` (`embed_type: Some("spine")`) in `quajs_wgpu_renderer` for zero-copy GPU rendering inside styled `<Embed />`, `view.embedLayers`, and `character.embed`. `quajs_native_runtime` registers `@quajs/plugin-spine`'s `*WithEngine` script helpers for Hermes. Host embed events forward to `RenderToLogicEvents.EMBED_EVENT` (`'embed/event'`).
 
@@ -126,6 +128,7 @@ pnpm --filter @quajs/renderer-scene exec vitest run test/live2d-spine.test.ts
 ## Review Checklist
 
 - Does `@quajs/plugin-spine` avoid installing any proprietary `@esotericsoftware/spine-*` package in `package.json` or `pnpm-lock.yaml`?
+- Does each canvas bitmap match its on-screen size at several stage scales and DPRs, with no blank frame while resizing?
 - Do `.atlas` multi-page textures and `.skel`/`.json` skeletons resolve through `QuaAssets` with runtime package priority?
 - Do composite skins, multi-track states, and queued tracks serialize cleanly across save/load/rollback?
 - Are `wait: true` animations and queue promotions driven exclusively by `playbackId`-correlated `ANIMATION_ENDED` pipeline events?

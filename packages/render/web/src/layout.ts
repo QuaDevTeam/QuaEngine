@@ -200,24 +200,66 @@ export function observeStageViewportEnvironment(
   addListener(win.visualViewport || undefined, 'scroll')
   addListener(element?.ownerDocument, 'visibilitychange')
 
-  // Moving a window between screens can change DPR while the CSS stage keeps its size.
-  if (typeof win.matchMedia === 'function') {
-    const currentDensity = () => win.matchMedia(`(resolution: ${positiveNumber(win.devicePixelRatio, 1)}dppx)`)
-    let density = currentDensity()
-    const densityChanged = () => {
-      density.removeEventListener('change', densityChanged)
-      density = currentDensity()
-      density.addEventListener('change', densityChanged)
-      callback()
-    }
-    density.addEventListener('change', densityChanged)
-    disposers.push(() => density.removeEventListener('change', densityChanged))
-  }
+  disposers.push(observeDensity(win, callback))
 
   return () => {
     while (disposers.length > 0) {
       disposers.pop()?.()
     }
+  }
+}
+
+/** Moving a window between screens can change DPR while the CSS stage keeps its size. */
+function observeDensity(win: Window, callback: () => void): () => void {
+  if (typeof win.matchMedia !== 'function') {
+    return () => {}
+  }
+  const currentDensity = () => win.matchMedia(`(resolution: ${positiveNumber(win.devicePixelRatio, 1)}dppx)`)
+  let density = currentDensity()
+  const densityChanged = () => {
+    density.removeEventListener('change', densityChanged)
+    density = currentDensity()
+    density.addEventListener('change', densityChanged)
+    callback()
+  }
+  density.addEventListener('change', densityChanged)
+  return () => density.removeEventListener('change', densityChanged)
+}
+
+/**
+ * Report the physical pixels per logical pixel inside a fitted stage, for bitmaps that the stage's
+ * CSS scale would otherwise resample. Outside a stage the ratio is undefined. The probe's width
+ * follows the inherited stage scale, so a resize observer reports changes before paint, even when a
+ * renderer replaces the stage element around the container.
+ */
+export function observeStagePixelRatio(
+  container: HTMLElement,
+  changed: (ratio: number | undefined) => void,
+): () => void {
+  const win = container.ownerDocument.defaultView
+  if (!win || typeof win.ResizeObserver !== 'function') {
+    return () => {}
+  }
+  const probe = container.ownerDocument.createElement('div')
+  probe.setAttribute('aria-hidden', 'true')
+  probe.style.cssText = 'position:absolute;left:0;top:0;height:0;visibility:hidden;pointer-events:none;width:calc(var(--qua-layout-scale, 0) * 1000px);'
+  container.append(probe)
+  let scale = 0
+  const report = () => changed(scale > 0 ? scale * positiveNumber(win.devicePixelRatio, 1) : undefined)
+  const observer = new win.ResizeObserver(([entry]) => {
+    // A renderer can detach the container while it rebuilds the stage. Keep the last ratio.
+    if (!entry || !probe.isConnected) {
+      return
+    }
+    scale = entry.contentRect.width / 1000
+    report()
+  })
+  observer.observe(probe)
+  const stopDensity = observeDensity(win, report)
+  return () => {
+    stopDensity()
+    observer.disconnect()
+    probe.remove()
   }
 }
 
@@ -350,6 +392,18 @@ export function stageSafeAreaStyle(layout: ResolvedStageLayout): Record<string, 
 export function readDevicePixelRatio(element?: Element): number {
   const win = element?.ownerDocument?.defaultView || (typeof window === 'undefined' ? undefined : window)
   return positiveNumber(win?.devicePixelRatio, 1)
+}
+
+/**
+ * Physical pixels per logical pixel where an element is drawn: the DPR times the scale of the fitted stage around it.
+ * Returns undefined while the element is detached, because it has no stage then.
+ */
+export function readStagePixelRatio(element: Element): number | undefined {
+  const win = element.ownerDocument.defaultView
+  if (!win || !element.isConnected)
+    return undefined
+  const scale = Number.parseFloat(win.getComputedStyle(element).getPropertyValue('--qua-layout-scale'))
+  return positiveNumber(scale, 1) * readDevicePixelRatio(element)
 }
 
 export function readCssSafeAreaInsets(element?: Element): StageSafeAreaInsets {

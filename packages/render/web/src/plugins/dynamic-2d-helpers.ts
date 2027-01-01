@@ -235,6 +235,16 @@ export function collectDynamicCanvasesInSubtree(root: Node, keyAttr: string): HT
   )
 }
 
+/** Give a canvas one bitmap pixel per screen pixel. Changing the size clears the canvas. */
+export function sizeDynamicCanvas(canvas: HTMLCanvasElement, width: number, height: number, pixelRatio: number): void {
+  const pixelWidth = Math.max(1, Math.round(width * pixelRatio))
+  const pixelHeight = Math.max(1, Math.round(height * pixelRatio))
+  if (canvas.width !== pixelWidth)
+    canvas.width = pixelWidth
+  if (canvas.height !== pixelHeight)
+    canvas.height = pixelHeight
+}
+
 export function escapeDynamicAttrSelector(value: string): string {
   return value.replace(/"/g, '\\"')
 }

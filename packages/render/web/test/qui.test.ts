@@ -1,6 +1,7 @@
 import type { NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
 import { Pipeline } from '@quajs/pipeline'
 import { describe, expect, it, vi } from 'vitest'
+import { resolveStageLayout, stageContentStyle } from '../src/layout'
 import { createQuiWebOverlayHost, createQuiWebSurface } from '../src/qui'
 
 const bounds = { x: 100, y: 50, width: 300, height: 100 }
@@ -394,5 +395,81 @@ it('routes intents and scroll requests by host window when overlay and node IDs 
   }
   finally {
     hosts.forEach(host => host.renderer.dispose())
+  }
+})
+
+it('draws canvases at the density of the fitted stage and follows resizes, a rebuilt stage and DPR', () => {
+  const resized = new Set<() => void>()
+  // happy-dom has no layout: measure the observed probe from the stage scale it inherits.
+  vi.stubGlobal('ResizeObserver', class {
+    private notify = () => {}
+    constructor(private readonly callback: (entries: unknown[]) => void) {}
+    observe(element: HTMLElement) {
+      this.notify = () => {
+        const scale = element.closest('section')?.style.getPropertyValue('--qua-layout-scale') ?? 0
+        this.callback([{ contentRect: { width: Number(scale) * 1000 } }])
+      }
+      resized.add(this.notify)
+    }
+
+    disconnect() {
+      resized.delete(this.notify)
+    }
+  })
+  const density = vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(1)
+  const query = new EventTarget()
+  const media = vi.spyOn(window, 'matchMedia').mockReturnValue(query as MediaQueryList)
+  const container = document.createElement('div')
+  // A rebuilt stage is a new element around the same container. Its own DPR is not needed.
+  const mountStage = (width: number, height: number) => {
+    const stage = document.createElement('section')
+    for (const [name, value] of Object.entries(stageContentStyle(resolveStageLayout(undefined, { width, height }))))
+      stage.style.setProperty(name, String(value))
+    stage.append(container)
+    document.body.replaceChildren(stage)
+  }
+  const resize = () => resized.forEach(callback => callback())
+  const surface = createQuiWebSurface({ container, pipeline: new Pipeline(), elementId: 'chart' })
+  try {
+    mountStage(3840, 2160)
+    surface.update(node('menu'))
+    expect(resized.size).toBe(0)
+    expect(container.childElementCount).toBe(1)
+
+    surface.update(node('menu', { children: [node('chart', { kind: 'Canvas', canvas: { commands: [] } })] }))
+    const canvas = container.querySelector('canvas')!
+    const size = () => [canvas.width, canvas.height]
+    resize()
+    expect(size()).toEqual([600, 200])
+
+    mountStage(960, 540)
+    resize()
+    expect(size()).toEqual([150, 50])
+
+    density.mockReturnValue(3)
+    query.dispatchEvent(new Event('change'))
+    expect(size()).toEqual([450, 150])
+
+    // Detached while a renderer rebuilds its stage: keep the last density.
+    container.remove()
+    resize()
+    expect(size()).toEqual([450, 150])
+
+    document.body.replaceChildren(container)
+    resize()
+    expect(size()).toEqual([900, 300])
+
+    surface.dispose()
+    expect(resized.size).toBe(0)
+    expect(container.childElementCount).toBe(0)
+    density.mockReturnValue(1)
+    query.dispatchEvent(new Event('change'))
+  }
+  finally {
+    surface.dispose()
+    media.mockRestore()
+    density.mockRestore()
+    vi.unstubAllGlobals()
+    document.body.replaceChildren()
   }
 })

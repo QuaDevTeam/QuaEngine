@@ -27,7 +27,7 @@ import {
 } from '@quajs/plugin-live2d/contracts'
 import { defineQuiEmbed } from '@quajs/quaui'
 import { runtimePackageCandidatesFromMetadata, subscribeWebAssetChanges } from '../assets'
-import { readDevicePixelRatio, resolveStageLayout } from '../layout'
+import { readDevicePixelRatio, readStagePixelRatio, resolveStageLayout } from '../layout'
 import { registerWebCharacterVisualRenderer } from './character'
 import { defineWebRendererPlugin } from './core'
 import { createCubismCoreWebModel, isCubismCoreDriverOptions, isCubismCoreRuntime } from './cubism-webgl'
@@ -44,6 +44,7 @@ import {
   loadFirstDynamicJsonMatch,
   prioritizeDynamicAssetTypes,
   resolveDynamicSpeakingCharacter,
+  sizeDynamicCanvas,
 } from './dynamic-2d-helpers'
 import { sampleWebDialogueLipSync } from './dynamic-lip-sync'
 import { assignData } from './shared'
@@ -105,6 +106,7 @@ export interface Live2DWebModelSyncState {
 }
 
 export interface Live2DWebModelHandle {
+  /** Runs after the canvas bitmap was resized. `devicePixelRatio` means the same as in the mount context. */
   resize?: (width: number, height: number, devicePixelRatio?: number) => void
   sync?: (state: Readonly<Live2DWebModelSyncState>) => void
   playMotion?: (
@@ -126,8 +128,10 @@ export interface Live2DWebModelHandle {
 export interface Live2DWebDriverMountContext {
   canvas: HTMLCanvasElement
   bundle: Live2DLoadedModelBundle
+  /** Logical size. The canvas bitmap is this size times `devicePixelRatio`. */
   width: number
   height: number
+  /** Physical pixels per logical pixel: the screen's DPR times the scale of the fitted stage. */
   devicePixelRatio: number
   targetKind: 'instance' | 'character'
   targetId: string
@@ -206,7 +210,6 @@ interface MountedLive2DTargetState {
   visible: boolean
   width: number
   height: number
-  devicePixelRatio: number
   expression?: string
   motion?: Live2DMotionProjection
   params?: readonly Live2DParameterOverride[]
@@ -223,6 +226,8 @@ interface Live2DMountRecord {
   sourceSignature: string
   mountEpoch: number
   state: MountedLive2DTargetState
+  /** Physical pixels per logical pixel that the canvas is sized for. */
+  pixelRatio: number
   bundle?: Live2DLoadedModelBundle
   /** Where `bundle` came from, to match asset changes against. */
   loaded?: DynamicBundle<Live2DLoadedModelBundle>
@@ -520,7 +525,7 @@ export class Live2DWebMountManager {
       && existing.sourceSignature === sourceSignature
     ) {
       canvas = previousCanvas
-      this.configureCanvas(canvas, key, sourceSignature, state, Boolean(existing.handle))
+      this.configureCanvas(canvas, key, sourceSignature, state, existing.pixelRatio, Boolean(existing.handle))
       existing.state = state
       if (existing.handle) {
         this.syncHandle(existing)
@@ -538,7 +543,8 @@ export class Live2DWebMountManager {
 
     canvas = document.createElement('canvas')
     canvas.className = 'qua-live2d-canvas'
-    this.configureCanvas(canvas, key, sourceSignature, state)
+    const pixelRatio = existing?.pixelRatio ?? readDevicePixelRatio(document.documentElement)
+    this.configureCanvas(canvas, key, sourceSignature, state, pixelRatio)
 
     const record: Live2DMountRecord = {
       key,
@@ -546,6 +552,7 @@ export class Live2DWebMountManager {
       sourceSignature,
       mountEpoch: 1,
       state,
+      pixelRatio,
       completedMotionPlaybackIds: new Set(),
       lipSyncValues: new Map(),
       loading: false,
@@ -615,19 +622,13 @@ export class Live2DWebMountManager {
     key: string,
     sourceSignature: string,
     state: MountedLive2DTargetState,
+    pixelRatio: number,
     hasHandle = false,
   ): void {
     canvas.setAttribute(LIVE2D_CANVAS_KEY_ATTR, key)
     canvas.setAttribute(LIVE2D_MODEL_ATTR, state.source.model)
     canvas.setAttribute(LIVE2D_PACKAGES_ATTR, sourceSignature)
-    const pixelWidth = Math.max(1, Math.round(state.width * state.devicePixelRatio))
-    const pixelHeight = Math.max(1, Math.round(state.height * state.devicePixelRatio))
-    if (canvas.width !== pixelWidth) {
-      canvas.width = pixelWidth
-    }
-    if (canvas.height !== pixelHeight) {
-      canvas.height = pixelHeight
-    }
+    sizeDynamicCanvas(canvas, state.width, state.height, pixelRatio)
     canvas.style.width = '100%'
     canvas.style.height = '100%'
     canvas.style.display = 'block'
@@ -640,6 +641,18 @@ export class Live2DWebMountManager {
     else {
       canvas.removeAttribute('data-live2d-status')
     }
+  }
+
+  /** Follow the stage scale and DPR. Draw right after this, because resizing clears the canvas. */
+  private syncPixelRatio(record: Live2DMountRecord): void {
+    const pixelRatio = readStagePixelRatio(record.canvas)
+    if (pixelRatio === undefined || pixelRatio === record.pixelRatio) {
+      return
+    }
+    record.pixelRatio = pixelRatio
+    const { width, height } = record.state
+    sizeDynamicCanvas(record.canvas, width, height, pixelRatio)
+    record.handle?.resize?.(width, height, pixelRatio)
   }
 
   private async activateMount(record: Live2DMountRecord): Promise<void> {
@@ -661,12 +674,13 @@ export class Live2DWebMountManager {
       if (this.destroyed || this.mounts.get(record.key) !== record || record.mountEpoch !== epoch) {
         return
       }
+      this.syncPixelRatio(record)
       const handle = await this.options.driver.mount({
         canvas: record.canvas,
         bundle,
         width: record.state.width,
         height: record.state.height,
-        devicePixelRatio: record.state.devicePixelRatio,
+        devicePixelRatio: record.pixelRatio,
         targetKind: record.state.targetKind,
         targetId: record.state.targetId,
       })
@@ -741,7 +755,7 @@ export class Live2DWebMountManager {
       return
     }
     const { state } = record
-    handle.resize?.(state.width, state.height, state.devicePixelRatio)
+    handle.resize?.(state.width, state.height, record.pixelRatio)
 
     const lipSyncValues = this.computeLipSyncValues(record, nowMs)
     handle.sync?.({
@@ -895,6 +909,7 @@ export class Live2DWebMountManager {
         if (!record.handle) {
           continue
         }
+        this.syncPixelRatio(record)
         const lipSyncValues = this.computeLipSyncValues(record, now)
         if (lipSyncValues) {
           for (const [id, value] of Object.entries(lipSyncValues)) {
@@ -1023,7 +1038,6 @@ export function createLive2DWebRendererPlugin(options: Live2DWebRendererPluginOp
     const key = `character:${character.id}`
     const width = resolved.width ?? options.defaultCharacterSize?.width ?? DEFAULT_CHARACTER_SIZE.width
     const height = resolved.height ?? options.defaultCharacterSize?.height ?? DEFAULT_CHARACTER_SIZE.height
-    const dpr = readDevicePixelRatio(context.previousElement || context.document.documentElement)
     const previousCanvas = findDynamicCanvasByKey(context.previousElement, LIVE2D_CANVAS_KEY_ATTR, key)
     const canvas = manager.mountTarget(context.document, key, {
       targetKind: 'character',
@@ -1041,7 +1055,6 @@ export function createLive2DWebRendererPlugin(options: Live2DWebRendererPluginOp
       visible: character.visible !== false,
       width,
       height,
-      devicePixelRatio: dpr,
       expression: resolved.expression,
       motion: resolved.motion,
       params: resolved.params,
@@ -1137,7 +1150,6 @@ export function createLive2DQuiEmbed(options: Live2DQuiEmbedOptions = {}): DomEm
   let sequence = 0
 
   const toTargetState = (
-    container: HTMLElement,
     embed: Parameters<DomEmbedHandler>[1],
     context: Parameters<DomEmbedHandler>[2],
   ): MountedLive2DTargetState | undefined => {
@@ -1169,7 +1181,6 @@ export function createLive2DQuiEmbed(options: Live2DQuiEmbedOptions = {}): DomEm
       visible: context.node.visible !== false,
       width,
       height,
-      devicePixelRatio: readDevicePixelRatio(container),
       expression: typeof embedProps.expression === 'string' ? embedProps.expression : undefined,
       motion: typeof embedProps.motion === 'object' && embedProps.motion !== null ? embedProps.motion as Live2DMotionProjection : undefined,
       params: Array.isArray(embedProps.params) ? embedProps.params as readonly Live2DParameterOverride[] : undefined,
@@ -1198,7 +1209,7 @@ export function createLive2DQuiEmbed(options: Live2DQuiEmbedOptions = {}): DomEm
         pipeline: options.pipeline,
         onError: options.onError,
       })
-      const state = toTargetState(container, nextEmbed, context)
+      const state = toTargetState(nextEmbed, context)
       if (!state) {
         if (mountedCanvas) {
           manager.disposeMountIfCanvasMatches(mountKey, mountedCanvas)
@@ -1250,7 +1261,6 @@ function renderLive2DStandaloneLayer(
   }
 
   const stageLayout = resolveStageLayout(context.view.layout)
-  const dpr = readDevicePixelRatio(context.document.documentElement)
   const layer = context.document.createElement('div')
   layer.className = `qua-live2d-layer qua-live2d-layer--${plane}`
   layer.setAttribute('data-live2d-plane', plane)
@@ -1280,7 +1290,6 @@ function renderLive2DStandaloneLayer(
       visible: instance.visible !== false,
       width,
       height,
-      devicePixelRatio: dpr,
       expression: instance.expression,
       motion: instance.motion,
       params: instance.params,

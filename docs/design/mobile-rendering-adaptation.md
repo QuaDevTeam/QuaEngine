@@ -65,7 +65,7 @@ logicalInsets = {
 }
 ```
 
-DPR does not change DOM layout because DOM projection uses CSS pixels. Renderers expose `devicePixelRatio`, `physicalScale`, and physical viewport dimensions for Canvas/WebGL/video processing and screenshot pipelines that need physical pixels.
+DPR does not change DOM layout because DOM projection uses CSS pixels. On the Web stage, QuaUI `Canvas`, Live2D and Spine bitmaps are drawn at the fitted stage scale times DPR and follow both while mounted. Renderers expose `devicePixelRatio`, `physicalScale`, and physical viewport dimensions for Canvas/WebGL/video processing and screenshot pipelines that need physical pixels.
 
 Mobile browser chrome, soft keyboards, rotation, and display zoom can change the effective viewport without changing game state. Web renderers must subscribe to the shared `observeStageViewportEnvironment()` helper in addition to `ResizeObserver`; it listens to `window.resize`, `orientationchange`, and `visualViewport.resize/scroll`, then re-runs the same layout resolution path.
 

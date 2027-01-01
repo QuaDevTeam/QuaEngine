@@ -128,6 +128,26 @@ function makeView(partial: Partial<QuaViewProjection> = {}): QuaViewProjection {
   }
 }
 
+/** happy-dom does not inherit custom properties, so look up the stage that sets the scale. */
+function inheritStageScale(): void {
+  const original = window.getComputedStyle.bind(window)
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    const style = original(element, pseudo)
+    const read = style.getPropertyValue.bind(style)
+    style.getPropertyValue = (name) => {
+      if (name !== '--qua-layout-scale')
+        return read(name)
+      for (let node: Element | null = element; node; node = node.parentElement) {
+        const value = (node as HTMLElement).style?.getPropertyValue(name)
+        if (value)
+          return value
+      }
+      return ''
+    }
+    return style
+  })
+}
+
 describe('@quajs/renderer-web Live2D & Spine plugins', () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -385,6 +405,169 @@ describe('@quajs/renderer-web Live2D & Spine plugins', () => {
     expect(spineBones.some(value => value > 0)).toBe(true)
 
     await renderer.unmount()
+  })
+
+  it('sizes every model canvas for the fitted stage and follows scale and DPR changes in the frame that draws', async () => {
+    const { assets } = await createDynamicAssets()
+    const pipeline = new Pipeline()
+    inheritStageScale()
+    const density = vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(1)
+    const log: Record<string, string[]> = {}
+    const driver = {
+      mount(ctx: { canvas: HTMLCanvasElement, targetId: string, width: number, height: number, devicePixelRatio: number }) {
+        const entries = log[ctx.targetId] ??= []
+        entries.push(`mount ${ctx.width}x${ctx.height}@${ctx.devicePixelRatio} ${ctx.canvas.width}x${ctx.canvas.height}`)
+        return {
+          resize: (width: number, height: number, ratio?: number) => void entries.push(`resize ${width}x${height}@${ratio} ${ctx.canvas.width}x${ctx.canvas.height}`),
+          render: () => void entries.push('render'),
+          dispose: () => {},
+        }
+      },
+    }
+    const size = { width: 200, height: 100 }
+    const view = makeView({
+      layout: createViewLayoutProjection('landscape'),
+      characters: ['hero', 'pet'].map(id => ({ id, name: id, visible: true })) as unknown as QuaViewProjection['characters'],
+      plugins: {
+        [LIVE2D_PLUGIN_ID]: {
+          revision: 1,
+          instances: { 'l2d-prop': { id: 'l2d-prop', model: 'live2d/hero/hero.model3.json', visible: true, plane: 'stage', ...size } },
+          characters: { hero: { model: 'live2d/hero/hero.model3.json', ...size } },
+        } as unknown as Live2DViewProjection,
+        [SPINE_PLUGIN_ID]: {
+          revision: 1,
+          instances: { 'spine-prop': { id: 'spine-prop', skeleton: 'spine/companion/pet.json', visible: true, plane: 'stage', tracks: [], ...size } },
+          characters: { pet: { skeleton: 'spine/companion/pet.json', tracks: [], ...size } },
+        } as unknown as SpineViewProjection,
+      },
+    })
+
+    const container = document.createElement('div')
+    document.body.append(container)
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({ width: 3840, height: 2160, top: 0, left: 0, right: 3840, bottom: 2160, x: 0, y: 0, toJSON: () => ({}) })
+    const renderer = createQuaWebDomRenderer({
+      container,
+      pipeline,
+      assets,
+      initialView: view,
+      plugins: [createCharacterWebRendererPlugin(), createLive2DWebRendererPlugin({ driver }), createSpineWebRendererPlugin({ driver })],
+    })
+    await renderer.mount()
+
+    const stage = container.querySelector('.qua-stage') as HTMLElement
+    const surfaceHost = document.createElement('div')
+    stage.append(surfaceHost)
+    const surface = createQuiWebSurface({
+      container: surfaceHost,
+      pipeline,
+      assets,
+      elementId: 'menu',
+      surfaceKey: 'menu',
+      embeds: {
+        live2d: createLive2DQuiEmbed({ assets, pipeline, driver }),
+        spine: createSpineQuiEmbed({ assets, pipeline, driver }),
+      },
+    })
+    surface.update(compileQuiTsxProjection(Box({
+      id: 'menu',
+      children: [
+        Live2DEmbed({ id: 'l2d-embed', model: 'live2d/hero/hero.model3.json', style: size }),
+        SpineEmbed({ id: 'spine-embed', skeleton: 'spine/companion/pet.json', style: size }),
+      ],
+    }), { viewport: { width: 1920, height: 1080 } }).root!)
+    await flushDom()
+
+    const targets = ['hero', 'l2d-embed', 'l2d-prop', 'pet', 'spine-embed', 'spine-prop']
+    const canvases = () => [...container.querySelectorAll('canvas')]
+    const mounted = canvases()
+    const expectSize = async (ratio: number) => {
+      await flushDom()
+      expect(canvases()).toEqual(mounted)
+      expect(mounted.map(canvas => [canvas.width, canvas.height])).toEqual(targets.map(() => [200 * ratio, 100 * ratio]))
+      for (const id of targets) {
+        const resized = log[id]!.findLastIndex(entry => entry.startsWith('resize'))
+        expect(log[id]![resized]).toBe(`resize 200x100@${ratio} ${200 * ratio}x${100 * ratio}`)
+        expect(log[id]![resized + 1]).toBe('render')
+      }
+    }
+    expect(Object.keys(log).sort()).toEqual(targets)
+    await expectSize(2)
+
+    // No view update: a host such as Vue only changes the stage style.
+    stage.style.setProperty('--qua-layout-scale', '0.5')
+    await expectSize(0.5)
+    density.mockReturnValue(3)
+    await expectSize(1.5)
+
+    // Detached while the stage is rebuilt: keep the size, so the picture is not cleared.
+    const resizes = () => targets.map(id => log[id]!.filter(entry => entry.startsWith('resize')).length)
+    const before = resizes()
+    stage.remove()
+    density.mockReturnValue(1)
+    await flushDom()
+    expect(resizes()).toEqual(before)
+    container.append(stage)
+    await expectSize(0.5)
+
+    surface.dispose()
+    await renderer.unmount()
+  })
+
+  it('keeps the apparent size of Spine skeletons that are drawn without fitted bounds', async () => {
+    const { assets } = await createDynamicAssets()
+    const bundle = await loadSpineSkeletonBundle(assets, { skeleton: 'spine/companion/pet.json' })
+    const canvas = document.createElement('canvas')
+    const ops: string[] = []
+    const context2d = {
+      setTransform: (...matrix: number[]) => void ops.push(`transform ${matrix.join(' ')}`),
+      clearRect: (...rect: number[]) => void ops.push(`clear ${rect.join(' ')}`),
+    }
+    vi.spyOn(canvas, 'getContext').mockReturnValue(context2d as unknown as RenderingContext)
+    const runtime = {
+      createAtlas: () => ({}),
+      AtlasAttachmentLoader: class {},
+      SkeletonJson: class { readSkeletonData() { return {} } },
+      Skeleton: class {},
+      AnimationStateData: class {},
+      AnimationState: class {
+        setAnimation() {}
+        update() {}
+        apply() {}
+      },
+    }
+    const camera = { position: { x: 0, y: 0 }, zoom: 1, setViewport: () => {}, update: () => {} }
+    const mountContext = { canvas, bundle, width: 200, height: 100, devicePixelRatio: 2, targetKind: 'instance' as const, targetId: 'pet' }
+    Object.assign(canvas, { width: 400, height: 200 })
+
+    const flat = await createSpineCanvasDriver({
+      ...runtime,
+      SkeletonRenderer: class { draw() { ops.push('draw') } },
+    } as unknown as Parameters<typeof createSpineCanvasDriver>[0]).mount(mountContext)
+    flat.render?.()
+    expect(ops).toEqual(['transform 1 0 0 1 0 0', 'clear 0 0 400 200', 'transform 2 0 0 2 0 0', 'draw'])
+
+    const webgl = await createSpineWebGLDriver({
+      ...runtime,
+      createWebGLContext: () => ({ viewport() {}, clearColor() {}, clear() {} }),
+      SceneRenderer: class {
+        camera = camera
+        begin() {}
+        drawSkeleton() {}
+        end() {}
+        dispose() {}
+      },
+    } as unknown as Parameters<typeof createSpineWebGLDriver>[0]).mount(mountContext)
+    webgl.render?.()
+    expect(camera.zoom).toBe(0.5)
+
+    ops.length = 0
+    Object.assign(canvas, { width: 100, height: 50 })
+    for (const handle of [flat, webgl]) {
+      handle.resize?.(200, 100, 0.5)
+      handle.render?.()
+    }
+    expect(ops).toContain('transform 0.5 0 0 0.5 0 0')
+    expect(camera.zoom).toBe(2)
   })
 
   it('bridges createCubismWebDriver and createSpineWebGLDriver / createSpineCanvasDriver including composite skins, multi-track queues, and MOTION_ENDED / ANIMATION_ENDED', async () => {

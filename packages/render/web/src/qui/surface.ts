@@ -6,6 +6,7 @@ import { isAssetAffectedByChange } from '@quajs/assets'
 import { createDomSurface } from '@quajs/quaui/web'
 import { RenderToLogicEvents } from '@quajs/render-core'
 import { bindWebVideoElementSource, detachWebVideoElementSource, isQuaLixAssetUrl, runtimePackageCandidatesFromMetadata, subscribeWebAssetChanges, WebAssetUrlHandle } from '../assets'
+import { observeStagePixelRatio } from '../layout'
 
 export interface QuiWebSurfaceOptions {
   container: HTMLElement
@@ -134,12 +135,19 @@ export function createQuiWebSurface(options: QuiWebSurfaceOptions) {
       })
     : undefined
   videoObserver?.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] })
+  let stopPixelRatio: (() => void) | undefined
   return {
-    update: surface.update,
+    update(root: Parameters<typeof surface.update>[0]) {
+      surface.update(root)
+      // The browser rasterizes everything else at the stage's scale by itself.
+      if (!stopPixelRatio && container.querySelector('canvas.qui-canvas-surface'))
+        stopPixelRatio = observeStagePixelRatio(container, surface.setPixelRatio)
+    },
     setPageOpacity: surface.setPageOpacity,
     setEmbed: surface.setEmbed,
     clearEmbeds: surface.clearEmbeds,
     dispose() {
+      stopPixelRatio?.()
       videoObserver?.disconnect()
       for (const video of observedVideos)
         detachWebVideoElementSource(video)

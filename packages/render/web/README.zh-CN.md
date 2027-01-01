@@ -138,6 +138,8 @@ await engine.showUI('rainScene', {
 
 移动端 CSS 安全区域内边距和 `devicePixelRatio` 是布局解析时的渲染器本地输入。安全区域内边距会从 CSS 像素换算为逻辑舞台像素，再与宽高比安全区域求交集。DPR 仅作为物理像素元数据暴露给 Canvas、WebGL 或截图路径，不会改变 DOM 的 CSS 尺寸。
 
+Live2D 与 Spine 画布（包括 `<Embed>` 中的画布）的每个位图像素对应一个屏幕像素，挂载期间会跟随舞台缩放率与 DPR 更新。驱动收到的 `width` 与 `height` 是逻辑尺寸，`devicePixelRatio` 已包含舞台缩放率。渲染器先调整画布位图，再在同一帧内调用 `resize` 和 `render`。`createSpineCanvasDriver` 搭配 `SkeletonRenderer` 时，一个骨骼单位对应一个逻辑像素；自定义 `createRenderer` 需自行按 `devicePixelRatio` 缩放 2D 上下文。
+
 背景投影辅助工具支持图片、视频及分层背景，并统一处理适应模式（fit）、原点（origin）、变换（transform）、透明度、混合模式（blend）、滤镜（filter）和遮罩（mask）语义。运行中的背景动画由渲染器瞬态动画帧驱动刷新，而资源 Object URL 仍绑定于完整投影更新。
 
 跨包完整设计见 `docs/design/mobile-rendering-adaptation.zh-CN.md` 与 `docs/design/background-composition-animation.zh-CN.md`。
@@ -192,6 +194,6 @@ ui.update(engine.getViewState())
 
 使用 `@quajs/quaui` 编写纯组件，结合浏览器安全的 `@quajs/quaui/runtime` 和构建期 QSS 进行编译，再通过引擎持有的 UI 浮层发布解析后的根节点。设置、回看、画廊与成就的纯工厂函数从各自插件的 `/surface` 子入口导出；白名单意图解析由逻辑会话负责。完整应用示例见 `demo/src/game/ui`。
 
-DOM 适配器支持面板、含混合样式 `<Span>` 片段与行内链接的文本、按钮、资源包图片、`<Embed>` 宿主插槽、裁剪、滚动区域、吸顶容器（sticky）与表格、文本输入框、复选框、单选框组、滑动条/下拉选择/开关控件，以及解析后的 QSS 绘制与状态样式。它会保留节点标识、共享模态与键盘焦点会话、瞬态滚动偏移、滚轮/右键菜单/双击/拖拽/尺寸变化事件转发、规范的管线载荷字段，以及带资源包来源（package-aware）的资源租约。请为节点使用稳定且唯一的 ID。
+DOM 适配器支持面板、含混合样式 `<Span>` 片段与行内链接的文本、按钮、资源包图片、`<Embed>` 宿主插槽、裁剪、滚动区域、吸顶容器（sticky）与表格、文本输入框、复选框、单选框组、滑动条/下拉选择/开关控件，以及解析后的 QSS 绘制与状态样式。它会保留节点标识、共享模态与键盘焦点会话、瞬态滚动偏移、滚轮/右键菜单/双击/拖拽/尺寸变化事件转发、规范的管线载荷字段，以及带资源包来源（package-aware）的资源租约。在适配窗口的舞台中，`<Canvas>` 位图会匹配舞台缩放率与窗口 DPR，调整窗口大小或移到另一块屏幕后也会更新。请为节点使用稳定且唯一的 ID。
 
 对于 `<Embed>`（`@quajs/quaui` 的 `Embed` / `defineQuiEmbed`，以及 `@quajs/renderer-web/plugins/live2d` 的 `Live2DEmbed` 和 `@quajs/renderer-web/plugins/spine` 的 `SpineEmbed`），可提供静态 `embeds` 映射或 `resolveEmbed` 回调（按 `src -> id -> type` 顺序解析），并在 `createQuiWebSurface`、`createQuiWebOverlayHost` 或 `createEmbedWebRendererPlugin`（`@quajs/renderer-web/plugins/embed`）上调用 `setEmbed(key, binding)` / `clearEmbeds()`，从而在不重新投影 UI 树的情况下动态切换屏幕上已绑定的元素。以上构成受支持的共享 UI 子集，而非任意完整的 CSS/HTML 或全部原生媒体原语：视频、Canvas/自定义绘制、九宫格边框与自定义着色器 surface 仍需使用各自目标平台对应的插件。浏览器的下拉选择弹窗采用系统/浏览器原生样式。本入口不会打包任何原生宿主或目标引导代码。

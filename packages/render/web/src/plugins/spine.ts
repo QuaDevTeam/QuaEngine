@@ -24,7 +24,7 @@ import {
 } from '@quajs/plugin-spine/contracts'
 import { defineQuiEmbed } from '@quajs/quaui'
 import { runtimePackageCandidatesFromMetadata, subscribeWebAssetChanges } from '../assets'
-import { readDevicePixelRatio, resolveStageLayout } from '../layout'
+import { readDevicePixelRatio, readStagePixelRatio, resolveStageLayout } from '../layout'
 import { registerWebCharacterVisualRenderer } from './character'
 import { defineWebRendererPlugin } from './core'
 import { decodeImageBytes } from './cubism-webgl'
@@ -40,6 +40,7 @@ import {
   loadFirstDynamicAssetMatch,
   prioritizeDynamicAssetTypes,
   resolveDynamicSpeakingCharacter,
+  sizeDynamicCanvas,
 } from './dynamic-2d-helpers'
 import { sampleWebDialogueLipSync } from './dynamic-lip-sync'
 import { assignData } from './shared'
@@ -88,6 +89,7 @@ export interface SpineWebSkeletonSyncState {
 }
 
 export interface SpineWebSkeletonHandle {
+  /** Runs after the canvas bitmap was resized. `devicePixelRatio` means the same as in the mount context. */
   resize?: (width: number, height: number, devicePixelRatio?: number) => void
   sync?: (state: Readonly<SpineWebSkeletonSyncState>) => void
   setSkin?: (skin: string | undefined, skins?: readonly string[]) => void
@@ -108,8 +110,10 @@ export interface SpineWebSkeletonHandle {
 export interface SpineWebDriverMountContext {
   canvas: HTMLCanvasElement
   bundle: SpineLoadedSkeletonBundle
+  /** Logical size. The canvas bitmap is this size times `devicePixelRatio`. */
   width: number
   height: number
+  /** Physical pixels per logical pixel: the screen's DPR times the scale of the fitted stage. */
   devicePixelRatio: number
   targetKind: 'instance' | 'character'
   targetId: string
@@ -296,7 +300,6 @@ interface MountedSpineTargetState {
   visible: boolean
   width: number
   height: number
-  devicePixelRatio: number
   skin?: string
   skins?: readonly string[]
   defaultMix?: number
@@ -317,6 +320,8 @@ interface SpineMountRecord {
   sourceSignature: string
   mountEpoch: number
   state: MountedSpineTargetState
+  /** Physical pixels per logical pixel that the canvas is sized for. */
+  pixelRatio: number
   bundle?: SpineLoadedSkeletonBundle
   /** Where `bundle` came from, to match asset changes against. */
   loaded?: DynamicBundle<SpineLoadedSkeletonBundle>
@@ -666,6 +671,7 @@ async function constructRuntimeInstance(
     let cameraFramed = false
     let lastCanvasWidth = 0
     let lastCanvasHeight = 0
+    let pixelRatio = context.devicePixelRatio
 
     const frameCamera = (skel: SpineRuntimeSkeletonLike) => {
       if (!sceneRenderer || context.canvas.width <= 0 || context.canvas.height <= 0) {
@@ -696,7 +702,9 @@ async function constructRuntimeInstance(
           return
         }
       }
+      // Without bounds, one skeleton unit covers one logical pixel.
       sceneRenderer.camera.setViewport(context.canvas.width, context.canvas.height)
+      sceneRenderer.camera.zoom = 1 / pixelRatio
       sceneRenderer.camera.update()
     }
 
@@ -709,6 +717,7 @@ async function constructRuntimeInstance(
       },
       resize: (width, height, dpr) => {
         customRenderer?.resize?.(width, height, dpr)
+        pixelRatio = dpr ?? pixelRatio
         cameraFramed = false
       },
       render: (skel) => {
@@ -753,19 +762,26 @@ async function constructRuntimeInstance(
   const skeletonRenderer = !renderer && canvasAdapter.SkeletonRenderer && glOr2d
     ? new canvasAdapter.SkeletonRenderer(glOr2d as CanvasRenderingContext2D)
     : undefined
+  let pixelRatio = context.devicePixelRatio
 
   return {
     skeleton,
     state,
     physicsUpdateArg: adapter.physicsUpdateArg,
-    resize: (width, height, dpr) => renderer?.resize?.(width, height, dpr),
+    resize: (width, height, dpr) => {
+      renderer?.resize?.(width, height, dpr)
+      pixelRatio = dpr ?? pixelRatio
+    },
     render: (skel) => {
       if (renderer) {
         renderer.render(skel)
       }
       else if (skeletonRenderer) {
         const ctx2d = glOr2d as CanvasRenderingContext2D
+        ctx2d.setTransform(1, 0, 0, 1, 0, 0)
         ctx2d.clearRect(0, 0, context.canvas.width, context.canvas.height)
+        // One skeleton unit covers one logical pixel, whatever the bitmap's density.
+        ctx2d.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
         skeletonRenderer.draw(skel)
       }
     },
@@ -878,7 +894,7 @@ export class SpineWebMountManager {
       && existing.sourceSignature === sourceSignature
     ) {
       canvas = previousCanvas
-      this.configureCanvas(canvas, key, sourceSignature, state, Boolean(existing.handle))
+      this.configureCanvas(canvas, key, sourceSignature, state, existing.pixelRatio, Boolean(existing.handle))
       existing.state = state
       if (existing.handle) {
         this.syncHandle(existing)
@@ -896,7 +912,8 @@ export class SpineWebMountManager {
 
     canvas = document.createElement('canvas')
     canvas.className = 'qua-spine-canvas'
-    this.configureCanvas(canvas, key, sourceSignature, state)
+    const pixelRatio = existing?.pixelRatio ?? readDevicePixelRatio(document.documentElement)
+    this.configureCanvas(canvas, key, sourceSignature, state, pixelRatio)
 
     const record: SpineMountRecord = {
       key,
@@ -904,6 +921,7 @@ export class SpineWebMountManager {
       sourceSignature,
       mountEpoch: 1,
       state,
+      pixelRatio,
       activeTracks: new Map(),
       completedPlaybackIds: new Set(),
       loading: false,
@@ -973,19 +991,13 @@ export class SpineWebMountManager {
     key: string,
     sourceSignature: string,
     state: MountedSpineTargetState,
+    pixelRatio: number,
     hasHandle = false,
   ): void {
     canvas.setAttribute(SPINE_CANVAS_KEY_ATTR, key)
     canvas.setAttribute(SPINE_SKELETON_ATTR, state.source.skeleton)
     canvas.setAttribute(SPINE_PACKAGES_ATTR, sourceSignature)
-    const pixelWidth = Math.max(1, Math.round(state.width * state.devicePixelRatio))
-    const pixelHeight = Math.max(1, Math.round(state.height * state.devicePixelRatio))
-    if (canvas.width !== pixelWidth) {
-      canvas.width = pixelWidth
-    }
-    if (canvas.height !== pixelHeight) {
-      canvas.height = pixelHeight
-    }
+    sizeDynamicCanvas(canvas, state.width, state.height, pixelRatio)
     canvas.style.width = '100%'
     canvas.style.height = '100%'
     canvas.style.display = 'block'
@@ -998,6 +1010,18 @@ export class SpineWebMountManager {
     else {
       canvas.removeAttribute('data-spine-status')
     }
+  }
+
+  /** Follow the stage scale and DPR. Draw right after this, because resizing clears the canvas. */
+  private syncPixelRatio(record: SpineMountRecord): void {
+    const pixelRatio = readStagePixelRatio(record.canvas)
+    if (pixelRatio === undefined || pixelRatio === record.pixelRatio) {
+      return
+    }
+    record.pixelRatio = pixelRatio
+    const { width, height } = record.state
+    sizeDynamicCanvas(record.canvas, width, height, pixelRatio)
+    record.handle?.resize?.(width, height, pixelRatio)
   }
 
   private async activateMount(record: SpineMountRecord): Promise<void> {
@@ -1019,12 +1043,13 @@ export class SpineWebMountManager {
       if (this.destroyed || this.mounts.get(record.key) !== record || record.mountEpoch !== epoch) {
         return
       }
+      this.syncPixelRatio(record)
       const handle = await this.options.driver.mount({
         canvas: record.canvas,
         bundle,
         width: record.state.width,
         height: record.state.height,
-        devicePixelRatio: record.state.devicePixelRatio,
+        devicePixelRatio: record.pixelRatio,
         targetKind: record.state.targetKind,
         targetId: record.state.targetId,
       })
@@ -1099,7 +1124,7 @@ export class SpineWebMountManager {
       return
     }
     const { state } = record
-    handle.resize?.(state.width, state.height, state.devicePixelRatio)
+    handle.resize?.(state.width, state.height, record.pixelRatio)
 
     const lipSyncValue = this.computeLipSyncValue(record, nowMs)
     handle.sync?.({
@@ -1248,6 +1273,7 @@ export class SpineWebMountManager {
         if (!record.handle) {
           continue
         }
+        this.syncPixelRatio(record)
         const lipSyncValue = this.computeLipSyncValue(record, now)
         if (lipSyncValue !== undefined) {
           record.handle.applyLipSync?.(record.state.lipSync, lipSyncValue)
@@ -1378,7 +1404,6 @@ export function createSpineWebRendererPlugin(options: SpineWebRendererPluginOpti
     const key = `character:${character.id}`
     const width = resolved.width ?? options.defaultCharacterSize?.width ?? DEFAULT_CHARACTER_SIZE.width
     const height = resolved.height ?? options.defaultCharacterSize?.height ?? DEFAULT_CHARACTER_SIZE.height
-    const dpr = readDevicePixelRatio(context.previousElement || context.document.documentElement)
     const previousCanvas = findDynamicCanvasByKey(context.previousElement, SPINE_CANVAS_KEY_ATTR, key)
     const canvas = manager.mountTarget(context.document, key, {
       targetKind: 'character',
@@ -1398,7 +1423,6 @@ export function createSpineWebRendererPlugin(options: SpineWebRendererPluginOpti
       visible: character.visible !== false,
       width,
       height,
-      devicePixelRatio: dpr,
       skin: resolved.skin,
       skins: resolved.skins,
       defaultMix: resolved.defaultMix,
@@ -1492,7 +1516,6 @@ export function createSpineQuiEmbed(options: SpineQuiEmbedOptions = {}): DomEmbe
   let sequence = 0
 
   const toTargetState = (
-    container: HTMLElement,
     embed: Parameters<DomEmbedHandler>[1],
     context: Parameters<DomEmbedHandler>[2],
   ): MountedSpineTargetState | undefined => {
@@ -1526,7 +1549,6 @@ export function createSpineQuiEmbed(options: SpineQuiEmbedOptions = {}): DomEmbe
       visible: context.node.visible !== false,
       width,
       height,
-      devicePixelRatio: readDevicePixelRatio(container),
       skin: typeof embedProps.skin === 'string' ? embedProps.skin : undefined,
       skins: Array.isArray(embedProps.skins) ? embedProps.skins.filter((s): s is string => typeof s === 'string') : undefined,
       defaultMix: typeof embedProps.defaultMix === 'number' ? embedProps.defaultMix : undefined,
@@ -1553,7 +1575,7 @@ export function createSpineQuiEmbed(options: SpineQuiEmbedOptions = {}): DomEmbe
         pipeline: options.pipeline,
         onError: options.onError,
       })
-      const state = toTargetState(container, nextEmbed, context)
+      const state = toTargetState(nextEmbed, context)
       if (!state) {
         if (mountedCanvas) {
           manager.disposeMountIfCanvasMatches(mountKey, mountedCanvas)
@@ -1605,7 +1627,6 @@ function renderSpineStandaloneLayer(
   }
 
   const stageLayout = resolveStageLayout(context.view.layout)
-  const dpr = readDevicePixelRatio(context.document.documentElement)
   const layer = context.document.createElement('div')
   layer.className = `qua-spine-layer qua-spine-layer--${plane}`
   layer.setAttribute('data-spine-plane', plane)
@@ -1637,7 +1658,6 @@ function renderSpineStandaloneLayer(
       visible: instance.visible !== false,
       width,
       height,
-      devicePixelRatio: dpr,
       skin: instance.skin,
       skins: instance.skins,
       defaultMix: instance.defaultMix,
