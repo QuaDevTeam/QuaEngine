@@ -87,6 +87,55 @@ async function waitUntilAllCanvasesReady(page, minPixels = 2000, timeoutMs = 20_
   )
 }
 
+/** Window sizes and pixel ratios whose stage scale differs, including a 4K window and a portrait phone. */
+const SCREENS = [
+  { width: 3840, height: 2160, deviceScaleFactor: 1 },
+  { width: 1280, height: 720, deviceScaleFactor: 1.5 },
+  { width: 960, height: 540, deviceScaleFactor: 2 },
+  { width: 390, height: 844, deviceScaleFactor: 3 },
+]
+
+/** Every model canvas has one pixel for each physical pixel it covers. */
+async function checkCanvasDensity(page) {
+  const stageScale = ({ width, height }) => Math.min(width / 1920, height / 1080)
+  const measure = () => page.evaluate(() => [...document.querySelectorAll('canvas')].map((canvas) => {
+    const { width, height } = canvas.getBoundingClientRect()
+    return { shown: [width * devicePixelRatio, height * devicePixelRatio], pixels: [canvas.width, canvas.height] }
+  }))
+  const initialScale = stageScale(page.viewportSize())
+  const logicalSizes = (await measure()).map(({ shown }) => shown.map(size => size / initialScale))
+  const session = await page.context().newCDPSession(page)
+  const results = []
+  for (const screen of SCREENS) {
+    const { width, height, deviceScaleFactor } = screen
+    const label = `${width}x${height}@${deviceScaleFactor}`
+    await page.setViewportSize({ width, height })
+    await session.send('Emulation.setDeviceMetricsOverride', { ...screen, mobile: false })
+    // Not taken from the page, which may still show the previous layout.
+    const expected = logicalSizes.map(sizes => sizes.map(size => size * stageScale(screen) * deviceScaleFactor))
+    const near = (sizes, index) => sizes.every((size, axis) => Math.abs(size - expected[index][axis]) <= 1)
+    const settled = canvases => canvases.length === CANVAS_KEYS.length
+      && canvases.every(({ shown, pixels }, index) => near(shown, index) && near(pixels, index))
+    const deadline = Date.now() + 5000
+    let canvases = await measure()
+    while (!settled(canvases) && Date.now() < deadline) {
+      await page.waitForTimeout(50)
+      canvases = await measure()
+    }
+    if (!settled(canvases))
+      throw new Error(`[${label}] Model canvases do not match the screen: ${JSON.stringify({ expected, canvases })}`)
+    await waitUntilAllCanvasesReady(page, 200)
+    // `page.screenshot` would go back to the pixel ratio of the context.
+    const screenshot = path.join(outputDir, `scene-${label}.png`)
+    const { data } = await session.send('Page.captureScreenshot', { format: 'png' })
+    await fsPromises.writeFile(screenshot, data, 'base64')
+    results.push({ screen: label, canvasPixels: canvases.map(({ pixels }) => pixels.join('x')), screenshot })
+  }
+  await session.send('Emulation.clearDeviceMetricsOverride')
+  await session.detach()
+  return results
+}
+
 async function main() {
   await fsPromises.mkdir(outputDir, { recursive: true })
 
@@ -214,6 +263,8 @@ async function main() {
     const reloadedShot = path.join(outputDir, 'scene-reloaded.png')
     await page.screenshot({ path: reloadedShot })
 
+    const density = await checkCanvasDensity(page)
+
     if (pageErrors.length > 0 || consoleErrors.length > 0) {
       throw new Error(`Browser errors detected:\npageErrors=${JSON.stringify(pageErrors)}\nconsoleErrors=${JSON.stringify(consoleErrors)}`)
     }
@@ -227,6 +278,7 @@ async function main() {
       spineJumpResult,
       haruTapResult,
       saveReload,
+      density,
       screenshots: [initialShot, actionShot, reloadedShot],
     }, null, 2))
   }

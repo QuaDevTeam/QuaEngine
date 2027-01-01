@@ -20,6 +20,10 @@ Please ensure you follow Live2D's and Esoteric Software's respective SDK/sample 
 3. **`mina` (Spine Character)**: `mix-and-match-pro.json` (`mix-and-match-pma.atlas`) bound via `character.metadata.spine`, testing composite multi-skin switching (`casual` / `dress` / `cape`), simultaneous track `0` + track `1` (`blink`) blending, and track `4` lip-sync (`aware`).
 4. **`spineboy-guard` (Spine Binary `.skel` Standalone `stage` plane)**: `spineboy-pro.skel` (`spineboy-pma.atlas`) testing binary skeleton parsing, non-loop `jump` completion (`wait: true` via `ANIMATION_ENDED`), and Save/Clear/Reload restoration across both plugins.
 
+## Sharpness Check
+
+The smoke test resizes the page to 3840x2160 at DPR 1, 1280x720 at DPR 1.5, 960x540 at DPR 2 and 390x844 at DPR 3. Each model canvas must have one pixel for every physical pixel it covers. Screenshots go to `output/`.
+
 ## Commands
 
 ```bash

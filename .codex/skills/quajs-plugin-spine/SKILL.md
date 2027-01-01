@@ -125,6 +125,8 @@ pnpm --filter @quajs/renderer-web exec vitest run test/live2d-spine.test.ts
 pnpm --filter @quajs/renderer-scene exec vitest run test/live2d-spine.test.ts
 ```
 
+After canvas, layout or driver changes, run `pnpm --filter @quajs/example-live2d-spine smoke`. It draws official sample models in Chrome and checks that each canvas matches the physical pixels of several window sizes and pixel ratios.
+
 ## Review Checklist
 
 - Does `@quajs/plugin-spine` avoid installing any proprietary `@esotericsoftware/spine-*` package in `package.json` or `pnpm-lock.yaml`?
