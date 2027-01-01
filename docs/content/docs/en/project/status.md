@@ -16,7 +16,7 @@ Upgrade the engine, Quack, target renderers, and feature plugins together to `0.
 
 ### Rust crates (crates.io)
 
-Companion Rust crates are published on crates.io (`0.1.0` series): use [quaui](https://crates.io/crates/quaui) for UI alongside [quaui-desktop](https://crates.io/crates/quaui-desktop), [quaui-display](https://crates.io/crates/quaui-display), and [quaui-vector](https://crates.io/crates/quaui-vector) as needed; media and spatial-audio crates include [quaaudio](https://crates.io/crates/quaaudio), [qualix](https://crates.io/crates/qualix), [quajs_audio_effects](https://crates.io/crates/quajs_audio_effects), and [quajs_audio_hrtf](https://crates.io/crates/quajs_audio_hrtf). Install the standalone CLI encoders with `cargo install quaaudio --locked` and `cargo install qualix-cli --locked` ([qualix-cli](https://crates.io/crates/qualix-cli)).
+Companion Rust crates are published on crates.io. QuaUI crates are at `0.2.0` (`quaui-display` at `0.1.1`) and the others are in the `0.1.0` series. Use [quaui](https://crates.io/crates/quaui) for UI alongside [quaui-desktop](https://crates.io/crates/quaui-desktop), [quaui-display](https://crates.io/crates/quaui-display), and [quaui-vector](https://crates.io/crates/quaui-vector) as needed; media and spatial-audio crates include [quaaudio](https://crates.io/crates/quaaudio), [qualix](https://crates.io/crates/qualix), [quajs_audio_effects](https://crates.io/crates/quajs_audio_effects), and [quajs_audio_hrtf](https://crates.io/crates/quajs_audio_hrtf). Install the standalone CLI encoders with `cargo install quaaudio --locked` and `cargo install qualix-cli --locked` ([qualix-cli](https://crates.io/crates/qualix-cli)).
 
 ## Implemented capabilities
 

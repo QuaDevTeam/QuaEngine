@@ -16,7 +16,7 @@ order: 1
 
 ### Rust Crates（crates.io）
 
-配套 Rust crate 已作为 `0.1.0` 系列发布至 crates.io：原生界面可使用 [quaui](https://crates.io/crates/quaui)，并按需搭配 [quaui-desktop](https://crates.io/crates/quaui-desktop)、[quaui-display](https://crates.io/crates/quaui-display) 与 [quaui-vector](https://crates.io/crates/quaui-vector)；音视频与空间声学 crate 包括 [quaaudio](https://crates.io/crates/quaaudio)、[qualix](https://crates.io/crates/qualix)、[quajs_audio_effects](https://crates.io/crates/quajs_audio_effects) 与 [quajs_audio_hrtf](https://crates.io/crates/quajs_audio_hrtf)。命令行编码工具可通过 `cargo install quaaudio --locked` 与 `cargo install qualix-cli --locked`（[qualix-cli](https://crates.io/crates/qualix-cli)）安装。
+配套 Rust crate 已发布至 crates.io。QuaUI 的 crate 为 `0.2.0`（`quaui-display` 为 `0.1.1`），其余为 `0.1.0` 系列。原生界面可使用 [quaui](https://crates.io/crates/quaui)，并按需搭配 [quaui-desktop](https://crates.io/crates/quaui-desktop)、[quaui-display](https://crates.io/crates/quaui-display) 与 [quaui-vector](https://crates.io/crates/quaui-vector)；音视频与空间声学 crate 包括 [quaaudio](https://crates.io/crates/quaaudio)、[qualix](https://crates.io/crates/qualix)、[quajs_audio_effects](https://crates.io/crates/quajs_audio_effects) 与 [quajs_audio_hrtf](https://crates.io/crates/quajs_audio_hrtf)。命令行编码工具可通过 `cargo install quaaudio --locked` 与 `cargo install qualix-cli --locked`（[qualix-cli](https://crates.io/crates/qualix-cli)）安装。
 
 ## 已有实现
 
