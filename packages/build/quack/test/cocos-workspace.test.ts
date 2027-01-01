@@ -45,6 +45,18 @@ describe('creator artifact contracts', () => {
     expect(() => runInNewContext(`${prepareCocosRuntimeCode('function run(a, b) { return a ** b }')}; run(2n, -1n)`)).toThrow('non-negative')
   })
 
+  it('spells out Unicode classes, which Creator\'s native engine rejects', () => {
+    const code = `function run(text) {
+      return [/\\p{Alphabetic}/u, /[\\p{L}\\p{N}]+/gu, /\\P{L}/u, /[\\p{L}--[a-z]]/v, /\\p{Extended_Pictographic}/u]
+        .map(pattern => text.match(pattern)?.[0])
+    }`
+    const prepared = prepareCocosRuntimeCode(code)
+    expect(prepared).not.toMatch(/\\p\{/iu)
+    for (const text of ['né 9', '- あb', '🎮 Ω', '…'])
+      expect(runInNewContext(`${prepared}; run(${JSON.stringify(text)})`)).toEqual(runInNewContext(`${code}; run(${JSON.stringify(text)})`))
+    expect(prepareCocosRuntimeCode('const path = /\\\\p{2}/')).toContain('/\\\\p{2}/')
+  })
+
   it('rejects browser globals in the retained artifact while accepting locally bound names', () => {
     expect(() => assertCocosRuntimeCode('export const x = document.createElement("div")')).toThrow('browser global document')
     expect(() => assertCocosRuntimeCode('export const x = new Blob([])')).toThrow('browser global Blob')

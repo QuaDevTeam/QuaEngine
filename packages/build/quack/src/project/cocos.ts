@@ -9,8 +9,9 @@ import { pathToFileURL } from 'node:url'
 import { generate } from '@babel/generator'
 import { parse } from '@babel/parser'
 import traverseImport from '@babel/traverse'
-import { callExpression, identifier, memberExpression } from '@babel/types'
+import { callExpression, identifier, memberExpression, regExpLiteral } from '@babel/types'
 import { assertTargetBundleManifest, createTargetCoreSelection } from '@quajs/native-contracts'
+import rewritePattern from 'regexpu-core'
 import { QuackBundler } from '../core/bundler'
 import { assertStandaloneRuntimeCode } from '../isolation/standalone-runtime-validation'
 import { emitQuaTargetBundleManifest } from '../isolation/target-bundle'
@@ -374,6 +375,17 @@ export function prepareCocosRuntimeCode(code: string): string {
   const ast = parse(code, { sourceType: 'module' })
   let power: string | undefined
   traverse(ast, {
+    RegExpLiteral(path) {
+      // Creator's native engine has no Unicode data and rejects `\p{…}`, so spell the characters out.
+      const { flags, pattern } = path.node
+      if (!/\\p\{/iu.test(pattern) || !/[uv]/u.test(flags))
+        return
+      path.replaceWith(regExpLiteral(
+        rewritePattern(pattern, flags, { unicodePropertyEscapes: 'transform', unicodeSetsFlag: 'transform' }),
+        flags.replace('v', 'u'),
+      ))
+      path.skip()
+    },
     BinaryExpression(path) {
       // The player compiles every `**` to Math.pow. A number on either side rules out BigInts.
       const { left, operator, right } = path.node

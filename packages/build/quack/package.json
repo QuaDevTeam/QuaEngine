@@ -89,6 +89,7 @@
     "lzma-native": "catalog:",
     "mediabunny": "catalog:",
     "mime-types": "catalog:",
+    "regexpu-core": "catalog:",
     "sharp": "catalog:",
     "typescript": "catalog:",
     "yaml": "catalog:",
