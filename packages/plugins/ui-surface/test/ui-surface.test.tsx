@@ -9,7 +9,7 @@ import {
   RenderToLogicEvents,
   UiOverlayPlugin,
 } from '@quajs/engine'
-import { Button, Column, Scroll, Span, Table, TableCell, TableRow, Text } from '@quajs/quaui'
+import { Button, Column, Dialog, FilePicker, List, ListItem, Scroll, Select, Span, Table, TableCell, TableRow, Text } from '@quajs/quaui'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineUiSurface, UiSlot, UiSurfacePlugin } from '../src/index'
 
@@ -328,6 +328,52 @@ describe('@quajs/plugin-ui-surface', () => {
       payload: { surfaceKey: surface.key, action: rows[0].children[1].events.drag.action, column: 0, size: 120 },
     })
     expect(loaded).toEqual([2, 120])
+  })
+
+  it('runs the callbacks of a dialog, a list, a select and a file picker', async () => {
+    const engine = new QuaEngine({ appVersion: '1.0.0', assets: { adapter: createMemoryAdapter() }, saves: { preview: { defaults: { mode: 'disabled' } } } })
+    engines.push(engine)
+    const uiSurface = new UiSurfacePlugin()
+    engine.use(new UiOverlayPlugin())
+    engine.use(uiSurface)
+    await engine.init()
+
+    const calls: unknown[] = []
+    uiSurface.registerSurface({
+      id: 'album',
+      render: ctx => (
+        <Dialog id="album" stage={ctx.viewport} width={600} height={400} onDismiss={() => calls.push('dismiss')}>
+          <List id="tracks" height={200}>
+            {['Dawn', 'Dusk'].map(track => <ListItem id={`track-${track}`} onClick={() => calls.push(track)}>{track}</ListItem>)}
+          </List>
+          <Select id="order" width={200} height={40} selectedIndex={0} options={['Oldest', 'Newest']} onChange={({ metadata }) => calls.push(metadata?.selectedIndex)} />
+          <FilePicker id="cover" onChange={({ metadata }) => calls.push(metadata?.name)} onCancel={() => calls.push('cancel')}>Cover</FilePicker>
+        </Dialog>
+      ),
+    })
+    await uiSurface.openSurface('album')
+    const { surface } = engine.getViewState().ui.overlays?.['ui-surface-album'] as any
+    const nodes: any[] = []
+    const visit = (node: any) => {
+      nodes.push(node)
+      node.children?.forEach(visit)
+    }
+    visit(surface.root)
+    expect(surface.root).toEqual(JSON.parse(JSON.stringify(surface.root)))
+    const control = (id: string) => nodes.find(node => node.id === id).control
+    const dismiss = nodes.find(node => node.kind === 'Backdrop').intent
+    const chosen = control('order').options[1].intent
+    const sent = [
+      dismiss,
+      nodes.find(node => node.id === 'track-Dusk').intent,
+      chosen,
+      { ...control('cover').change, metadata: { name: 'cover.png', count: 1 } },
+      control('cover').cancel,
+    ]
+    for (const { action, metadata } of sent) {
+      await engine.getPipeline().receive({ type: RenderToLogicEvents.UI_INTENT, payload: { ...metadata, surfaceKey: surface.key, action } })
+    }
+    expect(calls).toEqual(['dismiss', 'Dusk', 1, 'cover.png', 'cancel'])
   })
 
   it('re-projects on locale change, unpacks flat metadata on ui/intent, and quarantines ONLY the slot contributor when its callback throws', async () => {

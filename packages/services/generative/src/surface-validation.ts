@@ -78,6 +78,8 @@ export function validateUiSurfaceForWgpu(
     })
     const control = node.control
     if (control) {
+      if (control.kind === 'file')
+        error('unsupported-file-picker', `UI node "${node.id}" is a FilePicker, which only opens in browsers. Generated surfaces run on every renderer.`)
       if ('change' in control)
         checkIntent(control.change, 'control.change')
       if ('commit' in control)

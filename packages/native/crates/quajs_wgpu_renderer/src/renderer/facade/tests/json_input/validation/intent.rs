@@ -350,6 +350,33 @@ fn json_frame_intent_validation_rejects_unsafe_dispatch_identifiers() {
     assert!(renderer.state().frame().is_none());
 }
 
+#[test]
+fn json_frame_intent_validation_covers_file_pickers() {
+    let mut renderer = NativeRenderer::new(NullNativeRenderBackend::new());
+    for (slot, other) in [("change", "cancel"), ("cancel", "change")] {
+        let mut frame: serde_json::Value =
+            serde_json::from_str(&json_frame_with_surface_intent_kind("Button")).unwrap();
+        let root = &mut frame["view"]["ui"]["overlays"][0]["surface"]["root"];
+        root.as_object_mut().unwrap().remove("intent");
+        root["control"] = serde_json::json!({
+            "kind": "file",
+            "accept": ".png",
+            slot: { "event": "ui/intent", "action": "native.dll" },
+            other: { "event": "ui/intent", "action": "fine" },
+        });
+        match renderer.prepare_frame_json_str(&frame.to_string()) {
+            Err(NativeRendererJsonFrameError::Validation(validation)) => assert_eq!(
+                validation.path,
+                format!("view.ui.overlays[0].surface.root.control.{slot}.action")
+            ),
+            other => panic!("expected a validation error, got {other:?}"),
+        }
+        frame["view"]["ui"]["overlays"][0]["surface"]["root"]["control"][slot]["action"] =
+            "picked".into();
+        renderer.prepare_frame_json_str(&frame.to_string()).unwrap();
+    }
+}
+
 fn json_frame_with_surface_intent_kind(kind: &str) -> String {
     format!(
         r#"{{

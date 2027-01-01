@@ -8,8 +8,9 @@ use crate::projection::text_measure::TextMeasurer;
 use crate::projection::typography::font_family_resource_ids;
 use crate::render_graph::graph::sort_in_paint_order;
 use crate::render_graph::{
-    BackdropBlurDrawParams, ColorMatrix, DrawCommand, DrawCommandKind, DrawCommandParams,
-    DrawCompositeGroup, LogicalRect, RoundedClip, ShadowDrawStyle,
+    BackdropBlurDrawParams, BorderDrawParams, ColorMatrix, DrawCommand, DrawCommandKind,
+    DrawCommandParams, DrawCompositeGroup, LogicalRect, PanelDrawParams, RoundedClip,
+    ShadowDrawStyle,
 };
 
 use super::super::pose::UiPose;
@@ -18,7 +19,8 @@ use super::super::style::{
     resolve_rotate_deg,
 };
 use super::super::types::{
-    UiOverlayProjection, UiSurfaceNodeKind, UiSurfaceNodeProjection, UiSurfaceResolvedStyle,
+    UiOverlayProjection, UiSurfaceControlProjection, UiSurfaceNodeKind, UiSurfaceNodeProjection,
+    UiSurfaceResolvedStyle,
 };
 use super::command::{
     scroll_clip_command, style_has_visible_box_paint, surface_background_gradient_command,
@@ -181,6 +183,7 @@ impl NativePaintHost for EngineSurfacePainter<'_> {
         }
         let descendants = own.end - own.start..children_end - own.start;
         let commands = &mut self.commands[own.start..];
+        draw_select_arrow(commands, self.overlay, &node);
         apply_shaders(commands, self.overlay, &node, entry.clips, z);
         apply_rounded_clip(commands, descendants.clone(), &node);
         let turn = apply_rotation(
@@ -212,6 +215,46 @@ fn is_plain_group(node: &UiSurfaceNodeProjection) -> bool {
         && node.events.is_empty()
         && node.drag.is_none()
         && node.sticky.is_none()
+}
+
+/// Draw the arrow QuaUI generates for a select as a shape. Few game fonts have
+/// its glyph, and the shape can point up while the list is open.
+fn draw_select_arrow(
+    commands: &mut [DrawCommand],
+    overlay: &UiOverlayProjection,
+    node: &StageNode<'_>,
+) {
+    let Some(UiSurfaceControlProjection::Select { parts, .. }) = &node.control else {
+        return;
+    };
+    let id = format!("ui:{}:{}", overlay.element_id, parts.chevron);
+    let Some(command) = commands.iter_mut().find(|command| command.id == id) else {
+        return;
+    };
+    let DrawCommandParams::Text(text) = &command.params else {
+        return;
+    };
+    if text.text != "▾" {
+        return;
+    }
+    let (width, height) = (text.font_size * 0.5, text.font_size * 0.3);
+    let [x, y] = command.bounds.center();
+    command.kind = DrawCommandKind::RoundedRect;
+    command.params = DrawCommandParams::Panel(PanelDrawParams {
+        role: "ui-select-chevron-down".to_string(),
+        corner_radius: 0.0,
+        fill_color: text.color.clone(),
+        border: BorderDrawParams::default(),
+        padding: Default::default(),
+        intent: None,
+        rotation_degrees: 0.0,
+    });
+    command.bounds = LogicalRect {
+        x: x - width / 2.0,
+        y: y - height / 2.0,
+        width,
+        height,
+    };
 }
 
 /// Shaders, rotation, filters and opacity apply to a node together with its

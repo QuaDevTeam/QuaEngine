@@ -77,6 +77,30 @@ function takesClick({ control, intent, kind, sticky }: Node): boolean {
   return !!intent || !!control || !!sticky || ['Panel', 'Backdrop', 'Scroll'].includes(kind)
 }
 
+/**
+ * Draw the arrow QuaUI generates for a select as a shape. Few game fonts have
+ * its glyph, and the shape can point up while the list is open.
+ */
+function withSelectArrows(node: Node): Node {
+  const arrow = node.control?.kind === 'select' ? node.control.parts?.chevron : undefined
+  const children = node.children?.map((child): Node => {
+    if (child.id !== arrow || child.text !== '▾')
+      return withSelectArrows(child)
+    const { color = '#ffffff', fontSize = 24 } = child.style ?? {}
+    const [width, height] = [fontSize * 0.5, fontSize * 0.3]
+    const { x, y, width: outerWidth, height: outerHeight } = child.bounds
+    return {
+      id: child.id,
+      kind: 'Box',
+      visible: child.visible,
+      role: 'ui-select-chevron-down',
+      bounds: { x: x + (outerWidth - width) / 2, y: y + (outerHeight - height) / 2, width, height },
+      style: { backgroundColor: color },
+    }
+  })
+  return children?.some((child, index) => child !== node.children![index]) ? { ...node, children } : node
+}
+
 /** Keys whose `code` is their DOM name. Hosts name them differently in `key`. */
 const CODE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape', 'ContextMenu', 'F10'])
 
@@ -136,7 +160,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
       const setMetadata = (entry: QuiSceneEntry, style: NativeQssResolvedStyle) => {
         context.scene.host.nodes.setNodeMetadata?.(entry.hostNode, {
           quiId: entry.node.id,
-          ...(entry.node.kind === 'Backdrop' || nativeUiTakesPointer(entry.node) ? { elementId: entry.elementId } : {}),
+          ...((entry.node.kind === 'Backdrop' && !entry.node.pointerEventsNone) || nativeUiTakesPointer(entry.node) ? { elementId: entry.elementId } : {}),
           quiIntent: entry.node.intent,
           quiControl: entry.node.control,
           quiStyle: style,
@@ -329,7 +353,8 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
         onToggle(id, open) {
           const { elementId, node } = entryAt(id) ?? {}
           const chevron = node?.control?.kind === 'select' && elementId && entryAt(nodeKey(elementId, node.control.parts?.chevron ?? ''))
-          if (chevron)
+          // An arrow authored as text stays as it is.
+          if (chevron && !chevron.node.text)
             context.scene.host.nodes.setNodeBoxStyle?.(chevron.hostNode, { ...chevron.node.style, shape: open ? 'chevron-up' : 'chevron-down' })
         },
         send: intent => send(intent),
@@ -496,7 +521,7 @@ export function createQuiSceneRendererPlugin(options: QuiSceneRendererOptions) {
           if (overlay.visible === false || !overlay.surface.root)
             return []
           const placement = resolveUiOverlayStackPlacement({ overlayStack: overlay.overlayStack, stackPriority: overlay.stackPriority, zIndex: overlay.zIndex })
-          return [{ overlay, root: overlay.surface.root as Node, order: 100 + placement.stackPriority * 10000 + placement.zIndex }]
+          return [{ overlay, root: withSelectArrows(overlay.surface.root as Node), order: 100 + placement.stackPriority * 10000 + placement.zIndex }]
         }).sort((a, b) => a.order - b.order)
         const top = shown[shown.length - 1]
         topSurface = top && { elementId: top.overlay.elementId, modal: top.overlay.interactive === true || !viewAllowsHudChrome(view) }

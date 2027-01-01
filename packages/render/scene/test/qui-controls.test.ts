@@ -1,6 +1,9 @@
 import type { NativeUiSurfaceNodeProjection as Node } from '@quajs/quaui/runtime'
 import { createFakeCocosHost } from '@quajs/cocos-host/testing'
 import { Pipeline } from '@quajs/pipeline'
+import { Select } from '@quajs/quaui'
+import { jsx } from '@quajs/quaui/jsx-runtime'
+import { compileQuiTsxProjection } from '@quajs/quaui/runtime'
 import { afterEach, describe, expect, it } from 'vitest'
 import { QuaSceneRendererController } from '../src/controller'
 import { emptySceneView } from '../src/defaults'
@@ -90,6 +93,7 @@ async function fixture(children: Node[]) {
       await flush()
     },
     options: () => nodes().filter(node => node.kind === 'select-option').map(node => node.text),
+    node: (name: string) => nodes().find(node => node.name === name),
     chevron: () => nodes().find(node => node.name === 'chevron')?.boxStyle?.shape,
   }
 }
@@ -143,6 +147,45 @@ describe('form controls in scene hosts', () => {
     expect(ui.sent()).toEqual(['quality 9'])
     expect(ui.options()).toEqual([])
     expect(ui.chevron()).toBe('chevron-down')
+  })
+
+  it('draws the arrow of a select without children as a shape', async () => {
+    const { root } = compileQuiTsxProjection(jsx(Select, { id: 'speed', options: ['Slow', 'Fast'], selectedIndex: 1, onChange: 'speed', style: { width: 200, height: 40, fontSize: 20, color: '#aabbcc' } }))
+    const ui = await fixture([root!])
+    const arrow = () => ui.node('speed:select-chevron')
+    expect(ui.node('speed:select-value')?.text).toBe('Fast')
+    expect(arrow()?.text).toBeUndefined()
+    expect(arrow()?.boxStyle).toMatchObject({ shape: 'chevron-down', backgroundColor: '#aabbcc' })
+    expect(arrow()?.transform).toMatchObject({ width: 10, height: 6 })
+    await ui.click(100, 20)
+    expect(ui.options()).toEqual(['Slow', 'Fast'])
+    expect(arrow()?.boxStyle?.shape).toBe('chevron-up')
+  })
+
+  it('keeps an arrow that is authored as text', async () => {
+    const ui = await fixture([quality(0), { ...chevron, text: '⌄', style: {} }])
+    await ui.click(150, 320)
+    expect(ui.options()).toHaveLength(8)
+    expect(ui.node('chevron')?.text).toBe('⌄')
+    expect(ui.chevron()).toBeUndefined()
+  })
+
+  it('sends nothing for a file picker, which has no chooser here', async () => {
+    const picker = control('files', 100, { kind: 'file', change: intent('picked'), cancel: intent('cancelled') }, { kind: 'Button', text: 'Add' })
+    const ui = await fixture([picker])
+    await ui.click(150, 120)
+    await ui.pad(CONFIRM)
+    expect(ui.sent()).toEqual([])
+  })
+
+  it('lets the pointer through a backdrop with no pointer events', async () => {
+    const backdrop: Node = { id: 'tint', kind: 'Backdrop', visible: true, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, style: {} }
+    const ui = await fixture([quality(0), backdrop])
+    await ui.click(150, 320)
+    expect(ui.options()).toEqual([])
+    await ui.show([quality(0), { ...backdrop, pointerEventsNone: true }])
+    await ui.click(150, 320)
+    expect(ui.options()).toHaveLength(8)
   })
 
   it('closes a select that is gone, disabled or hidden', async () => {

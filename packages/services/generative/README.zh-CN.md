@@ -19,7 +19,7 @@ QuaEngine 标准化的生成式 Runtime QPK 编排、离线验证与版本迁移
 | `createRemoteAttestationSigner`            | 服务端/远程证明接口签名器（发送草案校验摘要换取 P-384 签名）                                                                                                  |
 | `createAcpGenerativeOrchestrator`          | 端到端编排器，提供 `generatePackage`、`migrateRuntimePackage` 与按依赖 DAG 拓扑排序的 `migratePackageGraph`                                                   |
 
-Dry-run 在独立的 QuickJS WebAssembly 虚拟机中运行无头引擎和草稿模块。文件系统、网络访问、项目验证回调和签名密钥由宿主保管。wgpu 检查针对 Native 投影数据。
+Dry-run 在独立的 QuickJS WebAssembly 虚拟机中运行无头引擎和草稿模块。文件系统、网络访问、项目验证回调和签名密钥由宿主保管。wgpu 检查针对 Native 投影数据，并会拒绝仅能在浏览器中打开的 `FilePicker`（`unsupported-file-picker`）。
 
 - **限制**：每个单元（一次激活、一个界面或一个脚本步骤）最多运行五秒，总计最多 60 秒。堆上限为 96 MiB 加上相关资源包总大小的五倍。媒体哈希由宿主计算，大文件不会耗尽时限。
 - **剧情**：逐步运行每个已声明的脚本，每个选项和每个语言变体各运行一次，并进入每个已声明的场景。崩溃、语法错误和被引擎拒绝的调用都是错误：`script-load-failed`、`script-failed`、`scene-failed`。

@@ -136,7 +136,10 @@ QuaUI 表单控件在 Web、Native 与场景宿主上共用同一套受控规则
 
 - **`Slider`**：拖动或按键步进期间持续触发 `onChange`（适合实时预览），交互结束落定数值时触发一次 `onCommit`（适合开销较大的持久化、试听音效或外部请求）。
 - **`TextField`** 与 **`TextArea`**：由逻辑层受控提供 `value` 与 `placeholder`，编辑内容通过 `onChange`（`metadata.value`）回传；单行 `TextField` 按回车会触发 `onSubmit`，多行 `TextArea` 按回车则直接换行。
-- **`Select`**：接收受控的 `selectedIndex` 与 `options: [{ label, intent }]`；Web 端挂载语义化 `<select>`，Native wgpu 与各场景宿主在展开时绘制 QuaUI 的 `SelectPopup` 浮层下拉列表（单屏最多显示 8 行，并在安全区内滚动）。
+- **`Select`**：接收受控的 `selectedIndex` 与 `options`。选项可以是 `{ label, intent }`，也可以是纯字符串，此时共用一个 `onChange` 并读取 `metadata.selectedIndex`。请为它设置尺寸：没有子节点时，它会自行绘制当前选项与箭头。Web 端挂载语义化 `<select>`，Native wgpu 与各场景宿主在展开时绘制 QuaUI 的 `SelectPopup` 浮层下拉列表（单屏最多显示 8 行，并在安全区内滚动）。
+- **`List`**、**`ListItem`** 与 **`VirtualList`**：可滚动列表。`VirtualList` 只构建可见行，适合较长的历史记录和物品栏。请保存 `onScroll` 回传的偏移（`metadata.scrollY`），并在下次渲染时作为 `scrollY` 传回。
+- **`Dialog`**、**`Drawer`** 与 **`Popup`**：带遮罩并限制焦点的模态层。传入 `stage={ctx.viewport}` 使其跟随逻辑舞台，并在 `onDismiss` 中关闭。
+- **`FilePicker`**：仅支持浏览器。`onChange` 提供第一个文件的 `metadata.name` 与文件数 `metadata.count`，不包含文件内容；关闭选择窗口时触发 `onCancel`。在 Native、Cocos、Godot 与 Unity 上，它只显示为按钮，点击无效，请为这些平台提供其他方式。
 - **覆盖层 `pageTransition`**：自定义 QUI 特性界面覆盖层（`UiFeatureSurfaceOverlay`）可在覆盖层记录上设置 `surface.pageTransition: { key, durationMs }`，由 Web QUI 与 Native wgpu 执行页面交叉淡入淡出；若过渡中途切回原 `key`，会从当前插值透明度平滑折返而不会跳变。
 
 ### 键盘与手柄焦点

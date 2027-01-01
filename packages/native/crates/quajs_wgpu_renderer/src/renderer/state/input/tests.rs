@@ -170,6 +170,7 @@ fn shared_pointer_sequences_run_in_the_renderer() {
                 .find_map(|(name, phase)| Some((phase, step.get(name)?)));
             if let Some(show) = step.get("show") {
                 let named: Vec<(String, &str)> = match show {
+                    Value::Null => Vec::new(),
                     Value::Object(names) => names
                         .iter()
                         .map(|(prefix, name)| (prefix.clone(), name.as_str().unwrap()))

@@ -192,16 +192,9 @@ impl NativeFontBackend for SimpleNativeFontAtlasBackend {
             };
             let value_id = match parts {
                 UiControlPartsDrawParam::Select {
-                    value_command_id,
-                    chevron_command_id,
-                } => {
-                    alternatives
-                        .entry(chevron_command_id)
-                        .or_default()
-                        .extend(["^", "v"]);
-                    value_command_id
+                    value_command_id, ..
                 }
-                UiControlPartsDrawParam::Switch {
+                | UiControlPartsDrawParam::Switch {
                     value_command_id, ..
                 }
                 | UiControlPartsDrawParam::Range {

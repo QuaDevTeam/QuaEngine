@@ -108,7 +108,11 @@ impl Screen {
     }
 
     fn show(&mut self, form: &Form) {
-        let root = form.root().compile().unwrap().root.unwrap();
+        self.show_root(form.root());
+    }
+
+    fn show_root(&mut self, root: Element) {
+        let root = root.compile().unwrap().root.unwrap();
         let surface = UiOverlaySurfaceProjection::new("ui/form").with_root(root);
         let overlay = UiOverlayProjection {
             interactive: Some(false),
@@ -324,6 +328,40 @@ fn an_open_select_covers_what_is_below_and_takes_the_keys() {
     assert!(screen.options().is_empty());
     assert_eq!(screen.sent(), NOTHING);
     assert!(!screen.key("Escape"), "the engine gets the next one");
+}
+
+#[test]
+fn a_select_without_children_gets_an_arrow_no_font_has_to_provide() {
+    let mut screen = Screen::new(&FORM);
+    let arrow = |screen: &Screen| {
+        let frame = screen.painted();
+        let mut commands = frame.graph.commands().iter();
+        let arrow = commands.find(|command| command.id == "ui:form:quality:select-chevron");
+        match &arrow.unwrap().params {
+            DrawCommandParams::Panel(params) => (params.role.clone(), arrow.unwrap().bounds),
+            other => panic!("{other:?}"),
+        }
+    };
+    let (role, bounds) = arrow(&screen);
+    assert_eq!(role, "ui-select-chevron-down");
+    assert!(bounds.width > bounds.height && bounds.height > 0.0);
+    assert_eq!(bounds.center()[1], 320.0);
+    screen.click(200.0, 320.0);
+    assert_eq!(arrow(&screen), ("ui-select-chevron-up".to_owned(), bounds));
+}
+
+#[test]
+fn a_file_picker_has_no_chooser_and_sends_nothing() {
+    let mut screen = Screen::new(&FORM);
+    let picker = file_picker("Add")
+        .on_change("picked")
+        .on_cancel("cancelled");
+    let picker = picker.id("files").at(100.0, 0.0).size(200.0, 40.0);
+    screen.show_root(stack().id("form").size(1920.0, 1080.0).child(picker));
+    screen.click(200.0, 20.0);
+    screen.key("Enter");
+    screen.pad(FocusAction::Activate);
+    assert_eq!(screen.sent(), NOTHING);
 }
 
 #[test]

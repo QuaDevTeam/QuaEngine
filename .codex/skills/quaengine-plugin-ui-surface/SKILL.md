@@ -7,7 +7,7 @@ description: Use when building, opening, composing, or debugging logic-layer Qua
 
 ## Responsibility
 - Compiles full QuaUI TSX (`@quajs/quaui`) + QSS on the **logic layer** into pure JSON `NativeUiSurfaceProjection` payloads published via `@quajs/engine` (`showUI` / `updateUI` / `hideUI`) and `@quajs/pipeline`.
-- Lowers direct TSX callbacks (`onClick`, `onChange`, `onCommit`, `onSubmit`, `onPointerMove`, `onWheel`, `onContextMenu`, `onDoubleClick`, `onDrag`, `onDrop`, `onKeyDown`, `onFocus`, `onBlur`, `onMount`, etc.; every callback prop must be listed in `QUI_ACTION_PROP_KEYS`) via `createQuiActions()` from `@quajs/quaui/runtime` so callbacks NEVER cross the pipeline boundary.
+- Lowers direct TSX callbacks (`onClick`, `onChange`, `onCancel`, `onCommit`, `onSubmit`, `onPointerMove`, `onWheel`, `onContextMenu`, `onDoubleClick`, `onDrag`, `onDrop`, `onKeyDown`, `onFocus`, `onBlur`, `onMount`, etc.; every callback prop must be listed in `QUI_ACTION_PROP_KEYS`) via `createQuiActions()` from `@quajs/quaui/runtime` so callbacks NEVER cross the pipeline boundary.
 - Reactively re-projects open surfaces when watched `state.engine.scopes` change (microtask-batched), on rollback, load, jump, or locale change, and when the logical stage size differs from the one a surface was compiled for. QSS percentages, viewport units and `@media` see that logical stage (`ctx.viewport`), never the device size.
 - Supports cross-package UI composition via `<UiSlot id="..." />` / `registerSlotContribution`, automatically merging `requiredRuntimePackages` provenance and wrapping each slot contribution and intent callback in a per-package Fault Boundary.
 
@@ -36,6 +36,8 @@ await engine.init()
 - Non-modal HUD surfaces (`slot: 'hud'` or `modal: false` or `hostMode: 'none'`) do not hijack the active scene into `UiOverlayHostSceneShell`.
 - For dialogs, put QuaUI's `modal` on the root element that contains the `Backdrop` and `autoFocus` on the starting control. The `modal` option of `defineUiSurface` only selects the host scene and does not hold focus. `native-ui/focus` (`elementId`, `nodeId`) moves focus later.
 - A numeric `Slider` (`value`, `min`, `max`, `step`) sends a number in `metadata.value` through `onChange` for each step of a drag and `onCommit` at rest. Do expensive work, such as persistence, in `onCommit`. `TextField` takes `type`, `readOnly`, `min`, `max` and `step`; a number field still sends text.
+- QuaUI's `Dialog`, `Drawer` and `Popup` need the stage size: pass `stage={ctx.viewport}`. `VirtualList` needs the last `metadata.scrollY` back as `scrollY`.
+- `FilePicker` opens a chooser only on Web and reports names, not contents. Native and scene hosts draw an inert button, and `@quajs/generative` rejects it in generated surfaces.
 - `drag` with `onDragStart`/`onDrag`/`onDragEnd` makes a node draggable and `onDrop` makes a target, also in another overlay. `drag.size` makes a splitter. On touch screens a draggable node drags instead of scrolling, so give list rows a small handle.
 - Open surface records live in engine plugin projection (`state.engine.view.plugins['ui-surface']`) so save/load/rewind restore open surfaces automatically.
 - Surface ids have one owner; packages cannot take another owner's id. Slot contributions may share ids. Disable, recovery and upgrade keep open records; only close and unload remove them.

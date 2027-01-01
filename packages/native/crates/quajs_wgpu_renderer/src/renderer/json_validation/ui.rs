@@ -351,6 +351,14 @@ impl JsonProjectionValidator {
                 }
                 return;
             }
+            UiSurfaceControlProjection::File { change, cancel, .. } => {
+                for (name, intent) in [("change", change), ("cancel", cancel)] {
+                    if let Some(intent) = intent {
+                        self.validate_ui_intent(&format!("{path}.{name}"), intent);
+                    }
+                }
+                return;
+            }
             UiSurfaceControlProjection::Progress { .. } => return,
         };
 

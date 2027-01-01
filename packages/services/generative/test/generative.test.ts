@@ -527,6 +527,9 @@ describe('@quajs/generative ACP + MCP pipeline', () => {
     const link = { id: 'hud', text: 'Map', intent: { event: 'ui' as const, action: '../map' } }
     const text = { ...root, id: 'line', kind: 'Text' as const, runs: [{ text: 'Open the ' }, link] }
     expect(validateUiSurfaceForWgpu({ root: { ...root, children: [text] } }, 'runtime/game/hud').map(issue => issue.code)).toEqual(['duplicate-node-id', 'unsafe-intent-action'])
+
+    const picker = { ...root, id: 'files', kind: 'Button' as const, control: { kind: 'file' as const, change: link.intent } }
+    expect(validateUiSurfaceForWgpu({ root: { ...root, children: [picker] } }, 'runtime/game/hud').map(issue => issue.code)).toEqual(['unsupported-file-picker', 'unsafe-intent-action'])
   })
 
   it('tries the links inside a text of a drafted surface', () => {

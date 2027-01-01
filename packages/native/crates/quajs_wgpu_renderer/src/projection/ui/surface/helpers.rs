@@ -190,7 +190,10 @@ pub(super) fn renderer_control(
             keep_safe(change);
             None
         }
-        UiSurfaceControlProjection::Progress { .. } => return None,
+        // This renderer has no file chooser, so the button only takes the pointer.
+        UiSurfaceControlProjection::Progress { .. } | UiSurfaceControlProjection::File { .. } => {
+            return None;
+        }
     };
     if parts.is_some() {
         let disabled = node.accessibility.as_ref().is_some_and(|a| a.disabled);

@@ -227,6 +227,14 @@ declare module '@quajs/quaui' {
   export function Slider(props?: any): any;
   export function Switch(props?: any): any;
   export function Select(props?: any): any;
+  export function Progress(props?: any): any;
+  export function Label(props?: any): any;
+  export function List(props?: any): any;
+  export function ListItem(props?: any): any;
+  export function VirtualList(props?: any): any;
+  export function Dialog(props?: any): any;
+  export function Drawer(props?: any): any;
+  export function Popup(props?: any): any;
   export function Embed(props?: any): any;
 }
 declare module '@quajs/quaui/runtime' {

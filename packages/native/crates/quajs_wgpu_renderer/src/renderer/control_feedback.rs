@@ -246,27 +246,18 @@ fn replace_select_chevron(frame: &mut PreparedNativeFrame, command_id: &str, ope
     let Some(command) = find_command_mut(frame, command_id) else {
         return false;
     };
-    match &mut command.params {
-        DrawCommandParams::Panel(params) => {
-            let role = if open {
-                "ui-select-chevron-up"
-            } else {
-                "ui-select-chevron-down"
-            };
-            if params.role == role {
-                return false;
-            }
-            params.role = role.to_string();
-            true
-        }
-        DrawCommandParams::Text(params) => {
-            let text = if open { "^" } else { "v" };
-            if params.text == text {
-                return false;
-            }
-            params.text = text.to_string();
-            true
-        }
-        _ => false,
+    // An arrow authored as text or as an image stays as it is.
+    let DrawCommandParams::Panel(params) = &mut command.params else {
+        return false;
+    };
+    let role = if open {
+        "ui-select-chevron-up"
+    } else {
+        "ui-select-chevron-down"
+    };
+    if params.role == role {
+        return false;
     }
+    params.role = role.to_string();
+    true
 }

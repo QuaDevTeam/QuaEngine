@@ -9,7 +9,7 @@ import type {
   RuntimeLoadedUiSurfaceModule,
 } from '@quajs/engine'
 import type { EventListener, PipelineContext } from '@quajs/pipeline'
-import type { BackdropProps, ButtonProps, QuiChildren, QuiNode, ScrollProps, SliderProps, TableCellProps, TextFieldProps } from '@quajs/quaui'
+import type { BackdropProps, ButtonProps, FilePickerProps, QuiChildren, QuiNode, ScrollProps, SliderProps, TableCellProps, TextFieldProps } from '@quajs/quaui'
 import type { NativeQssDocument, NativeUiSurfaceProjection, QuiActionsBinder } from '@quajs/quaui/runtime'
 import { createRuntimeSurfaceKey, isValidRuntimeSurfaceKey } from '@quajs/assets'
 import { BaseEnginePlugin, LogicToRenderEvents, onLogicToRender, RenderToLogicEvents, UI_OVERLAY_HOST_SCENE_ID } from '@quajs/engine'
@@ -121,10 +121,11 @@ interface ActiveSurfaceRuntime {
 const ACTION_OWNER_PACKAGE_SYMBOL = Symbol.for('qua.ui-surface.action-owner-package')
 type CallbackKey<Props> = Props extends unknown ? Extract<keyof Props, `on${string}`> : never
 // Every callback prop of QuaUI. The type rejects a list that misses one.
-const QUI_ACTION_PROPS: Record<CallbackKey<BackdropProps | ButtonProps | ScrollProps | SliderProps | TableCellProps | TextFieldProps>, true> = {
+const QUI_ACTION_PROPS: Record<CallbackKey<BackdropProps | ButtonProps | FilePickerProps | ScrollProps | SliderProps | TableCellProps | TextFieldProps>, true> = {
   onClick: true,
   onDismiss: true,
   onChange: true,
+  onCancel: true,
   onCommit: true,
   onSubmit: true,
   onKeyDown: true,

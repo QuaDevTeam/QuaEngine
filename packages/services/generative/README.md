@@ -19,7 +19,7 @@ The pipeline runs either on a backend service or locally on a player's device us
 | `createRemoteAttestationSigner`            | Remote signing service client that exchanges a draft digest/attestation for a P-384 signature                                                                                                                                               |
 | `createAcpGenerativeOrchestrator`          | End-to-end orchestrator providing `generatePackage`, `migrateRuntimePackage`, and topological DAG `migratePackageGraph`                                                                                                                     |
 
-Dry-run executes the headless engine and draft modules inside a fresh QuickJS WebAssembly VM. The host retains filesystem access, network access, project validation callbacks and signing keys. The wgpu check inspects native projection data.
+Dry-run executes the headless engine and draft modules inside a fresh QuickJS WebAssembly VM. The host retains filesystem access, network access, project validation callbacks and signing keys. The wgpu check inspects native projection data. It also rejects `FilePicker` (`unsupported-file-picker`), which only opens in browsers.
 
 - **Limits**: five seconds for each unit (activation, a surface, one script step) and 60 seconds in total. The heap is 96 MiB plus five times the size of the packages involved. The host hashes media, so large files do not use up the time limit.
 - **Stories**: every declared script runs step by step, once per choice and per locale variant, and every declared scene is entered. Crashes, syntax errors and rejected engine calls are errors: `script-load-failed`, `script-failed`, `scene-failed`.

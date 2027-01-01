@@ -136,7 +136,10 @@ QuaUI form controls stay logic-owned across Web, Native, and scene hosts:
 
 - **`Slider`**: `onChange` fires continuously during pointer drag or keyboard stepping for live feedback, while `onCommit` fires once when the interaction ends (use `onCommit` for expensive persistence, preview sounds, or network work).
 - **`TextField`** and **`TextArea`**: project controlled `value` / `placeholder` state from the logic layer and report edits via `onChange` (`metadata.value`); single-line `TextField` also fires `onSubmit` on Enter (whereas Enter inserts a newline in `TextArea`).
-- **`Select`**: takes controlled `selectedIndex` and `options: [{ label, intent }]`; Web mounts a semantic `<select>`, while Native wgpu and scene hosts open QuaUI's transient `SelectPopup` dropdown (up to 8 visible rows, scrollable inside the safe area).
+- **`Select`**: takes controlled `selectedIndex` and `options`. Options are `{ label, intent }`, or plain strings with one `onChange` that reads `metadata.selectedIndex`. Give it a size: without children it draws the current label and an arrow itself. Web mounts a semantic `<select>`, while Native wgpu and scene hosts open QuaUI's transient `SelectPopup` dropdown (up to 8 visible rows, scrollable inside the safe area).
+- **`List`**, **`ListItem`** and **`VirtualList`**: scrolling lists. `VirtualList` only builds the visible rows, so use it for long logs and inventories. Keep the offset from `onScroll` (`metadata.scrollY`) and pass it back as `scrollY`.
+- **`Dialog`**, **`Drawer`** and **`Popup`**: modal layers with a backdrop that hold the focus. Pass `stage={ctx.viewport}` so they follow the logical stage, and close them in `onDismiss`.
+- **`FilePicker`**: browsers only. `onChange` gets the first file's `metadata.name` and the `metadata.count`, never the contents, and `onCancel` reports a closed chooser. On Native, Cocos, Godot and Unity it looks like a button and does nothing, so offer another way there.
 - **Overlay `pageTransition`**: custom QUI feature-surface overlays (`UiFeatureSurfaceOverlay`) can attach `surface.pageTransition: { key, durationMs }` so Web QUI and Native wgpu crossfade page switches and smoothly reverse from the current opacity if `key` flips back mid-flight.
 
 ### Keyboard and controller focus
