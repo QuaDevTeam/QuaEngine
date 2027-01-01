@@ -24,7 +24,7 @@ When embedded, QuaEngine owns narrative state, choices, progression, saves, and 
 
 Keep the host app's Vite config, routing, and entry files, and add `@quajs/vite-plugin` only where you need QuaScript compilation and QPK assets. Do not overwrite the host's `index.html`, build output folder, or service worker for an embedded story region, and verify Vite plugin ordering and HTML injection inside the host project.
 
-Import from public package entry points and pin a matching `@quajs/*` release set (currently `0.3.0` for engine, renderers, and plugins, and `0.2.0` for QuaUI, QuaAudio, and QuaLix; if testing unreleased changes from source, build all packages from the same commit). Pull in only the framework adapter you use instead of bundling Vue, React, Svelte, or other target cores together.
+Import from public package entry points and pin a matching `@quajs/*` release set (currently `0.4.0` for engine, renderers, and plugins, `0.3.0` for QuaUI, and `0.2.0` for QuaAudio and QuaLix; if testing unreleased changes from source, build all packages from the same commit). Pull in only the framework adapter you use instead of bundling Vue, React, Svelte, or other target cores together.
 
 In SSR apps, instantiate Web asset adapters, the engine, and the renderer strictly after client mount. Do not touch `document`, IndexedDB, `AudioContext`, or browser storage APIs on the server. If you recreate sessions during React effect cleanup or route transitions, await full teardown of the previous session before creating the next one so development double-mounting never spawns parallel sessions.
 

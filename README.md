@@ -13,7 +13,7 @@
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 
 <p align="center">
-  <a href="#current-progress"><img src="https://img.shields.io/badge/version-0.3.0-b45172?style=flat&amp;labelColor=40363c" alt="Version 0.3.0" /></a>
+  <a href="#current-progress"><img src="https://img.shields.io/badge/version-0.4.0-b45172?style=flat&amp;labelColor=40363c" alt="Version 0.4.0" /></a>
   <a href="https://github.com/QuaDevTeam/QuaEngine/actions/workflows/ci.yml"><img src="https://github.com/QuaDevTeam/QuaEngine/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://quaengine.com/docs/en/"><img src="https://img.shields.io/badge/docs-quaengine.com-7d9ec0?style=flat&amp;labelColor=40363c" alt="Documentation" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/engine-Apache--2.0-92b8a3?style=flat&amp;labelColor=40363c" alt="Engine license: Apache 2.0" /></a>
@@ -94,9 +94,9 @@ Need to embed a visual novel inside an existing app or game? See the [embedding 
 ### Option 1: Project Scaffolding CLI (`create-qua-game`)
 
 ```bash
-pnpm create qua-game@0.3.1 my-game
+pnpm create qua-game@0.4.0 my-game
 # Scaffold a QuaEngine plugin
-pnpm create qua-game@0.3.1 my-plugin --template plugin
+pnpm create qua-game@0.4.0 my-plugin --template plugin
 ```
 
 `create-qua-game` and the QuaEngine SDK are available on public npm. The CLI includes verified `visual-novel-vue` and `plugin` templates. The source-built Editor also scaffolds projects with its portable SDK archives in `vendor/quajs`. See [create-qua-game on npm](https://www.npmjs.com/package/create-qua-game) and the [CLI reference](packages/build/create-qua-game/README.md).
@@ -145,13 +145,13 @@ Full tutorials, the **layered system architecture diagram**, platform guides, de
 
 ## Current Progress
 
-**December 30, 2026 · Version `0.3.0`.** Public APIs and package boundaries may still evolve; validate target platforms before shipping. For detailed milestone notes and verification boundaries, see **[Project Status](https://quaengine.com/docs/en/project/status/)**.
+**January 1, 2027 · Version `0.4.0`.** Public APIs and package boundaries may still evolve; validate target platforms before shipping. For detailed milestone notes and verification boundaries, see **[Project Status](https://quaengine.com/docs/en/project/status/)**.
 
 | Area                    | Status Today                                                                                                                                                                                                                                                                         |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Narrative & plugins** | Resumable scene stack, dialogue, choices, characters, saves/checkpoints, story graph, backgrounds, audio (binaural HRTF room acoustics & live/file effects), animation (shaders & model tracks), QuaUI panels, sprites, Live2D, Spine, backlog, gallery, achievements, inventory, settings, startup loading, and `--embedded` sessions |
 | **5 render targets**    | Web (Vue/React/Svelte), Cocos Creator 3.8.8, Godot 4.7.x (Hermes default, macOS verified), Unity 6.3 LTS (Hermes default, initial UPM integration; Editor/Player validation pending), and Native (Rust/Hermes/wgpu desktop, iOS/Android builds, C ABI 1)                             |
-| **Shared ecosystem**    | QuaUI (`@quajs/quaui`), QuaAudio (`@quajs/quaaudio`), and QuaLix (`@quajs/qualix`) at npm `0.2.0` and crates.io `0.1.0` (alongside `quajs_audio_hrtf` and `quajs_audio_effects`), integrated across Quack and target hosts |
+| **Shared ecosystem**    | QuaUI (`@quajs/quaui`, npm `0.3.0` and crates.io `0.2.0`), QuaAudio (`@quajs/quaaudio`) and QuaLix (`@quajs/qualix`, both npm `0.2.0` and crates.io `0.1.0`, alongside `quajs_audio_hrtf` and `quajs_audio_effects`), integrated across Quack and target hosts |
 | **Dynamic Runtime QPK** | Side-by-side mounting, hash/signature trust verification, dynamic scripts/plugins, graph deltas, migrations, guarded unload (subject to target capability), and ACP/MCP Runtime QPK generation (`@quajs/generative`)                                                                 |
 | **Editor & tooling**    | Electron + Lit/SCSS IDE, Monaco, Character/Animation/Live2D/Spine tools, Voice Studio (takes, audio effects & spatial rooms), Web/Native preview, Inspector, Runtime QPK debugger, plugin marketplace, Novel Writer, QuaScript compiler/LSP, Quack, and `create-qua-game` |
 | **Documentation**       | Bilingual Chinese/English svedocs 0.5.0 handbook, architecture diagrams, API Reference, and `llms.txt`                                                                                                                                                                               |

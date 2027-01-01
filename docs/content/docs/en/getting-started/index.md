@@ -22,10 +22,10 @@ Additional toolchains are only needed for source Editor builds or native targets
 
 ### Option 1: Scaffold from the terminal (fastest)
 
-Use `create-qua-game@0.3.1` from npm to start a QuaEngine `0.3.0` project. Pinning the CLI version keeps pnpm from selecting an older starter immediately after a release.
+Use `create-qua-game@0.4.0` from npm to start a QuaEngine `0.4.0` project. Pinning the CLI version keeps pnpm from selecting an older starter immediately after a release.
 
 ```bash
-pnpm create qua-game@0.3.1 my-game
+pnpm create qua-game@0.4.0 my-game
 cd my-game
 ```
 

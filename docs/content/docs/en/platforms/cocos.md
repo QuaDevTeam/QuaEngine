@@ -129,7 +129,9 @@ Creator CLI exits with code **36** on success, so automation scripts must handle
 | Injected services | `host`, `assets`, `adapter`, `store`, `project`, `runtimeModuleLoader`, `trustPolicy`, `review` |
 | Return values | `engine`, `features`, `surfaceKeys`, `surfaceKeyPrefixes`, `characterBoxSize`, `renderDialogue`, `renderChoices`, `getDiagnostics`, `destroy`; optionally `mediaReview` when debug media checks are enabled |
 
-See the [demo Cocos entry](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/cocos/main.ts) and [Cocos Vite config](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/vite.cocos.config.ts) for complete examples (packages are on the `0.x` line, with QuaEngine packages at `0.3.0` on npm and companion QuaUI / QuaAudio / QuaLix packages at `0.2.0`).
+The generated project draws `UiSurfacePlugin` surfaces and Runtime QPK surfaces for you. Return `surfaceKeys` only when your game draws its own UI with QuaUI: it lists the other overlay keys to draw and turns off the built-in UI panels. `surfaceKeyPrefixes` defaults to `['surface/']`.
+
+See the [demo Cocos entry](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/cocos/main.ts) and [Cocos Vite config](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/vite.cocos.config.ts) for complete examples (packages are on the `0.x` line, with QuaEngine packages at `0.4.0` on npm, QuaUI at `0.3.0`, and QuaAudio and QuaLix at `0.2.0`).
 
 During bundling, QuaEngine dependencies are imported from their public `dist` entry points while `cc` stays external for Creator to supply. The bundler records the final retained module graph and emits `target-bundle-manifest.json`, verifying that no Web, Godot, or Native cores, DOM APIs, Node APIs, or dev-server dependencies leaked into the output.
 

@@ -18,7 +18,7 @@ order: 7
 
 ## 引擎核心
 
-以下文档由各包 README 同步生成，示例可直接用于通过 npm 安装公开 `@quajs/*` 包（当前 `0.3.0`，配套生态包 `0.2.0`）的项目、编辑器新建的 SDK 项目或源码工作区。入门引导见[快速开始](/docs/getting-started)。
+以下文档由各包 README 同步生成，示例可直接用于通过 npm 安装公开 `@quajs/*` 包（当前 `0.4.0`，配套 QuaUI `0.3.0`、QuaAudio 与 QuaLix `0.2.0`）的项目、编辑器新建的 SDK 项目或源码工作区。入门引导见[快速开始](/docs/getting-started)。
 
 - [Engine 全局 API](/docs/reference/engine)：引擎运行时与全局快捷操作。
 - [引擎插件开发](/docs/reference/plugin-system)：扩展点、生命周期与插件发现。

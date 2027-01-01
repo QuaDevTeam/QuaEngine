@@ -6,7 +6,7 @@ order: 4
 
 ## Pinning versions and regular audits
 
-QuaEngine owns three pnpm lockfiles in the root, `docs`, and `packages/editor/release`. The QuaUI, QuaAudio and QuaLix submodules maintain their own lockfiles and pnpm versions. Install each with `--frozen-lockfile` before running parallel checks. Shared package versions live in the root `pnpm-workspace.yaml` catalog. Check peer dependencies, starter templates and Demo when upgrading. The root catalog currently aligns first-party `@quajs/*` engine packages and starter templates on `^0.3.0`, while the three companion submodules (`@quajs/quaui`, `@quajs/quaaudio`, and `@quajs/qualix`) follow their own `^0.2.0` release line.
+QuaEngine owns three pnpm lockfiles in the root, `docs`, and `packages/editor/release`. The QuaUI, QuaAudio and QuaLix submodules maintain their own lockfiles and pnpm versions. Install each with `--frozen-lockfile` before running parallel checks. Shared package versions live in the root `pnpm-workspace.yaml` catalog. Check peer dependencies, starter templates and Demo when upgrading. The root catalog currently aligns first-party `@quajs/*` engine packages and starter templates on `^0.4.0`. The companion submodules follow their own release lines: `@quajs/quaui` `0.3.0`, and `@quajs/quaaudio` and `@quajs/qualix` `^0.2.0`.
 
 From the repository root, run:
 

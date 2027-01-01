@@ -18,7 +18,7 @@ Look up public TypeScript exports, subpath entries, event enums, plugin options,
 
 ## Engine core
 
-The package pages below are synced from repository READMEs. Examples work in projects using the published `@quajs/*` npm packages (`0.3.0`, with `0.2.0` companion packages), editor-scaffolded SDK projects, or a source workspace. For onboarding, start with [Quick start](/docs/en/getting-started).
+The package pages below are synced from repository READMEs. Examples work in projects using the published `@quajs/*` npm packages (`0.4.0`, with QuaUI `0.3.0` and QuaAudio and QuaLix `0.2.0`), editor-scaffolded SDK projects, or a source workspace. For onboarding, start with [Quick start](/docs/en/getting-started).
 
 - [Engine global API](/docs/en/reference/engine): Engine runtime and global shortcut helpers.
 - [Engine plugin system](/docs/en/reference/plugin-system): Extension points, lifecycle hooks, and plugin discovery.

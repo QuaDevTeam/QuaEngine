@@ -6,7 +6,7 @@ order: 4
 
 ## 锁定版本与定期排查
 
-QuaEngine 主仓库维护三份 pnpm 锁文件，分别位于根目录、`docs` 和 `packages/editor/release`。QuaUI、QuaAudio、QuaLix 三个 Git 子模块各自维护锁文件和 pnpm 版本。并行检查前，在对应目录使用 `--frozen-lockfile` 安装依赖。升级根目录 `pnpm-workspace.yaml` 的共享版本时，同步检查 peer 依赖、脚手架模板和 Demo。当前根目录 catalog 将第一方 `@quajs/*` 引擎包与脚手架模板统一锁定在 `^0.3.0`，三个生态子模块（`@quajs/quaui`、`@quajs/quaaudio`、`@quajs/qualix`）独立采用 `^0.2.0` 版本线。
+QuaEngine 主仓库维护三份 pnpm 锁文件，分别位于根目录、`docs` 和 `packages/editor/release`。QuaUI、QuaAudio、QuaLix 三个 Git 子模块各自维护锁文件和 pnpm 版本。并行检查前，在对应目录使用 `--frozen-lockfile` 安装依赖。升级根目录 `pnpm-workspace.yaml` 的共享版本时，同步检查 peer 依赖、脚手架模板和 Demo。当前根目录 catalog 将第一方 `@quajs/*` 引擎包与脚手架模板统一锁定在 `^0.4.0`。三个生态子模块采用各自的版本线：`@quajs/quaui` 为 `0.3.0`，`@quajs/quaaudio` 与 `@quajs/qualix` 为 `^0.2.0`。
 
 在仓库根目录执行：
 

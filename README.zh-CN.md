@@ -13,7 +13,7 @@
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
 
 <p align="center">
-  <a href="#当前进展"><img src="https://img.shields.io/badge/version-0.3.0-b45172?style=flat&amp;labelColor=40363c" alt="版本 0.3.0" /></a>
+  <a href="#当前进展"><img src="https://img.shields.io/badge/version-0.4.0-b45172?style=flat&amp;labelColor=40363c" alt="版本 0.4.0" /></a>
   <a href="https://github.com/QuaDevTeam/QuaEngine/actions/workflows/ci.yml"><img src="https://github.com/QuaDevTeam/QuaEngine/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://quaengine.com/docs/"><img src="https://img.shields.io/badge/文档-quaengine.com-7d9ec0?style=flat&amp;labelColor=40363c" alt="在线文档" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/engine-Apache--2.0-92b8a3?style=flat&amp;labelColor=40363c" alt="引擎许可：Apache 2.0" /></a>
@@ -94,9 +94,9 @@ QuaEngine 围绕叙事核心配套了三个独立维护、跨引擎复用的生�
 ### 方式一：使用项目脚手架（`create-qua-game`）
 
 ```bash
-pnpm create qua-game@0.3.1 my-game
+pnpm create qua-game@0.4.0 my-game
 # 创建 QuaEngine 插件项目
-pnpm create qua-game@0.3.1 my-plugin --template plugin
+pnpm create qua-game@0.4.0 my-plugin --template plugin
 ```
 
 `create-qua-game` 和 QuaEngine SDK 已在公共 npm 发布。CLI 内置经过验证的 `visual-novel-vue` 和 `plugin` 模板。源码构建的编辑器也可以使用 `vendor/quajs` 中的便携式 SDK 创建项目。参见 [npm 包页面](https://www.npmjs.com/package/create-qua-game)和[脚手架参考](packages/build/create-qua-game/README.zh-CN.md)。
@@ -145,13 +145,13 @@ pnpm --filter demo dev
 
 ## 当前进展
 
-**2026 年 12 月 30 日 · 版本 `0.3.0`。** 公开 API 与包边界仍在演进，正式发布前请在目标平台完成回归验证。详细的里程碑记录与实测边界见 **[项目当前进展](https://quaengine.com/docs/project/status/)**。
+**2027 年 1 月 1 日 · 版本 `0.4.0`。** 公开 API 与包边界仍在演进，正式发布前请在目标平台完成回归验证。详细的里程碑记录与实测边界见 **[项目当前进展](https://quaengine.com/docs/project/status/)**。
 
 | 领域                 | 当前能力                                                                                                                                                                                                |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **叙事与功能插件**   | 可恢复场景栈、对白、选择、角色、存档/检查点、故事图、背景、音频（双耳 HRTF 房间声学与实时/文件音效）、动画（着色器与动态模型轨道）、QuaUI 界面面板、立绘、Live2D、Spine、回看、图库、成就、物品、设置、启动加载与 `--embedded` 嵌入会话 |
 | **五大渲染目标**     | Web（Vue/React/Svelte）、Cocos Creator 3.8.8、Godot 4.7.x（默认 Hermes，macOS 已验证）、Unity 6.3 LTS（默认 Hermes，初始 UPM 适配，待 Editor/Player 实测）、Native（Rust/Hermes/wgpu 桌面端、iOS/Android 构建与 C ABI 1） |
-| **共享生态组件**     | QuaUI（`@quajs/quaui`）、QuaAudio（`@quajs/quaaudio`）与 QuaLix（`@quajs/qualix`）同步发布 npm `0.2.0` 与 crates.io `0.1.0`（含 `quajs_audio_hrtf`、`quajs_audio_effects`），统一接入 Quack 与各目标宿主 |
+| **共享生态组件**     | QuaUI（`@quajs/quaui`，npm `0.3.0`、crates.io `0.2.0`）、QuaAudio（`@quajs/quaaudio`）与 QuaLix（`@quajs/qualix`，两者均为 npm `0.2.0`、crates.io `0.1.0`，含 `quajs_audio_hrtf`、`quajs_audio_effects`），统一接入 Quack 与各目标宿主 |
 | **动态 Runtime QPK** | 并列挂载、哈希/签名信任校验、动态脚本与插件、故事图增量、幂等迁移、受保护卸载（视宿主能力开放），以及 ACP/MCP Runtime QPK 生成管线（`@quajs/generative`）                                               |
 | **编辑器与工具链**   | Electron + Lit/SCSS IDE、Monaco、角色/动画与 Live2D/Spine 工具、配音导演台（Voice Studio，含台词配音、录音音效与空间声场试听）、Web/Native 预览、Inspector、Runtime QPK 调试器、插件市场、Novel Writer、QuaScript 编译器/LSP、Quack 与 `create-qua-game` |
 | **文档站**           | 中英文双语 svedocs 0.5.0 手册、分层架构图、API Reference 与 `llms.txt`                                                                                                                                  |

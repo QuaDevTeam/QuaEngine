@@ -1,14 +1,24 @@
 ---
 title: "Project status"
-description: "Repository status as of December 30, 2026, covering all five render targets, unified Hermes runtime, binaural HRTF spatial audio, QuaUI/QuaAudio/QuaLix ecosystem, and test limits."
+description: "Repository status as of January 1, 2027, covering all five render targets, unified Hermes runtime, binaural HRTF spatial audio, QuaUI/QuaAudio/QuaLix ecosystem, and test limits."
 order: 1
 ---
 
-## Upgrading to QuaEngine 0.3.0
+## Upgrading to QuaEngine 0.4.0
+
+Upgrade the engine, Quack, target renderers and feature plugins together to `0.4.0`. This release uses `@quajs/quaui` `0.3.0`, and `@quajs/quaaudio` and `@quajs/qualix` stay at `0.2.0`. For new projects, run `pnpm create qua-game@0.4.0 my-game`.
+
+- **QuaUI controls**: `Select`, `Switch` and stepped `Slider` also accept plain string options with one `onChange`. Existing options keep working, but the prop types are now unions, so wrappers that extend them need a small change. See the [QuaUI migration guide](https://github.com/QuaDevTeam/QuaUI/blob/main/docs/content/docs/en/migration.md). `List`, `VirtualList`, `Dialog`, `Drawer`, `Popup` and `FilePicker` are new. `FilePicker` works only in browsers and reports the chosen file's name, not its contents.
+- **Plugin surfaces**: `UiSurfacePlugin` surfaces now appear, and they lay out again when the stage changes between landscape and portrait. Projects that Quack generates for Cocos, Godot and Unity draw them without extra setup, so rebuild those projects. A Web overlay host that sets `surfaceKeys` also needs `surfaceKeyPrefixes: ['surface/']`. Code that read `surface.projection` should read `surface.root`.
+- **Canvas sharpness**: QuaUI `Canvas`, Live2D and Spine now match the screen's pixels at every window size. The `devicePixelRatio` passed to custom Live2D and Spine drivers includes the stage scale, while `width` and `height` stay in logical pixels.
+- **Native Cocos and iOS apps**: Cocos macOS, iOS and Android apps built with `0.3.0` could fail at startup, and Native iOS builds stopped compiling. Rebuild both with `0.4.0`.
+
+## Upgrading from 0.2.x to 0.3.0
+
+These steps also apply if you move from `0.2.x` straight to `0.4.0`.
 
 Upgrade the engine, Quack, target renderers, and feature plugins together to `0.3.0`, paired with npm `0.2.0` of `@quajs/quaui`, `@quajs/quaaudio`, and `@quajs/qualix` (QuaUI `0.2.0` fixes slider precision for very small steps and fractional minimums across both TypeScript and Rust controls; see [QuaUI #1](https://github.com/QuaDevTeam/QuaUI/issues/1)).
 
-- For new projects, run `pnpm create qua-game@0.3.1 my-game`. Both starters now declare the native dependencies that pnpm can build. Existing projects keep their own approvals.
 - **Native bytecode migration**: Native now runs Hermes bytecode exclusively. When upgrading from JavaScriptCore, rebuild your application and any executable Runtime QPKs with the matching Hermes SDK.
 - **Godot and Unity JS engine**: Both targets default to Hermes. Set `build.jsEngine: 'quickjs'` to run JS source directly without installing the Hermes SDK. Each npm host package ships the Rust sources and `Cargo.lock` needed for generated projects.
 - **Web spatial audio and live effects**: Configure room acoustics and live effects through `@quajs/plugin-audio`. Web DSP requires a secure context (HTTPS or `localhost`) and `webSecurity.csp.allowWebAssembly`.
@@ -36,6 +46,13 @@ Companion Rust crates are published on crates.io. QuaUI crates are at `0.2.0` (`
 | Standalone Editor           | Electron + Lit/SCSS workbench, Monaco, command palette and recent projects, Voice Studio (dialogue takes, recording effects, and spatial room preview), Runtime QPK debugger, Character/Animation/Live2D/Spine inspection & editing, startup rehearsal, plugin marketplace, Web/Native preview, and Inspector |
 | AI writing assistant        | Built-in Novel Writer with project context, staged review, and guarded script draft writeback                                                                                                                                                                            |
 | Docs site                   | Built on **svedocs 0.5.0** and SvelteKit 3 with page transitions, full Chinese/English handbook coverage, architecture diagrams, API Reference, package references, locale-scoped search, machine-readable Markdown, and generated social cards                          |
+
+## Milestones (2027-01-01 · v0.4.0)
+
+- **QuaEngine `0.4.0` with QuaUI `0.3.0`**: Released the engine, tools and starters on npm with QuaUI's lists, dialogs, drawers, popups and typed form controls. The QuaUI Rust crates moved to `0.2.0`.
+- **Sharp canvases at every stage size**: QuaUI `Canvas`, Live2D and Spine follow window size, display density and stage scale on the Web, checked with official Live2D and Spine sample models.
+- **Plugin surfaces on every scene target**: `UiSurfacePlugin` surfaces draw and take input in generated Godot and Cocos projects, covered by new engine tests. Unity uses the same code and still needs verification in the Unity Editor.
+- **Native Cocos and iOS repairs**: The demo starts in the Cocos macOS app and in the Native iOS simulator app again, and CI now compiles the iOS target.
 
 ## Milestones (2026-12-30 · v0.3.0)
 

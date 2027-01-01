@@ -6,7 +6,7 @@ order: 0
 
 This section documents the public TypeScript APIs of QuaEngine across the core runtime, render contracts and target renderers, all 16 official feature plugins and QuaScript decorators, platform adapters and the Native stack, and the compiler, generative, and bundler toolchain.
 
-> Public packages are currently on the `0.x` track (`0.3.0` on public npm for engine, renderers, plugins, and tooling; `0.2.0` for QuaUI, QuaAudio, and QuaLix) and still evolving. Symbol names, subpath exports, and parameter types are verified against each package's `package.json` and TypeScript source. For installation and build limits, read [Host versions and compatibility](/docs/en/platforms/compatibility) and [Project status](/docs/en/project/status).
+> Public packages are currently on the `0.x` track (`0.4.0` on public npm for engine, renderers, plugins, and tooling; `0.3.0` for QuaUI; `0.2.0` for QuaAudio and QuaLix) and still evolving. Symbol names, subpath exports, and parameter types are verified against each package's `package.json` and TypeScript source. For installation and build limits, read [Host versions and compatibility](/docs/en/platforms/compatibility) and [Project status](/docs/en/project/status).
 
 ## Sections
 

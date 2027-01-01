@@ -6,7 +6,7 @@ order: 0
 
 本节汇总 QuaEngine 公开包的 TypeScript API，涵盖核心运行时、渲染契约与各目标渲染器、16 个官方功能插件与 QuaScript 装饰器、平台适配器与 Native 栈，以及编译、生成与打包工具链。
 
-> 各公开包目前处于 `0.x` 演进阶段（引擎、渲染器、插件与工具链 npm 版本为 `0.3.0`，QuaUI / QuaAudio / QuaLix 为 `0.2.0`）。符号名称、子路径导出与参数类型均核对自各包 `package.json` 与 TypeScript 源码；具体安装与打包限制请结合[宿主版本与兼容性](/docs/platforms/compatibility)及[项目当前进展](/docs/project/status)阅读。
+> 各公开包目前处于 `0.x` 演进阶段（引擎、渲染器、插件与工具链 npm 版本为 `0.4.0`，QuaUI 为 `0.3.0`，QuaAudio / QuaLix 为 `0.2.0`）。符号名称、子路径导出与参数类型均核对自各包 `package.json` 与 TypeScript 源码；具体安装与打包限制请结合[宿主版本与兼容性](/docs/platforms/compatibility)及[项目当前进展](/docs/project/status)阅读。
 
 ## 章节目录
 

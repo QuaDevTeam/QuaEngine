@@ -129,7 +129,9 @@ Creator CLI 成功时的退出码是 **36**，自动化脚本需要显式兼容�
 | 注入服务 | `host`、`assets`、`adapter`、`store`、`project`、`runtimeModuleLoader`、`trustPolicy`、`review` |
 | 业务返回值 | `engine`、`features`、`surfaceKeys`、`surfaceKeyPrefixes`、`characterBoxSize`、`renderDialogue`、`renderChoices`、`getDiagnostics`、`destroy`；开启 debug 媒体检查时可返回 `mediaReview` |
 
-完整实现可以参考 [Demo 业务入口](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/cocos/main.ts) 和 [Vite 编译配置](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/vite.cocos.config.ts)（当前相关包处于 `0.x` 阶段，引擎与渲染器公开 npm 版本为 `0.3.0`，配套 QuaUI / QuaAudio / QuaLix 为 `0.2.0`）。
+生成的工程会自动绘制 `UiSurfacePlugin` 与 Runtime QPK 的界面。只有游戏用 QuaUI 自绘 UI 时才需要返回 `surfaceKeys`：它列出其余要绘制的覆盖层键，并关闭内置 UI 面板。`surfaceKeyPrefixes` 默认为 `['surface/']`。
+
+完整实现可以参考 [Demo 业务入口](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/src/targets/cocos/main.ts) 和 [Vite 编译配置](https://github.com/QuaDevTeam/QuaEngine/blob/main/demo/vite.cocos.config.ts)（当前相关包处于 `0.x` 阶段，引擎与渲染器公开 npm 版本为 `0.4.0`，QuaUI 为 `0.3.0`，QuaAudio / QuaLix 为 `0.2.0`）。
 
 打包时 QuaEngine 依赖从公开的 `dist` 入口导入，`cc` 模块保持 external 由 Creator 提供。打包工具会记录最终保留下来的模块图并输出 `target-bundle-manifest.json`，确认产物里没有混入 Web/Godot/Native 核心、DOM、Node 或开发服务器依赖。
 
