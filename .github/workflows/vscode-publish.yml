@@ -27,8 +27,8 @@ concurrency:
 
 # Pin the reviewed release inventory independently of the downloadable assets.
 env:
-  RELEASE_VERSION: '0.3.0'
-  MANIFEST_SHA256: f7d995451a3134c093afb0936bd3e7345d665243da4159b2615a09184c4be0cf
+  RELEASE_VERSION: '0.4.0'
+  MANIFEST_SHA256: 56f59420bfb073a985ea22d31ff644eb057767e1821102425a61dc8ebdb8e982
 
 jobs:
   verify:
